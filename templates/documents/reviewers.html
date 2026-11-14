@@ -105,7 +105,7 @@
       <div class="table-wrap">
         <table class="table table-sm" aria-label="Review assignments">
           <thead>
-            <tr><th scope="col">Document</th><th scope="col">League</th><th scope="col">Reviewer</th><th scope="col">Teams</th><th scope="col" style="text-align:right">Remove</th></tr>
+            <tr><th scope="col">Document</th><th scope="col">League</th><th scope="col">Reviewer</th><th scope="col">Teams</th><th scope="col" class="text-end">Remove</th></tr>
           </thead>
           <tbody>
             {% for row in assignments %}
@@ -125,7 +125,7 @@
                       <button type="submit" class="btn btn-sm btn-link text-danger p-0" aria-label="Remove {{ row.reviewer.user.email }} from {{ entry.team.name }}">&times;</button>
                     </form>{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}
                 </td>
-                <td style="text-align:right">
+                <td class="text-end">
                   {% if not tournament.is_archived %}
                   <form method="post" class="d-inline"{% if row.drop_text %} data-confirm="{{ row.drop_text }}. Remove {{ row.reviewer.user.email }} from {{ row.document.name }}?" data-confirm-label="Remove" data-confirm-danger{% endif %}>
                     {% csrf_token %}

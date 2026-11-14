@@ -12,7 +12,7 @@
       <div class="table-wrap">
         <table class="table table-sm stack" aria-label="Teams to review in {{ card.document.name }}, {{ card.league.abbrev }}">
           <thead>
-            <tr><th scope="col">Team</th><th scope="col">Submitted</th><th scope="col">Your review</th><th scope="col" style="text-align:right"><span class="visually-hidden">Action</span></th></tr>
+            <tr><th scope="col">Team</th><th scope="col">Submitted</th><th scope="col">Your review</th><th scope="col" class="text-end"><span class="visually-hidden">Action</span></th></tr>
           </thead>
           <tbody>
             {% for row in card.rows %}
@@ -27,7 +27,7 @@
                   {% elif row.state == "in_progress" %}<span class="pill warn">In progress ({{ row.scored }} of {{ row.total }} scored)</span>
                   {% else %}<span class="pill mute">Not started</span>{% endif %}
                 </td>
-                <td data-label="" style="text-align:right">
+                <td data-label="" class="text-end">
                   <a class="btn btn-sm{% if row.state == 'not_started' or row.state == 'changed' %} btn-primary{% endif %}" href="{{ row.url }}">{% if row.state == "submitted" %}View{% elif row.state == "in_progress" or row.state == "changed" %}Continue{% else %}Start{% endif %}</a>
                 </td>
               </tr>

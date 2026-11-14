@@ -48,7 +48,7 @@
             <th>Public</th>
             <th>Deadline ({{ tournament.timezone }})</th>
             <th>Penalty %</th>
-            <th style="text-align:right">Save</th>
+            <th class="text-end">Save</th>
           </tr>
         </thead>
         <tbody>
@@ -59,7 +59,7 @@
               <td>{{ row.form.public }}</td>
               <td>{{ row.form.deadline }}</td>
               <td>{{ row.form.penalty_percent }}</td>
-              <td style="text-align:right" class="stack-actions">
+              <td class="stack-actions text-end">
                 <span class="row-actions">
                   <button type="submit" form="doc-row-{{ row.team.pk }}" class="btn btn-sm btn-primary">Save</button>
                   {% team_portal_actions row.team %}
