@@ -9,6 +9,7 @@ from core.ical.views import is_host, team_calendar
 from core.notifications.optin import own_toggle
 from core.team_contacts import linked_teams
 from core.team_schedule import team_schedule
+from documents.portal import portal_url
 
 
 class MyTeamsView(LoginRequiredMixin, View):
@@ -24,6 +25,7 @@ class MyTeamsView(LoginRequiredMixin, View):
                     {
                         "team": team,
                         "tournament": team.league.tournament,
+                        "portal_url": portal_url(team, team.league.tournament),
                         "schedule": team_schedule(team, include_results=True),
                         "notify": own_toggle(request.user, team.league.tournament),
                         "calendar": team_calendar(request, team),

@@ -10,12 +10,6 @@ from documents.portal import can_view_as_team, portal_url
 register = template.Library()
 
 
-@register.filter
-def team_portal_path(team):
-    """The portal of ``team`` as a signed-in member of the team opens it (any kind of league)."""
-    return portal_url(team)
-
-
 @register.inclusion_tag("team/_portal_actions.html", takes_context=True)
 def team_portal_actions(context, team):
     """The actions on a team row or page, for staff who may view the portal as the team:
