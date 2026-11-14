@@ -43,6 +43,7 @@ from soccer.inspection_photos import ROBOT_PHOTO_MAX_BYTES
 from soccer.match_numbers import find_match
 from soccer.models import (
     Inspection,
+    InspectionChecklist,
     InspectionMeasurement,
     Module,
     Robot,
@@ -568,16 +569,45 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
             for crit in criteria
         ]
 
-    def _comparison(self, entry, version):
-        """Compare definitions only; reading history must never mint a version or evaluate."""
-        checklist = version.checklist
+    def _compare_choices(self, entries):
+        """The checklists the comparison offers: the tournament's (as the Inspection setup page
+        offers them), plus a record's own if it was deleted since, each with its label."""
+        from soccer.inspection_points import checklist_uses, compare_choice_label
+
+        own = {
+            e["inspection"].checklist_version.checklist_id
+            for e in entries
+            if e["inspection"].checklist_version_id
+        }
+        if not own:
+            return []
+        choices = list(
+            InspectionChecklist.objects.filter(
+                Q(archived=False) | Q(pk__in=own), tournament=self.tournament
+            )
+        )
+        uses = checklist_uses(self.tournament)
+        for checklist in choices:
+            checklist.compare_label = compare_choice_label(checklist, uses)
+        return choices
+
+    def _comparison(self, entry, version, choices=()):
+        """Compare definitions only; reading history must never mint a version or evaluate.
+
+        Against the record's own checklist, or the one ``?checklist=`` chooses for the record
+        ``?compare=`` opens."""
+        own = version.checklist
+        entry["compare_open"] = self.request.GET.get("compare") == str(entry["inspection"].pk)
+        chosen = self.request.GET.get("checklist") if entry["compare_open"] else None
+        checklist = next((c for c in choices if str(c.pk) == chosen), own)
+        entry["compare_checklist"] = checklist
+        entry["compare_foreign"] = checklist.pk != own.pk
         current = checklist.content()
         latest = checklist.versions.order_by("-number").first()
         number = latest.number if latest else 0
         if latest is None or latest.content_hash != checklist.content_hash():
             number += 1
         entry["current_number"] = number
-        entry["compare_open"] = self.request.GET.get("compare") == str(entry["inspection"].pk)
         rows = {row["crit"].key: row for row in entry["crit_rows"]}
         old = {item["key"]: item for item in version.items if item["active"] or item["key"] in rows}
         new = {item["key"]: item for item in current if item["active"]}
@@ -611,6 +641,7 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
             m.criterion_key for entry in entries for m in entry["inspection"].measurements.all()
         }
         criteria = list(TEMPLATES.get(self.profile.category, ()))
+        choices = self._compare_choices(entries)
         for entry in entries:
             version = entry["inspection"].checklist_version
             if version is None:  # recorded before checklists were pinned: the rulebook template
@@ -628,9 +659,10 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
                 row for row in version.items if row["kind"] == "notice" and row["active"]
             ]
             entry["switched_off"] = []
-            self._comparison(entry, version)
+            self._comparison(entry, version, choices)
         context = self.robot_context(
             entries=entries,
+            compare_choices=choices,
             **self.photo_context(view_date),
             view_date=view_date,
             date_query=f"?date={view_date.isoformat()}",
