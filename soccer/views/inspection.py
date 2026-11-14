@@ -684,7 +684,10 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
             is_today=view_date == today,
             new_inspection_query="?"
             + urlencode({"new": 1, **({"match": match.code} if match else {})}),
-            can_start_new=view_date == today and not self.tournament.is_archived,
+            can_start_new=view_date == today
+            and not self.tournament.is_archived
+            # A played match takes no new inspection: its record shows no button (q39).
+            and (match is None or self.requested_match(match.code)[1] is None),
         )
         return render(self.request, "soccer/inspection/robot_readonly.html", context)
 
