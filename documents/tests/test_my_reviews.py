@@ -18,12 +18,12 @@ from core.tests.factories import (
 from documents.models import Review, ReviewBlock, ReviewQuestion
 from documents.tests.factories import (
     DocumentFactory,
-    ReviewAssignmentFactory,
     ReviewBlockFactory,
     ReviewerFactory,
     ReviewFactory,
     ReviewQuestionFactory,
     SubmissionFactory,
+    assign_reviewer,
 )
 from tests.helpers import assert_access
 
@@ -45,7 +45,7 @@ def _reviewer(*leagues):
     for league in leagues:
         row = ReviewerFactory(user=user, league=league)
         for block in ReviewBlock.objects.filter(document__league=league):
-            ReviewAssignmentFactory(review_block=block, reviewer=row)
+            assign_reviewer(block, row)
     return user
 
 
