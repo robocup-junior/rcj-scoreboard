@@ -64,25 +64,17 @@ def test_ranking_rows_sorted_by_total(host, tournament, league, teams, client):
     assert [r["team"].name for r in rows] == ["Alpha", "Beta"]
 
 
-def test_review_only_documents_have_no_column(host, tournament, league, teams, client):
+def test_the_table_has_a_column_per_counting_document_and_no_weight_column(
+    host, tournament, league, teams, client
+):
     alpha, _beta = teams
     _document(league, "Poster", None, {alpha: 8})
     _document(league, "Notes", None, {alpha: 5}, counts=False)
     html = client.get(_url(tournament)).content.decode()
-    assert ">Poster</th>" in html and ">Notes</th>" not in html
-
-
-def test_no_weight_column(host, tournament, league, teams, client):
-    _document(league, "Poster", None, {teams[0]: 8})
-    html = client.get(_url(tournament)).content.decode()
     table = html[html.index("<thead>") : html.index("</thead>")]
+    assert ">Poster</th>" in html and ">Notes</th>" not in html
     assert "Weight" not in table
-
-
-def test_team_without_reviews_shows_zero_not_reviewed(host, tournament, league, teams, client):
-    alpha, _beta = teams
-    _document(league, "Poster", None, {alpha: 8})
-    html = client.get(_url(tournament)).content.decode()
+    # A team nobody reviewed shows zero, "not reviewed"; the reviewed one does not.
     beta_row = html[html.index("Beta") : html.index("</tr>", html.index("Beta"))]
     assert "0.00%" in beta_row and "not reviewed" in beta_row
     alpha_row = html[html.index("Alpha") : html.index("</tr>", html.index("Alpha"))]

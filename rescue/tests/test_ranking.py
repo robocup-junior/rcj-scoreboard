@@ -177,16 +177,25 @@ def test_ranking_config_rejects_non_run_stage():
         config.full_clean()
 
 
-def test_compute_ranking_games_document_challenge_mode_blends_game_document_and_challenge():
+@pytest.fixture
+def blend_world():
+    """A run stage with two teams: A played 100, B 50, in one normalization group."""
+    stage = _run_stage()
+    team_a = TeamFactory(league=stage.league, name="A")
+    team_b = TeamFactory(league=stage.league, name="B")
+    _played_run(stage=stage, team=team_a, score=100, adjustment=0, normalization_group="G")
+    _played_run(stage=stage, team=team_b, score=50, adjustment=0, normalization_group="G")
+    return stage, team_a, team_b
+
+
+def test_compute_ranking_games_document_challenge_mode_blends_game_document_and_challenge(
+    blend_world,
+):
     from rescue.constants import RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE
     from rescue.technical_challenge import RescueTechnicalChallengeScore
 
-    stage = _run_stage()
+    stage, team_a, team_b = blend_world
     league = stage.league
-    team_a = TeamFactory(league=league, name="A")
-    team_b = TeamFactory(league=league, name="B")
-    _played_run(stage=stage, team=team_a, score=100, adjustment=0, normalization_group="G")
-    _played_run(stage=stage, team=team_b, score=50, adjustment=0, normalization_group="G")
 
     tc_stage = StageFactory(
         league=league, league_app=RESCUE_APP_LABEL, stage_type=RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE
@@ -208,7 +217,7 @@ def test_compute_ranking_games_document_challenge_mode_blends_game_document_and_
     assert row_b.final_score == Decimal("0.6") * Decimal("0.5") + Decimal("0.2") * Decimal(1)
 
 
-def test_compute_ranking_normalized_document_mode_blends_games_and_document_score():
+def test_compute_ranking_normalized_document_mode_blends_games_and_document_score(blend_world):
     from django.utils import timezone
 
     from documents.tests.factories import (
@@ -221,12 +230,8 @@ def test_compute_ranking_normalized_document_mode_blends_games_and_document_scor
         SubmissionFactory,
     )
 
-    stage = _run_stage()
+    stage, team_a, team_b = blend_world
     league = stage.league
-    team_a = TeamFactory(league=league, name="A")
-    team_b = TeamFactory(league=league, name="B")
-    _played_run(stage=stage, team=team_a, score=100, adjustment=0, normalization_group="G")
-    _played_run(stage=stage, team=team_b, score=50, adjustment=0, normalization_group="G")
     document = DocumentFactory(
         league=league,
         name="Document Submission",
