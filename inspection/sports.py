@@ -21,9 +21,18 @@ class Occasion:
     starts_at: datetime.datetime | None
 
 
+# What a league of a sport starts with when its first inspection point is added: robots per
+# team and what a missing inspection means. Rescue is not a registered sport yet; this table
+# is the one place both are named.
+SPORT_DEFAULTS: dict[str, tuple[int, str]] = {"soccer": (2, "block"), "rescue": (1, "warn")}
+
+
+def defaults_for(sport: str) -> tuple[int, str]:
+    """``(robots_per_team, on_missing)`` a new league of ``sport`` starts with."""
+    return SPORT_DEFAULTS.get(sport, (2, "block"))
+
+
 class InspectionHooks(Protocol):
-    default_robots_per_team: int
-    default_on_missing: str  # LeagueInspection.OnMissing value
     has_before_each: bool  # whether the sport has occasions at all
 
     def next_occasion(self, team, now: datetime.datetime) -> Occasion | None:

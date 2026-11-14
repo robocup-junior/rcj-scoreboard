@@ -240,8 +240,6 @@ def pregame_matches_today(league, *, today=None) -> int:
 class SoccerHooks:
     """Soccer's occasions: the matches of a team (``match:<pk>``)."""
 
-    default_robots_per_team = 2
-    default_on_missing = LeagueInspection.OnMissing.BLOCK
     has_before_each = True
 
     @staticmethod

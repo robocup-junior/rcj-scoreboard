@@ -6,8 +6,6 @@ from inspection import sports
 
 
 class _Hooks:
-    default_robots_per_team = 1
-    default_on_missing = "warn"
     has_before_each = False
 
     def occasion_label(self, key):
@@ -37,5 +35,5 @@ def test_an_unknown_sport_has_no_hooks(clean_registry):
 
 def test_soccer_registers_itself_when_the_apps_load():
     assert sports.hooks_for("soccer") is not None
-    assert sports.hooks_for("soccer").default_on_missing == "block"
-    assert sports.hooks_for("soccer").default_robots_per_team == 2
+    assert sports.defaults_for("soccer") == (2, "block")
+    assert sports.defaults_for("rescue") == (1, "warn")

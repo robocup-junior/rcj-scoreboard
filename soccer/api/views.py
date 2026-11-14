@@ -271,7 +271,7 @@ def _match_payload(match):
             if clearance
             else []
         )
-        payload[f"{side}_can_play"] = clearance.can_play if clearance else True
+        payload[f"{side}_can_play"] = not clearance.blocked if clearance else True
     payload["inspection_mode"] = mode
     payload["inspection_notices"] = notices_for_league(match.stage.league)
     payload.update(_block_payload(match))

@@ -432,6 +432,27 @@ class TestRobotsPerTeam:
             texts(response)
         )
 
+    def test_on_missing_is_saved_next_to_robots(self, host_client, league):
+        LeagueInspectionFactory(league=league, robots_per_team=2)
+        response = command(
+            host_client,
+            league.tournament,
+            action="save_robots",
+            **{"robots__IR": 2, "on_missing__IR": "warn"},
+        )
+        assert response.status_code == 302
+        assert LeagueInspection.objects.get(league=league).on_missing == "warn"
+
+    def test_a_refused_save_keeps_on_missing(self, host_client, league):
+        LeagueInspectionFactory(league=league, robots_per_team=2)
+        command(
+            host_client,
+            league.tournament,
+            action="save_robots",
+            **{"robots__IR": "0", "on_missing__IR": "ignore"},
+        )
+        assert LeagueInspection.objects.get(league=league).on_missing == "block"
+
     def test_one_bad_number_saves_nothing(self, host_client, tournament, league):
         LeagueInspectionFactory(league=league, robots_per_team=2)
         other = LeagueFactory(tournament=tournament, abbrev="SE", name="Soccer Entry")

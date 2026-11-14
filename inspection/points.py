@@ -19,7 +19,7 @@ from inspection.models import (
     InspectionPoint,
     LeagueInspection,
 )
-from inspection.sports import hooks_for
+from inspection.sports import defaults_for
 
 NAME_MAX = InspectionPoint._meta.get_field("name").max_length
 
@@ -39,14 +39,14 @@ def records_of(point: InspectionPoint) -> int:
 
 def default_robots_per_team(league) -> int:
     """Robots per team a profile made now starts with: the league type's fixed number, else
-    the catalog's for this league, else the field's default."""
+    the catalog's for this league, else the sport's default."""
     fixed = LeagueInspection.default_robots_per_team_for_league_type(league.league_type)
     if fixed is not None:
         return fixed
     entry = catalog_entry_for(league)
     if entry is not None and entry.robots_per_team:
         return entry.robots_per_team
-    return LeagueInspection._meta.get_field("robots_per_team").default
+    return defaults_for(league.league_type)[0]
 
 
 def clean_robots(raw) -> int:
@@ -178,11 +178,10 @@ def add_point(league, *, name, moment, checklist_id) -> InspectionPoint:
     name = _clean_name(league, name)
     checklist = _checklist(league, checklist_id)
     if not LeagueInspection.objects.filter(league=league).exists():
-        hooks = hooks_for(league.league_type)
         LeagueInspection.objects.create(
             league=league,
             robots_per_team=default_robots_per_team(league),
-            on_missing=hooks.default_on_missing if hooks else LeagueInspection.OnMissing.BLOCK,
+            on_missing=defaults_for(league.league_type)[1],
         )
     last = InspectionPoint.objects.filter(league=league).aggregate(last=Max("order"))["last"]
     point = InspectionPoint(

@@ -106,6 +106,7 @@ class InspectionSettingsView(TournamentLockedPostMixin, CapabilityRequiredMixin,
         ctx = super().get_context_data(**kwargs)
         ctx.setdefault("blocks", self._blocks())
         ctx["moments"] = InspectionPoint.Moment.choices
+        ctx["on_missing_choices"] = LeagueInspection.OnMissing.choices
         ctx["page_url"] = self._page_url()
         ctx["assign"] = self._assign_context()
         ctx["checklists_url"] = reverse(
@@ -306,8 +307,12 @@ class InspectionSettingsView(TournamentLockedPostMixin, CapabilityRequiredMixin,
         """Validate every number first, then save: a refused save changes nothing."""
         leagues = self._leagues()
         inspected = [lg for lg in leagues if getattr(lg, "inspection_setup", None)]
-        changes, problems = [], []
+        changes, missing, problems = [], [], []
         for league in inspected:
+            profile = league.inspection_setup
+            value = request.POST.get(f"on_missing__{league.abbrev}")
+            if value in LeagueInspection.OnMissing.values and value != profile.on_missing:
+                missing.append((profile, value))
             raw = request.POST.get(f"robots__{league.abbrev}")
             if raw is None or league.league_type in (
                 LeagueInspection.ROBOTS_PER_TEAM_BY_LEAGUE_TYPE
@@ -328,6 +333,9 @@ class InspectionSettingsView(TournamentLockedPostMixin, CapabilityRequiredMixin,
                 + "). Nothing else was changed.",
             )
             return redirect(self._page_url())
+        for profile, value in missing:
+            profile.on_missing = value
+            profile.save(update_fields=["on_missing"])
         surplus = None
         for profile, number in changes:
             profile.robots_per_team = number

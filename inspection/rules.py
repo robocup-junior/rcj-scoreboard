@@ -26,7 +26,8 @@ import datetime
 from dataclasses import dataclass
 from enum import StrEnum
 
-from inspection.service import robots_per_team
+from core.models import tournament_tz
+from inspection.service import robots_per_team, tournament_today
 from inspection.sports import occasion_starts
 
 
@@ -84,6 +85,7 @@ class TeamClearance:
     robots: tuple
     side: str = ""
     occasion: str = ""
+    on_missing: str = "block"  # the league's LeagueInspection.OnMissing
 
     @property
     def can_play(self) -> bool:
@@ -91,7 +93,15 @@ class TeamClearance:
 
     @property
     def blocked(self) -> bool:
-        return not self.can_play
+        """No robot may play and the league blocks (a warning league never stops a team)."""
+        return not self.can_play and self.on_missing == "block"
+
+    @property
+    def gate(self) -> str:
+        """``"none"`` (nothing inspected), ``"ok"``, else the league's ``on_missing``."""
+        if self.mode is None:
+            return "none"
+        return "ok" if self.can_play else self.on_missing
 
     @property
     def status(self) -> str:
@@ -109,7 +119,7 @@ class TeamClearance:
         """The short marker on Enter results."""
         if not self.cant_play:
             return ""
-        if not self.blocked:
+        if self.can_play:
             return f"Robot {self.cant_play[0].number} blocked"
         if any(Need.CONDITIONS in robot.needs for robot in self.cant_play):
             return "Blocked: confirm conditions"
@@ -123,6 +133,8 @@ class TeamClearance:
         parts = "; ".join(f"robot {r.number} {r.reasons}" for r in self.cant_play)
         if self.blocked:
             return f"{self.team.name} cannot play: {parts}."
+        if not self.can_play:
+            return f"{self.team.name}: {parts}."
         return f"{self.team.name}: {parts}; it may not play."
 
 
@@ -147,7 +159,7 @@ class Request:
 
 def _with_modes(requests) -> list:
     """``requests`` with each setup's mode filled in (read once per setup). A setup whose
-    league has no active point inspects nothing: it counts as no setup."""
+    league has no active point, or ignores missing inspections, counts as no setup."""
     modes = {}
     out = []
     for r in requests:
@@ -156,7 +168,7 @@ def _with_modes(requests) -> list:
             continue
         key = id(r.profile)
         if key not in modes:
-            modes[key] = r.profile.mode
+            modes[key] = None if r.profile.on_missing == "ignore" else r.profile.mode
         out.append(
             dataclasses.replace(r, mode=modes[key])
             if modes[key] is not None
@@ -229,6 +241,7 @@ def occasion_clearances(requests) -> dict:
             ),
             req.side,
             req.occasion,
+            req.profile.on_missing,
         )
     return out
 
@@ -324,6 +337,34 @@ def day_clearances(teams, profile, date) -> dict:
     """
     teams = list(teams)
     return occasion_clearances(Request(team.pk, team, profile, date) for team in teams)
+
+
+def gate_for(team, occasion) -> str:
+    """What the team's league makes of its robots at ``occasion`` (an ``Occasion`` or None).
+
+    ``"none"`` when the league has no active point or ignores missing inspections, ``"ok"``
+    when the team is cleared, else the league's ``on_missing`` (``"warn"`` or ``"block"``).
+    """
+    from inspection.models import LeagueInspection
+
+    league = team.league
+    tournament = league.tournament
+    start = occasion.starts_at if occasion else None
+    date = (
+        start.astimezone(tournament_tz(tournament)).date()
+        if start
+        else tournament_today(tournament)
+    )
+    request = Request(
+        team.pk,
+        team,
+        LeagueInspection.objects.filter(league=league).first(),
+        date,
+        occasion=occasion.key if occasion else "",
+        occasion_start=start,
+        sport=league.league_type,
+    )
+    return occasion_clearances([request])[team.pk].gate
 
 
 def block_message(blocks) -> str:
