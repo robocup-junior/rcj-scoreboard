@@ -99,7 +99,7 @@ _STATUS_ROWS = {
 
 
 #: Status keys of a document that is still to do, and of one with a hand-in on record.
-_OPEN = ("missing", "draft", "changed")
+OPEN_STATUSES = ("missing", "draft", "changed")
 _HANDED_IN = ("submitted", "late", "changed")
 
 
@@ -305,10 +305,10 @@ class TeamPortalHomeView(TeamPortalMixin, View):
             self.portal_context(
                 # Required documents first; an optional one stays on the list until handed in.
                 todo=sorted(
-                    (r for r in rows if r["status"]["key"] in _OPEN),
+                    (r for r in rows if r["status"]["key"] in OPEN_STATUSES),
                     key=lambda r: not r["required"],
                 ),
-                handed_in=[r for r in rows if r["status"]["key"] not in _OPEN],
+                handed_in=[r for r in rows if r["status"]["key"] not in OPEN_STATUSES],
                 required_count=len(required),
                 handed_in_count=len(handed_in),
                 events=team_schedule(self.team, include_results=True)["upcoming"][:OVERVIEW_EVENTS],

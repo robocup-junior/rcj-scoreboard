@@ -31,6 +31,7 @@ from documents.library import (
     MAX_BYTES,
     LibraryFileError,
     export_json,
+    import_bundled,
     import_library,
 )
 from documents.models import Document, DocumentType
@@ -282,13 +283,16 @@ class SiteTypesView(SiteAdminRequiredMixin, _ListPage, TemplateView):
         action = request.POST.get("action")
         if action == "delete":
             return self.delete_type(request)
-        if action != "import":
+        if action not in ("import", "load_bundled"):
             return self.create(request)
         try:
-            upload = request.FILES.get("file")
-            if upload is None:
-                raise LibraryFileError(["Choose a template file to import."])
-            added, updated = import_library(upload.read(MAX_BYTES + 1))
+            if action == "load_bundled":
+                added, updated = import_bundled()
+            else:
+                upload = request.FILES.get("file")
+                if upload is None:
+                    raise LibraryFileError(["Choose a template file to import."])
+                added, updated = import_library(upload.read(MAX_BYTES + 1))
         except LibraryFileError as error:
             shown = error.errors[: self.MAX_SHOWN]
             if len(error.errors) > len(shown):

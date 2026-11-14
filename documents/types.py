@@ -281,12 +281,18 @@ def update_from_template(document: Document, parts=PARTS) -> int:
     fields = _fields_of(type)
     if "general" in parts:
         for field, value in fields.items():
-            if field != "blocks":
+            # The deadline and the zone it is read in stay together: both are the document's.
+            if field not in ("blocks", "deadline_zone"):
                 setattr(document, field, value)
         document.name = free_name(document.league, type.name, exclude_pk=document.pk)
     if "blocks" in parts:
         document.blocks = fields["blocks"]
     document.save()
+    if "general" in parts:
+        # The description was replaced: the Cabinet files it links are the ones it now names.
+        from documents.items import sync_linked_files
+
+        sync_linked_files(document)
     if "rubric" not in parts:
         return 0
     rubric = deepcopy(type.rubric)

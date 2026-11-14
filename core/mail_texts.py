@@ -8,8 +8,9 @@ template list and the compose picker show it like any other."""
 
 from core.mail_models import MailTemplate
 
-#: ``purpose -> (name, subject, html body)``. ``${deadline}`` is the earliest deadline of the
-#: team's hand-in items, in the zone it was set in.
+#: ``purpose -> (name, subject, html body)``. ``${deadline}`` is the earliest deadline (a
+#: team's own extension counts) of the documents the team still has to hand in, in the zone it
+#: was set in.
 DEFAULTS = {
     MailTemplate.Purpose.HANDIN_REMINDER: (
         "Document reminder",
@@ -67,7 +68,7 @@ def render_preview(tournament, subject, html_body, plain_body="", team=None) -> 
 
     team = team or sample_team(tournament)
     if team is not None:
-        variables = _build_variables(team, tournament)
+        variables = _build_variables(team, tournament, texts=(subject, html_body, plain_body))
     else:
         variables = {
             "team_name": "Example team",

@@ -11,7 +11,7 @@ from django.utils.safestring import mark_safe
 from django.views.generic import View
 
 from core.roles import Cap
-from documents.blocks import CABINET_LINK_RE, render_blocks
+from documents.blocks import CABINET_LINK_RE, is_empty_answer, render_blocks
 from documents.forms import DocumentFileUploadForm
 from documents.models import DOCUMENT_FILE_QUESTION_TYPES, Document, Submission, items_for_team
 from documents.portal import (
@@ -29,7 +29,7 @@ _WORD_RANGE_RE = re.compile(r"(\d+)\s*(?:-|\u2013|\u2014|to)\s*(\d+)\s*words?", 
 def _is_answered(entry):
     if entry["type"] in DOCUMENT_FILE_QUESTION_TYPES:
         return bool(entry["file"])
-    return entry["answer"] not in ("", None, [])
+    return not is_empty_answer(entry["answer"])
 
 
 def _file_info(config, team, entry, tournament):

@@ -23,6 +23,7 @@ from core.nav import append_next
 from core.roles import Cap
 from core.sports import DOCUMENTS_TABS
 from core.ui import tab_items
+from documents import todo
 from documents.deadlines import (
     AOE_CHOICE,
     AOE_VALUE,
@@ -166,6 +167,7 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
                 "weight_input": len(weights) > 1,
             }
 
+        needs = todo.load_for(lg.pk for lg in leagues)
         rows = []
         for league in leagues:
             configs = configs_by_league.get(league.pk, [])
@@ -174,23 +176,14 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
             problems = weight_problems(league, counting)
             cells = [cell_of(c, weights) for c in configs]
             on = [c for c in configs if c.is_on]
-            no_deadline = sum(1 for cell in cells if cell["no_deadline"])
-            no_rubric = [cell["config"].name for cell in cells if cell["rubric_missing"]]
-            prompts = []
-            if not cells:
-                prompts.append("No documents yet")
-            else:
-                if no_deadline:
-                    prompts.append(f"{no_deadline} of {len(on)} documents have no deadline")
-                if no_rubric:
-                    prompts.append(
-                        f"{', '.join(no_rubric)} has no rubric"
-                        if len(no_rubric) == 1
-                        else f"{len(no_rubric)} documents have no rubric"
-                    )
-                if not reviewers.get(league.pk):
-                    prompts.append("No reviewers")
+            if cells:
+                prompts = [
+                    f["title"]
+                    for f in todo.findings(league, needs[league.pk], self.tournament.slug)
+                ]
                 prompts.extend(problems)
+            else:
+                prompts = ["No documents yet"]
             total = sum(weights.values(), Decimal(0))
             rows.append(
                 {

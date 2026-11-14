@@ -152,9 +152,10 @@ def _open_connection(connection) -> None:
         logger.warning("Opening mail connection failed: %s", exc)
 
 
-def _build_variables(team, tournament) -> dict:
+def _build_variables(team, tournament, texts=None) -> dict:
     """Standard variable bag available to every template, independent of
-    whether a click-tracked link is used."""
+    whether a click-tracked link is used. ``texts``: the raw template pieces; ``${deadline}``
+    costs queries, so it is worked out only when one uses it (None: always)."""
     from documents.deadlines import team_deadline_text
 
     return {
@@ -162,7 +163,11 @@ def _build_variables(team, tournament) -> dict:
         "team_id": str(team.pk),
         "tournament_name": tournament.name,
         "league_name": team.league.name,
-        "deadline": team_deadline_text(team, tournament),
+        "deadline": (
+            team_deadline_text(team, tournament)
+            if texts is None or any("${deadline}" in (t or "") for t in texts)
+            else ""
+        ),
     }
 
 
@@ -813,7 +818,7 @@ class MailComposeView(_MailScopeMixin, View):
                     unsent += 1
                     continue
                 tracking_token = secrets.token_urlsafe(32)
-                variables = _build_variables(team, self.tournament)
+                variables = _build_variables(team, self.tournament, (subject_raw, html_raw, plain_raw))
                 portal_value, click_map = _prepare_portal_link(
                     request, team, tracking_token, subject_raw, html_raw, plain_raw
                 )

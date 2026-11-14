@@ -157,3 +157,45 @@ def test_any_zone_is_stored_and_shown_and_a_late_evening_utc_hand_in_is_on_time(
     assert 'value="2027-03-29T23:59"' in client.get(url).content.decode()
     data["deadline_zone"] = "Not/AZone"
     assert client.post(url, data).status_code == 400  # refused
+
+
+# --- ${deadline} of a hand-in message -------------------------------------------------------
+
+
+def test_the_deadline_variable_is_the_earliest_effective_deadline_of_open_documents(tournament):
+    from core.mail_views import _build_variables
+    from core.tests.factories import LeagueFactory, TeamFactory
+    from documents.deadlines import deadline_text
+    from documents.models import Submission
+    from documents.tests.factories import DocumentFactory
+
+    league = LeagueFactory(tournament=tournament, league_type="soccer")
+    team = TeamFactory(league=league)
+    day = datetime.datetime(2027, 3, 30, 12, 0, tzinfo=datetime.UTC)
+    early = DocumentFactory(
+        league=league, name="Early", requirement="required", default_deadline=day
+    )
+    later = day + datetime.timedelta(days=5)
+    DocumentFactory(
+        league=league,
+        name="Late",
+        requirement="required",
+        default_deadline=later,
+        deadline_zone="aoe",
+    )
+
+    def deadline(texts=None):
+        return _build_variables(team, tournament, texts=texts)["deadline"]
+
+    assert deadline() == deadline_text(day, "", tournament)
+    # The team's own extension counts: the extended document is now the later one.
+    extended = later + datetime.timedelta(days=1)
+    row = Submission.objects.create(team=team, document=early, deadline=extended)
+    assert deadline() == deadline_text(later, "aoe", tournament)
+    # A document the team handed in is no longer asked for.
+    row.submitted_at = day
+    row.save()
+    assert deadline() == deadline_text(later, "aoe", tournament)
+    # Only worked out when a text uses it.
+    assert deadline(("Hi ${team_name}",)) == ""
+    assert deadline(("due ${deadline}",)) == deadline_text(later, "aoe", tournament)

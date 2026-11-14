@@ -30,8 +30,13 @@ class LeagueDocuments:
 
 
 def load(ctx: TodoContext) -> dict[int, LeagueDocuments]:
-    """``{league_id: LeagueDocuments}`` for the context's leagues: two queries however many."""
-    league_ids = [league.pk for league in ctx.leagues]
+    """``{league_id: LeagueDocuments}`` for the context's leagues."""
+    return load_for([league.pk for league in ctx.leagues])
+
+
+def load_for(league_ids) -> dict[int, LeagueDocuments]:
+    """``{league_id: LeagueDocuments}`` for ``league_ids``: two queries however many."""
+    league_ids = list(league_ids)
     out = {pk: LeagueDocuments() for pk in league_ids}
     documents = (
         Document.objects.on()
@@ -57,58 +62,67 @@ def load(ctx: TodoContext) -> dict[int, LeagueDocuments]:
     return out
 
 
+def findings(league: League, data: LeagueDocuments, slug: str) -> list[dict]:
+    """What a league's documents still need, the one rule and wording the to-do list and the
+    hub's prompts share: ``[{"key", "title", "hint", "url", "required", "step"}]``."""
+    hub = reverse("documents:hub", kwargs={"slug": slug})
+    out = []
+    if data.no_deadline:
+        many = data.no_deadline != 1
+        out.append(
+            {
+                "key": f"league:{league.pk}:no_deadline",
+                "title": (
+                    f"{data.no_deadline} document{'s' if many else ''} in {league.abbrev} "
+                    f"{'have' if many else 'has'} no deadline"
+                ),
+                "hint": "Tick them on the documents page and set one deadline from the bar on top.",
+                "url": hub,
+                "required": False,
+                "step": "item_deadline",
+            }
+        )
+    for pk, name in data.no_rubric:
+        out.append(
+            {
+                "key": f"league:{league.pk}:rubric:{pk}",
+                "title": f"{name} ({league.abbrev}) has no rubric yet",
+                "hint": "Reviewers need a rubric to score it. Set one in the document's settings.",
+                "url": reverse(
+                    "documents:settings",
+                    kwargs={"slug": slug, "abbrev": league.abbrev, "pk": pk},
+                ),
+                "required": True,
+                "step": "item_rubric",
+            }
+        )
+    if data.reviewable and not data.reviewers:
+        out.append(
+            {
+                "key": f"league:{league.pk}:no_reviewers",
+                "title": f"{league.abbrev} has documents to review but no reviewers",
+                "hint": "Give someone the Document reviewer role under Volunteer Accounts.",
+                "url": reverse("documents:reviewers", kwargs={"slug": slug}),
+                "required": True,
+                "step": "item_reviewers",
+            }
+        )
+    return out
+
+
 def items(league: League, ctx: TodoContext) -> list[TodoItem]:
     data = ctx.data.get("documents", {}).get(league.pk)
     if data is None:
         return []
-    slug = ctx.tournament.slug
-    hub = reverse("documents:hub", kwargs={"slug": slug})
-    out: list[TodoItem] = []
-
-    def add(**kwargs):
-        out.append(
-            ctx.item(
-                league=league,
-                stage=None,
-                phase=PHASE_SETUP + 5,
-                cap=Cap.DOCS_CONFIGURE,
-                due=ctx.event_start,
-                done=False,
-                **kwargs,
-            )
+    return [
+        ctx.item(
+            league=league,
+            stage=None,
+            phase=PHASE_SETUP + 5,
+            cap=Cap.DOCS_CONFIGURE,
+            due=ctx.event_start,
+            done=False,
+            **finding,
         )
-
-    if data.no_deadline:
-        many = data.no_deadline != 1
-        add(
-            key=f"league:{league.pk}:no_deadline",
-            title=(
-                f"{data.no_deadline} document{'s' if many else ''} in {league.abbrev} "
-                f"{'have' if many else 'has'} no deadline"
-            ),
-            hint="Tick them on the documents page and set one deadline from the bar on top.",
-            url=hub,
-            required=False,
-            step="item_deadline",
-        )
-    for pk, name in data.no_rubric:
-        add(
-            key=f"league:{league.pk}:rubric:{pk}",
-            title=f"{name} ({league.abbrev}) has no rubric yet",
-            hint="Reviewers need a rubric to score it. Set one in the document's settings.",
-            url=reverse(
-                "documents:settings", kwargs={"slug": slug, "abbrev": league.abbrev, "pk": pk}
-            ),
-            required=True,
-            step="item_rubric",
-        )
-    if data.reviewable and not data.reviewers:
-        add(
-            key=f"league:{league.pk}:no_reviewers",
-            title=f"{league.abbrev} has documents to review but no reviewers",
-            hint="Give someone the Document reviewer role under Volunteer Accounts.",
-            url=reverse("documents:reviewers", kwargs={"slug": slug}),
-            required=True,
-            step="item_reviewers",
-        )
-    return out
+        for finding in findings(league, data, ctx.tournament.slug)
+    ]

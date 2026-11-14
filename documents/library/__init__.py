@@ -12,6 +12,7 @@ from pathlib import Path
 from django.core.exceptions import ValidationError
 from django.db import transaction
 
+from core.richtext import sanitize_host_html
 from documents.models import DocumentType
 from documents.rubric import validate_review_blocks_payload
 
@@ -93,6 +94,12 @@ def _check(index, entry) -> tuple[DocumentType | None, list[str]]:
         return None, errors
     row = DocumentType(**{key: value for key, value in entry.items() if key in FIELDS})
     row.name = row.name.strip()
+    # Hosts' pages show these as markup: a file is sanitized like the editor's own input.
+    row.description = sanitize_host_html(row.description)
+    for block in row.rubric if isinstance(row.rubric, list) else []:
+        for question in block.get("questions", []) if isinstance(block, dict) else []:
+            if isinstance(question, dict) and isinstance(question.get("description"), str):
+                question["description"] = sanitize_host_html(question["description"])
     try:
         row.full_clean(exclude=["tournament", "source"])
     except ValidationError as error:
