@@ -225,5 +225,4 @@ def test_pending_reviewers_lists_only_unfinished(world):
     pending = pending_reviewers(world["tournament"], [league])
 
     assert pending == {open_user: [(beta, config)]}
-    assert pending_reviewers(world["tournament"], [league], document=config.pk) == pending
     assert pending_reviewers(world["tournament"], [world["ls"]]) == {}

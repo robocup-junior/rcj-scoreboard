@@ -12,6 +12,8 @@ declared as a conflict by the reviewer, or not covered by the reviewer's assignm
 from collections import defaultdict
 from dataclasses import dataclass
 
+from django.urls import reverse
+
 from documents.conflicts import conflict_reasons
 from documents.models import (
     Document,
@@ -22,6 +24,7 @@ from documents.models import (
     Submission,
     SubmissionVersion,
 )
+from documents.scoring import is_scored
 
 NOT_STARTED, IN_PROGRESS, SUBMITTED, CHANGED = "not_started", "in_progress", "submitted", "changed"
 
@@ -69,9 +72,13 @@ def review_state(review, newest_version_id, scored) -> str:
     return NOT_STARTED
 
 
-def _cards(user, documents) -> list[ReviewCard]:
-    from documents.review import review_path
+def review_path(page, tournament, league, *, pk, **extra):
+    """URL of a review page (``team``, ``file``) of the document ``pk``."""
+    kwargs = {"slug": tournament.slug, "abbrev": league.abbrev, "pk": pk, **extra}
+    return reverse(f"documents:review_{page}", kwargs=kwargs)
 
+
+def _cards(user, documents) -> list[ReviewCard]:
     documents = list(documents)
     if not documents or not user.is_authenticated:
         return []
@@ -86,17 +93,15 @@ def _cards(user, documents) -> list[ReviewCard]:
 
     # The document's assignments, this reviewer's: only assigned reviewers cover a document.
     mine = defaultdict(list)  # document id -> [(block id, team id | None, conflict confirmed)]
-    for document_id, block_id, team_id, confirmed, user_id in ReviewAssignment.objects.filter(
-        review_block__document__in=documents
+    for document_id, block_id, team_id, confirmed in ReviewAssignment.objects.filter(
+        review_block__document__in=documents, reviewer__user=user
     ).values_list(
         "review_block__document_id",
         "review_block_id",
         "team_id",
         "conflict_confirmed",
-        "reviewer__user_id",
     ):
-        if user_id == user.pk:
-            mine[document_id].append((block_id, team_id, confirmed))
+        mine[document_id].append((block_id, team_id, confirmed))
 
     def blocks_for(document_id, team_id):
         return {b for b, t, _ in mine[document_id] if t is None or t == team_id}
@@ -153,7 +158,7 @@ def _cards(user, documents) -> list[ReviewCard]:
             for q in ids
         ]
         scores = review.scores if review else {}
-        scored = sum(1 for q in question_ids if scores.get(q) not in (None, ""))
+        scored = sum(1 for q in question_ids if is_scored(scores.get(q)))
         version_id, late = newest[submission.pk]
         state = review_state(review, version_id, scored)
         rows_by_document[document.pk].append(

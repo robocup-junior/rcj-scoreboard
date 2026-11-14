@@ -186,10 +186,12 @@ class Proposal:
         return len(self.pairs)
 
 
-def _existing(config) -> dict:
+def _existing(config, conflicted=None) -> dict:
     """``{team pk: {reviewer pk}}`` already assigned on any section; an all-teams row covers
     every team. A reviewer with a conflict of interest the host did not confirm is left out
-    of that team (they are skipped there), so they do not count toward the target."""
+    of that team (they are skipped there), so they do not count toward the target.
+    ``conflicted`` (``{reviewer pk: {team pk: reasons}}``) is what the caller already computed;
+    the others are computed here."""
     rows = list(
         ReviewAssignment.objects.filter(review_block__document=config).values_list(
             "reviewer_id", "team_id", "conflict_confirmed", "reviewer__user"
@@ -197,13 +199,16 @@ def _existing(config) -> dict:
     )
     teams = list(config.league.teams.all())
     league_teams = [t.pk for t in teams]
-    users = {r[0]: r[3] for r in rows}
+    user_of = {r[0]: r[3] for r in rows}  # reviewer pk -> user pk
+    users = {}
     skipped = {}  # reviewer pk -> team pks they are conflicted with
-    for user in set(users.values()):
-        reasons = conflict_reasons(User.objects.get(pk=user), config.league, teams)
-        for reviewer_pk, user_pk in users.items():
-            if user_pk == user:
-                skipped[reviewer_pk] = set(reasons)
+    for reviewer_pk, user_pk in user_of.items():
+        reasons = conflicted.get(reviewer_pk) if conflicted else None
+        if reasons is None:
+            if not users:
+                users = User.objects.in_bulk(set(user_of.values()))
+            reasons = conflict_reasons(users[user_pk], config.league, teams)
+        skipped[reviewer_pk] = set(reasons)
     confirmed = {(r[0], r[1]) for r in rows if r[2] and r[1] is not None}
     covered: dict = {team: set() for team in league_teams}
     for reviewer_id, team_id, _confirmed, _user in rows:
@@ -234,7 +239,7 @@ def build_proposal(config) -> Proposal:
     eligible = {
         team.pk: {c.key for c in candidates if team.pk not in conflicted[c.key]} for team in teams
     }
-    existing = _existing(config)
+    existing = _existing(config, conflicted)
     result = plan([t.pk for t in teams], candidates, eligible, existing)
 
     team_by_pk = {t.pk: t for t in teams}

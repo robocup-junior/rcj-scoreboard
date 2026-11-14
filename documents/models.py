@@ -842,7 +842,7 @@ def sync_reviewer_rows(tournament, *, revoked=None) -> None:
 def _sync_coverage_in(league_ids) -> None:
     """Re-read who covers which team in the documents of ``league_ids`` (the assignments of a
     revoked reviewer are gone)."""
-    from documents.reviewers import sync_coverage
+    from documents.coverage import sync_coverage
 
     for config in Document.objects.filter(league_id__in=league_ids):
         sync_coverage(config)

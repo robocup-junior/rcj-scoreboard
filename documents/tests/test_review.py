@@ -291,12 +291,29 @@ def test_validate_payload_rejects_bad_scale_bounds(least, most):
     assert any("scale_least" in e and "scale_most" in e for e in errors)
 
 
-@pytest.mark.parametrize("weight", [-1, -0.5, "not-a-number"])
+@pytest.mark.parametrize(
+    "weight", [-1, -0.5, "not-a-number", float("nan"), float("inf"), 10000, 123456]
+)
 def test_validate_payload_rejects_bad_weight(weight):
     payload = _valid_payload()
     payload[0]["weight"] = weight
     errors = validate_review_blocks_payload(payload)
     assert any("'weight' must be a non-negative number" in e for e in errors)
+
+
+def test_validate_payload_accepts_the_largest_weight_the_column_holds():
+    payload = _valid_payload()
+    payload[0]["weight"] = 9999.99
+    assert validate_review_blocks_payload(payload) == []
+
+
+def test_validate_payload_rejects_titles_longer_than_their_columns():
+    payload = _valid_payload()
+    payload[0]["title"] = "x" * 201
+    payload[0]["questions"][0]["title"] = "y" * 301
+    errors = validate_review_blocks_payload(payload)
+    assert any("Block 1: 'title' must be at most 200" in e for e in errors)
+    assert any("question 1: 'title' must be at most 300" in e for e in errors)
 
 
 # ---------------------------------------------------------------------------

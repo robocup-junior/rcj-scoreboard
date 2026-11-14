@@ -12,7 +12,10 @@ Soccer: "documents are worth N points").
 from collections import defaultdict
 from decimal import Decimal
 
-from documents.models import MINIMUM_REVIEWER, Document, Review, ReviewAssignment, Reviewer
+from django.db.models import prefetch_related_objects
+
+from documents.coverage import counting_reviews_qs
+from documents.models import MINIMUM_REVIEWER, Document
 
 #: How far the weights may be from 100 (they are typed with two decimals).
 TOLERANCE = Decimal("0.01")
@@ -81,57 +84,30 @@ def normalized_percent(document: Document, entry: dict) -> Decimal:
     return entry["score"] * 100
 
 
-def league_document_score(league) -> dict[int, Decimal]:
+def league_document_score(league, documents=None, scores=None) -> dict[int, Decimal]:
     """``{team_id: 0-100}``: sum of weight/100 x normalized score over the counting documents. A
-    team without a score for a document gets 0 for it."""
-    documents = counting_documents(league)
-    weights = effective_weights(league)
+    team without a score for a document gets 0 for it. ``documents`` (``counting_documents``)
+    and ``scores`` (``{document pk: compute_document_scores(document)}``) when the caller
+    already has them."""
+    if documents is None:
+        documents = counting_documents(league)
+    weights = effective_weights(league, documents)
     total = {pk: Decimal(0) for pk in league.teams.values_list("pk", flat=True)}
     for document in documents:
-        for team_id, entry in compute_document_scores(document).items():
+        entries = scores[document.pk] if scores else compute_document_scores(document)
+        for team_id, entry in entries.items():
             total[team_id] += weights[document.pk] / 100 * normalized_percent(document, entry)
     return total
 
 
-def assigned_pairs(documents) -> dict[int, set[tuple[int, int | None]]]:
-    """``{document pk: {(reviewer user pk, team pk | None)}}`` of the documents' assignments
-    (``None``: every team). Only assigned reviewers cover a document."""
-    pairs = defaultdict(set)
-    for document_id, user_id, team_id in ReviewAssignment.objects.filter(
-        review_block__document__in=documents
-    ).values_list("review_block__document_id", "reviewer__user_id", "team_id"):
-        pairs[document_id].add((user_id, team_id))
-    return pairs
-
-
-def covers(pairs, user_id, team_id) -> bool:
-    """Whether ``user_id`` is assigned to ``team_id``'s hand-in, given a document's ``pairs``."""
-    return (user_id, None) in pairs or (user_id, team_id) in pairs
-
-
 def _submitted_reviews(document):
-    """``{team_id: (submission, [review, ...])}`` of the teams that handed ``document`` in: the
-    submitted reviews by people who currently hold a reviewer row of the league (drafts, revoked
-    reviewers, declared conflicts and reviewers not assigned to the team do not count: only
-    assigned reviewers cover a document)."""
-    authorized = set(
-        Reviewer.objects.filter(league_id=document.league_id).values_list("user_id", flat=True)
-    )
-    pairs = assigned_pairs([document])[document.pk]
+    """``{team_id: (submission, [review, ...])}`` of the teams that handed ``document`` in: its
+    counting reviews (``coverage.counting_reviews_qs``)."""
     submissions = {s.team_id: s for s in document.submissions.filter(submitted_at__isnull=False)}
-    team_of = {s.pk: s.team_id for s in submissions.values()}
     reviews = defaultdict(list)
     if submissions:
-        for review in Review.objects.filter(
-            submission_id__in=[s.pk for s in submissions.values()],
-            submitted_at__isnull=False,
-            conflict_declared_at__isnull=True,
-            unassigned_at__isnull=True,
-        ):
-            if review.reviewer_id in authorized and covers(
-                pairs, review.reviewer_id, team_of[review.submission_id]
-            ):
-                reviews[review.submission_id].append(review)
+        for review in counting_reviews_qs(submission__document=document):
+            reviews[review.submission_id].append(review)
     return {
         team_id: (submission, reviews.get(submission.pk, []))
         for team_id, submission in submissions.items()
@@ -143,12 +119,15 @@ def _penalty_multiplier(submission):
     return (Decimal(100) - penalty) / Decimal(100)
 
 
+def is_scored(value) -> bool:
+    """Whether a review's score for a question is filled in (0 is a score)."""
+    return value is not None and value != ""
+
+
 def _question_ratings(reviews, question):
     qid = str(question.id)
     return [
-        Decimal(str(review.scores[qid]))
-        for review in reviews
-        if review.scores.get(qid) not in (None, "")
+        Decimal(str(review.scores[qid])) for review in reviews if is_scored(review.scores.get(qid))
     ]
 
 
@@ -273,13 +252,18 @@ def payload_max_points(payload) -> Decimal:
     )
 
 
+def _rubric_questions(document) -> list:
+    """The document's rubric questions in order. Reads the blocks and their questions in at most
+    two queries (none when the caller prefetched ``review_blocks__questions``)."""
+    blocks = list(document.review_blocks.all())
+    prefetch_related_objects(blocks, "questions")
+    return [q for block in blocks for q in block.questions.all()]
+
+
 def document_max_points(document) -> Decimal:
     """The most the document can give: the sum of its rubric questions' tops (0 with no rubric).
     Derived on every read, never stored."""
-    return sum(
-        (question_top(q) for block in document.review_blocks.all() for q in block.questions.all()),
-        Decimal(0),
-    )
+    return sum((question_top(q) for q in _rubric_questions(document)), Decimal(0))
 
 
 def _compute_absolute_scores(document):
@@ -293,8 +277,8 @@ def _compute_absolute_scores(document):
     Returns ``{team_id: {"score": Decimal, "reviewed": bool, "max_points": Decimal}}`` with an
     entry for every team of the league.
     """
-    max_points = document_max_points(document)
-    questions = [q for block in document.review_blocks.all() for q in block.questions.all()]
+    questions = _rubric_questions(document)
+    max_points = sum((question_top(q) for q in questions), Decimal(0))
     reviewed = _submitted_reviews(document)
 
     result = {}

@@ -146,7 +146,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                 entry["roles"].add(grant.role)
                 entry["by"][grant.role] = grant.granted_by
         role_columns = [role for group in role_groups for role in group["roles"]]
-        from documents.reviewers import counting_reviews, no_longer_count
+        from documents.coverage import counting_reviews, no_longer_count
 
         reviewer_sports = {key: sport for sport, key in REVIEWER_ROLES.items()}
         for entry in held.values():

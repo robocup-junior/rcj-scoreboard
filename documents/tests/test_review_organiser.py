@@ -12,9 +12,9 @@ from django.utils import timezone
 
 from core.models import PendingToast, TournamentMembership
 from core.tests.factories import TeamFactory, TournamentFactory, UserFactory, make_rescue_league
+from documents.coverage import counting_reviews, dropped_by_removal, sync_coverage
 from documents.models import Review, ReviewAssignment, Reviewer
 from documents.review_todo import rows_for
-from documents.reviewers import counting_reviews, dropped_by_removal, sync_coverage
 from documents.scoring import compute_document_scores
 from documents.submissions import submission_rows
 from documents.tests.factories import (
@@ -106,16 +106,22 @@ def _scores(world):
 # -- reopen ---------------------------------------------------------------
 
 
-def test_host_reopens_review_scores_kept_and_reviewer_emailed(client, world):
+def test_host_reopens_review_scores_kept_and_reviewer_emailed_after_commit(
+    client, world, django_capture_on_commit_callbacks
+):
     review = _review(world)
     client.force_login(world["host"])
 
-    response = client.post(_url(world, "reopen"), {"reviewer": world["user"].pk}, follow=True)
+    with django_capture_on_commit_callbacks(execute=False) as callbacks:
+        response = client.post(_url(world, "reopen"), {"reviewer": world["user"].pk}, follow=True)
+    assert mail.outbox == []  # nothing is sent while the tournament lock is held
+    for callback in callbacks:
+        callback()
 
     review.refresh_from_db()
     assert review.submitted_at is None and review.reopened_at is not None
     assert review.scores == {str(world["question"].id): 4}
-    assert f"Review reopened. {world['user'].email} was told." in _messages(response)
+    assert f"Review reopened. {world['user'].email} will be told." in _messages(response)
     (message,) = mail.outbox
     assert message.to == [world["user"].email]
     assert "Your review of Alpha (TDP) was reopened. You can change it and submit again." in (
@@ -582,6 +588,7 @@ def test_role_regrant_then_assignment_reopens_review_when_team_resubmitted_meanw
 
 def test_reviewer_without_assignment_does_not_see_opens_or_scores_the_document(client, world):
     review = _review(world)  # made before the reviewer stopped being assigned
+    sync_coverage(world["config"])  # what removing the assignment does
     client.force_login(world["user"])
 
     assert rows_for(world["user"], world["config"]) == []

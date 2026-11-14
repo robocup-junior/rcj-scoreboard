@@ -43,35 +43,34 @@ from documents.models import (
     Submission,
     SubmissionFile,
 )
-from documents.review_changes import changed_block_ids, reopen_returned
+from documents.review_changes import REOPEN_FIELDS, changed_block_ids, reopen, reopen_returned
 from documents.review_mail import notify_reopen_request, send_reopened
 from documents.review_todo import (
     neighbours,
     next_unfinished,
     review_cards,
+    review_path,
     review_state,
     rows_for,
 )
-from documents.scoring import _question_average, allowed_scores, question_top
+from documents.scoring import _question_average, allowed_scores, is_scored, question_top
 from documents.submissions import ReviewerProgress
 
 
-def review_path(page, tournament, league, *, pk, **extra):
-    """URL of a review page (``team``, ``file``) of the document ``pk``."""
-    kwargs = {"slug": tournament.slug, "abbrev": league.abbrev, "pk": pk, **extra}
-    return reverse(f"documents:review_{page}", kwargs=kwargs)
-
-
-class _ReviewerRequiredMixin(RoleRequiredMixin, LeagueScopedMixin):
-    """Users who review in this league (a ``Reviewer`` row). Organizers who do not review get
-    403: they read reviews on the Open view. ``self.config`` is the document of the ``pk`` URL
-    kwarg, one of this league's (404 for any other)."""
-
-    required_role = "document reviewers"
+class _LeagueDocumentMixin(LeagueScopedMixin):
+    """``self.config``: the document of the ``pk`` URL kwarg, one of this league's (404 for any
+    other)."""
 
     @cached_property
     def config(self):
         return get_object_or_404(Document, league=self.league, pk=self.kwargs["pk"])
+
+
+class _ReviewerRequiredMixin(RoleRequiredMixin, _LeagueDocumentMixin):
+    """Users who review in this league (a ``Reviewer`` row). Organizers who do not review get
+    403: they read reviews on the Open view."""
+
+    required_role = "document reviewers"
 
     def review_page(self, page, **extra):
         return review_path(page, self.tournament, self.league, pk=self.config.pk, **extra)
@@ -182,19 +181,15 @@ NEWER_VERSION_MESSAGE = (
 OUTDATED_PAGE_MESSAGE = "This page is out of date. Reload it, then submit again."
 
 
-def save_review_item(review, allowed_block_ids, config, kind, key, value) -> None:
+def save_review_item(review, rows, allowed_block_ids, config, kind, key, value) -> None:
     """Apply one change to ``review`` in memory (the caller saves): ``kind="score"`` sets or, for
     an empty ``value``, removes the score of question ``key``; ``kind="comment"`` does the same
     for the comment of rubric section ``key`` (or ``"overall"``). Only sections the reviewer is
-    assigned to (``allowed_block_ids``) can be touched; anything else raises
-    ``ReviewRejected``."""
+    assigned to (``allowed_block_ids``; ``rows``: ``_review_questions`` of them) can be touched;
+    anything else raises ``ReviewRejected``."""
     if kind == "score":
         question = next(
-            (
-                row["question"]
-                for row in _review_questions(config, allowed_block_ids)
-                if str(row["question"].id) == str(key)
-            ),
+            (row["question"] for row in rows if str(row["question"].id) == str(key)),
             None,
         )
         if question is None:
@@ -258,7 +253,7 @@ class _ReviewTeamMixin(_ReviewerRequiredMixin):
 
     def submitted_team(self):
         """``(team, submission)`` of the URL: 404 unless the team handed in a version."""
-        team = get_object_or_404(Team, pk=self.kwargs["team_pk"], league=self.league)
+        team = self._team()
         return team, self.submission_of(team)
 
     def submission_of(self, team):
@@ -267,10 +262,13 @@ class _ReviewTeamMixin(_ReviewerRequiredMixin):
             raise Http404("This team has not submitted this document.")
         return submission
 
+    def _team(self):
+        return get_object_or_404(Team, pk=self.kwargs["team_pk"], league=self.league)
+
     def load_team(self, request):
         """``(team, submission, allowed_block_ids)``: the sections the caller is assigned to for
         this team (403 with none). Writes nothing."""
-        team = get_object_or_404(Team, pk=self.kwargs["team_pk"], league=self.league)
+        team = self._team()
         _refuse_if_conflicted(request.user, self.config, team)
         submission = self.submission_of(team)
         allowed_block_ids = _assigned_block_ids(request.user, self.config, team=team)
@@ -295,19 +293,8 @@ class ReviewFormView(_ReviewTeamMixin, View):
         ).first() or Review(submission=submission, reviewer=request.user)
         return self._render(request, team, submission, review, allowed_block_ids=allowed_block_ids)
 
-    def _render(
-        self,
-        request,
-        team,
-        submission,
-        review,
-        *,
-        rows=None,
-        errors=None,
-        status=200,
-        allowed_block_ids,
-    ):
-        rows = rows if rows is not None else _review_questions(self.config, allowed_block_ids)
+    def _render(self, request, team, submission, review, *, allowed_block_ids):
+        rows = _review_questions(self.config, allowed_block_ids)
         # The team's submitted hand-in, read-only. The team's draft is never shown.
         newest = submission.submitted_version()
         answer_blocks = render_blocks(self.config, submission, newest)
@@ -318,7 +305,6 @@ class ReviewFormView(_ReviewTeamMixin, View):
         )
         for block in answer_blocks:
             block["changed"] = block["block_id"] in changed
-        errors = errors or {}
         tournament_archived = self.tournament.is_archived
         back_url, back_label = self.my_reviews_url(), "My reviews"
         todo = rows_for(request.user, self.config)
@@ -329,7 +315,6 @@ class ReviewFormView(_ReviewTeamMixin, View):
                 "question": row["question"],
                 "block": row["block"],
                 "value": review.scores.get(str(row["question"].id), ""),
-                "errors": errors.get(str(row["question"].id)) or [],
             }
             for row in rows
         ]
@@ -361,15 +346,13 @@ class ReviewFormView(_ReviewTeamMixin, View):
                 ],
                 "changed": newer,
                 "changed_count": len(changed),
-                "newest_late": bool(newest and newest.late),
-                "version_id": newest.pk if newest else "",
+                "newest_late": newest.late,
+                "version_id": newest.pk,
                 "answer_blocks": answer_blocks,
-                "form_errors": errors.get("__all__") or [],
                 "is_reviewer": not tournament_archived,
                 "ask_reopen_url": self.review_page("ask_reopen", team_pk=team.pk),
                 "conflict_url": self.review_page("conflict", team_pk=team.pk),
             },
-            status=status,
         )
 
 
@@ -377,24 +360,26 @@ class _ReviewWriteView(_ReviewTeamMixin, View):
     """A JSON write on one team's review: refused for the unassigned (403), committed under the
     tournament lock (an archived tournament answers 423), the review row created only here."""
 
-    def _json(self, request):
-        try:
-            body = json.loads(request.body)
-        except ValueError:
-            body = None
-        if not isinstance(body, dict):
-            raise ReviewRejected("Could not read the request.")
-        return body
-
     @staticmethod
-    def _shown_version(request) -> str | None:
-        """The ``version`` (pk of the newest version the page showed) of a JSON body; ``None``
-        when the caller does not say (no body, not a JSON object, no ``version``)."""
+    def _body(request) -> dict | None:
+        """The JSON object posted, ``None`` when the body is not one."""
         try:
             body = json.loads(request.body)
         except ValueError:
             return None
-        shown = body.get("version") if isinstance(body, dict) else None
+        return body if isinstance(body, dict) else None
+
+    def _json(self, request) -> dict:
+        body = self._body(request)
+        if body is None:
+            raise ReviewRejected("Could not read the request.")
+        return body
+
+    @staticmethod
+    def _shown_version(body) -> str | None:
+        """The ``version`` (pk of the newest version the page showed) of a JSON object body;
+        ``None`` when the caller does not say (no body, not a JSON object, no ``version``)."""
+        shown = body.get("version") if body else None
         return None if shown in (None, "") else str(shown)
 
     def _write(self, request, apply):
@@ -425,12 +410,14 @@ class ReviewSaveView(_ReviewWriteView):
             body = self._json(request)
             newest = review.submission.submitted_version()
             if review.reviewed_version_id is None:
-                shown = self._shown_version(request)
+                shown = self._shown_version(body)
                 if shown is not None and shown != str(newest.pk):
                     transaction.set_rollback(True)  # a review created by this call is not kept
                     return JsonResponse({"error": NEWER_VERSION_MESSAGE}, status=409)
+            rows = _review_questions(self.config, allowed_block_ids)
             save_review_item(
                 review,
+                rows,
                 allowed_block_ids,
                 self.config,
                 body.get("kind"),
@@ -440,7 +427,6 @@ class ReviewSaveView(_ReviewWriteView):
             if review.reviewed_version_id is None:
                 review.reviewed_version = newest
             review.save()
-            rows = _review_questions(self.config, allowed_block_ids)
             scored = sum(1 for row in rows if str(row["question"].id) in review.scores)
             return JsonResponse({"saved": True, "scored": scored, "total": len(rows)})
 
@@ -457,7 +443,7 @@ class ReviewSubmitView(_ReviewWriteView):
     @locks_tournament
     def post(self, request, *args, **kwargs):
         def apply(review, allowed_block_ids):
-            shown = self._shown_version(request)
+            shown = self._shown_version(self._body(request))
             if shown is None or shown != str(review.submission.submitted_version().pk):
                 transaction.set_rollback(True)  # a review created by this call is not kept
                 message = NEWER_VERSION_MESSAGE if shown else OUTDATED_PAGE_MESSAGE
@@ -485,16 +471,12 @@ def _status_url(view) -> str:
     return reverse("documents:submissions", kwargs={"slug": view.tournament.slug})
 
 
-class _OrganizerReviewView(CapabilityRequiredMixin, LeagueScopedMixin, View):
+class _OrganizerReviewView(CapabilityRequiredMixin, _LeagueDocumentMixin, View):
     """A POST by those who set up this league's documents on one reviewer's review of a team:
     ``reviewer`` (a user pk) of the URL's team and document."""
 
     required_caps = Cap.DOCS_CONFIGURE
     http_method_names = ["post"]
-
-    @cached_property
-    def config(self):
-        return get_object_or_404(Document, league=self.league, pk=self.kwargs["pk"])
 
     def review(self):
         raw = self.request.POST.get("reviewer", "")
@@ -524,20 +506,14 @@ class ReviewReopenView(_OrganizerReviewView):
         if not review.submitted_at or review.conflict_declared_at or review.unassigned_at:
             return HttpResponse("That review is not submitted.", status=409)
         now = timezone.now()
-        review.submitted_at = None
-        review.reopened_at = now
-        review.reopen_requested_at = None
-        review.save(
-            update_fields=["submitted_at", "reopened_at", "reopen_requested_at", "updated_at"]
-        )
+        reopen(review, now)
+        review.save(update_fields=[*REOPEN_FIELDS, "updated_at"])
         team = review.submission.team
         url = review_path("team", self.tournament, self.league, pk=self.config.pk, team_pk=team.pk)
-        told = send_reopened(request, review, team, self.config, url)
-        email = review.reviewer.email
-        if told:
-            messages.success(request, f"Review reopened. {email} was told.")
-        else:
-            messages.warning(request, f"Review reopened. The message to {email} could not be sent.")
+        # After the tournament lock is released: a slow mail server must not hold it, and a
+        # rolled-back reopen must not tell the reviewer.
+        transaction.on_commit(lambda: send_reopened(request, review, team, self.config, url))
+        messages.success(request, f"Review reopened. {review.reviewer.email} will be told.")
         return self.back()
 
 
@@ -567,7 +543,6 @@ class ReviewAskReopenView(_ReviewTeamMixin, View):
     no email, once until it is reopened."""
 
     http_method_names = ["post"]
-    required_role = "document reviewers"
 
     @locks_tournament
     def post(self, request, *args, **kwargs):
@@ -595,7 +570,6 @@ class ReviewConflictView(_ReviewTeamMixin, View):
 
     http_method_names = ["post"]
     REASON_MAX_LENGTH = 300
-    required_role = "document reviewers"
 
     @locks_tournament
     def post(self, request, *args, **kwargs):
@@ -620,7 +594,7 @@ class ReviewConflictView(_ReviewTeamMixin, View):
         return redirect(reverse("documents:my_reviews", kwargs={"slug": self.tournament.slug}))
 
 
-class ReviewOverviewView(CapabilityRequiredMixin, LeagueScopedMixin, View):
+class ReviewOverviewView(CapabilityRequiredMixin, _LeagueDocumentMixin, View):
     """The organizers' read-only "Open" page of one team's hand-in: the newest submitted version
     beside a table of every reviewer's scores (one column each, plus the average of the reviews
     that count) and comments. Reviews that do not count (a declared conflict, an unassigned or
@@ -629,10 +603,6 @@ class ReviewOverviewView(CapabilityRequiredMixin, LeagueScopedMixin, View):
 
     required_caps = Cap.DOCS_CONFIGURE
     template_name = "documents/review_overview.html"
-
-    @cached_property
-    def config(self):
-        return get_object_or_404(Document, league=self.league, pk=self.kwargs["pk"])
 
     def get(self, request, *args, **kwargs):
         team = get_object_or_404(Team, pk=self.kwargs["team_pk"], league=self.league)
@@ -706,11 +676,11 @@ class ReviewOverviewView(CapabilityRequiredMixin, LeagueScopedMixin, View):
                     else "No longer a reviewer"
                 )
             scores = (review.scores if review else None) or {}
-            answered = sum(1 for q in all_questions if scores.get(q) not in (None, ""))
+            answered = sum(1 for q in all_questions if is_scored(scores.get(q)))
             if review and review.conflict_declared_at:
                 state = "conflict_declared"
             else:
-                state = review_state(review, newest.pk if newest else None, answered)
+                state = review_state(review, newest.pk, answered)
             mine = [
                 q for block_id in assigned.get(user.pk, ()) for q in questions_of.get(block_id, ())
             ]
