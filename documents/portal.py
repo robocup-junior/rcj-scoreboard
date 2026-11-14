@@ -344,7 +344,7 @@ class TeamPortalScheduleView(TeamPortalMixin, View):
             self.template_name,
             self.portal_context(
                 schedule=team_schedule(self.team, include_results=True),
-                # The team's own calendar link (W-7): shown here, made from here.
+                # The team's own calendar link: shown here, made from here.
                 calendar=team_calendar(request, self.team),
                 calendar_action_url=reverse(
                     "portal:calendar",
@@ -381,8 +381,8 @@ class AutosaveSettingView(TeamPortalMixin, View):
 
 class TeamPortalCalendarView(TeamPortalMixin, View):
     """POST ``action`` = create / rotate / revoke the team's own calendar link, from its portal,
-    as My teams does it: a team's feed is public-facing, so only a host replaces or turns it off
-    (D-V3-8). Under the tournament lock, so an archived tournament refuses it."""
+     as My teams does it: a team's feed is public-facing, so only a host replaces or turns it off
+    . Under the tournament lock, so an archived tournament refuses it."""
 
     http_method_names = ["post"]
 

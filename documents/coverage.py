@@ -121,10 +121,3 @@ class RemovalPreview:
             for user_id, review_team in self.reviews
             if user_id == reviewer.user_id and not covers(pairs, user_id, review_team)
         )
-
-
-def dropped_by_removal(reviewer, config, team=None) -> int:
-    """How many submitted, counting reviews by ``reviewer`` (a ``Reviewer``) of ``config`` stop
-    counting when their assignment is removed: all of them (``team=None``), the all-teams one
-    (``"all"``) or one team's."""
-    return RemovalPreview(config).dropped(reviewer, team)

@@ -31,8 +31,8 @@ def test_add_from_template_hand_in_as_team_review_page_and_ranking(host_page, sm
     assert f"/team/{team.pk}/" in href
     page.goto(f"/t/{slug}/team/{team.pk}/documents/{document.pk}/")
     expect(page.get_by_text("You are viewing as Wolves")).to_be_visible()
-    # The page's own form is rebuilt in the portal redesign; until then the answer and the
-    # Submit go through the JSON endpoints the page will call.
+    # The answer and the Submit go through the JSON endpoints on purpose; the page's own form
+    # is covered by test_portal_flow.py.
     token = next(c["value"] for c in page.context.cookies() if c["name"] == "csrftoken")
     headers = {"X-CSRFToken": token, "Content-Type": "application/json"}
     base = f"/t/{slug}/team/{team.pk}/documents/{document.pk}/"

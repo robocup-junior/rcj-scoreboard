@@ -134,7 +134,7 @@ def validate_review_blocks_payload(blocks):
                     )
                 elif not all(_is_whole_number(level["points"]) for level in levels):
                     # A reviewer's score is a whole number, so a level worth 0.5 could never
-                    # be picked (V4-10).
+                    # be picked.
                     errors.append(f"{qprefix}: the points of a level must be whole numbers.")
                 elif len({level["points"] for level in levels}) != len(levels):
                     errors.append(f"{qprefix}: two levels give the same points.")

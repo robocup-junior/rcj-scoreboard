@@ -1,4 +1,4 @@
-"""P-M1': what differs from its type, and the update from the template."""
+"""What differs from its type, and the update from the template."""
 
 from datetime import timedelta
 

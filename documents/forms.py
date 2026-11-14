@@ -87,7 +87,7 @@ def _question_shape(blocks):
     """What the host can have changed in the team-facing questions: titles, ids, types and
     the required flag. The visual builder adds keys the catalogue questions lack (block
     weight, description, max length), so a plain ``==`` never matched after a visual save
-    and a hand-in mode change kept the old mode's questions (V4-2)."""
+    and a hand-in mode change kept the old mode's questions."""
     return [
         (
             block.get("block_id"),
@@ -101,7 +101,7 @@ def _question_shape(blocks):
     ]
 
 
-#: Pre-filled in the file-formats box when a material has none, so a file hand-in saves
+#: Pre-filled in the file-formats box when a document has none, so a file hand-in saves
 #: without the host having to know the names.
 DEFAULT_FILE_FORMATS = ("pdf", "png", "jpg", "webp", "mp4", "zip")
 
@@ -273,7 +273,7 @@ class _SettingsForm(forms.ModelForm):
 
     def clean(self):
         cleaned = super().clean()
-        # An empty list used to fall back to pdf-only at upload time without saying so (V4-24).
+        # An empty list used to fall back to pdf-only at upload time without saying so.
         if (
             cleaned.get("hand_in") == Document.HandIn.FILE
             and "formats" in cleaned

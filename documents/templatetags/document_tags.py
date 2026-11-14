@@ -7,7 +7,6 @@ from django import template
 from documents.deadlines import deadline_html, deadline_shortcuts
 from documents.review import inline_type
 from documents.review_todo import review_path
-from documents.reviewers import reviewers_path
 from documents.scoring import allowed_scores, level_ranges
 
 register = template.Library()
@@ -33,14 +32,6 @@ def review_url(context, page, league, **extra):
     match = getattr(context.get("request"), "resolver_match", None)
     pk = extra.pop("pk", None) or match.kwargs["pk"]
     return review_path(page, context["tournament"], league, pk=pk, **extra)
-
-
-@register.simple_tag(takes_context=True)
-def reviewers_url(context, pk=None):
-    """URL of the Reviewers tab narrowed to the document the current request is about (or
-    ``pk=``)."""
-    match = getattr(context.get("request"), "resolver_match", None)
-    return reviewers_path(context["tournament"], document=pk or match.kwargs["pk"])
 
 
 @register.filter(name="levels_json")

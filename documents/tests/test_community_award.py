@@ -1,4 +1,4 @@
-"""P-M12: the community award vote as a hand-in item: the template, the choice question, the team
+"""The community award vote as a hand-in item: the template, the choice question, the team
 import endpoint, and its place in the Answers tab. (How a team picks and posts its choice is the
 portal's, tested with it.)"""
 

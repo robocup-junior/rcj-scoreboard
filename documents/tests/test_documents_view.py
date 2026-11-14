@@ -1,4 +1,4 @@
-"""P-M6': the materials view: tabs, the deadline bar, inline cells, the league prompts."""
+"""The documents view: tabs, the deadline bar, inline cells, the league prompts."""
 
 import datetime
 import re

@@ -1,4 +1,4 @@
-"""#402 PR4: soccer materials hub, per-material config, link and file hand-ins."""
+"""Soccer documents hub, per-document config, link and file hand-ins."""
 
 import datetime
 import json
@@ -161,7 +161,7 @@ def test_hub_needs_the_documents_capability(client, tournament, league, hub_url)
     assert client.get(hub_url).status_code == 403
 
 
-def test_any_material_can_be_switched_off_including_video(client, host, league):
+def test_any_document_can_be_switched_off_including_video(client, host, league):
     config, _ = seed_item(league, "video")
     url = _config_url(league, "video")
     assert client.get(url).status_code == 200
@@ -267,7 +267,7 @@ def test_file_hand_in_follows_the_configured_formats_and_size(league):
 
 
 def test_saving_an_item_keeps_one_row_and_renames_it(client, host, tournament, league):
-    """P-M1: the settings page edits the existing row; a new name must be unique."""
+    """The settings page edits the existing row; a new name must be unique."""
     config, _ = seed_item(league, "tdp")
     seed_item(league, "poster")
     url = _config_url(league, "tdp")

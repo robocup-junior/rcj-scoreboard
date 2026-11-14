@@ -12,7 +12,7 @@ from django.utils import timezone
 
 from core.models import PendingToast, TournamentMembership
 from core.tests.factories import TeamFactory, TournamentFactory, UserFactory, make_rescue_league
-from documents.coverage import counting_reviews, dropped_by_removal, sync_coverage
+from documents.coverage import RemovalPreview, counting_reviews, sync_coverage
 from documents.models import Review, Reviewer
 from documents.review_todo import rows_for
 from documents.scoring import compute_document_scores
@@ -437,7 +437,7 @@ def test_unassign_reviewer_from_team_drops_their_scores_for_that_team_only(world
     _review(world)
     _review(world, submission=world["other_submission"])
 
-    assert dropped_by_removal(world["reviewer"], world["config"], world["team"]) == 1
+    assert RemovalPreview(world["config"]).dropped(world["reviewer"], world["team"]) == 1
     unassign_reviewer(mine)
 
     scores = _scores(world)
@@ -488,11 +488,11 @@ def test_unassigned_review_kept_not_deleted(world):
     assert Review.objects.filter(pk=review.pk).exists()
 
 
-def test_dropped_by_removal_counts_everything_when_the_last_assignment_goes(world):
+def test_removal_preview_counts_everything_when_the_last_assignment_goes(world):
     _assign(world)
     _review(world)
     _review(world, submission=world["other_submission"])
-    assert dropped_by_removal(world["reviewer"], world["config"], None) == 2
+    assert RemovalPreview(world["config"]).dropped(world["reviewer"], None) == 2
 
 
 def test_reviewers_tab_remove_warns_with_count(client, world):

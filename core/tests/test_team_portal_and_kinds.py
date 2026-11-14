@@ -1,4 +1,4 @@
-"""W3-E2 / E3: the team portal, the red person-change
+"""The team portal, the red person-change
 confirmation, the page-level New team, and the editable contact kinds."""
 
 from datetime import timedelta

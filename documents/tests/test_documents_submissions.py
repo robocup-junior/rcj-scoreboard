@@ -1,4 +1,4 @@
-"""P-M7: the hand-in filter page and its prefill of the mail compose page."""
+"""The hand-in filter page and its prefill of the mail compose page."""
 
 import datetime
 

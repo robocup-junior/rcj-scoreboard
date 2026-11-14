@@ -46,11 +46,11 @@ class FolderRules:
         return Cap.TEAM_RESOURCES in self.staff.caps(league)
 
     def can_use_everyone(self):
-        """The Everyone folder is for hosts only (MAT-12 c)."""
+        """The Everyone folder is for hosts only."""
         return self.staff.everything
 
     def can_use_sport(self, sport):
-        """A sport folder: hosts and that sport's committee (MAT-13 a)."""
+        """A sport folder: hosts and that sport's committee."""
         return sport in League.Type.values and Cap.TEAM_RESOURCES in self.staff.caps(sport=sport)
 
 

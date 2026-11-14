@@ -1,4 +1,4 @@
-"""The Documents hub and the document settings pages (#402, #529).
+"""The Documents hub and the document settings pages.
 
 One hub for every sport: a card per league, a row per document, with the host's setup of each
 document (requirement, hand-in mode, deadline, late rule, rubric, ranking weight). A league has the documents its host adds; nothing is added by itself.

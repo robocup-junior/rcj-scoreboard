@@ -1,4 +1,4 @@
-"""#402: one reviewer role per sport, each mirrored into its own sport's leagues."""
+"""One reviewer role per sport, each mirrored into its own sport's leagues."""
 
 import pytest
 from django.urls import reverse

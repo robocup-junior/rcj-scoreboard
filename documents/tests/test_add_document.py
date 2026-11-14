@@ -1,4 +1,4 @@
-"""P-M1 / P-M2 / P-M1': the standard hand-in items are rows, seeded by the button only; Add item offers the rest."""
+"""The standard hand-in items are rows, seeded by the button only; Add item offers the rest."""
 
 import pytest
 from django.urls import reverse

@@ -1,4 +1,4 @@
-"""P-M5: the item description with attached Cabinet files and the picker."""
+"""The item description with attached Cabinet files and the picker."""
 
 import json
 

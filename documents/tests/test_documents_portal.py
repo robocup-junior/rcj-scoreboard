@@ -65,7 +65,7 @@ def _submit(client, team):
     return portal_submit(client, _url(team, "video", name="submit"))
 
 
-def test_home_lists_the_materials_that_are_on(client, team):
+def test_home_lists_the_documents_that_are_on(client, team):
     _set(team, "video", requirement="optional")
     page = client.get(_url(team, None, name="documents"))
     assert page.status_code == 200
@@ -135,7 +135,7 @@ def test_portal_card_shows_the_deadline_in_the_tournament_timezone(client, team)
     assert "Due" in html and "Sat 20 Nov 18:00 Europe/Berlin" in html
 
 
-def test_off_material_is_not_found_and_a_bad_link_is_refused(client, team):
+def test_off_document_is_not_found_and_a_bad_link_is_refused(client, team):
     _set(team, "video", requirement="off")
     assert client.get(_url(team, "video")).status_code == 404
     _set(team, "video", requirement="optional")

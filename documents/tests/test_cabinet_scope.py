@@ -1,4 +1,4 @@
-"""P-M4: the Cabinet's Everyone folder (hosts) and sport folders (hosts and that sport's
+"""The Cabinet's Everyone folder (hosts) and sport folders (hosts and that sport's
 committee); each sport's page lists only its own leagues."""
 
 import pytest

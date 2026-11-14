@@ -375,7 +375,7 @@ class Document(models.Model):
     name = models.CharField(max_length=120, blank=True, default="")
     #: What the team reads on its form (sanitized rich text, ``core.richtext``).
     description = models.TextField(blank=True, default="")
-    #: Cabinet files the description links to (rebuilt on every save of the item; P-M5).
+    #: Cabinet files the description links to (rebuilt on every save of the item).
     linked_files = models.ManyToManyField(
         "documents.CabinetFile", blank=True, related_name="linked_by_items"
     )
@@ -398,7 +398,7 @@ class Document(models.Model):
     default_deadline = models.DateTimeField(null=True, blank=True)
     #: The zone the host read and typed ``default_deadline`` in: ``"aoe"`` (Anywhere on Earth,
     #: UTC-12), an IANA name such as ``"Europe/Berlin"``, or blank for the tournament's zone.
-    #: Only changes how the deadline is shown and typed (P-M13').
+    #: Only changes how the deadline is shown and typed.
     deadline_zone = models.CharField(max_length=64, blank=True, default="")
     late_policy = models.CharField(
         max_length=12, choices=LatePolicy.choices, default=LatePolicy.ACCEPT_LATE
@@ -458,7 +458,7 @@ class Document(models.Model):
 
     @property
     def is_unscored(self) -> bool:
-        """An unscored submission (V4-16): collected and reviewed, but it gives no number and
+        """An unscored submission: collected and reviewed, but it gives no number and
         does not feed the ranking. Stored in ``scoring`` next to the other scoring settings."""
         return bool((self.scoring or {}).get("unscored"))
 
@@ -591,7 +591,7 @@ class Submission(models.Model):
         )
 
     def record_version(self, *, saved_by=None, late=False, at=None):
-        """Keep the current answers and file list as a new ``SubmissionVersion`` (C-MAT-1).
+        """Keep the current answers and file list as a new ``SubmissionVersion``.
         Called on Submit; the files stay in storage while a version refers
         to them (see ``_delete_submission_file``)."""
         files = [
@@ -606,10 +606,6 @@ class Submission(models.Model):
             answers=dict(self.answers),
             files=files,
         )
-
-    def on_time_version(self):
-        """The last version saved before the deadline (None when there is none)."""
-        return self.versions.filter(late=False).order_by("-saved_at", "-pk").first()
 
     def submitted_version(self):
         """The newest version: what the team last submitted (None = never submitted). Reviews,
@@ -631,7 +627,7 @@ class Submission(models.Model):
 
 
 class SubmissionVersion(models.Model):
-    """One submitted state of a team hand-in (C-MAT-1): the answers and the file list as
+    """One submitted state of a team hand-in: the answers and the file list as
     submitted, with when, by whom (``saved_by`` is the staff member who submitted it viewing as
     the team, None when a team contact did) and whether it was after the deadline. ``files`` is
     ``[{"question_id", "name", "original_name"}]``, ``name`` being the storage name. The newest
@@ -1028,7 +1024,7 @@ class ReviewAssignment(models.Model):
 
 
 for _model, _path in (
-    # Team documents and their review (#402): the answers are logged in full (the old text
+    # Team documents and their review: the answers are logged in full (the old text
     # must stay available); the Activity page shows long values collapsed.
     (Document, "tournament"),
     (SubmissionFile, "submission__team__league__tournament"),

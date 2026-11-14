@@ -147,7 +147,7 @@ ALLOWED_JS: dict[str, str] = {
     "unsaved edits); its league filter is the pick list",
 }
 
-_NOT_ENTITY_ENUM = f"{_D} D-15: a short list of options, not a team, league, discipline, volunteer, referee, field or region"
+_NOT_ENTITY_ENUM = f"{_D} a short list of options, not a team, league, discipline, volunteer, referee, field or region"
 NOT_ENTITY: dict[str, str] = {
     "form:OrganizerRequestForm.region": "conversion pending: PickList only supports multiple choices; region must stay single-choice",
     "form:OrganizerRequestForm.timezone": "W3-FU-6 FU6-NEW-ZONE, tentatively accepted 2026-11-10",
@@ -170,10 +170,10 @@ NOT_ENTITY: dict[str, str] = {
     **{
         f"tpl:templates/{path}": reason
         for path, reason in {
-            "activity/_filter_controls.html:source": f"{_D} D-15: Source is a short list of kinds (MV-1 a keeps it single)",
-            "documents/_type_filter_controls.html:audience": f"{_D} D-15: For is Everyone plus the sports, a short list (user OK 2026-11-13)",
-            "documents/_type_list.html:audience": f"{_D} D-15: For is Everyone plus the sports, a short list (user OK 2026-11-13)",
-            "activity/_filter_controls.html:what": f"{_D} D-15: What is a short list of kinds",
+            "activity/_filter_controls.html:source": f"{_D} Source is a short list of kinds (MV-1 a keeps it single)",
+            "documents/_type_filter_controls.html:audience": f"{_D} For is Everyone plus the sports, a short list (user OK 2026-11-13)",
+            "documents/_type_list.html:audience": f"{_D} For is Everyone plus the sports, a short list (user OK 2026-11-13)",
+            "activity/_filter_controls.html:what": f"{_D} What is a short list of kinds",
             "calendar/page.html:stage": f"{_D} C-18: a stage, not an entity of the list (the page goes with W3-A15)",
             "calendar/referees.html:experience": "experience level of a referee: a short list",
             "field/_names_editor.html:table_type": "kind of table (1v1, 2v2, other)",
@@ -205,7 +205,7 @@ NOT_ENTITY: dict[str, str] = {
             "documents/_reviewers_controls.html:document": "documents port: a document of the tournament",
             "documents/_status_controls.html:item": "documents port: a document of the tournament",
             "documents/_answers_controls.html:document": "Answers tab: a document of the tournament, like the Status filter (user OK 2026-11-13)",
-            "documents/_answers_controls.html:block": f"{_D} D-15: a block name of a document, a short list (user OK 2026-11-13)",
+            "documents/_answers_controls.html:block": f"{_D} a block name of a document, a short list (user OK 2026-11-13)",
             "documents/_status_controls.html:status": "documents port: hand-in status",
             "documents/hub.html:requirement": "documents port: Required / Optional / Off",
             "documents/hub.html:type": "documents port: a template to add a document from",

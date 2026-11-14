@@ -64,7 +64,7 @@ def builder_seed(saved, form):
     raw_blocks_json = None
     if not form.is_bound and not builder_can_load(saved):
         # Saved blocks the builder cannot read open in the raw editor, not as a blank builder
-        # whose next save would write ``[]`` (V4-23).
+        # whose next save would write ``[]``.
         raw_blocks_json = json.dumps(saved, indent=2)
     if form.is_bound:
         raw = form.data.get("blocks_json") or ""

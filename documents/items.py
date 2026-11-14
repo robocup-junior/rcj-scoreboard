@@ -251,8 +251,8 @@ class DocumentTeamsView(DocumentScopedMixin, TemplateView):
 
 class ImportTeamsView(CapabilityRequiredMixin, TournamentScopedMixin, View):
     """GET: the tournament's teams as JSON for the "Import teams..." dialog of a choice question
-    (P-M12): every team with its league, regions and organizations. The dialog filters them in
-    the page."""
+    : every team with its league, regions and organizations. The dialog filters them in
+     the page."""
 
     required_caps = Cap.DOCS_CONFIGURE
     http_method_names = ["get"]
