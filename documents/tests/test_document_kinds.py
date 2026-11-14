@@ -1,7 +1,6 @@
 """One portal submission per (team, document)."""
 
 import pytest
-from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 
 from core.tests.factories import LeagueFactory, TeamFactory
