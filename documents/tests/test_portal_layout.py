@@ -20,6 +20,7 @@ from documents.tests.factories import (
     REQUIRED_TEXT_QUESTION,
     CabinetFileFactory,
     DocumentFactory,
+    SubmissionFactory,
     team_contact,
 )
 from rescue.tests.factories import RESCUE_STAGE_TYPE_LINE, RescueRunFactory
@@ -66,9 +67,9 @@ def test_overview_counts_submitted_required_documents(client, team):
     assert "Video" in html and "Optional" in html
 
     poster = Document.objects.get(league=team.league, name="Poster")
-    Submission.objects.create(
+    SubmissionFactory(
         team=team, document=poster, answers={"q_text": "x"}, submitted_at=timezone.now()
-    ).record_version()
+    )
     html = _html(client, team, "home")
     assert "1 of 1 submitted" in html and "Handed in" in html
 
@@ -96,6 +97,24 @@ def test_documents_rows_show_the_status(client, team):
     html = _html(client, team, "documents")
     assert "Poster" in html and "Video" in html
     assert "In progress" in html and "Missing" in html
+
+
+def test_an_on_time_hand_in_is_not_called_overdue_after_the_deadline(client, team):
+    poster = Document.objects.get(league=team.league, name="Poster")
+    poster.late_policy = Document.LatePolicy.ACCEPT_LATE
+    poster.default_deadline = timezone.now() - timedelta(days=1)
+    poster.save()
+    SubmissionFactory(
+        team=team,
+        document=poster,
+        answers={"q_text": "x"},
+        submitted_at=timezone.now() - timedelta(days=2),
+    )
+    client.force_login(team_contact(team))
+    html = _html(client, team, "documents")
+    assert "Handed in" in html
+    assert "late hand-ins are accepted" not in html
+    assert "changes are marked late" in html
 
 
 def test_files_are_newest_first_and_new_is_per_person(client, team):

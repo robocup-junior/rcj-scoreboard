@@ -112,6 +112,7 @@ def test_each_type_gets_its_widget(client, team, contact):
     assert 'data-toolbar="light"' in html
     assert "data-word-count" in html and 'data-min="100"' in html and 'data-max="200"' in html
     assert 'type="url"' in html and "data-open-link" in html
+    assert 'for="q-q_url"' in html and 'id="q-q_url"' in html  # the label is tied to its input
     # Up to five options: buttons; more: a dropdown.
     few = html[html.index('data-question-id="q_few"') : html.index('data-question-id="q_many"')]
     assert "portal-chip" in few and "<select" not in few

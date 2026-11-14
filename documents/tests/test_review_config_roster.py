@@ -196,14 +196,15 @@ def test_a_save_returns_to_the_hub_when_nothing_sent_the_host(client):
     assert resp["Location"] == reverse("documents:hub", kwargs={"slug": tournament.slug})
 
 
-def test_a_post_without_rubric_json_leaves_the_rubric_alone(client):
+@pytest.mark.parametrize("posted", [{}, {"rubric_json": ""}, {"rubric_json": "  \n"}])
+def test_a_post_without_rubric_json_leaves_the_rubric_alone(client, posted):
     tournament = TournamentFactory(is_public=False)
     league = make_rescue_league(tournament)
     config, url, data = _editor(tournament, league)
     ReviewBlockFactory(document=config, client_key="kept", title="Kept")
     _host(client, tournament)
 
-    resp = client.post(url, data | {"name": "Renamed", "rubric_json": "  "})
+    resp = client.post(url, data | {"name": "Renamed"} | posted)
 
     assert resp.status_code == 302
     config.refresh_from_db()

@@ -10,6 +10,7 @@ import json
 import factory
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
+from django.utils import timezone
 from PIL import Image
 
 
@@ -292,6 +293,31 @@ def post_review_submit(client, url, submission):
         json.dumps({"version": submission.submitted_version().pk}),
         content_type="application/json",
     )
+
+
+def hand_in(submission, at=None, late=False):
+    """Hand a draft in as it is now (answers and files): stamp it and keep the version Submit
+    keeps. For a draft made earlier whose files are stored afterwards; otherwise pass
+    ``submitted_at`` to ``SubmissionFactory``."""
+    submission.submitted_at = at or timezone.now()
+    submission.late = late
+    submission.save()
+    submission.record_version(late=late, at=submission.submitted_at)
+    return submission
+
+
+def portal_answer(client, url, question_id, value):
+    """Save one answer on the portal's ``answer/`` endpoint ``url``."""
+    return client.post(
+        url,
+        json.dumps({"question_id": question_id, "value": value}),
+        content_type="application/json",
+    )
+
+
+def portal_submit(client, url, payload=None):
+    """Submit the hand-in on the portal's ``submit/`` endpoint ``url``."""
+    return client.post(url, json.dumps(payload or {}), content_type="application/json")
 
 
 def team_contact(team, *, kind="mentor"):

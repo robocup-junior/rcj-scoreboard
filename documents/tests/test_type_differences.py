@@ -8,7 +8,7 @@ from django.utils import timezone
 
 from core.models import TournamentMembership
 from core.richtext import sanitize_host_html
-from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
+from core.tests.factories import TeamFactory, UserFactory
 from documents.forms import DocumentForm
 from documents.models import (
     Document,
@@ -18,15 +18,10 @@ from documents.models import (
     ReviewQuestion,
     Submission,
 )
-from documents.tests.factories import seed_item
+from documents.tests.factories import SubmissionFactory, seed_item
 from documents.types import _fields_of, add_document, type_differences, update_from_template
 
 pytestmark = pytest.mark.django_db
-
-
-@pytest.fixture
-def league():
-    return LeagueFactory(tournament=TournamentFactory(), abbrev="SOC", league_type="soccer")
 
 
 def test_the_diff_is_empty_right_after_seeding(league):
@@ -111,6 +106,8 @@ def _edit_general_blocks_and_rubric(config):
     config.late_penalty_percent = 10
     config.description = "<p>Our own text</p>"
     config.scoring = {"unscored": True}
+    config.hand_in = "link"
+    config.max_file_mb = 1
     config.blocks = [{"block_id": "x", "title": "Ours", "questions": []}]
     config.save()
     question = ReviewQuestion.objects.filter(review_block__document=config).first()
@@ -120,12 +117,6 @@ def _edit_general_blocks_and_rubric(config):
     block = ReviewBlock.objects.filter(document=config).first()
     block.title = "Our block"
     block.save()
-
-
-def _host_client(client, league):
-    user = UserFactory()
-    TournamentMembership.objects.create(user=user, tournament=league.tournament, role="host")
-    client.force_login(user)
 
 
 def _settings_url(config):
@@ -140,13 +131,12 @@ def _settings_url(config):
 
 
 def test_updating_from_the_template_replaces_everything_but_keeps_deadline_and_hand_ins(
-    client, league
+    client, league, host
 ):
-    _host_client(client, league)
     deadline = timezone.now() + timedelta(days=3)
     config, _ = seed_item(league, "tdp", deadline=deadline)
     team = TeamFactory(league=league)
-    handed_in = Submission.objects.create(
+    handed_in = SubmissionFactory(
         team=team, document=config, answers={}, submitted_at=timezone.now()
     )
     template = config.type
@@ -210,8 +200,7 @@ def _state(config):
 
 
 @pytest.mark.parametrize("part", ["general", "blocks", "rubric"])
-def test_each_part_updates_only_itself(client, league, part):
-    _host_client(client, league)
+def test_each_part_updates_only_itself(client, league, host, part):
     config, _ = seed_item(league, "tdp")
     pristine = _state(config)
     _edit_general_blocks_and_rubric(config)
@@ -226,8 +215,7 @@ def test_each_part_updates_only_itself(client, league, part):
         assert after[key] == (pristine[key] if key == part else edited[key]), key
 
 
-def test_updating_a_part_returns_to_its_tab(client, league):
-    _host_client(client, league)
+def test_updating_a_part_returns_to_its_tab(client, league, host):
     config, _ = seed_item(league, "tdp")
     response = client.post(
         _settings_url(config) + "?tab=blocks", {"action": "update_from_template", "part": "blocks"}
@@ -235,8 +223,7 @@ def test_updating_a_part_returns_to_its_tab(client, league):
     assert response["Location"].endswith("?tab=blocks")
 
 
-def test_the_editor_offers_one_update_button_per_tab(client, league):
-    _host_client(client, league)
+def test_the_editor_offers_one_update_button_per_tab(client, league, host):
     config, _ = seed_item(league, "tdp")
     html = client.get(_settings_url(config)).content.decode()
     for label in ("general", "blocks", "rubric"):
@@ -252,6 +239,24 @@ def test_updating_from_the_template_keeps_reviewer_assignments_of_blocks_that_st
     stays.save()
     update_from_template(config)
     assert ReviewAssignment.objects.filter(review_block__document=config).count() == 1
+
+
+def test_updating_from_the_template_says_which_assignments_went(client, league, host):
+    config, _ = seed_item(league, "tdp")
+    custom = ReviewBlock.objects.create(
+        document=config, client_key="custom", title="Custom", order=99
+    )
+    reviewer = Reviewer.objects.create(user=UserFactory(), league=league)
+    ReviewAssignment.objects.create(review_block=custom, reviewer=reviewer)
+    response = client.post(
+        _settings_url(config), {"action": "update_from_template", "part": "rubric"}, follow=True
+    )
+    text = " ".join(str(m) for m in response.context["messages"])
+    assert "1 reviewer assignment(s)" in text
+    assert not ReviewAssignment.objects.exists()
+    assert "reviewer assignments of rubric blocks the template does not have" in (
+        response.content.decode()
+    )
 
 
 def test_a_name_taken_in_the_league_gets_a_number(league):
@@ -272,8 +277,7 @@ def test_a_document_already_named_like_its_template_keeps_the_name(league):
     assert config.name == config.type.name
 
 
-def test_the_update_page_confirms_then_updates(client, league):
-    _host_client(client, league)
+def test_the_update_page_confirms_then_updates(client, league, host):
     config, _ = seed_item(league, "poster")
     config.hand_in = "link"
     config.save()

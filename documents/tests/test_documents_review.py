@@ -280,25 +280,6 @@ def test_my_materials_reviews_lists_the_materials(client, world):
     )
 
 
-def test_updating_from_the_template_restores_the_rubric(client, world):
-    host = UserFactory()
-    TournamentMembership.objects.create(user=host, tournament=world["tournament"], role="host")
-    client.force_login(host)
-    sync_review_blocks(world["config"], [])
-    assert not world["config"].review_blocks.exists()
-    url = reverse(
-        "documents:settings",
-        kwargs={
-            "slug": world["tournament"].slug,
-            "abbrev": world["league"].abbrev,
-            "pk": world["config"].pk,
-        },
-    )
-    assert client.post(url, {"action": "update_from_template", "part": "rubric"}).status_code == 302
-    questions = [q for b in world["config"].review_blocks.all() for q in b.questions.all()]
-    assert len(questions) == 6 and all(q.levels for q in questions)
-
-
 def test_my_reviews_query_count_is_flat_in_the_number_of_teams(client, world):
     client.force_login(world["reviewer"])
 
@@ -322,7 +303,6 @@ def test_a_rubric_edit_changes_only_that_league_in_that_tournament():
     """#16: the template in the repo is a starting point; each league of each event has its
     own rubric rows and scoring, so editing one never changes another."""
     from documents.models import ReviewQuestion
-    from documents.rubric import sync_review_blocks
     from documents.tests.factories import seed_item, tournament_type
 
     first = LeagueFactory(tournament=TournamentFactory(), abbrev="SIR", league_type="soccer")

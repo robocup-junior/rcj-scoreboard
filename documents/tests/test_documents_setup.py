@@ -8,6 +8,7 @@ from decimal import Decimal
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
+from django.utils import timezone
 
 from core.models import StaffGrant
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
@@ -16,6 +17,7 @@ from documents.models import Document, DocumentType, validate_blocks_shape
 from documents.rubric import validate_review_blocks_payload
 from documents.tests.factories import (
     SITE_TYPE_NAMES,
+    SubmissionFactory,
     ensure_site_library,
     item_pk,
     seed_item,
@@ -119,6 +121,20 @@ def test_the_hub_lists_a_leagues_documents(client, host, tournament, league, hub
     assert "Required" in html
 
 
+def test_the_hub_counts_file_hand_ins_without_answers(client, host, tournament, league, hub_url):
+    poster, _ = seed_item(league, "poster")
+    SubmissionFactory(
+        team=TeamFactory(league=league), document=poster, answers={}, submitted_at=timezone.now()
+    )
+    cells = [
+        cell
+        for row in client.get(hub_url).context["rows"]
+        for cell in row["cells"]
+        if cell["config"].type.name == SITE_TYPE_NAMES["poster"]
+    ]
+    assert cells[0]["handed_in"] == 1
+
+
 def test_hub_shows_deadlines_in_the_tournament_timezone(client, host, tournament, league, hub_url):
     """U009: an 18:00 Berlin deadline shows 18:00 on the hub, not the UTC 17:00."""
     tournament.timezone = "Europe/Berlin"
@@ -130,7 +146,6 @@ def test_hub_shows_deadlines_in_the_tournament_timezone(client, host, tournament
     config.save()
     TeamFactory(league=league, name="Alpha")  # a team with nothing handed in: the to-do list
     html = client.get(hub_url).content.decode()
-    assert "Sat 20 Nov 18:00 Europe/Berlin" in html
     assert "Sat 20 Nov 18:00 Europe/Berlin" in html
 
 
@@ -194,6 +209,32 @@ def test_changing_the_hand_in_swaps_the_questions(client, host, league):
     assert config.blocks[0]["questions"][0]["type"] == "url"
 
 
+def test_switching_the_hand_in_swaps_the_questions_after_a_visual_save(client, host, league):
+    """The builder serialises extra keys (weight, description, ...): that is not an edit."""
+    config, _ = seed_item(league, "poster")
+    visual = [
+        {
+            "block_id": block["block_id"],
+            "title": block["title"],
+            "weight": 1,
+            "questions": [
+                {**q, "description": "", "max_length": None, "teamvote_leagues": []}
+                for q in block["questions"]
+            ],
+        }
+        for block in config.blocks
+    ]
+    data = _form_data(client, _config_url(league, "poster")) | {
+        "hand_in": "link",
+        "formats": "",
+        "blocks_json": json.dumps(visual),
+    }
+    del data["blocks_editor"]
+    assert client.post(_config_url(league, "poster"), data).status_code == 302
+    config.refresh_from_db()
+    assert config.blocks[0]["questions"][0]["type"] == "url"
+
+
 def test_config_page_rejects_unknown_kind_and_rescue_leagues(client, host, tournament, league):
     seed_item(league, "tdp")
     assert client.get(_config_url(league, 999999)).status_code == 404
@@ -251,13 +292,17 @@ def test_saving_an_item_keeps_one_row_and_renames_it(client, host, tournament, l
     assert client.post(url, {**data, "name": "poster (pdf upload)"}).status_code == 400
 
 
+def _form_data(client, url):
+    """The settings form as the page renders it, ready to post back."""
+    form = client.get(url).context["form"]
+    data = {name: form[name].value() for name in form.fields}
+    return {k: ("" if v is None else v) for k, v in data.items()} | {"blocks_editor": "json"}
+
+
 def test_the_score_mode_and_max_length_are_edited_on_a_document(client, host, league):
     config, _ = seed_item(league, "poster")
     url = _config_url(league, "poster")
-    form = client.get(url).context["form"]
-    data = {name: form[name].value() for name in form.fields}
-    data = {k: ("" if v is None else v) for k, v in data.items()}
-    data.update(score_mode="normalized", max_length="300", blocks_editor="json")
+    data = _form_data(client, url) | {"score_mode": "normalized", "max_length": "300"}
     assert client.post(url, data).status_code == 302
     config.refresh_from_db()
     assert config.score_mode == "normalized" and config.max_length == 300
@@ -266,8 +311,17 @@ def test_the_score_mode_and_max_length_are_edited_on_a_document(client, host, le
 def test_an_unknown_file_format_is_refused_on_a_document(client, host, league):
     seed_item(league, "poster")
     url = _config_url(league, "poster")
-    form = client.get(url).context["form"]
-    data = {name: form[name].value() for name in form.fields}
-    data = {k: ("" if v is None else v) for k, v in data.items()}
-    response = client.post(url, {**data, "formats": "pdf, exe", "blocks_editor": "json"})
+    response = client.post(url, _form_data(client, url) | {"formats": "pdf, exe"})
     assert response.status_code == 400 and "formats" in response.context["form"].errors
+
+
+def test_a_file_hand_in_needs_a_named_format(client, host, league):
+    config, _ = seed_item(league, "poster")
+    url = _config_url(league, "poster")
+    data = _form_data(client, url) | {"hand_in": "file"}
+    response = client.post(url, data | {"formats": " , "})
+    assert response.status_code == 400
+    assert "at least one file format" in response.content.decode()
+    assert client.post(url, data | {"formats": "pdf, png"}).status_code == 302
+    config.refresh_from_db()
+    assert config.file_formats == ["pdf", "png"]

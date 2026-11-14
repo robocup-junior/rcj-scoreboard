@@ -7,7 +7,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
+from core.tests.factories import TeamFactory, make_rescue_league
 from documents.tests.factories import (
     DocumentFactory,
     ReviewAssignmentFactory,
@@ -16,6 +16,7 @@ from documents.tests.factories import (
     ReviewQuestionFactory,
     SubmissionFactory,
     SubmissionFileFactory,
+    hand_in,
     set_mentor,
 )
 
@@ -39,8 +40,7 @@ BLOCKS = [
 
 
 @pytest.fixture
-def world():
-    tournament = TournamentFactory()
+def world(tournament):
     league = make_rescue_league(tournament)
     config = DocumentFactory(league=league, name="TDP", requirement="required", blocks=BLOCKS)
     block = ReviewBlockFactory(document=config)
@@ -69,12 +69,6 @@ def _store(world, question_id, name, data):
     )
 
 
-def _submit(world):
-    world["submission"].submitted_at = timezone.now()
-    world["submission"].save()
-    world["submission"].record_version(at=world["submission"].submitted_at)
-
-
 def _kwargs(world):
     return {
         "slug": world["tournament"].slug,
@@ -94,7 +88,7 @@ def _body(response):
 
 def test_pdf_inline_disposition_and_type(client, world):
     _store(world, "q_pdf", "poster.pdf", PDF)
-    _submit(world)
+    hand_in(world["submission"])
     client.force_login(world["reviewer"].user)
 
     inline = client.get(_file_url(world, "q_pdf") + "?inline=1")
@@ -113,7 +107,7 @@ def test_pdf_inline_disposition_and_type(client, world):
 
 def test_movie_inline_supports_range(client, world):
     _store(world, "q_movie", "demo.mp4", VIDEO)
-    _submit(world)
+    hand_in(world["submission"])
     client.force_login(world["reviewer"].user)
     url = _file_url(world, "q_movie") + "?inline=1"
 
@@ -153,7 +147,7 @@ def test_movie_inline_supports_range(client, world):
 )
 def test_picture_zip_file_stay_attachment_even_with_inline(client, world, question_id, name):
     _store(world, question_id, name, b"<script>alert(1)</script>")
-    _submit(world)
+    hand_in(world["submission"])
     client.force_login(world["reviewer"].user)
 
     response = client.get(_file_url(world, question_id) + "?inline=1")
@@ -165,7 +159,7 @@ def test_picture_zip_file_stay_attachment_even_with_inline(client, world, questi
 
 def test_download_link_kept_for_pdf(client, world):
     _store(world, "q_pdf", "poster.pdf", PDF)
-    _submit(world)
+    hand_in(world["submission"])
     client.force_login(world["reviewer"].user)
 
     html = client.get(reverse("documents:review_team", kwargs=_kwargs(world))).content.decode()
@@ -181,7 +175,7 @@ def test_inline_still_refuses_draft_only_team_and_conflicted_reviewer(client, wo
     url = _file_url(world, "q_pdf") + "?inline=1"
     assert client.get(url).status_code == 404  # never submitted: only a draft
 
-    _submit(world)
+    hand_in(world["submission"])
     set_mentor(world["team"], world["reviewer"].user.email)
     assert client.get(url).status_code == 403
 
@@ -190,7 +184,7 @@ def test_page_embeds_pdf_in_object_and_video_in_player(client, world):
     _store(world, "q_pdf", "poster.pdf", PDF)
     _store(world, "q_movie", "demo.mp4", VIDEO)
     _store(world, "q_zip", "code.zip", b"PK")
-    _submit(world)
+    hand_in(world["submission"])
     client.force_login(world["reviewer"].user)
 
     html = client.get(reverse("documents:review_team", kwargs=_kwargs(world))).content.decode()
@@ -207,7 +201,7 @@ def test_page_embeds_pdf_in_object_and_video_in_player(client, world):
 
 def test_a_file_question_with_a_pdf_is_embedded_too(client, world):
     _store(world, "q_file", "poster.pdf", PDF)
-    _submit(world)
+    hand_in(world["submission"])
     client.force_login(world["reviewer"].user)
 
     html = client.get(reverse("documents:review_team", kwargs=_kwargs(world))).content.decode()
@@ -219,7 +213,7 @@ def test_a_file_question_with_a_pdf_is_embedded_too(client, world):
 
 def test_reviewer_sees_only_the_newest_version(client, world):
     _store(world, "q_pdf", "old.pdf", PDF + b"-old")
-    _submit(world)
+    hand_in(world["submission"])
     first = world["submission"].versions.get()
     world["submission"].files.all().delete()
     _store(world, "q_pdf", "new.pdf", PDF + b"-new")
@@ -235,3 +229,19 @@ def test_reviewer_sees_only_the_newest_version(client, world):
     assert _body(served) == PDF + b"-new"
     assert "old.pdf" not in html and "new.pdf" in html
     assert "?version=" not in html and "&version=" not in html and "Versions (" not in html
+
+
+def test_a_review_file_is_only_served_under_its_own_document_url(client, world, host):
+    other = DocumentFactory(league=world["league"], name="Poster", requirement="required")
+    _store(world, "q_pdf", "poster.pdf", PDF)
+    hand_in(world["submission"])
+    client.force_login(host)
+    url = _file_url(world, "q_pdf")
+    served = client.get(url)
+    assert served.status_code == 200
+    # Close only the streamed file handle: ``served.close()`` fires request_finished, which closes
+    # the test's database connection (PostgreSQL then fails the next request).
+    for closer in served._resource_closers:
+        closer()
+    wrong = url.replace(f"/{world['config'].pk}/", f"/{other.pk}/")
+    assert wrong != url and client.get(wrong).status_code == 404
