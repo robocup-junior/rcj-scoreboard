@@ -245,7 +245,7 @@ One page shape for a section with several views: **page header, tab bar, filter 
 - `tabs` are items `{key, label, url, active}`. Build them from a `(key, label, url_name)` list with `core.ui.tab_items`:
 
 ```python
-# core/sports.py: the section declares its tabs once (an excerpt: the real tuple has six)
+# documents/nav.py: the section declares its tabs once (an excerpt: the real tuple has six)
 DOCUMENTS_TABS = (("items", "Documents", "documents:hub"), ("submissions", "Status", "documents:submissions"))
 # the view
 ctx["tabs"] = tab_items(request, DOCUMENTS_TABS, active_key, keep=("sport",), slug=tournament.slug)
