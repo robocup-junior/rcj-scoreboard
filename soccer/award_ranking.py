@@ -3,8 +3,9 @@
     total = gameplay points (Table 1) + each document that counts toward the ranking
             + the hand-entered interview, sportsmanship and community scores
 
-No normalization and no weighting (the 2026 RCJ "Award Criteria and Rubrics"). Ties go to the
-better gameplay place. Documents that are review-only are listed, not added.
+A document adds its own score, times its weight in percent (``Document.ranking_weight``, unset
+100): an absolute document its points, a normalized one its 0-1 score against the league's best
+(shown as a percent). Ties go to the better gameplay place. Documents that are review-only are listed, not added.
 """
 
 from dataclasses import dataclass, field
@@ -140,6 +141,19 @@ class AwardRanking:
     has_gameplay: bool
 
 
+def _weight(config) -> Decimal:
+    """The document's weight as a factor: 1 when no weight is set."""
+    weight = config.ranking_weight
+    return Decimal(1) if weight is None else weight / 100
+
+
+def _shown(config, value) -> tuple[Decimal, bool]:
+    """``(number, is_percent)`` as the sheet shows a document's score."""
+    if config.score_mode == Document.ScoreMode.NORMALIZED:
+        return value * 100, True
+    return value, False
+
+
 def award_ranking(league: League) -> AwardRanking:
     """The league's ranking: a fixed number of queries per league and document."""
     scoring = scoring_for(league.tournament)
@@ -168,14 +182,16 @@ def award_ranking(league: League) -> AwardRanking:
             row.gameplay, row.gameplay_reason = hand_gameplay["points"], hand_gameplay["reason"]
         for config in counted:
             row.documents[config.pk] = scores[config.pk][team.pk]["score"]
-        row.cells = [(config, row.documents[config.pk]) for config in counted]
+        row.cells = [(config, *_shown(config, row.documents[config.pk])) for config in counted]
         for config in review_only:
             row.review_only[config.pk] = scores[config.pk][team.pk]["score"]
         for config in unscored:
             row.unscored[config.pk] = scores[config.pk][team.pk]["reviewed"]
         row.hand_entered = {c: Decimal(hand.get(team.pk, {}).get(c, 0)) for c in criteria}
         row.total = (
-            row.gameplay + sum(row.documents.values(), Decimal(0)) + sum(row.hand_entered.values())
+            row.gameplay
+            + sum((row.documents[c.pk] * _weight(c) for c in counted), Decimal(0))
+            + sum(row.hand_entered.values())
         )
         row.computed_total = row.total
         override = total_over.get(team.pk)

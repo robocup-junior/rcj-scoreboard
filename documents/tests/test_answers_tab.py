@@ -206,3 +206,11 @@ def test_a_league_committee_sees_only_its_own_leagues(client, tournament, soccer
     client.force_login(add_staff(tournament, "soccer.committee"))
     page = client.get(_url(tournament))
     assert [c["config"].name for c in page.context["cards"]] == ["Award vote"]
+
+
+def test_an_off_document_is_left_out(client, tournament, host, soccer, award):
+    _submit(TeamFactory(league=soccer, name="One"), award, {"pick": ["a"]})
+    assert len(client.get(_url(tournament)).context["cards"]) == 1
+    award.requirement = "off"
+    award.save()
+    assert client.get(_url(tournament)).context["cards"] == []

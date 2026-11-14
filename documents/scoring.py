@@ -114,7 +114,7 @@ def _submitted_reviews(document):
     }
 
 
-def _penalty_multiplier(submission):
+def penalty_multiplier(submission):
     penalty = Decimal(submission.penalty_percent) if submission else Decimal(0)
     return (Decimal(100) - penalty) / Decimal(100)
 
@@ -166,7 +166,7 @@ def compute_document_scores(document):
     raw_by_team = {}
     for team in teams:
         submission, reviews = reviewed.get(team.id, (None, []))
-        multiplier = _penalty_multiplier(submission)
+        multiplier = penalty_multiplier(submission)
         raw_by_team[team.id] = {
             block.id: sum(
                 (_question_average(_question_ratings(reviews, q)) for q in questions),
@@ -291,7 +291,7 @@ def _compute_absolute_scores(document):
             ),
             Decimal(0),
         )
-        score = min(earned, max_points) * _penalty_multiplier(submission)
+        score = min(earned, max_points) * penalty_multiplier(submission)
         result[team.id] = {
             "score": score.quantize(Decimal("0.01")),
             "reviewed": bool(reviews),

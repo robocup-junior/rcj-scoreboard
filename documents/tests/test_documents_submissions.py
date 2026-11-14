@@ -226,3 +226,34 @@ def test_pending_reviewers_lists_only_unfinished(world):
 
     assert pending == {open_user: [(beta, config)]}
     assert pending_reviewers(world["tournament"], [world["ls"]]) == {}
+
+
+def test_status_points_are_after_the_late_penalty_and_keep_the_raw_points(world):
+    from decimal import Decimal
+
+    from documents.models import Review, ReviewAssignment, ReviewBlock, Reviewer, ReviewQuestion
+
+    submission = _hand_in(world["teams"][0], "tdp")
+    config = submission.document
+    question = ReviewQuestion.objects.filter(review_block__document=config).first()
+    user = UserFactory()
+    row = Reviewer.objects.create(user=user, league=config.league)
+    for block in ReviewBlock.objects.filter(document=config):
+        ReviewAssignment.objects.create(review_block=block, reviewer=row)
+    Review.objects.create(
+        submission=submission,
+        reviewer=user,
+        scores={str(question.pk): 4},
+        submitted_at=datetime.datetime(2027, 3, 2, tzinfo=datetime.UTC),
+    )
+    submission.penalty_percent = 25
+    submission.save()
+
+    [status] = [
+        r
+        for r in submission_rows(world["tournament"], [world["se"], world["ls"]])
+        if r.team == world["teams"][0] and r.config == config
+    ]
+    assert status.raw_points == Decimal(4)
+    assert status.points == Decimal(3)
+    assert status.penalty_percent == 25
