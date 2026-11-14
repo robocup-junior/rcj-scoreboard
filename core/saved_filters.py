@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from urllib.parse import urlencode
 
+from core.ids import parse_pk
 from core.models import League, UserPreference
 from core.nav import safe_next_url
 
@@ -122,10 +123,11 @@ def league_cleaner(tournament) -> Callable[[str], League | None]:
     """Cleaner for a league id; one outside ``tournament`` (or since deleted) cleans to None."""
 
     def clean(raw: str) -> League | None:
-        if not raw.isdigit():
+        pk = parse_pk(raw)
+        if pk is None:
             return None
         return (
-            League.objects.filter(tournament=tournament, pk=int(raw))
+            League.objects.filter(tournament=tournament, pk=pk)
             .select_related("inspection_profile")
             .first()
         )
@@ -139,7 +141,7 @@ def leagues_cleaner(tournament, within=None) -> Callable[[str], list[League] | N
     value is the leagues in tournament order."""
 
     def clean(raw: str) -> list[League] | None:
-        ids = [int(t) for t in raw.split(",") if t.strip().isdigit() and len(t.strip()) < 19]
+        ids = [pk for t in raw.split(",") if (pk := parse_pk(t)) is not None]
         if not ids:
             return None
         found = League.objects.filter(tournament=tournament, pk__in=ids).select_related(

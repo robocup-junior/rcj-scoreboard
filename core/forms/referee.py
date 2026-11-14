@@ -4,6 +4,7 @@ from django.contrib.auth import get_user_model
 from core.affiliation import OrganizationsField, add_regions_fields, clean_regions_fields
 from core.csv_import import MAX_ROWS
 from core.default_roles import chosen_role_keys, role_ticks, stored_login_roles
+from core.ids import parse_pk
 from core.models import League, Team
 from core.notifications import optin
 from core.widgets import PickList
@@ -97,7 +98,7 @@ class UnassignConfirmMixin:
             return set()
         getlist = getattr(self.data, "getlist", None)
         raws = getlist(UNASSIGN_FIELD) if getlist else [self.data.get(UNASSIGN_FIELD) or ""]
-        return {int(part) for raw in raws for part in raw.split(",") if part.strip().isdigit()}
+        return {pk for raw in raws for part in raw.split(",") if (pk := parse_pk(part)) is not None}
 
     def ask_unassign(self, exc):
         self.unassign_matches = exc.matches

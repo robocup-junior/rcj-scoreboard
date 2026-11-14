@@ -87,6 +87,7 @@ _PREFIXES: tuple[tuple[str, Section], ...] = (
 
 # Pages every sport shares: they follow the sport (``?sport=`` or the page's league); without one
 # they belong to the tournament-level entry.
+SHARED_NAMESPACES = ("documents", "cabinet")
 _SHARED: tuple[tuple[str, Section], ...] = (
     ("documents:", _DOCUMENTS),
     ("cabinet:", _CABINET),

@@ -152,10 +152,12 @@ def _open_connection(connection) -> None:
         logger.warning("Opening mail connection failed: %s", exc)
 
 
-def _build_variables(team, tournament, texts=None) -> dict:
+def _build_variables(team, tournament, open_reviews="", texts=None) -> dict:
     """Standard variable bag available to every template, independent of
-    whether a click-tracked link is used. ``texts``: the raw template pieces; ``${deadline}``
-    costs queries, so it is worked out only when one uses it (None: always)."""
+    whether a click-tracked link is used. ``open_reviews`` is the recipient's own
+    unfinished-review text ("Remind reviewers"), empty for everyone else. ``texts``: the raw
+    template pieces; ``${deadline}`` costs queries, so it is worked out only when one uses it
+    (None: always)."""
     from documents.deadlines import team_deadline_text
 
     return {
@@ -168,22 +170,22 @@ def _build_variables(team, tournament, texts=None) -> dict:
             if texts is None or any("${deadline}" in (t or "") for t in texts)
             else ""
         ),
+        "open_reviews": open_reviews,
     }
 
 
-def _prepare_portal_link(request, team, tracking_token, *texts) -> tuple[str, dict]:
-    """If any of ``texts`` (the raw, not-yet-substituted template pieces)
-    references ``${portal_url}``, mint a click-tracked redirect URL for
-    the team's portal link and return ``(value, click_map)``. Otherwise
-    return ``("", {})``.
-    """
+def portal_link(team, tracking_token, texts, absolute) -> tuple[str, dict]:
+    """If any of ``texts`` (the raw, not-yet-substituted template pieces) references
+    ``${portal_url}``, mint a click-tracked redirect URL for the team's portal link and
+    return ``(value, click_map)``. Otherwise return ``("", {})``. ``absolute`` makes a path
+    absolute (``request.build_absolute_uri`` while composing, ``absolute_url`` from a worker)."""
     if not any("${portal_url}" in (text or "") for text in texts):
         return "", {}
     from documents.portal import portal_url
 
-    raw_url = request.build_absolute_uri(portal_url(team))
+    raw_url = absolute(portal_url(team))
     link_key = secrets.token_urlsafe(8)
-    click_url = request.build_absolute_uri(
+    click_url = absolute(
         reverse("core:mail_click", kwargs={"token": tracking_token, "link_key": link_key})
     )
     return click_url, {link_key: raw_url}
@@ -335,7 +337,8 @@ def _limit_reviews(view, rule):
     reviews = rule.get("reviews")
     if reviews:
         mine = set(view.mail_leagues().values_list("pk", flat=True))
-        reviews["leagues"] = [pk for pk in reviews["leagues"] if pk in mine]
+        # No league named means all of the caller's own, never the whole tournament.
+        reviews["leagues"] = [pk for pk in (reviews["leagues"] or mine) if pk in mine]
 
 
 class MailComposeView(_MailScopeMixin, View):
@@ -458,6 +461,7 @@ class MailComposeView(_MailScopeMixin, View):
         league_ids = [pk for v in request.GET.getlist("league") if (pk := parse_pk(v)) is not None]
         if league_ids:
             leagues = leagues.filter(pk__in=league_ids)
+        scope_ids = list(leagues.values_list("pk", flat=True))
         item = request.GET.get("item") or ""
         owing = {
             user.pk
@@ -472,7 +476,7 @@ class MailComposeView(_MailScopeMixin, View):
             "html_body": html_body,
             "audience": audience,
             "handin": "any",
-            "reviews": {"leagues": league_ids, "item": item},
+            "reviews": {"leagues": scope_ids, "item": item},
         }
 
     def _initial(self, request):
@@ -521,7 +525,7 @@ class MailComposeView(_MailScopeMixin, View):
     def _context(self, form, *, initial=None, draft=None):
         import json
 
-        from core.mail_recipients import handin_item_names
+        from documents.submissions import document_names
 
         initial = initial if initial is not None else {}
         if not self.tournament.is_archived:
@@ -551,7 +555,7 @@ class MailComposeView(_MailScopeMixin, View):
             ),
             "rule_json": json.dumps(rule),
             "review_scope": initial.get("reviews"),
-            "handin_items": handin_item_names(self.tournament),
+            "handin_items": document_names(self.tournament),
             "handin": rule["handin"],
             "handin_checked": rule["items"],
             "draft": draft,
@@ -813,14 +817,25 @@ class MailComposeView(_MailScopeMixin, View):
         connection = get_connection()
         _open_connection(connection)
         try:
+            from core.mail_recipients import open_reviews
+
+            reviews = open_reviews(mailing.recipient_rule, self.tournament)
             for (_team_pk, email), team in found["recipients"].items():
                 if time.monotonic() >= deadline:
                     unsent += 1
                     continue
                 tracking_token = secrets.token_urlsafe(32)
-                variables = _build_variables(team, self.tournament, (subject_raw, html_raw, plain_raw))
-                portal_value, click_map = _prepare_portal_link(
-                    request, team, tracking_token, subject_raw, html_raw, plain_raw
+                variables = _build_variables(
+                    team,
+                    self.tournament,
+                    reviews.get(email.lower(), ""),
+                    (subject_raw, html_raw, plain_raw),
+                )
+                portal_value, click_map = portal_link(
+                    team,
+                    tracking_token,
+                    (subject_raw, html_raw, plain_raw),
+                    request.build_absolute_uri,
                 )
                 variables["portal_url"] = portal_value
                 outbound = self._queue_row(
@@ -841,9 +856,6 @@ class MailComposeView(_MailScopeMixin, View):
                     errors += 1
                 else:
                     sent += 1
-            from core.mail_recipients import open_reviews
-
-            reviews = open_reviews(mailing.recipient_rule, self.tournament)
             for email in dict.fromkeys(found["other_emails"]):
                 if time.monotonic() >= deadline:
                     unsent += 1

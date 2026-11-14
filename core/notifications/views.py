@@ -25,6 +25,7 @@ from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.audit import audit_context
 from core.crud import FormPageMixin
+from core.ids import parse_pk
 from core.mail_views import _MailScopeMixin
 from core.mixins import (
     CapabilityRequiredMixin,
@@ -172,7 +173,8 @@ class WelcomeEmailView(TournamentLockedPostMixin, CapabilityRequiredMixin, Templ
 
     def _chosen(self):
         raw = self.request.POST.get("optin") or self.request.GET.get("optin") or ""
-        return {int(raw)} if raw.isdigit() else None
+        pk = parse_pk(raw)
+        return {pk} if pk is not None else None
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)

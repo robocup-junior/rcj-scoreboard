@@ -19,8 +19,7 @@ could drain it.
 
 Models physically live here (not ``core/models.py``) alongside their
 views (``core/mail_views.py``), matching the file-layout convention the
-``rescue`` app slices established (e.g. ``rescue/documents.py``:
-model + views co-located, then bottom-imported
+``rescue`` app slices established (model + views co-located, then bottom-imported
 into the app's ``models.py`` purely so Django's migration autodetector
 sees them — see the import block at the bottom of ``core/models.py``).
 """

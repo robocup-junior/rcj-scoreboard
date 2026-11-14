@@ -76,7 +76,6 @@ class Cap(StrEnum):
     TOURNAMENT_VOLUNTEERS_MANAGE = "tournament.volunteers.manage"  # volunteer manager (PII)
 
 
-RESCUE_CAPS = frozenset(c for c in Cap if c.value.startswith("rescue."))
 SOCCER_CAPS = frozenset(c for c in Cap if c.value.startswith("soccer."))
 # Host-only: whole-tournament setup. Committees never hold these; hosts and admins hold every Cap.
 TOURNAMENT_CAPS = frozenset(c for c in Cap if c.value.startswith("tournament."))
@@ -135,18 +134,14 @@ class Role:
         return self.label if self.label.startswith(sport) else f"{sport}: {self.label}"
 
     def __post_init__(self):
-        foreign = frozenset()
-        if self.sport != Sport.SOCCER:
-            foreign |= SOCCER_CAPS & self.caps
-        if self.sport != Sport.RESCUE:
-            foreign |= RESCUE_CAPS & self.caps
+        foreign = SOCCER_CAPS & self.caps if self.sport != Sport.SOCCER else frozenset()
         if foreign:
             raise ValueError(f"{self.key} holds another sport's capabilities: {sorted(foreign)}")
 
 
 _RESCUE_ALL = frozenset(Cap) - SOCCER_CAPS - TOURNAMENT_CAPS
-_SOCCER_ALL = frozenset(Cap) - RESCUE_CAPS - TOURNAMENT_CAPS
-_ONSTAGE_ALL = frozenset(Cap) - SOCCER_CAPS - RESCUE_CAPS - TOURNAMENT_CAPS
+_SOCCER_ALL = frozenset(Cap) - TOURNAMENT_CAPS
+_ONSTAGE_ALL = frozenset(Cap) - SOCCER_CAPS - TOURNAMENT_CAPS
 
 ROLES: dict[str, Role] = {
     r.key: r
@@ -248,6 +243,5 @@ REVIEWER_ROLES: dict[str, str] = {
     Sport.SOCCER: "soccer.reviewer",
     Sport.ONSTAGE: "onstage.reviewer",
 }
-REVIEWER_ROLE = REVIEWER_ROLES[Sport.RESCUE]  # the Rescue one, kept for older callers
 REVIEWER_ROLE_KEYS = frozenset(REVIEWER_ROLES.values())
 REVIEWER_CAPS = frozenset({Cap.DOCS_REVIEW})  # what a reviewer row grants in its league

@@ -245,7 +245,7 @@ One page shape for a section with several views: **page header, tab bar, filter 
 - `tabs` are items `{key, label, url, active}`. Build them from a `(key, label, url_name)` list with `core.ui.tab_items`:
 
 ```python
-# core/sports.py: the section declares its tabs once
+# core/sports.py: the section declares its tabs once (an excerpt: the real tuple has six)
 DOCUMENTS_TABS = (("items", "Documents", "documents:hub"), ("submissions", "Status", "documents:submissions"))
 # the view
 ctx["tabs"] = tab_items(request, DOCUMENTS_TABS, active_key, keep=("sport",), slug=tournament.slug)
@@ -322,7 +322,7 @@ Dense by default. 13 px body text. Headers in Geist Mono uppercase 10.5 px.
   panel is explicitly not wanted.
 - Add `table-borderless` to avoid Bootstrap's double-border with the
   panel frame.
-- Right-align numeric columns with `style="text-align:right"` and
+- Right-align numeric columns with `class="text-end"` and
   apply `class="mono"` to the cell.
 - Use `.table-sm` for dense operational screens.
 - Grouped data (e.g. stage entries by group): use
@@ -343,6 +343,7 @@ Every filtered list and every table behaves the same way:
   every `data-filter-swap` link (chips, Clear filters), swaps the page region in and replaces
   the URL. Focus, caret and an open pick list stay. Filter JS ends in `form.requestSubmit()`,
   never `form.submit()`.
+- **The team-access table** (`documents/teams.html`) is the exception: it filters client-side with `static/js/team_access_filter.js`, because its rows are live forms a swapped page would lose. The count reads "x of y teams".
 - **Multi-select** is `_league_filter.html` (leagues) or the pick list (`core.widgets.PickList`,
   `static/js/picklist.js`) inside a `data-auto-submit` form.
 - **The filter bar shows the number of matching rows** (`count_label`: "12 of 30 teams");

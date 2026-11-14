@@ -18,12 +18,13 @@ from core.models import (
     League,
     PendingToast,
     RegionAdmin,
+    Team,
     Tournament,
     TournamentMembership,
     UserPreference,
     VolunteerRequest,
 )
-from core.nav_sections import resolve_section
+from core.nav_sections import SHARED_NAMESPACES, resolve_section
 from core.roles import Cap
 from core.scopes import is_linked_referee, staff_snapshot, tournaments_visible_to
 from core.sports import STAGES_PREFETCH, page_sport, sport_tree
@@ -32,7 +33,7 @@ logger = logging.getLogger(__name__)
 
 # URL namespaces mounted under /t/<slug>/ whose `slug` kwarg names a tournament.
 _TOURNAMENT_SCOPED_NAMESPACES = frozenset(
-    {"tournament", "soccer", "rescue", "documents", "cabinet", "portal"}
+    {"tournament", "soccer", "rescue", *SHARED_NAMESPACES, "portal"}
 )
 
 _EMPTY_NAV = {
@@ -66,24 +67,25 @@ _EMPTY_NAV = {
 }
 
 
-def _shared_page_sport(request, match) -> str | None:
-    """The sport of a documents or Cabinet page: its ``?sport=``, else the sport or league
-    its URL names (a team folder: the team's league); None for a page about the whole
-    tournament."""
-    if match is None or match.namespace not in ("documents", "cabinet"):
+def _shared_page_sport(request, match, league) -> str | None:
+    """The sport of a documents or Cabinet page: its ``?sport=``, else the sport of the league
+    its URL names (``league``, already found; a team folder: the team's league); None for a
+    page about the whole tournament."""
+    if match is None or match.namespace not in SHARED_NAMESPACES:
         return None
     sport = request.GET.get("sport") or match.kwargs.get("sport")
     if sport in League.Type.values:
         return sport
-    kwargs = match.kwargs
-    leagues = League.objects.filter(tournament__slug=kwargs.get("slug"))
-    if kwargs.get("abbrev"):
-        leagues = leagues.filter(abbrev__iexact=kwargs["abbrev"])
-    elif kwargs.get("team_pk"):
-        leagues = leagues.filter(teams__pk=kwargs["team_pk"])
-    else:
+    if league is not None:
+        return league.league_type
+    team_pk = match.kwargs.get("team_pk")
+    if not team_pk:
         return None
-    return leagues.values_list("league_type", flat=True).first()
+    return (
+        Team.objects.filter(pk=team_pk, league__tournament__slug=match.kwargs.get("slug"))
+        .values_list("league__league_type", flat=True)
+        .first()
+    )
 
 
 def mail_test_mode(request):
@@ -122,9 +124,9 @@ def draft_count(user, slug, snapshot) -> int:
     return drafts.count() if snapshot.everything else drafts.filter(created_by=user).count()
 
 
-def _tournament_context(user, slug, is_region_admin, match, section_key, sport_filter=None):
-    """Signed-in tournament context, plus the page's league and the per-league caps lookup
-    (both reused by the breadcrumb trail)."""
+def _tournament_context(user, slug, is_region_admin, request, match):
+    """Signed-in tournament context, plus the page's league and sidebar section (both reused
+    by the breadcrumb trail)."""
     membership_role = (
         TournamentMembership.objects.filter(user=user, tournament__slug=slug)
         .values_list("role", flat=True)
@@ -138,6 +140,9 @@ def _tournament_context(user, slug, is_region_admin, match, section_key, sport_f
         .prefetch_related(STAGES_PREFETCH)
     )
     current_league = crumbs.find_league(match, leagues)
+    sport_filter = _shared_page_sport(request, match, current_league)
+    section = resolve_section(getattr(match, "view_name", None), sport_filter)
+    section_key = section.key if section else None
 
     # Derived from rows already fetched; only a region admin costs an extra query.
     # Mirrors the site/region-admin branch of ``core.scopes.staff_snapshot``.
@@ -148,15 +153,11 @@ def _tournament_context(user, slug, is_region_admin, match, section_key, sport_f
         ).exists()
     )
 
-    # Skip the reviewer lookup when the tournament has no league to review in.
-    rescue_league_ids = [lg.pk for lg in leagues if lg.league_type == League.Type.RESCUE]
-    soccer_league_ids = [lg.pk for lg in leagues if lg.league_type == League.Type.SOCCER]
     snapshot = staff_snapshot(
         user,
         slug=slug,
         is_admin=user.is_superuser or is_tournament_region_admin,
         membership_role=membership_role,
-        with_reviews=bool(rescue_league_ids or soccer_league_ids),
     )
     for league in leagues:
         league.nav_caps = snapshot.caps(league)
@@ -228,7 +229,7 @@ def _tournament_context(user, slug, is_region_admin, match, section_key, sport_f
         ctx["role_label"] = ", ".join(["Referee", *labels] if is_referee else labels)
     elif is_referee and not ctx.get("role_label"):
         ctx["role_label"] = "Referee"
-    return ctx, current_league
+    return ctx, current_league, section
 
 
 def nav(request):
@@ -237,23 +238,26 @@ def nav(request):
     slug = scoped_slug(request)
     ctx = {"current_tournament_slug": slug, **_EMPTY_NAV}
     match = getattr(request, "resolver_match", None)
-    # getattr: a hand-built resolver_match (tests, error views) may carry no view name.
-    page_sport_hint = _shared_page_sport(request, match)
-    section = resolve_section(getattr(match, "view_name", None), page_sport_hint)
-    if section is not None:
-        ctx["nav_section_key"] = section.key
+    # The team portal has its own shell: it renders none of the staff sidebar or trail.
+    staff_shell = slug is not None and match.namespace != "portal"
     league = None
     if user is not None and user.is_authenticated:
         is_region_admin = RegionAdmin.objects.filter(user=user).exists()
         ctx.update(_account_context(user, is_region_admin))
-        if slug is not None:
-            tournament_ctx, league = _tournament_context(
-                user, slug, is_region_admin, match, ctx["nav_section_key"], page_sport_hint
-            )
-            ctx.update(tournament_ctx)
-    elif slug is not None:
-        league = crumbs.find_league(match)
-    if slug is not None:
+    if staff_shell and user is not None and user.is_authenticated:
+        tournament_ctx, league, section = _tournament_context(
+            user, slug, is_region_admin, request, match
+        )
+        ctx.update(tournament_ctx)
+    else:
+        if staff_shell:
+            league = crumbs.find_league(match)
+        section = resolve_section(
+            getattr(match, "view_name", None), _shared_page_sport(request, match, league)
+        )
+    if section is not None:
+        ctx["nav_section_key"] = section.key
+    if staff_shell:
         ctx["nav_crumbs"] = crumbs.trail(match, section, request.path, league)
         ctx["nav_show_results_desk"] = (
             Cap.RESULTS_ENTER in ctx["nav_soccer_caps"]

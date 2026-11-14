@@ -51,7 +51,7 @@ def _validate_run_stage(stage):
 
 
 def _generate_access_token():
-    # Kept for migration 0001, which names it; the token itself now lives on core.Team.
+    """Kept for migration 0001, which names it; the token itself now lives on core.Team."""
     return secrets.token_urlsafe(32)
 
 
