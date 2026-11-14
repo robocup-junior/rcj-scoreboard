@@ -498,7 +498,12 @@ def _expand(mailing: Mailing, now) -> int | None:
             click_map: dict = {}
             if team is not None:
                 variables = {
-                    **_build_variables(team, mailing.tournament, variables["open_reviews"]),
+                    **_build_variables(
+                        team,
+                        mailing.tournament,
+                        variables["open_reviews"],
+                        texts=(mailing.subject, mailing.html_body, mailing.plain_body),
+                    ),
                     **variables,
                 }
                 portal_value, click_map = portal_link(

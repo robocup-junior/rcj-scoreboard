@@ -363,7 +363,9 @@ def submission_rows(tournament, leagues, *, with_reviewers=False) -> list[Submis
                     team=team,
                     config=config,
                     status=status,
-                    deadline=(document.deadline if document else None) or config.default_deadline,
+                    deadline=document.effective_deadline(config)
+                    if document
+                    else config.default_deadline,
                     handed_in_at=document.submitted_at if document else None,
                     reviewers=index.progress(config, team, document) if index else [],
                     points=points,

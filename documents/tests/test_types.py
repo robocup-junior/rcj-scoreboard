@@ -466,5 +466,5 @@ def test_update_from_template_keeps_the_deadline_zone_and_relinks_the_cabinet_fi
 
     document.refresh_from_db()
     assert (document.default_deadline, document.deadline_zone) == (deadline, "aoe")
-    assert str(stored.pk) not in document.description
+    assert f"/cabinet-file/{stored.pk}/" not in document.description
     assert not document.linked_files.exists()
