@@ -1,7 +1,7 @@
 {% load document_tags %}
     {% for block in blocks %}
-      <div class="mb-3 review-doc-block{% if not version and block.changed %} is-changed{% endif %}"{% if not version %} id="block-{{ block.block_id }}" data-block-id="{{ block.block_id }}" data-block-title="{{ block.title }}"{% endif %}>
-        <div class="fw-bold mb-2">{{ block.title }}{% if not version and block.changed %} <span class="pill accent">Changed</span>{% endif %}</div>
+      <div class="mb-3 review-doc-block{% if block.changed %} is-changed{% endif %}" id="block-{{ block.block_id }}" data-block-id="{{ block.block_id }}" data-block-title="{{ block.title }}">
+        <div class="fw-bold mb-2">{{ block.title }}{% if block.changed %} <span class="pill accent">Changed</span>{% endif %}</div>
         {% for question in block.questions %}
           {% if question.type != "explanationOnly" %}
             <div class="mb-2">
@@ -11,18 +11,18 @@
                   {% review_url 'file' league team_pk=team.pk question_id=question.question_id as file_url %}
                   {% with kind=question.file.original_name|inline_kind %}
                   {% if kind == "pdf" %}
-                    <object class="review-file-viewer" data="{{ file_url }}?{% if version %}version={{ version.pk }}&amp;{% endif %}inline=1" type="application/pdf">
-                      <p class="muted">Your browser cannot show this file here. <a href="{{ file_url }}{% if version %}?version={{ version.pk }}{% endif %}">Download it.</a></p>
+                    <object class="review-file-viewer" data="{{ file_url }}?inline=1" type="application/pdf">
+                      <p class="muted">Your browser cannot show this file here. <a href="{{ file_url }}">Download it.</a></p>
                     </object>
                   {% elif kind == "video" %}
-                    <video class="review-file-viewer" controls preload="metadata" src="{{ file_url }}?{% if version %}version={{ version.pk }}&amp;{% endif %}inline=1">
-                      <p class="muted">Your browser cannot show this file here. <a href="{{ file_url }}{% if version %}?version={{ version.pk }}{% endif %}">Download it.</a></p>
+                    <video class="review-file-viewer" controls preload="metadata" src="{{ file_url }}?inline=1">
+                      <p class="muted">Your browser cannot show this file here. <a href="{{ file_url }}">Download it.</a></p>
                     </video>
                   {% endif %}
                   {% endwith %}
                   <div>
                     {{ question.file.original_name }}
-                    <a href="{{ file_url }}{% if version %}?version={{ version.pk }}{% endif %}">Download</a>
+                    <a href="{{ file_url }}">Download</a>
                   </div>
                 {% else %}
                   <span class="muted">No file uploaded.</span>

@@ -69,45 +69,9 @@
     <div class="panel-title">Submission{% if newest_late %} <span class="pill mute">submitted late</span>{% endif %}</div>
   </div>
   <div class="panel-body">
-    {% include "documents/_review_submission_blocks.html" with blocks=answer_blocks version=None %}
+    {% include "documents/_review_submission_blocks.html" with blocks=answer_blocks %}
   </div>
 </div>
-{% if versions|length > 1 %}
-<div class="panel" id="versions">
-  <div class="panel-head">
-    <div class="panel-title">Versions ({{ versions|length }})</div>
-  </div>
-  <div class="panel-body">
-    <table class="table table-sm mb-0">
-      <thead><tr><th>Saved</th><th>By</th><th></th><th></th></tr></thead>
-      <tbody>
-      {% for row in versions %}
-        <tr{% if row.on_time %} class="table-success"{% endif %}>
-          <td>{% timezone tournament.timezone %}{{ row.version.saved_at|date:"Y-m-d H:i" }}{% endtimezone %} {{ tournament.timezone }}</td>
-          <td>{% if row.version.saved_by %}{{ row.version.saved_by.get_full_name|default:row.version.saved_by.get_username }} (staff){% else %}Team{% endif %}</td>
-          <td>
-            {% if forloop.first %}<span class="badge text-bg-secondary">Latest</span>{% endif %}
-            {% if row.on_time %}<span class="badge text-bg-success">On-time version</span>{% endif %}
-            {% if row.version.late %}<span class="badge text-bg-warning">Late</span>{% endif %}
-          </td>
-          <td>{% if not forloop.first %}<a href="?version={{ row.version.pk }}#shown-version">Open</a>{% endif %}</td>
-        </tr>
-      {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</div>
-{% endif %}
-{% if shown_version %}
-<div class="panel" id="shown-version">
-  <div class="panel-head">
-    <div class="panel-title">Version of {% timezone tournament.timezone %}{{ shown_version.version.saved_at|date:"Y-m-d H:i" }}{% endtimezone %} {{ tournament.timezone }}{% if shown_version.on_time %} &middot; On-time version{% endif %}{% if shown_version.version.late %} &middot; Late{% endif %}</div>
-  </div>
-  <div class="panel-body">
-    {% include "documents/_review_submission_blocks.html" with blocks=shown_version.blocks version=shown_version.version %}
-  </div>
-</div>
-{% endif %}
 </div>
 <div class="review-divider" data-divider role="separator" aria-orientation="vertical" aria-label="Resize the document and scores panes" tabindex="0"></div>
 {% endif %}

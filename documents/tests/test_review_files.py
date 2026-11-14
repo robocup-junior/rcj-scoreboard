@@ -217,7 +217,7 @@ def test_a_file_question_with_a_pdf_is_embedded_too(client, world):
     )
 
 
-def test_old_version_inline_uses_that_versions_file(client, world):
+def test_reviewer_sees_only_the_newest_version(client, world):
     _store(world, "q_pdf", "old.pdf", PDF + b"-old")
     _submit(world)
     first = world["submission"].versions.get()
@@ -227,8 +227,11 @@ def test_old_version_inline_uses_that_versions_file(client, world):
     client.force_login(world["reviewer"].user)
     url = _file_url(world, "q_pdf")
 
-    newest = client.get(url + "?inline=1")
-    old = client.get(f"{url}?inline=1&version={first.pk}")
+    served = client.get(f"{url}?inline=1&version={first.pk}")
+    html = client.get(
+        reverse("documents:review_team", kwargs=_kwargs(world)) + f"?version={first.pk}"
+    ).content.decode()
 
-    assert _body(newest) == PDF + b"-new"
-    assert _body(old) == PDF + b"-old" and old["Content-Type"] == "application/pdf"
+    assert _body(served) == PDF + b"-new"
+    assert "old.pdf" not in html and "new.pdf" in html
+    assert "?version=" not in html and "&version=" not in html and "Versions (" not in html

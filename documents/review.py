@@ -318,21 +318,6 @@ class ReviewFormView(_ReviewTeamMixin, View):
         )
         for block in answer_blocks:
             block["changed"] = block["block_id"] in changed
-        on_time = submission.on_time_version()
-        versions = [
-            {"version": v, "on_time": on_time is not None and v.pk == on_time.pk}
-            for v in submission.versions.select_related("saved_by")
-        ]
-        # ``?version=<pk>`` opens one kept version; the newest is the one shown above.
-        wanted = request.GET.get("version", "")
-        chosen = next((r for r in versions if str(r["version"].pk) == wanted), None)
-        shown = None
-        if chosen is not None:
-            shown = {
-                "version": chosen["version"],
-                "on_time": chosen["on_time"],
-                "blocks": render_blocks(self.config, submission, chosen["version"]),
-            }
         errors = errors or {}
         tournament_archived = self.tournament.is_archived
         back_url, back_label = self.my_reviews_url(), "My reviews"
@@ -379,8 +364,6 @@ class ReviewFormView(_ReviewTeamMixin, View):
                 "newest_late": bool(newest and newest.late),
                 "version_id": newest.pk if newest else "",
                 "answer_blocks": answer_blocks,
-                "versions": versions,
-                "shown_version": shown,
                 "form_errors": errors.get("__all__") or [],
                 "is_reviewer": not tournament_archived,
                 "ask_reopen_url": self.review_page("ask_reopen", team_pk=team.pk),
@@ -837,8 +820,8 @@ def _totals_row(columns, blocks) -> dict:
 class ReviewFileServeView(_ReviewerOrHostRequiredMixin, View):
     """Stream one team's submitted file for a file question to a host or to a reviewer whose
     assignments cover that team (the rule that shows the answers on ``ReviewFormView``): the
-    file of the newest version, or of ``?version=<pk>``. Never the team's draft. A team without
-    that file, or a reviewer not covering the team, is a 404; a conflicted reviewer gets a 403."""
+    file of the newest version, never an older one or the team's draft. A team without that
+    file, or a reviewer not covering the team, is a 404; a conflicted reviewer gets a 403."""
 
     def get(self, request, *args, **kwargs):
         submission = get_object_or_404(
@@ -853,12 +836,7 @@ class ReviewFileServeView(_ReviewerOrHostRequiredMixin, View):
         ):
             raise Http404
         _refuse_if_conflicted(request.user, self.config, team)
-        if wanted := request.GET.get("version"):
-            if not wanted.isdecimal():
-                raise Http404
-            version = get_object_or_404(submission.versions, pk=wanted)
-        else:
-            version = submission.submitted_version()
+        version = submission.submitted_version()
         kept = version.file_for(kwargs["question_id"]) if version else None
         if kept is None:
             raise Http404
