@@ -18,6 +18,7 @@ from documents.tests.factories import (
     ReviewFactory,
     ReviewQuestionFactory,
     SubmissionFactory,
+    assign_reviewer,
 )
 
 pytestmark = pytest.mark.django_db
@@ -54,7 +55,7 @@ def _reviewer(world, name):
     reviewer = ReviewerFactory(league=world["league"])
     reviewer.user.first_name = name
     reviewer.user.save(update_fields=["first_name"])
-    ReviewAssignment.objects.create(review_block=world["block"], reviewer=reviewer, team=None)
+    assign_reviewer(world["block"], reviewer)
     return reviewer
 
 

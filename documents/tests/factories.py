@@ -295,6 +295,29 @@ def post_review_submit(client, url, submission):
     )
 
 
+def assign_reviewer(block, reviewer=None, team=None):
+    """Assign ``reviewer`` (default: a new reviewer of the block's league) to ``block`` (all
+    teams, or just ``team``) and re-sync coverage as the app does. Returns the assignment."""
+    from documents.coverage import sync_coverage
+    from documents.models import ReviewAssignment
+
+    reviewer = reviewer or ReviewerFactory(league=block.document.league)
+    assignment = ReviewAssignment.objects.get_or_create(
+        review_block=block, reviewer=reviewer, team=team
+    )[0]
+    sync_coverage(block.document)
+    return assignment
+
+
+def unassign_reviewer(assignment):
+    """Remove an assignment and re-sync coverage: the reviewer's reviews it covered stop counting."""
+    from documents.coverage import sync_coverage
+
+    document = assignment.review_block.document
+    assignment.delete()
+    sync_coverage(document)
+
+
 def login_host(client, tournament, **user_fields):
     """Sign ``client`` in as a new host of ``tournament``; returns the user."""
     from core.models import TournamentMembership

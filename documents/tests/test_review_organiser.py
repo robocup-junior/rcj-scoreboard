@@ -13,7 +13,7 @@ from django.utils import timezone
 from core.models import PendingToast, TournamentMembership
 from core.tests.factories import TeamFactory, TournamentFactory, UserFactory, make_rescue_league
 from documents.coverage import counting_reviews, dropped_by_removal, sync_coverage
-from documents.models import Review, ReviewAssignment, Reviewer
+from documents.models import Review, Reviewer
 from documents.review_todo import rows_for
 from documents.scoring import compute_document_scores
 from documents.submissions import submission_rows
@@ -24,7 +24,9 @@ from documents.tests.factories import (
     ReviewFactory,
     ReviewQuestionFactory,
     SubmissionFactory,
+    assign_reviewer,
     post_review_submit,
+    unassign_reviewer,
 )
 
 pytestmark = pytest.mark.django_db
@@ -62,9 +64,7 @@ def world():
 
 
 def _assign(world, reviewer=None, team=None):
-    return ReviewAssignment.objects.get_or_create(
-        review_block=world["block"], reviewer=reviewer or world["reviewer"], team=team
-    )[0]
+    return assign_reviewer(world["block"], reviewer or world["reviewer"], team)
 
 
 def _review(world, submission=None, user=None, **fields):
@@ -438,8 +438,7 @@ def test_unassign_reviewer_from_team_drops_their_scores_for_that_team_only(world
     _review(world, submission=world["other_submission"])
 
     assert dropped_by_removal(world["reviewer"], world["config"], world["team"]) == 1
-    mine.delete()
-    sync_coverage(world["config"])
+    unassign_reviewer(mine)
 
     scores = _scores(world)
     assert scores[world["team"].pk]["reviewed"] is False
@@ -452,8 +451,7 @@ def test_unassign_all_teams_assignment_drops_scores_of_teams_no_longer_covered(w
     _assign(world, reviewer=ReviewerFactory(league=world["league"]), team=world["other_team"])
     _review(world)
     _review(world, submission=world["other_submission"])
-    everything.delete()
-    sync_coverage(world["config"])
+    unassign_reviewer(everything)
     scores = _scores(world)
     assert not scores[world["team"].pk]["reviewed"]
     assert not scores[world["other_team"].pk]["reviewed"]
@@ -463,11 +461,9 @@ def test_reassign_restores_scores(world):
     assignment = _assign(world, team=world["team"])
     _assign(world, team=world["other_team"])
     review = _review(world)
-    assignment.delete()
-    sync_coverage(world["config"])
+    unassign_reviewer(assignment)
     assert not _scores(world)[world["team"].pk]["reviewed"]
     _assign(world, team=world["team"])
-    sync_coverage(world["config"])
     review.refresh_from_db()
     assert review.unassigned_at is None
     assert _scores(world)[world["team"].pk]["reviewed"] is True
@@ -477,11 +473,9 @@ def test_reassign_reopens_review_when_team_resubmitted_meanwhile(world):
     assignment = _assign(world, team=world["team"])
     _assign(world, team=world["other_team"])
     review = _review(world)
-    assignment.delete()
-    sync_coverage(world["config"])
+    unassign_reviewer(assignment)
     world["submission"].record_version(late=False, at=timezone.now())
     _assign(world, team=world["team"])
-    sync_coverage(world["config"])
     review.refresh_from_db()
     assert review.submitted_at is None and review.changed_at is not None
 
@@ -490,8 +484,7 @@ def test_unassigned_review_kept_not_deleted(world):
     assignment = _assign(world, team=world["team"])
     _assign(world, team=world["other_team"])
     review = _review(world)
-    assignment.delete()
-    sync_coverage(world["config"])
+    unassign_reviewer(assignment)
     assert Review.objects.filter(pk=review.pk).exists()
 
 
@@ -512,8 +505,7 @@ def test_reviewers_tab_remove_warns_with_count(client, world):
     url = reverse("documents:reviewers", kwargs={"slug": world["tournament"].slug})
     page = client.get(url, {"document": world["config"].pk}).content.decode()
     assert "2 submitted reviews will no longer count" in page
-    assignment.delete()
-    sync_coverage(world["config"])
+    unassign_reviewer(assignment)
     page = client.get(url, {"document": world["config"].pk}).content.decode()
     assert "will no longer count" not in page
     assert other
@@ -577,7 +569,6 @@ def test_role_regrant_then_assignment_reopens_review_when_team_resubmitted_meanw
     # The revoke took the assignments with it: nothing comes back until they are assigned again.
     assert review.unassigned_at is not None and review.submitted_at is not None
     _assign(world, reviewer=Reviewer.objects.get(user=world["user"], league=world["league"]))
-    sync_coverage(world["config"])
     review.refresh_from_db()
     assert review.unassigned_at is None
     assert review.submitted_at is None and review.changed_at is not None
