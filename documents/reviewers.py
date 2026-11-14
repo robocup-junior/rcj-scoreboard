@@ -140,12 +140,17 @@ class AssignmentActions:
                     ):
                         made = False
                         for block in blocks:
-                            _assignment, created = ReviewAssignment.objects.get_or_create(
+                            assignment, created = ReviewAssignment.objects.get_or_create(
                                 review_block=block,
                                 reviewer=reviewer,
                                 team=team,
                                 defaults={"conflict_confirmed": confirmed},
                             )
+                            if confirmed and not assignment.conflict_confirmed:
+                                # Ticking the box on an assignment that exists lifts its conflict.
+                                assignment.conflict_confirmed = True
+                                assignment.save(update_fields=["conflict_confirmed"])
+                                created = True
                             made = made or created
                     created_count += made
                     existing += not made

@@ -1,4 +1,4 @@
-"""#402 PR6: the soccer review flow, the level picker and reviewer conflicts."""
+"""The soccer review flow, the level picker and reviewer conflicts."""
 
 import copy
 import json
@@ -225,6 +225,29 @@ def test_naming_a_conflicted_reviewer_warns_and_a_confirmation_is_logged(client,
     assert client.get(_url(world, "team", team_pk=team.pk)).status_code == 200
 
 
+def test_ticking_the_confirmation_on_an_existing_assignment_lifts_its_conflict(client, world, host):
+    from documents.conflicts import is_conflicted
+
+    team, reviewer = world["team"], world["reviewer"]
+    ReviewAssignment.objects.all().delete()
+    row = Reviewer.objects.get(user=reviewer, league=world["league"])
+    data = {"action": "add", "document": world["config"].pk, "reviewer": row.pk, "team": team.pk}
+    url = reverse("documents:reviewers", kwargs={"slug": world["tournament"].slug})
+    client.force_login(host)
+    client.post(url, data)  # assigned first, the conflict appears afterwards
+    set_mentor(team, reviewer.email)
+    assert is_conflicted(reviewer, world["config"], team)
+
+    client.post(url, {**data, "confirm_conflict": "1"})
+
+    assert not ReviewAssignment.objects.filter(conflict_confirmed=False).exists()
+    assert is_conflicted(reviewer, world["config"], team) == []
+    entry = LogEntry.objects.filter(
+        content_type__model="reviewassignment", action=LogEntry.Action.UPDATE
+    ).first()
+    assert entry.additional_data["conflict_confirmed"] == {"reviewer": reviewer.email}
+
+
 def test_an_all_teams_assignment_leaves_conflicted_teams_out(client, world):
     other = TeamFactory(league=world["league"], name="Bravo")
     submission = Submission.objects.create(
@@ -262,7 +285,7 @@ def test_rescue_documents_have_the_conflict_rules_too(client):
     assert client.get(url).status_code == 403
 
 
-def test_my_materials_reviews_lists_the_materials(client, world):
+def test_my_reviews_lists_the_documents(client, world):
     client.force_login(world["reviewer"])
     page = client.get(reverse("documents:my_reviews", kwargs={"slug": world["tournament"].slug}))
     assert page.status_code == 200 and "Team description paper" in page.content.decode()
@@ -325,7 +348,7 @@ def test_a_rubric_edit_changes_only_that_league_in_that_tournament():
     assert tournament_type(first.tournament, "tdp").rubric[0]["title"] != "Our own title"
 
 
-# --- C-MAT-2: levels in the visual rubric builder -------------------------------------------
+# --- Levels in the visual rubric builder -------------------------------------------
 
 
 def test_the_rubric_builder_is_seeded_with_levels_and_has_no_bonus(client, world, host):

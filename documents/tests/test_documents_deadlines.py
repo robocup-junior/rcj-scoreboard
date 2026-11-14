@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from django.urls import reverse
 
-from core.tests.factories import TournamentFactory
+from core.tests.factories import LeagueFactory, TournamentFactory
 from documents.deadlines import deadline_shortcuts
 from documents.models import Document
 from documents.tests.factories import item_kwargs, item_pk, seed_item, seed_standard
@@ -174,3 +174,56 @@ def test_the_deadline_variable_is_the_earliest_effective_deadline_of_open_docume
     # Only worked out when a text uses it.
     assert deadline(("Hi ${team_name}",)) == ""
     assert deadline(("due ${deadline}",)) == deadline_text(later, "aoe", tournament)
+
+
+def test_team_deadline_text_is_the_earliest_open_deadline_with_extensions(tournament):
+    from django.utils import timezone
+
+    from core.tests.factories import TeamFactory
+    from documents.deadlines import deadline_text, team_deadline_text, team_deadline_texts
+    from documents.models import Submission
+
+    league = LeagueFactory(tournament=tournament, league_type="soccer")
+    seed_standard(league)
+    configs = list(Document.objects.filter(league=league).on())
+    assert len(configs) >= 2
+    first, second = configs[0], configs[1]
+    soon = timezone.now() + datetime.timedelta(days=2)
+    later = timezone.now() + datetime.timedelta(days=9)
+    for config in configs:
+        config.default_deadline = later
+        config.save()
+    first.default_deadline = soon
+    first.save()
+    alpha, bravo, charlie = (TeamFactory(league=league, name=n) for n in ("A", "B", "C"))
+    # Alpha handed the earliest one in: its deadline no longer counts.
+    done = Submission.objects.create(team=alpha, document=first, submitted_at=timezone.now())
+    done.record_version()
+    # Bravo has an extension on the second document, earlier than the league's.
+    extension = timezone.now() + datetime.timedelta(days=1)
+    Submission.objects.create(team=bravo, document=second, deadline=extension)
+
+    texts = team_deadline_texts([alpha, bravo, charlie], tournament)
+
+    zone = lambda config: config.deadline_zone  # noqa: E731
+    assert texts[alpha.pk] == deadline_text(later, zone(second), tournament)
+    assert texts[bravo.pk] == deadline_text(extension, zone(second), tournament)
+    assert texts[charlie.pk] == deadline_text(soon, zone(first), tournament)
+    assert team_deadline_text(charlie, tournament) == texts[charlie.pk]
+
+
+def test_team_deadline_texts_cost_the_same_for_more_teams(tournament):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    from core.tests.factories import TeamFactory
+    from documents.deadlines import team_deadline_texts
+
+    league = LeagueFactory(tournament=tournament, league_type="soccer")
+    seed_standard(league)
+    teams = [TeamFactory(league=league, name=f"T{i}") for i in range(6)]
+    with CaptureQueriesContext(connection) as one:
+        team_deadline_texts(teams[:1], tournament)
+    with CaptureQueriesContext(connection) as many:
+        team_deadline_texts(teams, tournament)
+    assert len(many) == len(one)

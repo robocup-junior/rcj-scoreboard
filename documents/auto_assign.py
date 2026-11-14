@@ -9,9 +9,10 @@ from collections import Counter
 from dataclasses import dataclass, field
 from fractions import Fraction
 
+from auditlog.models import LogEntry
 from django.db import transaction
 
-from core.audit import audit_context
+from core.audit import audit_context, created_changes, log_bulk, not_yet_logged
 from core.models import User
 from core.models_volunteer import Volunteer
 from documents.conflicts import conflict_reasons
@@ -284,16 +285,36 @@ def build_proposal(config) -> Proposal:
 @transaction.atomic
 def apply_proposal(proposal) -> int:
     """Save ``proposal``: one ``ReviewAssignment`` per rubric section for every proposed
-    reviewer and team. Returns the number of new reviewer-team pairs."""
+    reviewer and team, in one bulk insert. Returns the number of new reviewer-team pairs."""
     blocks = list(ReviewBlock.objects.filter(document=proposal.config))
-    created_pairs = 0
+    wanted = {
+        (block.pk, reviewer.pk, team.pk) for team, reviewer in proposal.pairs for block in blocks
+    }
+    reviewer_ids = {reviewer.pk for _team, reviewer in proposal.pairs}
+    team_ids = {team.pk for team, _reviewer in proposal.pairs}
+    existing = set(
+        ReviewAssignment.objects.filter(
+            review_block__in=blocks, reviewer_id__in=reviewer_ids, team_id__in=team_ids
+        ).values_list("review_block_id", "reviewer_id", "team_id")
+    )
+    new = wanted - existing
     with audit_context(additional_data={"auto_assigned": True}):
-        for team, reviewer in proposal.pairs:
-            made = False
-            for block in blocks:
-                _row, created = ReviewAssignment.objects.get_or_create(
-                    review_block=block, reviewer=reviewer, team=team
+        ReviewAssignment.objects.bulk_create(
+            [ReviewAssignment(review_block_id=b, reviewer_id=r, team_id=t) for b, r, t in new],
+            ignore_conflicts=True,
+        )
+        # ignore_conflicts leaves the pks unset: re-read, skipping rows a racing writer logged.
+        log_bulk(
+            [
+                row
+                for row in not_yet_logged(
+                    ReviewAssignment.objects.filter(
+                        review_block__in=blocks, reviewer_id__in=reviewer_ids, team_id__in=team_ids
+                    )
                 )
-                made = made or created
-            created_pairs += made
-    return created_pairs
+                if (row.review_block_id, row.reviewer_id, row.team_id) in new
+            ],
+            action=LogEntry.Action.CREATE,
+            changes_for=created_changes,
+        )
+    return len({(r, t) for _b, r, t in new})

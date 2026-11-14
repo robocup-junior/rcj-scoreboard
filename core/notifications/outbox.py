@@ -34,7 +34,13 @@ from django.utils.dateparse import parse_datetime
 
 from core.audit import log_change, updated_changes
 from core.mail_models import TEST_MODE_REASON, Mailing
-from core.mail_views import _build_variables, portal_link, render_template, send_outbound_email
+from core.mail_views import (
+    _batch_deadlines,
+    _build_variables,
+    portal_link,
+    render_template,
+    send_outbound_email,
+)
 from core.models import (
     NotificationOptIn,
     NotificationSettings,
@@ -474,6 +480,11 @@ def _expand(mailing: Mailing, now) -> int | None:
         from core.mail_recipients import open_reviews
 
         reviews = open_reviews(mailing.recipient_rule, mailing.tournament)
+        deadlines = _batch_deadlines(
+            teams.values(),
+            mailing.tournament,
+            (mailing.subject, mailing.html_body, mailing.plain_body),
+        )
         for recipient in recipients:
             email = (recipient.get("email") or "").strip()
             key = (recipient.get("team_id"), email.lower())
@@ -503,6 +514,7 @@ def _expand(mailing: Mailing, now) -> int | None:
                         mailing.tournament,
                         variables["open_reviews"],
                         texts=(mailing.subject, mailing.html_body, mailing.plain_body),
+                        deadlines=deadlines,
                     ),
                     **variables,
                 }

@@ -152,12 +152,22 @@ def _open_connection(connection) -> None:
         logger.warning("Opening mail connection failed: %s", exc)
 
 
-def _build_variables(team, tournament, open_reviews="", texts=None) -> dict:
+def _batch_deadlines(teams, tournament, texts) -> dict:
+    """``team_deadline_texts`` for ``teams`` when one of ``texts`` uses ``${deadline}``."""
+    from documents.deadlines import team_deadline_texts
+
+    if not any("${deadline}" in (t or "") for t in texts):
+        return {}
+    return team_deadline_texts({t.pk: t for t in teams if t is not None}.values(), tournament)
+
+
+def _build_variables(team, tournament, open_reviews="", texts=None, deadlines=None) -> dict:
     """Standard variable bag available to every template, independent of
     whether a click-tracked link is used. ``open_reviews`` is the recipient's own
     unfinished-review text ("Remind reviewers"), empty for everyone else. ``texts``: the raw
     template pieces; ``${deadline}`` costs queries, so it is worked out only when one uses it
-    (None: always)."""
+    (None: always). ``deadlines``: ``team_deadline_texts`` of the whole batch, so a send does not
+    look them up team by team."""
     from documents.deadlines import team_deadline_text
 
     return {
@@ -166,7 +176,7 @@ def _build_variables(team, tournament, open_reviews="", texts=None) -> dict:
         "tournament_name": tournament.name,
         "league_name": team.league.name,
         "deadline": (
-            team_deadline_text(team, tournament)
+            (deadlines or {}).get(team.pk) or team_deadline_text(team, tournament)
             if texts is None or any("${deadline}" in (t or "") for t in texts)
             else ""
         ),
@@ -820,6 +830,9 @@ class MailComposeView(_MailScopeMixin, View):
             from core.mail_recipients import open_reviews
 
             reviews = open_reviews(mailing.recipient_rule, self.tournament)
+            deadlines = _batch_deadlines(
+                found["recipients"].values(), self.tournament, (subject_raw, html_raw, plain_raw)
+            )
             for (_team_pk, email), team in found["recipients"].items():
                 if time.monotonic() >= deadline:
                     unsent += 1
@@ -830,6 +843,7 @@ class MailComposeView(_MailScopeMixin, View):
                     self.tournament,
                     reviews.get(email.lower(), ""),
                     (subject_raw, html_raw, plain_raw),
+                    deadlines,
                 )
                 portal_value, click_map = portal_link(
                     team,
