@@ -14,9 +14,6 @@
   if (!root) return;
 
   const blocksListEl = root.querySelector("[data-blocks-list]");
-  const jsonFallbackEl = root.querySelector("[data-json-fallback]");
-  const jsonTextarea = root.querySelector("[data-json-textarea]");
-  const toggleBtn = root.querySelector("[data-toggle-json]");
   const addBlockBtn = root.querySelector("[data-add-block]");
 
   const blockTemplate = document.querySelector("template[data-block-template]");
@@ -26,10 +23,8 @@
   const FILE_TYPES = new Set(["picture", "movie", "pdf", "zip", "file"]);
   const importUrl = root.getAttribute("data-import-teams-url");
 
-  function uid() {
-    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
-    return "id-" + Math.random().toString(36).slice(2) + Date.now().toString(36);
-  }
+  const { uid, linkLabels } = window.BuilderCommon;
+  const moveItem = (arr, i, delta) => window.BuilderCommon.moveItem(arr, i, delta, render);
 
   function newQuestion() {
     return { question_id: uid(), type: "input", title: "", description: "", required: false };
@@ -72,31 +67,6 @@
     }
   } catch (e) {
     /* malformed existing JSON -- start from an empty builder rather than crash */
-  }
-
-  // Tie each cloned label to the control next to it: the templates cannot carry a static
-  // `for`, the ids must be unique per clone (V4-25).
-  let labelSeq = 0;
-  function linkLabels(node) {
-    node.querySelectorAll("label").forEach((label) => {
-      if (label.htmlFor || label.querySelector("input,select,textarea")) return;
-      const next = label.nextElementSibling;
-      const prev = label.previousElementSibling;
-      const control = next && next.matches("input,select,textarea")
-        ? next
-        : prev && prev.matches("input[type=checkbox]") ? prev : null;
-      if (!control) return;
-      if (!control.id) control.id = "bld-" + (++labelSeq);
-      label.htmlFor = control.id;
-    });
-  }
-
-  // Swap arr[i] with its neighbour at i + delta (no-op at either end).
-  function moveItem(arr, i, delta) {
-    const j = i + delta;
-    if (j < 0 || j >= arr.length) return;
-    [arr[i], arr[j]] = [arr[j], arr[i]];
-    render();
   }
 
   function renderOptions(question, optionsListEl) {
@@ -536,14 +506,7 @@
   }
 
   function render() {
-    blocksListEl.innerHTML = "";
-    if (!blocks.length) {
-      const empty = document.createElement("div");
-      empty.className = "panel-empty";
-      empty.textContent = 'No blocks yet -- click "+ Add block" to start.';
-      blocksListEl.appendChild(empty);
-    }
-    blocks.forEach((block, bi) => renderBlock(block, bi));
+    window.BuilderCommon.renderBlocks(blocksListEl, blocks, 'No blocks yet -- click "+ Add block" to start.', renderBlock);
   }
 
   addBlockBtn.addEventListener("click", () => {
@@ -581,67 +544,15 @@
     }));
   }
 
-  let jsonModeActive = false;
-
-  function showJsonMode() {
-    blocksListEl.style.display = "none";
-    root.querySelector("[data-add-block]").style.display = "none";
-    jsonFallbackEl.style.display = "";
-    toggleBtn.textContent = "Edit visually";
-    jsonModeActive = true;
-  }
-
-  toggleBtn.addEventListener("click", () => {
-    if (!jsonModeActive) {
-      jsonTextarea.value = JSON.stringify(serialize(), null, 2);
-      showJsonMode();
-    } else {
-      let parsed;
-      try {
-        parsed = JSON.parse(jsonTextarea.value || "[]");
-      } catch (e) {
-        rcj.dialog.info({ title: "Cannot switch to the visual editor", body: "That JSON doesn't parse (" + e.message + "). Fix it or it will be declined on save." });
-        return;
-      }
-      if (!Array.isArray(parsed)) {
-        rcj.dialog.info({ title: "Cannot switch to the visual editor", body: "Top level must be a JSON array of blocks." });
-        return;
-      }
-      // The visual editor would crash on a null block or question and drop
-      // a missing or non-list `questions`; keep such JSON in the raw editor
-      // instead. Same rule as `_builder_can_load` in documents/submit.py.
-      const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
-      const loadable = parsed.every(
-        (b) => isObject(b) && Array.isArray(b.questions) && b.questions.every(isObject)
-      );
-      if (!loadable) {
-        rcj.dialog.info({ title: "Cannot switch to the visual editor", body:
-          "Every block and question must be a JSON object, and every block needs a questions list. Fix it in the JSON editor." });
-        return;
-      }
-      blocks = normalizeBlocks(parsed);
-      blocksListEl.style.display = "";
-      addBlockBtn.style.display = "";
-      jsonFallbackEl.style.display = "none";
-      toggleBtn.textContent = "Edit as JSON";
-      jsonModeActive = false;
-      render();
-    }
-  });
-
-  const editorModeInput = document.querySelector("[data-editor-mode]");
-
-  root.closest("form").addEventListener("submit", () => {
-    if (!jsonModeActive) {
-      jsonTextarea.value = JSON.stringify(serialize());
-    }
-    // Tells the server which editor wrote blocks_json, so a failed raw-JSON
-    // save reopens in the raw editor instead of the lossy visual builder.
-    editorModeInput.value = jsonModeActive ? "json" : "visual";
+  const json = window.BuilderCommon.mountJsonToggle({
+    root: root,
+    serialize: serialize,
+    setBlocks: (parsed) => { blocks = normalizeBlocks(parsed); },
+    render: render,
+    modeInput: document.querySelector("[data-editor-mode]"),
   });
 
   render();
-  // A failed save of JSON the builder cannot load: the server put the
-  // submitted text in the textarea, so open it there for the host to fix.
-  if (root.hasAttribute("data-start-json")) showJsonMode();
+  // A failed save of JSON the builder cannot load: the server put the submitted text in the textarea, so open it there for the host to fix.
+  if (root.hasAttribute("data-start-json")) json.showJsonMode();
 })();

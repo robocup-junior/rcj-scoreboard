@@ -12,7 +12,7 @@
 {% card title="Hand-ins" count=rows|length flush=True %}
   {% if can_mail and not tournament.is_archived %}{% card_actions %}<button type="submit" form="status-form" class="btn btn-sm btn-outline-secondary">Message the selected teams</button>{% endcard_actions %}{% endif %}
   <p class="card-intro">One row per team and document, including the ones not handed in yet. Tick teams to message them; a team with only a draft counts as not handed in, so a reminder reaches it.</p>
-  <form id="status-form" method="get" action="{% url 'tournament:mail_compose' slug=tournament.slug %}" data-status-selection>
+  <form id="status-form" method="get" action="{% url 'tournament:mail_compose' slug=tournament.slug %}">
     <input type="hidden" name="purpose" value="handin_reminder">
   </form>
   {% if rows %}

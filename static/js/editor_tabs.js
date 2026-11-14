@@ -54,4 +54,21 @@
       show(nav, key);
     }
   });
+
+  // The deadline shortcut buttons (documents/_deadline_buttons.html): fill the deadline input
+  // and the zone picker, and tell their change listeners.
+  document.addEventListener("click", function (event) {
+    const button = event.target.closest("[data-deadline-shortcut]");
+    if (!button) return;
+    const input = document.getElementById(button.dataset.inputId);
+    const zone = document.getElementById("id_deadline_zone");
+    if (zone) {
+      zone.value = button.dataset.zone;
+      zone.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    if (input) {
+      input.value = button.dataset.value;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  });
 })();

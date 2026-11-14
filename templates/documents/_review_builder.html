@@ -13,7 +13,7 @@
   <div class="panel-body">
     {# Set on submit by review_builder.js: "json" when saved from the raw editor. #}
     <input type="hidden" name="rubric_editor" value="visual" data-rubric-editor-mode>
-    {% if points %}<p class="muted" data-rubric-points>{{ points }}</p>{% endif %}
+    {% if points %}<p class="muted">{{ points }}</p>{% endif %}
     <div data-blocks-list></div>
     <div data-json-fallback style="display:none;">
       <label class="form-label">Blocks (raw JSON)</label>
@@ -53,7 +53,7 @@
       </div>
     </div>
     <div class="mt-2" data-rubric-levels-box hidden>
-      <div data-levels-editor>
+      <div>
         <label class="form-label">Levels: ranges of points with a description, shown to the reviewer above the score bar (none = plain scale)</label>
         <div data-levels-list></div>
         <button type="button" class="btn btn-sm btn-outline-secondary" data-add-level>+ Add level</button>
@@ -66,27 +66,5 @@
   </div>
 </template>
 
-<template data-review-block-template>
-  <div class="review-block-card panel mb-3">
-    <div class="panel-head">
-      <div class="d-flex gap-2 align-items-center flex-grow-1">
-        <span class="muted">Block</span>
-        <input type="text" class="form-control form-control-sm" style="max-width:20rem" placeholder="Block title" data-block-title>
-        <label class="d-flex align-items-center gap-1 mb-0" style="white-space:nowrap;">
-          <span class="muted" style="font-size:.8rem">Weight</span>
-          <input type="number" min="0" step="0.1" class="form-control form-control-sm" style="width:5.5rem" data-block-weight>
-        </label>
-      </div>
-      <div class="d-flex gap-1">
-        <button type="button" class="btn btn-sm btn-outline-secondary" data-move-block="-1" title="Move up">&uarr;</button>
-        <button type="button" class="btn btn-sm btn-outline-secondary" data-move-block="1" title="Move down">&darr;</button>
-        <button type="button" class="btn btn-sm btn-outline-danger" data-remove-block title="Remove block">&times;</button>
-      </div>
-    </div>
-    <div class="panel-body">
-      <div data-questions-list></div>
-      <button type="button" class="btn btn-sm btn-primary" data-add-question>+ Add rubric question</button>
-    </div>
-  </div>
-</template>
+{% include "documents/_builder_block.html" with template_attr="data-review-block-template" add_label="+ Add rubric question" %}
 
