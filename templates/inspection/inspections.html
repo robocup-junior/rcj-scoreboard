@@ -1,0 +1,64 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load ui static %}
+
+{% block page_title %}Inspection · {% endblock %}
+{% block tournament_heading %}Inspection{% endblock %}
+
+{% block tournament_content %}
+{% page_tabs tabs label="Inspection" %}
+
+{% if can_scan %}
+{% card title="Find a robot" %}
+<form method="get" class="d-flex flex-wrap gap-2 align-items-end" aria-label="Find robot by module QR">
+  {% if sport %}<input type="hidden" name="sport" value="{{ sport }}">{% endif %}
+  <div><label class="form-label" for="insp-scan-mac">Module QR</label>
+    <input type="text" class="form-control" id="insp-scan-mac" name="mac_address" maxlength="17" data-mac-scan-submit placeholder="Module MAC" required></div>
+  <button type="submit" class="btn btn-outline-secondary btn-field">Find</button>
+</form>
+{% endcard %}
+{% endif %}
+
+{% include "_saved_filter_bar.html" with controls="inspection/_inspections_filter_controls.html" live=1 %}
+
+{% card title="Inspections" count=rows|length flush=True %}
+  {% if rows %}
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless" aria-label="Inspections">
+      <thead><tr><th>Team</th><th>Robots</th><th>Points</th><th>Next</th><th></th></tr></thead>
+      <tbody>
+        {% for row in rows %}
+        <tr data-team="{{ row.team.pk }}"{% if row.due %} data-due{% endif %}>
+          <td>{{ row.team.name }} <span class="pill mute">{{ row.league.abbrev }}</span></td>
+          <td>
+            {% for cell in row.robots %}
+              {% if cell.url %}<a href="{{ cell.url }}">{% if row.single_robot %}Robot{% else %}Robot {{ cell.number }}{% endif %}</a>{% else %}{% if row.single_robot %}Robot{% else %}Robot {{ cell.number }}{% endif %}{% endif %}
+              <span class="inspection-marker inspection-{{ cell.status }}" title="{{ cell.status|capfirst }}">{{ cell.marker }}</span>{% if not forloop.last %} <span class="sep">·</span> {% endif %}
+            {% endfor %}
+          </td>
+          <td>
+            {% for cell in row.points %}
+              <span class="pill {% if cell.status == 'ok' %}ok{% elif cell.status == 'missing' %}mute{% else %}warn{% endif %}" title="{{ cell.point.get_moment_display }}">{{ cell.point.name }}: {% if cell.status == 'ok' %}passed{% else %}{{ cell.status }}{% endif %}</span>
+            {% endfor %}
+          </td>
+          <td>{% if row.next_occasion %}{{ row.next_occasion.label }}{% else %}<span class="muted">—</span>{% endif %}</td>
+          <td>
+            {% if row.inspect_url %}<a class="btn btn-sm btn-outline-secondary" href="{{ row.inspect_url }}">Inspect</a>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% elif not has_leagues %}
+    {% card_empty "No league has inspection points yet. Add them on the Setup tab." %}
+  {% else %}
+    {% card_empty "No teams match." %}
+  {% endif %}
+{% endcard %}
+
+{% if can_scan %}
+<script src="{% static 'js/camera.js' %}" defer></script>
+<script src="{% static 'js/jsqr.min.js' %}" defer></script>
+<script src="{% static 'js/mac_scanner.js' %}" defer></script>
+{% endif %}
+{% endblock %}

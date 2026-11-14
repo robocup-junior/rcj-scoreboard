@@ -2,16 +2,39 @@
 tabs a sport adds (soccer: Modules). ``?sport=`` keeps one sport's leagues and its sidebar entry.
 Only the sports of ``HUB_SPORTS`` are in the hub."""
 
+import datetime
+
+from django.contrib import messages
+from django.core.exceptions import PermissionDenied
+from django.shortcuts import redirect
+from django.urls import reverse
 from django.utils.functional import cached_property
 from django.views.generic import TemplateView
 
 from core.mixins import CapabilityRequiredMixin
 from core.models import League
+from core.picklists import league_filter_groups
 from core.roles import Cap
+from core.saved_filters import (
+    FilterSpec,
+    clean_text,
+    filter_bar_context,
+    leagues_cleaner,
+    resolve_filters,
+    sport_key,
+)
 from core.ui import tab_items
-from inspection.nav import HUB_CAPS, HUB_SPORTS, INSPECTION_TABS
+from inspection.nav import HUB_CAPS, HUB_SPORTS, INSPECTION_TABS, INSPECTIONS_LIST
 from inspection.scope import leagues_for
-from inspection.sports import extra_tabs
+from inspection.sports import can_scan, extra_tabs, scan
+from inspection.status import STATUSES, inspected_leagues, rows, select
+
+
+def _clean_day(raw: str) -> str | None:
+    try:
+        return datetime.date.fromisoformat(raw).isoformat()
+    except ValueError:
+        return None
 
 
 def hub_leagues(tournament, sport=""):
@@ -97,8 +120,123 @@ class InspectionTabMixin(InspectionScopeMixin):
 
 
 class HubView(InspectionTabMixin, TemplateView):
-    """The Inspections tab: open to inspectors as well."""
+    """The Inspections tab: status and recording of every team, with Due today. Open to
+    inspectors too, who see only the sports of their roles and start with Due today on."""
 
-    template_name = "inspection/hub.html"
+    template_name = "inspection/inspections.html"
     http_method_names = ["get", "head", "options"]
     allowed_caps = HUB_CAPS
+
+    def allowed_sports(self) -> list[str]:
+        return [
+            sport
+            for sport in HUB_SPORTS
+            if self.staff.everything or any(cap in self.staff.caps(None, sport) for cap in HUB_CAPS)
+        ]
+
+    def is_inspector(self) -> bool:
+        """Holds an inspection capability but configures no inspections."""
+        return not self.staff.everything and not any(
+            Cap.LEAGUE_CONFIGURE in self.staff.caps(None, sport) for sport in HUB_SPORTS
+        )
+
+    def scoped_leagues(self) -> list:
+        """The leagues of the caller's sports (``?sport=``) where an inspection capability is held."""
+        leagues = hub_leagues(self.tournament, self.sport).order_by("order", "name")
+        return [
+            league
+            for league in leagues
+            if self.staff.everything or any(cap in self.staff.caps(league) for cap in HUB_CAPS)
+        ]
+
+    def filter_spec(self, mine):
+        return FilterSpec(
+            key=sport_key(INSPECTIONS_LIST, self.sport),
+            fields={
+                "q": clean_text,
+                "league": leagues_cleaner(self.tournament, within=mine),
+                "status": lambda raw: raw if raw in dict(STATUSES) else None,
+                "day": _clean_day,
+                "due": lambda raw: raw if raw == "1" else None,
+            },
+            multi=frozenset({"league"}),
+            carry=("sport",),
+        )
+
+    def scan_sports(self) -> list[str]:
+        """The sports of the page that read module QR codes."""
+        sports = [self.sport] if self.sport else self.allowed_sports()
+        return [sport for sport in sports if can_scan(sport)]
+
+    def get(self, request, *args, **kwargs):
+        if self.sport and self.sport not in self.allowed_sports():
+            raise PermissionDenied("You do not inspect robots of that sport.")
+        if "mac_address" in request.GET:
+            return self.scanned(request.GET["mac_address"])
+        return super().get(request, *args, **kwargs)
+
+    def scanned(self, raw):
+        """A scanned module code: open the robot's page, or say why not and show the tab."""
+        error = "Nothing here reads module QR codes."
+        for sport in self.scan_sports():
+            target, error = scan(sport, self.tournament, raw, self.staff)
+            if target:
+                return redirect(target)
+        messages.error(self.request, error)
+        return redirect(
+            reverse("inspection:hub", kwargs={"slug": self.tournament.slug}) + self.sport_query()
+        )
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        leagues = inspected_leagues(self.scoped_leagues())
+        spec = self.filter_spec({league.pk for league in leagues})
+        state = resolve_filters(self.request, self.tournament, spec)
+        values = dict(state.values)
+        # An inspector who has chosen nothing (and keeps none saved) starts on Due today.
+        if (
+            self.is_inspector()
+            and not values
+            and not any(name in self.request.GET for name in spec.fields)
+            and not self.request.GET.get(spec.clear_param)
+        ):
+            values["due"] = "1"
+            state.values = values
+        due = values.get("due") == "1"
+        day = datetime.date.fromisoformat(values["day"]) if "day" in values and not due else None
+        every_row = rows(self.tournament, leagues, day=day)
+        shown = select(
+            every_row,
+            q=values.get("q", ""),
+            leagues=values.get("league"),
+            status=values.get("status", ""),
+            due=due,
+        )
+        texts = {
+            "status": dict(STATUSES),
+            "due": {"1": "Due today"},
+            "day": {values["day"]: values["day"]} if "day" in values else {},
+        }
+        ctx.update(
+            rows=shown,
+            can_scan=bool(self.scan_sports()),
+            status_choices=STATUSES,
+            league_groups=league_filter_groups(leagues),
+            selected_leagues=sorted(lg.pk for lg in values.get("league", [])),
+            archived=self.tournament.is_archived,
+            has_leagues=bool(leagues),
+            **filter_bar_context(
+                spec,
+                state,
+                shown=len(shown),
+                total=len(every_row),
+                noun="team",
+                q_label="Team",
+                choices=(
+                    ("status", "Status", texts["status"]),
+                    ("day", "Day", texts["day"]),
+                    ("due", "Show", texts["due"]),
+                ),
+            ),
+        )
+        return ctx

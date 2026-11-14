@@ -53,6 +53,23 @@ def extra_tab_views() -> dict[str, str]:
     return {tab.view_name: sport for sport in _REGISTRY for tab in extra_tabs(sport)}
 
 
+def robot_url(team, number: int) -> str | None:
+    """The page where robot ``number`` of ``team`` is inspected (``InspectionHooks.robot_url``);
+    None when the sport has none."""
+    hooks = hooks_for(team.league.league_type)
+    return hooks.robot_url(team, number) if hooks is not None else None
+
+
+def can_scan(sport: str) -> bool:
+    """Whether the sport reads module QR codes (``InspectionHooks.scan``)."""
+    return hasattr(hooks_for(sport), "scan")
+
+
+def scan(sport: str, tournament, raw: str, staff) -> tuple[str | None, str]:
+    """``(robot page URL, "")`` for a scanned code of ``sport``, or ``(None, why not)``."""
+    return hooks_for(sport).scan(tournament, raw, staff)
+
+
 class InspectionHooks(Protocol):
     has_before_each: bool  # whether the sport has occasions at all
     extra_tabs: tuple[ExtraTab, ...]  # hub tabs the sport's own pages provide; () when none
@@ -78,6 +95,13 @@ class InspectionHooks(Protocol):
 
     def surplus_robots_url(self, league) -> str | None:
         """Where robots above a league's lowered robots per team can be removed, if anywhere."""
+
+    def robot_url(self, team, number: int) -> str | None:
+        """Where robot ``number`` of ``team`` is inspected, if the sport has such a page."""
+
+    def scan(self, tournament, raw: str, staff) -> tuple[str | None, str]:
+        """Optional: ``(robot page URL, "")`` for a scanned module code, or ``(None, why not)``.
+        A sport without it has no scan box on the Inspections tab."""
 
 
 _REGISTRY: dict[str, InspectionHooks] = {}

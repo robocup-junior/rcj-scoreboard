@@ -8,6 +8,9 @@ from core.roles import Cap
 CHECKLISTS_LIST = "inspection_checklists"
 SITE_CHECKLISTS_LIST = "inspection_site_checklists"
 
+# The Inspections tab's filter (one per sport).
+INSPECTIONS_LIST = "inspection_inspections"
+
 # The sports the hub offers. OnStage has no robots to inspect.
 HUB_SPORTS = (League.Type.SOCCER, League.Type.RESCUE)
 

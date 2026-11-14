@@ -1,0 +1,21 @@
+{# The filters of the Inspections tab, inside templates/_saved_filter_bar.html: Team search, League pick list, Status, Day and the Due today toggle. #}
+<div>
+  <label for="f-insp-q">Team</label>
+  <input class="form-control form-control-sm{% if state.values.q %} set{% endif %}" id="f-insp-q" type="search" name="q" value="{{ state.values.q }}" placeholder="Search a team" autocomplete="off">
+</div>
+<div>{% include "_league_filter.html" with filter_id="inspections-league" %}</div>
+<div>
+  <label for="f-insp-status">Status</label>
+  <select class="form-select form-select-sm{% if state.values.status %} set{% endif %}" id="f-insp-status" name="status">
+    <option value="">All</option>
+    {% for value, label in status_choices %}<option value="{{ value }}"{% if value == state.values.status %} selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+</div>
+<div>
+  <label for="f-insp-day">Day</label>
+  <input class="form-control form-control-sm{% if state.values.day %} set{% endif %}" id="f-insp-day" type="date" name="day" value="{{ state.values.day }}"{% if state.values.due %} disabled title="Due today always shows today"{% endif %}>
+</div>
+<div class="form-check align-self-end">
+  <input class="form-check-input" id="f-insp-due" type="checkbox" name="due" value="1"{% if state.values.due %} checked{% endif %}>
+  <label class="form-check-label" for="f-insp-due">Due today</label>
+</div>

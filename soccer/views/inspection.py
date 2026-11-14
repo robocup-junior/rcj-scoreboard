@@ -213,46 +213,50 @@ class InspectionSurplusRobotsView(
         return redirect(self.url("soccer:inspection_surplus_robots"))
 
 
+def scanned_robot(tournament, raw, league=None):
+    """The robot a scanned module MAC belongs to, or the user-facing error string. With a
+    ``league`` the robot must be of it; without, any league of the tournament will do."""
+    mac = normalize_mac(raw)
+    if not re.fullmatch(MAC_PATTERN, mac):
+        return "Scanned QR code is not a valid module MAC address."
+    if league is not None and getattr(league, "inspection_setup", None) is None:
+        return "League is not inspectable."
+    module = (
+        Module.objects.select_related("robot__team__league__inspection_setup")
+        .filter(tournament=tournament, mac_address__iexact=mac)
+        .first()
+    )
+    if module is None:
+        return f"No registered module with MAC {mac}."
+    robot = module.robot
+    if robot is None:
+        return f"Module {mac} is registered but not assigned to a robot."
+    if league is not None and robot.team.league_id != league.id:
+        return (
+            f"Module {mac} belongs to {robot.team.league.abbrev}/{robot.team.name}, "
+            "not this league."
+        )
+    profile = getattr(robot.team.league, "inspection_setup", None)
+    if profile is None:
+        return f"Module {mac} belongs to a league without inspection."
+    if robot.number > robots_per_team(profile):
+        return f"Module {mac} belongs to a robot outside this league's inspection profile."
+    return robot
+
+
 class InspectionScanRobotView(CapabilityRequiredMixin, LeagueScopedMixin, View):
     """Resolve a scanned module MAC to the league's robot page, or bounce to the dashboard."""
 
     required_caps = Cap.SOCCER_INSPECT
 
     def get(self, request, *args, **kwargs):
-        found = self._find_robot(request.GET.get("mac_address", ""))
+        found = scanned_robot(self.tournament, request.GET.get("mac_address", ""), self.league)
         if isinstance(found, str):
             messages.error(request, found)
             return redirect(self.url("soccer:inspection_dashboard"))
         return redirect(
             self.url("soccer:robot_inspection", team_pk=found.team.pk, number=found.number)
         )
-
-    def _find_robot(self, raw):
-        """The robot for ``raw``, or the user-facing error string."""
-        mac = normalize_mac(raw)
-        if not re.fullmatch(MAC_PATTERN, mac):
-            return "Scanned QR code is not a valid module MAC address."
-        profile = getattr(self.league, "inspection_setup", None)
-        if profile is None:
-            return "League is not inspectable."
-        module = (
-            Module.objects.select_related("robot__team__league")
-            .filter(tournament=self.tournament, mac_address__iexact=mac)
-            .first()
-        )
-        if module is None:
-            return f"No registered module with MAC {mac}."
-        robot = module.robot
-        if robot is None:
-            return f"Module {mac} is registered but not assigned to a robot."
-        if robot.team.league_id != self.league.id:
-            return (
-                f"Module {mac} belongs to {robot.team.league.abbrev}/{robot.team.name}, "
-                "not this league."
-            )
-        if robot.number > robots_per_team(profile):
-            return f"Module {mac} belongs to a robot outside this league's inspection profile."
-        return robot
 
 
 def _existing_robot_numbers(teams) -> set:

@@ -259,6 +259,31 @@ class SoccerHooks:
         )
 
     @staticmethod
+    def robot_url(team, number: int) -> str:
+        league = team.league
+        return reverse(
+            "soccer:robot_inspection",
+            kwargs={
+                "slug": league.tournament.slug,
+                "abbrev": league.abbrev,
+                "team_pk": team.pk,
+                "number": number,
+            },
+        )
+
+    @staticmethod
+    def scan(tournament, raw, staff) -> tuple[str | None, str]:
+        """``(robot page URL, "")`` for a scanned module code, or ``(None, why not)``."""
+        from soccer.views.inspection import scanned_robot
+
+        found = scanned_robot(tournament, raw)
+        if isinstance(found, str):
+            return None, found
+        if Cap.SOCCER_INSPECT not in staff.caps(found.team.league):
+            return None, "You do not inspect robots in that league."
+        return SoccerHooks.robot_url(found.team, found.number), ""
+
+    @staticmethod
     def _occasion(match) -> Occasion:
         start = match.scheduled_start
         label = f"match {match.label}"

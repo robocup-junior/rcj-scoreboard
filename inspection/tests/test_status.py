@@ -1,0 +1,151 @@
+"""The Inspections tab's rows and Due today."""
+
+import datetime
+
+import pytest
+
+from core.models import tournament_tz
+from core.tests.factories import LeagueFactory, TeamFactory
+from inspection import status
+from inspection.models import Inspection, InspectionPoint
+from inspection.tests.factories import (
+    InspectionFactory,
+    LeagueInspectionFactory,
+    RobotFactory,
+)
+from soccer.tests.factories import MatchFactory
+
+pytestmark = pytest.mark.django_db
+
+NOW = datetime.datetime(2026, 6, 10, 8, 0, tzinfo=datetime.UTC)
+
+
+def today(tournament):
+    return NOW.astimezone(tournament_tz(tournament)).date()
+
+
+def names(rows):
+    return [row.team.name for row in rows]
+
+
+def test_due_today_lists_once_never_passed_daily_not_done_and_next_occasion(tournament, stage):
+    league = stage.league
+    LeagueInspectionFactory(league=league, mode="once", robots_per_team=1)
+    InspectionPoint.objects.create(league=league, name="Morning", moment="daily")
+    InspectionPoint.objects.create(league=league, name="Pre-match", moment="before_each")
+    once = InspectionPoint.objects.get(league=league, moment="once")
+    match = MatchFactory(stage=stage, scheduled_start=NOW + datetime.timedelta(hours=2))
+    done = match.home_team
+    day = today(tournament)
+    robot = RobotFactory(team=done, number=1)
+    InspectionFactory(robot=robot, point=once, inspection_date=day)
+    pre = InspectionPoint.objects.get(league=league, moment="before_each")
+    InspectionFactory(robot=robot, point=pre, inspection_date=day, occasion=f"match:{match.pk}")
+    never = match.away_team
+    yesterday = TeamFactory(league=league, name="Yesterday")
+    old = RobotFactory(team=yesterday, number=1)
+    InspectionFactory(robot=old, point=once, inspection_date=day - datetime.timedelta(days=1))
+
+    rows = status.due_today(tournament, ["soccer"], NOW)
+
+    assert set(names(rows)) == {never.name, "Yesterday"}  # the team with all three is done
+    by_name = {row.team.name: row for row in rows}
+    never_row = by_name[never.name]
+    assert {c.point.name: c.status for c in never_row.points}["Check-in"] == "missing"
+    assert never_row.next_occasion.key == f"match:{match.pk}"
+    assert "at" in never_row.next_occasion.label
+    assert [c.point.name for c in by_name["Yesterday"].points if c.due] == ["Morning"]
+
+
+def test_before_each_is_due_only_when_the_next_occasion_is_today(tournament, stage):
+    league = stage.league
+    LeagueInspectionFactory(league=league, mode="every_game", robots_per_team=1)
+    MatchFactory(
+        stage=stage,
+        home_team=TeamFactory(league=league, name="Tomorrow"),
+        scheduled_start=NOW + datetime.timedelta(days=2),
+    )
+    assert names(status.due_today(tournament, ["soccer"], NOW)) == []
+
+
+def test_an_open_conditional_is_due_and_a_cleared_one_is_not(tournament, stage):
+    league = stage.league
+    LeagueInspectionFactory(league=league, mode="once", robots_per_team=1)
+    point = InspectionPoint.objects.get(league=league)
+    open_team = TeamFactory(league=league, name="Open")
+    cleared_team = TeamFactory(league=league, name="Cleared")
+    day = today(tournament)
+    InspectionFactory(
+        robot=RobotFactory(team=open_team, number=1),
+        point=point,
+        inspection_date=day,
+        result=Inspection.Result.CONDITIONAL,
+    )
+    InspectionFactory(
+        robot=RobotFactory(team=cleared_team, number=1),
+        point=point,
+        inspection_date=day,
+        result=Inspection.Result.CONDITIONAL,
+        cleared_at=NOW,
+        cleared_how="committee",
+    )
+    rows = status.due_today(tournament, ["soccer"], NOW)
+    assert names(rows) == ["Open"]
+    assert rows[0].status == "conditional"
+
+
+def test_due_today_sorted_by_next_occasion_then_team(tournament, stage):
+    league = stage.league
+    LeagueInspectionFactory(league=league, mode="daily", robots_per_team=1)
+    late = TeamFactory(league=league, name="Alpha")
+    early_b = TeamFactory(league=league, name="Bravo")
+    early_a = TeamFactory(league=league, name="Charlie")
+    none = TeamFactory(league=league, name="Aardvark")
+    soon = NOW + datetime.timedelta(hours=1)
+    other = TeamFactory(league=league, name="Other")  # opponent only; has no match times
+    MatchFactory(
+        stage=stage,
+        home_team=late,
+        away_team=other,
+        scheduled_start=soon + datetime.timedelta(hours=3),
+    )
+    MatchFactory(
+        stage=stage,
+        home_team=early_b,
+        away_team=TeamFactory(league=league, name="X1"),
+        scheduled_start=soon,
+    )
+    MatchFactory(
+        stage=stage,
+        home_team=early_a,
+        away_team=TeamFactory(league=league, name="X2"),
+        scheduled_start=soon,
+    )
+    rows = status.due_today(tournament, ["soccer"], NOW)
+    ordered = [n for n in names(rows) if n in {"Alpha", "Bravo", "Charlie", "Aardvark"}]
+    assert ordered == ["Bravo", "Charlie", "Alpha", "Aardvark"]
+    assert none.name in names(rows)
+
+
+def test_league_without_points_not_listed(tournament, stage):
+    LeagueInspectionFactory(league=stage.league, mode=None)
+    TeamFactory(league=stage.league)
+    other = LeagueFactory(tournament=tournament, abbrev="NP", name="No points")
+    TeamFactory(league=other)
+    assert status.due_today(tournament, ["soccer"], NOW) == []
+    assert status.rows(tournament, [stage.league, other], now=NOW) == []
+
+
+def test_rescue_has_no_next_occasion_but_daily_still_works(tournament):
+    rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
+    LeagueInspectionFactory(league=rescue, mode="daily", robots_per_team=1)
+    team = TeamFactory(league=rescue, name="Robo")
+    rows = status.due_today(tournament, ["rescue"], NOW)
+    assert names(rows) == ["Robo"]
+    assert rows[0].next_occasion is None and rows[0].single_robot
+    InspectionFactory(
+        robot=RobotFactory(team=team, number=1),
+        point=InspectionPoint.objects.get(league=rescue),
+        inspection_date=today(tournament),
+    )
+    assert status.due_today(tournament, ["rescue"], NOW) == []
