@@ -42,7 +42,7 @@
       {% endif %}
       {% if entry.version %}
         <div class="panel-body">
-          <button type="button" class="btn btn-sm btn-outline-secondary" data-compare-toggle aria-expanded="{% if entry.compare_open %}true{% else %}false{% endif %}" data-compare-label="Compare with checklist">{% if entry.compare_open %}Hide the comparison{% else %}Compare with checklist{% endif %}</button>
+          <a role="button" class="btn btn-sm btn-outline-secondary" href="{% if entry.compare_open %}{{ date_query }}{% else %}{{ date_query }}&amp;compare={{ inspection.pk }}{% endif %}" data-compare-toggle aria-expanded="{% if entry.compare_open %}true{% else %}false{% endif %}" data-compare-label="Compare with checklist">{% if entry.compare_open %}Hide the comparison{% else %}Compare with checklist{% endif %}</a>
           <form method="get" class="d-inline-block" data-auto-submit data-comparison-cell{% if not entry.compare_open %} hidden{% endif %}>
             <input type="hidden" name="date" value="{{ view_date|date:'Y-m-d' }}">
             <input type="hidden" name="compare" value="{{ inspection.pk }}">

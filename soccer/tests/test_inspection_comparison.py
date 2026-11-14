@@ -70,7 +70,9 @@ def test_compare_definitions_preserves_record(inspector_client, team, profile, p
     assert initial.status_code == 200
     page = initial.content.decode()
     # IN-04.ro-7: today's record is read-only, so it offers the comparison like an earlier day's
-    assert ">Compare with checklist</button>" in page
+    assert ">Compare with checklist</a>" in page
+    # Without JavaScript the toggle is a plain link to the comparison (and its dropdown).
+    assert f'href="?date={day}&amp;compare={record.pk}" data-compare-toggle' in page
     assert "Showing the record as recorded." in page
     assert '<th scope="col" data-comparison-cell hidden>In v2 today</th>' in page
     response = inspector_client.get(robot_url(team), {"date": day, "compare": record.pk})
@@ -144,7 +146,7 @@ def _compare(client, team, record, checklist=None):
 def test_the_comparison_action_reads_compare_with_checklist(inspector_client, team, profile):
     record = _recorded(inspector_client, team)
     page = inspector_client.get(robot_url(team)).content.decode()
-    assert 'data-compare-label="Compare with checklist">Compare with checklist</button>' in page
+    assert 'data-compare-label="Compare with checklist">Compare with checklist</a>' in page
     listed = inspector_client.get(robot_url(team), {"new": 1}).content.decode()
     assert f'compare={record.pk}">Compare with checklist</a>' in listed
     for old in ("Compare with today", "Compare with the checklist today"):
