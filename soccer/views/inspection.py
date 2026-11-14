@@ -329,10 +329,16 @@ class _RobotScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
             return records.filter(for_match=match).first()
         return records.filter(inspection_date=day, for_match__isnull=True).first()
 
-    def day_entries(self, day):
-        """Every inspection of the robot on ``day``, labelled: the plain one, then per match."""
+    def day_entries(self, day, match=None):
+        """Every inspection of the robot on ``day``, labelled: the plain one, then per match.
+
+        ``match``: its record is listed too, whatever day it was recorded on.
+        """
+        on_day = Q(inspection_date=day)
+        if match is not None:
+            on_day |= Q(for_match=match)
         records = list(
-            self.robot.inspections.filter(inspection_date=day)
+            self.robot.inspections.filter(on_day)
             .select_related(
                 "for_match__home_team",
                 "for_match__away_team",
@@ -585,7 +591,7 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
             row["comparison"] = ", ".join(changes) or "unchanged"
 
     def _render_readonly(self, view_date, today, match=None):
-        entries = self.day_entries(view_date)
+        entries = self.day_entries(view_date, match)
         recorded = {
             m.criterion_key for entry in entries for m in entry["inspection"].measurements.all()
         }

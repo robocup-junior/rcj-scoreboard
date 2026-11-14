@@ -134,6 +134,38 @@ def test_a_new_inspection_for_the_same_match(inspector, team, stage):
     assert Inspection.objects.get(for_match=match).result == "fail"
 
 
+def _every_game_match(team, stage):
+    LeagueInspectionProfileFactory(
+        league=team.league, category="infrared", robots_per_team=1, mode="every_game"
+    )
+    return MatchFactory(
+        stage=stage,
+        home_team=team,
+        scheduled_start=dt.datetime.now(dt.UTC) + dt.timedelta(hours=1),
+    )
+
+
+# clause: IN-04.ro-1
+def test_a_match_record_of_an_earlier_day_is_shown_on_the_matchs_read_only_page(
+    inspector, tournament, team, stage
+):
+    from soccer.inspection import tournament_today
+
+    match = _every_game_match(team, stage)
+    yesterday = tournament_today(tournament) - dt.timedelta(days=1)
+    InspectionFactory(
+        robot=RobotFactory(team=team, number=1),
+        for_match=match,
+        inspection_date=yesterday,
+        notes="checked the evening before",
+    )
+    shown = html(inspector.get(robot_url(team), {"match": match.code}))
+    assert "· recorded" in shown and 'id="checklist-form"' not in shown
+    assert "checked the evening before" in shown and f"Before match {match.code}" in shown
+    assert "No inspection recorded on" not in shown
+    assert f"new=1&amp;match={quote(match.code)}" in shown
+
+
 def test_an_identical_new_inspection_is_still_in_the_audit_log(inspector, team, league):
     # A checklist with no items: the same inspector records the same result twice. Nothing
     # but the time differs, and the second inspection must still leave an entry.
