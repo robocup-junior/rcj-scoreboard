@@ -134,7 +134,9 @@
   function uploadImage(quill, file, uploadUrl, questionId) {
     var range = quill.getSelection(true);
     // Marked while it runs, like a file upload: the portal's Submit and page-leave checks wait.
+    // Counted, so a second image dropped at once keeps the mark until both are done.
     var host = quill.container.parentNode;
+    host.dataset.imageUploads = String((Number(host.dataset.imageUploads) || 0) + 1);
     host.setAttribute("data-uploading", "");
     compressImageIfNeeded(file).then(function (optimized) {
       var body = new FormData();
@@ -167,7 +169,9 @@
       }
       box.textContent = err.message || "Image upload failed.";
     }).finally(function () {
-      host.removeAttribute("data-uploading");
+      var left = (Number(host.dataset.imageUploads) || 1) - 1;
+      host.dataset.imageUploads = String(left);
+      if (left === 0) host.removeAttribute("data-uploading");
     });
   }
 
