@@ -51,7 +51,12 @@ class ItemForm(forms.Form):
     )
 
     def has_changed(self):
-        # Moving a row changes its position only; a new row nobody typed in is no row.
+        # Moving a row changes its position only; a new row nobody typed in (or that the page
+        # dropped, which leaves a gap in the numbering) is no row.
+        if not self["pk"].value():
+            return any(
+                (self[name].value() or "").strip() for name in ("label", "rule", "limit", "unit")
+            )
         return bool(set(self.changed_data) - {"position"})
 
     def clean_label(self):

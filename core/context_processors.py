@@ -75,7 +75,7 @@ def _shared_page_sport(request, match, league) -> str | None:
     Modules) is that sport's page."""
     if match is None:
         return None
-    own_tab_sport = extra_tab_views().get(match.view_name)
+    own_tab_sport = extra_tab_views().get(getattr(match, "view_name", None))
     if match.namespace not in SHARED_NAMESPACES and own_tab_sport is None:
         return None
     sport = request.GET.get("sport") or match.kwargs.get("sport")

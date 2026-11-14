@@ -71,6 +71,7 @@ from documents.tests.factories import (
 )
 from inspection.tests.factories import (
     ChecklistTemplateFactory,
+    InspectionPointFactory,
     LeagueInspectionFactory,
     PhotoFactory,
     RobotFactory,
@@ -938,6 +939,7 @@ class World:
     export_link: dict  # sport -> an active calendar link of that sport's league
     team_event: dict  # sport -> a team event for that sport's league
     inspection_checklist: object
+    rescue_checklist: object  # the same, a rescue one
     site_checklist: object  # a template of the site checklist library
     event_category: object  # a custom (deletable) event category
     field_type: object  # a custom (deletable) field type
@@ -1068,6 +1070,11 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
             RESCUE: _team_event(tournament, rl, rl_team),
         },
         inspection_checklist=ChecklistTemplateFactory(tournament=tournament),
+        # The hub lists a sport's checklists under that sport: each committee reaches one, and
+        # the rescue one is in use so that its row links the "switch leagues and delete" page.
+        rescue_checklist=InspectionPointFactory(
+            league=rl, checklist=ChecklistTemplateFactory(tournament=tournament, sport=RESCUE)
+        ).checklist,
         event_category=add_category(tournament, "Jury walk"),
         field_type=add_field_type(tournament, "Jury arena"),
         contact_kind=add_kind(tournament, "Coach"),

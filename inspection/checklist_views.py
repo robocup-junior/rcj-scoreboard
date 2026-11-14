@@ -17,6 +17,7 @@ from django.views.generic import TemplateView
 from core.archive_views import TournamentLockedPostMixin
 from core.ids import parse_pk
 from core.picklists import league_filter_groups
+from core.roles import Cap
 from core.saved_filters import (
     FilterSpec,
     clean_text,
@@ -88,9 +89,21 @@ class ChecklistListView(_Base, InspectionTabMixin):
     def tournament_checklists(self):
         return ChecklistTemplate.objects.filter(tournament=self.tournament, archived=False)
 
+    def sports(self):
+        """The sports the page lists: ``?sport=``, else every hub sport the caller configures."""
+        if self.sport:
+            return [self.sport]
+        return [
+            sport
+            for sport in HUB_SPORTS
+            if self.staff.everything or Cap.LEAGUE_CONFIGURE in self.staff.caps(None, sport)
+        ]
+
+    def listed_checklists(self):
+        return self.tournament_checklists().filter(sport__in=self.sports())
+
     def library(self):
-        rows = library_rows()
-        return rows.filter(sport=self.sport) if self.sport else rows.filter(sport__in=HUB_SPORTS)
+        return library_rows().filter(sport__in=self.sports())
 
     def in_use(self, checklist):
         """What stops ``checklist`` from being deleted ("" when nothing does)."""
@@ -107,7 +120,7 @@ class ChecklistListView(_Base, InspectionTabMixin):
         leagues = self.leagues()
         spec = self.filter_spec({league.pk for league in leagues})
         state = resolve_filters(self.request, self.tournament, spec)
-        everything = self.tournament_checklists()
+        everything = self.listed_checklists()
         shown, library = everything, self.library()
         if "q" in state.values:
             shown = shown.filter(name__icontains=state.values["q"])
@@ -134,7 +147,6 @@ class ChecklistListView(_Base, InspectionTabMixin):
             .order_by("sport", "name")
         ]
         copies = {c.source_id: c for c in everything if c.source_id}
-        library_total = self.library().count()
         library_rows_ = [
             {
                 "row": site,
@@ -157,8 +169,8 @@ class ChecklistListView(_Base, InspectionTabMixin):
             **filter_bar_context(
                 spec,
                 state,
-                shown=len(rows) + len(library_rows_),
-                total=everything.count() + library_total,
+                shown=len(rows),
+                total=everything.count(),
                 noun="checklist",
             ),
         )

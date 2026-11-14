@@ -95,18 +95,34 @@ def test_setup_keeps_a_rescue_league_at_one_robot(host_client, tournament, rescu
     assert (profile.robots_per_team, profile.on_missing) == (1, "ignore")
 
 
-def test_checklists_tab_lists_every_copy_and_the_sports_library(host_client, tournament, soccer):
+def test_checklists_tab_follows_the_sport_filter(host_client, tournament, soccer):
     ChecklistTemplateFactory(tournament=tournament, name="Weight check", sport="soccer")
     ChecklistTemplateFactory(tournament=tournament, name="Maze check", sport="rescue")
     ChecklistTemplateFactory(tournament=None, name="Lib soccer", sport="soccer")
     ChecklistTemplateFactory(tournament=None, name="Lib rescue", sport="rescue")
-    response = host_client.get(url("inspection:checklists", tournament, "rescue"))
-    assert [r["checklist"].name for r in response.context["checklists"]] == [
-        "Maze check",
-        "Weight check",
-    ]
-    assert [r["row"].name for r in response.context["library"]] == ["Lib rescue"]
-    assert "sport=rescue" in response.content.decode()
+
+    def names(response):
+        return (
+            [r["checklist"].name for r in response.context["checklists"]],
+            [r["row"].name for r in response.context["library"]],
+        )
+
+    rescue = host_client.get(url("inspection:checklists", tournament, "rescue"))
+    assert names(rescue) == (["Maze check"], ["Lib rescue"])
+    assert "sport=rescue" in rescue.content.decode()
+    assert names(host_client.get(url("inspection:checklists", tournament, "soccer"))) == (
+        ["Weight check"],
+        ["Lib soccer"],
+    )
+    both = host_client.get(url("inspection:checklists", tournament))
+    assert names(both) == (["Maze check", "Weight check"], ["Lib rescue", "Lib soccer"])
+
+
+def test_the_count_is_the_tournament_cards_rows(host_client, tournament, soccer):
+    ChecklistTemplateFactory(tournament=tournament, name="Weight check", sport="soccer")
+    ChecklistTemplateFactory(tournament=None, name="Lib soccer", sport="soccer")
+    response = host_client.get(url("inspection:checklists", tournament, "soccer"))
+    assert response.context["count_label"] == "1 checklist"
 
 
 def test_onstage_is_not_in_the_hub(client_for, tournament, soccer):

@@ -81,7 +81,7 @@ def test_the_publish_table_marks_state_for_the_replace_warning(client, tournamen
 
 
 def test_host_help_on_checklists_says_defaults_are_pending_review():
-    name = "setup/inspection.html"
+    name = "inspection/setup.html"
     from pathlib import Path
 
     from django.conf import settings
