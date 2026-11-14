@@ -309,6 +309,28 @@ class TestHistoryAndCorrections:
         extra.refresh_from_db()
         assert extra.notes == "the extra one"
 
+    # clause: IN-04.q39
+    def test_new_inspection_button_is_absent_on_a_played_matchs_record(
+        self, inspector_client, stage, team
+    ):
+        first, second = two_matches(stage, team)
+        robot = team.robots.get()
+        today = tournament_today(stage.league.tournament)
+        record = InspectionFactory(robot=robot, for_match=first, inspection_date=today)
+        InspectionFactory(robot=robot, for_match=second, inspection_date=today)
+        button = ">New inspection</a>"
+        views = lambda m, r: (  # noqa: E731
+            {"match": m.code},
+            {"date": today.isoformat(), "compare": r.pk},
+        )
+        record2 = robot.inspections.get(for_match=second)
+        for query in views(second, record2):
+            assert button in inspector_client.get(robot_url(team, **query)).content.decode()
+        self.play(first)
+        for query in views(first, record):
+            page = inspector_client.get(robot_url(team, **query)).content.decode()
+            assert button not in page and "Record today" in page
+
     def test_after_the_committee_clears_a_conditional_the_panel_offers_inspect_now(
         self, host_client, stage, team
     ):
