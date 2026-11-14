@@ -260,7 +260,7 @@
     if (auto && apply) { (apply.closest(".pl-pop-foot") || apply).remove(); apply = null; }
     function submitForm() {
       var form = pop.closest("form");
-      if (form && !pop.closest("[data-pl-no-submit]")) { if (form.requestSubmit) form.requestSubmit(); else form.submit(); }
+      if (form && !pop.closest("[data-pl-no-submit]")) { form.requestSubmit(); }
     }
     pop.plClose = function (submit) {
       if (panel.hidden) return;
