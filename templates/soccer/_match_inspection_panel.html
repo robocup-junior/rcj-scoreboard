@@ -3,19 +3,21 @@
   <div class="panel mb-3" id="before-kickoff">
     <div class="panel-head">
       <div class="panel-title">Before kick-off</div>
-      {% for block in inspection_blocks %}{% if block.blocked %}<span class="pill danger">{{ block.team.name }} cannot play</span>{% endif %}{% endfor %}
+      {% for block in inspection_blocks %}{% if block.blocked %}<span class="pill danger">{{ block.team.name }} cannot play</span>{% elif block.warns %}<span class="pill warn">{{ block.team.name }} not inspected</span>{% endif %}{% endfor %}
     </div>
     <div class="panel-body">
       {% for block in inspection_blocks %}
         <h3 class="h6">{{ block.team.name }}</h3>
         <p class="muted">
           {% if block.blocked %}Every robot of this team is missing its inspection or has open conditions, so the team cannot play until that is sorted out. A team that cannot meet them forfeits.
+          {% elif not block.can_play %}No robot of this team is cleared. This league only warns, so the team may still play.
+          {% elif block.warns %}The robots below are not cleared. This league only warns, so they may still play.
           {% else %}Only the robots below must stay out of the match until that is sorted out.{% endif %}
         </p>
         {% for robot in block.cant_play %}
           <form method="post" class="mb-3" action="{% url 'soccer:match_inspection_confirm' slug=tournament.slug number=match.number %}">
             {% csrf_token %}
-            <strong>Robot {{ robot.number }} may not play</strong>
+            <strong>{% if block.on_missing == "warn" %}Robot {{ robot.number }} is not cleared{% else %}Robot {{ robot.number }} may not play{% endif %}</strong>
             <span class="muted">({{ robot.reasons }})</span>
             {% if robot.status == "pregame" and can_inspect %}
               <a class="btn btn-sm btn-outline-primary" href="{% url 'soccer:robot_inspection' slug=tournament.slug abbrev=match.stage.league.abbrev team_pk=block.team.pk number=robot.number %}?match={{ match.code|urlencode }}#checklist">Inspect robot {{ robot.number }} now</a>

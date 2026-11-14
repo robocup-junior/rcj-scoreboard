@@ -345,7 +345,9 @@ def _copy_inspection(source, target, leagues, report) -> None:
     copies: dict[int, ChecklistTemplate] = {}
     for profile in LeagueInspection.objects.filter(league__in=list(leagues)):
         LeagueInspection.objects.create(
-            league=leagues[profile.league_id], robots_per_team=profile.robots_per_team
+            league=leagues[profile.league_id],
+            robots_per_team=profile.robots_per_team,
+            on_missing=profile.on_missing,
         )
         report.add("inspection profiles")
     for point in InspectionPoint.objects.filter(league__in=list(leagues), active=True).order_by(

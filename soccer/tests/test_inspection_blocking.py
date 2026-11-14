@@ -240,6 +240,16 @@ class TestMatchPage:
         assert page.count('id="before-kickoff"') == 1
         assert page.count(f'id="cond-{a.pk}"') == 1
 
+    def test_a_warn_league_says_so_instead_of_blocked(self, scorer_client, setup):
+        profile = LeagueInspection.objects.get(league=setup.stage.league)
+        profile.on_missing = "warn"
+        profile.save()
+        conditional(setup.home_team, 1)
+        conditional(setup.home_team, 2)
+        page = scorer_client.get(edit_url(setup)).content.decode()
+        assert "No robot of this team is cleared. This league only warns" in page
+        assert "cannot play" not in page and "may not play" not in page
+
     def test_a_non_ascii_digit_is_ignored_not_a_500(self, scorer_client, setup):
         conditional(setup.home_team)
         resp = scorer_client.post(

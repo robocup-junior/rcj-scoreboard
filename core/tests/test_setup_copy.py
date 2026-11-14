@@ -196,6 +196,16 @@ def test_the_setup_is_copied_and_remapped(source):
     assert report.dropped == []
 
 
+@pytest.mark.parametrize("on_missing", ["warn", "ignore"])
+def test_the_copy_keeps_what_a_missing_inspection_means(source, on_missing):
+    setup = source.leagues.get(abbrev="SIR").inspection_setup
+    setup.on_missing = on_missing
+    setup.save()
+    target = _target()
+    copy_setup(source, target)
+    assert target.leagues.get(abbrev="SIR").inspection_setup.on_missing == on_missing
+
+
 def test_a_block_of_several_leagues_keeps_all_of_them_in_the_copy(source):
     both = list(source.leagues.order_by("order"))
     make_event_block(
