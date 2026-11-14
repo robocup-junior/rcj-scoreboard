@@ -32,12 +32,12 @@ def ranking_card(league, query=""):
         "league": league,
         "documents": documents,
         "rows": [],
-        "problems": weight_problems(league),
+        "problems": weight_problems(league, documents),
     }
     if not documents:
         return card
     per_document = {d.pk: compute_document_scores(d) for d in documents}
-    totals = league_document_score(league)
+    totals = league_document_score(league, documents, per_document)
     query = query.strip().lower()
     for team in league.teams.order_by("name"):
         if query and query not in team.name.lower():

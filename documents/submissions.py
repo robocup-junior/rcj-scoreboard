@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import NamedTuple
 
+from django.db.models import OuterRef, Prefetch, Subquery
 from django.urls import reverse
 from django.utils.http import urlencode
 from django.views.generic import TemplateView
@@ -33,9 +34,10 @@ from documents.models import (
     Reviewer,
     ReviewQuestion,
     Submission,
+    SubmissionVersion,
 )
 from documents.review_todo import review_state
-from documents.scoring import _question_average, assigned_pairs, covers, question_top
+from documents.scoring import _question_average, is_scored, question_top
 from documents.submit import status_of
 
 STATUSES = (
@@ -140,8 +142,7 @@ class SubmissionRow:
         return self.handed_in and any(r.missing for r in self.reviewers)
 
 
-def _is_answered(value) -> bool:
-    return value is not None and value != ""
+_NO_REVIEW = ReviewFacts({}, None, {})
 
 
 def _document_points(score_maps, question_ids) -> Decimal:
@@ -149,20 +150,11 @@ def _document_points(score_maps, question_ids) -> Decimal:
     the counted reviews' scores (``_question_average``), summed."""
     return sum(
         (
-            _question_average([Decimal(str(s[q])) for s in score_maps if _is_answered(s.get(q))])
+            _question_average([Decimal(str(s[q])) for s in score_maps if is_scored(s.get(q))])
             for q in question_ids
         ),
         Decimal(0),
     )
-
-
-class _FactsAsReview:
-    """``ReviewFacts`` seen as the fields ``review_todo.review_state`` reads."""
-
-    def __init__(self, facts):
-        self.reviewed_version_id = facts.reviewed_version_id
-        self.submitted_at = facts.submitted_at
-        self.comments = facts.comments
 
 
 class _ReviewerProgressIndex:
@@ -229,24 +221,17 @@ class _ReviewerProgressIndex:
             question_ids = [str(q.pk) for b in ordered for q in self.blocks[b].questions.all()]
             reasons = self._conflict_of(config, user, team)
             confirmed = (config.pk, team.pk, reviewer.pk) in self.confirmed
-            facts = self.reviews.get(
-                (submission.pk, user.pk) if submission else None, ReviewFacts({}, None, {})
-            )
+            row = self.reviews.get((submission.pk, user.pk)) if submission else None
+            facts = row or _NO_REVIEW
             scores, submitted_at, comments = facts.scores, facts.submitted_at, facts.comments
-            answered = sum(1 for q in question_ids if _is_answered(scores.get(q)))
+            answered = sum(1 for q in question_ids if is_scored(scores.get(q)))
             if facts.conflict_declared_at:
                 state = "conflict_declared"
             elif reasons and not confirmed:
                 state = "skipped"
             else:
                 newest = submission.submitted_version() if submission else None
-                state = review_state(
-                    _FactsAsReview(facts)
-                    if submission and (submission.pk, user.pk) in self.reviews
-                    else None,
-                    newest.pk if newest else None,
-                    answered,
-                )
+                state = review_state(row, newest.pk if newest else None, answered)
             out.append(
                 ReviewerProgress(
                     reviewer=user,
@@ -264,13 +249,10 @@ class _ReviewerProgressIndex:
         return out
 
 
-def submission_rows(
-    tournament, leagues, filters=None, *, with_reviewers=False
-) -> list[SubmissionRow]:
+def submission_rows(tournament, leagues, *, with_reviewers=False) -> list[SubmissionRow]:
     """Every (team, document) pair of ``leagues`` for documents that are on: handed in, late,
-    or missing. ``filters`` (a dict of ``league`` ids, ``item``, ``required``, ``q``, ``status``;
-    all optional) narrows them as ``filter_rows`` does. ``with_reviewers`` adds each row's
-    per-reviewer progress (``SubmissionRow.reviewers``)."""
+    or missing. ``with_reviewers`` adds each row's per-reviewer progress
+    (``SubmissionRow.reviewers``)."""
     configs = list(
         Document.objects.on()
         .filter(tournament=tournament, league__in=leagues)
@@ -288,7 +270,20 @@ def submission_rows(
         (s.document_id, s.team_id): s
         for s in Submission.objects.filter(document__in=configs)
         .select_related("document", "team")
-        .prefetch_related("files", "versions")
+        .prefetch_related(
+            "files",
+            # Only the newest version is read (``Submission.submitted_version``).
+            Prefetch(
+                "versions",
+                queryset=SubmissionVersion.objects.filter(
+                    pk=Subquery(
+                        SubmissionVersion.objects.filter(submission=OuterRef("submission"))
+                        .order_by("-saved_at", "-pk")
+                        .values("pk")[:1]
+                    )
+                ),
+            ),
+        )
     }
     # "Reviewed": at least one reviewer has submitted their review of the hand-in.
     reviews = {
@@ -312,16 +307,11 @@ def submission_rows(
             "league_id", "user_id"
         )
     )
-    pairs = assigned_pairs(configs)
-    owner = {d.pk: (d.document_id, d.team_id) for d in documents.values()}
+    document_of = {s.pk: s.document_id for s in documents.values()}
 
     def counts(key, facts) -> bool:
-        document_id, team_id = owner[key[0]]
-        return (
-            facts.counts
-            and (league_of[document_id], key[1]) in holders
-            and covers(pairs[document_id], key[1], team_id)
-        )
+        """``coverage.counting_reviews_qs``, for a review already read."""
+        return facts.counts and (league_of[document_of[key[0]]], key[1]) in holders
 
     reviewed = {key[0] for key, facts in reviews.items() if counts(key, facts)}
     # Each document's question ids and the most its rubric can give.
@@ -386,27 +376,20 @@ def submission_rows(
                     ),
                 )
             )
-    if filters:
-        rows = filter_rows(
-            rows,
-            leagues=filters.get("league", ()),
-            item=filters.get("item"),
-            required_only=bool(filters.get("required")),
-            query=filters.get("q", ""),
-            status=filters.get("status"),
-        )[1]
     return rows
 
 
-def pending_reviewers(tournament, leagues, document=None, *, item=None) -> dict:
-    """``{reviewer user: [(team, document), ...]}`` of the reviews still to do in ``leagues``
-    (of ``document``, a ``Document`` or its pk, or of the documents named ``item``, when given): handed-in hand-ins whose assigned
+def pending_from_rows(rows, *, league_ids=None, item=None) -> dict:
+    """``{reviewer user: [(team, document), ...]}`` of the reviews still to do in ``rows`` (from
+    ``submission_rows(..., with_reviewers=True)``; those of the leagues ``league_ids`` when
+    given, of the documents named ``item`` when given): handed-in hand-ins whose assigned
     reviewer has not submitted. A reviewer with nothing left is not listed; a team that has not
     handed in, or that a conflict leaves the reviewer out of, owes nothing."""
-    document_id = getattr(document, "pk", document)
     pending = {}
-    for row in submission_rows(tournament, leagues, with_reviewers=True):
-        if not row.handed_in or (document_id and row.config.pk != int(document_id)):
+    for row in rows:
+        if not row.handed_in:
+            continue
+        if league_ids and row.config.league_id not in league_ids:
             continue
         if item and row.config.name != item:
             continue
@@ -414,6 +397,11 @@ def pending_reviewers(tournament, leagues, document=None, *, item=None) -> dict:
             if progress.missing:
                 pending.setdefault(progress.reviewer, []).append((row.team, row.config))
     return pending
+
+
+def pending_reviewers(tournament, leagues, *, item=None) -> dict:
+    """``pending_from_rows`` of the rows of ``leagues`` (for a caller with no rows at hand)."""
+    return pending_from_rows(submission_rows(tournament, leagues, with_reviewers=True), item=item)
 
 
 def missing_documents(tournament, names=None) -> dict[int, list[str]]:
@@ -590,15 +578,20 @@ class SubmissionsView(DocumentsTabMixin, TemplateView):
             query=values.get("q", ""),
             status=status,
         )
-        reviewer_rows = reviewer_table(
-            rows,
-            leagues=r_league_ids,
-            query=r_values.get("r_q", ""),
-            item=r_values.get("r_document"),
-            state=r_values.get("r_status"),
-        )
         r_narrowed = r_league_ids or any(r_values.get(k) for k in ("r_q", "r_document", "r_status"))
-        reviewer_total = len(reviewer_table(rows)) if r_narrowed else len(reviewer_rows)
+        reviewer_all = reviewer_table(rows)
+        reviewer_rows = (
+            reviewer_table(
+                rows,
+                leagues=r_league_ids,
+                query=r_values.get("r_q", ""),
+                item=r_values.get("r_document"),
+                state=r_values.get("r_status"),
+            )
+            if r_narrowed
+            else reviewer_all
+        )
+        reviewer_total = len(reviewer_all)
         ctx.update(
             {
                 "rows": shown,
@@ -643,11 +636,7 @@ class SubmissionsView(DocumentsTabMixin, TemplateView):
                 ),
             }
         )
-        owing = pending_reviewers(
-            self.tournament,
-            [league for league in leagues if not r_league_ids or league.pk in r_league_ids],
-            item=r_values.get("r_document"),
-        )
+        owing = pending_from_rows(rows, league_ids=r_league_ids, item=r_values.get("r_document"))
         if owing and self.staff.everything:  # only hosts may message people (mail scope)
             ctx["remind_reviewers_url"] = (
                 reverse("tournament:mail_compose", kwargs={"slug": self.tournament.slug})

@@ -1,8 +1,10 @@
 """The Answers tab: for each document with a choice question, the votes per option and each
 team's vote with its other answers (the "Why?"). Only submitted versions count, never drafts."""
 
+from django.db.models import Count
 from django.views.generic import TemplateView
 
+from core.models import Team
 from core.picklists import league_filter_groups
 from core.saved_filters import (
     FilterSpec,
@@ -13,7 +15,7 @@ from core.saved_filters import (
     sport_key,
 )
 from core.sports import ANSWERS_LIST
-from documents.blocks import choice_keys, choice_labels
+from documents.blocks import choice_keys, choice_labels, is_empty_answer
 from documents.hub import DocumentsTabMixin
 from documents.models import DOCUMENT_FILE_QUESTION_TYPES, Document, Submission
 
@@ -80,7 +82,7 @@ def _other_answers(config, answers) -> list[dict]:
             ):
                 continue
             value = answers.get(question.get("question_id"))
-            if value in (None, "", []):
+            if is_empty_answer(value):
                 continue
             out.append(
                 {
@@ -99,7 +101,14 @@ def answers_card(config, reached, *, block=None, query=""):
     answers). ``sections`` is empty when nothing matches."""
     submitted = _submitted_answers(config)
     query = query.strip().lower()
-    others = {team.pk: _other_answers(config, answers) for team, answers in submitted}
+    others = {}
+
+    def others_of(team, answers):
+        """The "Why?" of ``team``, read once and only when a section lists it."""
+        if team.pk not in others:
+            others[team.pk] = _other_answers(config, answers)
+        return others[team.pk]
+
     sections = []
     for title, questions in _blocks_with_choices(config):
         if block is not None and title != block:
@@ -117,7 +126,7 @@ def answers_card(config, reached, *, block=None, query=""):
                         {
                             "team": team,
                             "picked": ", ".join(choice_labels(question, answers.get(qid))),
-                            "others": others[team.pk],
+                            "others": others_of(team, answers),
                         }
                         for team, answers in submitted
                         if choice_keys(answers.get(qid))
@@ -170,14 +179,21 @@ class AnswersView(DocumentsTabMixin, TemplateView):
         document = state.values.get("document")
         block = state.values.get("block")
         query = state.values.get("q", "")
-        team_counts = {league.pk: league.teams.count() for league in leagues}
+        team_counts = dict(
+            Team.objects.filter(league__in=leagues)
+            .values_list("league_id")
+            .annotate(n=Count("pk"))
+            .order_by()
+        )
         cards = []
         for config in configs:
             if (chosen and config.league_id not in chosen) or (
                 document and config.name != document
             ):
                 continue
-            card = answers_card(config, team_counts[config.league_id], block=block, query=query)
+            card = answers_card(
+                config, team_counts.get(config.league_id, 0), block=block, query=query
+            )
             if card["sections"]:
                 cards.append(card)
         ctx.update(

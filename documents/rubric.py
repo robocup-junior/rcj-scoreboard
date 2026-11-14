@@ -8,6 +8,7 @@ from django.db import transaction
 
 from core.richtext import sanitize_host_html
 from documents.blocks import builder_can_load
+from documents.coverage import sync_coverage
 from documents.models import ReviewBlock, ReviewQuestion
 from documents.scoring import level_ranges
 
@@ -24,6 +25,11 @@ def _is_whole_number(value) -> bool:
 
 #: ``ReviewBlock.client_key`` and ``ReviewQuestion.client_key`` are 64-character columns.
 CLIENT_KEY_MAX_LENGTH = 64
+#: ``ReviewBlock.title``, ``ReviewQuestion.title`` and ``ReviewBlock.weight`` (max_digits 6,
+#: decimal_places 2) bounds: a longer title or a larger weight would fail the save.
+BLOCK_TITLE_MAX_LENGTH = 200
+QUESTION_TITLE_MAX_LENGTH = 300
+BLOCK_WEIGHT_LIMIT = 10**4
 
 
 def validate_review_blocks_payload(blocks):
@@ -56,12 +62,19 @@ def validate_review_blocks_payload(blocks):
 
         if not block.get("title") or not isinstance(block.get("title"), str):
             errors.append(f"{prefix}: missing or invalid 'title'.")
+        elif len(block["title"]) > BLOCK_TITLE_MAX_LENGTH:
+            errors.append(f"{prefix}: 'title' must be at most {BLOCK_TITLE_MAX_LENGTH} characters.")
 
         weight = block.get("weight")
         if weight is not None and (
-            isinstance(weight, bool) or not isinstance(weight, (int, float)) or weight < 0
+            isinstance(weight, bool)
+            or not isinstance(weight, (int, float))
+            or not 0 <= weight < BLOCK_WEIGHT_LIMIT  # also rejects NaN
         ):
-            errors.append(f"{prefix}: 'weight' must be a non-negative number if set.")
+            errors.append(
+                f"{prefix}: 'weight' must be a non-negative number below {BLOCK_WEIGHT_LIMIT} "
+                "if set."
+            )
 
         questions = block.get("questions")
         if not isinstance(questions, list):
@@ -89,6 +102,10 @@ def validate_review_blocks_payload(blocks):
 
             if not question.get("title") or not isinstance(question.get("title"), str):
                 errors.append(f"{qprefix}: missing or invalid 'title'.")
+            elif len(question["title"]) > QUESTION_TITLE_MAX_LENGTH:
+                errors.append(
+                    f"{qprefix}: 'title' must be at most {QUESTION_TITLE_MAX_LENGTH} characters."
+                )
 
             least, most = question.get("scale_least"), question.get("scale_most")
             if (
@@ -206,8 +223,6 @@ def sync_review_blocks(config, payload):
 
     config.review_blocks.exclude(client_key__in=seen_block_keys).delete()
     # The deleted sections took their assignments with them: who covers which team changed.
-    from documents.reviewers import sync_coverage
-
     sync_coverage(config)
 
 

@@ -54,8 +54,14 @@ def notify_reopen_request(review, team, config) -> None:
     """Toast every organizer of the league's documents that the reviewer asks to reopen their
     review; once per organizer while an identical notice is still undelivered."""
     text = f"{review.reviewer.email} asks to reopen their review of {team.name} ({config.name})."
-    for user in docs_managers(config.league):
-        if not PendingToast.objects.filter(
-            recipient=user, text=text, delivered_at__isnull=True
-        ).exists():
-            PendingToast.objects.create(recipient=user, level=PendingToast.Level.INFO, text=text)
+    managers = docs_managers(config.league)
+    waiting = set(
+        PendingToast.objects.filter(
+            recipient__in=managers, text=text, delivered_at__isnull=True
+        ).values_list("recipient_id", flat=True)
+    )
+    PendingToast.objects.bulk_create(
+        PendingToast(recipient=user, level=PendingToast.Level.INFO, text=text)
+        for user in managers
+        if user.pk not in waiting
+    )

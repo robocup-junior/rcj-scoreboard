@@ -9,6 +9,7 @@ when (``changed_at``, which the daily digest reads)."""
 from django.db import transaction
 from django.utils import timezone
 
+from documents.blocks import is_empty_answer
 from documents.models import Review, Reviewer
 
 
@@ -24,7 +25,7 @@ def _answer(version, question_id):
     value = version.answers.get(question_id)
     if isinstance(value, str):
         value = value.strip()
-    return None if value in (None, "", [], {}) else value
+    return None if is_empty_answer(value) else value
 
 
 def changed_block_ids(config, old_version, new_version) -> set[str]:
@@ -46,6 +47,18 @@ def changed_block_ids(config, old_version, new_version) -> set[str]:
                 changed.add(block["block_id"])
                 break
     return changed
+
+
+#: The fields ``reopen`` sets (the caller saves them).
+REOPEN_FIELDS = ("submitted_at", "reopened_at", "reopen_requested_at")
+
+
+def reopen(review, now) -> None:
+    """Hand a submitted ``review`` back in memory: not submitted, ``reopened_at`` set and a
+    pending ask to reopen answered. The caller saves ``REOPEN_FIELDS``."""
+    review.submitted_at = None
+    review.reopened_at = now
+    review.reopen_requested_at = None
 
 
 def reopen_reviews(submission, version, *, now=None, reviewer_ids=None) -> int:
@@ -75,18 +88,8 @@ def reopen_reviews(submission, version, *, now=None, reviewer_ids=None) -> int:
         for review in reviews:
             review.changed_at = now
             if review.submitted_at:
-                review.submitted_at = None
-                review.reopened_at = now
-                review.reopen_requested_at = None  # reopened: the ask is answered
-            review.save(
-                update_fields=[
-                    "changed_at",
-                    "submitted_at",
-                    "reopened_at",
-                    "reopen_requested_at",
-                    "updated_at",
-                ]
-            )
+                reopen(review, now)
+            review.save(update_fields=["changed_at", *REOPEN_FIELDS, "updated_at"])
             touched += 1
     return touched
 

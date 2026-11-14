@@ -21,8 +21,8 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
 )
+from documents.coverage import counting_reviews
 from documents.models import sync_reviewer_rows
-from documents.reviewers import counting_reviews
 from tests.helpers import make_scorer
 
 pytestmark = pytest.mark.django_db
