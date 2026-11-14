@@ -252,7 +252,7 @@
         var range = quill.getSelection(true);
         window.RCJCabinetPicker.open(pickerUrl, function (file) {
           // A relative placeholder: it survives the server's sanitizer and the team page
-          // swaps it for the download link under the team's token.
+          // swaps it for the team's download link.
           quill.insertText(range.index, file.name, "link", "/cabinet-file/" + file.id + "/", "user");
         });
       });
