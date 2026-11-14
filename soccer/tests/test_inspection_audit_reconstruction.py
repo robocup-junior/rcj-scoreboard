@@ -32,6 +32,7 @@ from inspection.models import (
     Robot,
 )
 from inspection.service import tournament_today
+from inspection.tests.editor import editor_data
 from inspection.tests.factories import LeagueInspectionFactory, RobotFactory
 from soccer.inspection_gate import match_occasion
 from soccer.models import Match
@@ -336,21 +337,15 @@ def assert_same(rebuilt, expected):
 
 def _edit_checklist(host, world):
     """Rename an item, add one: the next save pins a newer checklist version."""
-    weight = world.checklist.items.get(key="weight_g")
     edit = url("inspection_checklist_edit", world.tournament, pk=world.checklist.pk)
     host.post(
         edit,
-        {
-            "action": "update_item",
-            "item": weight.pk,
-            "label": "Weight, as renamed",
-            "rule": "",
-            "unit": "g",
-            "limit": "1500",
-            "active": "1",
-        },
+        editor_data(
+            world.checklist,
+            edits={"weight_g": {"label": "Weight, as renamed", "unit": "g", "limit": "1500"}},
+            add=[{"label": "Zip ties trimmed", "kind": "bool"}],
+        ),
     )
-    host.post(edit, {"action": "add_item", "label": "Zip ties trimmed", "kind": "bool"})
 
 
 # clause: IN-04.audit-1
@@ -413,13 +408,18 @@ def test_the_version_row_keeps_the_criteria_through_every_edit_and_the_delete_fl
     # Edited again, renamed, an item switched off, an item moved, a new item, another save.
     edit = url("inspection_checklist_edit", world.tournament, pk=world.checklist.pk)
     _edit_checklist(world.host, world)
-    handle = world.checklist.items.get(key="handle")
+    keys = list(world.checklist.items.values_list("key", flat=True))
+    at_index = keys.index("handle")
+    keys[at_index - 1], keys[at_index] = keys[at_index], keys[at_index - 1]
     world.host.post(
         edit,
-        {"action": "update_item", "item": handle.pk, "label": "Handle off", "rule": "", "unit": ""},
+        editor_data(
+            world.checklist,
+            name="Renamed list",
+            edits={"handle": {"label": "Handle off", "active": False}},
+            order=keys,
+        ),
     )
-    world.host.post(edit, {"action": "move_up", "item": handle.pk})
-    world.host.post(edit, {"action": "rename", "name": "Renamed list"})
     save(world.inspector2, world.team, SECOND)
     assert ChecklistVersion.objects.filter(checklist=world.checklist).count() >= 2
 

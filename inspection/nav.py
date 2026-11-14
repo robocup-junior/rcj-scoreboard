@@ -1,11 +1,24 @@
-"""Names the inspection hub shares: its saved-filter list keys and its tab bar."""
+"""Names the inspection hub shares: its saved-filter list keys, its sports and its tab bar."""
 
-# core.saved_filters list key of the Checklists tab (one filter per sport).
+from core.models import League
+from core.roles import Cap
+
+# core.saved_filters list keys: the Checklists tab (one filter per sport) and the site library
+# (no tournament).
 CHECKLISTS_LIST = "inspection_checklists"
+SITE_CHECKLISTS_LIST = "inspection_site_checklists"
+
+# The sports the hub offers. OnStage has no robots to inspect.
+HUB_SPORTS = (League.Type.SOCCER, League.Type.RESCUE)
+
+# Who may open the hub's first tab: those who configure inspections, and the soccer inspectors
+# (the one inspection capability so far; the inspector capabilities of every sport join here).
+HUB_CAPS = (Cap.LEAGUE_CONFIGURE, Cap.SOCCER_INSPECT)
 
 # The tab bar of the hub: (key, label, view name), in tab order. A sport adds tabs of its own
 # (``inspection.sports.ExtraTab``, soccer: Modules) after these. A tab is one view of the Inspection
-# page, so the topbar trail ends at Inspection on every one.
+# page, so the topbar trail ends at Inspection on every one. Only the first is for inspectors;
+# the others need ``league.configure``.
 INSPECTION_TABS = (
     ("inspections", "Inspections", "inspection:hub"),
     ("checklists", "Checklists", "inspection:checklists"),

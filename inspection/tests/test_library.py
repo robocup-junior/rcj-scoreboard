@@ -6,6 +6,7 @@ from django.urls import reverse
 from inspection.library import bundled, import_bundled
 from inspection.models import ChecklistItem, ChecklistTemplate
 from inspection.templates_lib import copy_to_tournament, library_rows, update_from_library
+from inspection.tests.editor import editor_data
 from inspection.tests.factories import ChecklistTemplateFactory, InspectionFactory
 
 pytestmark = pytest.mark.django_db
@@ -55,7 +56,7 @@ def test_only_site_admin_edits_library(client, host_client, admin_user):
     assert client.get(LIBRARY).status_code == 302
     client.force_login(admin_user)
     assert client.get(LIBRARY).status_code == 200
-    client.post(edit, {"action": "rename", "name": "Renamed"})
+    client.post(edit, editor_data(row, name="Renamed"))
     row.refresh_from_db()
     assert row.name == "Renamed"
 
@@ -66,15 +67,9 @@ def test_admin_edits_a_library_item(admin_client):
     item = row.items.get(key="size_cm")
     response = admin_client.post(
         reverse("inspection:library_edit", kwargs={"pk": row.pk}),
-        {
-            "action": "update_item",
-            "item": item.pk,
-            "label": "Fits in the box",
-            "rule": "",
-            "unit": "cm",
-            "limit": "30",
-            "active": "1",
-        },
+        editor_data(
+            row, edits={"size_cm": {"label": "Fits in the box", "unit": "cm", "limit": "30"}}
+        ),
     )
     assert response.status_code == 302
     item.refresh_from_db()
@@ -114,23 +109,43 @@ def test_editing_copy_keeps_old_inspection_version(tournament):
     assert next(c for c in first.criteria() if c.key == "size_cm").limit == 25.0
 
 
-def test_template_flow_copies_from_the_library(host_client, tournament):
-    url = reverse("inspection:checklist_new", kwargs={"slug": tournament.slug, "kind": "template"})
+def test_library_card_copies_to_the_tournament(host_client, tournament):
+    url = reverse("inspection:checklists", kwargs={"slug": tournament.slug})
     page = host_client.get(url).content.decode()
-    assert "no checklist templates yet" in page and LIBRARY not in page
+    assert "No library checklists match." in page
     import_bundled()
     row = library_rows().get(name="Soccer Infrared")
-    response = host_client.post(url, {"template": row.pk, "name": ""})
+    response = host_client.post(url, {"action": "copy", "checklist": row.pk})
     assert response.status_code == 302
     copy = ChecklistTemplate.objects.get(tournament=tournament)
     assert copy.source == row and copy.name == "Soccer Infrared"
     assert copy.items.count() == row.items.count()
+    page = host_client.get(url).content.decode()
+    assert (
+        "Open the copy" in page
+        and "Copy to tournament"
+        not in page.split("Library")[-1].split("Soccer Infrared")[1].split("</tr>")[0]
+    )
 
 
-def test_empty_library_links_site_admins_to_it(admin_client, tournament):
-    url = reverse("inspection:checklist_new", kwargs={"slug": tournament.slug, "kind": "template"})
-    page = admin_client.get(url).content.decode()
-    assert LIBRARY in page
+def test_site_admins_edit_originals_from_the_library_card(admin_client, tournament):
+    import_bundled()
+    row = library_rows().get(name="Soccer Infrared")
+    page = admin_client.get(
+        reverse("inspection:checklists", kwargs={"slug": tournament.slug})
+    ).content.decode()
+    assert reverse("inspection:library_edit", kwargs={"pk": row.pk}) in page
+
+
+def test_site_library_creates_a_template_and_filters(admin_client):
+    import_bundled()
+    response = admin_client.post(
+        LIBRARY, {"action": "create", "name": "Mine", "league_type": "rescue"}
+    )
+    assert response.status_code == 302
+    assert site_rows().filter(name="Mine", sport="rescue").exists()
+    page = admin_client.get(LIBRARY, {"q": "mine", "sport": "rescue"}).content.decode()
+    assert "Mine" in page and "Soccer Infrared" not in page
 
 
 def test_update_from_library_replaces_items_and_keeps_old_versions(tournament):
@@ -181,6 +196,6 @@ def test_library_duplicate_name_says_library(admin_client):
     import_bundled()
     row = site_rows().get(name="Rescue Line")
     edit = reverse("inspection:library_edit", kwargs={"pk": row.pk})
-    response = admin_client.post(edit, {"action": "rename", "name": "Rescue Maze"})
+    response = admin_client.post(edit, editor_data(row, name="Rescue Maze"))
     assert response.status_code == 400
     assert "The library already has a checklist called Rescue Maze." in response.content.decode()

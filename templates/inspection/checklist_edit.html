@@ -1,5 +1,4 @@
 {% extends "tournament/_base_tournament.html" %}
 {% block page_title %}{{ checklist.name }} · {% endblock %}
 {% block tournament_heading %}{{ checklist.name }}{% endblock %}
-{% block tournament_actions %}<a class="btn btn-sm" href="{{ list_url }}">All checklists</a>{% endblock %}
 {% block tournament_content %}{% include "inspection/_checklist_editor.html" %}{% endblock %}

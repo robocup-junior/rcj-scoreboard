@@ -1,0 +1,151 @@
+{# The checklists of one library (site or tournament), shaped like documents/_type_list.html. Needs: checklists [{checklist, url, in_use, can_change, item_count, users}] on the tournament page, rows [{row, url, copy_count}] on the site page; type_scope (the tournament, None on the site page); the filter bar's state, chips and count_label; library, is_site_admin and archived on the tournament page. #}
+{% load ui %}
+{% if type_scope %}
+{% if not archived %}
+{% card title="New checklist" %}
+<form method="post" class="d-flex flex-wrap gap-2 align-items-end" aria-label="New checklist">{% csrf_token %}
+  <input type="hidden" name="action" value="create">
+  <div><label class="form-label" for="new-checklist-name">Name</label>
+    <input type="text" class="form-control" id="new-checklist-name" name="name" maxlength="100" placeholder="Name"></div>
+  <div><label class="form-label" for="new-checklist-for">For</label>
+    <select class="form-select" id="new-checklist-for" name="league_type">
+      {% for value, label in new_for_choices %}<option value="{{ value }}"{% if value == new_for %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></div>
+  <button type="submit" class="btn btn-outline-secondary btn-field">Create checklist</button>
+</form>
+{% endcard %}
+{% endif %}
+{% else %}
+{% card title="Library tools" %}
+  <div class="d-flex flex-wrap gap-4 align-items-end">
+    <form method="post" class="d-flex flex-wrap gap-2 align-items-end" aria-label="New template">{% csrf_token %}
+      <input type="hidden" name="action" value="create">
+      <div><label class="form-label" for="new-checklist-name">New template</label>
+        <input type="text" class="form-control" id="new-checklist-name" name="name" maxlength="100" placeholder="Name"></div>
+      <div><label class="form-label" for="new-checklist-for">For</label>
+        <select class="form-select" id="new-checklist-for" name="league_type">
+          {% for value, label in new_for_choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+        </select></div>
+      <button type="submit" class="btn btn-outline-secondary btn-field">Create template</button>
+    </form>
+    <form method="post" class="d-inline" aria-label="Load the RCJ templates">{% csrf_token %}
+      <input type="hidden" name="action" value="load_bundled">
+      <button type="submit" class="btn btn-outline-secondary btn-field">Load the RCJ templates</button>
+    </form>
+  </div>
+  <p class="muted mt-3 mb-0">"Load the RCJ templates" imports the set that ships with the app. Loading again restores the library's own items; tournament copies are never changed.</p>
+{% endcard %}
+{% endif %}
+
+{% include "_saved_filter_bar.html" with controls="inspection/_checklist_filter_controls.html" live=1 %}
+
+{% if type_scope %}
+{% card title="This tournament's checklists" count=checklists|length flush=True %}
+  {% if checklists %}
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless" aria-label="Checklists">
+      <thead><tr><th>Name</th><th>Sport</th><th>Items</th><th>Versions</th><th>Used by</th><th></th></tr></thead>
+      <tbody>
+        {% for row in checklists %}
+        {% with c=row.checklist %}
+        <tr data-checklist="{{ c.pk }}">
+          <td>{{ c.name }}{% if c.source_id %} <span class="muted">(copy of {{ c.source.name }})</span>{% endif %}</td>
+          <td>{{ c.get_sport_display }}</td>
+          <td>{{ row.item_count }}</td>
+          <td>{% if row.latest %}v{{ row.latest }}{% else %}<span class="muted">never recorded</span>{% endif %}</td>
+          <td>{% if row.users %}{% for abbrev in row.users %}<span class="pill mute">{{ abbrev }}</span> {% endfor %}{% else %}<span class="muted">no league</span>{% endif %}</td>
+          <td class="d-flex flex-wrap gap-2 align-items-center">
+            <a class="btn btn-sm btn-outline-secondary" href="{{ row.url }}">{% if row.can_change %}Edit{% else %}View{% endif %}</a>
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'inspection:setup' slug=tournament.slug %}?assign={{ c.pk }}{% if sport %}&amp;sport={{ sport }}{% endif %}">Assign</a>
+            {% if not archived %}
+            {% if c.source_id and row.can_change %}
+              <form method="post" class="d-inline" data-confirm="Replace the items of {{ c.name }} with the library's current ones? Recorded inspections keep the version they were made against." data-confirm-label="Update from library">{% csrf_token %}
+                <input type="hidden" name="action" value="update_from_library">
+                <input type="hidden" name="checklist" value="{{ c.pk }}">
+                <button type="submit" class="btn btn-sm btn-outline-secondary">Update from library</button>
+              </form>
+            {% endif %}
+            <form method="post" class="d-inline">{% csrf_token %}
+              <input type="hidden" name="action" value="copy_checklist">
+              <input type="hidden" name="checklist" value="{{ c.pk }}">
+              <button type="submit" class="btn btn-sm btn-outline-secondary">Copy</button>
+            </form>
+            {% if row.in_use %}
+              <span title="{{ row.in_use }}"><button type="button" class="btn btn-sm btn-outline-danger" disabled aria-label="Delete {{ c.name }} ({{ row.in_use }})">Delete</button></span>
+              <span class="muted small">{{ row.in_use }}</span>
+              {% if row.users %}<a class="small" href="{% url 'inspection:checklist_delete' slug=tournament.slug pk=c.pk %}{% if sport %}?sport={{ sport }}{% endif %}">Switch leagues and delete</a>{% endif %}
+            {% elif row.can_change %}
+              <form method="post" class="d-inline" data-confirm="Delete {{ c.name }}? Recorded inspections keep the version they were made against." data-confirm-label="Delete the checklist" data-confirm-danger>{% csrf_token %}
+                <input type="hidden" name="action" value="delete">
+                <input type="hidden" name="checklist" value="{{ c.pk }}">
+                <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+              </form>
+            {% else %}
+              <a class="btn btn-sm btn-outline-danger" href="{% url 'inspection:checklist_delete' slug=tournament.slug pk=c.pk %}{% if sport %}?sport={{ sport }}{% endif %}">Delete</a>
+            {% endif %}
+            {% endif %}
+          </td>
+        </tr>
+        {% endwith %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}{% card_empty "No checklists match." %}{% endif %}
+{% endcard %}
+
+{% card title="Library" count=library|length flush=True %}
+  <p class="card-intro">Library checklists are starting points. Copy one to this tournament, edit the copy, and assign it to an inspection point. Nothing changes by itself: editing a library checklist never changes a copy, and editing a copy never changes a recorded inspection. Use "Update from library" on a copy to pull the new version in.</p>
+  {% if library %}
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless" aria-label="Checklist library">
+      <thead><tr><th>Name</th><th>Sport</th><th></th></tr></thead>
+      <tbody>
+        {% for row in library %}
+        {% with t=row.row %}
+        <tr>
+          <td>{{ t.name }}</td>
+          <td>{{ t.get_sport_display }}</td>
+          <td class="d-flex flex-wrap gap-2">
+            {% if row.copy %}
+              <span class="muted">Copied</span> <a href="{{ row.copy_url }}">Open the copy</a>
+            {% elif not archived %}
+              <form method="post" class="d-inline">{% csrf_token %}
+                <input type="hidden" name="action" value="copy">
+                <input type="hidden" name="checklist" value="{{ t.pk }}">
+                <button type="submit" class="btn btn-sm btn-outline-secondary">Copy to tournament</button>
+              </form>
+            {% endif %}
+            {% if is_site_admin %}<a class="btn btn-sm btn-outline-secondary" href="{{ row.original_url }}" title="Edits to the original apply for everybody">Edit original</a>{% endif %}
+          </td>
+        </tr>
+        {% endwith %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}{% card_empty "No library checklists match." %}{% endif %}
+{% endcard %}
+{% else %}
+{% card title="Site library" count=rows|length flush=True %}
+  <p class="card-intro">The site library (site admins only). Organizers copy checklists into their tournament and edit the copies; editing a checklist here never changes a copy or a recorded inspection.</p>
+  {% if rows %}
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless" aria-label="Checklist templates">
+      <thead><tr><th>Name</th><th>Sport</th><th>Items</th><th>Copies</th><th></th></tr></thead>
+      <tbody>
+        {% for entry in rows %}
+        <tr data-template="{{ entry.row.pk }}">
+          <td>{{ entry.row.name }}</td>
+          <td>{{ entry.row.get_sport_display }}</td>
+          <td>{{ entry.row.item_count }}</td>
+          <td>{{ entry.row.copy_count }}</td>
+          <td class="d-flex flex-wrap gap-2 align-items-center"><a class="btn btn-sm btn-outline-secondary" href="{{ entry.url }}">Edit</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}{% card_empty "The library is empty. Load the RCJ templates to start." %}{% endif %}
+{% endcard %}
+{% endif %}

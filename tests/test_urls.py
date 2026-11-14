@@ -68,14 +68,14 @@ EXPECTED_GATES = {
         "tournament:team_event_reinstate",
     },
     "CapabilityRequiredMixin(SCHEDULE_EDIT; has_required_role=_BlockObjectMixin; capability_league=_BlockObjectMixin)": {},
-    "CapabilityRequiredMixin(LEAGUE_CONFIGURE)": {
+    "CapabilityRequiredMixin(LEAGUE_CONFIGURE; has_required_role=InspectionScopeMixin)": {
         "inspection:setup",
         "inspection:hub",
         "inspection:checklists",
-        "inspection:checklist_new",
         "inspection:checklist_edit",
-        "inspection:checklist_copy",
         "inspection:checklist_delete",
+    },
+    "CapabilityRequiredMixin(LEAGUE_CONFIGURE)": {
         "tournament:todo_dismiss",
         "tournament:todo_restore",
         "rescue:stage_create",

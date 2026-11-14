@@ -286,6 +286,19 @@ ctx["tabs"] = tab_items(request, DOCUMENTS_TABS, active_key, keep=("sport",), sl
 - A form that must submit controls from inside the card header or from table cells: put an empty `<form id="x">` in the body and point the controls at it with `form="x"` (Status does this), so the cards stay direct children of `.page`.
 - Do not nest a `{% card %}` in another.
 
+### Template library tab (documents Templates, inspection Checklists)
+
+A tab that lists a tournament's own copies of a site library, with the library under them. Implementations: Documents → Templates (`documents/type_views.py`, `templates/documents/types.html`, `_type_list.html`, `_type_filter_controls.html`) and Inspection → Checklists (`inspection/checklist_views.py`, `templates/inspection/checklists.html`, `_checklist_list.html`, `_checklist_filter_controls.html`). Top to bottom:
+
+1. **New card** (`{% card title="New template" %}`): one inline form, Name + For (the sport) + a button. No "Create" menu in the page header.
+2. **Saved filter bar**: the League pick list (`_league_filter.html`) and a Name search (`q`); `?sport=` rides along as a `carry` parameter.
+3. **Tournament card** ("This tournament's templates", count, flush table): name with "(copy of X)", the item facts, "Used by", and the row actions Edit, Update from library (copies only), Copy and Delete. Delete is disabled with the reason beside it while something uses the row; a `data-confirm` dialog guards the rest.
+4. **Library card**: the site library rows (narrowed to the page's sport) with "Copy to tournament", or "Copied · Open the copy" once copied, and "Edit original" for site admins. Its intro says that nothing changes by itself: editing the library never changes a copy, and "Update from library" pulls the new version in.
+
+The **site library page** (`documents:types`, `inspection:library`, site admins only, no tournament) has the same shape with a "Library tools" card (new template, load the bundled templates) instead of the New card, a Name + For/Sport select in the filter bar, and one "Site library" card. Both pages share one list template for the two modes (`type_scope` is the tournament, or None on the site page).
+
+**The editor under a row** (`documents/editor.html`, `inspection/_checklist_editor.html`, `static/js/checklist_editor.js`): one `<form>` with a "General" card (name, sport, the "Update from library" dialog, the "used by / recorded inspections keep the old version" note as card intro) and an "Items" card whose rows are edited in place, a Django formset with DELETE and a hidden position. "Add item" appends a blank row in the browser, ↑ ↓ move rows and Remove hides the row at once; nothing reaches the server until the single bar at the bottom: `Save` (`btn-primary`) and `Cancel` (`btn-outline-secondary`, back to the list, keeping `?sport=`). Errors show on the row and keep every input. No header action and no per-row Save.
+
 ### Two-pane review layout (`.review-panes`)
 
 The review page and the organizer's Open view put the team's document and the scoring column side by side (`templates/documents/review_form.html`, `static/js/review_layout.js`). From 992 px both panes scroll on their own with a draggable divider (arrow keys too); below that a `Document | Scores` tab bar replaces the divider and each tab keeps its scroll. The divider position and the last tab are per person (`localStorage`). A sticky `.review-bar` at the bottom carries previous/next, progress and Submit. Reuse the classes for any other "read a thing, fill a form" page; do not rebuild the split.

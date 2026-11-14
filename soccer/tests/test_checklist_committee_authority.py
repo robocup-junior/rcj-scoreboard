@@ -6,6 +6,7 @@ from django.urls import reverse
 from core.tests.factories import LeagueFactory, TournamentFactory
 from inspection.checklists import add_item, seed_checklist
 from inspection.models import ChecklistTemplate
+from inspection.tests.editor import editor_data
 from inspection.tests.factories import InspectionPointFactory
 from tests.helpers import make_caller
 
@@ -47,12 +48,7 @@ def test_committee_changes_only_its_own_sports_live_checklist(
         url = reverse(
             "inspection:checklist_edit", kwargs={"slug": tournament.slug, "pk": checklist.pk}
         )
-        posted = {
-            "action": "update_item",
-            "item": item.pk,
-            "label": "Changed by this committee",
-            "active": "1",
-        }
+        posted = editor_data(checklist, edits={item.key: {"label": "Changed by this committee"}})
         replacement = None
     else:
         replacement = seed_checklist(
@@ -108,7 +104,8 @@ def test_foreign_type_remains_a_reusable_source_for_only_the_callers_own_points(
     assert page.context["can_change"] is False
     assert b'class="border-0 p-0 m-0" disabled' in page.content
     copied = client.post(
-        reverse("inspection:checklist_copy", kwargs={"slug": tournament.slug, "pk": source.pk})
+        reverse("inspection:checklists", kwargs={"slug": tournament.slug}),
+        {"action": "copy_checklist", "checklist": source.pk},
     )
     assert copied.status_code == 302
     clone = ChecklistTemplate.objects.get(tournament=tournament, name="Reusable source (copy)")
@@ -145,7 +142,7 @@ def test_shared_mutation_needs_every_attached_league_including_inactive(
     name = "checklist_edit" if operation == "edit" else "checklist_delete"
     path = reverse(f"inspection:{name}", kwargs={"slug": tournament.slug, "pk": checklist.pk})
     data = (
-        {"action": "update_item", "item": item.pk, "label": "Changed", "active": "1"}
+        editor_data(checklist, edits={item.key: {"label": "Changed"}})
         if operation == "edit"
         else {"replacement": replacement.pk}
     )
@@ -183,7 +180,7 @@ def test_unused_checklist_retains_generic_configure_permission(client, role, ope
     name = "checklist_edit" if operation == "edit" else "checklist_delete"
     path = reverse(f"inspection:{name}", kwargs={"slug": tournament.slug, "pk": checklist.pk})
     data = (
-        {"action": "update_item", "item": item.pk, "label": "Editable unused", "active": "1"}
+        editor_data(checklist, edits={item.key: {"label": "Editable unused"}})
         if operation == "edit"
         else {}
     )

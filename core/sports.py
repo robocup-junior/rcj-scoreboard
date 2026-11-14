@@ -25,9 +25,13 @@ class Tool:
     description: str  # one line on the overview card
     url_name: str  # reversible from the tournament slug alone
     prefixes: tuple[str, ...]  # view names of the pages under the tool (highlights it)
-    cap: Cap | None = None  # None: everyone who can see the tournament
+    cap: Cap | tuple[Cap, ...] | None = None  # None: everyone; a tuple: anyone holding one of them
     filter_key: str | None = None  # core.saved_filters list key: the sidebar dots a saved filter
     query: str = ""  # appended to the link, for a page several sports share ("?sport=soccer")
+
+    @property
+    def caps(self) -> tuple[Cap, ...]:
+        return self.cap if isinstance(self.cap, tuple) else (self.cap,)
 
     def url(self, slug: str) -> str:
         return reverse(self.url_name, kwargs={"slug": slug}) + self.query
@@ -79,15 +83,18 @@ def _document_tools(sport: str) -> tuple[Tool, ...]:
     )
 
 
-def _inspection(sport: str, extra_prefixes: tuple[str, ...] = ()) -> Tool:
-    """The Inspection hub opened for this sport: checklists, setup and the sport's own tabs."""
+def _inspection(
+    sport: str, extra_prefixes: tuple[str, ...] = (), extra_caps: tuple[Cap, ...] = ()
+) -> Tool:
+    """The Inspection hub opened for this sport: checklists, setup and the sport's own tabs.
+    Inspectors (``extra_caps``) reach it too, for its first tab."""
     return Tool(
         "Inspection",
         "🔍",
         "How each league's robots are inspected: its checklists, points and settings.",
         "inspection:hub",
         ("inspection:", *extra_prefixes),
-        Cap.LEAGUE_CONFIGURE,
+        (Cap.LEAGUE_CONFIGURE, *extra_caps),
         query=f"?sport={sport}",
     )
 
@@ -170,7 +177,7 @@ SPORTS: tuple[Sport, ...] = (
                 ("soccer:award_",),
                 Cap.DOCS_REVIEW,
             ),
-            _inspection(League.Type.SOCCER, ("soccer:inspection_module",)),
+            _inspection(League.Type.SOCCER, ("soccer:inspection_module",), (Cap.SOCCER_INSPECT,)),
             *_document_tools(League.Type.SOCCER),
             _volunteers(League.Type.SOCCER),
         ),
@@ -221,7 +228,7 @@ def tool_links(
             tool.filter_key,
         )
         for tool in sport.tools
-        if tool.cap is None or tool.cap in caps
+        if tool.cap is None or any(cap in caps for cap in tool.caps)
     ]
 
 

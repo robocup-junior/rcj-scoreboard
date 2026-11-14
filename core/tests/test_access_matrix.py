@@ -395,11 +395,8 @@ CAPABILITIES = {
     "soccer:match_reopen": CapabilityRule(Cap.RESULTS_CORRECT, "league"),
     "soccer:match_reopen_confirm": CapabilityRule(Cap.RESULTS_CORRECT, "league"),
     "soccer:dashboard_jump_to_match": CapabilityRule(Cap.RESULTS_ENTER, SOCCER),
-    "inspection:hub": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
     "inspection:checklists": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
-    "inspection:checklist_new": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
     "inspection:checklist_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
-    "inspection:checklist_copy": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
     "inspection:checklist_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
     "soccer:inspection_dashboard": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
     "soccer:inspection_scan_robot": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
@@ -581,6 +578,22 @@ NEEDS_SCHEDULABLE_LEAGUE = frozenset(
     }
 )
 
+# The inspection hub has no OnStage: past the gate, a caller whose only league.configure is in
+# another sport (OnStage) is refused. (The hub's first tab is the exception above.)
+HUB_SPORTS = (SOCCER, RESCUE)
+NEEDS_HUB_SPORT = frozenset(
+    {
+        "inspection:checklists",
+        "inspection:checklist_edit",
+        "inspection:checklist_delete",
+        "inspection:setup",
+    }
+)
+
+# Capability views whose gate is any of several capabilities, which a one-capability
+# ``CapabilityRule`` cannot say: they are pinned by an EXCEPTIONS rule instead.
+ANY_OF_CAPS = frozenset({"inspection:hub"})
+
 # A folder for that sport's committee and hosts, or one for hosts only: past the gate, a caller
 # without the capability in the object's sport gets a 403.
 HOST_ONLY_403 = frozenset({"cabinet:everyone"})
@@ -670,7 +683,19 @@ _REFEREE_ASSIGN = Rule(
 _MATCH_EDIT = Rule(
     _can_edit_match, "results.enter in the match's league, or an active referee of this match"
 )
+_INSPECTION_HUB = Rule(
+    lambda c, w: (
+        c.everything
+        or any(
+            cap in c.caps(sp)
+            for sp in HUB_SPORTS
+            for cap in (Cap.LEAGUE_CONFIGURE, Cap.SOCCER_INSPECT)
+        )
+    ),
+    "league.configure or soccer.inspect in a league of a sport with inspection (not OnStage)",
+)
 EXCEPTIONS: dict[str, Rule] = {
+    "inspection:hub": _INSPECTION_HUB,
     "soccer:match_edit": _MATCH_EDIT,
     "soccer:match_referee_app": _MATCH_EDIT,
     "soccer:match_referee_app_revoke": _MATCH_EDIT,
@@ -1298,6 +1323,12 @@ def _gate_outcome(
         and not any(Cap.SCHEDULE_EDIT in caller.caps(sp) for sp in (SOCCER, RESCUE))
     ):
         return Outcome.FORBIDDEN
+    if (
+        route.name in NEEDS_HUB_SPORT
+        and not caller.everything
+        and not any(Cap.LEAGUE_CONFIGURE in caller.caps(sp) for sp in HUB_SPORTS)
+    ):
+        return Outcome.FORBIDDEN
     return Outcome.ALLOW
 
 
@@ -1366,7 +1397,11 @@ def test_every_route_is_classified():
             problems.append(f"{route.label}: in PUBLIC but not a PublicOrMemberMixin view")
         if klass == "capability" and view.required_caps is None:
             problems.append(f"{route.label}: CapabilityRequiredMixin view without required_caps")
-        if klass in ("exception", "token", "portal") and issubclass(view, CapabilityRequiredMixin):
+        if (
+            klass in ("exception", "token", "portal")
+            and issubclass(view, CapabilityRequiredMixin)
+            and route.name not in ANY_OF_CAPS
+        ):
             problems.append(f"{route.label}: plain capability view listed in {klass.upper()}")
     for route in GLOBAL_ROUTES:
         if _global_kind(route) is None:

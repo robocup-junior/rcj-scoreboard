@@ -19,7 +19,7 @@
     {% else %}
       <p>No league uses it. Its versions are kept for the records, but it disappears from the lists.</p>
     {% endif %}
-    <button type="submit" class="btn btn-danger">Delete{% if users %} and switch {{ users|length }} league{{ users|length|pluralize }}{% endif %}</button>
+    {% if can_change %}<button type="submit" class="btn btn-danger">Delete{% if users %} and switch {{ users|length }} league{{ users|length|pluralize }}{% endif %}</button>{% else %}<span class="text-muted">Deleting this checklist requires permission to configure every league using it.</span>{% endif %}
     <a class="btn btn-outline-secondary" href="{{ list_url }}">Cancel</a>
   </form>
   <script>

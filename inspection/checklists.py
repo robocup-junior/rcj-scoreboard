@@ -12,7 +12,6 @@ from __future__ import annotations
 from decimal import Decimal, InvalidOperation
 
 from django.db import transaction
-from django.shortcuts import get_object_or_404
 
 from core.models import League
 from core.roles import Cap
@@ -236,22 +235,6 @@ def update_item(item, *, label, rule, unit, limit, active) -> ChecklistItem:
     return item
 
 
-@transaction.atomic
-def move_item(item, direction: int) -> None:
-    """Swap ``item`` with its neighbour (``direction`` -1 up, +1 down), renumbering so the
-    positions are distinct."""
-    items = list(item.checklist.items.order_by("position", "pk"))
-    index = next(i for i, other in enumerate(items) if other.pk == item.pk)
-    target = index + direction
-    if not 0 <= target < len(items):
-        return
-    items[index], items[target] = items[target], items[index]
-    for position, other in enumerate(items):
-        if other.position != position:
-            other.position = position
-            other.save(update_fields=["position"])
-
-
 def parse_limit(raw) -> float | None:
     raw = (raw or "").strip()
     if not raw:
@@ -260,45 +243,6 @@ def parse_limit(raw) -> float | None:
         return float(Decimal(raw))
     except InvalidOperation:
         raise ValueError("A limit is a number.") from None
-
-
-def apply_edit_action(checklist: ChecklistTemplate, post) -> str:
-    """One action of the checklist editor (tournament page and site library page): rename, add
-    an item, save an item, move an item. Returns the message to show ("" for a move). Raises
-    ``ValueError`` with the text the page shows, and ``KeyError`` for an unknown action."""
-    action = post.get("action", "")
-    if action == "rename":
-        name = post.get("name", "").strip()
-        if name.lower() != checklist.name.lower():
-            name = _free_name(checklist.tournament, name)
-        checklist.name = name
-        checklist.save(update_fields=["name"])
-        return "Renamed."
-    if action == "add_item":
-        add_item(
-            checklist,
-            label=post.get("label", ""),
-            kind=post.get("kind", ""),
-            unit=post.get("unit", ""),
-            limit=parse_limit(post.get("limit")),
-            rule=post.get("rule", ""),
-        )
-        return "Item added."
-    if action in ("update_item", "move_up", "move_down"):
-        item = get_object_or_404(ChecklistItem, pk=int(post.get("item") or 0), checklist=checklist)
-        if action == "update_item":
-            update_item(
-                item,
-                label=post.get("label", ""),
-                rule=post.get("rule", ""),
-                unit=post.get("unit", ""),
-                limit=parse_limit(post.get("limit")),
-                active=post.get("active") == "1",
-            )
-            return "Item saved."
-        move_item(item, -1 if action == "move_up" else 1)
-        return ""
-    raise KeyError(action)
 
 
 def can_change(checklist: ChecklistTemplate, staff) -> bool:

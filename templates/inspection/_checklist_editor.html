@@ -1,58 +1,59 @@
-{# The item editor of a checklist: a tournament's own (soccer/inspection/checklist_edit.html) or a site library row (inspection/library_edit.html, ``library`` set). #}
-{% if error %}<div class="alert alert-danger" role="alert" data-error>{{ error }}</div>{% endif %}
-{% if library %}
-<p class="text-muted">A library template is a starting point. Changes here reach tournaments only when they copy it again; copies already made keep their items.</p>
-{% else %}
-<p class="text-muted">{% if users|length > 1 %}Changes reach {{ users|join:", " }}. {% elif users %}Used by {{ users.0 }}. {% else %}Used by no league. {% endif %}Inspections already recorded keep the checklist as it was; the next one uses what you save here.</p>
-{% endif %}
+{# The checklist editor: one form (name and every item row), one Save bar. A tournament's own checklist (inspection/checklist_edit.html) or a site library row (inspection/library_edit.html, ``library`` set). Needs checklist, editor (ChecklistEditor), can_change, cancel_url; users and update_source on the tournament page. Same shape as documents/editor.html. #}
+{% load ui static %}
 {% if not can_change %}<p class="text-muted">You can read and copy this checklist. Changing it requires permission to configure every league using it.</p>{% endif %}
-<fieldset class="border-0 p-0 m-0"{% if not can_change %} disabled{% endif %}>
-<form method="post" class="d-flex gap-2 mb-3">
-  {% csrf_token %}<input type="hidden" name="action" value="rename">
-  <input type="text" name="name" class="form-control w-auto" value="{{ checklist.name }}" maxlength="100" aria-label="Name">
-  <button type="submit" class="btn btn-outline-secondary btn-sm">Rename</button>
-</form>
-<div class="panel">
-  <div class="table-wrap">
-  <table class="table table-sm align-middle mb-0">
-    <thead><tr><th scope="col">Item</th><th scope="col">Kind</th><th scope="col">Rule</th><th scope="col">Limit</th><th scope="col">On</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
-    <tbody>
-    {% for item in items %}
-      <tr data-item="{{ item.pk }}"{% if not item.active %} class="text-muted"{% endif %}>
-        <form method="post" id="item-{{ item.pk }}">{% csrf_token %}<input type="hidden" name="action" value="update_item"><input type="hidden" name="item" value="{{ item.pk }}"></form>
-        <td><input form="item-{{ item.pk }}" type="text" name="label" class="form-control form-control-sm" value="{{ item.label }}" maxlength="200" aria-label="Item text"></td>
-        <td>{{ item.get_kind_display }}</td>
-        <td>{% if item.kind != "notice" %}<input form="item-{{ item.pk }}" type="text" name="rule" class="form-control form-control-sm" value="{{ item.rule }}" maxlength="200" aria-label="Rule">{% endif %}</td>
-        <td>{% if item.kind == "number" or item.kind == "battery" %}<input form="item-{{ item.pk }}" type="text" name="limit" class="form-control form-control-sm d-inline-block" style="width:5rem" value="{{ item.limit|default_if_none:'' }}" aria-label="Limit"> <input form="item-{{ item.pk }}" type="text" name="unit" class="form-control form-control-sm d-inline-block" style="width:3.5rem" value="{{ item.unit }}" aria-label="Unit">{% endif %}</td>
-        <td><input form="item-{{ item.pk }}" type="checkbox" name="active" value="1"{% if item.active %} checked{% endif %} aria-label="Checked"></td>
-        <td class="text-nowrap">
-          <button form="item-{{ item.pk }}" type="submit" class="btn btn-outline-secondary btn-sm">Save</button>
-          <button form="item-{{ item.pk }}" type="submit" name="action" value="move_up" class="btn btn-outline-secondary btn-sm" aria-label="Move up">↑</button>
-          <button form="item-{{ item.pk }}" type="submit" name="action" value="move_down" class="btn btn-outline-secondary btn-sm" aria-label="Move down">↓</button>
-        </td>
-      </tr>
-    {% empty %}
-      <tr><td colspan="6" class="text-muted">No items yet. Add the first one below.</td></tr>
-    {% endfor %}
-    </tbody>
-  </table>
+<form method="post" id="checklist-form" data-checklist-editor novalidate>
+  {% csrf_token %}
+  <fieldset class="border-0 p-0 m-0"{% if not can_change %} disabled{% endif %}>
+  {% card title="General" %}
+    <p class="card-intro">{% if library %}A library checklist is a starting point. Changes here reach tournaments only when they copy it again; copies already made keep their items.{% else %}{% if users|length > 1 %}Changes reach {{ users|join:", " }}. {% elif users %}Used by {{ users.0 }}. {% else %}Used by no league. {% endif %}Inspections already recorded keep the checklist as it was; the next one uses what you save here.{% endif %}</p>
+    <div class="d-flex flex-wrap gap-3 align-items-end">
+      <div>
+        <label class="form-label" for="checklist-name">Name</label>
+        <input type="text" class="form-control{% if editor.name_error %} is-invalid{% endif %}" id="checklist-name" name="name" value="{{ editor.name }}" maxlength="100">
+        {% if editor.name_error %}<div class="text-danger small" role="alert">{{ editor.name_error }}</div>{% endif %}
+      </div>
+      <div>
+        <span class="form-label d-block">Sport</span>
+        <span>{{ checklist.get_sport_display }}</span>
+      </div>
+      {% if update_source and can_change %}
+      <div>
+        <button type="button" class="btn btn-outline-secondary" data-open-dialog="update-from-library">Update from the library</button>
+      </div>
+      {% endif %}
+      {% if delete_url %}
+      <div>
+        <a class="btn btn-outline-danger" href="{{ delete_url }}">Delete the checklist</a>
+      </div>
+      {% endif %}
+    </div>
+    {% if update_source and can_change %}<p class="muted mt-3 mb-0">Update from the library replaces the items with the current ones of {{ update_source.name }}.</p>{% endif %}
+  {% endcard %}
+
+  {% card title="Items" count=editor.formset.total_form_count flush=True %}
+    {{ editor.formset.management_form }}
+    {% if editor.formset.non_form_errors %}<div class="alert alert-danger m-3" role="alert">{{ editor.formset.non_form_errors }}</div>{% endif %}
+    <div class="table-wrap">
+      <table class="table table-sm table-borderless align-middle mb-0" aria-label="Checklist items">
+        <thead><tr><th scope="col">Item</th><th scope="col">Kind</th><th scope="col">Rule</th><th scope="col">Limit</th><th scope="col">On</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+        <tbody data-item-rows>
+          {% for form in editor.formset %}{% include "inspection/_checklist_item_row.html" %}{% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="m-3"><button type="button" class="btn btn-outline-secondary btn-sm" data-add-item>Add item</button></p>
+  {% endcard %}
+
+  {% if can_change %}
+  <div class="d-flex flex-wrap gap-2 align-items-center mt-3">
+    <button type="submit" class="btn btn-primary">Save</button>
+    <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>
   </div>
-</div>
-<form method="post" class="d-flex flex-wrap gap-2 align-items-start mt-3" data-add-item>
-  {% csrf_token %}<input type="hidden" name="action" value="add_item">
-  <input type="text" name="label" class="form-control w-auto" placeholder="Item, e.g. Kicker is covered" maxlength="200" aria-label="New item text">
-  <select name="kind" class="form-select w-auto" aria-label="Kind">{% for value, label in addable %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select>
-  <input type="text" name="rule" class="form-control w-auto" placeholder="Rule (optional)" maxlength="200" aria-label="Rule of the new item">
-  <input type="text" name="limit" class="form-control w-auto" style="width:6rem" placeholder="Limit" aria-label="Limit of the new item">
-  <input type="text" name="unit" class="form-control w-auto" style="width:5rem" placeholder="Unit" aria-label="Unit of the new item">
-  <button type="submit" class="btn btn-primary btn-sm">Add item</button>
+  {% endif %}
+  </fieldset>
 </form>
-</fieldset>
+<template id="item-row-template">{% with form=editor.formset.empty_form %}{% include "inspection/_checklist_item_row.html" %}{% endwith %}</template>
 {% if update_source and can_change %}
-<p class="mt-3 mb-0">
-  <button type="button" class="btn btn-outline-secondary" data-open-dialog="update-from-library">Update from the library</button>
-  <span class="text-muted">Replaces the items with the current ones of {{ update_source.name }} in the library.</span>
-</p>
 <dialog id="update-from-library" aria-labelledby="update-from-library-title">
   <form method="post" class="p-3">{% csrf_token %}
     <input type="hidden" name="action" value="update_from_library">
@@ -62,5 +63,6 @@
     <button type="button" class="btn btn-outline-secondary" data-close-dialog>Cancel</button>
   </form>
 </dialog>
-{% load static %}<script src="{% static 'js/dialogs.js' %}"></script>
+<script src="{% static 'js/dialogs.js' %}"></script>
 {% endif %}
+<script src="{% static 'js/checklist_editor.js' %}" defer></script>

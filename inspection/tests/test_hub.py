@@ -54,12 +54,16 @@ def test_modules_page_is_a_tab_of_the_hub(host_client, tournament, soccer):
     assert [tab["label"] for tab in active] == ["Modules"]
 
 
-def test_an_inspector_gets_the_modules_tab_only(client_for, tournament, soccer):
+def test_an_inspector_reaches_the_hub_and_modules(client_for, tournament, soccer):
     client = client_for("soccer.inspector")
     assert client.get(url("inspection:setup", tournament)).status_code == 403
+    assert client.get(url("inspection:checklists", tournament)).status_code == 403
+    hub = client.get(url("inspection:hub", tournament, "soccer"))
+    assert hub.status_code == 200
+    assert tab_labels(hub) == ["Inspections", "Modules"]
     response = client.get(url("soccer:inspection_modules", tournament))
     assert response.status_code == 200
-    assert tab_labels(response) == ["Modules"]
+    assert tab_labels(response) == ["Inspections", "Modules"]
 
 
 def test_setup_lists_only_the_sports_leagues(host_client, tournament, soccer, rescue):
@@ -91,19 +95,36 @@ def test_setup_keeps_a_rescue_league_at_one_robot(host_client, tournament, rescu
     assert (profile.robots_per_team, profile.on_missing) == (1, "ignore")
 
 
-def test_checklists_tab_lists_only_the_sports_checklists(host_client, tournament, soccer):
+def test_checklists_tab_lists_every_copy_and_the_sports_library(host_client, tournament, soccer):
     ChecklistTemplateFactory(tournament=tournament, name="Weight check", sport="soccer")
     ChecklistTemplateFactory(tournament=tournament, name="Maze check", sport="rescue")
-    page = host_client.get(url("inspection:checklists", tournament, "soccer")).content.decode()
-    assert "Weight check" in page
-    assert "Maze check" not in page
-    assert "sport=soccer" in page
+    ChecklistTemplateFactory(tournament=None, name="Lib soccer", sport="soccer")
+    ChecklistTemplateFactory(tournament=None, name="Lib rescue", sport="rescue")
+    response = host_client.get(url("inspection:checklists", tournament, "rescue"))
+    assert [r["checklist"].name for r in response.context["checklists"]] == [
+        "Maze check",
+        "Weight check",
+    ]
+    assert [r["row"].name for r in response.context["library"]] == ["Lib rescue"]
+    assert "sport=rescue" in response.content.decode()
+
+
+def test_onstage_is_not_in_the_hub(client_for, tournament, soccer):
+    LeagueFactory(tournament=tournament, abbrev="OS", league_type="onstage")
+    client = client_for("onstage.committee")
+    for name in ("inspection:hub", "inspection:checklists", "inspection:setup"):
+        assert client.get(url(name, tournament)).status_code == 403
+    host = client_for("host")
+    assert [
+        b["league"].abbrev for b in host.get(url("inspection:setup", tournament)).context["blocks"]
+    ] == ["SV"]
+    assert host.get(url("inspection:hub", tournament, "onstage")).context["sport"] == ""
 
 
 def test_checklist_create_and_edit_return_to_the_sports_list(host_client, tournament, soccer):
     response = host_client.post(
-        url("inspection:checklist_new", tournament, "soccer", kind="blank"),
-        {"name": "Mine", "league_type": "soccer"},
+        url("inspection:checklists", tournament, "soccer"),
+        {"action": "create", "name": "Mine", "league_type": "soccer"},
     )
     assert response.status_code == 302
     assert response["Location"].endswith("?sport=soccer")

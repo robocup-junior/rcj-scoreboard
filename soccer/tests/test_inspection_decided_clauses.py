@@ -8,6 +8,7 @@ from core.league_setup import create_catalog_leagues
 from core.tests.factories import TeamFactory
 from inspection.checklists import add_item, seed_checklist
 from inspection.models import ChecklistTemplate, Inspection, InspectionPoint
+from inspection.tests.editor import editor_data
 from inspection.tests.factories import (
     InspectionPointFactory,
     LeagueInspectionFactory,
@@ -73,7 +74,7 @@ def test_a_new_rescue_league_starts_with_no_inspection(made):
 def test_the_editor_renames_a_checklist(host_client, tournament):
     c = seed_checklist(tournament, "infrared", "Before name")
     url = u("inspection_checklist_edit", tournament, pk=c.pk)
-    assert host_client.post(url, {"action": "rename", "name": "After name"}).status_code == 302
+    assert host_client.post(url, editor_data(c, name="After name")).status_code == 302
     c.refresh_from_db()
     assert c.name == "After name"
 

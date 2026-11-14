@@ -4,6 +4,7 @@ import pytest
 
 from core.tests.factories import TeamFactory
 from inspection.models import ChecklistTemplate, Inspection, InspectionResult
+from inspection.tests.editor import editor_data
 from inspection.tests.factories import InspectionPointFactory, LeagueInspectionFactory
 from soccer.tests.test_inspection_checklists_pages import u
 from soccer.tests.test_inspection_views import robot_url
@@ -29,7 +30,7 @@ def test_supported_item_key_records_with_blank_or_answered_value(
         for _ in range(2 if key_kind == "duplicate" else 1):
             response = host_client.post(
                 u("inspection_checklist_edit", tournament, pk=checklist.pk),
-                {"action": "add_item", "label": label, "kind": "bool"},
+                editor_data(checklist, add=[{"label": label, "kind": "bool"}]),
             )
             assert response.status_code == 302
     keys = list(checklist.items.values_list("key", flat=True))

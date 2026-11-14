@@ -9,19 +9,9 @@ tournament_urls = [
     path("inspection/", hub.HubView.as_view(), name="hub"),
     path("inspection/checklists/", checklist_views.ChecklistListView.as_view(), name="checklists"),
     path(
-        "inspection/checklists/new/<str:kind>/",
-        checklist_views.ChecklistCreateView.as_view(),
-        name="checklist_new",
-    ),
-    path(
         "inspection/checklists/<int:pk>/",
         checklist_views.ChecklistEditView.as_view(),
         name="checklist_edit",
-    ),
-    path(
-        "inspection/checklists/<int:pk>/copy/",
-        checklist_views.ChecklistCopyView.as_view(),
-        name="checklist_copy",
     ),
     path(
         "inspection/checklists/<int:pk>/delete/",

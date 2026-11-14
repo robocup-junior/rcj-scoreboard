@@ -77,7 +77,7 @@ WRITERS: dict[str, str] = {
     "soccer.SoccerStageConfig": "tournament:stage_create",
     "inspection.LeagueInspection": "inspection:setup",  # robots per team
     "inspection.InspectionPoint": "inspection:setup",
-    "inspection.ChecklistTemplate": "inspection:checklist_new",
+    "inspection.ChecklistTemplate": "inspection:checklists",
     "inspection.ChecklistItem": "inspection:checklist_edit",
     "inspection.Robot": "soccer:robot_inspection",
     "inspection.Inspection": "soccer:robot_inspection",
