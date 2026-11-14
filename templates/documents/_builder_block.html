@@ -1,0 +1,24 @@
+{# One block card of the visual builders (document and rubric). Inputs: template_attr (the <template>'s data attribute), add_label. #}
+<template {{ template_attr }}>
+  <div class="builder-block-card panel mb-3">
+    <div class="panel-head">
+      <div class="d-flex gap-2 align-items-center flex-grow-1">
+        <span class="muted">Block</span>
+        <input type="text" class="form-control form-control-sm builder-title" placeholder="Block title" data-block-title>
+        <label class="builder-weight-label d-flex align-items-center gap-1 mb-0">
+          <span class="muted builder-weight-text">Weight</span>
+          <input type="number" min="0" step="0.1" class="form-control form-control-sm builder-weight" data-block-weight>
+        </label>
+      </div>
+      <div class="d-flex gap-1">
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-move-block="-1" title="Move up">&uarr;</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-move-block="1" title="Move down">&darr;</button>
+        <button type="button" class="btn btn-sm btn-outline-danger" data-remove-block title="Remove block">&times;</button>
+      </div>
+    </div>
+    <div class="panel-body">
+      <div data-questions-list></div>
+      <button type="button" class="btn btn-sm btn-primary" data-add-question>{{ add_label }}</button>
+    </div>
+  </div>
+</template>

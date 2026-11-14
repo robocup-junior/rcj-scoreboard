@@ -1,6 +1,6 @@
 // Live filter for the team access table of one document (documents.hub.DocumentTeamsView).
-// Every team is rendered server-side; the League pick list and the team-name search box hide and
-// show the [data-team-row] rows on every change/keystroke. This page filters on the client
+// Every team is rendered server-side; the team-name search box hides and shows the [data-team-row]
+// rows on every keystroke. This page filters on the client
 // because its rows are forms with edits that a swapped page would lose. Without JS the Filter
 // button (in a <noscript>) submits a GET and ?q= pre-fills the box; every team stays visible.
 (function () {

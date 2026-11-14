@@ -99,7 +99,7 @@
 
 {% card title="Who reviews which team" count=assignments|length id="assigned" %}
     {% if unassigned_documents %}
-      <div class="alert" role="status" data-unassigned-documents>No reviewer is assigned to {% for d in unassigned_documents %}{{ d.name }} ({{ d.league.abbrev }}){% if not forloop.last %}, {% endif %}{% endfor %}, so nobody can review {% if unassigned_documents|length == 1 %}it{% else %}them{% endif %} yet. Only assigned reviewers see a document.</div>
+      <div class="alert" role="status">No reviewer is assigned to {% for d in unassigned_documents %}{{ d.name }} ({{ d.league.abbrev }}){% if not forloop.last %}, {% endif %}{% endfor %}, so nobody can review {% if unassigned_documents|length == 1 %}it{% else %}them{% endif %} yet. Only assigned reviewers see a document.</div>
     {% endif %}
     {% if assignments %}
       <div class="table-wrap">

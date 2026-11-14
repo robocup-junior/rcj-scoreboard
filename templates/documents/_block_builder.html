@@ -22,7 +22,7 @@
 
 
 <template data-question-template>
-  <div class="document-question-card border rounded p-3 mb-2" data-question-card>
+  <div class="document-question-card border rounded p-3 mb-2">
     <div class="row g-2 align-items-start">
       <div class="col-md-3">
         <label class="form-label">Type</label>
@@ -59,7 +59,7 @@
 
     <div class="mt-2" data-type-fields-input style="display:none;">
       <label class="form-label">Max length (characters, optional)</label>
-      <input type="number" min="1" class="form-control form-control-sm" style="max-width:10rem" data-question-max-length>
+      <input type="number" min="1" class="form-control form-control-sm builder-max-length" data-question-max-length>
     </div>
 
     <div class="mt-2" data-type-fields-scale style="display:none;">
@@ -81,7 +81,7 @@
         <label class="me-3"><input type="radio" data-choice-n="one"> one</label>
         <label>
           <input type="radio" data-choice-n="many"> several, at most
-          <input type="number" min="2" class="form-control form-control-sm d-inline-block" style="width:5rem" data-choice-max aria-label="Most options a team may pick">
+          <input type="number" min="2" class="form-control form-control-sm d-inline-block builder-choice-max" data-choice-max aria-label="Most options a team may pick">
         </label>
       </div>
       <div class="mb-2">
@@ -110,35 +110,13 @@
 </template>
 
 <template data-option-template>
-  <div class="d-flex gap-2 align-items-center mb-1" data-option-row>
-    <input type="text" class="form-control form-control-sm" style="max-width:16rem" placeholder="Label shown to the team" data-option-label>
+  <div class="d-flex gap-2 align-items-center mb-1">
+    <input type="text" class="form-control form-control-sm builder-option-label" placeholder="Label shown to the team" data-option-label>
     <button type="button" class="btn btn-sm btn-outline-secondary" data-move-option="-1" title="Move up">&uarr;</button>
     <button type="button" class="btn btn-sm btn-outline-secondary" data-move-option="1" title="Move down">&darr;</button>
     <button type="button" class="btn btn-sm btn-outline-danger" data-remove-option title="Remove">&times;</button>
   </div>
 </template>
 
-<template data-block-template>
-  <div class="document-block-card panel mb-3" data-block-card>
-    <div class="panel-head" data-block-head>
-      <div class="d-flex gap-2 align-items-center flex-grow-1">
-        <span class="muted">Block</span>
-        <input type="text" class="form-control form-control-sm" style="max-width:20rem" placeholder="Block title" data-block-title>
-        <label class="d-flex align-items-center gap-1 mb-0" style="white-space:nowrap;">
-          <span class="muted" style="font-size:.8rem">Weight</span>
-          <input type="number" min="0" step="0.1" class="form-control form-control-sm" style="width:5.5rem" data-block-weight>
-        </label>
-      </div>
-      <div class="d-flex gap-1">
-        <button type="button" class="btn btn-sm btn-outline-secondary" data-move-block="-1" title="Move up">&uarr;</button>
-        <button type="button" class="btn btn-sm btn-outline-secondary" data-move-block="1" title="Move down">&darr;</button>
-        <button type="button" class="btn btn-sm btn-outline-danger" data-remove-block title="Remove block">&times;</button>
-      </div>
-    </div>
-    <div class="panel-body">
-      <div data-questions-list></div>
-      <button type="button" class="btn btn-sm btn-primary" data-add-question>+ Add question</button>
-    </div>
-  </div>
-</template>
+{% include "documents/_builder_block.html" with template_attr="data-block-template" add_label="+ Add question" %}
 

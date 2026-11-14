@@ -2787,6 +2787,14 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .doc-inline select { min-width: 8.5rem; }
 .doc-inline input[type=date] { min-width: 10rem; }
 .doc-weight { width: 5.5rem; display: inline-block; }
+/* The block and question builders (documents/_builder_block.html, _block_builder.html) */
+.builder-title { max-width: 20rem; }
+.builder-weight { width: 5.5rem; }
+.builder-weight-label { white-space: nowrap; }
+.builder-weight-text { font-size: .8rem; }
+.builder-option-label { max-width: 16rem; }
+.builder-max-length { max-width: 10rem; }
+.builder-choice-max { width: 5rem; }
 
 /* ═══ Components (docs/DESIGN.md "Page layout components"):
    page header -> {% page_tabs %} -> filter bar -> {% card %}s ═══ */
