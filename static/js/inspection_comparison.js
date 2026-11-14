@@ -1,5 +1,6 @@
 document.querySelectorAll('[data-compare-toggle]').forEach(function (button) {
-  button.addEventListener('click', function () {
+  button.addEventListener('click', function (event) {
+    event.preventDefault();  // without JavaScript the link opens the comparison page
     const open = button.getAttribute('aria-expanded') !== 'true';
     button.setAttribute('aria-expanded', String(open));
     const panel = button.closest('[data-inspection-comparison]');
