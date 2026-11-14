@@ -237,6 +237,23 @@ def test_delete_message_no_inspections_agrees_with_count(host_client, tournament
     assert f"{expected} No inspections." in _messages(r)[0]
 
 
+def test_delete_message_no_inspections_counts_a_league_with_recorded_inspections(
+    host_client, tournament, league
+):
+    # Its point is switched off, not deleted, and the league still switches.
+    LeagueInspectionProfileFactory(league=league, mode=None, robots_per_team=1)
+    c = seed_checklist(tournament, "infrared", "Recorded2")
+    InspectionPointFactory(league=league, checklist=c)
+    InspectionPointFactory(league=LeagueFactory(tournament=tournament), checklist=c)
+    host_client.post(robot_url(TeamFactory(league=league)), FULL_PASS)
+    assert Inspection.objects.count() == 1
+    r = host_client.post(
+        u("inspection_checklist_delete", tournament, pk=c.pk), {"replacement": "none"}
+    )
+    assert r.status_code == 302
+    assert "2 leagues now have No inspections." in _messages(r)[-1]
+
+
 @pytest.mark.parametrize("count,expected", [(1, "1 league now uses"), (2, "2 leagues now use")])
 def test_delete_message_replacement_agrees_with_count(host_client, tournament, count, expected):
     old = seed_checklist(tournament, "infrared", "Agree2")
