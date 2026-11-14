@@ -116,6 +116,35 @@ def users_of(checklist_ids, tournament) -> dict[int, list[str]]:
     return out
 
 
+def compare_choice_label(checklist: InspectionChecklist, uses: dict[int, str]) -> str:
+    """A checklist as the comparison's dropdown names it, with where and when it is used."""
+    if checklist.pk in uses:
+        return f"{checklist.name} · used in {uses[checklist.pk]}"
+    return f"{checklist.name} · not used"
+
+
+def checklist_uses(tournament) -> dict[int, str]:
+    """``{checklist id: "<League> (<when>), <League> (<when>)"}`` through active points, in
+    league order; ``<when>`` is the point's moment as the Inspection setup page shows it."""
+    uses: dict[int, dict[int, tuple[str, list[str]]]] = {}
+    for point in (
+        InspectionPoint.objects.filter(
+            league__tournament=tournament, active=True, checklist__isnull=False
+        )
+        .select_related("league")
+        .order_by("league__order", "league__name", "order", "pk")
+    ):
+        _, whens = uses.setdefault(point.checklist_id, {}).setdefault(
+            point.league_id, (point.league.name, [])
+        )
+        if point.get_moment_display() not in whens:
+            whens.append(point.get_moment_display())
+    return {
+        cid: ", ".join(f"{name} ({', '.join(whens)})" for name, whens in leagues.values())
+        for cid, leagues in uses.items()
+    }
+
+
 def _clean_name(league, name: str, *, exclude=None) -> str:
     name = " ".join((name or "").split())
     if not name:
