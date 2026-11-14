@@ -3,7 +3,6 @@
 A hand-in needs a version: build it with ``SubmissionFactory(submitted_at=...)``; without
 ``submitted_at`` the row is a draft that reviews, scores and Status do not read."""
 
-import copy
 import io
 import json
 
@@ -374,18 +373,3 @@ def team_document_url(tournament, team, document=None, name="document"):
         f"portal:{name}",
         kwargs={"slug": tournament.slug, "team_pk": team.pk, "pk": document.pk},
     )
-
-
-def setup_document(question, document_kwargs=None):
-    """One league with a single-question document, one team with a contact, and (optionally) a
-    pre-created Submission. Returns ``(tournament, team, contact)``; the contact is a user."""
-    from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
-
-    tournament = TournamentFactory(is_public=False)
-    league = make_rescue_league(tournament)
-    blocks = [{"block_id": "b1", "title": "Block", "questions": [copy.deepcopy(question)]}]
-    document = DocumentFactory(league=league, blocks=blocks)
-    team = TeamFactory(league=league)
-    if document_kwargs is not None:
-        SubmissionFactory(team=team, document=document, **document_kwargs)
-    return tournament, team, team_contact(team)
