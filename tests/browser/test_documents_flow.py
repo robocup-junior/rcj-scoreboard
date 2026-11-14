@@ -71,3 +71,18 @@ def test_the_deadline_bar_counts_the_ticks_and_the_shortcut_fills_it(host_page, 
     assert Document.objects.filter(league=smoke.league, default_deadline__isnull=False).count() == 3
     expect(page.get_by_text(re.compile("AoE")).first).to_be_visible()
     assert_no_console_errors(page)
+
+
+def test_date_picker_keeps_keyboard_focus_after_a_press(host_page, smoke):
+    page = host_page
+    page.goto(f"/t/{smoke.tournament.slug}/edit/")
+    grid = page.locator(".date-range-grid")
+    first = grid.locator("button[data-key]").nth(3)
+    key = first.get_attribute("data-key")
+    first.focus()
+    page.keyboard.press("Enter")
+    expect(page.locator(f'.date-range-grid button[data-key="{key}"]')).to_be_focused()
+    # A second press on a later day works without tabbing back into the grid.
+    page.keyboard.press("Tab")
+    page.keyboard.press("Enter")
+    assert page.locator(".date-range-grid button.e").count() == 1
