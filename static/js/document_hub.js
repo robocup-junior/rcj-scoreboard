@@ -1,5 +1,5 @@
 // The Documents hub: rows save themselves when their select or date changes,
-// the tick column counts for the deadline bar, and the bar's shortcuts fill its date, time and zone.
+// the tick column counts for the deadline bar, and the bar's shortcuts (deadline_shortcuts.js) fill its date, time and zone.
 (function () {
   "use strict";
 
@@ -132,14 +132,6 @@
     if (t.matches('input[name="items"][form="deadline-bar"]')) { refresh(); }
     // select_rows.js ticks the rows after this listener has run.
     if (t.matches("[data-select-rows]")) { window.setTimeout(refresh, 0); }
-  });
-  bar.querySelectorAll("[data-shortcut]").forEach(function (b) {
-    b.addEventListener("click", function () {
-      var parts = b.dataset.value.split("T");
-      bar.querySelector('[name="date"]').value = parts[0];
-      bar.querySelector('[name="time"]').value = parts[1];
-      bar.querySelector('[name="zone"]').value = b.dataset.zone;
-    });
   });
   refresh();
 })();

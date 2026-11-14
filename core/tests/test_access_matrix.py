@@ -548,6 +548,7 @@ EMPTY_POST_404 = frozenset(
         "documents:review_reopen",  # reviewer
         "documents:review_clear_conflict",  # reviewer
         "documents:reviewers",  # action
+        "documents:hub",  # action
         "rescue:stage_schedule",  # action
     }
 )

@@ -22,7 +22,6 @@ from core.saved_filters import (
     resolve_filters,
     sport_key,
 )
-from core.sports import STATUS_LIST, STATUS_REVIEWERS_LIST
 from documents.conflicts import conflict_reasons
 from documents.hub import DocumentsTabMixin
 from documents.models import (
@@ -36,6 +35,7 @@ from documents.models import (
     Submission,
     SubmissionVersion,
 )
+from documents.nav import STATUS_LIST, STATUS_REVIEWERS_LIST
 from documents.review_todo import review_state
 from documents.scoring import _question_average, is_scored, penalty_multiplier, question_top
 from documents.submit import status_of

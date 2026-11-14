@@ -21,14 +21,12 @@ from core.mixins import CapabilityRequiredMixin
 from core.models import League, tournament_tz
 from core.nav import append_next
 from core.roles import Cap
-from core.sports import DOCUMENTS_TABS
 from core.ui import tab_items
 from documents import todo
 from documents.deadlines import (
     AOE_CHOICE,
     AOE_VALUE,
     deadline_date,
-    deadline_shortcuts,
     deadline_text,
     is_zone,
     local_deadline,
@@ -39,6 +37,7 @@ from documents.deadlines import (
 )
 from documents.forms import name_taken
 from documents.models import Document, Reviewer, Submission
+from documents.nav import DOCUMENTS_TABS
 from documents.scope import leagues_for
 from documents.scoring import (
     check_weights,
@@ -206,12 +205,10 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
                     else None,
                 }
             )
-        shortcuts = deadline_shortcuts(self.tournament)
         own_zone = tournament_tz(self.tournament).key
         ctx.update(
             {
                 "rows": rows,
-                "shortcuts": shortcuts,
                 "zones": [AOE_CHOICE, tournament_zone_choice(self.tournament)],
                 "zone_groups": zone_regions(skip=own_zone),
                 "zone_default": AOE_VALUE,

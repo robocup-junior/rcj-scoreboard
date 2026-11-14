@@ -24,7 +24,6 @@ from core.saved_filters import (
     sport_key,
 )
 from core.shorturl import SiteAdminRequiredMixin
-from core.sports import SITE_TYPES_LIST, TYPES_LIST
 from documents.forms import DocumentTypeForm, audience_choices
 from documents.hub import DocumentsTabMixin
 from documents.library import (
@@ -35,6 +34,7 @@ from documents.library import (
     import_library,
 )
 from documents.models import Document, DocumentType
+from documents.nav import SITE_TYPES_LIST, TYPES_LIST
 from documents.rubric import PostedRubric, points_line
 from documents.scoring import payload_max_points
 from documents.tabs import SITE_BASE, TOURNAMENT_BASE, editor_context, save_editor
