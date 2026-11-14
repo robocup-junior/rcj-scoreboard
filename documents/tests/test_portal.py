@@ -30,6 +30,7 @@ from documents.tests.factories import (
     CabinetFileFactory,
     DocumentFactory,
     png_upload,
+    portal_answer,
     portal_home_url,
     team_contact,
     team_document_url,
@@ -267,6 +268,27 @@ def test_an_answer_image_is_uploaded_from_the_portal_and_served_by_its_key(
     served = Client().get(image_url)  # the key is the capability: no sign-in
     assert served.status_code == 200
     b"".join(served.streaming_content)
+
+
+def test_an_answer_that_is_only_an_image_is_kept_and_counts_as_answered(
+    client, team, tmp_path, settings
+):
+    settings.MEDIA_ROOT = tmp_path
+    client.force_login(team_contact(team))
+    pages = _pages(team)
+    image_url = client.post(
+        pages["upload_image"], {"question_id": "q_text", "file": png_upload()}
+    ).json()["url"]
+    html = f'<p><img src="{image_url}"></p>'
+
+    assert portal_answer(client, pages["answer"], "q_text", html).status_code == 200
+
+    submission = Submission.objects.get(team=team)
+    assert "<img" in submission.answers["q_text"]
+    check = client.post(
+        pages["submit"], json.dumps({"check": True}), content_type="application/json"
+    )
+    assert check.json()["missing"] == []
 
 
 def test_an_answer_image_after_a_closed_deadline_is_refused_like_every_draft_write(

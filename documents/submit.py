@@ -75,11 +75,13 @@ def _clean_answer(config, team, question, value):
     if qtype == "input":
         raw = sanitize_answer_html(raw)
         # A blank rich-text editor still emits an empty wrapper tag (e.g. "<p><br></p>"): blank
-        # is judged on the visible text, not on markup.
+        # is judged on the visible text and images, not on other markup.
         visible = strip_tags(raw).strip()
+        blank = not visible and "<img" not in raw
     else:
         visible = raw
-    if not visible:
+        blank = not raw
+    if blank:
         return None
 
     max_len = question.get("max_length") or config.max_length
