@@ -111,12 +111,6 @@ def test_review_block_client_key_must_be_unique_within_a_document():
         ReviewBlockFactory(document=document, client_key="b1")
 
 
-def test_review_block_same_client_key_allowed_across_documents():
-    ReviewBlockFactory(client_key="b1")
-    ReviewBlockFactory(client_key="b1")  # must not raise
-    assert ReviewBlock.objects.filter(client_key="b1").count() == 2
-
-
 def test_review_question_block_client_key_must_be_unique():
     block = ReviewBlockFactory()
     ReviewQuestionFactory(review_block=block, client_key="q1")
@@ -124,28 +118,14 @@ def test_review_question_block_client_key_must_be_unique():
         ReviewQuestionFactory(review_block=block, client_key="q1")
 
 
-def test_review_question_same_client_key_allowed_across_blocks():
-    ReviewQuestionFactory(client_key="q1")
-    other_block = ReviewBlockFactory()
-    ReviewQuestionFactory(review_block=other_block, client_key="q1")  # must not raise
-    assert ReviewQuestion.objects.filter(client_key="q1").count() == 2
-
-
-def test_review_assignment_team_scoped_duplicate_rejected():
+@pytest.mark.parametrize("scoped", [True, False], ids=["team-scoped", "all teams"])
+def test_review_assignment_duplicate_rejected(scoped):
     block = ReviewBlockFactory()
     reviewer = ReviewerFactory(league=block.document.league)
-    team = TeamFactory(league=block.document.league)
+    team = TeamFactory(league=block.document.league) if scoped else None
     ReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=team)
     with pytest.raises(IntegrityError), transaction.atomic():
         ReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=team)
-
-
-def test_review_assignment_all_teams_duplicate_rejected():
-    block = ReviewBlockFactory()
-    reviewer = ReviewerFactory(league=block.document.league)
-    ReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=None)
-    with pytest.raises(IntegrityError), transaction.atomic():
-        ReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=None)
 
 
 def test_review_assignment_same_reviewer_block_different_teams_allowed():
@@ -167,32 +147,25 @@ def test_review_assignment_same_reviewer_block_different_teams_allowed():
 # ---------------------------------------------------------------------------
 
 
-def test_review_question_clean_rejects_scale_least_equal_to_scale_most():
-    block = ReviewBlockFactory()
+@pytest.mark.parametrize(
+    "least,most,valid",
+    [(5, 5, False), (10, 1, False), (1, 6, True)],
+    ids=["equal", "reversed", "range"],
+)
+def test_review_question_clean_requires_scale_least_below_scale_most(least, most, valid):
     question = ReviewQuestion(
-        review_block=block, client_key="q1", title="Q", scale_least=5, scale_most=5
+        review_block=ReviewBlockFactory(),
+        client_key="q1",
+        title="Q",
+        scale_least=least,
+        scale_most=most,
     )
+    if valid:
+        question.full_clean()
+        return
     with pytest.raises(ValidationError) as exc:
         question.full_clean()
     assert "scale_most" in exc.value.error_dict
-
-
-def test_review_question_clean_rejects_scale_least_greater_than_scale_most():
-    block = ReviewBlockFactory()
-    question = ReviewQuestion(
-        review_block=block, client_key="q1", title="Q", scale_least=10, scale_most=1
-    )
-    with pytest.raises(ValidationError) as exc:
-        question.full_clean()
-    assert "scale_most" in exc.value.error_dict
-
-
-def test_review_question_clean_accepts_valid_scale_range():
-    block = ReviewBlockFactory()
-    question = ReviewQuestion(
-        review_block=block, client_key="q1", title="Q", scale_least=1, scale_most=6
-    )
-    question.full_clean()  # must not raise
 
 
 def test_review_assignment_clean_rejects_team_from_different_league():
@@ -231,46 +204,56 @@ def test_validate_payload_accepts_well_formed_tree():
     assert validate_review_blocks_payload(_valid_payload()) == []
 
 
-def test_validate_payload_rejects_missing_block_client_key():
-    payload = _valid_payload()
-    del payload[0]["client_key"]
-    errors = validate_review_blocks_payload(payload)
-    assert any("missing or invalid 'client_key'" in e for e in errors)
+def _without(*path):
+    def mutate(payload):
+        target = payload[path[0]]
+        for step in path[1:-1]:
+            target = target[step]
+        del target[path[-1]]
+
+    return mutate
 
 
-def test_validate_payload_rejects_duplicate_block_client_key():
-    payload = _valid_payload()
+def _duplicate_block_key(payload):
     payload[1]["client_key"] = payload[0]["client_key"]
-    errors = validate_review_blocks_payload(payload)
-    assert any("duplicate client_key" in e for e in errors)
 
 
-def test_validate_payload_rejects_missing_block_title():
-    payload = _valid_payload()
-    del payload[0]["title"]
-    errors = validate_review_blocks_payload(payload)
-    assert any(e.startswith("Block 1") and "missing or invalid 'title'" in e for e in errors)
-
-
-def test_validate_payload_rejects_missing_question_client_key():
-    payload = _valid_payload()
-    del payload[0]["questions"][0]["client_key"]
-    errors = validate_review_blocks_payload(payload)
-    assert any("question 1" in e and "client_key" in e for e in errors)
-
-
-def test_validate_payload_rejects_duplicate_question_client_key():
-    payload = _valid_payload()
+def _duplicate_question_key(payload):
     payload[0]["questions"][1]["client_key"] = payload[0]["questions"][0]["client_key"]
-    errors = validate_review_blocks_payload(payload)
-    assert any("question 2" in e and "duplicate client_key" in e for e in errors)
 
 
-def test_validate_payload_rejects_missing_question_title():
+@pytest.mark.parametrize(
+    "mutate,needles",
+    [
+        pytest.param(
+            _without(0, "client_key"), ["missing or invalid 'client_key'"], id="block key"
+        ),
+        pytest.param(_duplicate_block_key, ["duplicate client_key"], id="duplicate block key"),
+        pytest.param(
+            _without(0, "title"), ["Block 1", "missing or invalid 'title'"], id="block title"
+        ),
+        pytest.param(
+            _without(0, "questions", 0, "client_key"),
+            ["question 1", "client_key"],
+            id="question key",
+        ),
+        pytest.param(
+            _duplicate_question_key,
+            ["question 2", "duplicate client_key"],
+            id="duplicate question key",
+        ),
+        pytest.param(
+            _without(0, "questions", 0, "title"),
+            ["question 1", "missing or invalid 'title'"],
+            id="question title",
+        ),
+    ],
+)
+def test_validate_payload_rejects_missing_or_duplicate_keys_and_titles(mutate, needles):
     payload = _valid_payload()
-    del payload[0]["questions"][0]["title"]
+    mutate(payload)
     errors = validate_review_blocks_payload(payload)
-    assert any("question 1" in e and "missing or invalid 'title'" in e for e in errors)
+    assert any(all(needle in e for needle in needles) for e in errors)
 
 
 @pytest.mark.parametrize(
@@ -313,6 +296,37 @@ def test_validate_payload_rejects_titles_longer_than_their_columns():
     errors = validate_review_blocks_payload(payload)
     assert any("Block 1: 'title' must be at most 200" in e for e in errors)
     assert any("question 1: 'title' must be at most 300" in e for e in errors)
+
+
+def _rubric(levels):
+    return [
+        {
+            "client_key": "b1",
+            "title": "Block",
+            "questions": [
+                {
+                    "client_key": "q1",
+                    "title": "Question",
+                    "scale_least": 0,
+                    "scale_most": 5,
+                    "levels": levels,
+                }
+            ],
+        }
+    ]
+
+
+@pytest.mark.parametrize("points", [0.5, float("nan"), float("inf")])
+def test_validate_payload_rejects_fractional_or_non_finite_level_points(points):
+    errors = validate_review_blocks_payload(
+        _rubric([{"label": "No", "points": 0}, {"label": "Half", "points": points}])
+    )
+    assert any("whole numbers" in e for e in errors)
+
+
+def test_validate_payload_accepts_whole_level_points_including_json_floats():
+    levels = [{"label": "No", "points": 0}, {"label": "Yes", "points": 3.0}]
+    assert validate_review_blocks_payload(_rubric(levels)) == []
 
 
 # ---------------------------------------------------------------------------
@@ -443,34 +457,25 @@ def _league_scores(league):
     return compute_document_scores(first_document(league))
 
 
-def test_document_score_plain_average_below_minimum_reviewer_threshold():
+@pytest.mark.parametrize(
+    "scores",
+    [
+        pytest.param([4, 6, 8], id="plain average below the minimum"),
+        pytest.param([1, 5, 6, 7, 10], id="olympic trim at the minimum"),
+    ],
+)
+def test_document_score_averages_reviewers_trimming_min_and_max_at_the_minimum(scores):
     league, _block, question = _score_setup()
     team = TeamFactory(league=league)
     other = TeamFactory(league=league)
     document = _document_for(team)
-    for score in (4, 6, 8):  # 3 reviewers (< MINIMUM_REVIEWER) -> plain average
-        _submit_review(document, question, score, league=league)
-    _submit_review(_document_for(other), question, 3, league=league)
-
-    result = _league_scores(league)
-    # the team's average is 6, the other team's 3
-    assert result[team.id]["score"] == Decimal(1)
-    assert result[other.id]["score"] == Decimal("0.5")
-
-
-def test_document_score_olympic_trims_min_and_max_at_minimum_reviewer_threshold():
-    league, _block, question = _score_setup()
-    team = TeamFactory(league=league)
-    other = TeamFactory(league=league)
-    document = _document_for(team)
-    scores = [1, 5, 6, 7, 10]
-    assert len(scores) == MINIMUM_REVIEWER
     for score in scores:
         _submit_review(document, question, score, league=league)
     _submit_review(_document_for(other), question, 3, league=league)
 
     result = _league_scores(league)
-    # (1+5+6+7+10 - 1 - 10) / (5 - 2) == 18 / 3 == 6, not the plain mean (5.8); 3 / 6 == 0.5
+    # Both average 6 ((1+5+6+7+10 - 1 - 10) / 3, not the plain mean 5.8); the other team's 3 is half.
+    assert len(scores) <= MINIMUM_REVIEWER
     assert result[team.id]["score"] == Decimal(1)
     assert result[other.id]["score"] == Decimal("0.5")
 

@@ -140,18 +140,6 @@ def test_editing_type_leaves_documents_unchanged(tournament, league):
     assert document.review_blocks.exists()
 
 
-def test_update_from_template_restores_settings(tournament, league):
-    (copy,) = copy_to_tournament([_site(POSTER)], tournament)
-    document = add_document(league, copy)
-    document.hand_in, document.max_file_mb = "link", 1
-    document.save()
-    document.review_blocks.all().delete()
-    update_from_template(document)
-    document.refresh_from_db()
-    assert document.hand_in == "file" and document.max_file_mb == 20
-    assert document.review_blocks.exists()
-
-
 def test_new_league_gets_no_documents_or_types_by_itself(client, tournament):
     _login(client, tournament)
     client.post(

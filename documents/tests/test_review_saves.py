@@ -7,8 +7,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import TournamentMembership
-from core.tests.factories import TeamFactory, TournamentFactory, UserFactory, make_rescue_league
+from core.tests.factories import TeamFactory, make_rescue_league
 from documents.models import Review, Reviewer, Submission
 from documents.tests.factories import (
     DocumentFactory,
@@ -24,8 +23,7 @@ pytestmark = pytest.mark.django_db
 
 
 @pytest.fixture
-def world():
-    tournament = TournamentFactory()
+def world(tournament):
     league = make_rescue_league(tournament)
     config = DocumentFactory(league=league, name="TDP", requirement="required")
     block = ReviewBlockFactory(document=config)
@@ -75,12 +73,6 @@ def _submit(client, world):
     return post_review_submit(client, _url(world, "submit"), world["submission"])
 
 
-def _host(world):
-    user = UserFactory()
-    TournamentMembership.objects.create(user=user, tournament=world["tournament"], role="host")
-    return user
-
-
 def _counts():
     return Submission.objects.count(), Review.objects.count()
 
@@ -92,8 +84,8 @@ def test_get_writes_nothing(client, world):
     assert _counts() == before
 
 
-def test_organizer_who_does_not_review_gets_403(client, world):
-    client.force_login(_host(world))
+def test_organizer_who_does_not_review_gets_403(client, world, host):
+    client.force_login(host)
     before = _counts()
     assert client.get(_url(world, "team")).status_code == 403
     assert _save(client, world, "score", world["required"].id, 3).status_code == 403
@@ -242,3 +234,19 @@ def test_archived_tournament_refuses_saves(client, world):
     assert client.post(_url(world, "submit")).status_code == 423
     assert not Review.objects.exists()
     assert Reviewer.objects.filter(user=world["user"]).exists()
+
+
+@pytest.mark.parametrize("cleared", [None, ""])
+def test_an_optional_leveled_question_can_be_cleared(client, world, cleared):
+    question = ReviewQuestionFactory(
+        review_block=world["block"],
+        required=False,
+        scale_least=0,
+        scale_most=5,
+        levels=[{"label": "No", "points": 0}, {"label": "Yes", "points": 3}],
+    )
+    client.force_login(world["user"])
+    assert _save(client, world, "score", question.pk, 3).status_code == 200
+    assert Review.objects.get().scores[str(question.pk)] == 3
+    assert _save(client, world, "score", question.pk, cleared).status_code == 200
+    assert str(question.pk) not in Review.objects.get().scores
