@@ -1,6 +1,5 @@
 """View as team: staff open a team's portal and act as the team, under a banner."""
 
-import json
 from datetime import timedelta
 
 import pytest
@@ -14,7 +13,9 @@ from core.tests.factories import add_member, add_staff
 from documents.models import Submission
 from documents.tests.factories import (
     REQUIRED_TEXT_QUESTION,
+    portal_answer,
     portal_home_url,
+    portal_submit,
     setup_document,
     team_document_url,
 )
@@ -103,15 +104,11 @@ def test_the_banner_names_the_page_it_leads_back_to(client):
 
 
 def _save(client, url, value):
-    return client.post(
-        url + "answer/",
-        json.dumps({"question_id": "q_text", "value": value}),
-        content_type="application/json",
-    )
+    return portal_answer(client, url + "answer/", "q_text", value)
 
 
 def _submit(client, url):
-    return client.post(url + "submit/", "{}", content_type="application/json")
+    return portal_submit(client, url + "submit/")
 
 
 def test_view_as_team_banner_and_audit_actor(client):

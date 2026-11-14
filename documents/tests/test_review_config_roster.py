@@ -15,10 +15,8 @@ from decimal import Decimal
 import pytest
 from django.urls import reverse
 
-from core.models import TournamentMembership
 from core.tests.factories import (
     TournamentFactory,
-    add_member,
     add_staff,
     make_rescue_league,
 )
@@ -27,6 +25,7 @@ from documents.tests.factories import (
     DocumentFactory,
     ReviewBlockFactory,
     ReviewQuestionFactory,
+    login_host,
 )
 
 pytestmark = pytest.mark.django_db
@@ -59,10 +58,6 @@ def _editor(tournament, league, **fields):
         "scoring_bonus_points": "0",
     }
     return config, url, data
-
-
-def _host(client, tournament):
-    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
 
 def _valid_payload():
@@ -111,7 +106,7 @@ def test_editor_get_seeds_the_rubric_from_existing_blocks_and_questions(client):
         scale_most=6,
         required=True,
     )
-    _host(client, tournament)
+    login_host(client, tournament)
 
     resp = client.get(url)
     assert resp.status_code == 200
@@ -141,7 +136,7 @@ def test_editor_opens_on_the_requested_tab(client):
     tournament = TournamentFactory(is_public=False)
     league = make_rescue_league(tournament)
     _, url, _ = _editor(tournament, league)
-    _host(client, tournament)
+    login_host(client, tournament)
 
     assert client.get(url + "?tab=rubric").context["tab"] == "rubric"
     assert client.get(url + "?tab=blocks").context["tab"] == "blocks"
@@ -159,7 +154,7 @@ def test_one_post_saves_settings_blocks_and_rubric(client):
     config, url, data = _editor(tournament, league)
     ReviewBlockFactory(document=config, client_key="stale", title="Stale block")
     blocks = [{"block_id": "b1", "title": "Hand-in", "questions": []}]
-    _host(client, tournament)
+    login_host(client, tournament)
 
     resp = client.post(
         url,
@@ -188,7 +183,7 @@ def test_a_save_returns_to_the_hub_when_nothing_sent_the_host(client):
     tournament = TournamentFactory(is_public=False)
     league = make_rescue_league(tournament)
     _, url, data = _editor(tournament, league)
-    _host(client, tournament)
+    login_host(client, tournament)
 
     resp = client.post(url + "?tab=rubric", data | {"rubric_json": json.dumps(_valid_payload())})
 
@@ -202,7 +197,7 @@ def test_a_post_without_rubric_json_leaves_the_rubric_alone(client, posted):
     league = make_rescue_league(tournament)
     config, url, data = _editor(tournament, league)
     ReviewBlockFactory(document=config, client_key="kept", title="Kept")
-    _host(client, tournament)
+    login_host(client, tournament)
 
     resp = client.post(url, data | {"name": "Renamed"} | posted)
 
@@ -219,7 +214,7 @@ def test_an_invalid_rubric_saves_nothing_and_shows_the_posted_values(client):
     _saved_review_block(league, config)
     payload = _valid_payload()
     payload.append({"title": "Missing client_key", "questions": []})
-    _host(client, tournament)
+    login_host(client, tournament)
 
     resp = client.post(url, data | {"name": "Renamed", "rubric_json": json.dumps(payload)})
 
@@ -240,7 +235,7 @@ def test_an_invalid_setting_saves_no_rubric_and_opens_the_general_tab(client):
     tournament = TournamentFactory(is_public=False)
     league = make_rescue_league(tournament)
     config, url, data = _editor(tournament, league)
-    _host(client, tournament)
+    login_host(client, tournament)
 
     resp = client.post(
         url, data | {"late_penalty_percent": "x", "rubric_json": json.dumps(_valid_payload())}
@@ -256,7 +251,7 @@ def test_invalid_blocks_open_the_blocks_tab(client):
     tournament = TournamentFactory(is_public=False)
     league = make_rescue_league(tournament)
     _, url, data = _editor(tournament, league)
-    _host(client, tournament)
+    login_host(client, tournament)
 
     resp = client.post(url, data | {"blocks_json": "[{"})
 
@@ -268,7 +263,7 @@ def test_invalid_rubric_json_is_rejected(client):
     tournament = TournamentFactory(is_public=False)
     league = make_rescue_league(tournament)
     config, url, data = _editor(tournament, league)
-    _host(client, tournament)
+    login_host(client, tournament)
 
     resp = client.post(url, data | {"rubric_json": "{not valid json"})
 
@@ -301,7 +296,7 @@ def test_a_rubric_the_builder_cannot_load_reopens_in_the_raw_editor(client, rubr
     league = make_rescue_league(tournament)
     config, url, data = _editor(tournament, league)
     _saved_review_block(league, config)
-    _host(client, tournament)
+    login_host(client, tournament)
 
     resp = client.post(url, data | {"rubric_json": rubric_json})
 
@@ -323,7 +318,7 @@ def test_a_failed_raw_editor_rubric_save_stays_in_the_raw_editor(client):
     payload[0]["title"] = ""
     payload[0]["note"] = "only in raw JSON"
     raw = json.dumps(payload, indent=2)
-    _host(client, tournament)
+    login_host(client, tournament)
 
     resp = client.post(url, data | {"rubric_json": raw, "rubric_editor": "json"})
 

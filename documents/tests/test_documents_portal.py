@@ -1,7 +1,6 @@
 """The team portal for soccer teams: hand-ins and the late rule, as a signed-in team contact."""
 
 import datetime
-import json
 import zoneinfo
 from datetime import timedelta
 
@@ -12,7 +11,13 @@ from django.utils import timezone
 from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.models import Document, Submission
-from documents.tests.factories import SITE_TYPE_NAMES, seed_standard, team_contact
+from documents.tests.factories import (
+    SITE_TYPE_NAMES,
+    portal_answer,
+    portal_submit,
+    seed_standard,
+    team_contact,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -53,15 +58,11 @@ def _set(team, kind, **fields):
 
 
 def _answer(client, team, value):
-    return client.post(
-        _url(team, "video", name="answer"),
-        json.dumps({"question_id": "link", "value": value}),
-        content_type="application/json",
-    )
+    return portal_answer(client, _url(team, "video", name="answer"), "link", value)
 
 
 def _submit(client, team):
-    return client.post(_url(team, "video", name="submit"), "{}", content_type="application/json")
+    return portal_submit(client, _url(team, "video", name="submit"))
 
 
 def test_home_lists_the_materials_that_are_on(client, team):

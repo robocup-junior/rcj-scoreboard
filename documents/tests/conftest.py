@@ -3,8 +3,8 @@
 import pytest
 from django.urls import reverse
 
-from core.models import TournamentMembership
-from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
+from core.tests.factories import LeagueFactory, TournamentFactory
+from documents.tests.factories import login_host
 
 
 @pytest.fixture
@@ -19,10 +19,7 @@ def league(tournament):
 
 @pytest.fixture
 def host(client, tournament):
-    user = UserFactory()
-    TournamentMembership.objects.create(user=user, tournament=tournament, role="host")
-    client.force_login(user)
-    return user
+    return login_host(client, tournament)
 
 
 @pytest.fixture
