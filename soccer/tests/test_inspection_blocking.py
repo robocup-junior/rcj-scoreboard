@@ -394,6 +394,23 @@ class TestCommitteeClear:
         assert "Open conditions" in page and "Clear conditions" in page
         assert page.count('id="open-conditions"') == 1  # one panel, not two
 
+    def test_robot_page_of_a_warn_league_does_not_say_may_not_play(self, host_client, setup):
+        profile = LeagueInspection.objects.get(league=setup.stage.league)
+        profile.on_missing = "warn"
+        profile.save()
+        conditional(setup.home_team)
+        robot_url = reverse(
+            "soccer:robot_inspection",
+            kwargs={
+                "slug": setup.stage.league.tournament.slug,
+                "abbrev": setup.stage.league.abbrev,
+                "team_pk": setup.home_team.pk,
+                "number": 1,
+            },
+        )
+        page = host_client.get(robot_url).content.decode()
+        assert "Robot 1 is not cleared" in page and "may not play" not in page
+
 
 def test_only_the_committee_holds_the_override_cap():
     assert Cap.SOCCER_INSPECTION_OVERRIDE in ROLES["soccer.committee"].caps

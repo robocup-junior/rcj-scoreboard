@@ -391,6 +391,7 @@ class _RobotScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
             team=self.robot.team,
             other_robots=others,
             open_block=self.open_conditional(),
+            open_warns=self.profile.on_missing == "warn",
             can_clear_conditions=self.holds(Cap.SOCCER_INSPECTION_OVERRIDE),
             **kwargs,
         )

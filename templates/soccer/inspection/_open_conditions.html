@@ -3,7 +3,7 @@
   <div class="panel" id="open-conditions">
     <div class="panel-head">
       <div class="panel-title">Open conditions</div>
-      <span class="pill warn">Robot {{ robot.number }} may not play</span>
+      <span class="pill warn">Robot {{ robot.number }} {% if open_warns %}is not cleared{% else %}may not play{% endif %}</span>
     </div>
     <div class="panel-body">
       <p class="muted mb-2">Inspected {{ open_block.inspection.inspection_date }}. The match's referee ticks each one off on the match page before kick-off; the soccer committee can also clear them.</p>
