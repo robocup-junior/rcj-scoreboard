@@ -359,6 +359,25 @@ def test_the_read_only_page_shows_a_cleared_condition_with_who_when_and_why(anyo
     assert "Conditional (cleared)" not in page and "✓ Pass" in page
 
 
+# clause: IN-08.q29
+def test_the_clearing_note_is_plain_text_with_no_label(anyone, team, profile):
+    from soccer.inspection import clear_open_conditional
+
+    inspection, _ = _conditional_page(anyone, team)
+    InspectionCondition.objects.create(inspection=inspection, text="Tape the handle")
+    clear_open_conditional(inspection, user=UserFactory(), note="Fixed in the pit")
+    page = html(anyone.get(robot_url(team)))
+    # The conditions heading, then the note on its own: nothing in front of it.
+    shown = re.search(
+        r'<div class="mre-toolbar-label">Conditions · cleared [^<]*</div>\s*'
+        r"<p[^>]*data-clear-note>(.*?)</p>",
+        page,
+        re.S,
+    )
+    assert shown is not None and shown.group(1) == "Fixed in the pit"
+    assert not re.search(r"Note:|Reason:|Why:", page)
+
+
 # clause: IN-04.ro-6
 def test_the_read_only_page_shows_a_condition_met_at_a_match(anyone, team, profile, stage):
     inspection, _ = _conditional_page(anyone, team)
