@@ -28,9 +28,13 @@
         <input type="file" class="form-control" id="import-file" name="file" accept=".json,application/json" required></div>
       <button type="submit" class="btn btn-outline-secondary btn-field">Import</button>
     </form>
+    <form method="post" class="d-inline" aria-label="Load the RCJ templates">{% csrf_token %}
+      <input type="hidden" name="action" value="load_bundled">
+      <button type="submit" class="btn btn-outline-secondary btn-field">Load the RCJ templates</button>
+    </form>
     <a class="btn btn-outline-secondary btn-field" href="{% url 'documents:types_export' %}">Export the library</a>
   </div>
-  <p class="muted mt-3 mb-0">An import adds new templates and updates the ones with the same name, year and audience. Tournament copies and documents are never changed.</p>
+  <p class="muted mt-3 mb-0">"Load the RCJ templates" imports the set that ships with the app. An import adds new templates and updates the ones with the same name, year and audience. Tournament copies and documents are never changed.</p>
 {% endcard %}
 {% endif %}
 

@@ -15,7 +15,6 @@ from django.utils import timezone as dj_timezone
 from django.utils.html import format_html
 
 from core.models import tournament_tz
-from documents.models import items_for_team
 
 #: Anywhere on Earth: UTC-12.
 AOE = timezone(timedelta(hours=-12), "AoE")
@@ -163,10 +162,13 @@ def deadline_shortcuts(tournament) -> list[dict]:
 
 
 def team_deadline_text(team, tournament) -> str:
-    """``${deadline}`` of a hand-in message: the earliest deadline among the team's documents
-    that are on, in the zone it was set in; a fallback when none has one."""
-    documents = [d for d in items_for_team(team, on=True) if d.default_deadline]
-    if not documents:
+    """``${deadline}`` of a hand-in message: the earliest deadline (the team's own extension
+    counts) among the documents the team still has to hand in, in the zone it was set in; a
+    fallback when none has one."""
+    from documents.portal import OPEN_STATUSES, document_rows
+
+    rows = [r for r in document_rows(team) if r["status"]["key"] in OPEN_STATUSES and r["deadline"]]
+    if not rows:
         return "the date the organizers gave you"
-    earliest = min(documents, key=lambda d: d.default_deadline)
-    return deadline_text(earliest.default_deadline, earliest.deadline_zone, tournament)
+    earliest = min(rows, key=lambda r: r["deadline"])
+    return deadline_text(earliest["deadline"], earliest["config"].deadline_zone, tournament)

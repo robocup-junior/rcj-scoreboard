@@ -92,10 +92,8 @@ def test_a_row_has_an_edit_button_to_the_existing_item_page_and_a_date_field(
     assert ">Settings</a>" not in html
     assert 'type="date" name="date"' in html and '<option value="">No deadline' not in html
     assert "No deadline &middot; tick the row and use the bar above" in html
-    assert (
-        "2 of 3 documents have no deadline" not in html
-        and "3 of 3 documents have no deadline" in html
-    )
+    assert "2 documents in SE have no deadline" not in html
+    assert "3 documents in SE have no deadline" in html
     assert client.get(edit).status_code == 200
 
 
@@ -210,7 +208,11 @@ def test_a_finished_league_collapses_to_its_line_and_prompts_name_what_is_missin
 
     seed_standard(league)
     html = client.get(hub_url).content.decode()
-    assert "No reviewers" in html and "Links not sent" not in html and "<details" in html
+    assert (
+        "SE has documents to review but no reviewers" in html
+        and "Links not sent" not in html
+        and "<details" in html
+    )
     assert re.search(r'<details class="panel card-block"[^>]* open>', html)
     ids = [str(c.pk) for c in Document.objects.filter(league=league)]
     client.post(hub_url, _bar(tournament, ids))
@@ -223,7 +225,7 @@ def test_a_finished_league_collapses_to_its_line_and_prompts_name_what_is_missin
     assert "No deadline" not in html.split("Deadline</th>")[1].split("</table>")[0].replace(
         "No deadline &middot;", ""
     )
-    assert "No reviewers" not in html and "Hand-in links not sent yet" not in html
+    assert "but no reviewers" not in html and "Hand-in links not sent yet" not in html
 
 
 def test_the_hub_query_count_does_not_grow_with_the_documents(client, tournament, host, hub_url):
@@ -249,3 +251,14 @@ def test_the_hub_query_count_does_not_grow_with_the_documents(client, tournament
         seed_item(league, "tdp")
         seed_item(league, "video")
     assert queries() == few
+
+
+def test_the_hub_prompts_follow_the_to_do_rules(client, tournament, league, host, hub_url):
+    from documents.types import add_document
+
+    # A document without a rubric needs no reviewers: the hub says what the to-do list says.
+    add_document(league, None, "Plain")
+    html = client.get(hub_url).content.decode()
+    assert "1 document in SE has no deadline" in html
+    assert "reviewers" not in html.split("SE has no")[0].split("1 document in")[-1]
+    assert "but no reviewers" not in html and "No reviewers" not in html

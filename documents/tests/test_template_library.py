@@ -290,3 +290,22 @@ def test_max_length_travels_in_the_library_file_and_older_files_without_it_stay_
     assert row.max_length == 250
     with pytest.raises(LibraryFileError):
         import_library(json.dumps({"version": 1, "templates": [{**entry, "max_length": "x"}]}))
+
+
+def test_an_import_sanitizes_descriptions_and_the_button_loads_the_bundled_set(client):
+    data = _bundled()
+    data["templates"] = data["templates"][:1]
+    data["templates"][0]["description"] = "<p>ok</p><script>alert(1)</script>"
+    import_library(json.dumps(data))
+    row = DocumentType.objects.get(tournament__isnull=True, name=data["templates"][0]["name"])
+    assert "<script" not in row.description and "ok" in row.description
+
+    DocumentType.objects.filter(tournament__isnull=True).delete()
+    _superuser(client)
+    page = client.get(SITE).content.decode()
+    assert "Load the RCJ templates" in page
+    client.post(SITE, {"action": "load_bundled"})
+    assert _site_count() == len(_bundled()["templates"])
+    assert not DocumentType.objects.filter(
+        tournament__isnull=True, description__icontains="<script"
+    ).exists()

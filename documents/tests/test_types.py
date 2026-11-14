@@ -437,3 +437,34 @@ def test_a_new_template_prefills_the_usual_file_formats(client, tournament):
     mine = DocumentType.objects.create(tournament=tournament, name="A form")
     form = client.get(_edit_url(tournament, mine)).context["form"]
     assert form["formats"].value() == "pdf, png, jpg, webp, mp4, zip"
+
+
+def test_update_from_template_keeps_the_deadline_zone_and_relinks_the_cabinet_files(
+    tournament, league
+):
+    import datetime
+
+    from django.core.files.uploadedfile import SimpleUploadedFile
+    from django.utils import timezone
+
+    from documents.models import CabinetFile
+
+    (copy,) = copy_to_tournament([_site(POSTER)], tournament)
+    document = add_document(league, copy)
+    stored = CabinetFile.objects.create(
+        tournament=tournament,
+        file=SimpleUploadedFile("a.pdf", b"x"),
+        original_name="a.pdf",
+    )
+    deadline = timezone.now() + datetime.timedelta(days=3)
+    document.default_deadline, document.deadline_zone = deadline, "aoe"
+    document.description = f'<a href="/cabinet-file/{stored.pk}/">a</a>'
+    document.save()
+    document.linked_files.add(stored)
+
+    update_from_template(document)
+
+    document.refresh_from_db()
+    assert (document.default_deadline, document.deadline_zone) == (deadline, "aoe")
+    assert str(stored.pk) not in document.description
+    assert not document.linked_files.exists()
