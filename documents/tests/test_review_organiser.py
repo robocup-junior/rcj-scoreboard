@@ -131,6 +131,21 @@ def test_host_reopens_review_scores_kept_and_reviewer_emailed_after_commit(
     assert "Alpha" in message.subject
 
 
+def test_reopen_in_mail_test_mode_reopens_without_sending(
+    client, world, settings, django_capture_on_commit_callbacks
+):
+    settings.MAIL_TEST_MODE = True
+    review = _review(world)
+    client.force_login(world["host"])
+
+    with django_capture_on_commit_callbacks(execute=True):
+        client.post(_url(world, "reopen"), {"reviewer": world["user"].pk})
+
+    review.refresh_from_db()
+    assert review.submitted_at is None and review.reopened_at is not None
+    assert mail.outbox == []
+
+
 def test_reopen_is_logged(client, world):
     review = _review(world)
     client.force_login(world["host"])
