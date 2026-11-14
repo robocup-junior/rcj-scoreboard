@@ -296,7 +296,8 @@ class ModuleAdmin(admin.ModelAdmin):
 
 
 class ViewOnlyAdmin(admin.ModelAdmin):
-    """Recorded inspections are never changed afterwards: view only, no add, change or delete."""
+    """Recorded inspections are never changed afterwards: view only, no add or change, and
+    deleted only with the robot, team or match they belong to."""
 
     def has_add_permission(self, request, obj=None):
         return False
@@ -305,7 +306,14 @@ class ViewOnlyAdmin(admin.ModelAdmin):
         return False
 
     def has_delete_permission(self, request, obj=None):
-        return False
+        """Only with what it belongs to: deleting a robot, team or match in its own admin asks
+        each related record's admin; never this admin's own delete button, action or URL."""
+        match = getattr(request, "resolver_match", None)
+        if obj is None or match is None or match.namespace != self.admin_site.name:
+            return False
+        if (match.url_name or "").startswith(f"{self.opts.app_label}_{self.opts.model_name}_"):
+            return False
+        return super().has_delete_permission(request, obj)
 
 
 @admin.register(Inspection)
