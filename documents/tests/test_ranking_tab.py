@@ -33,7 +33,7 @@ def _document(league, name, weight, ratings, *, counts=True):
         ranking_weight=weight,
         score_mode="absolute",
     )
-    block = ReviewBlockFactory(league=league, document=document, weight=1)
+    block = ReviewBlockFactory(document=document, weight=1)
     question = ReviewQuestionFactory(review_block=block, scale_least=0, scale_most=10)
     reviewer = ReviewerFactory(league=league)
     ReviewAssignmentFactory(review_block=block, reviewer=reviewer)

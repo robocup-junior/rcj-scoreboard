@@ -251,7 +251,7 @@ def _host(tournament):
 
 def _my_reviews_html(client, team, config):
     """The page a reviewer of ``team``'s league sees (the document gets a one-question rubric)."""
-    block = ReviewBlockFactory(league=team.league, document=config)
+    block = ReviewBlockFactory(document=config)
     ReviewQuestionFactory(review_block=block)
     reviewer_row = ReviewerFactory(league=team.league)
     ReviewAssignmentFactory(review_block=block, reviewer=reviewer_row)
@@ -316,7 +316,7 @@ def test_score_and_status_ignore_drafts(client, team, config, contact):
     config.counts_toward_ranking = True
     config.ranking_weight = 100
     config.save()
-    block = ReviewBlockFactory(league=team.league, document=config, weight=1)
+    block = ReviewBlockFactory(document=config, weight=1)
     question = ReviewQuestionFactory(review_block=block, scale_least=0, scale_most=10)
     reviewer = ReviewerFactory(league=team.league)
     ReviewAssignmentFactory(review_block=block, reviewer=reviewer)

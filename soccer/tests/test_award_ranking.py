@@ -226,7 +226,7 @@ def test_the_total_adds_the_documents_that_count_and_lists_the_others(league, mo
             score_mode="absolute",
             scoring={"unscored": unscored},
         )
-        block = ReviewBlockFactory(league=league, document=document)
+        block = ReviewBlockFactory(document=document)
         ReviewAssignmentFactory(review_block=block, reviewer=row)
         question = ReviewQuestionFactory(review_block=block, scale_least=0, scale_most=7)
         ReviewFactory(
@@ -257,7 +257,7 @@ def _scored_document(league, name="Poster", **fields):
         **fields,
     )
     question = ReviewQuestionFactory(
-        review_block=ReviewBlockFactory(league=league, document=document),
+        review_block=ReviewBlockFactory(document=document),
         scale_least=0,
         scale_most=5,
     )

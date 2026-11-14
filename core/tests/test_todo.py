@@ -850,7 +850,7 @@ def test_a_scored_document_without_a_rubric_is_a_todo_until_one_is_set(soccer):
         "documents:settings",
         kwargs={"slug": soccer.tournament.slug, "abbrev": "SO", "pk": poster.pk},
     )
-    ReviewBlockFactory(league=soccer, document=poster)
+    ReviewBlockFactory(document=poster)
     assert _doc_items(soccer, "item_rubric") == []
 
 
@@ -859,7 +859,7 @@ def test_reviewable_documents_without_reviewers_are_a_todo(rescue):
 
     document = DocumentFactory(league=rescue, name="Poster", requirement="required")
     assert _doc_items(rescue, "item_reviewers") == []  # no rubric: nothing to review yet
-    ReviewBlockFactory(league=rescue, document=document)
+    ReviewBlockFactory(document=document)
     [item] = _doc_items(rescue, "item_reviewers")
     assert item.required and item.url == reverse(
         "documents:reviewers", kwargs={"slug": rescue.tournament.slug}

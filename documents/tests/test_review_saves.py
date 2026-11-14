@@ -28,7 +28,7 @@ def world():
     tournament = TournamentFactory()
     league = make_rescue_league(tournament)
     config = DocumentFactory(league=league, name="TDP", requirement="required")
-    block = ReviewBlockFactory(league=league, document=config)
+    block = ReviewBlockFactory(document=config)
     required = ReviewQuestionFactory(review_block=block, scale_least=1, scale_most=6)
     optional = ReviewQuestionFactory(
         review_block=block, scale_least=0, scale_most=10, required=False
@@ -209,7 +209,7 @@ def test_submit_without_the_page_version_is_refused(client, world):
 
 
 def test_unassigned_reviewer_cannot_save_other_block(client, world):
-    other = ReviewBlockFactory(league=world["league"], document=world["config"])
+    other = ReviewBlockFactory(document=world["config"])
     other_question = ReviewQuestionFactory(review_block=other, scale_least=1, scale_most=6)
     client.force_login(world["user"])
     assert _save(client, world, "score", world["required"].id, 3).status_code == 200

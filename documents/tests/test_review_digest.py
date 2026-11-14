@@ -55,14 +55,14 @@ class World:
         self.documents = {}
         for name in ("TDP", "Poster"):
             document = DocumentFactory(league=self.league, name=name, requirement="required")
-            block = ReviewBlockFactory(league=self.league, document=document)
+            block = ReviewBlockFactory(document=document)
             ReviewQuestionFactory(review_block=block)
             self.documents[name] = document
         self.reviewers = []
 
     def reviewer(self):
         reviewer = ReviewerFactory(league=self.league)
-        for block in ReviewBlock.objects.filter(league=self.league):
+        for block in ReviewBlock.objects.filter(document__league=self.league):
             ReviewAssignmentFactory(review_block=block, reviewer=reviewer)
         self.reviewers.append(reviewer.user)
         return reviewer.user
@@ -283,7 +283,7 @@ def test_other_tournaments_do_not_leak_into_the_digest(world):
     user = world.reviewer()
     elsewhere = World()
     other_row = ReviewerFactory(league=elsewhere.league, user=user)
-    for block in ReviewBlock.objects.filter(league=elsewhere.league):
+    for block in ReviewBlock.objects.filter(document__league=elsewhere.league):
         ReviewAssignmentFactory(review_block=block, reviewer=other_row)
     world.changed(user, "Alpha", "TDP", at(DAY, 14, 5))
     elsewhere.changed(user, "Zulu", "TDP", at(DAY, 16, 0))

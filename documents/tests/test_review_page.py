@@ -31,7 +31,7 @@ def world():
     tournament = TournamentFactory()
     league = make_rescue_league(tournament)
     config = DocumentFactory(league=league, name="TDP", requirement="required", blocks=DOC_BLOCKS)
-    block = ReviewBlockFactory(league=league, document=config, title="Robot Design!")
+    block = ReviewBlockFactory(document=config, title="Robot Design!")
     questions = [
         ReviewQuestionFactory(review_block=block, scale_least=1, scale_most=6) for _ in range(18)
     ]

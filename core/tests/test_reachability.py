@@ -687,9 +687,7 @@ def reach_world(public: bool):
 
     for document in world.item.values():
         if not document.review_blocks.exists():
-            ReviewQuestionFactory(
-                review_block=ReviewBlockFactory(league=document.league, document=document)
-            )
+            ReviewQuestionFactory(review_block=ReviewBlockFactory(document=document))
 
     # StageFactory's default ``order`` is a per-process sequence that grows with every test the
     # worker has run, so fixed orders (50/60/70) fell behind the world's stages and the Swiss

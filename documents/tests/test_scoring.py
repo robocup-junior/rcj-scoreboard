@@ -36,7 +36,7 @@ def _scored_document(league, name, weight, scores_by_team, *, counts=True, **fie
     document = DocumentFactory(
         league=league, name=name, counts_toward_ranking=counts, ranking_weight=weight, **fields
     )
-    block = ReviewBlockFactory(league=league, document=document, weight=1)
+    block = ReviewBlockFactory(document=document, weight=1)
     question = ReviewQuestionFactory(review_block=block, scale_least=0, scale_most=10)
     reviewer = ReviewerFactory(league=league)
     ReviewAssignmentFactory(review_block=block, reviewer=reviewer)
@@ -113,7 +113,7 @@ def test_five_reviewers_trim_the_highest_and_lowest(league):
     document = DocumentFactory(
         league=league, name="A", requirement="required", score_mode="absolute"
     )
-    block = ReviewBlockFactory(league=league, document=document, weight=1)
+    block = ReviewBlockFactory(document=document, weight=1)
     question = ReviewQuestionFactory(review_block=block, scale_least=0, scale_most=10)
     submission = SubmissionFactory(team=team, document=document, submitted_at=timezone.now())
     ratings = [0, 2, 4, 6, 10]
@@ -138,7 +138,7 @@ def test_below_five_reviewers_the_plain_average_counts(league):
     document = DocumentFactory(
         league=league, name="A", requirement="required", score_mode="absolute"
     )
-    block = ReviewBlockFactory(league=league, document=document, weight=1)
+    block = ReviewBlockFactory(document=document, weight=1)
     question = ReviewQuestionFactory(review_block=block, scale_least=0, scale_most=10)
     submission = SubmissionFactory(team=team, document=document, submitted_at=timezone.now())
     for rating in (4, 6, 8):
@@ -172,7 +172,7 @@ def _multi_block_document(league, weights, ratings_by_team, penalties=None):
     reviewer = ReviewerFactory(league=league)
     questions = []
     for weight in weights:
-        block = ReviewBlockFactory(league=league, document=document, weight=weight)
+        block = ReviewBlockFactory(document=document, weight=weight)
         questions.append(ReviewQuestionFactory(review_block=block, scale_least=0, scale_most=10))
         ReviewAssignmentFactory(review_block=block, reviewer=reviewer)
     for team, ratings in ratings_by_team.items():

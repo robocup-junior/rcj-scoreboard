@@ -33,7 +33,7 @@ class Setup:
         self.tournament = TournamentFactory(is_public=False)
         self.league = make_rescue_league(self.tournament)
         self.document = DocumentFactory(league=self.league, name=name)
-        self.block = ReviewBlockFactory(league=self.league, document=self.document)
+        self.block = ReviewBlockFactory(document=self.document)
         self.questions = [ReviewQuestionFactory(review_block=self.block) for _ in range(2)]
         self.user = UserFactory()
         self.reviewer = ReviewerFactory(user=self.user, league=self.league)
@@ -142,7 +142,7 @@ def test_uncovered_team_not_listed():
 def test_total_counts_only_the_assigned_sections():
     s = Setup()
     s.team("Alpha")
-    second = ReviewBlockFactory(league=s.league, document=s.document)
+    second = ReviewBlockFactory(document=s.document)
     ReviewQuestionFactory(review_block=second)
     s.reviewer.block_assignments.all().delete()
     ReviewAssignmentFactory(review_block=second, reviewer=s.reviewer)
@@ -156,14 +156,14 @@ def test_rows_order_by_league_document_team():
     s.team("Zed")
     s.team("Amy")
     zeta = DocumentFactory(league=s.league, name="Zeta", order=9)
-    block = ReviewBlockFactory(league=s.league, document=zeta)
+    block = ReviewBlockFactory(document=zeta)
     ReviewQuestionFactory(review_block=block)
     ReviewAssignmentFactory(review_block=block, reviewer=s.reviewer)
     SubmissionFactory(
         team=TeamFactory(league=s.league, name="Mia"), document=zeta, submitted_at=timezone.now()
     )
     maze = DocumentFactory(league=other_league, name="Maze doc")
-    maze_block = ReviewBlockFactory(league=other_league, document=maze)
+    maze_block = ReviewBlockFactory(document=maze)
     ReviewQuestionFactory(review_block=maze_block)
     ReviewAssignmentFactory(review_block=maze_block, reviewer=other_row)
     SubmissionFactory(
@@ -229,7 +229,7 @@ def test_fixed_query_count(django_assert_max_num_queries):
     other_league = make_rescue_league(s.tournament, abbrev="RM", order=s.league.order + 10)
     ReviewerFactory(user=s.user, league=other_league)
     other_doc = DocumentFactory(league=other_league, name="Maze doc")
-    other_block = ReviewBlockFactory(league=other_league, document=other_doc)
+    other_block = ReviewBlockFactory(document=other_doc)
     ReviewQuestionFactory(review_block=other_block)
     ReviewAssignmentFactory(
         review_block=other_block, reviewer=Reviewer.objects.get(user=s.user, league=other_league)

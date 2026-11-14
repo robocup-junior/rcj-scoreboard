@@ -87,7 +87,7 @@ def test_verify_lands_on_my_reviews_and_next_wins(client):
 
 def _teams_to_review(league, user, count, *, submitted=0):
     document = DocumentFactory(league=league, name="Poster")
-    block = ReviewBlockFactory(league=league, document=document)
+    block = ReviewBlockFactory(document=document)
     ReviewQuestionFactory(review_block=block)
     ReviewAssignmentFactory(
         review_block=block, reviewer=Reviewer.objects.get(user=user, league=league)

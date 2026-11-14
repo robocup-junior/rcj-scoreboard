@@ -234,7 +234,7 @@ def test_compute_ranking_normalized_document_mode_blends_games_and_document_scor
         counts_toward_ranking=True,
         score_mode="absolute",
     )
-    block = ReviewBlockFactory(league=league, document=document)
+    block = ReviewBlockFactory(document=document)
     question = ReviewQuestionFactory(review_block=block, scale_least=0, scale_most=10)
     row = ReviewerFactory(league=league)
     ReviewAssignmentFactory(review_block=block, reviewer=row)

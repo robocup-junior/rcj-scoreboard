@@ -975,9 +975,7 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
     item = {SOCCER: seed_item(so, "community_award")[0], RESCUE: DocumentFactory(league=rl)}
     doc_type = tournament_type(tournament, "poster")
     for document in item.values():  # a rubric section reviewers can be assigned to
-        ReviewQuestionFactory(
-            review_block=ReviewBlockFactory(league=document.league, document=document)
-        )
+        ReviewQuestionFactory(review_block=ReviewBlockFactory(document=document))
     review_file = {
         sport: SubmissionFileFactory(
             submission=SubmissionFactory(

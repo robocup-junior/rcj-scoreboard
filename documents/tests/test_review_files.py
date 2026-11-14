@@ -43,7 +43,7 @@ def world():
     tournament = TournamentFactory()
     league = make_rescue_league(tournament)
     config = DocumentFactory(league=league, name="TDP", requirement="required", blocks=BLOCKS)
-    block = ReviewBlockFactory(league=league, document=config)
+    block = ReviewBlockFactory(document=config)
     ReviewQuestionFactory(review_block=block)
     team = TeamFactory(league=league, name="Alpha")
     submission = SubmissionFactory(team=team, document=config)
