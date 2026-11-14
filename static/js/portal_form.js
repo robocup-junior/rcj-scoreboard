@@ -20,6 +20,8 @@
   function isBlank(value) {
     if (value === null || value === undefined) return true;
     if (Array.isArray(value)) return value.length === 0;
+    // An image is an answer, as on the server (documents/submit.py, _clean_answer).
+    if (/<img\b/i.test(String(value))) return false;
     return String(value).replace(/<[^>]*>/g, " ").trim() === "";
   }
 
@@ -488,7 +490,7 @@
   }
 
   const api = {
-    createNotes: createNotes, createCloser: createCloser,
+    createNotes: createNotes, createCloser: createCloser, isBlank: isBlank,
     formatUnsaved: formatUnsaved, plainText: plainText, preview: preview, init: init,
   };
   if (typeof module !== "undefined" && module.exports) {

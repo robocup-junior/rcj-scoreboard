@@ -227,6 +227,8 @@ def test_the_shipped_submit_script_warns_closes_and_words_the_dialog():
     assert "marked late, with a 10% penalty" in state["readyAcceptLate"]["body"][1]
     assert state["readyAcceptLatePast"]["body"][1].startswith("The deadline passed on")
     assert state["readyNoDeadline"]["body"][1] == "You can change it and submit again at any time."
+    # An image-only answer counts as answered, as the server judges it.
+    assert state["blankWrapper"] is True and state["blankImage"] is False
     # At the deadline: read the unsaved answers first, then stop, lock, show them; once.
     assert state["closeOrder"] == ["collect", "stop", "lock", "show"]
     assert state["copied"] == [

@@ -5,7 +5,7 @@ const path = require('node:path');
 const {warningText, createDeadlineWatch, submitDialog} =
   require(path.resolve(__dirname, '../../../static/js/portal_submit.js'));
 const {createAutosave} = require(path.resolve(__dirname, '../../../static/js/autosave.js'));
-const {createCloser, formatUnsaved, preview} =
+const {createCloser, formatUnsaved, preview, isBlank} =
   require(path.resolve(__dirname, '../../../static/js/portal_form.js'));
 
 function fakeClock(startMs) {
@@ -127,6 +127,10 @@ out.formatEmpty = formatUnsaved([]);
 out.previewHtml = preview('<p>Fast &amp; <b>small</b></p><ul><li>one</li><li>two</li></ul>');
 out.previewLong = preview('<p>' + 'a'.repeat(200) + '</p>').length;
 out.previewEmpty = preview('<p><br></p>');
+
+// Blank answers: an empty editor wrapper is blank, an image-only answer is not.
+out.blankWrapper = isBlank('<p><br></p>');
+out.blankImage = isBlank('<p><img src="/a/b.png"></p>');
 
 // The page hands `saver.flushAll` on unbound (Submit flushes with it).
 const flushSent = [];
