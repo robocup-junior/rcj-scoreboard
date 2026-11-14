@@ -31,7 +31,7 @@
       {% if inspection %}
         {% if inspection.result == "pass" %}<span class="pill ok">✓ Pass</span>
         {% elif inspection.result == "fail" %}<span class="pill danger">✕ Fail</span>
-        {% elif inspection.cleared_at %}<span class="pill ok">Conditional (cleared)</span>
+        {% elif inspection.cleared_at %}<span class="pill ok">✓ Pass</span>
         {% else %}<span class="pill warn">Conditional (open)</span>{% endif %}
       {% endif %}
     </div>

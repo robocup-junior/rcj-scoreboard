@@ -295,7 +295,7 @@ def test_the_read_only_page_shows_a_cleared_condition_with_who_when_and_why(anyo
     assert "data-cleared" in page and ">open</span>" not in page
     assert re.search(r"cleared by Cora Mittee, \d{1,2} \w{3} \d\d:\d\d", page)
     assert "Fixed in the pit" in page
-    assert "Conditional (cleared)" in page
+    assert "Conditional (cleared)" not in page and "✓ Pass" in page
 
 
 # clause: IN-04.ro-6
@@ -312,3 +312,25 @@ def test_the_read_only_page_shows_a_condition_met_at_a_match(anyone, team, profi
     page = html(anyone.get(robot_url(team)))
     assert "data-met" in page and f"at match {match.label}" in page
     assert ">open</span>" not in page
+
+
+# clause: IN-08.q30
+def test_a_cleared_conditional_shows_the_pass_label_in_the_record_header(anyone, team, profile):
+    from soccer.inspection import clear_open_conditional
+
+    inspection, _ = _conditional_page(anyone, team)
+    InspectionCondition.objects.create(inspection=inspection, text="Tape the handle")
+    clear_open_conditional(inspection, user=UserFactory(), note="Fixed")
+    page = html(anyone.get(robot_url(team)))
+    assert '<span class="pill ok">✓ Pass</span>' in page
+    assert "Conditional (cleared)" not in page and "Conditional (open)" not in page
+    assert "data-cleared" in page
+
+
+# clause: IN-08.q30
+def test_an_open_conditional_still_shows_conditional_in_the_record_header(anyone, team, profile):
+    inspection, _ = _conditional_page(anyone, team)
+    InspectionCondition.objects.create(inspection=inspection, text="Tape the handle")
+    page = html(anyone.get(robot_url(team)))
+    assert '<span class="pill warn">Conditional (open)</span>' in page
+    assert "✓ Pass" not in page
