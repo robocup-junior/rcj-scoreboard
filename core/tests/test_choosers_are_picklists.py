@@ -124,6 +124,8 @@ ALLOWED_TEXT: dict[str, str] = {
     "route:inspection:checklists.q": "checklist-name search in the Checklists filter bar (user OK 2026-11-14), like the Templates filter bar",
     "tpl:templates/documents/_answers_controls.html:q": "question-text search in the Answers filter bar (user OK 2026-11-13), like the other filter bars' search boxes",
     "route:documents:answers.q": "question-text search in the Answers filter bar (user OK 2026-11-13), like the other filter bars' search boxes",
+    "tpl:templates/inspection/_inspections_filter_controls.html:q": "team-name search in the Inspections filter bar (user OK 2026-11-15), like the other team-name searches",
+    "route:inspection:hub.q": "team-name search in the Inspections filter bar (user OK 2026-11-15), like the other team-name searches",
 }
 
 ALLOWED_ROW_TICKS: dict[str, str] = {
@@ -173,6 +175,7 @@ NOT_ENTITY: dict[str, str] = {
             "documents/_type_filter_controls.html:audience": f"{_D} For is Everyone plus the sports, a short list (user OK 2026-11-13)",
             "documents/_type_list.html:audience": f"{_D} For is Everyone plus the sports, a short list (user OK 2026-11-13)",
             "inspection/_checklist_filter_controls.html:sport": f"{_D} Sport is the sports with inspection, a short list (user OK 2026-11-14)",
+            "inspection/_inspections_filter_controls.html:status": f"{_D} Status is passed / conditional / failed / missing, a short list (user OK 2026-11-15)",
             "inspection/_checklist_list.html:league_type": f"{_D} For is the sports with inspection, a short list (user OK 2026-11-14)",
             "activity/_filter_controls.html:what": f"{_D} What is a short list of kinds",
             "calendar/page.html:stage": f"{_D} C-18: a stage, not an entity of the list (the page goes with W3-A15)",
