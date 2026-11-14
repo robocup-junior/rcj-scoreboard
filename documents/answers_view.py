@@ -14,10 +14,10 @@ from core.saved_filters import (
     resolve_filters,
     sport_key,
 )
-from core.sports import ANSWERS_LIST
 from documents.blocks import choice_keys, choice_labels, is_empty_answer
 from documents.hub import DocumentsTabMixin
 from documents.models import DOCUMENT_FILE_QUESTION_TYPES, Document, Submission
+from documents.nav import ANSWERS_LIST
 
 
 def _blocks_with_choices(config):

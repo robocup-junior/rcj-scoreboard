@@ -25,7 +25,6 @@ from core.saved_filters import (
     sport_key,
 )
 from core.scopes import can
-from core.sports import REVIEWERS_LIST
 from documents.auto_assign import TARGET, apply_proposal, build_proposal
 from documents.conflicts import RULES, conflict_reasons, save_rules, switched_off
 from documents.coverage import (
@@ -36,6 +35,7 @@ from documents.coverage import (
 from documents.forms import ReviewAssignmentForm
 from documents.hub import DocumentsTabMixin
 from documents.models import Document, ReviewAssignment, ReviewBlock, Reviewer
+from documents.nav import REVIEWERS_LIST
 
 
 def reviewers_path(tournament, *, document=None, sport="") -> str:

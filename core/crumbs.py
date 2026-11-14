@@ -11,7 +11,8 @@ from urllib.parse import urlsplit
 from django.urls import reverse
 
 from core.models import League
-from core.sports import DOCUMENTS_TAB_VIEWS, SPORTS_BY_KEY, page_sport, stage_url
+from core.sports import SPORTS_BY_KEY, page_sport, stage_url
+from documents.nav import DOCUMENTS_TAB_VIEWS
 
 
 @dataclass(frozen=True)

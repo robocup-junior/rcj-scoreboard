@@ -12,8 +12,8 @@ from core.saved_filters import (
     resolve_filters,
     sport_key,
 )
-from core.sports import RANKING_LIST
 from documents.hub import DocumentsTabMixin
+from documents.nav import RANKING_LIST
 from documents.scoring import (
     compute_document_scores,
     counting_documents,

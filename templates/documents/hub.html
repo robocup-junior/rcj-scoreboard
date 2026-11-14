@@ -18,9 +18,7 @@
       {% for value, label in zones %}<option value="{{ value }}"{% if value == zone_default %} selected{% endif %}>{{ label }}</option>{% endfor %}
       {% for region, options in zone_groups %}<optgroup label="{{ region }}">{% for value, label in options %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</optgroup>{% endfor %}
     </select></div>
-  <div class="deadline-shortcuts" role="group" aria-label="Deadline shortcuts">
-    {% for shortcut in shortcuts %}<button type="button" class="btn btn-sm btn-outline-secondary" data-shortcut="{{ shortcut.key }}" data-value="{{ shortcut.value }}" data-zone="{{ shortcut.zone }}">{{ shortcut.label }}</button>{% endfor %}
-  </div>
+  {% include "documents/_deadline_buttons.html" with date_id="bar-date" time_id="bar-time" zone_id="bar-zone" %}
   <button type="submit" class="btn btn-primary btn-field" data-apply disabled>Set on the ticked rows (0)</button>
   <p class="muted w-100 mb-0">Tick rows below and set one deadline on all of them from here. A row that already has a different deadline is listed first, and you decide whether it is replaced.</p>
 </form>
@@ -146,5 +144,6 @@
   {% card title="Leagues" flush=True %}{% card_empty "There are no leagues here yet." %}{% endcard %}
 {% endif %}
 
+<script src="{% static 'js/deadline_shortcuts.js' %}" defer></script>
 <script src="{% static 'js/document_hub.js' %}" defer></script>
 {% endblock %}

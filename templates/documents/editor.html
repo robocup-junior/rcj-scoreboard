@@ -38,7 +38,7 @@
       {% csrf_token %}
       {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
       <div data-tab-general{% if tab != "general" %} hidden{% endif %}>
-      {% for field in form.ordered_fields %}{% include "tournament/_form_field.html" with field=field %}{% if field.name == "default_deadline" and not read_only %}{% include "documents/_deadline_buttons.html" with input_id=field.auto_id %}{% endif %}{% endfor %}
+      {% for field in form.ordered_fields %}{% include "tournament/_form_field.html" with field=field %}{% if field.name == "default_deadline" and not read_only %}{% include "documents/_deadline_buttons.html" with input_id=field.auto_id zone_id="id_deadline_zone" %}{% endif %}{% endfor %}
       </div>
 
       {# raw_blocks_json: a failed save the builder cannot load reopens as raw JSON. #}
@@ -97,6 +97,7 @@
 {% endif %}
 
 <link rel="stylesheet" href="{% static 'css/quill.snow.min.css' %}">
+<script src="{% static 'js/deadline_shortcuts.js' %}" defer></script>
 <script src="{% static 'js/quill.min.js' %}"></script>
 {% if is_document %}<script src="{% static 'js/cabinet_picker.js' %}"></script>{% endif %}
 <script src="{% static 'js/rich_text_editor.js' %}"></script>
