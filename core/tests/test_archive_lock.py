@@ -420,6 +420,8 @@ ROOT = {
     "documents:types": R_NONE,  # the site template library, not tournament rows
     "documents:types_export": R_NONE,
     "documents:type_edit": R_NONE,
+    "inspection:library": R_NONE,  # the site checklist library, not tournament rows
+    "inspection:library_edit": R_NONE,
     "core:shortlink_redirect": R_NONE,
     "core:ical_feed": R_NONE,  # read-only; an archived tournament still serves its feed
     "referee_app_link": R_NONE,

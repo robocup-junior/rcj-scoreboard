@@ -1,0 +1,137 @@
+"""The site checklist library: loading the RCJ templates, who may edit them, and tournament copies."""
+
+import pytest
+from django.urls import reverse
+
+from inspection.library import bundled, import_bundled
+from inspection.models import ChecklistItem, ChecklistTemplate
+from inspection.templates_lib import copy_to_tournament, library_rows
+from inspection.tests.factories import InspectionFactory
+
+pytestmark = pytest.mark.django_db
+
+LIBRARY = reverse("inspection:library")
+
+
+def site_rows():
+    return ChecklistTemplate.objects.filter(tournament__isnull=True)
+
+
+def test_load_rcj_templates_is_idempotent(admin_client):
+    total = len(bundled())
+    response = admin_client.post(LIBRARY, {"action": "load_bundled"}, follow=True)
+    assert f"{total} added, 0 updated" in response.content.decode()
+    names = set(site_rows().values_list("name", flat=True))
+    assert {"Soccer Vision", "Rescue Line", "Rescue Maze", "Rescue Simulation"} <= names
+    items = ChecklistItem.objects.filter(checklist__tournament__isnull=True).count()
+    assert import_bundled() == (0, total)
+    assert site_rows().count() == total
+    assert ChecklistItem.objects.filter(checklist__tournament__isnull=True).count() == items
+
+
+def test_reloading_restores_an_edited_item_and_keeps_an_added_one(admin_client):
+    import_bundled()
+    row = site_rows().get(name="Rescue Line")
+    item = row.items.get(key="battery_safe")
+    item.label = "Changed"
+    item.save()
+    row.items.create(key="extra", label="Extra", kind="bool", position=99)
+    import_bundled()
+    assert row.items.get(key="battery_safe").label != "Changed"
+    assert row.items.filter(key="extra").exists()
+
+
+def test_only_site_admin_edits_library(client, host_client, admin_user):
+    import_bundled()
+    row = site_rows().first()
+    edit = reverse("inspection:library_edit", kwargs={"pk": row.pk})
+    for url in (LIBRARY, edit):
+        assert host_client.get(url).status_code == 403
+    assert host_client.post(LIBRARY, {"action": "load_bundled"}).status_code == 403
+    assert host_client.post(edit, {"action": "rename", "name": "Hacked"}).status_code == 403
+    row.refresh_from_db()
+    assert row.name != "Hacked"
+    client.logout()
+    assert client.get(LIBRARY).status_code == 302
+    client.force_login(admin_user)
+    assert client.get(LIBRARY).status_code == 200
+    client.post(edit, {"action": "rename", "name": "Renamed"})
+    row.refresh_from_db()
+    assert row.name == "Renamed"
+
+
+def test_admin_edits_a_library_item(admin_client):
+    import_bundled()
+    row = site_rows().get(name="Rescue Line")
+    item = row.items.get(key="size_cm")
+    response = admin_client.post(
+        reverse("inspection:library_edit", kwargs={"pk": row.pk}),
+        {
+            "action": "update_item",
+            "item": item.pk,
+            "label": "Fits in the box",
+            "rule": "",
+            "unit": "cm",
+            "limit": "30",
+            "active": "1",
+        },
+    )
+    assert response.status_code == 302
+    item.refresh_from_db()
+    assert (item.label, item.limit) == ("Fits in the box", 30.0)
+
+
+def test_copy_keeps_source_and_items(tournament):
+    import_bundled()
+    row = site_rows().get(name="Rescue Maze")
+    [copy] = copy_to_tournament([row], tournament)
+    assert copy.tournament == tournament and copy.source == row
+    assert (copy.name, copy.sport) == (row.name, row.sport)
+    assert [i.as_dict() for i in copy.items.all()] == [i.as_dict() for i in row.items.all()]
+    [again] = copy_to_tournament([row], tournament)
+    assert again.name == "Rescue Maze (copy)" and again.source == row
+    source_item = row.items.get(key="size_cm")
+    source_item.limit = 99
+    source_item.save()
+    assert copy.items.get(key="size_cm").limit == 25.0
+
+
+def test_editing_copy_keeps_old_inspection_version(tournament):
+    import_bundled()
+    [copy] = copy_to_tournament([site_rows().get(name="Rescue Line")], tournament)
+    first = copy.current_version()
+    inspection = InspectionFactory(checklist_version=first)
+    item = copy.items.get(key="size_cm")
+    item.limit = 40
+    item.save()
+    second = copy.current_version()
+    assert second.pk != first.pk
+    inspection.refresh_from_db()
+    assert inspection.checklist_version == first
+    first.refresh_from_db()
+    old = next(row for row in first.items if row["key"] == "size_cm")
+    assert old["limit"] == 25.0
+    assert next(c for c in first.criteria() if c.key == "size_cm").limit == 25.0
+
+
+def test_template_flow_copies_from_the_library(host_client, tournament):
+    url = reverse(
+        "soccer:inspection_checklist_new", kwargs={"slug": tournament.slug, "kind": "template"}
+    )
+    page = host_client.get(url).content.decode()
+    assert "no checklist templates yet" in page and LIBRARY not in page
+    import_bundled()
+    row = library_rows().get(name="Soccer Infrared")
+    response = host_client.post(url, {"template": row.pk, "name": ""})
+    assert response.status_code == 302
+    copy = ChecklistTemplate.objects.get(tournament=tournament)
+    assert copy.source == row and copy.name == "Soccer Infrared"
+    assert copy.items.count() == row.items.count()
+
+
+def test_empty_library_links_site_admins_to_it(admin_client, tournament):
+    url = reverse(
+        "soccer:inspection_checklist_new", kwargs={"slug": tournament.slug, "kind": "template"}
+    )
+    page = admin_client.get(url).content.decode()
+    assert LIBRARY in page

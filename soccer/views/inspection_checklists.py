@@ -2,8 +2,6 @@
 editor, copy and delete. Recorded inspections are frozen against a checklist version, so editing
 or deleting never changes a record (deleting only hides the checklist)."""
 
-from decimal import Decimal, InvalidOperation
-
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.db.models import Count, Max
@@ -18,16 +16,12 @@ from core.mixins import CapabilityRequiredMixin
 from core.models import League
 from core.roles import Cap
 from inspection import checklists as lists
-from inspection.models import (
-    ChecklistItem,
-    ChecklistTemplate,
-    InspectionPoint,
-    LeagueInspection,
-)
+from inspection.models import ChecklistTemplate, InspectionPoint
+from inspection.templates_lib import copy_to_tournament, library_rows
 
 KINDS = {"template": "From a template", "copy": "Copy of an existing checklist", "blank": "Blank"}
 SUBLINES = {
-    "template": "Start from a rulebook checklist",
+    "template": "Start from the site library",
     "copy": "Same items, new name",
     "blank": "Add every item yourself",
 }
@@ -119,7 +113,8 @@ class ChecklistCreateView(_Base):
                 "copy": "New checklist as a copy",
                 "blank": "New blank checklist",
             }[self.kind],
-            templates=[(v, lbl) for v, lbl in LeagueInspection.Category.choices],
+            templates=library_rows(),
+            library_url=reverse("inspection:library") if self.request.user.is_superuser else "",
             league_types=League.Type.choices,
             sources=ChecklistTemplate.objects.filter(
                 tournament=self.tournament, archived=False
@@ -131,21 +126,23 @@ class ChecklistCreateView(_Base):
     def locked_post(self, request, *args, **kwargs):
         data = request.POST
         try:
-            copy_of = None
-            if self.kind == "copy":
-                copy_of = get_object_or_404(
-                    ChecklistTemplate,
-                    pk=int(data.get("source") or 0),
-                    tournament=self.tournament,
-                    archived=False,
+            if self.kind == "template":
+                checklist = self._copy_from_library(data)
+            else:
+                copy_of = None
+                if self.kind == "copy":
+                    copy_of = get_object_or_404(
+                        ChecklistTemplate,
+                        pk=int(data.get("source") or 0),
+                        tournament=self.tournament,
+                        archived=False,
+                    )
+                checklist = lists.create_checklist(
+                    self.tournament,
+                    name=data.get("name", ""),
+                    sport=data.get("league_type", ""),
+                    copy_of=copy_of,
                 )
-            checklist = lists.create_checklist(
-                self.tournament,
-                name=data.get("name", ""),
-                sport=data.get("league_type", ""),
-                template_key=data.get("template", "") if self.kind == "template" else "",
-                copy_of=copy_of,
-            )
         except (ValueError, TypeError) as exc:
             context = self.get_context_data(form=dict(data.items()), error=str(exc))
             return self.render_to_response(context, status=400)
@@ -153,6 +150,21 @@ class ChecklistCreateView(_Base):
             request, f"Made {checklist.name}. Assign it to a point on the Inspection page."
         )
         return redirect(self.url("soccer:inspection_checklist_edit", pk=checklist.pk))
+
+    def _copy_from_library(self, data):
+        """A copy of the site library row picked in the form, named ``name`` when given."""
+        pk = data.get("template", "")
+        row = library_rows().filter(pk=int(pk) if pk.isdigit() else 0).first()
+        if row is None:
+            raise ValueError("Pick a template.")
+        name = " ".join(data.get("name", "").split())
+        if name:
+            name = lists._free_name(self.tournament, name)
+        [checklist] = copy_to_tournament([row], self.tournament)
+        if name:
+            checklist.name = name
+            checklist.save(update_fields=["name"])
+        return checklist
 
 
 class ChecklistEditView(_Base):
@@ -177,60 +189,16 @@ class ChecklistEditView(_Base):
     def locked_post(self, request, *args, **kwargs):
         checklist = self.checklist()
         self.require_change(checklist)
-        post = request.POST
-        action = post.get("action", "")
         try:
-            if action == "rename":
-                name = (
-                    lists._free_name(self.tournament, post.get("name", ""))
-                    if (post.get("name", "").strip().lower() != checklist.name.lower())
-                    else post.get("name", "").strip()
-                )
-                checklist.name = name
-                checklist.save(update_fields=["name"])
-                messages.success(request, "Renamed.")
-            elif action == "add_item":
-                lists.add_item(
-                    checklist,
-                    label=post.get("label", ""),
-                    kind=post.get("kind", ""),
-                    unit=post.get("unit", ""),
-                    limit=_number(post.get("limit")),
-                    rule=post.get("rule", ""),
-                )
-                messages.success(request, "Item added.")
-            elif action in ("update_item", "move_up", "move_down"):
-                item = get_object_or_404(
-                    ChecklistItem, pk=int(post.get("item") or 0), checklist=checklist
-                )
-                if action == "update_item":
-                    lists.update_item(
-                        item,
-                        label=post.get("label", ""),
-                        rule=post.get("rule", ""),
-                        unit=post.get("unit", ""),
-                        limit=_number(post.get("limit")),
-                        active=post.get("active") == "1",
-                    )
-                    messages.success(request, "Item saved.")
-                else:
-                    lists.move_item(item, -1 if action == "move_up" else 1)
-            else:
-                return HttpResponseBadRequest("Unknown action.")
+            message = lists.apply_edit_action(checklist, request.POST)
+        except KeyError:
+            return HttpResponseBadRequest("Unknown action.")
         except (ValueError, TypeError) as exc:
             context = self.get_context_data(error=str(exc))
             return self.render_to_response(context, status=400)
+        if message:
+            messages.success(request, message)
         return self._back()
-
-
-def _number(raw):
-    raw = (raw or "").strip()
-    if not raw:
-        return None
-    try:
-        return float(Decimal(raw))
-    except InvalidOperation:
-        raise ValueError("A limit is a number.") from None
 
 
 class ChecklistCopyView(_Base):

@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Checklist library · RCJ Scoreboard{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div><h1>Checklist library</h1></div>
+  <form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="action" value="load_bundled"><button type="submit" class="btn btn-primary btn-sm">Load the RCJ templates</button></form>
+</div>
+<div class="page">
+  <p class="text-muted">Checklist templates every tournament can copy from "From a template" on its Checklists page. Editing a template never changes a copy that a tournament already made.</p>
+  <div class="panel">
+    <div class="table-wrap">
+    <table class="table table-sm align-middle mb-0">
+      <thead><tr><th scope="col">Name</th><th scope="col">Sport</th><th scope="col">Items</th><th scope="col">Copies</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+      <tbody>
+      {% for entry in rows %}
+        <tr data-template="{{ entry.row.pk }}">
+          <td>{{ entry.row.name }}</td>
+          <td>{{ entry.row.get_sport_display }}</td>
+          <td>{{ entry.row.item_count }}</td>
+          <td>{{ entry.row.copy_count }}</td>
+          <td class="text-nowrap"><a class="btn btn-outline-secondary btn-sm" href="{{ entry.url }}">Edit</a></td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="5" class="text-muted">The library is empty. Load the RCJ templates to start.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

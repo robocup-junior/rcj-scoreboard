@@ -6,6 +6,7 @@ from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, TeamFactory
 from inspection.checklists import seed_checklist
+from inspection.library import import_bundled
 from inspection.models import ChecklistTemplate, Inspection, InspectionPoint
 from inspection.tests.factories import InspectionPointFactory, LeagueInspectionFactory
 from soccer.tests.test_inspection_views import FULL_PASS, robot_url
@@ -35,8 +36,15 @@ def test_list_refuses_post_without_writing(host_client, tournament):
 
 @pytest.mark.parametrize("kind", ["template", "copy", "blank"])
 def test_create_three_ways(host_client, tournament, kind):
+    import_bundled()
     src = seed_checklist(tournament, "infrared", "Src")
-    data = {"name": "New one", "template": "vision", "source": src.pk, "league_type": "rescue"}
+    library_row = ChecklistTemplate.objects.get(tournament=None, name="Soccer Vision")
+    data = {
+        "name": "New one",
+        "template": library_row.pk,
+        "source": src.pk,
+        "league_type": "rescue",
+    }
     r = host_client.post(u("inspection_checklist_new", tournament, kind=kind), data)
     assert r.status_code == 302
     new = ChecklistTemplate.objects.get(name="New one")

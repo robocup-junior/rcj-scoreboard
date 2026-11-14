@@ -5,6 +5,7 @@ from django.urls import include, path
 
 from core.health import healthz
 from documents import urls as documents_urls
+from inspection import urls as inspection_urls
 from soccer.views.referee_app import (
     RefereeAppLandingView,
     android_assetlinks,
@@ -21,7 +22,10 @@ urlpatterns = [
     path("t/<slug:slug>/", include("rescue.urls")),
     *(
         path("", include((patterns, namespace)))
-        for namespace, patterns in documents_urls.NAMESPACES.items()
+        for namespace, patterns in (
+            *documents_urls.NAMESPACES.items(),
+            *inspection_urls.NAMESPACES.items(),
+        )
     ),
     path("", include("core.urls")),
     path("r/<str:token>/", RefereeAppLandingView.as_view(), name="referee_app_link"),

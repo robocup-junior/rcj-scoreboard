@@ -1,0 +1,856 @@
+{
+ "templates": [
+  {
+   "name": "Soccer Vision",
+   "sport": "soccer",
+   "template_key": "vision",
+   "requires_robot_photo": false,
+   "items": [
+    {
+     "key": "dimensions_ok",
+     "label": "Diameter & height ≤ 18 cm",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "ball_zone_ok",
+     "label": "Ball-capturing zone ≤ 1.5 cm",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "voltage_v",
+     "label": "Voltage (max)",
+     "kind": "number",
+     "unit": "V",
+     "limit": 48.0,
+     "expected": true,
+     "rule": "",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "top_marker",
+     "label": "Top marker present",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "handle",
+     "label": "Handle present",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "kicker_compliant",
+     "label": "Kicker compliant",
+     "kind": "choice",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "",
+     "measured_allowance": "full_charge",
+     "choices": [
+      [
+       "yes",
+       "Yes"
+      ],
+      [
+       "no",
+       "No"
+      ],
+      [
+       "none",
+       "No kicker"
+      ]
+     ],
+     "passing": [
+      "none",
+      "yes"
+     ]
+    },
+    {
+     "key": "colors_ok",
+     "label": "No interfering colors/lights",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    }
+   ]
+  },
+  {
+   "name": "Soccer Infrared",
+   "sport": "soccer",
+   "template_key": "infrared",
+   "requires_robot_photo": false,
+   "items": [
+    {
+     "key": "dimensions_ok",
+     "label": "Diameter & height ≤ 22 cm",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "weight_g",
+     "label": "Weight (max)",
+     "kind": "number",
+     "unit": "g",
+     "limit": 1500.0,
+     "expected": true,
+     "rule": "",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "ball_zone_ok",
+     "label": "Ball-capturing zone ≤ 1.5 cm",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "no_ir_emission",
+     "label": "No IR-emitting components",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "voltage_v",
+     "label": "Voltage (max)",
+     "kind": "number",
+     "unit": "V",
+     "limit": 48.0,
+     "expected": true,
+     "rule": "",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "top_marker",
+     "label": "Top marker present",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "handle",
+     "label": "Handle present",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "kicker_compliant",
+     "label": "Kicker compliant",
+     "kind": "choice",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "",
+     "measured_allowance": "full_charge",
+     "choices": [
+      [
+       "yes",
+       "Yes"
+      ],
+      [
+       "no",
+       "No"
+      ],
+      [
+       "none",
+       "No kicker"
+      ]
+     ],
+     "passing": [
+      "none",
+      "yes"
+     ]
+    },
+    {
+     "key": "colors_ok",
+     "label": "No interfering colors/lights",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    }
+   ]
+  },
+  {
+   "name": "Soccer Entry Standard Kit",
+   "sport": "soccer",
+   "template_key": "entry_sk",
+   "requires_robot_photo": false,
+   "items": [
+    {
+     "key": "dimensions_ok",
+     "label": "Fits in a 22.4 cm cube, height ≤ 22.4 cm (handle may stick out)",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "Entry rules 8.5.1, 4.5",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "weight_g",
+     "label": "Weight (max), handle included",
+     "kind": "number",
+     "unit": "g",
+     "limit": 1400.0,
+     "expected": true,
+     "rule": "Entry rules 8.5.1, 1.2, 8.5.4",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "ball_zone_ok",
+     "label": "Ball-capturing zone ≤ 3.0 cm",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "Entry rules 8.5.1",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "battery_v",
+     "label": "Battery nominal voltage (max 9 V)",
+     "kind": "battery",
+     "unit": "V",
+     "limit": 9.0,
+     "expected": true,
+     "rule": "Entry rules 8.5.1, 8.5.4",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "no_voltage_boost",
+     "label": "No voltage pump (boost) circuits",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "Entry rules 8.5.4",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "drive_motors",
+     "label": "Drive motors (max)",
+     "kind": "number",
+     "unit": "",
+     "limit": 2.0,
+     "expected": true,
+     "rule": "Entry rules 1.2, 8.5.4 (dribbler and kicker motors are free)",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "motors_allowed",
+     "label": "Drive motors on the motor whitelist (or approved by the organizers)",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "Entry rules 1.2, 8.5.4, App. C",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "kicker_compliant",
+     "label": "Kicker passes the field test",
+     "kind": "choice",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "Entry rules 8.5.3, 8.5.8, App. B",
+     "measured_allowance": "full_charge",
+     "choices": [
+      [
+       "yes",
+       "Yes"
+      ],
+      [
+       "no",
+       "No"
+      ],
+      [
+       "none",
+       "No kicker"
+      ]
+     ],
+     "passing": [
+      "none",
+      "yes"
+     ]
+    },
+    {
+     "key": "no_ir_emission",
+     "label": "No IR-emitting components (ToF, LiDAR, IR sensors or LEDs)",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "Entry rules 8.5.2 (both Entry leagues)",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "no_ir_reflective",
+     "label": "No visible IR-reflective surfaces (paint matte)",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "Entry rules 8.5.2",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "colors_ok",
+     "label": "No visible yellow/blue, no interfering lights",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "Entry rules 4.2",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "handle",
+     "label": "Handle present (lift from at least 5 cm above the robot)",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "Entry rules 4.5",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "protection_ok",
+     "label": "Active parts protected; driven dribbler gears covered",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "Entry rules 8.5.6",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "battery_ok",
+     "label": "No swollen or damaged batteries",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "Entry rules 8.5.6",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "not_22_robot",
+     "label": "Not a 2v2 robot",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "Entry rules 1.1",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    }
+   ]
+  },
+  {
+   "name": "Soccer Entry Infrared",
+   "sport": "soccer",
+   "template_key": "entry_ir",
+   "requires_robot_photo": false,
+   "items": [
+    {
+     "key": "dimensions_ok",
+     "label": "Diameter & height ≤ 22 cm (handle may stick out)",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "Entry rules 8.5.1, 4.5",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "weight_g",
+     "label": "Weight (max), handle included",
+     "kind": "number",
+     "unit": "g",
+     "limit": 1400.0,
+     "expected": true,
+     "rule": "Entry rules 8.5.1, 1.3",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "ball_zone_ok",
+     "label": "Ball-capturing zone ≤ 3.0 cm",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "Entry rules 8.5.1",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "battery_v",
+     "label": "Battery nominal voltage (max 12 V)",
+     "kind": "battery",
+     "unit": "V",
+     "limit": 12.0,
+     "expected": true,
+     "rule": "Entry rules 8.5.1, 8.5.5",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "voltage_v",
+     "label": "Kicker boost voltage (max; blank if none)",
+     "kind": "number",
+     "unit": "V",
+     "limit": 48.0,
+     "expected": true,
+     "rule": "Entry rules 8.5.5, General rules 1.3.2",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "boost_contacts_ok",
+     "label": "Boost measurable, test contacts protected (or no boost)",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "Entry rules 8.5.5",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "drive_motors",
+     "label": "Drive motors (max)",
+     "kind": "number",
+     "unit": "",
+     "limit": 3.0,
+     "expected": true,
+     "rule": "Entry rules 1.3, 8.5.5 (no motor whitelist)",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "kicker_compliant",
+     "label": "Kicker passes the field test",
+     "kind": "choice",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "Entry rules 8.5.3, 8.5.8, App. B",
+     "measured_allowance": "full_charge",
+     "choices": [
+      [
+       "yes",
+       "Yes"
+      ],
+      [
+       "no",
+       "No"
+      ],
+      [
+       "none",
+       "No kicker"
+      ]
+     ],
+     "passing": [
+      "none",
+      "yes"
+     ]
+    },
+    {
+     "key": "no_ir_emission",
+     "label": "No IR-emitting components (ToF, LiDAR, IR sensors or LEDs)",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "Entry rules 8.5.2 (both Entry leagues)",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "no_ir_reflective",
+     "label": "No visible IR-reflective surfaces (paint matte)",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "Entry rules 8.5.2",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "colors_ok",
+     "label": "No visible yellow/blue, no interfering lights",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "Entry rules 4.2",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "handle",
+     "label": "Handle present (lift from at least 5 cm above the robot)",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "Entry rules 4.5",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "protection_ok",
+     "label": "Active parts protected; driven dribbler gears covered",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "Entry rules 8.5.6",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "battery_ok",
+     "label": "No swollen or damaged batteries",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "Entry rules 8.5.6",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "not_22_robot",
+     "label": "Not a 2v2 robot",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "Entry rules 1.1",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    }
+   ]
+  },
+  {
+   "name": "Rescue Line",
+   "sport": "rescue",
+   "template_key": "rescue",
+   "requires_robot_photo": false,
+   "items": [
+    {
+     "key": "size_cm",
+     "label": "Largest dimension fits the size limit (max)",
+     "kind": "number",
+     "unit": "cm",
+     "limit": 25.0,
+     "expected": true,
+     "rule": "RCJ Rescue Rules 2026",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "autonomous",
+     "label": "Robot is autonomous, no remote control",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "RCJ Rescue Rules 2026",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "team_built",
+     "label": "Robot is team-built, no commercial kit beyond what the rules allow",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "RCJ Rescue Rules 2026",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "battery_safe",
+     "label": "Batteries are safe and protected",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "RCJ Rescue Rules 2026",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "no_hazards",
+     "label": "No hazardous parts",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "RCJ Rescue Rules 2026",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "start_switch",
+     "label": "Start button or switch is accessible",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "RCJ Rescue Rules 2026",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    }
+   ]
+  },
+  {
+   "name": "Rescue Maze",
+   "sport": "rescue",
+   "template_key": "rescue",
+   "requires_robot_photo": false,
+   "items": [
+    {
+     "key": "size_cm",
+     "label": "Largest dimension fits the size limit (max)",
+     "kind": "number",
+     "unit": "cm",
+     "limit": 25.0,
+     "expected": true,
+     "rule": "RCJ Rescue Rules 2026",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "autonomous",
+     "label": "Robot is autonomous, no remote control",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "RCJ Rescue Rules 2026",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "team_built",
+     "label": "Robot is team-built, no commercial kit beyond what the rules allow",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "RCJ Rescue Rules 2026",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "battery_safe",
+     "label": "Batteries are safe and protected",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "RCJ Rescue Rules 2026",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "no_hazards",
+     "label": "No hazardous parts",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "RCJ Rescue Rules 2026",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "start_switch",
+     "label": "Start button or switch is accessible",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "RCJ Rescue Rules 2026",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    }
+   ]
+  },
+  {
+   "name": "Rescue Simulation",
+   "sport": "rescue",
+   "template_key": "rescue",
+   "requires_robot_photo": false,
+   "items": [
+    {
+     "key": "official_version",
+     "label": "Code runs in the official Webots / Erebus version",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "RCJ Rescue Rules 2026",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "autonomous",
+     "label": "Robot code is autonomous",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "RCJ Rescue Rules 2026",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    },
+    {
+     "key": "no_internet",
+     "label": "No internet use",
+     "kind": "bool",
+     "unit": "",
+     "limit": null,
+     "expected": true,
+     "rule": "RCJ Rescue Rules 2026",
+     "measured_allowance": "full_charge",
+     "choices": [],
+     "passing": []
+    }
+   ]
+  }
+ ]
+}

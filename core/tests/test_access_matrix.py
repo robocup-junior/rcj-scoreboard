@@ -793,6 +793,8 @@ GLOBAL = {
     "documents:types": G_SITE_ADMIN,  # the site template library
     "documents:types_export": G_SITE_ADMIN,
     "documents:type_edit": G_SITE_ADMIN,
+    "inspection:library": G_SITE_ADMIN,  # the site checklist library
+    "inspection:library_edit": G_SITE_ADMIN,
     "soccer_api:match_detail": G_API_TOKEN,
     "soccer_api:match_result": G_API_TOKEN,
     "soccer_api:match_conditions": G_API_TOKEN,
@@ -912,6 +914,7 @@ class World:
     export_link: dict  # sport -> an active calendar link of that sport's league
     team_event: dict  # sport -> a team event for that sport's league
     inspection_checklist: object
+    site_checklist: object  # a template of the site checklist library
     event_category: object  # a custom (deletable) event category
     field_type: object  # a custom (deletable) field type
     contact_kind: object  # a custom (deletable) contact kind
@@ -1047,6 +1050,7 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         item=item,
         doc_type=doc_type,
         site_type=doc_type.source,
+        site_checklist=ChecklistTemplateFactory(tournament=None),
         review_file=review_file,
         cabinet_file=CabinetFileFactory(tournament=tournament, team=rl_team),
         answer_image=SubmissionImage.objects.create(
@@ -1643,7 +1647,10 @@ def test_an_undisclosed_ranking_is_staff_only(kind, settings, tmp_path):
 def _global_kwargs(route: Route, world: World) -> dict:
     values = {
         "kind": "blank",
-        "pk": world.site_type.pk if route.name == "documents:type_edit" else world.shortlink.pk,
+        "pk": {
+            "documents:type_edit": world.site_type.pk,
+            "inspection:library_edit": world.site_checklist.pk,
+        }.get(route.name, world.shortlink.pk),
         "code": world.tournament.join_links.get().code
         if "join" in route.pattern
         else world.shortlink.code,

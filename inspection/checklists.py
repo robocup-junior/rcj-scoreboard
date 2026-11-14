@@ -8,7 +8,10 @@ inspections recorded before still match. A version row is written only when the 
 
 from __future__ import annotations
 
+from decimal import Decimal, InvalidOperation
+
 from django.db import transaction
+from django.shortcuts import get_object_or_404
 
 from core.models import League
 from core.roles import Cap
@@ -127,17 +130,32 @@ def _free_name(tournament, name: str) -> str:
     return name
 
 
+#: The ``ChecklistItem`` columns a copy of an item carries.
+ITEM_COPY_FIELDS = (
+    "key",
+    "label",
+    "kind",
+    "unit",
+    "limit",
+    "expected",
+    "rule",
+    "choices",
+    "passing",
+    "measured_allowance",
+    "position",
+    "active",
+)
+
+
 @transaction.atomic
-def create_checklist(tournament, *, name, sport, template_key="", copy_of=None):
-    """A new checklist: from a rulebook template, as a copy of ``copy_of``, or blank.
-    Raises ``ValueError`` with the text the page shows."""
+def create_checklist(tournament, *, name, sport, copy_of=None):
+    """A new checklist: as a copy of ``copy_of`` or blank (a library template is copied with
+    ``inspection.templates_lib.copy_to_tournament``). Raises ``ValueError`` with the text the
+    page shows."""
     name = _free_name(tournament, name)
+    template_key = ""
     if copy_of is not None:
         sport, template_key = copy_of.sport, copy_of.template_key
-    elif template_key:
-        if template_key not in TEMPLATES:
-            raise ValueError("Pick a template.")
-        sport = SPORT_OF[template_key]
     elif sport not in League.Type.values:
         raise ValueError("Choose what the league plays.")
     checklist = ChecklistTemplate.objects.create(
@@ -147,34 +165,7 @@ def create_checklist(tournament, *, name, sport, template_key="", copy_of=None):
         for item in copy_of.items.all():
             ChecklistItem.objects.create(
                 checklist=checklist,
-                key=item.key,
-                label=item.label,
-                kind=item.kind,
-                unit=item.unit,
-                limit=item.limit,
-                expected=item.expected,
-                rule=item.rule,
-                choices=item.choices,
-                passing=item.passing,
-                measured_allowance=item.measured_allowance,
-                position=item.position,
-                active=item.active,
-            )
-    elif template_key:
-        for position, criterion in enumerate(TEMPLATES[template_key]):
-            ChecklistItem.objects.create(
-                checklist=checklist,
-                key=criterion.key,
-                label=criterion.label,
-                kind=_KINDS[criterion.kind],
-                unit=criterion.unit,
-                limit=criterion.limit,
-                expected=criterion.expected,
-                rule=criterion.rule,
-                measured_allowance=criterion.measured_allowance,
-                choices=[list(pair) for pair in criterion.choices],
-                passing=sorted(criterion.passing),
-                position=position,
+                **{field: getattr(item, field) for field in ITEM_COPY_FIELDS},
             )
     return checklist
 
@@ -258,6 +249,55 @@ def move_item(item, direction: int) -> None:
         if other.position != position:
             other.position = position
             other.save(update_fields=["position"])
+
+
+def parse_limit(raw) -> float | None:
+    raw = (raw or "").strip()
+    if not raw:
+        return None
+    try:
+        return float(Decimal(raw))
+    except InvalidOperation:
+        raise ValueError("A limit is a number.") from None
+
+
+def apply_edit_action(checklist: ChecklistTemplate, post) -> str:
+    """One action of the checklist editor (tournament page and site library page): rename, add
+    an item, save an item, move an item. Returns the message to show ("" for a move). Raises
+    ``ValueError`` with the text the page shows, and ``KeyError`` for an unknown action."""
+    action = post.get("action", "")
+    if action == "rename":
+        name = post.get("name", "").strip()
+        if name.lower() != checklist.name.lower():
+            name = _free_name(checklist.tournament, name)
+        checklist.name = name
+        checklist.save(update_fields=["name"])
+        return "Renamed."
+    if action == "add_item":
+        add_item(
+            checklist,
+            label=post.get("label", ""),
+            kind=post.get("kind", ""),
+            unit=post.get("unit", ""),
+            limit=parse_limit(post.get("limit")),
+            rule=post.get("rule", ""),
+        )
+        return "Item added."
+    if action in ("update_item", "move_up", "move_down"):
+        item = get_object_or_404(ChecklistItem, pk=int(post.get("item") or 0), checklist=checklist)
+        if action == "update_item":
+            update_item(
+                item,
+                label=post.get("label", ""),
+                rule=post.get("rule", ""),
+                unit=post.get("unit", ""),
+                limit=parse_limit(post.get("limit")),
+                active=post.get("active") == "1",
+            )
+            return "Item saved."
+        move_item(item, -1 if action == "move_up" else 1)
+        return ""
+    raise KeyError(action)
 
 
 def can_change(checklist: ChecklistTemplate, staff) -> bool:

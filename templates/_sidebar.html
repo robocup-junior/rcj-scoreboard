@@ -179,6 +179,9 @@
   <a class="side-item{% if view_name == 'documents:types' or view_name == 'documents:type_edit' %} active{% endif %}" href="{% url 'documents:types' %}">
     <span class="icon">▤</span><span>Document templates</span>
   </a>
+  <a class="side-item{% if view_name == 'inspection:library' or view_name == 'inspection:library_edit' %} active{% endif %}" href="{% url 'inspection:library' %}">
+    <span class="icon">✓</span><span>Checklist templates</span>
+  </a>
 {% endif %}
 {% endwith %}
 

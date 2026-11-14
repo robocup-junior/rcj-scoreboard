@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}{{ checklist.name }} · Checklist library · RCJ Scoreboard{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div><h1>{{ checklist.name }}</h1></div>
+  <a class="btn btn-sm" href="{{ list_url }}">Checklist library</a>
+</div>
+<div class="page">
+  {% include "inspection/_checklist_editor.html" %}
+</div>
+{% endblock %}
