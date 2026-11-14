@@ -10,9 +10,10 @@
 
 {% block tournament_heading %}Review &middot; {{ team.name }}{% endblock %}
 
+{% block tournament_actions %}{% if is_reviewer %}<button type="button" class="btn btn-sm btn-outline-danger" data-open-dialog="conflict-dialog">I have a conflict with this team</button>{% endif %}{% endblock %}
+
 {% block tournament_content %}
 {% if is_reviewer %}
-<p class="small"><a href="#" role="button" data-open-dialog="conflict-dialog">I have a conflict with this team</a></p>
 <dialog class="wizard-dialog" id="conflict-dialog" aria-labelledby="conflict-dialog-title">
   <form method="post" action="{{ conflict_url }}">
     {% csrf_token %}
