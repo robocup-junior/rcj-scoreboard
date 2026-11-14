@@ -91,6 +91,14 @@ class TestPage:
         inspection_links = re.findall(r'<a href="([^"]*)">Inspection page</a>', introduction)
         assert inspection_links == [settings_url(league.tournament)]
 
+    # clause: INS-16.11c
+    def test_the_setup_page_links_to_manage_checklists(self, host_client, league, entry):
+        tournament = league.tournament
+        page = host_client.get(settings_url(tournament)).content.decode()
+        checklists_url = reverse("soccer:inspection_checklists", kwargs={"slug": tournament.slug})
+        assert re.findall(r'<a href="([^"]*)">Manage checklists</a>', page) == [checklists_url]
+        assert host_client.get(checklists_url).status_code == 200
+
     # clause: IN-03.4
     def test_each_point_links_to_its_checklist_editor(self, host_client, league, entry, infrared):
         add(host_client, league, entry)
