@@ -133,6 +133,9 @@
 
   function uploadImage(quill, file, uploadUrl, questionId) {
     var range = quill.getSelection(true);
+    // Marked while it runs, like a file upload: the portal's Submit and page-leave checks wait.
+    var host = quill.container.parentNode;
+    host.setAttribute("data-uploading", "");
     compressImageIfNeeded(file).then(function (optimized) {
       var body = new FormData();
       body.append("file", optimized, optimized.name);
@@ -154,7 +157,6 @@
       quill.setSelection(range.index + 1, 0, "user");
     }).catch(function (err) {
       // A red box on the page, not a browser pop-up.
-      var host = quill.container.parentNode;
       var box = host.querySelector("[data-upload-error]");
       if (!box) {
         box = document.createElement("div");
@@ -164,6 +166,8 @@
         host.insertBefore(box, quill.container.nextSibling);
       }
       box.textContent = err.message || "Image upload failed.";
+    }).finally(function () {
+      host.removeAttribute("data-uploading");
     });
   }
 

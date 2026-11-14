@@ -293,7 +293,7 @@
       try {
         if (portalForm().uploading()) {
           // Submit keeps the files stored now: a replacement still uploading would be left out.
-          await info("A file is still uploading. Wait until it finishes, then submit.");
+          await info("A file or image is still uploading. Wait until it finishes, then submit.");
           return;
         }
         await portalForm().flushAll();
