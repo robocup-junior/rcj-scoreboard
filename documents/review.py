@@ -801,11 +801,11 @@ class ReviewFileServeView(_ReviewerOrHostRequiredMixin, View):
             document=self.config,
         )
         team = submission.team
-        if not self.can_configure_docs() and not _assigned_block_ids(
-            request.user, self.config, team=team
-        ):
-            raise Http404
-        _refuse_if_conflicted(request.user, self.config, team)
+        if not self.can_configure_docs():
+            if not _assigned_block_ids(request.user, self.config, team=team):
+                raise Http404
+            # Organizers are not bound by the reviewer conflict rule (as on the Open view).
+            _refuse_if_conflicted(request.user, self.config, team)
         version = submission.submitted_version()
         kept = version.file_for(kwargs["question_id"]) if version else None
         if kept is None:

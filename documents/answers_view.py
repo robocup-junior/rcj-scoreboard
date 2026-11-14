@@ -156,7 +156,7 @@ class AnswersView(DocumentsTabMixin, TemplateView):
         configs = sorted(
             (
                 c
-                for c in Document.objects.filter(league__in=leagues).select_related("league")
+                for c in Document.objects.on().filter(league__in=leagues).select_related("league")
                 if any(True for _ in _blocks_with_choices(c))
             ),
             key=lambda c: (order[c.league_id], c.name.lower(), c.pk),

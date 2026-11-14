@@ -37,7 +37,7 @@ from documents.models import (
     SubmissionVersion,
 )
 from documents.review_todo import review_state
-from documents.scoring import _question_average, is_scored, question_top
+from documents.scoring import _question_average, is_scored, penalty_multiplier, question_top
 from documents.submit import status_of
 
 STATUSES = (
@@ -104,10 +104,14 @@ class SubmissionRow:
     deadline: object
     handed_in_at: object
     reviewers: list[ReviewerProgress] = field(default_factory=list)
-    #: The points of the counted reviews as ``documents.scoring`` computes them (a trimmed mean
+    #: The points of the counted reviews as ``documents.scoring`` computes them, after the late
+    #: penalty (a trimmed mean
     #: per question from ``MINIMUM_REVIEWER`` reviews, summed; None: no counted review), out of
     #: ``max_points``, the most the document's rubric can give.
     points: Decimal | None = None
+    #: The points before the penalty, and the penalty (percent) taken off them.
+    raw_points: Decimal | None = None
+    penalty_percent: int = 0
     reviews_counted: int = 0
     max_points: Decimal = Decimal(0)
     #: A draft's progress, ``(answered, total)`` questions (None unless ``status`` is "draft").
@@ -145,13 +149,17 @@ class SubmissionRow:
 _NO_REVIEW = ReviewFacts({}, None, {})
 
 
-def _document_points(score_maps, question_ids) -> Decimal:
-    """A hand-in's points as ``documents.scoring`` gives them: per question the trimmed mean of
-    the counted reviews' scores (``_question_average``), summed."""
+def _document_points(score_maps, question_tops) -> Decimal:
+    """A hand-in's points before the late penalty, as ``documents.scoring`` gives them: per
+    question the trimmed mean of the counted reviews' scores (``_question_average``), at most
+    the question's top (``question_tops``: ``{question id: top}``), summed."""
     return sum(
         (
-            _question_average([Decimal(str(s[q])) for s in score_maps if is_scored(s.get(q))])
-            for q in question_ids
+            min(
+                _question_average([Decimal(str(s[q])) for s in score_maps if is_scored(s.get(q))]),
+                top,
+            )
+            for q, top in question_tops.items()
         ),
         Decimal(0),
     )
@@ -315,12 +323,12 @@ def submission_rows(tournament, leagues, *, with_reviewers=False) -> list[Submis
 
     reviewed = {key[0] for key, facts in reviews.items() if counts(key, facts)}
     # Each document's question ids and the most its rubric can give.
-    question_ids = defaultdict(list)
+    question_tops = defaultdict(dict)
     max_points = defaultdict(Decimal)
     for question in ReviewQuestion.objects.filter(
         review_block__document__in=configs
     ).select_related("review_block"):
-        question_ids[question.review_block.document_id].append(str(question.pk))
+        question_tops[question.review_block.document_id][str(question.pk)] = question_top(question)
         max_points[question.review_block.document_id] += question_top(question)
     ratings = defaultdict(list)  # submission pk -> the counted reviews' scores
     for key, facts in reviews.items():
@@ -332,6 +340,8 @@ def submission_rows(tournament, leagues, *, with_reviewers=False) -> list[Submis
         for team in teams[config.league_id]:
             document = documents.get((config.pk, team.pk))
             counted = ratings.get(document.pk, []) if document else []
+            raw_points = _document_points(counted, question_tops[config.pk]) if counted else None
+            points = raw_points * penalty_multiplier(document) if counted else None
             progress, changed = None, False
             if document is not None:
                 state = status_of(document)
@@ -356,7 +366,9 @@ def submission_rows(tournament, leagues, *, with_reviewers=False) -> list[Submis
                     deadline=(document.deadline if document else None) or config.default_deadline,
                     handed_in_at=document.submitted_at if document else None,
                     reviewers=index.progress(config, team, document) if index else [],
-                    points=_document_points(counted, question_ids[config.pk]) if counted else None,
+                    points=points,
+                    raw_points=raw_points,
+                    penalty_percent=document.penalty_percent if document and counted else 0,
                     reviews_counted=len(counted),
                     max_points=max_points[config.pk],
                     draft_progress=progress,

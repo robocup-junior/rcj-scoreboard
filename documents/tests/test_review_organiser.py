@@ -651,3 +651,22 @@ def test_deleting_a_rubric_block_syncs_coverage(world):
     sync_review_blocks(world["config"], [])  # every block goes, assignments with them
     review.refresh_from_db()
     assert review.unassigned_at is not None
+
+
+def test_the_conflict_rule_binds_reviewers_on_the_file_but_not_hosts(client, world, monkeypatch):
+    _assign(world)
+    monkeypatch.setattr("documents.review.is_conflicted", lambda *args: ["is a team contact"])
+    file_url = reverse(
+        "documents:review_file",
+        kwargs={
+            "slug": world["tournament"].slug,
+            "abbrev": world["league"].abbrev,
+            "pk": world["config"].pk,
+            "team_pk": world["team"].pk,
+            "question_id": "q1",
+        },
+    )
+    client.force_login(world["user"])
+    assert client.get(file_url).status_code == 403
+    client.force_login(world["host"])
+    assert client.get(file_url).status_code == 404  # past the conflict rule: this team has no file
