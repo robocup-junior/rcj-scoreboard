@@ -141,7 +141,12 @@ def plan_conflict_alerts(now=None) -> int:
     return sent
 
 
+def preview_conflict_alerts(now=None):
+    """The dry run's view of :func:`plan_conflict_alerts`: toasts only, so no mail."""
+    return [], ""
+
+
 def register() -> None:
     from core.notifications.passes import register_planner
 
-    register_planner(plan_conflict_alerts)
+    register_planner(plan_conflict_alerts, preview=preview_conflict_alerts)

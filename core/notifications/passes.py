@@ -18,15 +18,30 @@ from core.notifications.outbox import DrainResult, drain
 
 logger = logging.getLogger(__name__)
 
-#: Planners run first on each pass: ``fn(now)`` inserts due deliveries. Later PRs register
-#: the reminder and change planner here.
-PLANNERS: list[Callable] = []
+
+@dataclass(frozen=True)
+class Planner:
+    #: ``plan(now)`` inserts the due deliveries.
+    plan: Callable
+    #: ``preview(now)`` returns ``(unsaved deliveries, error text)``: what ``plan`` would insert
+    #: now, writing nothing. ``--dry-run`` forecasts with it.
+    preview: Callable
 
 
-def register_planner(fn: Callable) -> Callable:
-    if fn not in PLANNERS:
-        PLANNERS.append(fn)
-    return fn
+#: Planners run first on each pass.
+PLANNERS: list[Planner] = []
+
+
+def register_planner(plan: Callable, *, preview: Callable) -> Callable:
+    """Run ``plan`` on every pass. ``preview`` is required so the dry run cannot miss a planner:
+    one that queues no mail passes a preview that returns ``([], "")``."""
+    if all(p.plan is not plan for p in PLANNERS):
+        PLANNERS.append(Planner(plan, preview))
+    return plan
+
+
+def _name(fn) -> str:
+    return getattr(fn, "__name__", "planner")
 
 
 @dataclass
@@ -37,37 +52,43 @@ class PassResult:
 
 
 def run_pass(now=None, *, dry_run: bool = False) -> PassResult:
-    from core.notifications import planner  # registers plan_all
+    from core.notifications import planner  # noqa: F401 (registers plan_all)
 
     now = now or timezone.now()
     if dry_run:
-        planned, error = planner.preview_all(now)
+        planned, errors = [], []
+        for p in PLANNERS:
+            try:
+                rows, error = p.preview(now)
+            except Exception as exc:
+                logger.exception("Previewing notification planner %s failed", _name(p.plan))
+                errors.append(f"{_name(p.plan)}: {exc}")
+                continue
+            planned.extend(rows)
+            if error:
+                errors.append(error)
         omitted = Mailing.objects.filter(
             status=Mailing.Status.SCHEDULED,
             send_at__lte=now,
             tournament__is_archived=False,
         ).count()
-        return PassResult(drain(now, dry_run=True, planned=planned), error, omitted)
+        return PassResult(drain(now, dry_run=True, planned=planned), "; ".join(errors), omitted)
     started = time.monotonic()
     error = ""
-    if not dry_run:
-        for planner in PLANNERS:
-            try:
-                planner(now)
-            except Exception as exc:
-                logger.exception(
-                    "Notification planner %s failed", getattr(planner, "__name__", planner)
-                )
-                error = f"{getattr(planner, '__name__', 'planner')}: {exc}"
-    result = drain(now, dry_run=dry_run)
-    if not dry_run:
-        status = NotifierStatus.get()
-        status.last_pass_at = timezone.now()
-        status.last_pass_ms = int((time.monotonic() - started) * 1000)
-        status.sent_last_pass = result.sent
-        error = error or (f"Stopped: {result.blocked}" if result.blocked else "")
-        if error:
-            status.last_error = error
-            status.last_error_at = status.last_pass_at
-        status.save()
+    for p in PLANNERS:
+        try:
+            p.plan(now)
+        except Exception as exc:
+            logger.exception("Notification planner %s failed", _name(p.plan))
+            error = f"{_name(p.plan)}: {exc}"
+    result = drain(now)
+    status = NotifierStatus.get()
+    status.last_pass_at = timezone.now()
+    status.last_pass_ms = int((time.monotonic() - started) * 1000)
+    status.sent_last_pass = result.sent
+    error = error or (f"Stopped: {result.blocked}" if result.blocked else "")
+    if error:
+        status.last_error = error
+        status.last_error_at = status.last_pass_at
+    status.save()
     return PassResult(drain=result, error=error)
