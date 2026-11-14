@@ -16,16 +16,15 @@ from inspection.criteria import (
     BATTERY,
     BOOL,
     NUMBER,
-    TEMPLATES,
     Criterion,
     describe_battery,
     full_charge_limit,
     resolve_battery,
-    template_for,
 )
 from inspection.forms import build_inspection_form_class
+from inspection.library import bundled
 from inspection.models import Inspection, InspectionResult, LeagueInspection
-from inspection.tests.factories import LeagueInspectionFactory
+from inspection.tests.factories import LeagueInspectionFactory, criteria_for
 from tests.audit_guard import unlogged_writes
 
 ENTRY = ("entry_sk", "entry_ir")
@@ -50,21 +49,21 @@ def inspector_client(client, tournament):
 
 
 def crit(category, key):
-    return next(c for c in template_for(category) if c.key == key)
+    return next(c for c in criteria_for(category) if c.key == key)
 
 
 def entry_bool_criteria():
     return [
         pytest.param(category, c, id=f"{category}-{c.key}-{c.rule}")
         for category in ENTRY
-        for c in template_for(category)
+        for c in criteria_for(category)
         if c.kind == BOOL
     ]
 
 
 class TestTemplates:
     def test_standard_kit_items_in_order(self):
-        assert [c.key for c in template_for("entry_sk")] == [
+        assert [c.key for c in criteria_for("entry_sk")] == [
             "dimensions_ok",
             "weight_g",
             "ball_zone_ok",
@@ -76,7 +75,7 @@ class TestTemplates:
         ]
 
     def test_infrared_items_in_order(self):
-        assert [c.key for c in template_for("entry_ir")] == [
+        assert [c.key for c in criteria_for("entry_ir")] == [
             "dimensions_ok",
             "weight_g",
             "ball_zone_ok",
@@ -101,7 +100,7 @@ class TestTemplates:
         assert crit("entry_ir", "voltage_v").limit == 48.0
 
     def test_every_criterion_cites_a_rule(self):
-        assert all(c.rule for category in ENTRY for c in template_for(category))
+        assert all(c.rule for category in ENTRY for c in criteria_for(category))
 
     def test_not_a_2v2_robot_is_a_checklist_item(self):
         """[Entry rules 1.1] Entry robots must not be built for a 2v2 league."""
@@ -111,17 +110,17 @@ class TestTemplates:
     def test_no_communication_module_in_the_1v1_leagues(self):
         """The worlds-only communication module is not required in the Entry leagues."""
         for category in ENTRY:
-            keys = {c.key for c in template_for(category)}
+            keys = {c.key for c in criteria_for(category)}
             assert not {k for k in keys if "module" in k or "comm" in k}
 
     def test_top_marker_not_required(self):
         """[Entry rules 4.6] Top markers are not required."""
         for category in ENTRY:
-            assert "top_marker" not in {c.key for c in template_for(category)}
+            assert "top_marker" not in {c.key for c in criteria_for(category)}
 
     def test_infrared_has_no_whitelist_and_allows_a_boost(self):
         """[Entry rules 1.3, 8.5.5] no limitation on motors; a boost is allowed for the kicker."""
-        keys = {c.key for c in template_for("entry_ir")}
+        keys = {c.key for c in criteria_for("entry_ir")}
         assert not keys & {"motors_allowed", "no_voltage_boost"}
 
     def test_standard_kit_whitelist_is_for_drive_motors_only(self):
@@ -131,7 +130,7 @@ class TestTemplates:
     def test_every_category_has_a_template_and_is_offered_for_soccer(self):
         """Guard against adding a Category and forgetting its checklist or its choice."""
         categories = {c.value for c in LeagueInspection.Category}
-        assert categories == set(TEMPLATES)
+        assert categories - {"onstage"} == {t["template_key"] for t in bundled()}
         soccer = {
             c.value for c in LeagueInspection.CATEGORY_CHOICES_BY_LEAGUE_TYPE[League.Type.SOCCER]
         }
@@ -313,6 +312,7 @@ def entry_form(category, **data):
     return build_inspection_form_class(category)(data)
 
 
+@pytest.mark.django_db
 class TestRecordForm:
     def test_pass_refused_with_three_drive_motors_in_standard_kit(self):
         """[Entry rules 8.5.4] at most two drive motors."""

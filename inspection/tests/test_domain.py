@@ -10,7 +10,7 @@ from django.db import IntegrityError, transaction
 from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
-from inspection.criteria import NUMBER, Criterion, template_for
+from inspection.criteria import NUMBER, Criterion
 from inspection.forms import build_inspection_form_class
 from inspection.models import (
     Inspection,
@@ -31,6 +31,7 @@ from inspection.tests.factories import (
     InspectionFactory,
     LeagueInspectionFactory,
     RobotFactory,
+    criteria_for,
 )
 
 DAY = datetime.date(2026, 6, 10)
@@ -202,7 +203,7 @@ class TestConditionalStatus:
 
     def test_kicker_choice_criterion(self):
         for category in ("vision", "entry_ir"):
-            kicker = next(c for c in template_for(category) if c.key == "kicker_compliant")
+            kicker = next(c for c in criteria_for(category) if c.key == "kicker_compliant")
             assert [kicker.evaluate(value_choice=v) for v in ("yes", "none", "no", "")] == [
                 True,
                 True,

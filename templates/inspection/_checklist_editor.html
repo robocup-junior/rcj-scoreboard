@@ -48,3 +48,19 @@
   <button type="submit" class="btn btn-primary btn-sm">Add item</button>
 </form>
 </fieldset>
+{% if update_source and can_change %}
+<p class="mt-3 mb-0">
+  <button type="button" class="btn btn-outline-secondary" data-open-dialog="update-from-library">Update from the library</button>
+  <span class="text-muted">Replaces the items with the current ones of {{ update_source.name }} in the library.</span>
+</p>
+<dialog id="update-from-library" aria-labelledby="update-from-library-title">
+  <form method="post" class="p-3">{% csrf_token %}
+    <input type="hidden" name="action" value="update_from_library">
+    <h2 class="h5" id="update-from-library-title">Update {{ checklist.name }} from the library?</h2>
+    <div class="alert alert-danger">Every item of this checklist is replaced by the library's {{ update_source.name }}: your changes to the items are lost and items you added are removed. The name and the leagues that use it stay. Inspections already recorded keep the checklist as it was.</div>
+    <button type="submit" class="btn btn-danger">Update from the library</button>
+    <button type="button" class="btn btn-outline-secondary" data-close-dialog>Cancel</button>
+  </form>
+</dialog>
+{% load static %}<script src="{% static 'js/dialogs.js' %}"></script>
+{% endif %}

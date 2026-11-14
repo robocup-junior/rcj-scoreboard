@@ -22,8 +22,8 @@ from core.models import Team, tournament_tz
 from core.nav import safe_next_url
 from core.roles import Cap, Sport
 from inspection.checklists import checklist_for as checklist_for_league
-from inspection.checklists import point_for_recording
-from inspection.criteria import BATTERY, CHOICE, TEMPLATES, describe_battery
+from inspection.checklists import point_for_recording, rulebook_criteria
+from inspection.criteria import BATTERY, CHOICE, describe_battery
 from inspection.forms import PhotoForm, build_inspection_form_class
 from inspection.models import (
     ChecklistTemplate,
@@ -666,7 +666,7 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
     def _render_readonly(self, view_date, today, match=None):
         entries = self.day_entries(view_date, match)
         recorded = {r.criterion_key for entry in entries for r in entry["inspection"].results.all()}
-        criteria = list(TEMPLATES.get(self.profile.category, ()))
+        criteria = rulebook_criteria(self.profile.category)
         choices = self._compare_choices(entries)
         for entry in entries:
             version = entry["inspection"].checklist_version

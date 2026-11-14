@@ -7,9 +7,12 @@ from core.league_catalog import BY_KEY
 from core.league_setup import create_catalog_leagues
 from core.tests.factories import TeamFactory
 from inspection.checklists import add_item, seed_checklist
-from inspection.criteria import TEMPLATES
 from inspection.models import ChecklistTemplate, Inspection, InspectionPoint
-from inspection.tests.factories import InspectionPointFactory, LeagueInspectionFactory
+from inspection.tests.factories import (
+    InspectionPointFactory,
+    LeagueInspectionFactory,
+    criteria_for,
+)
 from soccer.tests.test_inspection_views import FULL_PASS, robot_url
 
 pytestmark = pytest.mark.django_db
@@ -33,7 +36,7 @@ def test_a_new_soccer_league_gets_its_own_copy_of_the_system_checklist(tournamen
         copy = ChecklistTemplate.objects.get(tournament=tournament, name=f"{league.name} checklist")
         assert copy.template_key == key
         assert list(copy.items.order_by("position").values_list("key", flat=True)) == [
-            c.key for c in TEMPLATES[key]
+            c.key for c in criteria_for(key)
         ]
     assert ChecklistTemplate.objects.filter(tournament=tournament).count() == 2
 
@@ -50,10 +53,10 @@ def test_the_league_selects_its_tournament_copy_on_a_before_each_match_point(tou
 
 # clause: INS-6.3
 def test_changing_the_tournament_copy_leaves_the_system_template_alone(tournament, made):
-    before = [c.key for c in TEMPLATES["infrared"]]
+    before = [c.key for c in criteria_for("infrared")]
     copy = ChecklistTemplate.objects.get(tournament=tournament, template_key="infrared")
     add_item(copy, label="Extra tape check", kind="bool")
-    assert [c.key for c in TEMPLATES["infrared"]] == before
+    assert list(copy.source.items.values_list("key", flat=True)) == before
     assert copy.items.count() == len(before) + 1
 
 

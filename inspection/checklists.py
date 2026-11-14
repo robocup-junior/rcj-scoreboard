@@ -1,8 +1,9 @@
-"""Inspection checklists as data (INS-2, INS-3 a): seeding them from the rulebook templates.
+"""Inspection checklists as data (INS-2, INS-3 a): copying them from the site library.
 
-``inspection.criteria.TEMPLATES`` stays as seed data. ``seed_checklist`` copies one into
-a tournament as an editable ``ChecklistTemplate``; the items keep today's ``criterion_key``s, so
-inspections recorded before still match. A version row is written only when the content changed
+The site library (``inspection/library/rcj-templates.json``, loaded as ``ChecklistTemplate`` rows
+with no tournament) is the only source of templates. ``seed_checklist`` copies one into a
+tournament as an editable ``ChecklistTemplate``; the items keep their keys, so inspections
+recorded before still match. A version row is written only when the content changed
 (``ChecklistTemplate.current_version``).
 """
 
@@ -15,7 +16,6 @@ from django.shortcuts import get_object_or_404
 
 from core.models import League
 from core.roles import Cap
-from inspection.criteria import BATTERY, BOOL, CHOICE, NUMBER, TEMPLATES
 from inspection.models import (
     ChecklistItem,
     ChecklistTemplate,
@@ -23,18 +23,11 @@ from inspection.models import (
     LeagueInspection,
 )
 
-#: The sport each template belongs to.
+#: The sport each rulebook category belongs to.
 SPORT_OF = {
     category: sport
     for sport, categories in LeagueInspection.CATEGORY_CHOICES_BY_LEAGUE_TYPE.items()
     for category in categories
-}
-
-_KINDS = {
-    NUMBER: ChecklistItem.Kind.NUMBER,
-    BOOL: ChecklistItem.Kind.BOOL,
-    BATTERY: ChecklistItem.Kind.BATTERY,
-    CHOICE: ChecklistItem.Kind.CHOICE,
 }
 
 
@@ -42,41 +35,48 @@ def default_name(template_key: str) -> str:
     return LeagueInspection.Category(template_key).label
 
 
+def library_row(template_key: str) -> ChecklistTemplate | None:
+    """The site library row of the rulebook category ``template_key`` (the first by name when a
+    category has several, like Rescue's three), loading the bundled library first when the
+    library is empty. ``None`` for a category without one (OnStage)."""
+    from inspection.library import import_bundled
+
+    rows = ChecklistTemplate.objects.filter(tournament__isnull=True, archived=False)
+    if not rows.exists():
+        import_bundled()
+    return rows.filter(template_key=template_key).order_by("name").first()
+
+
+def rulebook_criteria(category: str) -> list:
+    """The checks of the library row of ``category``: what an inspection without a checklist of
+    its own is read against. Empty when the category has no row."""
+    row = library_row(category)
+    if row is None:
+        return []
+    return [c for c in (item.criterion() for item in row.items.all() if item.active) if c]
+
+
 @transaction.atomic
 def seed_checklist(tournament, template_key: str, name: str = "") -> ChecklistTemplate:
-    """A checklist of ``tournament`` copied from the rulebook template ``template_key``.
+    """A checklist of ``tournament`` copied from the library row of ``template_key``.
 
-    ``name`` defaults to the template's name. Raises ``KeyError`` for an unknown template and
-    ``ValueError`` when the tournament already has a checklist of that name.
+    ``name`` defaults to the template's name. A category without a library row (OnStage) gets an
+    empty checklist. Raises ``KeyError`` for an unknown category and ``ValueError`` when the
+    tournament already has a checklist of that name.
     """
-    criteria = TEMPLATES[template_key]
-    name = name or default_name(template_key)
-    if ChecklistTemplate.objects.filter(tournament=tournament, name=name, archived=False).exists():
-        raise ValueError(f"The tournament already has a checklist called {name!r}.")
-    checklist = ChecklistTemplate.objects.create(
+    from inspection.templates_lib import copy_one
+
+    sport = SPORT_OF[template_key]
+    row = library_row(template_key)
+    name = name or (row.name if row else default_name(template_key))
+    if row is not None:
+        return copy_one(row, tournament, _free_name(tournament, name))
+    return ChecklistTemplate.objects.create(
         tournament=tournament,
-        name=name,
-        sport=SPORT_OF[template_key],
+        name=_free_name(tournament, name),
+        sport=sport,
         template_key=template_key,
     )
-    # One row at a time, so each item reaches the audit log.
-    for position, criterion in enumerate(criteria):
-        ChecklistItem.objects.create(
-            checklist=checklist,
-            key=criterion.key,
-            label=criterion.label,
-            kind=_KINDS[criterion.kind],
-            unit=criterion.unit,
-            limit=criterion.limit,
-            expected=criterion.expected,
-            rule=criterion.rule,
-            measured_allowance=criterion.measured_allowance,
-            # A choice carries its answers and the ones that pass (JSON: lists, in order).
-            choices=[list(pair) for pair in criterion.choices],
-            passing=sorted(criterion.passing),
-            position=position,
-        )
-    return checklist
 
 
 def seed_league_checklist(league: League, template_key: str) -> ChecklistTemplate:
@@ -126,7 +126,8 @@ def _free_name(tournament, name: str) -> str:
     if ChecklistTemplate.objects.filter(
         tournament=tournament, name__iexact=name, archived=False
     ).exists():
-        raise ValueError(f"The tournament already has a checklist called {name}.")
+        owner = "The tournament" if tournament is not None else "The library"
+        raise ValueError(f"{owner} already has a checklist called {name}.")
     return name
 
 

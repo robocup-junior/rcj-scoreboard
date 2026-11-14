@@ -5,8 +5,8 @@ from django.urls import reverse
 
 from inspection.library import bundled, import_bundled
 from inspection.models import ChecklistItem, ChecklistTemplate
-from inspection.templates_lib import copy_to_tournament, library_rows
-from inspection.tests.factories import InspectionFactory
+from inspection.templates_lib import copy_to_tournament, library_rows, update_from_library
+from inspection.tests.factories import ChecklistTemplateFactory, InspectionFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -135,3 +135,60 @@ def test_empty_library_links_site_admins_to_it(admin_client, tournament):
     )
     page = admin_client.get(url).content.decode()
     assert LIBRARY in page
+
+
+def test_update_from_library_replaces_items_and_keeps_old_versions(tournament):
+    import_bundled()
+    row = site_rows().get(name="Rescue Line")
+    [copy] = copy_to_tournament([row], tournament)
+    mine = copy.items.get(key="size_cm")
+    mine.limit = 40
+    mine.save()
+    copy.items.create(key="mine", label="Mine", kind="bool", position=50)
+    copy.items.get(key="no_hazards").delete()
+    edited = copy.current_version()
+    inspection = InspectionFactory(checklist_version=edited)
+    update_from_library(copy)
+    assert [i.as_dict() for i in copy.items.all()] == [i.as_dict() for i in row.items.all()]
+    assert copy.source == row
+    assert copy.current_version().pk != edited.pk
+    inspection.refresh_from_db()
+    assert inspection.checklist_version == edited
+    edited.refresh_from_db()
+    assert next(r for r in edited.items if r["key"] == "size_cm")["limit"] == 40
+    assert any(r["key"] == "mine" for r in edited.items)
+
+
+def test_update_from_library_needs_a_source(tournament):
+    with pytest.raises(ValueError, match="not copied from the library"):
+        update_from_library(ChecklistTemplateFactory(tournament=tournament))
+
+
+def test_editor_button_updates_the_copy(host_client, tournament):
+    import_bundled()
+    [copy] = copy_to_tournament([site_rows().get(name="Rescue Maze")], tournament)
+    url = reverse(
+        "soccer:inspection_checklist_edit", kwargs={"slug": tournament.slug, "pk": copy.pk}
+    )
+    assert "Update from the library" in host_client.get(url).content.decode()
+    item = copy.items.get(key="size_cm")
+    item.limit = 99
+    item.save()
+    response = host_client.post(url, {"action": "update_from_library"})
+    assert response.status_code == 302
+    assert copy.items.get(key="size_cm").limit == 25.0
+    blank = ChecklistTemplateFactory(tournament=tournament)
+    other = reverse(
+        "soccer:inspection_checklist_edit", kwargs={"slug": tournament.slug, "pk": blank.pk}
+    )
+    assert "Update from the library" not in host_client.get(other).content.decode()
+    assert host_client.post(other, {"action": "update_from_library"}).status_code == 400
+
+
+def test_library_duplicate_name_says_library(admin_client):
+    import_bundled()
+    row = site_rows().get(name="Rescue Line")
+    edit = reverse("inspection:library_edit", kwargs={"pk": row.pk})
+    response = admin_client.post(edit, {"action": "rename", "name": "Rescue Maze"})
+    assert response.status_code == 400
+    assert "The library already has a checklist called Rescue Maze." in response.content.decode()

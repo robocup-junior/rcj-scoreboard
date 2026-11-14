@@ -1,37 +1,40 @@
-"""Inspection checklists as data (P-S11a): seeded from the rulebook templates with today's keys,
-and a version row only when the content changed."""
+"""Inspection checklists as data (P-S11a): copied from the site library with its keys, and a
+version row only when the content changed."""
 
 import pytest
 from django.db import IntegrityError, transaction
 
 from core.tests.factories import LeagueFactory, TournamentFactory
 from inspection.checklists import seed_checklist, seed_league_checklist
-from inspection.criteria import TEMPLATES, template_for
-from inspection.models import ChecklistTemplate, ChecklistVersion
+from inspection.models import ChecklistTemplate, ChecklistVersion, LeagueInspection
+from inspection.tests.factories import criteria_for
 
 pytestmark = pytest.mark.django_db
 
 
-@pytest.mark.parametrize("template_key", sorted(TEMPLATES))
-def test_seeding_a_template_keeps_todays_criterion_keys(tournament, template_key):
+@pytest.mark.parametrize("template_key", [c.value for c in LeagueInspection.Category])
+def test_seeding_a_template_keeps_the_library_criterion_keys(tournament, template_key):
     checklist = seed_checklist(tournament, template_key)
     items = list(checklist.items.all())
-    assert [item.key for item in items] == [c.key for c in template_for(template_key)]
+    expected = criteria_for(template_key)
+    assert [item.key for item in items] == [c.key for c in expected]
     assert checklist.template_key == template_key
-    # Every seeded check comes back as exactly today's Criterion.
-    assert [item.criterion() for item in items] == list(template_for(template_key))
+    # Every seeded check comes back as exactly the library's Criterion.
+    assert [item.criterion() for item in items] == list(expected)
     assert [item.position for item in items] == list(range(len(items)))
+
+
+def test_seeding_loads_the_library_when_it_is_empty(tournament):
+    assert not ChecklistTemplate.objects.filter(tournament__isnull=True).exists()
+    checklist = seed_checklist(tournament, "vision")
+    assert checklist.source is not None and checklist.source.tournament is None
 
 
 def test_the_checklist_knows_its_sport_and_name(tournament):
     soccer = seed_checklist(tournament, "vision")
     rescue = seed_checklist(tournament, "rescue", "Rescue checklist")
     assert (soccer.name, soccer.sport) == ("Soccer Vision", "soccer")
-    assert (rescue.name, rescue.sport, rescue.items.count()) == (
-        "Rescue checklist",
-        "rescue",
-        0,
-    )
+    assert (rescue.name, rescue.sport, rescue.items.count()) == ("Rescue checklist", "rescue", 6)
 
 
 def test_a_league_gets_its_own_copy_named_after_it(tournament):
@@ -109,7 +112,7 @@ def test_a_choice_item_keeps_its_answers_and_the_ones_that_pass(tournament):
     assert [value for value, _ in kicker.choices] == ["yes", "no", "none"]
     assert set(kicker.passing) == {"yes", "none"}
     assert kicker.criterion() == next(
-        c for c in template_for("vision") if c.key == "kicker_compliant"
+        c for c in criteria_for("vision") if c.key == "kicker_compliant"
     )
     version = checklist.current_version()
     assert any(

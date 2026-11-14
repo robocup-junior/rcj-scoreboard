@@ -2,13 +2,13 @@ from django import forms
 from django.core.files.uploadedfile import SimpleUploadedFile
 from PIL import Image
 
+from inspection.checklists import rulebook_criteria
 from inspection.criteria import (
     BATTERY,
     BOOL,
     CELL_TYPES,
     CHOICE,
     MAX_BATTERY_CELLS,
-    TEMPLATES,
     resolve_battery,
 )
 from inspection.models import Inspection, Photo
@@ -142,7 +142,7 @@ def build_inspection_form_class(category: str, checklist=None):
         notices = [_Notice(item.label) for item in items if item.active and item.kind == "notice"]
         switched_off = [c for c in (item.criterion() for item in items if not item.active) if c]
     else:
-        criteria, notices, switched_off = list(TEMPLATES.get(category, ())), [], []
+        criteria, notices, switched_off = rulebook_criteria(category), [], []
     fields = {}
     for crit in criteria:
         key = f"crit_{crit.key}"

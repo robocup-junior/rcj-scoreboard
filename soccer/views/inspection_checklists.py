@@ -17,7 +17,12 @@ from core.models import League
 from core.roles import Cap
 from inspection import checklists as lists
 from inspection.models import ChecklistTemplate, InspectionPoint
-from inspection.templates_lib import copy_to_tournament, library_rows
+from inspection.templates_lib import (
+    copy_one,
+    copy_to_tournament,
+    library_rows,
+    update_from_library,
+)
 
 KINDS = {"template": "From a template", "copy": "Copy of an existing checklist", "blank": "Blank"}
 SUBLINES = {
@@ -159,11 +164,8 @@ class ChecklistCreateView(_Base):
             raise ValueError("Pick a template.")
         name = " ".join(data.get("name", "").split())
         if name:
-            name = lists._free_name(self.tournament, name)
+            return copy_one(row, self.tournament, lists._free_name(self.tournament, name))
         [checklist] = copy_to_tournament([row], self.tournament)
-        if name:
-            checklist.name = name
-            checklist.save(update_fields=["name"])
         return checklist
 
 
@@ -179,6 +181,7 @@ class ChecklistEditView(_Base):
             items=list(checklist.items.order_by("position", "pk")),
             users=lists.used_by(checklist),
             addable=lists.ADDABLE_KINDS,
+            update_source=checklist.source,
             error=kwargs.get("error", ""),
         )
         return ctx
@@ -190,7 +193,11 @@ class ChecklistEditView(_Base):
         checklist = self.checklist()
         self.require_change(checklist)
         try:
-            message = lists.apply_edit_action(checklist, request.POST)
+            if request.POST.get("action") == "update_from_library":
+                update_from_library(checklist)
+                message = f"Updated from {checklist.source.name} in the library."
+            else:
+                message = lists.apply_edit_action(checklist, request.POST)
         except KeyError:
             return HttpResponseBadRequest("Unknown action.")
         except (ValueError, TypeError) as exc:

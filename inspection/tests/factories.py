@@ -5,7 +5,23 @@ import datetime
 import factory
 
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
-from inspection.models import Inspection
+from inspection.library import bundled
+from inspection.models import ChecklistItem, Inspection
+
+
+def criteria_for(category: str) -> tuple:
+    """The checks the bundled library has for the rulebook ``category`` (empty when it has no
+    template, like OnStage)."""
+    entry = next((t for t in bundled() if t["template_key"] == category), None)
+    fields = ("key", "label", "kind", "unit", "limit", "expected", "rule", "measured_allowance")
+    return tuple(
+        ChecklistItem(
+            **{f: item[f] for f in fields},
+            choices=item["choices"],
+            passing=item["passing"],
+        ).criterion()
+        for item in (entry["items"] if entry else ())
+    )
 
 
 class LeagueInspectionFactory(factory.django.DjangoModelFactory):
