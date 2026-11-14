@@ -134,6 +134,20 @@ def test_a_new_inspection_for_the_same_match(inspector, team, stage):
     assert Inspection.objects.get(for_match=match).result == "fail"
 
 
+def test_an_identical_new_inspection_is_still_in_the_audit_log(inspector, team, league):
+    # A checklist with no items: the same inspector records the same result twice. Nothing
+    # but the time differs, and the second inspection must still leave an entry.
+    LeagueInspectionProfileFactory(league=league, category="rescue", robots_per_team=1)
+    assert inspector.post(robot_url(team), {"result": "pass"}).status_code == 302
+    assert inspector.post(robot_url(team), {"result": "pass"}).status_code == 302
+    record = Inspection.objects.get()
+    entries = LogEntry.objects.get_for_object(record)
+    assert [e.action for e in entries.order_by("pk")] == [
+        LogEntry.Action.CREATE,
+        LogEntry.Action.UPDATE,
+    ]
+
+
 # clause: IN-04.ro-5
 def test_only_the_current_record_counts(inspector, team, stage, profile):
     match = MatchFactory(stage=stage, home_team=team)

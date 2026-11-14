@@ -450,6 +450,9 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
             if point is not None:  # the inspection point it was recorded at
                 defaults["point"] = point
             defaults.update(cleared_at=None, cleared_by=None, cleared_how="", clear_note="")
+            # Set here, not left to auto_now: auditlog compares before auto_now applies, so a
+            # new inspection with the same values as the old one would leave no entry.
+            defaults["updated_at"] = timezone.now()
             if match is not None:  # one full inspection per robot and match
                 inspection, _ = Inspection.objects.update_or_create(
                     robot=self.robot,
