@@ -5,11 +5,11 @@ import json
 import pytest
 from django.urls import reverse
 
-from core.models import League, TournamentMembership
+from core.models import League
 from core.tests.factories import LeagueFactory, UserFactory
 from documents.models import Document, DocumentType
 from documents.scoring import document_max_points
-from documents.tests.factories import ensure_site_library
+from documents.tests.factories import ensure_site_library, login_host
 from documents.types import add_document, copy_to_tournament, update_from_template
 
 pytestmark = pytest.mark.django_db
@@ -31,14 +31,6 @@ def _site(name):
     return DocumentType.objects.get(tournament__isnull=True, name=name)
 
 
-def _login(client, tournament, *, superuser=False):
-    user = UserFactory(is_superuser=superuser, is_staff=superuser)
-    if not superuser:
-        TournamentMembership.objects.create(user=user, tournament=tournament, role="host")
-    client.force_login(user)
-    return user
-
-
 def test_the_bundled_library_has_the_soccer_2026_types():
     ensure_site_library()
     types = DocumentType.objects.filter(tournament__isnull=True, year=2026, audience="soccer")
@@ -57,7 +49,7 @@ def test_the_bundled_library_has_the_soccer_2026_types():
 
 def test_only_superuser_edits_site_library(client, tournament):
     poster = _site(POSTER)
-    _login(client, tournament)
+    login_host(client, tournament)
     edit = reverse("documents:type_edit", kwargs={"pk": poster.pk})
     assert client.get(reverse("documents:types")).status_code == 403
     assert client.post(edit, {"name": "Hacked"}).status_code == 403
@@ -72,7 +64,7 @@ def test_only_superuser_edits_site_library(client, tournament):
 
 def test_copy_from_library_creates_editable_tournament_copies(client, tournament):
     poster, video = _site(POSTER), _site("Short-form video")
-    _login(client, tournament)
+    login_host(client, tournament)
     url = reverse("documents:tournament_types", kwargs={"slug": tournament.slug})
     for site in (poster, video):
         response = client.post(url, {"action": "copy", "type": site.pk})
@@ -141,7 +133,7 @@ def test_editing_type_leaves_documents_unchanged(tournament, league):
 
 
 def test_new_league_gets_no_documents_or_types_by_itself(client, tournament):
-    _login(client, tournament)
+    login_host(client, tournament)
     client.post(
         reverse("tournament:league_create", kwargs={"slug": tournament.slug}),
         {
@@ -160,7 +152,7 @@ def test_new_league_gets_no_documents_or_types_by_itself(client, tournament):
 
 
 def test_the_type_pages_render_for_hosts_and_the_superuser(client, tournament):
-    _login(client, tournament)
+    login_host(client, tournament)
     copy_to_tournament([_site(POSTER)], tournament)
     page = client.get(reverse("documents:tournament_types", kwargs={"slug": tournament.slug}))
     html = page.content.decode()
@@ -229,7 +221,7 @@ def test_a_committee_cannot_file_a_type_under_another_sport(client, tournament):
 
 
 def test_the_template_edit_page_is_the_document_settings_form(client, tournament):
-    _login(client, tournament)
+    login_host(client, tournament)
     copy = copy_to_tournament([_site(POSTER)], tournament)[0]
     url = reverse("documents:tournament_type_edit", kwargs={"slug": tournament.slug, "pk": copy.pk})
     html = client.get(url).content.decode()
@@ -286,7 +278,7 @@ _RUBRIC = [
 def test_the_template_editor_has_the_rubric_as_a_tab_and_saves_it_with_the_settings(
     client, tournament
 ):
-    _login(client, tournament)
+    login_host(client, tournament)
     copy = copy_to_tournament([_site(POSTER)], tournament)[0]
     edit = _edit_url(tournament, copy)
     page = client.get(edit + "?tab=rubric")
@@ -305,7 +297,7 @@ def test_the_template_editor_has_the_rubric_as_a_tab_and_saves_it_with_the_setti
 
 
 def test_a_template_save_without_rubric_json_keeps_the_rubric(client, tournament):
-    _login(client, tournament)
+    login_host(client, tournament)
     copy = copy_to_tournament([_site("Poster")], tournament)[0]
     before = copy.rubric
 
@@ -317,7 +309,7 @@ def test_a_template_save_without_rubric_json_keeps_the_rubric(client, tournament
 
 
 def test_an_invalid_template_rubric_saves_nothing(client, tournament):
-    _login(client, tournament)
+    login_host(client, tournament)
     copy = copy_to_tournament([_site("Poster")], tournament)[0]
     before, name = copy.rubric, copy.name
 
@@ -356,7 +348,7 @@ def test_committee_cannot_edit_other_sport_template(client, tournament):
 
 
 def test_the_for_select_lists_everyone_then_the_sports_in_sidebar_order(client, tournament):
-    _login(client, tournament)
+    login_host(client, tournament)
     mine = DocumentType.objects.create(tournament=tournament, name="A form")
     page = client.get(
         reverse("documents:tournament_type_edit", kwargs={"slug": tournament.slug, "pk": mine.pk})
@@ -375,7 +367,7 @@ def test_the_for_select_lists_everyone_then_the_sports_in_sidebar_order(client, 
 
 
 def test_a_template_saves_score_mode_and_max_length(client, tournament):
-    _login(client, tournament)
+    login_host(client, tournament)
     mine = DocumentType.objects.create(tournament=tournament, name="A form")
     edit = _edit_url(tournament, mine)
     data = _edit_data(mine, score_mode="normalized", max_length=500)
@@ -396,7 +388,7 @@ def test_max_length_is_copied_from_a_template_to_its_document(tournament, league
 
 
 def test_a_template_refuses_an_unknown_file_format_and_a_file_hand_in_needs_one(client, tournament):
-    _login(client, tournament)
+    login_host(client, tournament)
     mine = DocumentType.objects.create(tournament=tournament, name="A form")
     edit = _edit_url(tournament, mine)
     response = client.post(edit, _edit_data(mine, hand_in="file", formats="pdf, exe"))
@@ -412,7 +404,7 @@ def test_a_template_refuses_an_unknown_file_format_and_a_file_hand_in_needs_one(
 
 
 def test_an_unscored_template_does_not_count_toward_the_ranking(client, tournament):
-    _login(client, tournament)
+    login_host(client, tournament)
     mine = DocumentType.objects.create(tournament=tournament, name="A form")
     data = _edit_data(mine, unscored="on", counts_toward_ranking="on")
     assert client.post(_edit_url(tournament, mine), data).status_code == 302
@@ -421,7 +413,7 @@ def test_an_unscored_template_does_not_count_toward_the_ranking(client, tourname
 
 
 def test_a_new_template_prefills_the_usual_file_formats(client, tournament):
-    _login(client, tournament)
+    login_host(client, tournament)
     mine = DocumentType.objects.create(tournament=tournament, name="A form")
     form = client.get(_edit_url(tournament, mine)).context["form"]
     assert form["formats"].value() == "pdf, png, jpg, webp, mp4, zip"

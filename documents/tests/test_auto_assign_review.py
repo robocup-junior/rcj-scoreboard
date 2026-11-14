@@ -5,7 +5,7 @@ from auditlog.models import LogEntry
 from django.contrib.messages import get_messages
 from django.urls import reverse
 
-from core.models import TeamContact, TournamentMembership
+from core.models import TeamContact
 from core.roles import REVIEWER_ROLES
 from core.tests.factories import (
     LeagueFactory,
@@ -14,7 +14,6 @@ from core.tests.factories import (
     VolunteerAssignmentFactory,
     VolunteerFactory,
     VolunteerRoleFactory,
-    add_member,
     add_staff,
 )
 from documents.auto_assign import build_proposal, eligible_reviewers
@@ -23,6 +22,7 @@ from documents.tests.factories import (
     DocumentFactory,
     ReviewAssignmentFactory,
     ReviewBlockFactory,
+    login_host,
 )
 
 pytestmark = pytest.mark.django_db
@@ -219,16 +219,12 @@ def _url(tournament):
     return reverse("documents:reviewers", kwargs={"slug": tournament.slug})
 
 
-def _host(client, tournament):
-    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
-
-
 def test_the_preview_shows_the_proposal_and_saves_nothing(client):
     tournament, _unused, document, _blocks, volunteers, teams = _soccer_world(reviewers=2)
     volunteers[0].review_time = 5
     volunteers[0].preferred_roles = [_wish("Document reviewer", None)]
     volunteers[0].save()
-    _host(client, tournament)
+    login_host(client, tournament)
 
     page = client.post(_url(tournament), {"action": "auto_preview", "document": document.pk})
 
@@ -242,7 +238,7 @@ def test_the_preview_shows_the_proposal_and_saves_nothing(client):
 
 def test_applying_writes_every_section_audited_and_a_rerun_adds_nothing(client):
     tournament, _unused, document, blocks, _volunteers, _teams = _soccer_world()
-    _host(client, tournament)
+    login_host(client, tournament)
     post = {"action": "auto_apply", "document": document.pk}
 
     resp = client.post(_url(tournament), post)
@@ -263,7 +259,7 @@ def test_applying_recomputes_and_ignores_posted_proposals(client):
     tournament, _unused, document, _blocks, volunteers, teams = _soccer_world(
         reviewers=3, teams=1, sections=1
     )
-    _host(client, tournament)
+    login_host(client, tournament)
     from documents.models import Reviewer
 
     stranger = Reviewer.objects.get(user=volunteers[0].user)

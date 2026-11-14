@@ -3,10 +3,16 @@
 import pytest
 from django.urls import reverse
 
-from core.models import League, StaffGrant, TournamentMembership
+from core.models import League, StaffGrant
 from core.tests.factories import LeagueFactory, UserFactory
 from documents.models import Document, DocumentType
-from documents.tests.factories import SITE_TYPE_NAMES, seed_item, seed_standard, tournament_type
+from documents.tests.factories import (
+    SITE_TYPE_NAMES,
+    login_host,
+    seed_item,
+    seed_standard,
+    tournament_type,
+)
 from documents.types import add_document
 
 pytestmark = pytest.mark.django_db
@@ -22,16 +28,6 @@ _LEAGUE_FORM = {
 }
 
 
-def _login(client, tournament, role=None):
-    user = UserFactory()
-    if role:
-        StaffGrant.objects.create(user=user, tournament=tournament, role=role)
-    else:
-        TournamentMembership.objects.create(user=user, tournament=tournament, role="host")
-    client.force_login(user)
-    return user
-
-
 def _detail(league):
     return reverse(
         "tournament:league_detail",
@@ -40,7 +36,7 @@ def _detail(league):
 
 
 def test_creating_a_soccer_league_creates_no_items(client, tournament):
-    _login(client, tournament)
+    login_host(client, tournament)
     url = reverse("tournament:league_create", kwargs={"slug": tournament.slug})
     client.post(url, _LEAGUE_FORM, follow=True)
     league = League.objects.get(tournament=tournament, abbrev="SOC")
@@ -72,7 +68,7 @@ def test_add_document_offers_the_tournament_types_not_the_site_library(tournamen
 def test_a_template_adds_again_without_a_name_and_stays_on_the_hub(
     client, tournament, league, hub_url
 ):
-    _login(client, tournament)
+    login_host(client, tournament)
     template = tournament_type(tournament, "tdp")
     post = {"action": "add_item", "league": league.pk, "type": template.pk, "name": "  "}
     responses = [client.post(hub_url, post) for _ in range(3)]
@@ -90,7 +86,7 @@ def test_a_template_adds_again_without_a_name_and_stays_on_the_hub(
 def test_add_item_from_a_template_and_blank_and_duplicate_names(
     client, tournament, league, hub_url
 ):
-    _login(client, tournament)
+    login_host(client, tournament)
     seed_standard(league)
     Document.objects.filter(league=league, type__name=SITE_TYPE_NAMES["video"]).delete()
     client.post(
@@ -128,7 +124,7 @@ def test_add_document_offers_everyone_and_own_sport_templates_only(tournament):
 
 
 def test_the_hub_offers_each_league_its_own_templates(client, tournament, league, hub_url):
-    _login(client, tournament)
+    login_host(client, tournament)
     rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
     DocumentType.objects.create(tournament=tournament, name="For rescue", audience="rescue")
     DocumentType.objects.create(tournament=tournament, name="For soccer", audience="soccer")
@@ -146,7 +142,7 @@ def test_the_hub_offers_each_league_its_own_templates(client, tournament, league
 
 
 def test_a_document_must_have_a_name_in_the_editor(client, tournament, league):
-    _login(client, tournament)
+    login_host(client, tournament)
     config, _ = seed_item(league, "poster")
     url = reverse(
         "documents:settings",
@@ -169,7 +165,7 @@ def test_a_document_must_have_a_name_in_the_editor(client, tournament, league):
 
 
 def test_no_created_together_choice(client, tournament, league):
-    _login(client, tournament)
+    login_host(client, tournament)
     config, _ = seed_item(league, "poster")
     url = reverse(
         "documents:settings",
@@ -182,7 +178,7 @@ def test_no_created_together_choice(client, tournament, league):
 def test_team_access_keeps_enabled_and_public_columns(client, tournament, league):
     from core.tests.factories import TeamFactory
 
-    _login(client, tournament)
+    login_host(client, tournament)
     config, _ = seed_item(league, "poster")
     team = TeamFactory(league=league, name="Alpha")
     url = reverse(
@@ -237,7 +233,7 @@ def test_a_blank_document_and_a_blank_template_start_the_same(tournament, league
 
 
 def test_the_document_and_template_editors_share_their_fields(client, tournament, league):
-    _login(client, tournament)
+    login_host(client, tournament)
     config, _ = seed_item(league, "poster")
     copy = tournament_type(tournament, "poster")
     doc = client.get(

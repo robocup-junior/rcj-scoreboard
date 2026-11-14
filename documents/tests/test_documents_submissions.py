@@ -7,9 +7,8 @@ from django.urls import reverse
 
 from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
-from documents.models import Submission
 from documents.submissions import filter_rows, submission_rows
-from documents.tests.factories import SITE_TYPE_NAMES, seed_standard
+from documents.tests.factories import SITE_TYPE_NAMES, SubmissionFactory, seed_standard
 
 pytestmark = pytest.mark.django_db
 
@@ -36,7 +35,7 @@ def _key(document):
 
 def _hand_in(team, template_key, *, late=False):
     config = team.league.documents.get(type__name=SITE_TYPE_NAMES[template_key])
-    return Submission.objects.create(
+    return SubmissionFactory(
         team=team,
         document=config,
         submitted_at=datetime.datetime(2027, 3, 1, tzinfo=datetime.UTC),

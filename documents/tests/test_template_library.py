@@ -6,7 +6,6 @@ import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
-from core.models import TournamentMembership
 from core.tests.factories import UserFactory
 from documents.library import (
     BUNDLED,
@@ -16,7 +15,7 @@ from documents.library import (
     import_library,
 )
 from documents.models import Document, DocumentType
-from documents.tests.factories import ensure_site_library, tournament_type
+from documents.tests.factories import ensure_site_library, login_host, tournament_type
 from documents.types import add_document, copy_to_tournament
 
 pytestmark = pytest.mark.django_db
@@ -35,12 +34,6 @@ def _upload(data):
 
 def _superuser(client):
     client.force_login(UserFactory(is_superuser=True, is_staff=True))
-
-
-def _host(client, tournament):
-    user = UserFactory()
-    TournamentMembership.objects.create(user=user, tournament=tournament, role="host")
-    client.force_login(user)
 
 
 def _site_count():
@@ -149,7 +142,7 @@ def test_a_file_that_is_not_json_or_missing_is_refused(client):
 
 
 def test_only_the_superuser_imports_or_exports(client, tournament):
-    _host(client, tournament)
+    login_host(client, tournament)
     assert client.post(SITE, _upload(_bundled())).status_code == 403
     assert client.get(reverse("documents:types_export")).status_code == 403
     assert _site_count() == 0
@@ -162,7 +155,7 @@ def _types_url(tournament):
 def test_the_library_table_copies_one_template_and_then_links_to_the_copy(client, tournament):
     import_bundled()
     poster = DocumentType.objects.get(tournament__isnull=True, name="Poster")
-    _host(client, tournament)
+    login_host(client, tournament)
     html = client.get(_types_url(tournament)).content.decode()
     assert "Copy to tournament" in html and "Edit original" not in html
     client.post(_types_url(tournament), {"action": "copy", "type": poster.pk})
@@ -219,7 +212,7 @@ def test_update_from_library_confirms_then_replaces_the_copy_but_not_documents(
     site.save()
     copy.name, copy.max_file_mb = "Our poster", 3
     copy.save()
-    _host(client, tournament)
+    login_host(client, tournament)
     url = reverse(
         "documents:tournament_type_update", kwargs={"slug": tournament.slug, "pk": copy.pk}
     )
@@ -239,7 +232,7 @@ def test_update_from_library_confirms_then_replaces_the_copy_but_not_documents(
 
 def test_a_template_of_the_tournaments_own_has_no_update_from_library(client, tournament):
     own = DocumentType.objects.create(tournament=tournament, name="Mine", blocks=[])
-    _host(client, tournament)
+    login_host(client, tournament)
     url = reverse(
         "documents:tournament_type_update", kwargs={"slug": tournament.slug, "pk": own.pk}
     )
@@ -254,7 +247,7 @@ def test_update_from_template_pulls_the_copys_current_state_into_a_document(
     document = add_document(league, copy)
     copy.max_file_mb = 7
     copy.save()
-    _host(client, tournament)
+    login_host(client, tournament)
     hub = reverse("documents:hub", kwargs={"slug": tournament.slug})
     assert "Update from template" in client.get(hub).content.decode()
     url = reverse(

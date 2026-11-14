@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from core.tests.factories import LeagueFactory, TeamFactory, add_staff
 from documents.models import Submission
-from documents.tests.factories import DocumentFactory, ReviewerFactory
+from documents.tests.factories import DocumentFactory, ReviewerFactory, SubmissionFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -36,11 +36,9 @@ def _url(tournament, **query):
 
 
 def _submit(team, document, answers):
-    submission = Submission.objects.create(
+    return SubmissionFactory(
         team=team, document=document, answers=answers, submitted_at=timezone.now()
     )
-    submission.record_version()
-    return submission
 
 
 @pytest.fixture

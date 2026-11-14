@@ -295,6 +295,17 @@ def post_review_submit(client, url, submission):
     )
 
 
+def login_host(client, tournament, **user_fields):
+    """Sign ``client`` in as a new host of ``tournament``; returns the user."""
+    from core.models import TournamentMembership
+    from core.tests.factories import UserFactory
+
+    user = UserFactory(**user_fields)
+    TournamentMembership.objects.create(user=user, tournament=tournament, role="host")
+    client.force_login(user)
+    return user
+
+
 def hand_in(submission, at=None, late=False):
     """Hand a draft in as it is now (answers and files): stamp it and keep the version Submit
     keeps. For a draft made earlier whose files are stored afterwards; otherwise pass
