@@ -1,7 +1,7 @@
 // Runs the shipped static/js/review_form.js (buildSend, statusText) with PortalForm.createAutosave
 // against a fake fetch: retries with backoff, network errors, auth, 409 and independent items.
 const path = require('node:path');
-const {createAutosave} = require(path.resolve(__dirname, '../../../static/js/portal_form.js'));
+const {createAutosave} = require(path.resolve(__dirname, '../../../static/js/autosave.js'));
 const {buildSend, statusText, rangeFor, keyToScore, submitDialog, showRangesDefault} = require(path.resolve(__dirname, '../../../static/js/review_form.js'));
 
 function make(replies) {
@@ -14,7 +14,8 @@ function make(replies) {
     const r = replies.shift();
     if (r && r.redirected) return Promise.resolve({status: 200, redirected: true, json: () => Promise.reject(new Error('html'))});
     if (r === 'network') return Promise.reject(new TypeError('offline'));
-    return Promise.resolve({status: r.status, json: () => Promise.resolve(r.data || {})});
+    const type = r.html ? 'text/html' : 'application/json';
+    return Promise.resolve({status: r.status, headers: {get: () => type}, json: () => r.html ? Promise.reject(new Error('html')) : Promise.resolve(r.data || {})});
   };
   const saver = createAutosave({
     send: buildSend({fetch, url: '/save/', csrf: () => 'tok'}),
@@ -76,11 +77,16 @@ const tick = () => new Promise(r => setTimeout(r, 0));
 
   // 403 and 423 are final: no retry, the reason is shown. A redirect to sign-in is auth.
   for (const [code, name] of [[403, 'forbidden'], [423, 'archived']]) {
-    t = make([{status: code}, ok]);
+    t = make([{status: code, data: {error: 'x'}}, ok]);
     t.saver.init('q:1', null, '');
     await t.saver.change('q:1', 2, true);
     out[name] = {refused: t.refused, timers: t.timers.length, calls: t.calls.length};
   }
+  // A CSRF failure is an HTML 403: not "no longer assigned"; it is retried as an auth failure.
+  t = make([{status: 403, html: true}, ok]);
+  t.saver.init('q:1', null, '');
+  await t.saver.change('q:1', 2, true);
+  out.csrf403 = {refused: t.refused, state: t.states[t.states.length - 1], timers: t.timers.length};
   t = make([{redirected: true}]);
   t.saver.init('q:1', null, '');
   await t.saver.change('q:1', 2, true);

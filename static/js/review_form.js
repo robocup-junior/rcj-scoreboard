@@ -2,7 +2,7 @@
  * The review page's saving (templates/documents/review_form.html).
  *
  * Every score and comment is one autosave item (`q:<question id>`, `c:<block id>`, `c:overall`)
- * kept by `PortalForm.createAutosave` (static/js/portal_form.js): a failed save (network, 5xx,
+ * kept by `Autosave.createAutosave` (static/js/autosave.js): a failed save (network, 5xx,
  * expired session) keeps the value on the page and is retried with growing waits; a refused one
  * (400) stays marked until it changes; "submitted meanwhile" (409) stops saving and says why.
  * A click on a score saves at once; comment text after the delay and when it loses focus;
@@ -18,6 +18,8 @@
  */
 (function (root) {
   "use strict";
+
+  var Autosave = typeof module !== "undefined" && module.exports ? require("./autosave.js") : root.Autosave;
 
   var STATUS = {
     saving: "Saving…",
@@ -35,39 +37,30 @@
     return STATUS[summary] || STATUS.saved;
   }
 
+  function isJson(res) {
+    var type = res && res.headers && res.headers.get("content-type");
+    return !!type && type.indexOf("application/json") === 0;
+  }
+
   /** `send(key, value)` for createAutosave: POST one item as JSON, answer {status, data}. The
    * newest version the page shows (`options.version()`, optional) goes along, so the server can
    * refuse the save that would record a version the reviewer never saw. */
   function buildSend(options) {
     return function (key, value) {
       var kind = key.charAt(0) === "q" ? "score" : "comment";
-      return options
-        .fetch(options.url, {
-          method: "POST",
-          credentials: "same-origin",
-          keepalive: options.keepalive ? options.keepalive() : false,
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json",
-            "X-CSRFToken": options.csrf(),
-          },
-          body: JSON.stringify({
-            kind: kind,
-            key: key.slice(2),
-            value: value,
-            version: options.version ? options.version() : undefined,
-          }),
-        })
+      return Autosave.postJson(options.url, {
+        kind: kind,
+        key: key.slice(2),
+        value: value,
+        version: options.version ? options.version() : undefined,
+      }, { fetch: options.fetch, csrf: options.csrf, keepalive: options.keepalive ? options.keepalive() : false })
         .then(function (res) {
           // Not about the value, and trying again cannot help: stop saving (createAutosave
-          // stops on 409) and say why.
-          if (res.status === 403) return { status: 409, data: { error: NO_LONGER } };
+          // stops on 409) and say why. Only the server's own JSON 403 means "not assigned";
+          // a CSRF failure is an HTML 403 and is retried like an expired session.
+          if (res.status === 403 && isJson(res.response)) return { status: 409, data: { error: NO_LONGER } };
           if (res.status === 423) return { status: 409, data: { error: ARCHIVED } };
-          // The session ended: fetch followed the redirect to the sign-in page.
-          if (res.redirected) return { status: 401, data: {} };
-          return res.json().catch(function () { return {}; }).then(function (data) {
-            return { status: res.status, data: data };
-          });
+          return res;
         });
     };
   }
@@ -147,11 +140,6 @@
   }
   root.ReviewForm = api;
 
-  function getCookie(name) {
-    var m = document.cookie.match(new RegExp("(?:^|; )" + name + "=([^;]*)"));
-    return m ? decodeURIComponent(m[1]) : "";
-  }
-
   // The "Show all range descriptions" switch is remembered in this browser (CSS does the hiding).
   function wireShowRanges() {
     var box = document.querySelector("[data-show-ranges]");
@@ -206,11 +194,11 @@
       if (note && note.hasAttribute("data-score-error")) note.remove();
     }
 
-    var saver = root.PortalForm.createAutosave({
+    var saver = Autosave.createAutosave({
       send: buildSend({
         fetch: function (url, init) { return fetch(url, init); },
         url: form.dataset.saveUrl,
-        csrf: function () { return getCookie("csrftoken"); },
+        csrf: function () { return root.rcj.csrf(); },
         version: function () { return form.dataset.version || null; },
         keepalive: function () { return leaving; },
       }),
@@ -435,30 +423,20 @@
         return askSubmit(missingQuestions()).then(function (ok) {
           if (!ok) return null;
           off(true);
-          return fetch(form.dataset.submitUrl, {
-            method: "POST",
-            credentials: "same-origin",
-            headers: {
-              Accept: "application/json",
-              "Content-Type": "application/json",
-              "X-CSRFToken": getCookie("csrftoken"),
-            },
-            // The newest version this page shows: the server refuses when the team has since
-            // handed in a newer one, so the reviewer never submits over changes they did not see.
-            body: JSON.stringify({ version: form.dataset.version || null }),
-          }).then(function (res) {
-            return res.json().catch(function () { return {}; }).then(function (data) {
-              if (res.status === 200) {
-                navigating = true;
-                if (andNext && data.next_url) window.location.assign(data.next_url);
-                else window.location.reload();
-                return null;
-              }
-              off(false);
-              if (res.status === 400 && data.missing) return askSubmit(data.missing);
-              say(data.error || "Could not submit. Try again.", true);
+          // The newest version this page shows: the server refuses when the team has since
+          // handed in a newer one, so the reviewer never submits over changes they did not see.
+          return Autosave.postJson(form.dataset.submitUrl, { version: form.dataset.version || null }).then(function (res) {
+            var data = res.data;
+            if (res.status === 200) {
+              navigating = true;
+              if (andNext && data.next_url) window.location.assign(data.next_url);
+              else window.location.reload();
               return null;
-            });
+            }
+            off(false);
+            if (res.status === 400 && data.missing) return askSubmit(data.missing);
+            say(res.status === 401 ? "Not submitted: sign in again." : data.error || "Could not submit. Try again.", true);
+            return null;
           });
         });
       }).catch(function () {
@@ -478,7 +456,7 @@
   function start() {
     wireShowRanges();
     var form = document.querySelector("[data-review-form]");
-    if (form && root.PortalForm) init(form);
+    if (form && Autosave) init(form);
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();

@@ -193,6 +193,9 @@ def test_the_shipped_form_script_debounces_flushes_and_flags_conflicts():
     # Server errors and an expired session are retried, doubling the wait; a refused answer is not.
     assert state["retryWait1"] == 2000 and state["retryWait2"] == 4000 and state["sent500"] == 2
     assert state["finalState"] == "auth" and state["recovered"] == "saved"
+    # A redirect to the login page (session ended) is never a save.
+    assert state["expiredState"] == "auth" and state["expiredSaved"] is False
+    assert state["expiredSent"] == ["tok"]
     assert state["revisionAfterRetry"] == "r0"
     assert state["rejectedSentOnce"] == 1 and state["rejectedState"] == "rejected"
     # Two quick edits never overlap; the second carries the revision the first returned.

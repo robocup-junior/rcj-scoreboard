@@ -8,11 +8,6 @@
 (function () {
   "use strict";
 
-  function getCookie(name) {
-    var m = document.cookie.match(new RegExp("(?:^|; )" + name + "=([^;]*)"));
-    return m ? decodeURIComponent(m[1]) : "";
-  }
-
   function formatBytes(n) {
     if (n < 1024) return n + " bytes";
     if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
@@ -110,7 +105,7 @@
       body.append("file", file, file.name);
       var xhr = new XMLHttpRequest();
       xhr.open("POST", widget.dataset.uploadUrl);
-      xhr.setRequestHeader("X-CSRFToken", getCookie("csrftoken"));
+      xhr.setRequestHeader("X-CSRFToken", window.rcj.csrf());
       xhr.setRequestHeader("Accept", "application/json");
       xhr.upload.addEventListener("progress", function (e) {
         if (!e.lengthComputable) return;
@@ -123,7 +118,11 @@
         var data = {};
         try { data = JSON.parse(xhr.responseText); } catch (e) { /* not JSON: a proxy page */ }
         setBusy(false);
-        if (xhr.status === 200) {
+        if (xhr.status === 200 && !data.name) {
+          // A sign-in page, not our answer: the session ended and XHR followed the redirect.
+          progress.hidden = true;
+          showError("Your session ended. Sign in again, then upload the file again.");
+        } else if (xhr.status === 200) {
           var link = widget.querySelector("[data-file-link]");
           link.textContent = data.name;
           link.href = data.url;
@@ -149,24 +148,15 @@
 
     function remove() {
       clearError();
-      fetch(widget.dataset.removeUrl, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-          "X-CSRFToken": getCookie("csrftoken"),
-        },
-        body: JSON.stringify({ question_id: questionId }),
-      }).then(function (res) {
-        return res.json().catch(function () { return {}; }).then(function (data) {
-          if (res.ok) {
-            showPicker(false);
-            answered(false);
-          } else {
-            showError(data.error || "The file could not be removed.");
-          }
-        });
+      window.Autosave.postJson(widget.dataset.removeUrl, { question_id: questionId }).then(function (res) {
+        if (res.status === 200) {
+          showPicker(false);
+          answered(false);
+        } else if (res.status === 401) {
+          showError("Your session ended. Sign in again, then remove the file again.");
+        } else {
+          showError(res.data.error || "The file could not be removed.");
+        }
       }, function () {
         showError("The file could not be removed. Check your connection and try again.");
       });

@@ -1,7 +1,8 @@
 // Runs the shipped static/js/portal_form.js against fakes: the autosave delay, flush on blur and
 // the "Changed by someone else" note on the one question that conflicted.
 const path = require('node:path');
-const {createAutosave, createNotes} = require(path.resolve(__dirname, '../../../static/js/portal_form.js'));
+const {createAutosave, postJson} = require(path.resolve(__dirname, '../../../static/js/autosave.js'));
+const {createNotes} = require(path.resolve(__dirname, '../../../static/js/portal_form.js'));
 
 function fakeEl() {
   return {hidden: true, className: '', children: [], listeners: {}, _text: '',
@@ -132,6 +133,24 @@ const saver = createAutosave({
   await s3.flushAll();
   await new Promise(r => setTimeout(r, 0));
   out.chained = s3sent;
+
+  // An expired session: fetch followed the redirect to the login page (200 HTML). The helper
+  // answers 401, so the autosave reports "auth" and never records a save.
+  const lastStates = [];
+  const sent3 = [];
+  const s4 = createAutosave({
+    send: (qid, value, base) => postJson('/answer/', {question_id: qid, value, base_revision: base}, {
+      csrf: () => 'tok',
+      fetch: (url, init) => { sent3.push(init.headers['X-CSRFToken']); return Promise.resolve({status: 200, redirected: true, json: () => Promise.reject(new Error('html'))}); },
+    }),
+    getDelay: () => 1, setTimer: () => 0, clearTimer() {},
+    on: {state: st => lastStates.push(st), saved: () => { out.savedOnExpiry = true; }},
+  });
+  s4.init('a', '', 'r0');
+  await s4.change('a', 'text', true);
+  out.expiredState = lastStates[lastStates.length - 1];
+  out.expiredSent = sent3;
+  out.expiredSaved = out.savedOnExpiry === true;
 
   console.log(JSON.stringify(out));
 })();

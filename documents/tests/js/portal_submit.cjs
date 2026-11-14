@@ -4,7 +4,8 @@
 const path = require('node:path');
 const {warningText, createDeadlineWatch, submitDialog} =
   require(path.resolve(__dirname, '../../../static/js/portal_submit.js'));
-const {createAutosave, createCloser, formatUnsaved, preview} =
+const {createAutosave} = require(path.resolve(__dirname, '../../../static/js/autosave.js'));
+const {createCloser, formatUnsaved, preview} =
   require(path.resolve(__dirname, '../../../static/js/portal_form.js'));
 
 function fakeClock(startMs) {

@@ -134,27 +134,11 @@
 
   // ---------------------------------------------------------------- the page
 
-  function getCookie(name) {
-    const match = document.cookie.match(new RegExp("(?:^|; )" + name + "=([^;]*)"));
-    return match ? decodeURIComponent(match[1]) : "";
+  function post(url, body) {
+    return root.Autosave.postJson(url, body);
   }
 
-  function post(url, body) {
-    return fetch(url, {
-      method: "POST",
-      credentials: "same-origin",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-        "X-CSRFToken": getCookie("csrftoken"),
-      },
-      body: JSON.stringify(body),
-    }).then(function (res) {
-      return res.json().catch(function () { return {}; }).then(function (data) {
-        return { status: res.status, data: data };
-      });
-    });
-  }
+  const SIGN_IN = "Your session ended, so nothing was changed. Sign in again, then try again; your answers on this page are kept.";
 
   function whenText(iso) {
     return new Date(iso).toLocaleString([], {
@@ -261,6 +245,7 @@
         share.disabled = true;
         shareNote.hidden = true;
         post(form.dataset.shareUrl, { public: wanted }).then(function (res) {
+          if (res.status === 401) throw new Error("Not changed: sign in again.");
           if (res.status !== 200) throw new Error((res.data && res.data.error) || "Could not change sharing.");
           share.checked = res.data.public;
         }).catch(function (err) {
@@ -317,6 +302,10 @@
             await info(check.data.error);
             return;
           }
+          if (check.status === 401) {
+            await info(SIGN_IN);
+            return;
+          }
           if (check.status !== 200) {
             await info((check.data && check.data.error) || "Could not check your answers. Try again.");
             return;
@@ -352,6 +341,10 @@
               if (share && !share.disabled) share.focus();
               else if (note) { note.tabIndex = -1; note.focus(); }
             }
+            return;
+          }
+          if (res.status === 401) {
+            await info(SIGN_IN);
             return;
           }
           if (res.status === 400 && res.data.missing) continue; // an answer went missing meanwhile
