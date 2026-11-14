@@ -46,9 +46,9 @@ class AwardRankingView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
         ctx.update(
             {
                 "ranking": ranking,
-                # rank, team, gameplay and total, plus every material and criterion column
+                # rank, team, gameplay and total, plus every document and criterion column
                 "column_count": 4
-                + len(ranking.material_columns)
+                + len(ranking.document_columns)
                 + len(ranking.criteria)
                 + len(ranking.review_only_columns)
                 + len(ranking.unscored_columns),
