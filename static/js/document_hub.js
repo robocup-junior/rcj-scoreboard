@@ -64,12 +64,11 @@
       }
       var seq = (latest.get(form) || 0) + 1;
       latest.set(form, seq);
-      var token = form.querySelector('input[name="csrfmiddlewaretoken"]');
       fetch(form.getAttribute("action") || window.location.href, {
         method: "POST",
         body: new FormData(form),
         credentials: "same-origin",
-        headers: { Accept: "application/json", "X-CSRFToken": token ? token.value : "", "X-Requested-With": "fetch" },
+        headers: { Accept: "application/json", "X-CSRFToken": window.rcj.csrf(), "X-Requested-With": "fetch" },
       })
         .then(function (response) {
           return response.json().then(

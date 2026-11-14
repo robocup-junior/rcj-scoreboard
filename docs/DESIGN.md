@@ -207,7 +207,7 @@ sport-wide page is one `Tool(...)` line, not template edits:
   sport leaves that sport's slot alone (`core.sports.reorder_sports`).
 - **Overview page** (`core.views.sport.SportOverviewView`,
   `templates/sport/overview.html`): the same view for `rescue:landing` and
-  `soccer:landing`. Tool cards (`.rescue-card-grid`), then one `.sport-league`
+  `soccer:landing`. Tool cards (`.card-link-grid`), then one `.sport-league`
   row per league with its stage pills.
 
 A sport's Volunteers page is the volunteer list fixed to that league type

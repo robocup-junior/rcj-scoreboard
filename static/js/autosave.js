@@ -86,10 +86,10 @@
           q.dirty = !sameValue(q.value, sent);
           if (on.saved) on.saved(qid, res.data);
           if (res.data.conflict && on.conflict) on.conflict(qid, res.data);
-        } else if (res.status === 409) {
+        } else if (res.status === 409 || res.status === 423) {
           stopped = true;
           q.dirty = false;
-          if (on.refused) on.refused((res.data && res.data.error) || "This document is closed.");
+          if (on.refused) on.refused(res.status === 423 ? "The tournament is archived." : (res.data && res.data.error) || "This document is closed.");
         } else if (res.status === 400) {
           // The server read the answer and said no: the person has to change it.
           q.failure = "rejected";

@@ -37,7 +37,7 @@
               {% elif question.type == "input" %}
                 <div class="ql-editor p-0">{{ question.answer|default:"—"|safe }}</div>
               {% else %}
-                <div>{{ question.answer|default:"—" }}</div>
+                <div>{% if question.answer == 0 or question.answer == "0" or question.answer %}{{ question.answer }}{% else %}—{% endif %}</div>
               {% endif %}
             </div>
           {% endif %}

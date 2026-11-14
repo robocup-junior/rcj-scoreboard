@@ -86,14 +86,6 @@
     </form>
   </dialog>
   {% endfor %}
-  <script>
-    document.querySelectorAll("[data-open-dialog]").forEach(function (b) {
-      b.addEventListener("click", function () { document.getElementById(b.dataset.openDialog).showModal(); });
-    });
-    document.querySelectorAll("[data-close-dialog]").forEach(function (b) {
-      b.addEventListener("click", function () { b.closest("dialog").close(); });
-    });
-  </script>
 {% endif %}
 
 <link rel="stylesheet" href="{% static 'css/quill.snow.min.css' %}">
@@ -106,4 +98,5 @@
 <script src="{% static 'js/document_builder.js' %}"></script>
 <script src="{% static 'js/review_builder.js' %}"></script>
 <script src="{% static 'js/editor_tabs.js' %}"></script>
+<script src="{% static 'js/dialogs.js' %}"></script>
 {% endblock %}

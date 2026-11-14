@@ -76,6 +76,18 @@ const saver = createAutosave({
   saver.change('q1', '<p>later</p>', true);
   out.afterRefusal = sent.length;
 
+  // An archived tournament answers 423: the same stop, with its own wording.
+  const archivedSent = [];
+  const archivedSaver = createAutosave({
+    send: (qid, value, base) => { archivedSent.push(qid); return Promise.resolve({status: 423, data: {}}); },
+    getDelay: () => 1, setTimer: () => 0, clearTimer() {},
+    on: {refused: m => { out.archivedMessage = m; }},
+  });
+  archivedSaver.init('a', '', 'r0');
+  await archivedSaver.change('a', 'one', true);
+  await archivedSaver.change('a', 'two', true);
+  out.archivedSent = archivedSent.length;
+
 
   // Failures that are not the answer's fault are retried with growing waits; a 400 is not.
   const t2 = [];

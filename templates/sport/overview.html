@@ -13,12 +13,12 @@
 {% block tournament_content %}
 {% if tools %}
   <div class="rescue-section-label">Shared by every {{ sport.label }} league</div>
-  <div class="rescue-card-grid">
+  <div class="card-link-grid">
     {% for tool in tools %}
-      <a class="rescue-common-card" href="{{ tool.url }}">
-        <div class="rescue-common-card-icon">{{ tool.icon }}</div>
-        <div class="rescue-common-card-title">{{ tool.label }}</div>
-        <div class="rescue-common-card-desc">{{ tool.description }}</div>
+      <a class="card-link" href="{{ tool.url }}">
+        <div class="card-link-icon">{{ tool.icon }}</div>
+        <div class="card-link-title">{{ tool.label }}</div>
+        <div class="card-link-desc">{{ tool.description }}</div>
       </a>
     {% endfor %}
   </div>

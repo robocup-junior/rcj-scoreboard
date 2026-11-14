@@ -163,6 +163,7 @@
     let tier = null;
 
     const portalForm = function () { return root.portalForm; };
+    const ARCHIVED = "The tournament is archived.";
     const unsubmitted = function () { return !submittedAt || changed; };
     const serverNow = function () { return Date.now() + (serverNowMs - loadedAt); };
     const loadedAt = Date.now();
@@ -302,6 +303,11 @@
             await info(check.data.error);
             return;
           }
+          if (check.status === 423) {
+            portalForm().close(ARCHIVED);
+            await info(ARCHIVED);
+            return;
+          }
           if (check.status === 401) {
             await info(SIGN_IN);
             return;
@@ -349,6 +355,11 @@
           }
           if (res.status === 400 && res.data.missing) continue; // an answer went missing meanwhile
           if (res.status === 409) portalForm().close(res.data.error);
+          if (res.status === 423) {
+            portalForm().close(ARCHIVED);
+            await info(ARCHIVED);
+            return;
+          }
           await info((res.data && res.data.error) || "Could not submit. Try again.");
           return;
         }

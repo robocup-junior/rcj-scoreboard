@@ -1,4 +1,5 @@
-// The review page's "I have a conflict with this team" link opens the dialog with the reason box.
+// Shared by the template editor and the review page: [data-open-dialog="<id>"] opens that
+// <dialog> as a modal, [data-close-dialog] inside a dialog closes it.
 (function () {
   "use strict";
   document.querySelectorAll("[data-open-dialog]").forEach(function (link) {

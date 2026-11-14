@@ -14,6 +14,11 @@
     return (n / (1024 * 1024)).toFixed(1) + " MB";
   }
 
+  // An archived tournament takes no more changes: lock the whole page.
+  function archived() {
+    if (window.portalForm) window.portalForm.close("The tournament is archived.");
+  }
+
   function init(widget) {
     var card = widget.closest("[data-question]");
     var questionId = card.dataset.questionId;
@@ -129,6 +134,9 @@
           widget.querySelector("[data-file-size]").textContent = formatBytes(data.size);
           showCurrent();
           answered(true);
+        } else if (xhr.status === 423) {
+          progress.hidden = true;
+          archived();
         } else {
           progress.hidden = true;
           showError(data.error || "The upload failed. Try again.");
@@ -152,6 +160,8 @@
         if (res.status === 200) {
           showPicker(false);
           answered(false);
+        } else if (res.status === 423) {
+          archived();
         } else if (res.status === 401) {
           showError("Your session ended. Sign in again, then remove the file again.");
         } else {
