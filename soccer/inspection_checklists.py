@@ -302,12 +302,14 @@ def archive_checklist(
     if points and replacement is None and not no_inspections:
         raise ValueError("Pick the checklist these leagues switch to.")
     if no_inspections:
+        # Counted first: remove_point switches a point with records off in place.
+        switched = len({p.league_id for p in points if p.active})
         for point in points:
             if point.active:
                 remove_point(point)
         checklist.archived = True
         checklist.save(update_fields=["archived"])
-        return len({p.league_id for p in points if p.active})
+        return switched
     for point in points:
         point.checklist = replacement
         point.save(update_fields=["checklist"])
