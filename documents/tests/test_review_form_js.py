@@ -1,19 +1,18 @@
 """The review page's saving script (static/js/review_form.js) against fakes, run in node."""
 
-import json
-import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
 
+from tests.helpers import run_node
 
-def test_the_review_form_script_retries_keeps_values_and_reports_honestly():
-    if shutil.which("node") is None:
-        pytest.skip("node is not installed")
-    script = Path(__file__).parent / "js" / "review_form.cjs"
-    result = subprocess.run(["node", str(script)], capture_output=True, text=True, check=True)
-    state = json.loads(result.stdout)
+
+@pytest.fixture(scope="module")
+def state():
+    return run_node(Path(__file__).parent / "js" / "review_form.cjs")
+
+
+def test_the_review_form_script_retries_keeps_values_and_reports_honestly(state):
     # (a) 500s are retried after the delay, doubling, until it is saved.
     assert state["firstBody"] == {"kind": "score", "key": "7", "value": 4}
     assert state["csrf"] == "tok"
@@ -57,13 +56,7 @@ def test_the_review_form_script_retries_keeps_values_and_reports_honestly():
     assert state["versioned"] == {"kind": "score", "key": "5", "value": 3, "version": "12"}
 
 
-def test_scoring_aids_range_keys_dialog_and_switch_default():
-    if shutil.which("node") is None:
-        pytest.skip("node is not installed")
-    script = Path(__file__).parent / "js" / "review_form.cjs"
-    state = json.loads(
-        subprocess.run(["node", str(script)], capture_output=True, text=True, check=True).stdout
-    )
+def test_scoring_aids_range_keys_dialog_and_switch_default(state):
     assert state["range"] == {
         "inside": {"first": 3, "last": 4, "description": "ok"},
         "outside": None,

@@ -1,13 +1,11 @@
 """static/js/rcj.js under node: escaping, status mapping, sequence order, the confirm loop, the store."""
 
 import json
-import shutil
-import subprocess
 
 import pytest
 from django.conf import settings
 
-pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+from tests.helpers import run_node
 
 PRELUDE = """
 globalThis.document = {
@@ -30,9 +28,7 @@ def run_js(body: str):
         (PRELUDE % path)
         + f"(async () => {{ const out = await (async () => {{ {body} }})(); console.log(JSON.stringify(out)); }})();"
     )
-    out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=False)
-    assert out.returncode == 0, out.stderr
-    return json.loads(out.stdout)
+    return run_node(script)
 
 
 def test_html_escapes_interpolations_and_does_not_double_escape_nested_html():

@@ -1,8 +1,6 @@
 """User navigation through the shipped JS, with DOM transport doubles and real Django saves."""
 
 import json
-import shutil
-import subprocess
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -12,6 +10,7 @@ from django.urls import reverse
 
 from core import wizard
 from core.tests.test_tournament_views import _update_payload
+from tests.helpers import run_node
 
 pytestmark = pytest.mark.django_db
 
@@ -37,17 +36,8 @@ class Forms(HTMLParser):
 
 
 def run_js(**config):
-    if shutil.which("node") is None:
-        pytest.skip("node is not installed")
     script = Path(__file__).parent / "js/wizard_navigation.cjs"
-    result = subprocess.run(
-        ["node", str(script), json.dumps(config)],
-        cwd=settings.BASE_DIR,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    return json.loads(result.stdout)
+    return run_node(script, json.dumps(config), cwd=settings.BASE_DIR)
 
 
 @pytest.fixture

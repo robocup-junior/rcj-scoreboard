@@ -1,17 +1,14 @@
 """The Team access search works with or without JavaScript: the page always renders every team
 of the document's league, and ``?q=`` only seeds the box."""
 
-import json
-import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
 from django.urls import reverse
 
-from core.models import TournamentMembership
-from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
+from core.tests.factories import LeagueFactory, TeamFactory
 from documents.tests.factories import seed_item
+from tests.helpers import run_node
 
 pytestmark = pytest.mark.django_db
 
@@ -21,14 +18,6 @@ def _url(tournament, league, document):
         "documents:teams",
         kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": document.pk},
     )
-
-
-@pytest.fixture
-def host_client(client, tournament):
-    user = UserFactory()
-    TournamentMembership.objects.create(user=user, tournament=tournament, role="host")
-    client.force_login(user)
-    return client
 
 
 def test_the_query_seeds_the_box_and_every_team_of_the_league_stays_listed(host_client, tournament):
@@ -60,11 +49,7 @@ def test_a_league_without_the_searched_team_still_lists_all_its_teams(host_clien
 
 
 def test_the_shipped_live_filter_widens_when_the_seeded_query_is_cleared():
-    if shutil.which("node") is None:
-        pytest.skip("node is not installed")
-    script = Path(__file__).parent / "js" / "team_access_filter.cjs"
-    result = subprocess.run(["node", str(script)], capture_output=True, text=True, check=True)
-    state = json.loads(result.stdout)
+    state = run_node(Path(__file__).parent / "js" / "team_access_filter.cjs")
     assert state["initial"] == [False, True]
     assert state["widened"] == [False, False]
     assert state["initialCount"] == "1 of 2 teams"

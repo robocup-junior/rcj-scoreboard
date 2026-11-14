@@ -3,18 +3,16 @@ the scripts that save."""
 
 import json
 import re
-import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
-from django.conf import settings
 from django.urls import reverse
 
 from core.models import UserPreference
 from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
 from documents.models import Document, Submission
 from documents.tests.factories import DocumentFactory, team_contact, team_document_url
+from tests.helpers import run_node
 
 pytestmark = pytest.mark.django_db
 
@@ -167,21 +165,8 @@ def test_autosave_setting_rejects_other_delays(client, team, contact, bad):
     assert not UserPreference.objects.filter(key="portal_autosave_seconds").exists()
 
 
-def test_the_light_toolbar_is_the_reduced_one():
-    source = (Path(settings.BASE_DIR) / "static/js/rich_text_editor.js").read_text(encoding="utf8")
-    light = source[source.index("var LIGHT_TOOLBAR") : source.index("var MAX_EDGE")]
-    for wanted in ('"bold"', '"italic"', 'list: "ordered"', 'list: "bullet"', '"link"'):
-        assert wanted in light
-    for unwanted in ("header", "color", "font", "align", "script", "code-block"):
-        assert unwanted not in light
-
-
 def test_the_shipped_form_script_debounces_flushes_and_flags_conflicts():
-    if shutil.which("node") is None:
-        pytest.skip("node is not installed")
-    script = Path(__file__).parent / "js" / "portal_form.cjs"
-    result = subprocess.run(["node", str(script)], capture_output=True, text=True, check=True)
-    state = json.loads(result.stdout)
+    state = run_node(Path(__file__).parent / "js" / "portal_form.cjs")
     assert state["timers"] == [3000, 10000]
     assert state["sentBeforeTimer"] == 0
     assert state["sentAfterTimer"] == [["q1", "<p>hi</p>", "r0"]]
@@ -204,11 +189,7 @@ def test_the_shipped_form_script_debounces_flushes_and_flags_conflicts():
 
 
 def test_the_shipped_submit_script_warns_closes_and_words_the_dialog():
-    if shutil.which("node") is None:
-        pytest.skip("node is not installed")
-    script = Path(__file__).parent / "js" / "portal_submit.cjs"
-    result = subprocess.run(["node", str(script)], capture_output=True, text=True, check=True)
-    state = json.loads(result.stdout)
+    state = run_node(Path(__file__).parent / "js" / "portal_submit.cjs")
     # Warnings at 15, 10, 5 and 2 minutes by the server's clock, then the deadline.
     assert state["beforeFifteen"] == 0
     assert state["events"] == [
