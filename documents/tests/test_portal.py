@@ -397,3 +397,35 @@ def test_a_contacts_file_hand_in_is_saved_for_the_team(client, team):
     submission = Submission.objects.get(team=team)
     assert submission.files.count() == 1
     assert submission.versions.get().saved_by is None
+
+
+def test_a_link_answer_turned_into_rich_text_is_cleaned_wherever_it_is_shown(client, team):
+    from documents.answers_view import _other_answers
+    from documents.blocks import render_blocks
+
+    document = Document.objects.get(league=team.league)
+    link = {"question_id": "q_link", "type": "url", "title": "Video"}
+    document.blocks = [{"block_id": "b1", "title": "Robot", "questions": [link]}]
+    document.save(update_fields=["blocks"])
+    client.force_login(team_contact(team))
+    raw = "https://example.org/<script>alert(1)</script>"
+    tournament = team.league.tournament
+    url = team_document_url(tournament, team, document, "answer")
+    assert portal_answer(client, url, "q_link", raw).status_code == 200
+    # The organizer turns the question into rich text; the team then submits unchanged.
+    document.blocks = [
+        {"block_id": "b1", "title": "Robot", "questions": [{**link, "type": "input"}]}
+    ]
+    document.save(update_fields=["blocks"])
+    submit_url = team_document_url(tournament, team, document, "submit")
+    response = client.post(submit_url, json.dumps({}), content_type="application/json")
+    assert response.status_code == 200
+
+    submission = Submission.objects.get(team=team, document=document)
+    version = submission.submitted_version()
+    (shown,) = render_blocks(document, submission, version)[0]["questions"]
+    assert "<script" not in shown["answer"]
+    (draft,) = render_blocks(document, submission)[0]["questions"]  # the team's own page
+    assert "<script" not in draft["answer"]
+    (other,) = _other_answers(document, version.answers)
+    assert "<script" not in other["value"]

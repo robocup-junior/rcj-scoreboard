@@ -14,7 +14,7 @@ from core.saved_filters import (
     resolve_filters,
     sport_key,
 )
-from documents.blocks import choice_keys, choice_labels, is_empty_answer
+from documents.blocks import choice_keys, choice_labels, is_empty_answer, shown_answer
 from documents.hub import DocumentsTabMixin
 from documents.models import DOCUMENT_FILE_QUESTION_TYPES, Document, Submission, SubmissionVersion
 from documents.nav import ANSWERS_LIST
@@ -99,7 +99,7 @@ def _other_answers(config, answers) -> list[dict]:
             out.append(
                 {
                     "title": question.get("title", ""),
-                    "value": value,
+                    "value": shown_answer(question, value),
                     "html": question.get("type") == "input",
                 }
             )

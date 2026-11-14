@@ -4,6 +4,8 @@ and the results page share."""
 import json
 import re
 
+from core.richtext import sanitize_answer_html
+
 #: How the description editor writes an attached Cabinet file: a relative placeholder path that
 #: survives sanitizing; the team page swaps it for the file's download link.
 CABINET_LINK_RE = re.compile(r"/cabinet-file/(\d+)/")
@@ -91,6 +93,15 @@ def choice_options(question, team=None):
     return list(options)
 
 
+def shown_answer(question, answer):
+    """``answer`` as a page shows it under ``question``. Pages print a rich-text (``input``)
+    answer as HTML, so it is cleaned here, whatever it was saved as: an organizer can change a
+    question's type after a team saved a plain answer (a link, say) under the same id."""
+    if question.get("type") == "input" and answer not in (None, ""):
+        return sanitize_answer_html(str(answer))
+    return answer
+
+
 def render_blocks(config, submission, version=None):
     """``config``'s blocks with a hand-in's answers and files on each question, for the pages
     that show it (a template cannot index a dict by a variable key). Without ``version`` it is
@@ -115,7 +126,7 @@ def render_blocks(config, submission, version=None):
                 file = {"original_name": kept["original_name"]} if kept else None
             entry = {
                 **question,
-                "answer": answers.get(qid, ""),
+                "answer": shown_answer(question, answers.get(qid, "")),
                 "file": file,
                 "revision": submission.answer_revisions.get(qid, ""),
             }
