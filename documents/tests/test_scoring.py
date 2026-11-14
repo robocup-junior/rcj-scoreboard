@@ -163,3 +163,55 @@ def test_a_review_by_someone_without_a_reviewer_row_does_not_count(league):
         submitted_at=timezone.now(),
     )
     assert compute_document_scores(document)[team.pk]["reviewed"] is False
+
+
+def _multi_block_document(league, weights, ratings_by_team, penalties=None):
+    """A normalized document with one 0-10 question per block; ``ratings_by_team`` maps a team
+    to its rating per block."""
+    document = DocumentFactory(league=league, requirement="required", counts_toward_ranking=True)
+    reviewer = ReviewerFactory(league=league)
+    questions = []
+    for weight in weights:
+        block = ReviewBlockFactory(league=league, document=document, weight=weight)
+        questions.append(ReviewQuestionFactory(review_block=block, scale_least=0, scale_most=10))
+        ReviewAssignmentFactory(review_block=block, reviewer=reviewer)
+    for team, ratings in ratings_by_team.items():
+        submission = SubmissionFactory(
+            team=team,
+            document=document,
+            submitted_at=timezone.now(),
+            penalty_percent=(penalties or {}).get(team, 0),
+        )
+        ReviewFactory(
+            submission=submission,
+            reviewer=reviewer.user,
+            scores={str(q.id): r for q, r in zip(questions, ratings, strict=True)},
+            submitted_at=timezone.now(),
+        )
+    return document
+
+
+def test_a_normalized_score_is_a_weighted_average_never_over_100(league, teams):
+    best, team = teams
+    document = _multi_block_document(league, [1, 1, 1], {best: (10, 10, 10), team: (5, 5, 10)})
+    scores = compute_document_scores(document)
+    assert scores[best.pk]["score"] == Decimal(1)
+    assert scores[team.pk]["score"] < 1
+    assert league_document_score(league)[best.pk] == Decimal(100)
+
+
+def test_block_weights_make_a_weighted_average(league, teams):
+    best, team = teams
+    document = _multi_block_document(league, [2, 1], {best: (10, 10), team: (5, 10)})
+    # (2 * 0.5 + 1 * 1) / 3
+    assert compute_document_scores(document)[team.pk]["score"] == Decimal(2) / Decimal(3)
+
+
+def test_a_penalty_still_lowers_a_normalized_score(league, teams):
+    best, team = teams
+    document = _multi_block_document(
+        league, [1, 1], {best: (10, 10), team: (10, 10)}, penalties={team: 50}
+    )
+    scores = compute_document_scores(document)
+    assert scores[best.pk]["score"] == Decimal(1)
+    assert scores[team.pk]["score"] == Decimal("0.5")

@@ -138,7 +138,7 @@ def compute_document_scores(document):
     currently authorized reviewers only, an Olympic-trimmed mean per question from
     ``MINIMUM_REVIEWER`` reviewers on (a plain average below), summed per block,
     penalty-adjusted (``Submission.penalty_percent``), normalized against the league's
-    per-block maximum, and weighted.
+    per-block maximum, and averaged by block weight (a weighted average, 0..1).
 
     League-wide by necessity: the per-block normalization divides by the MAX raw score across
     the whole league, so one team's score cannot be computed in isolation.
@@ -182,6 +182,7 @@ def compute_document_scores(document):
         block.id: max((raw_by_team[t.id][block.id] for t in teams), default=Decimal(0))
         for block, _questions in blocks
     }
+    total_weight = sum((block.weight for block, _questions in blocks), Decimal(0))
     result = {}
     for team in teams:
         total = Decimal(0)
@@ -189,7 +190,8 @@ def compute_document_scores(document):
             max_score = max_by_block[block.id]
             normalized = (raw_by_team[team.id][block.id] / max_score) if max_score else Decimal(0)
             total += normalized * block.weight
-        result[team.id] = entry(team.id, total)
+        average = total / total_weight
+        result[team.id] = entry(team.id, min(max(average, Decimal(0)), Decimal(1)))
     return result
 
 
