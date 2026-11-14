@@ -20,6 +20,7 @@ from django.views.generic import TemplateView, View
 from core.archive import TournamentArchived, lock_tournament
 from core.builtin_roles import add_grant, notify_grant, remove_grant
 from core.default_roles import assignable_keys, default_role_keys_for
+from core.ids import parse_pk
 from core.join_links import ensure_default_join_links
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import (
@@ -349,10 +350,10 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
     def _revoke(self, request):
         tournament = self.tournament
         kind = request.POST.get("kind")
-        pk = request.POST.get("pk", "")
+        pk = parse_pk(request.POST.get("pk"))
         if kind not in ("grant", "membership"):
             return HttpResponseBadRequest("Unknown kind of permission.")
-        if not pk.isdigit():
+        if pk is None:
             raise Http404
         if kind == "grant":
             grant = get_object_or_404(StaffGrant, pk=pk, tournament=tournament)
@@ -377,9 +378,9 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         wants JSON back. Without JS the row's Save button posts and gets a redirect.
         """
         tournament = self.tournament
-        user_id = request.POST.get("user", "")
+        user_id = parse_pk(request.POST.get("user"))
         held = {}
-        if user_id.isdigit():
+        if user_id is not None:
             held = {
                 g.role: g
                 for g in StaffGrant.objects.filter(

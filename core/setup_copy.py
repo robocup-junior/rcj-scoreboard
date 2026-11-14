@@ -11,8 +11,8 @@ a day the target does not have is dropped and reported.
 NEVER copied (a test pins this): teams and their contacts, referees, volunteers and their
 requests, staff roles, memberships, matches, runs, maps, submissions, sent mail, documents' uploaded
 content and anything else personal or recorded during the event. Rescue maps stay behind: they
-belong to a year's field layout (a separate "Save maps as" exists for them). The Rescue document
-configuration is not copied yet either (its deadline needs shifting by the start date).
+belong to a year's field layout (a separate "Save maps as" exists for them). Documents are not
+copied either (their deadlines need shifting by the start date).
 
 Every row is saved one at a time, so each reaches the audit log; the caller holds the target's
 lock (``core.archive.lock_tournament``) inside its transaction.

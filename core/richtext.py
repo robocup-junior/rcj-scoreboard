@@ -20,7 +20,7 @@ Notable, non-obvious things that capture revealed:
   Any HTML consumer of a sanitized value therefore MUST render inside a
   ``.ql-editor``-classed container with ``quill.snow.min.css`` loaded, or
   these formats silently lose their visual appearance (structurally
-  harmless, but ugly) -- see ``templates/rescue/document_portal.html``'s
+  harmless, but ugly) -- see ``templates/portal/document.html``'s
   read-only branch.
 - Code blocks render as nested ``<div class="ql-code-block-container">``
   / ``<div class="ql-code-block">``, not ``<pre>``/``<code>``.

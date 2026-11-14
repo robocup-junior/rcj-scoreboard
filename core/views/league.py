@@ -147,11 +147,6 @@ class LeagueCreateView(
             if self.object is not None and self.object.league_type == League.Type.RESCUE:
                 # A Rescue league's subleague fully determines the stages it needs.
                 provision_rescue_league(self.object, form.cleaned_data["rescue_subleague"])
-            elif self.object is not None:
-                # Reviewer grants cover the sport's leagues created later.
-                from documents.models import sync_reviewer_rows
-
-                sync_reviewer_rows(self.tournament)
         if self.object is not None and wizard.on_step(self.request, self.tournament, "leagues"):
             # In the wizard, a new league counts as the Leagues step's save: carry on, as
             # Continue does (W-14).
@@ -453,7 +448,7 @@ _SETUP_PARTS = [
     ("schedule_overrides", "schedule override", "schedule overrides"),
     ("volunteer_roles", "volunteer role", "volunteer roles"),
     ("team_events", "calendar item", "calendar items"),
-    ("document_configs", "document setting", "document settings"),
+    ("documents", "document", "documents"),
     ("cabinet_files", "cabinet file", "cabinet files"),
 ]
 

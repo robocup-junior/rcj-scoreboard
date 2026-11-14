@@ -262,13 +262,6 @@ def open_reviews(rule, tournament) -> dict[str, str]:
     return open_review_texts(tournament, list(leagues), reviews.get("item") or None)
 
 
-def handin_item_names(tournament) -> list[str]:
-    """The mail filter's documents that are on, by name, once each."""
-    from documents.submissions import document_names
-
-    return document_names(tournament)
-
-
 def describe(rule, tournament) -> str:
     """The rule in words, for Drafts and Outgoing mails: "SE teams still missing the Poster
     (7 now) · Soccer referees · Chris Weber"."""

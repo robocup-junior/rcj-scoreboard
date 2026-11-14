@@ -15,6 +15,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from core.ids import parse_pk
+
 SHOW, GREY, HIDE = "show", "grey", "hide"
 _ORDER = {SHOW: 0, GREY: 1, HIDE: 2}
 
@@ -47,7 +49,7 @@ def parse(get) -> FilterState:
         for key in ",".join(get.getlist(name)).split(","):
             if key[:2] in ("d:", "l:") and key[2:]:
                 state.chips[key] = value
-    state.teams = {int(t) for t in get.getlist("team") if t.isdigit()}
+    state.teams = {pk for t in get.getlist("team") if (pk := parse_pk(t)) is not None}
     state.hide_others = get.get("others") == "hide"
     return state
 

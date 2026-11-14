@@ -80,8 +80,4 @@ def provision_rescue_league(league, subleague):
             "order": 2,
         },
     )
-    # Rescue-wide reviewer grants cover leagues created later.
-    from documents.models import sync_reviewer_rows
-
-    sync_reviewer_rows(league.tournament)
     return config

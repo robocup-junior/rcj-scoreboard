@@ -284,7 +284,7 @@ def link_stages(slug: str, league, league_caps) -> None:
 
 # A stage's own pages: either one marks the stage's sidebar link (and ends its topbar crumb),
 # whichever it points to.
-STAGE_PAGES = frozenset({"rescue:stage", "soccer:stage_progress", "soccer:stage_standings"})
+_STAGE_PAGES = frozenset({"rescue:stage", "soccer:stage_progress", "soccer:stage_standings"})
 
 
 @dataclass(frozen=True)
@@ -325,7 +325,7 @@ def sport_tree(
         for league in members:
             league.nav_current = league is current_league
             link_stages(slug, league, league.nav_caps)
-            on_stage_page = league.nav_current and view_name in STAGE_PAGES
+            on_stage_page = league.nav_current and view_name in _STAGE_PAGES
             for stage in league.nav_stages:
                 stage.nav_active = on_stage_page and stage.pk == stage_pk
         # A page of a shared app (documents, cabinet) marks only its own league's sport.

@@ -42,7 +42,7 @@ from core.field_types import add_type as add_field_type
 from core.ical.links import get_or_create_link
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
 from core.models import JoinLink, League, Mailing, TeamEvent
-from core.roles import REVIEWER_ROLE, ROLES, Cap, Sport
+from core.roles import REVIEWER_ROLES, ROLES, Cap, Sport
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
@@ -833,7 +833,7 @@ class Caller:
             if sport in (None, ROLES[key].sport):
                 held |= ROLES[key].caps
         if self.reviewer_rows and sport in (None, RESCUE):
-            held |= ROLES[REVIEWER_ROLE].caps
+            held |= ROLES[REVIEWER_ROLES[Sport.RESCUE]].caps
         return frozenset(held)
 
 
@@ -850,7 +850,7 @@ CALLERS = {
             Caller(
                 key,
                 roles=(key,),
-                reviewer_rows=key == REVIEWER_ROLE,  # a grant mirrors its rows
+                reviewer_rows=key == REVIEWER_ROLES[Sport.RESCUE],  # a grant mirrors its rows
                 soccer_reviewer_rows=key == "soccer.reviewer",
             )
             for key in ROLES
