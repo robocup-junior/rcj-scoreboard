@@ -239,7 +239,7 @@ def test_the_total_adds_the_documents_that_count_and_lists_the_others(league, mo
 
     ranking = ar.award_ranking(league)
     [row] = ranking.rows
-    assert row.materials == {scored["TDP"].pk: Decimal("7.00")}
+    assert row.documents == {scored["TDP"].pk: Decimal("7.00")}
     assert row.review_only == {scored["Journal"].pk: Decimal("7.00")}
     assert row.unscored == {scored["Vote"].pk: True}
     assert row.total == 7
@@ -300,7 +300,7 @@ def test_award_ranking_reads_document_points(league, monkeypatch):
     reviewer = ReviewerFactory(league=league).user
     _review(team, document, question, 5, reviewer=reviewer)
     [row] = ar.award_ranking(league).rows
-    assert row.materials == {document.pk: Decimal("5.00")}
+    assert row.documents == {document.pk: Decimal("5.00")}
     assert row.total == 5
 
 
@@ -314,16 +314,16 @@ def test_drafts_do_not_count_reviews_average_and_a_penalty_applies(league):
     draft = ReviewerFactory(league=league).user
     _review(team, document, question, 5, reviewer=draft, submitted=False)
     [row] = ar.award_ranking(league).rows
-    assert row.materials == {document.pk: Decimal(0)}  # a draft gives nothing
+    assert row.documents == {document.pk: Decimal(0)}  # a draft gives nothing
     _review(team, document, question, 5, reviewer=first, submitted=True)
     _review(team, document, question, 1, reviewer=second)
-    assert ar.award_ranking(league).rows[0].materials[document.pk] == Decimal("3.00")
+    assert ar.award_ranking(league).rows[0].documents[document.pk] == Decimal("3.00")
     from documents.models import Submission
 
     submission = Submission.objects.get(team=team, document=document)
     submission.penalty_percent = 20
     submission.save()
-    assert ar.award_ranking(league).rows[0].materials[document.pk] == Decimal("2.40")
+    assert ar.award_ranking(league).rows[0].documents[document.pk] == Decimal("2.40")
 
 
 def test_the_total_is_a_plain_sum_with_the_hand_entered_scores(league, monkeypatch):

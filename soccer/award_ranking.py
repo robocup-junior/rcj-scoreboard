@@ -1,6 +1,6 @@
 """The soccer award ranking (#402): a plain sum of the award criteria.
 
-    total = gameplay points (Table 1) + each material that counts toward the ranking
+    total = gameplay points (Table 1) + each document that counts toward the ranking
             + the hand-entered interview, sportsmanship and community scores
 
 No normalization and no weighting (the 2026 RCJ "Award Criteria and Rubrics"). Ties go to the
@@ -109,7 +109,9 @@ class AwardRow:
     team: Team
     place: int | None
     gameplay: Decimal
-    materials: dict = field(default_factory=dict)  # config pk -> Decimal
+    documents: dict = field(default_factory=dict)  # config pk -> Decimal
+    #: ``(document, score)`` of the counted document columns, in column order.
+    cells: list = field(default_factory=list)
     review_only: dict = field(default_factory=dict)  # config pk -> Decimal, not in the total
     unscored: dict = field(default_factory=dict)  # config pk -> reviewed (bool), no number
     hand_entered: dict = field(default_factory=dict)  # criterion -> Decimal
@@ -130,7 +132,7 @@ class AwardRow:
 @dataclass
 class AwardRanking:
     rows: list[AwardRow]
-    material_columns: list  # configs that count toward the ranking
+    document_columns: list  # configs that count toward the ranking
     review_only_columns: list
     unscored_columns: list
     criteria: list[str]
@@ -139,7 +141,7 @@ class AwardRanking:
 
 
 def award_ranking(league: League) -> AwardRanking:
-    """The league's ranking: a fixed number of queries per league and material."""
+    """The league's ranking: a fixed number of queries per league and document."""
     scoring = scoring_for(league.tournament)
     places = gameplay_places(league)
     configs = list(Document.objects.on().filter(league=league).order_by("order", "id"))
@@ -156,6 +158,7 @@ def award_ranking(league: League) -> AwardRanking:
 
     rows = []
     gameplay_over = gameplay_overrides_for(league.tournament)
+    total_over = overrides_for(league.tournament)
     for team in league.teams.order_by("name"):
         place = places.get(team.pk)
         row = AwardRow(team=team, place=place, gameplay=gameplay_points(place, scoring))
@@ -164,17 +167,18 @@ def award_ranking(league: League) -> AwardRanking:
             row.computed_gameplay = row.gameplay
             row.gameplay, row.gameplay_reason = hand_gameplay["points"], hand_gameplay["reason"]
         for config in counted:
-            row.materials[config.pk] = scores[config.pk][team.pk]["score"]
+            row.documents[config.pk] = scores[config.pk][team.pk]["score"]
+        row.cells = [(config, row.documents[config.pk]) for config in counted]
         for config in review_only:
             row.review_only[config.pk] = scores[config.pk][team.pk]["score"]
         for config in unscored:
             row.unscored[config.pk] = scores[config.pk][team.pk]["reviewed"]
         row.hand_entered = {c: Decimal(hand.get(team.pk, {}).get(c, 0)) for c in criteria}
         row.total = (
-            row.gameplay + sum(row.materials.values(), Decimal(0)) + sum(row.hand_entered.values())
+            row.gameplay + sum(row.documents.values(), Decimal(0)) + sum(row.hand_entered.values())
         )
         row.computed_total = row.total
-        override = overrides_for(league.tournament).get(team.pk)
+        override = total_over.get(team.pk)
         if override is not None:
             row.total, row.override_reason = override["total"], override["reason"]
         rows.append(row)

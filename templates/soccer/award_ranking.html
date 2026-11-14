@@ -32,7 +32,7 @@
     <thead>
       <tr>
         <th scope="col">#</th><th scope="col">Team</th><th scope="col">Gameplay</th>
-        {% for config in ranking.material_columns %}<th scope="col">{{ config.name }}</th>{% endfor %}
+        {% for config in ranking.document_columns %}<th scope="col">{{ config.name }}</th>{% endfor %}
         {% for criterion in ranking.criteria %}<th scope="col">{{ criterion|capfirst }}</th>{% endfor %}
         <th scope="col">Total</th>
         {% for config in ranking.review_only_columns %}<th scope="col" class="muted">{{ config.name }} (review only)</th>{% endfor %}
@@ -56,7 +56,7 @@
                   {% if row.gameplay_reason %}<button class="btn btn-sm" type="submit" name="action" value="reset" formnovalidate>Reset to computed</button>{% endif %}
                 </form></details>
             {% endif %}</td>
-          {% for config in ranking.material_columns %}<td data-label="{{ config.name }}">{% for kind, value in row.materials.items %}{% if kind == config.pk %}{{ value|floatformat:"-2" }}{% endif %}{% endfor %}</td>{% endfor %}
+          {% for config, value in row.cells %}<td data-label="{{ config.name }}">{{ value|floatformat:"-2" }}</td>{% endfor %}
           {% for criterion in ranking.criteria %}<td data-label="{{ criterion|capfirst }}">{% for key, value in row.hand_entered.items %}{% if key == criterion %}{{ value|floatformat:"-2" }}{% endif %}{% endfor %}</td>{% endfor %}
           <td data-label="Total"><strong>{{ row.total|floatformat:"-2" }}</strong>
             {% if row.overridden %}<span class="pill warn" data-overridden>overridden</span><div class="small text-muted">Computed {{ row.computed_total|floatformat:"-2" }}. Reason: {{ row.override_reason }}</div>{% endif %}
