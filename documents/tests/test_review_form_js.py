@@ -44,6 +44,10 @@ def test_the_review_form_script_retries_keeps_values_and_reports_honestly():
         "calls": 1,
     }
     assert state["redirect"] == "Not saved: sign in again"
+    # A CSRF failure is an HTML 403: retried as sign-in, not "no longer assigned".
+    assert state["csrf403"]["refused"] == []
+    assert state["csrf403"]["state"] == "Not saved: sign in again"
+    assert state["csrf403"]["timers"] == 1
     # (e) items are independent; an emptied score is sent as null.
     assert state["independent"] == [
         {"kind": "score", "key": "1", "value": None},
