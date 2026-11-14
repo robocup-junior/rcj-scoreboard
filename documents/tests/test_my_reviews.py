@@ -44,7 +44,7 @@ def _reviewer(*leagues):
     user = UserFactory()
     for league in leagues:
         row = ReviewerFactory(user=user, league=league)
-        for block in ReviewBlock.objects.filter(league=league):
+        for block in ReviewBlock.objects.filter(document__league=league):
             ReviewAssignmentFactory(review_block=block, reviewer=row)
     return user
 
@@ -52,7 +52,7 @@ def _reviewer(*leagues):
 def _document(league, name="Poster", questions=2, **fields):
     """A document of ``league`` with a rubric of ``questions`` questions."""
     document = DocumentFactory(league=league, name=name, **fields)
-    block = ReviewBlockFactory(league=league, document=document)
+    block = ReviewBlockFactory(document=document)
     for _ in range(questions):
         ReviewQuestionFactory(review_block=block)
     return document

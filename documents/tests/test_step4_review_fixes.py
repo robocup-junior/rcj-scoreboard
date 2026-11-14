@@ -228,7 +228,7 @@ def test_updating_from_the_template_says_which_assignments_went(client, host, le
 
     config, _ = seed_item(league, "tdp")
     custom = ReviewBlock.objects.create(
-        league=league, document=config, client_key="custom", title="Custom", order=99
+        document=config, client_key="custom", title="Custom", order=99
     )
     reviewer = Reviewer.objects.create(user=UserFactory(), league=league)
     ReviewAssignment.objects.create(review_block=custom, reviewer=reviewer)

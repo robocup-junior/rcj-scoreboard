@@ -75,8 +75,8 @@ def world(db):
     tournament = TournamentFactory(is_public=False, name="Review Open")
     league = make_rescue_league(tournament)
     document = DocumentFactory(league=league, name="TDP", requirement="required", blocks=BLOCKS)
-    robot = ReviewBlockFactory(league=league, document=document, title="Robot", order=1)
-    poster = ReviewBlockFactory(league=league, document=document, title="Poster", order=2)
+    robot = ReviewBlockFactory(document=document, title="Robot", order=1)
+    poster = ReviewBlockFactory(document=document, title="Poster", order=2)
     q_design = ReviewQuestionFactory(review_block=robot, title="Design", levels=LEVELS, order=1)
     q_code = ReviewQuestionFactory(review_block=robot, title="Code", order=2)
     # A 0-10 scale: the two-digit key press (1 then 0).

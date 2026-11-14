@@ -320,10 +320,10 @@ TAGS: dict[str, Tags] = {
     "documents.Review": Tags(
         SETUP, leagues=("submission__team__league_id",), teams=("submission__team_id",)
     ),
-    "documents.ReviewBlock": Tags(SETUP, leagues=("league_id",)),
-    "documents.ReviewQuestion": Tags(SETUP, leagues=("review_block__league_id",)),
+    "documents.ReviewBlock": Tags(SETUP, leagues=("document__league_id",)),
+    "documents.ReviewQuestion": Tags(SETUP, leagues=("review_block__document__league_id",)),
     "documents.ReviewAssignment": Tags(
-        ACCESS, leagues=("review_block__league_id",), teams=("team_id",)
+        ACCESS, leagues=("review_block__document__league_id",), teams=("team_id",)
     ),
     "documents.CabinetFile": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),
     "documents.DocumentSettings": _none(SETUP, "a tournament-wide setting"),

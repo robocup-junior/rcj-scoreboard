@@ -104,17 +104,16 @@ def _valid_payload():
 # ---------------------------------------------------------------------------
 
 
-def test_review_block_league_client_key_must_be_unique():
-    league = LeagueFactory()
-    ReviewBlockFactory(league=league, client_key="b1")
+def test_review_block_client_key_must_be_unique_within_a_document():
+    document = DocumentFactory()
+    ReviewBlockFactory(document=document, client_key="b1")
     with pytest.raises(IntegrityError), transaction.atomic():
-        ReviewBlockFactory(league=league, client_key="b1")
+        ReviewBlockFactory(document=document, client_key="b1")
 
 
-def test_review_block_same_client_key_allowed_across_leagues():
+def test_review_block_same_client_key_allowed_across_documents():
     ReviewBlockFactory(client_key="b1")
-    other_league = LeagueFactory()
-    ReviewBlockFactory(league=other_league, client_key="b1")  # must not raise
+    ReviewBlockFactory(client_key="b1")  # must not raise
     assert ReviewBlock.objects.filter(client_key="b1").count() == 2
 
 
@@ -134,8 +133,8 @@ def test_review_question_same_client_key_allowed_across_blocks():
 
 def test_review_assignment_team_scoped_duplicate_rejected():
     block = ReviewBlockFactory()
-    reviewer = ReviewerFactory(league=block.league)
-    team = TeamFactory(league=block.league)
+    reviewer = ReviewerFactory(league=block.document.league)
+    team = TeamFactory(league=block.document.league)
     ReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=team)
     with pytest.raises(IntegrityError), transaction.atomic():
         ReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=team)
@@ -143,7 +142,7 @@ def test_review_assignment_team_scoped_duplicate_rejected():
 
 def test_review_assignment_all_teams_duplicate_rejected():
     block = ReviewBlockFactory()
-    reviewer = ReviewerFactory(league=block.league)
+    reviewer = ReviewerFactory(league=block.document.league)
     ReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=None)
     with pytest.raises(IntegrityError), transaction.atomic():
         ReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=None)
@@ -155,9 +154,9 @@ def test_review_assignment_same_reviewer_block_different_teams_allowed():
     two partial-unique constraints (condition=team__isnull=False/True)
     exist precisely so this stays allowed."""
     block = ReviewBlockFactory()
-    reviewer = ReviewerFactory(league=block.league)
-    team_a = TeamFactory(league=block.league)
-    team_b = TeamFactory(league=block.league)
+    reviewer = ReviewerFactory(league=block.document.league)
+    team_a = TeamFactory(league=block.document.league)
+    team_b = TeamFactory(league=block.document.league)
     ReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=team_a)
     ReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=team_b)  # must not raise
     assert ReviewAssignment.objects.filter(review_block=block, reviewer=reviewer).count() == 2
@@ -198,7 +197,7 @@ def test_review_question_clean_accepts_valid_scale_range():
 
 def test_review_assignment_clean_rejects_team_from_different_league():
     block = ReviewBlockFactory()
-    reviewer = ReviewerFactory(league=block.league)
+    reviewer = ReviewerFactory(league=block.document.league)
     other_team = TeamFactory()  # own LeagueFactory -> different league
     assignment = ReviewAssignment(review_block=block, reviewer=reviewer, team=other_team)
     with pytest.raises(ValidationError) as exc:
@@ -217,8 +216,8 @@ def test_review_assignment_clean_rejects_reviewer_granted_for_different_league()
 
 def test_review_assignment_clean_accepts_matching_league_team_and_reviewer():
     block = ReviewBlockFactory()
-    reviewer = ReviewerFactory(league=block.league)
-    team = TeamFactory(league=block.league)
+    reviewer = ReviewerFactory(league=block.document.league)
+    team = TeamFactory(league=block.document.league)
     assignment = ReviewAssignment(review_block=block, reviewer=reviewer, team=team)
     assignment.full_clean()  # must not raise
 
@@ -351,7 +350,7 @@ def test_sync_creates_blocks_and_questions_with_correct_field_values():
 
     sync_review_blocks(DocumentFactory(league=league), payload)
 
-    blocks = list(ReviewBlock.objects.filter(league=league).order_by("order"))
+    blocks = list(ReviewBlock.objects.filter(document__league=league).order_by("order"))
     assert [b.client_key for b in blocks] == ["b1", "b2"]
     b1, b2 = blocks
     assert b1.title == "Block One"
@@ -397,8 +396,8 @@ def test_sync_again_updates_in_place_deletes_dropped_cascades_and_adds_new():
     config = DocumentFactory(league=league)
     sync_review_blocks(config, initial_payload)
 
-    keep_block = ReviewBlock.objects.get(league=league, client_key="b1")
-    drop_block = ReviewBlock.objects.get(league=league, client_key="b2")
+    keep_block = ReviewBlock.objects.get(document__league=league, client_key="b1")
+    drop_block = ReviewBlock.objects.get(document__league=league, client_key="b2")
     keep_pk = keep_block.pk
     drop_block_pk = drop_block.pk
     drop_question_pk = drop_block.questions.get().pk
@@ -428,8 +427,10 @@ def test_sync_again_updates_in_place_deletes_dropped_cascades_and_adds_new():
     assert not ReviewQuestion.objects.filter(pk=drop_question_pk).exists()
     assert not ReviewAssignment.objects.filter(pk=assignment_pk).exists()
 
-    assert ReviewBlock.objects.filter(league=league, client_key="b3", title="New Block").exists()
-    assert ReviewBlock.objects.filter(league=league).count() == 2
+    assert ReviewBlock.objects.filter(
+        document__league=league, client_key="b3", title="New Block"
+    ).exists()
+    assert ReviewBlock.objects.filter(document__league=league).count() == 2
 
 
 # ---------------------------------------------------------------------------

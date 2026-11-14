@@ -148,7 +148,7 @@ def _soccer_world(reviewers=4, teams=3, sections=2):
     tournament = TournamentFactory(is_public=False)
     league = _league(tournament, "soccer")
     document = DocumentFactory(league=league, name="TDP")
-    blocks = [ReviewBlockFactory(league=league, document=document) for _ in range(sections)]
+    blocks = [ReviewBlockFactory(document=document) for _ in range(sections)]
     volunteers = [
         _volunteer(tournament, "soccer", time=3, role_league=league) for _ in range(reviewers)
     ]
@@ -183,7 +183,7 @@ def test_without_eligible_reviewers_every_team_is_short():
     tournament = TournamentFactory(is_public=False)
     league = _league(tournament, "soccer")
     document = DocumentFactory(league=league, name="TDP")
-    ReviewBlockFactory(league=league, document=document)
+    ReviewBlockFactory(document=document)
     TeamFactory(league=league)
 
     proposal = build_proposal(document)

@@ -94,8 +94,12 @@ class ReviewBlockFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = "documents.ReviewBlock"
 
-    league = factory.SubFactory("core.tests.factories.LeagueFactory")
-    document = factory.LazyAttribute(lambda o: DocumentFactory(league=o.league))
+    document = factory.SubFactory(DocumentFactory, league=factory.SelfAttribute("..league"))
+
+    class Params:
+        #: Shorthand for ``document__league`` when no document is given.
+        league = factory.SubFactory("core.tests.factories.LeagueFactory")
+
     client_key = factory.Sequence(lambda n: f"block-{n}")
     title = factory.Sequence(lambda n: f"Block {n}")
 

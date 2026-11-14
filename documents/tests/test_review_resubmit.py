@@ -74,7 +74,7 @@ def world():
     tournament = TournamentFactory()
     league = make_rescue_league(tournament)
     config = DocumentFactory(league=league, name="TDP", requirement="required", blocks=BLOCKS)
-    rubric = ReviewBlockFactory(league=league, document=config, title="Design")
+    rubric = ReviewBlockFactory(document=config, title="Design")
     question = ReviewQuestionFactory(review_block=rubric, scale_least=1, scale_most=6)
     team = TeamFactory(league=league, name="Alpha")
     submission = Submission.objects.create(team=team, document=config, answers=dict(FIRST))

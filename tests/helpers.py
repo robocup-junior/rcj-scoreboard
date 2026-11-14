@@ -81,7 +81,7 @@ def _assign_reviewer_rows(user, tournament):
     from documents.models import ReviewAssignment, ReviewBlock, Reviewer
 
     for row in Reviewer.objects.filter(user=user, league__tournament=tournament):
-        for block in ReviewBlock.objects.filter(league=row.league):
+        for block in ReviewBlock.objects.filter(document__league=row.league):
             ReviewAssignment.objects.get_or_create(review_block=block, reviewer=row, team=None)
 
 

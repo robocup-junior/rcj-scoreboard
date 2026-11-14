@@ -124,7 +124,7 @@ def _soccer_rubric(tournament, sections=2):
     """A soccer league with one document, its sections, a reviewer and three teams."""
     league = LeagueFactory(tournament=tournament, league_type="soccer")
     document = DocumentFactory(league=league, name="Team description paper")
-    blocks = [ReviewBlockFactory(league=league, document=document) for _ in range(sections)]
+    blocks = [ReviewBlockFactory(document=document) for _ in range(sections)]
     reviewer = ReviewerFactory(league=league)
     teams = [TeamFactory(league=league) for _ in range(3)]
     return league, document, blocks, reviewer, teams
@@ -201,7 +201,7 @@ def test_removing_a_reviewer_without_a_team_deletes_every_row_of_the_document(cl
     league, document, blocks, reviewer, teams = _soccer_rubric(tournament)
     other_document = DocumentFactory(league=league, name="Poster")
     kept = ReviewAssignmentFactory(
-        review_block=ReviewBlockFactory(league=league, document=other_document),
+        review_block=ReviewBlockFactory(document=other_document),
         reviewer=reviewer,
         team=teams[0],
     )
@@ -269,9 +269,7 @@ def test_the_tab_lists_who_reviews_which_team_of_the_filtered_document(client):
     for block in blocks:  # one row per section, listed once
         ReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=teams[0])
         ReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=teams[1])
-    ReviewAssignmentFactory(
-        review_block=ReviewBlockFactory(league=league, document=other), reviewer=reviewer
-    )
+    ReviewAssignmentFactory(review_block=ReviewBlockFactory(document=other), reviewer=reviewer)
     client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     page = client.get(_assignments_url(tournament, league), {"document": document.pk})

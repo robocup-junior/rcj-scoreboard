@@ -895,11 +895,7 @@ class ReviewBlock(models.Model):
     and never regenerated: it is the stable identity ``sync_review_blocks`` diffs the posted
     tree against on every save, since a block added client-side has no pk yet."""
 
-    league = models.ForeignKey(
-        "core.League", on_delete=models.CASCADE, related_name="review_blocks"
-    )
-    #: The document this rubric section belongs to.
-    #: ``league`` stays for the existing lookups; ``clean()`` keeps the two in step.
+    #: The document this rubric section belongs to; its league is ``document.league``.
     document = models.ForeignKey(Document, on_delete=models.CASCADE, related_name="review_blocks")
     client_key = models.CharField(max_length=64)
     title = models.CharField(max_length=200)
@@ -920,12 +916,7 @@ class ReviewBlock(models.Model):
         ]
 
     def __str__(self):
-        return f"{self.title} ({self.league})"
-
-    def clean(self):
-        super().clean()
-        if self.document_id and self.league_id and self.document.league_id != self.league_id:
-            raise ValidationError({"document": "The material must belong to the block's league."})
+        return f"{self.title} ({self.document.league})"
 
 
 class ReviewQuestion(models.Model):
@@ -1023,13 +1014,13 @@ class ReviewAssignment(models.Model):
         if (
             self.team_id
             and self.review_block_id
-            and self.team.league_id != self.review_block.league_id
+            and self.team.league_id != self.review_block.document.league_id
         ):
             raise ValidationError({"team": "Team must belong to the review block's league."})
         if (
             self.reviewer_id
             and self.review_block_id
-            and self.reviewer.league_id != self.review_block.league_id
+            and self.reviewer.league_id != self.review_block.document.league_id
         ):
             raise ValidationError(
                 {"reviewer": "Reviewer must be granted for the same league as this block."}
@@ -1043,9 +1034,9 @@ for _model, _path in (
     (SubmissionFile, "submission__team__league__tournament"),
     (Reviewer, "league__tournament"),
     (Review, "submission__team__league__tournament"),
-    (ReviewBlock, "league__tournament"),
-    (ReviewQuestion, "review_block__league__tournament"),
-    (ReviewAssignment, "review_block__league__tournament"),
+    (ReviewBlock, "document__league__tournament"),
+    (ReviewQuestion, "review_block__document__league__tournament"),
+    (ReviewAssignment, "review_block__document__league__tournament"),
     # Cabinet files are logged too (user, 2026-11-08); the site template library
     # (DocumentType) is not.
     (CabinetFile, "tournament"),

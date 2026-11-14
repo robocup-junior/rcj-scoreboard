@@ -185,7 +185,6 @@ def sync_review_blocks(config, payload):
         row = existing_blocks.get(key)
         if row is None:
             row = ReviewBlock.objects.create(
-                league=config.league,
                 document=config,
                 client_key=key,
                 title=title,

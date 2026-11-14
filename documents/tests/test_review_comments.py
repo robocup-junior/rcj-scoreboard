@@ -40,8 +40,8 @@ def world():
     tournament = TournamentFactory()
     league = make_rescue_league(tournament)
     config = DocumentFactory(league=league, name="TDP", requirement="required")
-    first = ReviewBlockFactory(league=league, document=config, title="Design", order=1)
-    second = ReviewBlockFactory(league=league, document=config, title="Strategy", order=2)
+    first = ReviewBlockFactory(document=config, title="Design", order=1)
+    second = ReviewBlockFactory(document=config, title="Strategy", order=2)
     for block in (first, second):
         ReviewQuestionFactory(review_block=block, scale_least=1, scale_most=6)
     team = TeamFactory(league=league, name="Alpha")

@@ -157,7 +157,7 @@ def test_one_post_saves_settings_blocks_and_rubric(client):
     tournament = TournamentFactory(is_public=False)
     league = make_rescue_league(tournament)
     config, url, data = _editor(tournament, league)
-    ReviewBlockFactory(league=league, document=config, client_key="stale", title="Stale block")
+    ReviewBlockFactory(document=config, client_key="stale", title="Stale block")
     blocks = [{"block_id": "b1", "title": "Hand-in", "questions": []}]
     _host(client, tournament)
 
@@ -200,7 +200,7 @@ def test_a_post_without_rubric_json_leaves_the_rubric_alone(client):
     tournament = TournamentFactory(is_public=False)
     league = make_rescue_league(tournament)
     config, url, data = _editor(tournament, league)
-    ReviewBlockFactory(league=league, document=config, client_key="kept", title="Kept")
+    ReviewBlockFactory(document=config, client_key="kept", title="Kept")
     _host(client, tournament)
 
     resp = client.post(url, data | {"name": "Renamed", "rubric_json": "  "})
@@ -341,4 +341,4 @@ def test_rubric_judge_forbidden(client):
     assert client.get(url).status_code == 403
     resp = client.post(url, data | {"rubric_json": json.dumps(_valid_payload())})
     assert resp.status_code == 403
-    assert not ReviewBlock.objects.filter(league=league).exists()
+    assert not ReviewBlock.objects.filter(document__league=league).exists()
