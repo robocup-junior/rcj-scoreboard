@@ -30,7 +30,7 @@
             {% for entry in day_entries %}
               <tr>
                 <td>{{ entry.label }}</td>
-                <td>{{ entry.inspection.get_result_display }}{% if entry.inspection.result == "conditional" %}{% if entry.inspection.cleared_at %} (cleared){% else %} (open){% endif %}{% endif %}</td>
+                <td>{% if entry.inspection.result == "conditional" and entry.inspection.cleared_at %}Pass{% else %}{{ entry.inspection.get_result_display }}{% if entry.inspection.result == "conditional" %} (open){% endif %}{% endif %}</td>
                 <td class="text-end">
                   <span class="row-actions">
                     {% if entry.inspection.checklist_version_id %}<a class="btn btn-sm btn-outline-secondary" href="?date={{ today|date:'Y-m-d' }}&amp;compare={{ entry.inspection.pk }}">Compare with today</a>{% endif %}
