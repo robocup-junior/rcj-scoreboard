@@ -424,3 +424,23 @@ class TestPlainRobotLink:
         InspectionFactory(robot=robot, inspection_date=today)
         page = inspector_client.get(robot_url(team)).content.decode()
         assert 'id="checklist-form"' not in page and "· recorded" in page
+
+    def test_hiding_the_comparison_without_javascript_keeps_the_match_record(
+        self, inspector_client, stage, team
+    ):
+        # A match record of an earlier day, compared on today's page: the no-JavaScript
+        # "Hide the comparison" link keeps the match, so it shows the record, not a form.
+        first, _ = two_matches(stage, team)
+        inspector_client.post(robot_url(team), {**FULL_PASS, "match": first.code})
+        record = Inspection.objects.get(for_match=first)
+        today = tournament_today(stage.league.tournament)
+        record.inspection_date = today - dt.timedelta(days=1)
+        record.save(update_fields=["inspection_date"])
+        page = inspector_client.get(
+            robot_url(team, date=today.isoformat(), compare=record.pk)
+        ).content.decode()
+        hide = f"?date={today.isoformat()}&amp;match={quote(first.code)}"
+        assert f'href="{hide}" data-compare-toggle' in page
+        resp = inspector_client.get(robot_url(team) + hide.replace("&amp;", "&"))
+        assert 'id="checklist-form"' not in resp.content.decode()
+        assert [e["inspection"] for e in resp.context["entries"]] == [record]
