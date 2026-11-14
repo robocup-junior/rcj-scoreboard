@@ -98,6 +98,29 @@ def _question_shape(blocks):
 #: without the host having to know the names.
 DEFAULT_FILE_FORMATS = ("pdf", "png", "jpg", "webp", "mp4", "zip")
 
+AOE_CHOICE = (AOE_VALUE, "Anywhere on Earth (UTC-12)")
+
+#: The editor's fields in order up to the deadline zone and after the deadline: the same on a
+#: document and a template; a document puts its deadline between them, a template adds ``For``
+#: and ``Year`` at the end.
+_ORDER_TO_ZONE = (
+    "name",
+    "description",
+    "requirement",
+    "hand_in",
+    "formats",
+    "max_file_mb",
+    "deadline_zone",
+)
+_ORDER_AFTER_DEADLINE = (
+    "late_policy",
+    "late_penalty_percent",
+    "unscored",
+    "counts_toward_ranking",
+    "score_mode",
+    "max_length",
+)
+
 
 def name_taken(league, name, *, exclude_pk=None):
     """Whether ``league`` already has a document called ``name`` (any case)."""
@@ -105,12 +128,63 @@ def name_taken(league, name, *, exclude_pk=None):
     return qs.exclude(pk=exclude_pk).exists() if exclude_pk else qs.exists()
 
 
-class DocumentForm(forms.ModelForm):
-    """Host-facing settings of one document: what teams see, how it is handed in, its deadline,
-    scoring and question tree. ``blocks_json`` is the question tree: the visual builder
+class _SettingsForm(forms.ModelForm):
+    """The settings a document and a template share: the same fields, labels, help texts, order
+    and checks. ``blocks_json`` is the question tree: the visual builder
     (``static/js/document_builder.js``) fills it, or the host edits the raw JSON; either path is
-    checked by ``validate_blocks_shape``."""
+    checked by ``validate_blocks_shape``. A subclass says where the file formats are stored
+    (``FORMATS_ATTR``), how the unscored flag is (``_store_unscored``, ``_is_unscored``), its
+    field ``ORDER`` and the deadline zone choices."""
 
+    FORMATS_ATTR = "file_formats"
+    ORDER = ()
+
+    class Meta:
+        fields = (
+            "requirement",
+            "hand_in",
+            "max_file_mb",
+            "late_policy",
+            "late_penalty_percent",
+            "counts_toward_ranking",
+            "score_mode",
+            "max_length",
+        )
+
+    name = forms.CharField(
+        max_length=120,
+        label="Name",
+        help_text="What teams and organizers see for this document.",
+    )
+    description = forms.CharField(
+        required=False,
+        label="Description",
+        widget=forms.Textarea(attrs={"rows": 6, "data-rich-text": "1"}),
+        help_text="What teams read above the upload box.",
+    )
+    formats = forms.CharField(
+        required=False,
+        label="File formats",
+        help_text="Comma-separated, for file hand-in. Pre-filled with the usual ones; remove any you do not want.",
+    )
+    deadline_zone = forms.ChoiceField(
+        label="Deadline zone",
+        required=False,
+        choices=[AOE_CHOICE],
+        initial=AOE_VALUE,
+        help_text=(
+            "The deadline is read in this zone. Anywhere on Earth is the last place where the "
+            "day ends: 23:59 there is met by every team while it is still that day somewhere."
+        ),
+    )
+    unscored = forms.BooleanField(
+        required=False,
+        label="Unscored submission",
+        help_text=(
+            "Collected and reviewed, but gives no number and is left out of the ranking and "
+            "its total. The page only shows whether it was reviewed."
+        ),
+    )
     blocks_json = forms.CharField(
         required=False,
         widget=forms.Textarea(attrs={"rows": 20, "class": "font-monospace", "spellcheck": "false"}),
@@ -126,104 +200,37 @@ class DocumentForm(forms.ModelForm):
         ),
     )
 
-    deadline_zone = forms.ChoiceField(
-        label="Deadline zone",
-        required=False,
-        choices=[(AOE_VALUE, "Anywhere on Earth (UTC-12)")],
-        initial="aoe",
-        help_text=(
-            "The deadline is read in this zone. Anywhere on Earth is the last place where the "
-            "day ends: 23:59 there is met by every team while it is still that day somewhere."
-        ),
-    )
-    description = forms.CharField(
-        required=False,
-        label="Description",
-        widget=forms.Textarea(attrs={"rows": 6, "data-rich-text": "1", "data-cabinet-picker": "1"}),
-        help_text="What teams read above the upload box. Attach a file from the Cabinet.",
-    )
-    name = forms.CharField(
-        max_length=120,
-        label="Name",
-        help_text="What teams and organizers see for this document. Unique within the league.",
-    )
-    formats = forms.CharField(
-        required=False,
-        label="File formats",
-        help_text="Comma-separated, for file hand-in. Pre-filled with the usual ones; remove any you do not want.",
-    )
-    unscored = forms.BooleanField(
-        required=False,
-        label="Unscored submission",
-        help_text=(
-            "Collected and reviewed, but gives no number and is left out of the ranking and "
-            "its total. The page only shows whether it was reviewed."
-        ),
-    )
-
-    class Meta:
-        model = Document
-        fields = [
-            "requirement",
-            "hand_in",
-            "max_file_mb",
-            "default_deadline",
-            "late_policy",
-            "late_penalty_percent",
-            "counts_toward_ranking",
-            "max_length",
-        ]
-
-    ORDER = (
-        "name",
-        "description",
-        "requirement",
-        "hand_in",
-        "formats",
-        "max_file_mb",
-        "deadline_zone",
-        "default_deadline",
-        "late_policy",
-        "late_penalty_percent",
-        "unscored",
-        "counts_toward_ranking",
-        "max_length",
-    )
-
-    def __init__(self, *args, tournament, **kwargs):
+    def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self._tournament = tournament
-        self.fields["default_deadline"].required = False
-        localize_datetime_fields(self, tournament, "default_deadline")
-        if self.instance.pk and not self.is_bound:
-            self.fields["blocks_json"].initial = json.dumps(self.instance.blocks, indent=2)
         instance = self.instance
         self.fields["name"].initial = instance.name
-        self.fields["deadline_zone"].choices = zone_groups(tournament)
-        # A document with no deadline yet starts on AoE; one saved in the tournament zone (blank)
-        # keeps it; any other keeps the zone it was set in.
-        stored = instance.deadline_zone or tournament_tz(tournament).key
-        zone = (self.data.get("deadline_zone") if self.is_bound else None) or (
-            stored if instance.default_deadline else AOE_VALUE
-        )
-        self.fields["deadline_zone"].initial = zone
-        if zone != tournament_tz(tournament).key:
-            # Read and show the deadline field in the chosen zone instead of the tournament's.
-            tz = zone_tz(zone, tournament)
-            self.fields["default_deadline"].tournament_timezone = tz
-            label = "Anywhere on Earth (UTC-12)" if zone == AOE_VALUE else zone
-            self.fields["default_deadline"].help_text = f"Time zone: {label}."
         self.fields["description"].initial = instance.description
-        self.fields["formats"].initial = ", ".join(instance.file_formats or DEFAULT_FILE_FORMATS)
-        self.fields["unscored"].initial = instance.is_unscored
+        self.fields["formats"].initial = ", ".join(
+            getattr(instance, self.FORMATS_ATTR) or DEFAULT_FILE_FORMATS
+        )
+        self.fields["unscored"].initial = self._is_unscored()
+        self.fields["blocks_json"].initial = json.dumps(instance.blocks, indent=2)
         self.fields["counts_toward_ranking"].help_text = "Ignored while the submission is unscored."
+        self.fields["max_length"].label = "Max length"
+        self.fields["max_length"].help_text = (
+            "Most characters a team may write in a text answer; a question's own limit wins. "
+            "Blank for no limit."
+        )
+
+    def ordered_fields(self):
+        """The bound fields of the editor's General tab, in order."""
+        return [self[name] for name in self.ORDER]
+
+    def _store_unscored(self, unscored):
+        raise NotImplementedError
+
+    def _is_unscored(self):
+        raise NotImplementedError
 
     def clean_name(self):
         name = " ".join(self.cleaned_data["name"].split())
         if not name:
-            raise forms.ValidationError("Give the document a name.")
-        if name_taken(self.instance.league, name, exclude_pk=self.instance.pk):
-            raise forms.ValidationError(f"This league already has a document called {name}.")
+            raise forms.ValidationError("Give it a name.")
         return name
 
     def clean_description(self):
@@ -238,17 +245,6 @@ class DocumentForm(forms.ModelForm):
             raise forms.ValidationError(f"Unknown format(s): {', '.join(unknown)}.")
         return formats
 
-    def clean(self):
-        cleaned = super().clean()
-        # An empty list used to fall back to pdf-only at upload time without saying so (V4-24).
-        if (
-            cleaned.get("hand_in") == Document.HandIn.FILE
-            and "formats" in cleaned
-            and not cleaned["formats"]
-        ):
-            self.add_error("formats", "Name at least one file format for a file hand-in.")
-        return cleaned
-
     def clean_blocks_json(self):
         raw = (self.cleaned_data.get("blocks_json") or "").strip() or "[]"
         try:
@@ -260,8 +256,79 @@ class DocumentForm(forms.ModelForm):
             raise forms.ValidationError(errors)
         return blocks
 
-    def clean_late_penalty_percent(self):
-        return self.cleaned_data["late_penalty_percent"] or 0
+    def clean(self):
+        cleaned = super().clean()
+        # An empty list used to fall back to pdf-only at upload time without saying so (V4-24).
+        if (
+            cleaned.get("hand_in") == Document.HandIn.FILE
+            and "formats" in cleaned
+            and not cleaned["formats"]
+        ):
+            self.add_error("formats", "Name at least one file format for a file hand-in.")
+        if cleaned.get("unscored"):
+            cleaned["counts_toward_ranking"] = False
+        return cleaned
+
+    def save(self, commit=True):
+        instance = self.instance
+        cleaned = self.cleaned_data
+        instance.name = cleaned["name"]
+        instance.description = cleaned["description"]
+        instance.blocks = cleaned["blocks_json"]
+        setattr(instance, self.FORMATS_ATTR, cleaned["formats"])
+        self._store_unscored(bool(cleaned["unscored"]))
+        return super().save(commit=commit)
+
+
+class DocumentForm(_SettingsForm):
+    """Host-facing settings of one document: what teams see, how it is handed in, its deadline,
+    scoring and question tree. Besides the shared settings it has the deadline (read in the zone
+    chosen, defaulting to AoE for a document with none yet), a name unique in the league, and a
+    Cabinet picker on the description."""
+
+    ORDER = (*_ORDER_TO_ZONE, "default_deadline", *_ORDER_AFTER_DEADLINE)
+
+    class Meta(_SettingsForm.Meta):
+        model = Document
+        fields = (*_SettingsForm.Meta.fields, "default_deadline")
+
+    def __init__(self, *args, tournament, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._tournament = tournament
+        instance = self.instance
+        self.fields["default_deadline"].required = False
+        localize_datetime_fields(self, tournament, "default_deadline")
+        self.fields["name"].help_text += " Unique within the league."
+        self.fields["description"].widget.attrs["data-cabinet-picker"] = "1"
+        self.fields["description"].help_text += " Attach a file from the Cabinet."
+        self.fields["deadline_zone"].choices = zone_groups(tournament)
+        # A document with no deadline yet starts on AoE; one saved in the tournament zone (blank)
+        # keeps it; any other keeps the zone it was set in.
+        stored = instance.deadline_zone or tournament_tz(tournament).key
+        zone = (self.data.get("deadline_zone") if self.is_bound else None) or (
+            stored if instance.default_deadline else AOE_VALUE
+        )
+        self.fields["deadline_zone"].initial = zone
+        if zone != tournament_tz(tournament).key:
+            # Read and show the deadline field in the chosen zone instead of the tournament's.
+            tz = zone_tz(zone, tournament)
+            self.fields["default_deadline"].tournament_timezone = tz
+            label = AOE_CHOICE[1] if zone == AOE_VALUE else zone
+            self.fields["default_deadline"].help_text = f"Time zone: {label}."
+
+    def _store_unscored(self, unscored):
+        scoring = dict(self.instance.scoring or {})
+        scoring["unscored"] = unscored
+        self.instance.scoring = scoring
+
+    def _is_unscored(self):
+        return self.instance.is_unscored
+
+    def clean_name(self):
+        name = super().clean_name()
+        if name_taken(self.instance.league, name, exclude_pk=self.instance.pk):
+            raise forms.ValidationError(f"This league already has a document called {name}.")
+        return name
 
     def save(self, commit=True):
         instance = self.instance
@@ -271,22 +338,13 @@ class DocumentForm(forms.ModelForm):
         unchanged_blocks = _question_shape(self.cleaned_data["blocks_json"]) == _question_shape(
             instance.blocks
         )
-        instance.blocks = self.cleaned_data["blocks_json"]
-        instance.name = self.cleaned_data["name"]
-        instance.description = self.cleaned_data["description"]
         zone = self.cleaned_data.get("deadline_zone")
         if zone:
             instance.deadline_zone = "" if zone == tournament_tz(self._tournament).key else zone
-        instance.file_formats = self.cleaned_data["formats"]
-        scoring = dict(instance.scoring or {})
-        scoring["unscored"] = bool(self.cleaned_data.get("unscored"))
-        instance.scoring = scoring
         saved = super().save(commit=False)
-        if scoring["unscored"]:
-            saved.counts_toward_ranking = False
         # A changed hand-in mode with the questions left alone swaps in that mode's questions.
-        if previous_hand_in and previous_hand_in != instance.hand_in and unchanged_blocks:
-            instance.blocks = default_blocks(instance.hand_in, instance.name)
+        if previous_hand_in and previous_hand_in != saved.hand_in and unchanged_blocks:
+            saved.blocks = default_blocks(saved.hand_in, saved.name)
         if commit:
             saved.save()
         return saved
@@ -434,72 +492,18 @@ class AnswerImageUploadForm(forms.Form):
         return upload
 
 
-class _JSONField(forms.CharField):
-    """A JSON value typed into a textarea; the model's JSONField would show it as one line."""
-
-    widget = forms.Textarea(attrs={"rows": 8, "class": "form-control font-monospace"})
-
-    def __init__(self, *, empty, **kwargs):
-        self.empty = empty
-        super().__init__(required=False, **kwargs)
-
-    def prepare_value(self, value):
-        return value if isinstance(value, str) else json.dumps(value, indent=2)
-
-    def clean(self, value):
-        text = super().clean(value)
-        try:
-            return json.loads(text) if text.strip() else self.empty
-        except json.JSONDecodeError as exc:
-            raise forms.ValidationError(f"Not valid JSON: {exc}") from exc
-
-
-class DocumentTypeForm(forms.ModelForm):
+class DocumentTypeForm(_SettingsForm):
     """Edit a template of the library (site or tournament copy): the document settings page's
-    fields and block builder. The rubric is saved with it, from the editor's Rubric tab."""
+    fields and block builder, plus who the template is for and its year. It has no tournament, so
+    its deadline zone can also stay unset (the zone of the tournament a document is added in).
+    The rubric is saved with it, from the editor's Rubric tab."""
 
-    formats = forms.CharField(
-        required=False,
-        label="File formats",
-        help_text="Comma separated, e.g. pdf, png. Only for file hand-ins.",
-    )
-    description = forms.CharField(
-        required=False,
-        label="Description",
-        widget=forms.Textarea(attrs={"rows": 6, "data-rich-text": "1"}),
-        help_text="What teams read above the upload box.",
-    )
-    deadline_zone = forms.ChoiceField(
-        required=False,
-        label="Deadline zone",
-        choices=[
-            ("", "Not set (the tournament's zone)"),
-            (AOE_VALUE, "Anywhere on Earth (UTC-12)"),
-            *zone_regions(),
-        ],
-        help_text="The zone a document made from this template reads its deadline in.",
-    )
-    blocks = _JSONField(empty=[], label="Hand-in form (JSON)")
+    FORMATS_ATTR = "formats"
+    ORDER = (*_ORDER_TO_ZONE, *_ORDER_AFTER_DEADLINE, "audience", "year")
 
-    class Meta:
+    class Meta(_SettingsForm.Meta):
         model = DocumentType
-        fields = [
-            "name",
-            "description",
-            "hand_in",
-            "formats",
-            "max_file_mb",
-            "requirement",
-            "counts_toward_ranking",
-            "unscored",
-            "score_mode",
-            "late_policy",
-            "late_penalty_percent",
-            "deadline_zone",
-            "audience",
-            "year",
-            "blocks",
-        ]
+        fields = (*_SettingsForm.Meta.fields, "deadline_zone", "audience", "year")
 
     def __init__(self, *args, sports=None, **kwargs):
         """``sports``: the league types the caller may file a template under (None = every one,
@@ -510,21 +514,14 @@ class DocumentTypeForm(forms.ModelForm):
             choices = [(value, label) for value, label in choices if value in sports]
         self.fields["audience"].choices = choices
         self.fields["audience"].required = False
-        if self.instance.pk and not self.is_bound:
-            self.initial["formats"] = ", ".join(self.instance.formats)
-
-    def clean_formats(self):
-        return [
-            f.strip().lower().lstrip(".")
-            for f in self.cleaned_data["formats"].split(",")
-            if f.strip()
+        self.fields["deadline_zone"].choices = [
+            ("", "Not set (the tournament's zone)"),
+            AOE_CHOICE,
+            *zone_regions(),
         ]
 
-    def clean_blocks(self):
-        errors = validate_blocks_shape(self.cleaned_data["blocks"])
-        if errors:
-            raise forms.ValidationError(errors)
-        return self.cleaned_data["blocks"]
+    def _store_unscored(self, unscored):
+        self.instance.unscored = unscored
 
-    def clean_description(self):
-        return sanitize_host_html(self.cleaned_data.get("description") or "")
+    def _is_unscored(self):
+        return self.instance.unscored

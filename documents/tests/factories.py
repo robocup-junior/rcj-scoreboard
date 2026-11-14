@@ -40,6 +40,10 @@ class DocumentFactory(factory.django.DjangoModelFactory):
     name = "Document Submission"
     tournament = factory.LazyAttribute(lambda o: o.league.tournament)
     blocks = factory.LazyFunction(list)
+    # The tests built on this factory read a document that closes at the deadline and scores
+    # against the league's best; a new document's own defaults are tested apart.
+    late_policy = "closed"
+    score_mode = "normalized"
 
 
 class SubmissionFactory(factory.django.DjangoModelFactory):

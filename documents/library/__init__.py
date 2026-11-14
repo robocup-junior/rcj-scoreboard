@@ -27,6 +27,7 @@ FIELDS = {
     "hand_in": str,
     "formats": list,
     "max_file_mb": int,
+    "max_length": int,
     "requirement": str,
     "counts_toward_ranking": bool,
     "unscored": bool,
@@ -38,7 +39,7 @@ FIELDS = {
     "rubric": list,
     "scoring": dict,
 }
-NULLABLE = {"year", "max_file_mb"}
+NULLABLE = {"year", "max_file_mb", "max_length"}
 MAX_BYTES = 2 * 1024 * 1024
 
 

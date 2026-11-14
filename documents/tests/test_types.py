@@ -100,7 +100,7 @@ def test_copy_from_library_creates_editable_tournament_copies(client, tournament
         "deadline_zone": "",
         "audience": "soccer",
         "year": 2026,
-        "blocks": _json(copy.blocks),
+        "blocks_json": _json(copy.blocks),
         "rubric": _json(copy.rubric),
         "scoring": _json(copy.scoring),
     }
@@ -231,7 +231,7 @@ def test_a_committee_cannot_file_a_type_under_another_sport(client, tournament):
         "late_policy": "accept_late",
         "late_penalty_percent": 0,
         "audience": "soccer",
-        "blocks": "[]",
+        "blocks_json": "[]",
     }
     response = client.post(edit, data)
     assert response.status_code == 400 and "audience" in response.context["form"].errors
@@ -271,7 +271,7 @@ def _edit_data(copy, **extra):
         "deadline_zone": "",
         "audience": "soccer",
         "year": 2026,
-        "blocks": _json(copy.blocks),
+        "blocks_json": _json(copy.blocks),
     } | extra
 
 
@@ -384,3 +384,56 @@ def test_the_for_select_lists_everyone_then_the_sports_in_sidebar_order(client, 
     mine.refresh_from_db()
     assert mine.audience == "rescue"
     assert client.post(edit, _edit_data(mine, audience="chess")).status_code == 400
+
+
+def test_a_template_saves_score_mode_and_max_length(client, tournament):
+    _login(client, tournament)
+    mine = DocumentType.objects.create(tournament=tournament, name="A form")
+    edit = _edit_url(tournament, mine)
+    data = _edit_data(mine, score_mode="normalized", max_length=500)
+    assert client.post(edit, data).status_code == 302
+    mine.refresh_from_db()
+    assert mine.score_mode == "normalized" and mine.max_length == 500
+
+
+def test_max_length_is_copied_from_a_template_to_its_document(tournament, league):
+    mine = DocumentType.objects.create(tournament=tournament, name="Essay", max_length=800)
+    document = add_document(league, mine)
+    assert document.max_length == 800
+    mine.max_length = 100
+    mine.save()
+    update_from_template(document)
+    document.refresh_from_db()
+    assert document.max_length == 100
+
+
+def test_a_template_refuses_an_unknown_file_format_and_a_file_hand_in_needs_one(client, tournament):
+    _login(client, tournament)
+    mine = DocumentType.objects.create(tournament=tournament, name="A form")
+    edit = _edit_url(tournament, mine)
+    response = client.post(edit, _edit_data(mine, hand_in="file", formats="pdf, exe"))
+    assert response.status_code == 400
+    assert "Unknown format" in response.context["form"].errors["formats"][0]
+    response = client.post(edit, _edit_data(mine, hand_in="file", formats=" , "))
+    assert response.status_code == 400 and "formats" in response.context["form"].errors
+    assert (
+        client.post(edit, _edit_data(mine, hand_in="file", formats=".PDF, png")).status_code == 302
+    )
+    mine.refresh_from_db()
+    assert mine.formats == ["pdf", "png"]
+
+
+def test_an_unscored_template_does_not_count_toward_the_ranking(client, tournament):
+    _login(client, tournament)
+    mine = DocumentType.objects.create(tournament=tournament, name="A form")
+    data = _edit_data(mine, unscored="on", counts_toward_ranking="on")
+    assert client.post(_edit_url(tournament, mine), data).status_code == 302
+    mine.refresh_from_db()
+    assert mine.unscored and not mine.counts_toward_ranking
+
+
+def test_a_new_template_prefills_the_usual_file_formats(client, tournament):
+    _login(client, tournament)
+    mine = DocumentType.objects.create(tournament=tournament, name="A form")
+    form = client.get(_edit_url(tournament, mine)).context["form"]
+    assert form["formats"].value() == "pdf, png, jpg, webp, mp4, zip"

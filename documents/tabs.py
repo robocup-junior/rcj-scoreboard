@@ -9,11 +9,11 @@ TOURNAMENT_BASE = "tournament/_base_tournament.html"
 SITE_BASE = "documents/_site_frame.html"
 
 
-def editor_tab(requested, *, form=None, blocks_field="", rubric_errors=()):
+def editor_tab(requested, *, form=None, rubric_errors=()):
     """The tab an editor opens on: the first one with an error after a failed save, else the one
     asked for with ``?tab=``."""
     if form is not None and form.errors:
-        return "blocks" if set(form.errors) == {blocks_field} else "general"
+        return "blocks" if set(form.errors) == {"blocks_json"} else "general"
     if rubric_errors:
         return "rubric"
     return requested if requested in ("blocks", "rubric") else "general"

@@ -389,6 +389,7 @@ def test_saving_the_builder_payload_edits_level_points(client, world):
             "formats": ", ".join(config.file_formats),
             "late_policy": "accept_late",
             "late_penalty_percent": "0",
+            "score_mode": config.score_mode,
             "blocks_json": json.dumps(config.blocks),
             "rubric_json": json.dumps(payload),
             "rubric_editor": "visual",

@@ -76,6 +76,7 @@ def _fields_of(type: DocumentType) -> dict:
         "hand_in": type.hand_in,
         "file_formats": list(type.formats),
         "max_file_mb": type.max_file_mb,
+        "max_length": type.max_length,
         "deadline_zone": type.deadline_zone,
         "late_policy": type.late_policy,
         "late_penalty_percent": type.late_penalty_percent,
@@ -87,13 +88,20 @@ def _fields_of(type: DocumentType) -> dict:
 
 
 def _blank_fields(name: str) -> dict:
+    """A new empty document: the model's defaults (the same a new template has), unscored, with
+    the one-question form."""
     return {
         "name": name,
-        "requirement": Document.Requirement.OPTIONAL,
-        "hand_in": Document.HandIn.FORM,
-        "late_policy": Document.LatePolicy.ACCEPT_LATE,
-        "score_mode": Document.ScoreMode.ABSOLUTE,
         "scoring": {"unscored": True},
+        "blocks": default_blocks(Document.HandIn.FORM, name),
+    }
+
+
+def blank_type_fields(name: str) -> dict:
+    """The settings of a new empty template: what ``_blank_fields`` gives a new document."""
+    return {
+        "name": name,
+        "unscored": True,
         "blocks": default_blocks(Document.HandIn.FORM, name),
     }
 
@@ -153,6 +161,7 @@ TYPE_FIELDS = (
     "hand_in",
     "file_formats",
     "max_file_mb",
+    "max_length",
     "counts_toward_ranking",
     "score_mode",
     "scoring",

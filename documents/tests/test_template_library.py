@@ -8,7 +8,13 @@ from django.urls import reverse
 
 from core.models import TournamentMembership
 from core.tests.factories import UserFactory
-from documents.library import BUNDLED, export_library, import_bundled, import_library
+from documents.library import (
+    BUNDLED,
+    LibraryFileError,
+    export_library,
+    import_bundled,
+    import_library,
+)
 from documents.models import Document, DocumentType
 from documents.tests.factories import ensure_site_library, tournament_type
 from documents.types import add_document, copy_to_tournament
@@ -182,8 +188,8 @@ def test_editing_the_original_changes_no_copy_and_no_document(client, tournament
     _superuser(client)
     edit = reverse("documents:type_edit", kwargs={"pk": site.pk})
     form = client.get(edit).context["form"]
-    data = {name: form.initial.get(name, "") for name in form.fields}
-    data.update(name="Poster v2", max_file_mb=1, blocks=json.dumps(site.blocks), formats="pdf")
+    data = {name: form[name].value() for name in form.fields}
+    data.update(name="Poster v2", max_file_mb=1, blocks_json=json.dumps(site.blocks), formats="pdf")
     data = {k: ("" if v is None else v) for k, v in data.items()}
     assert client.post(edit, data).status_code == 302
     site.refresh_from_db()
@@ -267,3 +273,20 @@ def test_copy_to_tournament_is_idempotent_per_source(tournament):
     site = DocumentType.objects.get(tournament__isnull=True, name="Poster")
     assert len(copy_to_tournament([site], tournament)) == 1
     assert copy_to_tournament([site], tournament) == []
+
+
+def test_max_length_travels_in_the_library_file_and_older_files_without_it_stay_valid():
+    entry = _bundled()["templates"][0]
+    assert "max_length" not in entry
+    import_library(json.dumps({"version": 1, "templates": [entry]}))
+    row = DocumentType.objects.get(tournament__isnull=True, name=entry["name"])
+    assert row.max_length is None
+    row.max_length = 600
+    row.save()
+    exported = export_library()["templates"]
+    assert next(t for t in exported if t["name"] == entry["name"])["max_length"] == 600
+    import_library(json.dumps({"version": 1, "templates": [{**entry, "max_length": 250}]}))
+    row.refresh_from_db()
+    assert row.max_length == 250
+    with pytest.raises(LibraryFileError):
+        import_library(json.dumps({"version": 1, "templates": [{**entry, "max_length": "x"}]}))

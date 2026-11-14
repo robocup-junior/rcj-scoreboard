@@ -1,4 +1,4 @@
-{# The one editor page: a document (is_document), a tournament's template or a site template. Needs: base_template, heading, form, form_fields, tab, editor_tabs, tabs_label, builder_blocks, raw_blocks_json, blocks_field, blocks_auto_id, the rubric context, cancel_url and next_url. A document also: tournament, league, config, teams_url, hub_url, update_parts, type_name, picker_url, import_teams_url, read_only. A template: doc_type and update_url (a copy's "Update from library"). Deleting a document lives on its hub row, not here. #}
+{# The one editor page: a document (is_document), a tournament's template or a site template. Needs: base_template, heading, form (its ordered_fields are the General tab, its blocks_json the raw block JSON), tab, editor_tabs, tabs_label, builder_blocks, raw_blocks_json, the rubric context, cancel_url and next_url. A document also: tournament, league, config, teams_url, hub_url, update_parts, type_name, picker_url, import_teams_url, read_only. A template: doc_type and update_url (a copy's "Update from library"). Deleting a document lives on its hub row, not here. #}
 {% extends base_template %}
 {% load static ui %}
 
@@ -38,14 +38,14 @@
       {% csrf_token %}
       {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
       <div data-tab-general{% if tab != "general" %} hidden{% endif %}>
-      {% for field in form_fields %}{% include "tournament/_form_field.html" with field=field %}{% if field.name == "default_deadline" and not read_only %}{% include "documents/_deadline_buttons.html" with input_id=field.auto_id %}{% endif %}{% endfor %}
+      {% for field in form.ordered_fields %}{% include "tournament/_form_field.html" with field=field %}{% if field.name == "default_deadline" and not read_only %}{% include "documents/_deadline_buttons.html" with input_id=field.auto_id %}{% endif %}{% endfor %}
       </div>
 
       {# raw_blocks_json: a failed save the builder cannot load reopens as raw JSON. #}
       {# Set on submit by document_builder.js: "json" when saved from the raw editor. #}
       <input type="hidden" name="blocks_editor" value="visual" data-editor-mode>
       <div data-tab-blocks{% if tab != "blocks" %} hidden{% endif %}>
-      {% include "documents/_block_builder.html" with builder_auto_id=blocks_auto_id json_name=blocks_field import_teams_url=import_teams_url %}
+      {% include "documents/_block_builder.html" with builder_auto_id=form.blocks_json.auto_id json_name="blocks_json" import_teams_url=import_teams_url %}
       </div>
 
       <div data-tab-rubric{% if tab != "rubric" %} hidden{% endif %}>
