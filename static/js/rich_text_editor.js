@@ -97,11 +97,6 @@
   var MAX_EDGE = 1600;
   var JPEG_QUALITY = 0.8;
 
-  function getCookie(name) {
-    var m = document.cookie.match(new RegExp("(?:^|; )" + name + "=([^;]*)"));
-    return m ? decodeURIComponent(m[1]) : "";
-  }
-
   // Resize-if-oversized + re-encode as JPEG, mirroring
   // static/js/robot_photo_upload.js's optimizeFile. GIFs are uploaded
   // as-is (a canvas round-trip would flatten animation) subject to the
@@ -145,7 +140,7 @@
       return fetch(uploadUrl, {
         method: "POST",
         credentials: "same-origin",
-        headers: { "X-CSRFToken": getCookie("csrftoken"), Accept: "application/json" },
+        headers: { "X-CSRFToken": window.rcj.csrf(), Accept: "application/json" },
         body: body,
       });
     }).then(function (res) {
