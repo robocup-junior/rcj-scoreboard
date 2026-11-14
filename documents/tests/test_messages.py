@@ -203,3 +203,17 @@ def test_contact_reminder_carries_the_portal_url(client, world):
         client.post(_compose(world), data)
     assert len(mail.outbox) == 1
     assert "/mail/click/" in mail.outbox[0].alternatives[0][0] or "http" in mail.outbox[0].body
+
+
+def test_open_reviews_with_every_league_taken_away_names_none(world):
+    from core.mail_recipients import open_reviews
+
+    user = UserFactory()
+    StaffGrant.objects.create(user=user, tournament=world["t"], role="soccer.reviewer")
+    _assign(world, world["se"], user, "Alpha")
+
+    named = open_reviews({"reviews": {"leagues": [world["se"].pk], "item": None}}, world["t"])
+    assert "Alpha" in named[user.email.lower()]
+    # A sender whose requested leagues are all outside their scope keeps an empty list:
+    # that names no review, never the whole tournament's.
+    assert open_reviews({"reviews": {"leagues": [], "item": None}}, world["t"]) == {}

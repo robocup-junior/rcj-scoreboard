@@ -256,9 +256,9 @@ def open_reviews(rule, tournament) -> dict[str, str]:
         return {}
     from documents.submissions import open_review_texts
 
-    leagues = League.objects.filter(tournament=tournament)
-    if reviews.get("leagues"):
-        leagues = leagues.filter(pk__in=reviews["leagues"])
+    # The leagues were narrowed to the sender's own (mail_views._limit_reviews): an empty list
+    # names no review, never every league of the tournament.
+    leagues = League.objects.filter(tournament=tournament, pk__in=reviews.get("leagues") or [])
     return open_review_texts(tournament, list(leagues), reviews.get("item") or None)
 
 
