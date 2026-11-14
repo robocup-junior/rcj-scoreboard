@@ -291,6 +291,11 @@
       busy = true;
       refresh();
       try {
+        if (portalForm().uploading()) {
+          // Submit keeps the files stored now: a replacement still uploading would be left out.
+          await info("A file is still uploading. Wait until it finishes, then submit.");
+          return;
+        }
         await portalForm().flushAll();
         if (portalForm().pending()) {
           await info("Some answers are not saved yet. Check your connection and the answers marked below, then try again.");

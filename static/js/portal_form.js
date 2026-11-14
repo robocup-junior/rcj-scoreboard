@@ -484,7 +484,7 @@
     });
 
     refreshAllBlocks();
-    return { flushAll: saver.flushAll, pending: saver.pending, close: closePage };
+    return { flushAll: saver.flushAll, pending: saver.pending, uploading: uploading, close: closePage };
   }
 
   const api = {
