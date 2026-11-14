@@ -11,15 +11,12 @@ from django.urls import reverse
 from core.models import StaffGrant, Team
 from core.roles import ROLES, Cap
 from core.tests.factories import TeamFactory, UserFactory
-from soccer.inspection import tournament_today
-from soccer.inspection_rules import match_block
-from soccer.models import Inspection, LeagueInspectionProfile, Match
-from soccer.tests.factories import (
-    InspectionFactory,
-    LeagueInspectionProfileFactory,
-    MatchFactory,
-    RobotFactory,
-)
+from inspection.models import Inspection, LeagueInspection
+from inspection.service import tournament_today
+from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
+from soccer.inspection_gate import match_block, match_occasion
+from soccer.models import Match
+from soccer.tests.factories import MatchFactory
 from soccer.tests.referee_api_helpers import mint_scorer_token
 
 pytestmark = pytest.mark.django_db
@@ -30,7 +27,7 @@ COND = Inspection.Result.CONDITIONAL
 @pytest.fixture
 def setup(stage):
     """A scheduled match; both teams field two robots."""
-    LeagueInspectionProfileFactory(league=stage.league, robots_per_team=2)
+    LeagueInspectionFactory(league=stage.league, robots_per_team=2)
     match = MatchFactory(
         stage=stage,
         home_team=TeamFactory(league=stage.league, name="Alpha"),
@@ -135,7 +132,11 @@ class TestPayloadAndApi:
         inspection.refresh_from_db()
         assert inspection.is_open_conditional
         a.refresh_from_db()
-        assert (a.met_via, a.met_match_id, a.met_by_id) == ("app", setup.pk, token.created_by_id)
+        assert (a.met_via, a.met_occasion, a.met_by_id) == (
+            "app",
+            match_occasion(setup),
+            token.created_by_id,
+        )
         resp = self.post_conditions(client, raw, [a.pk, b.pk])
         assert resp.json()["confirmed"] == 1 and resp.json()["blocked"] is False
         inspection.refresh_from_db()
@@ -223,7 +224,7 @@ class TestMatchPage:
         )
         assert resp.status_code == 302
         a.refresh_from_db()
-        assert (a.met_via, a.met_match_id) == ("web", setup.pk)
+        assert (a.met_via, a.met_occasion) == ("web", match_occasion(setup))
         inspection.refresh_from_db()
         assert inspection.is_open_conditional
         scorer_client.post(
@@ -397,8 +398,8 @@ class TestModeGate:
         """A match whose robots have no inspection at all, in a profile of the chosen mode."""
 
         def make(mode):
-            if not LeagueInspectionProfile.objects.filter(league=stage.league).exists():
-                LeagueInspectionProfileFactory(league=stage.league, mode=mode, robots_per_team=2)
+            if not LeagueInspection.objects.filter(league=stage.league).exists():
+                LeagueInspectionFactory(league=stage.league, mode=mode, robots_per_team=2)
             match = MatchFactory(
                 stage=stage,
                 home_team=TeamFactory(league=stage.league, name=f"Alpha{Team.objects.count()}"),
@@ -440,8 +441,8 @@ class TestModeGate:
         """A "before each match" point (the default a soccer league starts with) blocks robots
         not inspected for the match (#403)."""
         match = bare("daily")
-        LeagueInspectionProfile.objects.filter(league=match.stage.league).delete()
-        profile = LeagueInspectionProfileFactory(
+        LeagueInspection.objects.filter(league=match.stage.league).delete()
+        profile = LeagueInspectionFactory(
             league=match.stage.league, mode="every_game", robots_per_team=2
         )
         assert profile.mode == "every_game"

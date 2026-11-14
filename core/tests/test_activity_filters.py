@@ -20,6 +20,7 @@ from core.management.commands.backfill_activity_tags import Command  # noqa: F40
 from core.models import UserPreference
 from core.tests import factories
 from core.tests.test_activity_tags import _scheduled_match
+from inspection.tests import factories as isf
 from soccer.tests import factories as soccer_factories
 from tests.helpers import make_caller
 
@@ -56,7 +57,7 @@ def world(tournament, scorer_client):
         content_type="application/json",
     )
     assert response.status_code == 200
-    inspection = soccer_factories.InspectionFactory(robot__team=match.home_team)
+    inspection = isf.InspectionFactory(robot__team=match.home_team)
     with audit_context(
         additional_data={"context": "setup", "context_match": {"id": match.pk, "code": match.code}}
     ):

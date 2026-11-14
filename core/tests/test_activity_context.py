@@ -12,6 +12,7 @@ from django.utils import timezone
 
 from core.activity_tags import matches_involvement
 from core.audit import audit_context
+from inspection.tests import factories as isf
 from soccer.tests import factories as sf
 from soccer.tests.referee_api_helpers import mint_scorer_token
 
@@ -55,13 +56,13 @@ def playing_match():
 
 def test_a_robot_is_setup_unless_written_from_a_game(playing_match):
     team = playing_match.home_team
-    robot = sf.RobotFactory(team=team, number=1)
+    robot = isf.RobotFactory(team=team, number=1)
     data = _latest(robot, CREATE)
     assert data["category"] == "setup"
     assert data["involves"]["team_ids"] == [team.pk]
 
     with audit_context(additional_data=_game_marker(playing_match)):
-        other = sf.RobotFactory(team=team, number=2)
+        other = isf.RobotFactory(team=team, number=2)
     data = _latest(other, CREATE)
     assert data["category"] == "gameplay"
     assert data["involves"]["team_ids"] == [team.pk]
@@ -71,8 +72,8 @@ def test_a_robot_is_setup_unless_written_from_a_game(playing_match):
 
 def test_the_referee_api_marks_what_it_writes_as_gameplay_for_the_match(client):
     match = sf.MatchFactory()
-    sf.LeagueInspectionProfileFactory(league=match.stage.league, robots_per_team=2)
-    robot = sf.RobotFactory(team=match.home_team, number=1)
+    isf.LeagueInspectionFactory(league=match.stage.league, robots_per_team=2)
+    robot = isf.RobotFactory(team=match.home_team, number=1)
     module = sf.ModuleFactory(
         tournament=match.stage.league.tournament, robot=robot, mac_address="A1:B2:C3:D4:E5:01"
     )
@@ -125,8 +126,8 @@ def test_a_web_result_names_the_submitting_account(scorer_client, scorer, stage)
 
 
 def test_an_inspection_on_a_tournament_day_is_gameplay(playing_match):
-    robot = sf.RobotFactory(team=playing_match.home_team, number=1)
-    inspection = sf.InspectionFactory(
+    robot = isf.RobotFactory(team=playing_match.home_team, number=1)
+    inspection = isf.InspectionFactory(
         robot=robot,
         inspection_date=playing_match.stage.league.tournament.start_date,
     )
@@ -136,18 +137,18 @@ def test_an_inspection_on_a_tournament_day_is_gameplay(playing_match):
 
 
 def test_an_inspection_outside_the_event_days_is_setup(playing_match):
-    robot = sf.RobotFactory(team=playing_match.home_team, number=1)
+    robot = isf.RobotFactory(team=playing_match.home_team, number=1)
     tournament = playing_match.stage.league.tournament
-    inspection = sf.InspectionFactory(
+    inspection = isf.InspectionFactory(
         robot=robot, inspection_date=tournament.start_date - datetime.timedelta(days=30)
     )
     assert _latest(inspection, CREATE)["category"] == "setup"
 
 
 def test_an_inspection_in_the_game_context_involves_the_match(playing_match):
-    robot = sf.RobotFactory(team=playing_match.home_team, number=1)
+    robot = isf.RobotFactory(team=playing_match.home_team, number=1)
     with audit_context(additional_data=_game_marker(playing_match)):
-        inspection = sf.InspectionFactory(
+        inspection = isf.InspectionFactory(
             robot=robot, inspection_date=playing_match.stage.league.tournament.start_date
         )
     data = _latest(inspection, CREATE)
@@ -158,7 +159,7 @@ def test_an_inspection_in_the_game_context_involves_the_match(playing_match):
 
 
 def test_a_module_is_setup_and_carries_its_team():
-    robot = sf.RobotFactory()
+    robot = isf.RobotFactory()
     module = sf.ModuleFactory(tournament=robot.team.league.tournament, robot=robot)
     data = _latest(module, CREATE)
     assert data["category"] == "setup"
@@ -168,7 +169,7 @@ def test_a_module_is_setup_and_carries_its_team():
 
 def test_a_module_assigned_while_the_match_runs_involves_the_match(playing_match):
     team = playing_match.home_team
-    robot = sf.RobotFactory(team=team, number=1)
+    robot = isf.RobotFactory(team=team, number=1)
     module = sf.ModuleFactory(tournament=team.league.tournament)
     module.robot = robot
     module.save()
@@ -181,13 +182,13 @@ def test_a_module_assigned_while_the_match_runs_involves_the_match(playing_match
 def test_a_module_assigned_outside_a_match_does_not(playing_match):
     playing_match.scheduled_start = timezone.now() + datetime.timedelta(hours=1)
     playing_match.save()
-    robot = sf.RobotFactory(team=playing_match.home_team, number=1)
+    robot = isf.RobotFactory(team=playing_match.home_team, number=1)
     module = sf.ModuleFactory(tournament=robot.team.league.tournament, robot=robot)
     assert "match_id" not in _latest(module, CREATE)["involves"]
 
 
 def test_detaching_a_module_still_involves_the_team_it_left():
-    robot = sf.RobotFactory()
+    robot = isf.RobotFactory()
     module = sf.ModuleFactory(tournament=robot.team.league.tournament, robot=robot)
     module.robot = None
     module.save()
@@ -203,10 +204,10 @@ def test_filtering_for_the_match_shows_robot_module_and_inspection_lines(playing
     home, away = playing_match.home_team, playing_match.away_team
     tournament = home.league.tournament
     with audit_context(additional_data=_game_marker(playing_match)):
-        robot = sf.RobotFactory(team=home, number=1)
-        inspection = sf.InspectionFactory(robot=robot, inspection_date=tournament.start_date)
+        robot = isf.RobotFactory(team=home, number=1)
+        inspection = isf.InspectionFactory(robot=robot, inspection_date=tournament.start_date)
         module = sf.ModuleFactory(tournament=tournament, robot=robot)
-    unrelated = sf.RobotFactory(team=away, number=1)  # setup page, no game context
+    unrelated = isf.RobotFactory(team=away, number=1)  # setup page, no game context
 
     def shown(obj, **flt):
         return any(matches_involvement(e.additional_data, **flt) for e in _entries(obj))
@@ -228,8 +229,8 @@ def test_filtering_for_the_match_shows_robot_module_and_inspection_lines(playing
 def test_context_only_changes_the_category_of_contextual_models():
     from core.activity_tags import classify
 
-    assert classify("soccer.Robot", CREATE, {}, context="gameplay")[0] == "gameplay"
-    assert classify("soccer.Robot", CREATE, {})[0] == "setup"
+    assert classify("inspection.Robot", CREATE, {}, context="gameplay")[0] == "gameplay"
+    assert classify("inspection.Robot", CREATE, {})[0] == "setup"
     assert classify("soccer.Module", CREATE, {}, context="gameplay")[0] == "setup"
     assert classify("soccer.MatchCapabilityToken", CREATE, {}, context="setup")[0] == "access"
 

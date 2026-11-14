@@ -10,7 +10,7 @@ from __future__ import annotations
 def notices_for_league(league) -> list[str]:
     """The texts of the active notices of the checklist ``league``'s robots are checked
     against, in order (none while the league has no checklist)."""
-    from soccer.inspection_checklists import checklist_for
+    from inspection.checklists import checklist_for
 
     checklist = checklist_for(league)
     if checklist is None:

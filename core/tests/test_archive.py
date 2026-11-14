@@ -490,7 +490,11 @@ COMMANDS = {
 
 
 def test_every_management_command_has_an_archive_rule():
-    ours = {name for name, app in get_commands().items() if app in ("core", "soccer", "rescue")}
+    ours = {
+        name
+        for name, app in get_commands().items()
+        if app in ("core", "soccer", "rescue", "inspection")
+    }
     assert ours == set(COMMANDS), "classify the command in COMMANDS"
 
 
@@ -508,23 +512,23 @@ def test_schedule_template_repair_skips_an_archived_tournament_unless_forced(tou
 
 
 def test_thumbnail_backfill_reaches_an_archived_tournament(tournament, settings, tmp_path):
-    from soccer.models import RobotPhoto
-    from soccer.tests.factories import RobotPhotoFactory
+    from inspection.models import Photo
+    from inspection.tests.factories import PhotoFactory
 
     settings.MEDIA_ROOT = tmp_path
-    photo = RobotPhotoFactory(robot__team__league__tournament=tournament)
+    photo = PhotoFactory(robot__team__league__tournament=tournament)
     _archive(tournament)
     call_command("backfill_robot_photo_thumbnails", stdout=io.StringIO())
-    assert RobotPhoto.objects.get(pk=photo.pk).thumbnail
+    assert Photo.objects.get(pk=photo.pk).thumbnail
 
 
 def test_photo_metadata_strip_reaches_an_archived_tournament(tournament, settings, tmp_path):
     from PIL import Image
 
-    from soccer.tests.factories import RobotPhotoFactory
+    from inspection.tests.factories import PhotoFactory
 
     settings.MEDIA_ROOT = tmp_path
-    photo = RobotPhotoFactory(robot__team__league__tournament=tournament)
+    photo = PhotoFactory(robot__team__league__tournament=tournament)
     with Image.open(photo.image.path) as im:
         im.save(photo.image.path, "PNG", pnginfo=_text_info())
     _archive(tournament)

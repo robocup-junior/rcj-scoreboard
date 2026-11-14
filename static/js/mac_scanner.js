@@ -6,7 +6,7 @@
 
   var MAC_RE = /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/;
 
-  // Mirror of soccer.inspection.normalize_mac; non-MAC payloads fail MAC_RE.
+  // Mirror of soccer.modules.normalize_mac; non-MAC payloads fail MAC_RE.
   function normalizeMac(raw) {
     var stripped = raw.trim().toUpperCase();
     var candidate = stripped.replace(/[:\-.\s]/g, "");

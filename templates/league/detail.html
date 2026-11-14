@@ -30,7 +30,7 @@
   {% endif %}
   {# Robot inspection is soccer-only for now. #}
   {% if league.league_type == "soccer" %}
-    {% if league.inspection_profile %}
+    {% if league.inspection_setup %}
       {% if "soccer.inspect" in caps %}
         <a class="btn"
            href="{% url 'soccer:inspection_dashboard' slug=tournament.slug abbrev=league.abbrev %}">Inspection</a>

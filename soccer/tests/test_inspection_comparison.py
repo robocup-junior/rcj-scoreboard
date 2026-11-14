@@ -8,13 +8,13 @@ import pytest
 from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, TournamentFactory
-from soccer.models import (
+from inspection.models import (
+    ChecklistItem,
+    ChecklistTemplate,
+    ChecklistVersion,
     Inspection,
-    InspectionChecklist,
-    InspectionChecklistItem,
-    InspectionChecklistVersion,
     InspectionPoint,
-    LeagueInspectionProfile,
+    LeagueInspection,
 )
 from soccer.tests.test_inspection_views import (  # noqa: F401
     FULL_PASS,
@@ -30,7 +30,7 @@ pytestmark = pytest.mark.django_db
 
 # clause: IN-06.1
 def test_legacy_items_without_profile(host_client, league):
-    assert not LeagueInspectionProfile.objects.filter(league=league).exists()
+    assert not LeagueInspection.objects.filter(league=league).exists()
     response = host_client.get(league_url("soccer:inspection_items", league))
     assert response.status_code == 302
     assert response.url == (
@@ -53,7 +53,7 @@ def test_compare_definitions_preserves_record(inspector_client, team, profile, p
     version = record.checklist_version
     checklist = version.checklist
     original = Inspection.objects.values().get(pk=record.pk)
-    measurements = list(record.measurements.values())
+    measurements = list(record.results.values())
     snapshot = list(version.items)
     weight = checklist.items.get(key="weight_g")
     weight.label = "Robot mass"
@@ -62,7 +62,7 @@ def test_compare_definitions_preserves_record(inspector_client, team, profile, p
     removed = checklist.items.get(key="top_marker")
     removed.active = False
     removed.save()
-    InspectionChecklistItem.objects.create(
+    ChecklistItem.objects.create(
         checklist=checklist, key="battery_label", label="Battery label readable", kind="bool"
     )
     day = record.inspection_date.isoformat()
@@ -95,9 +95,9 @@ def test_compare_definitions_preserves_record(inspector_client, team, profile, p
         item["label"] for item in snapshot if item["key"] == "weight_g"
     )
     assert weight_row["crit"].limit == 1500
-    assert weight_row["measurement"].passed is True
+    assert weight_row["result"].passed is True
     assert Inspection.objects.values().get(pk=record.pk) == original
-    assert list(record.measurements.values()) == measurements
+    assert list(record.results.values()) == measurements
     version.refresh_from_db()
     assert version.items == snapshot
     assert checklist.versions.count() == 1  # comparison must not create today's version
@@ -121,13 +121,13 @@ def _recorded(client, team):
 
 def _spare(league, **kwargs):
     """A second checklist of the tournament: a heavier weight limit and one item of its own."""
-    spare = InspectionChecklist.objects.create(
-        tournament=league.tournament, name="Spare list", league_type=league.league_type, **kwargs
+    spare = ChecklistTemplate.objects.create(
+        tournament=league.tournament, name="Spare list", sport=league.league_type, **kwargs
     )
-    InspectionChecklistItem.objects.create(
+    ChecklistItem.objects.create(
         checklist=spare, key="weight_g", label="Weight", kind="number", unit="g", limit=900
     )
-    InspectionChecklistItem.objects.create(
+    ChecklistItem.objects.create(
         checklist=spare, key="battery_label", label="Battery label readable", kind="bool"
     )
     return spare
@@ -160,17 +160,17 @@ def test_the_dropdown_offers_the_tournaments_checklists_and_reloads_on_change(
     record = _recorded(inspector_client, team)
     own = record.checklist_version.checklist
     spare = _spare(league)
-    InspectionChecklist.objects.create(
-        tournament=league.tournament, name="Gone list", league_type="soccer", archived=True
+    ChecklistTemplate.objects.create(
+        tournament=league.tournament, name="Gone list", sport="soccer", archived=True
     )
-    InspectionChecklist.objects.create(
-        tournament=TournamentFactory(), name="Elsewhere list", league_type="soccer"
+    ChecklistTemplate.objects.create(
+        tournament=TournamentFactory(), name="Elsewhere list", sport="soccer"
     )
     response = _compare(inspector_client, team, record)
     page = response.content.decode()
     assert [c.pk for c in response.context["compare_choices"]] == list(
-        InspectionChecklist.objects.filter(tournament=league.tournament, archived=False)
-        .order_by("league_type", "name")
+        ChecklistTemplate.objects.filter(tournament=league.tournament, archived=False)
+        .order_by("sport", "name")
         .values_list("pk", flat=True)
     )
     assert {own.pk, spare.pk} <= {c.pk for c in response.context["compare_choices"]}
@@ -184,7 +184,7 @@ def test_the_dropdown_offers_the_tournaments_checklists_and_reloads_on_change(
     chosen = _compare(inspector_client, team, record, spare).context["entries"][0]
     assert chosen["compare_checklist"] == spare and chosen["compare_open"]
     # an unknown or foreign checklist falls back to the record's own
-    foreign = InspectionChecklist.objects.get(name="Elsewhere list")
+    foreign = ChecklistTemplate.objects.get(name="Elsewhere list")
     entry = _compare(inspector_client, team, record, foreign).context["entries"][0]
     assert entry["compare_checklist"] == own
 
@@ -195,10 +195,10 @@ def test_each_entry_names_the_leagues_and_when_they_use_it(inspector_client, tea
     own = record.checklist_version.checklist
     second = LeagueFactory(tournament=league.tournament, name="Second", order=league.order + 1)
     InspectionPoint.objects.create(
-        league=second, name="Before each match", moment="before_each_match", checklist=own
+        league=second, name="Before each match", moment="before_each", checklist=own
     )
     InspectionPoint.objects.create(
-        league=second, name="Check-in", moment="check_in", checklist=own, order=1
+        league=second, name="Check-in", moment="once", checklist=own, order=1
     )
     _spare(league)
     page = _compare(inspector_client, team, record).content.decode()
@@ -242,12 +242,12 @@ def test_comparing_with_another_checklist_changes_nothing(inspector_client, team
     record = _recorded(inspector_client, team)
     spare = _spare(league)
     original = Inspection.objects.values().get(pk=record.pk)
-    measurements = list(record.measurements.values())
-    versions = list(InspectionChecklistVersion.objects.values())
+    measurements = list(record.results.values())
+    versions = list(ChecklistVersion.objects.values())
     _compare(inspector_client, team, record, spare)
     assert Inspection.objects.values().get(pk=record.pk) == original
-    assert list(record.measurements.values()) == measurements
-    assert list(InspectionChecklistVersion.objects.values()) == versions
+    assert list(record.results.values()) == measurements
+    assert list(ChecklistVersion.objects.values()) == versions
     assert not spare.versions.exists()  # comparing never mints a version
 
 
@@ -260,8 +260,8 @@ def test_rows_match_by_key_between_the_record_and_another_checklist(
     entry = _compare(inspector_client, team, record, spare).context["entries"][0]
     rows = {getattr(r["crit"], "key", None) or r["crit"]["key"]: r for r in entry["crit_rows"]}
     assert "limit 1500.0 → 900" in rows["weight_g"]["comparison"]  # same key: compared
-    assert rows["weight_g"]["measurement"] is not None
+    assert rows["weight_g"]["result"] is not None
     assert rows["battery_label"]["comparison"] == "added in v1, Battery label readable"
     assert rows["battery_label"]["not_recorded"] and rows["battery_label"]["comparison_only"]
-    recorded = {m.criterion_key for m in record.measurements.all()} - {"weight_g"}
+    recorded = {m.criterion_key for m in record.results.all()} - {"weight_g"}
     assert recorded and all(rows[key]["comparison"] == "removed in v1" for key in recorded)

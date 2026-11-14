@@ -12,7 +12,7 @@ from django.urls import reverse
 
 from core.models import League, StaffGrant
 from core.tests.factories import TeamFactory, UserFactory
-from soccer.inspection_criteria import (
+from inspection.criteria import (
     BATTERY,
     BOOL,
     NUMBER,
@@ -23,9 +23,9 @@ from soccer.inspection_criteria import (
     resolve_battery,
     template_for,
 )
-from soccer.inspection_forms import build_inspection_form_class
-from soccer.models import Inspection, InspectionMeasurement, LeagueInspectionProfile
-from soccer.tests.factories import LeagueInspectionProfileFactory
+from inspection.forms import build_inspection_form_class
+from inspection.models import Inspection, InspectionResult, LeagueInspection
+from inspection.tests.factories import LeagueInspectionFactory
 from tests.audit_guard import unlogged_writes
 
 ENTRY = ("entry_sk", "entry_ir")
@@ -130,11 +130,10 @@ class TestTemplates:
 
     def test_every_category_has_a_template_and_is_offered_for_soccer(self):
         """Guard against adding a Category and forgetting its checklist or its choice."""
-        categories = {c.value for c in LeagueInspectionProfile.Category}
+        categories = {c.value for c in LeagueInspection.Category}
         assert categories == set(TEMPLATES)
         soccer = {
-            c.value
-            for c in LeagueInspectionProfile.CATEGORY_CHOICES_BY_LEAGUE_TYPE[League.Type.SOCCER]
+            c.value for c in LeagueInspection.CATEGORY_CHOICES_BY_LEAGUE_TYPE[League.Type.SOCCER]
         }
         assert soccer == {"vision", "infrared", *ENTRY}
 
@@ -395,17 +394,17 @@ class TestRecordForm:
 class TestProfileModel:
     @pytest.mark.parametrize("category", ENTRY)
     def test_database_accepts_entry_categories(self, category):
-        LeagueInspectionProfileFactory(category=category, robots_per_team=1)
+        LeagueInspectionFactory(category=category, robots_per_team=1)
 
     @pytest.mark.parametrize("category", ENTRY)
     def test_the_category_is_read_from_the_points_checklist(self, category):
-        profile = LeagueInspectionProfileFactory(category=category, robots_per_team=1)
+        profile = LeagueInspectionFactory(category=category, robots_per_team=1)
         assert profile.category == category
 
     def test_entry_is_one_robot_per_team(self):
         for category in ENTRY:
-            assert LeagueInspectionProfile.default_robots_per_team_for_category(category) == 1
-        assert LeagueInspectionProfile.default_robots_per_team_for_category("vision") is None
+            assert LeagueInspection.default_robots_per_team_for_category(category) == 1
+        assert LeagueInspection.default_robots_per_team_for_category("vision") is None
 
 
 @pytest.mark.django_db
@@ -416,7 +415,7 @@ class TestPages:
         )
 
     def test_the_old_profile_address_goes_to_the_inspection_page(self, host_client, league):
-        resp = host_client.get(self.url("soccer:inspection_profile", league))
+        resp = host_client.get(self.url("soccer:inspection_setup", league))
         assert resp.status_code == 302
         assert resp.url == (
             reverse("tournament:setup_inspection", kwargs={"slug": league.tournament.slug})
@@ -424,7 +423,7 @@ class TestPages:
         )
 
     def test_record_and_review_an_entry_robot(self, inspector_client, league):
-        LeagueInspectionProfileFactory(league=league, category="entry_sk", robots_per_team=1)
+        LeagueInspectionFactory(league=league, category="entry_sk", robots_per_team=1)
         team = TeamFactory(league=league)
         url = self.url("soccer:robot_inspection", league, team_pk=team.pk, number=1)
         page = inspector_client.get(url).content.decode()
@@ -437,7 +436,7 @@ class TestPages:
             "result": "pass",
         }
         assert inspector_client.post(url, data).status_code == 302
-        battery = InspectionMeasurement.objects.get(
+        battery = InspectionResult.objects.get(
             inspection__robot__team=team, criterion_key="battery_v"
         )
         assert (battery.value_number, battery.passed) == (Decimal("7.40"), True)
@@ -453,7 +452,7 @@ class TestPages:
         assert "2 x LiPo" in history and "7.40 V nominal" in history
 
     def test_measured_battery_roundtrips(self, inspector_client, league):
-        LeagueInspectionProfileFactory(league=league, category="entry_ir", robots_per_team=1)
+        LeagueInspectionFactory(league=league, category="entry_ir", robots_per_team=1)
         team = TeamFactory(league=league)
         url = self.url("soccer:robot_inspection", league, team_pk=team.pk, number=1)
         data = {
@@ -462,7 +461,7 @@ class TestPages:
             "result": "pass",
         }
         assert inspector_client.post(url, data).status_code == 302
-        battery = InspectionMeasurement.objects.get(criterion_key="battery_v")
+        battery = InspectionResult.objects.get(criterion_key="battery_v")
         assert (battery.value_number, battery.passed) == (Decimal("12.60"), True)
         again = inspector_client.get(url).content.decode()
         assert 'name="crit_battery_v_measured"' not in again and "12.60" in again

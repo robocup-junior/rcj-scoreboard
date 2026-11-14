@@ -11,8 +11,8 @@ import segno
 from playwright.sync_api import expect
 
 from core.tests.factories import TeamFactory
-from soccer.models import LeagueInspectionProfile, RobotPhoto
-from soccer.tests.factories import InspectionPointFactory
+from inspection.models import LeagueInspection, Photo
+from inspection.tests.factories import InspectionPointFactory
 
 MAC = "A1:B2:C3:D4:E5:F6"
 
@@ -37,7 +37,7 @@ def browser(request, playwright):
 
 @pytest.fixture
 def robot_url(smoke):
-    LeagueInspectionProfile.objects.create(league=smoke.league, robots_per_team=1)
+    LeagueInspection.objects.create(league=smoke.league, robots_per_team=1)
     InspectionPointFactory(league=smoke.league)
     team = TeamFactory(league=smoke.league)
     return (
@@ -65,7 +65,7 @@ def _take_photo_in_slot(page):
     )
     page.locator(".camera-overlay").get_by_role("button", name="Take photo").click()
     expect(page.locator("#photo-top .pill.ok")).to_be_visible()
-    assert RobotPhoto.objects.filter(slot="top").count() == 1
+    assert Photo.objects.filter(slot="top").count() == 1
 
 
 def test_take_a_photo_in_the_page_desktop(host_page, context, robot_url):

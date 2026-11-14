@@ -9,9 +9,9 @@ import pytest
 from playwright.sync_api import expect
 
 from core.tests.factories import LeagueFactory, TeamFactory
-from soccer.inspection_checklists import seed_checklist
-from soccer.models import Inspection, InspectionPoint, LeagueInspectionProfile
-from soccer.tests.factories import InspectionFactory, RobotFactory
+from inspection.checklists import seed_checklist
+from inspection.models import Inspection, InspectionPoint, LeagueInspection
+from inspection.tests.factories import InspectionFactory, RobotFactory
 
 
 @pytest.fixture
@@ -28,14 +28,14 @@ def world(smoke):
     sir_list = seed_checklist(t, "infrared", "SIR checklist")
     seed_checklist(t, "rescue", "Rescue Line checklist")
     infrared = seed_checklist(t, "infrared", "Infrared (regional)")
-    profile_se = LeagueInspectionProfile.objects.create(league=se, robots_per_team=1)
-    LeagueInspectionProfile.objects.create(league=sir, robots_per_team=2)
-    InspectionPoint.objects.create(league=se, name="Check-in", moment="check_in", checklist=se_list)
+    profile_se = LeagueInspection.objects.create(league=se, robots_per_team=1)
+    LeagueInspection.objects.create(league=sir, robots_per_team=2)
+    InspectionPoint.objects.create(league=se, name="Check-in", moment="once", checklist=se_list)
     InspectionPoint.objects.create(
-        league=se, name="Before each match", moment="before_each_match", checklist=se_list, order=1
+        league=se, name="Before each match", moment="before_each", checklist=se_list, order=1
     )
     point = InspectionPoint.objects.create(
-        league=sir, name="Before each match", moment="before_each_match", checklist=sir_list
+        league=sir, name="Before each match", moment="before_each", checklist=sir_list
     )
     team = TeamFactory(league=sir)
     for number in range(1, 15):
@@ -110,7 +110,7 @@ def test_add_a_point_inline(host_page, world):
     # A new point becomes the last row.
     se = block(page, "SE")
     se.locator('input[name="name"]').fill("After repairs")
-    se.locator('select[name="moment"]').select_option("check_in")
+    se.locator('select[name="moment"]').select_option("once")
     se.locator('form[data-add-point] select[name="checklist"]').select_option(label="SE checklist")
     se.get_by_role("button", name="Add").click()
     rows = block(page, "SE").locator("tbody tr")
@@ -210,11 +210,11 @@ def test_robots_per_team_is_checked_and_saved(host_page, world):
     field.fill("11")
     page.get_by_role("button", name="Save").click()
     expect(page.get_by_text("Not saved: robots per team must be 1 to 10")).to_be_visible()
-    assert LeagueInspectionProfile.objects.get(league=world.se).robots_per_team == 1
+    assert LeagueInspection.objects.get(league=world.se).robots_per_team == 1
     block(page, "SE").locator('input[name="robots__SE"]').fill("3")
     page.get_by_role("button", name="Save").click()
     expect(page.get_by_text("Inspection saved. 2 of 4 leagues are inspected")).to_be_visible()
-    assert LeagueInspectionProfile.objects.get(league=world.se).robots_per_team == 3
+    assert LeagueInspection.objects.get(league=world.se).robots_per_team == 3
 
 
 def test_the_wizard_step_is_this_page(host_page, world):

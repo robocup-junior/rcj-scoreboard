@@ -17,12 +17,12 @@ from django.views.generic import TemplateView
 from core.archive_views import TournamentLockedPostMixin
 from core.mixins import CapabilityRequiredMixin
 from core.roles import Cap
-from soccer import inspection_points as points
-from soccer.models import (
+from inspection import points
+from inspection.models import (
+    ChecklistTemplate,
     Inspection,
-    InspectionChecklist,
     InspectionPoint,
-    LeagueInspectionProfile,
+    LeagueInspection,
     Robot,
 )
 
@@ -37,7 +37,7 @@ class InspectionSettingsView(TournamentLockedPostMixin, CapabilityRequiredMixin,
         """The tournament's leagues the caller may configure."""
         return [
             league
-            for league in self.tournament.leagues.select_related("inspection_profile").order_by(
+            for league in self.tournament.leagues.select_related("inspection_setup").order_by(
                 "order", "name"
             )
             if Cap.LEAGUE_CONFIGURE in self.staff.caps(league)
@@ -65,7 +65,7 @@ class InspectionSettingsView(TournamentLockedPostMixin, CapabilityRequiredMixin,
         add = add or {}
         blocks = []
         for league in leagues:
-            profile = getattr(league, "inspection_profile", None)
+            profile = getattr(league, "inspection_setup", None)
             groups = points.checklist_choices(self.tournament, league)
             mine = []
             for point in all_points:
@@ -90,7 +90,7 @@ class InspectionSettingsView(TournamentLockedPostMixin, CapabilityRequiredMixin,
                     "inspectable": points.is_inspectable(league),
                     "profile": profile,
                     "robots_fixed": league.league_type
-                    in LeagueInspectionProfile.ROBOTS_PER_TEAM_BY_LEAGUE_TYPE,
+                    in LeagueInspection.ROBOTS_PER_TEAM_BY_LEAGUE_TYPE,
                     "points": mine,
                     "groups": [
                         (label, [(c.pk, points.checklist_label(c)) for c in checklists])
@@ -118,7 +118,7 @@ class InspectionSettingsView(TournamentLockedPostMixin, CapabilityRequiredMixin,
         raw = self.request.GET.get("assign") or self.request.POST.get("assign_checklist")
         if not (raw or "").isdigit():
             return None
-        checklist = InspectionChecklist.objects.filter(
+        checklist = ChecklistTemplate.objects.filter(
             pk=int(raw), tournament=self.tournament, archived=False
         ).first()
         if checklist is None:
@@ -163,7 +163,7 @@ class InspectionSettingsView(TournamentLockedPostMixin, CapabilityRequiredMixin,
 
     def _assign(self, request):
         """Use a checklist for an existing point (red box when it has records) or a new one."""
-        checklist = InspectionChecklist.objects.filter(
+        checklist = ChecklistTemplate.objects.filter(
             pk=int(request.POST.get("assign_checklist") or 0),
             tournament=self.tournament,
             archived=False,
@@ -237,9 +237,9 @@ class InspectionSettingsView(TournamentLockedPostMixin, CapabilityRequiredMixin,
 
     def _warn_pregame(self, request, league, point):
         """A point "before each match" puts today's matches in front of the desk: say how many."""
-        if point.moment != InspectionPoint.Moment.BEFORE_EACH_MATCH:
+        if point.moment != InspectionPoint.Moment.BEFORE_EACH:
             return
-        from soccer.inspection_rules import pregame_matches_today, pregame_warning_text
+        from soccer.inspection_gate import pregame_matches_today, pregame_warning_text
 
         count = pregame_matches_today(league)
         if count:
@@ -305,12 +305,12 @@ class InspectionSettingsView(TournamentLockedPostMixin, CapabilityRequiredMixin,
     def _save_robots(self, request):
         """Validate every number first, then save: a refused save changes nothing."""
         leagues = self._leagues()
-        inspected = [lg for lg in leagues if getattr(lg, "inspection_profile", None)]
+        inspected = [lg for lg in leagues if getattr(lg, "inspection_setup", None)]
         changes, problems = [], []
         for league in inspected:
             raw = request.POST.get(f"robots__{league.abbrev}")
             if raw is None or league.league_type in (
-                LeagueInspectionProfile.ROBOTS_PER_TEAM_BY_LEAGUE_TYPE
+                LeagueInspection.ROBOTS_PER_TEAM_BY_LEAGUE_TYPE
             ):
                 continue
             try:
@@ -318,8 +318,8 @@ class InspectionSettingsView(TournamentLockedPostMixin, CapabilityRequiredMixin,
             except points.PointError as exc:
                 problems.append(f"{league.abbrev}: {exc}")
                 continue
-            if number != league.inspection_profile.robots_per_team:
-                changes.append((league.inspection_profile, number))
+            if number != league.inspection_setup.robots_per_team:
+                changes.append((league.inspection_setup, number))
         if problems:
             messages.error(
                 request,

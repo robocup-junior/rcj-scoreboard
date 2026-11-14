@@ -27,15 +27,17 @@ from core import audience
 from core.mail_models import MailTemplate
 from core.models import Field, FieldType, League, Stage, TeamEvent
 from core.team_event_models import VENUE_KINDS
+from inspection.models import (
+    ChecklistItem,
+    ChecklistTemplate,
+    InspectionPoint,
+    LeagueInspection,
+)
 from rescue.league_provisioning import provision_rescue_league
 from rescue.models import RescueField, RescueLeagueConfig, RescueRankingConfig, RescueRound
 from soccer.models import (
     FieldAvailability,
     FieldHoursDay,
-    InspectionChecklist,
-    InspectionChecklistItem,
-    InspectionPoint,
-    LeagueInspectionProfile,
     LeagueScheduleOverrides,
     SoccerStageConfig,
 )
@@ -340,9 +342,9 @@ def _copy_blocks(source, target, leagues, tables, shift, report) -> None:
 def _copy_inspection(source, target, leagues, report) -> None:
     """Robots per team, inspection points and the checklists the points use (each checklist
     once, with its items; versions are not copied: the new tournament has recorded nothing)."""
-    copies: dict[int, InspectionChecklist] = {}
-    for profile in LeagueInspectionProfile.objects.filter(league__in=list(leagues)):
-        LeagueInspectionProfile.objects.create(
+    copies: dict[int, ChecklistTemplate] = {}
+    for profile in LeagueInspection.objects.filter(league__in=list(leagues)):
+        LeagueInspection.objects.create(
             league=leagues[profile.league_id], robots_per_team=profile.robots_per_team
         )
         report.add("inspection profiles")
@@ -353,11 +355,11 @@ def _copy_inspection(source, target, leagues, report) -> None:
         if point.checklist_id:
             if point.checklist_id not in copies:
                 original = point.checklist
-                copy = InspectionChecklist.objects.create(
+                copy = ChecklistTemplate.objects.create(
                     **_values(original, skip={"tournament"}, tournament_id=target.pk)
                 )
                 for item in original.items.all():
-                    InspectionChecklistItem.objects.create(
+                    ChecklistItem.objects.create(
                         **_values(item, skip={"checklist"}, checklist_id=copy.pk)
                     )
                 copies[point.checklist_id] = copy

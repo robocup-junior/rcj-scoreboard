@@ -9,13 +9,13 @@ from django.urls import reverse
 
 from core.models import StaffGrant
 from core.tests.factories import TeamFactory, UserFactory
-from soccer.inspection import tournament_today
-from soccer.models import Inspection, InspectionMeasurement, Robot
-from soccer.tests.factories import (
+from inspection.models import Inspection, InspectionResult, Robot
+from inspection.service import tournament_today
+from inspection.tests.factories import (
     InspectionFactory,
-    LeagueInspectionProfileFactory,
+    LeagueInspectionFactory,
+    PhotoFactory,
     RobotFactory,
-    RobotPhotoFactory,
 )
 
 pytestmark = pytest.mark.django_db
@@ -23,7 +23,7 @@ pytestmark = pytest.mark.django_db
 
 @pytest.fixture
 def profile(league):
-    return LeagueInspectionProfileFactory(league=league, category="infrared", robots_per_team=2)
+    return LeagueInspectionFactory(league=league, category="infrared", robots_per_team=2)
 
 
 @pytest.fixture
@@ -104,8 +104,8 @@ class TestSurplusRobots:
         keep = RobotFactory(team=team, number=2)
         extra = RobotFactory(team=team, number=3, name="Spare")
         inspection = InspectionFactory(robot=extra)
-        InspectionMeasurement.objects.create(inspection=inspection, criterion_key="x")
-        RobotPhotoFactory(robot=extra)
+        InspectionResult.objects.create(inspection=inspection, criterion_key="x")
+        PhotoFactory(robot=extra)
         page = host_client.get(self.surplus_url(team.league)).content.decode()
         assert "Spare" in page and f'value="{keep.pk}"' not in page
         host_client.post(self.surplus_url(team.league), {"robot": [extra.pk, keep.pk]})

@@ -12,19 +12,19 @@ from django.urls import reverse
 from core.models import StaffGrant
 from core.roles import CAP_LABELS, Cap
 from core.tests.factories import TeamFactory, UserFactory
-from soccer.inspection_rules import match_clearances
-from soccer.models import (
+from inspection.models import (
     Inspection,
     InspectionCondition,
-    InspectionMeasurement,
-    Match,
+    InspectionResult,
 )
-from soccer.tests.factories import (
+from inspection.tests.factories import (
     InspectionFactory,
-    LeagueInspectionProfileFactory,
-    MatchFactory,
+    LeagueInspectionFactory,
     RobotFactory,
 )
+from soccer.inspection_gate import match_clearances, match_occasion
+from soccer.models import Match
+from soccer.tests.factories import MatchFactory
 from soccer.tests.test_inspection_views import FULL_PASS, robot_url
 
 pytestmark = pytest.mark.django_db
@@ -35,7 +35,7 @@ CONDITIONAL_BODY = {**FULL_PASS, "result": "conditional", "conditions": "Tape th
 
 @pytest.fixture
 def profile(league):
-    return LeagueInspectionProfileFactory(league=league, category="infrared", robots_per_team=1)
+    return LeagueInspectionFactory(league=league, category="infrared", robots_per_team=1)
 
 
 @pytest.fixture
@@ -80,7 +80,7 @@ def test_a_recorded_inspection_is_shown_read_only_to_everyone(anyone, team, prof
 def test_todays_record_is_labelled_recorded_and_an_earlier_day_read_only_history(
     anyone, tournament, team, profile
 ):
-    from soccer.inspection import tournament_today
+    from inspection.service import tournament_today
 
     today = tournament_today(tournament)
     day = today - dt.timedelta(days=1)
@@ -115,7 +115,7 @@ def test_a_new_inspection_opens_empty_and_replaces_the_record(inspector, team, p
 
 # clause: IN-04.ro-4
 def test_a_new_inspection_for_the_same_match(inspector, team, stage):
-    LeagueInspectionProfileFactory(
+    LeagueInspectionFactory(
         league=team.league, category="infrared", robots_per_team=1, mode="every_game"
     )
     match = MatchFactory(
@@ -131,11 +131,11 @@ def test_a_new_inspection_for_the_same_match(inspector, team, stage):
     fresh = html(inspector.get(robot_url(team), {"match": match.code, "new": 1}))
     assert 'id="checklist-form"' in fresh and f'name="match" value="{match.code}"' in fresh
     assert inspector.post(robot_url(team), {**body, "result": "fail"}).status_code == 302
-    assert Inspection.objects.get(for_match=match).result == "fail"
+    assert Inspection.objects.get(occasion=match_occasion(match)).result == "fail"
 
 
 def _every_game_match(team, stage):
-    LeagueInspectionProfileFactory(
+    LeagueInspectionFactory(
         league=team.league, category="infrared", robots_per_team=1, mode="every_game"
     )
     return MatchFactory(
@@ -149,13 +149,13 @@ def _every_game_match(team, stage):
 def test_a_match_record_of_an_earlier_day_is_shown_on_the_matchs_read_only_page(
     inspector, tournament, team, stage
 ):
-    from soccer.inspection import tournament_today
+    from inspection.service import tournament_today
 
     match = _every_game_match(team, stage)
     yesterday = tournament_today(tournament) - dt.timedelta(days=1)
     InspectionFactory(
         robot=RobotFactory(team=team, number=1),
-        for_match=match,
+        occasion=match_occasion(match),
         inspection_date=yesterday,
         notes="checked the evening before",
     )
@@ -170,11 +170,11 @@ def test_a_match_record_of_an_earlier_day_is_shown_on_the_matchs_read_only_page(
 def test_compare_on_a_match_record_keeps_new_inspection_on_that_match(
     inspector, tournament, team, stage
 ):
-    from soccer.inspection import tournament_today
+    from inspection.service import tournament_today
 
     match = _every_game_match(team, stage)
     assert inspector.post(robot_url(team), {**FULL_PASS, "match": match.code}).status_code == 302
-    record = Inspection.objects.get(for_match=match)
+    record = Inspection.objects.get(occasion=match_occasion(match))
     today = tournament_today(tournament).isoformat()
     page = html(inspector.get(robot_url(team), {"date": today, "compare": record.pk}))
     assert f"new=1&amp;match={quote(match.code)}" in page
@@ -184,7 +184,7 @@ def test_compare_on_a_match_record_keeps_new_inspection_on_that_match(
 def test_an_identical_new_inspection_is_still_in_the_audit_log(inspector, team, league):
     # A checklist with no items: the same inspector records the same result twice. Nothing
     # but the time differs, and the second inspection must still leave an entry.
-    LeagueInspectionProfileFactory(league=league, category="rescue", robots_per_team=1)
+    LeagueInspectionFactory(league=league, category="rescue", robots_per_team=1)
     assert inspector.post(robot_url(team), {"result": "pass"}).status_code == 302
     assert inspector.post(robot_url(team), {"result": "pass"}).status_code == 302
     record = Inspection.objects.get()
@@ -217,7 +217,7 @@ def test_only_the_current_record_counts(inspector, team, stage, profile):
 def test_clearing_a_conditional_keeps_its_result_and_answers(host_client, team, profile):
     assert host_client.post(robot_url(team), CONDITIONAL_BODY).status_code == 302
     record = Inspection.objects.get()
-    answers = list(record.measurements.order_by("criterion_key").values())
+    answers = list(record.results.order_by("criterion_key").values())
     resp = host_client.post(
         robot_url(team, name="soccer:robot_inspection_clear"),
         {"inspection": record.pk, "clear_note": "Taped it"},
@@ -229,7 +229,7 @@ def test_clearing_a_conditional_keeps_its_result_and_answers(host_client, team, 
         "committee",
         "Taped it",
     )
-    assert list(record.measurements.order_by("criterion_key").values()) == answers
+    assert list(record.results.order_by("criterion_key").values()) == answers
     assert list(record.conditions.values_list("text", flat=True)) == ["Tape the handle"]
 
 
@@ -241,7 +241,7 @@ def test_a_condition_confirmed_at_the_match_keeps_result_and_answers(
     assert host_client.post(robot_url(team), CONDITIONAL_BODY).status_code == 302
     record = Inspection.objects.get()
     condition = record.conditions.get()
-    answers = list(record.measurements.order_by("criterion_key").values())
+    answers = list(record.results.order_by("criterion_key").values())
     resp = host_client.post(
         reverse(
             "soccer:match_inspection_confirm",
@@ -252,9 +252,9 @@ def test_a_condition_confirmed_at_the_match_keeps_result_and_answers(
     assert resp.status_code == 302
     condition.refresh_from_db()
     record.refresh_from_db()
-    assert condition.met_at is not None and condition.met_match_id == match.pk
+    assert condition.met_at is not None and condition.met_occasion == match_occasion(match)
     assert record.result == "conditional"
-    assert list(record.measurements.order_by("criterion_key").values()) == answers
+    assert list(record.results.order_by("criterion_key").values()) == answers
 
 
 # clause: IN-04.ro-7
@@ -269,7 +269,7 @@ def test_compare_works_on_the_current_record(inspector, team, profile):
 def test_django_admin_shows_inspection_records_view_only(rf):
     request = rf.get("/")
     request.user = UserFactory(is_superuser=True, is_staff=True)
-    for model in (Inspection, InspectionMeasurement):
+    for model in (Inspection, InspectionResult):
         model_admin = admin.site._registry[model]
         assert not model_admin.has_add_permission(request)
         assert not model_admin.has_change_permission(request)
@@ -282,13 +282,14 @@ def test_django_admin_shows_inspection_records_view_only(rf):
 def test_admin_cannot_change_or_delete_an_inspection_over_http(client, team, profile):
     record = InspectionFactory(robot=RobotFactory(team=team, number=1))
     client.force_login(UserFactory(is_superuser=True, is_staff=True))
-    change = reverse("admin:soccer_inspection_change", args=[record.pk])
+    change = reverse("admin:inspection_inspection_change", args=[record.pk])
     assert client.get(change).status_code == 200  # view only
     assert client.post(change, {"result": "fail"}).status_code == 403
     assert (
-        client.post(reverse("admin:soccer_inspection_delete", args=[record.pk])).status_code == 403
+        client.post(reverse("admin:inspection_inspection_delete", args=[record.pk])).status_code
+        == 403
     )
-    assert client.get(reverse("admin:soccer_inspection_add")).status_code == 403
+    assert client.get(reverse("admin:inspection_inspection_add")).status_code == 403
     record.refresh_from_db()
     assert record.result == "pass"
 
@@ -346,7 +347,7 @@ def test_the_read_only_page_shows_an_open_condition_as_open(anyone, team, profil
 
 # clause: IN-04.ro-6
 def test_the_read_only_page_shows_a_cleared_condition_with_who_when_and_why(anyone, team, profile):
-    from soccer.inspection import clear_open_conditional
+    from inspection.service import clear_open_conditional
 
     inspection, _ = _conditional_page(anyone, team)
     InspectionCondition.objects.create(inspection=inspection, text="Tape the handle")
@@ -361,7 +362,7 @@ def test_the_read_only_page_shows_a_cleared_condition_with_who_when_and_why(anyo
 
 # clause: IN-08.q29
 def test_the_clearing_note_is_plain_text_with_no_label(anyone, team, profile):
-    from soccer.inspection import clear_open_conditional
+    from inspection.service import clear_open_conditional
 
     inspection, _ = _conditional_page(anyone, team)
     InspectionCondition.objects.create(inspection=inspection, text="Tape the handle")
@@ -386,7 +387,7 @@ def test_the_read_only_page_shows_a_condition_met_at_a_match(anyone, team, profi
         inspection=inspection,
         text="Tape the handle",
         met_at=dt.datetime.now(dt.UTC),
-        met_match=match,
+        met_occasion=match_occasion(match),
         met_via="web",
     )
     page = html(anyone.get(robot_url(team)))
@@ -396,7 +397,7 @@ def test_the_read_only_page_shows_a_condition_met_at_a_match(anyone, team, profi
 
 # clause: IN-08.q30
 def test_a_cleared_conditional_shows_the_pass_label_in_the_record_header(anyone, team, profile):
-    from soccer.inspection import clear_open_conditional
+    from inspection.service import clear_open_conditional
 
     inspection, _ = _conditional_page(anyone, team)
     InspectionCondition.objects.create(inspection=inspection, text="Tape the handle")

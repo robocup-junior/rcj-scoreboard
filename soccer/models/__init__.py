@@ -27,21 +27,8 @@ from soccer.models.config import (
     parse_knockout_choice,
     plays_third_place,
 )
-from soccer.models.inspection import (
-    Inspection,
-    InspectionChecklist,
-    InspectionChecklistItem,
-    InspectionChecklistVersion,
-    InspectionCondition,
-    InspectionMeasurement,
-    InspectionPoint,
-    LeagueInspectionProfile,
-    Module,
-    Robot,
-    RobotPhoto,
-    robot_photo_path,
-)
 from soccer.models.match import Match
+from soccer.models.module import Module
 from soccer.models.referee import (
     MatchReferee,
     Referee,
@@ -77,14 +64,6 @@ __all__ = [
     "AwardScore",
     "FieldAvailability",
     "FieldHoursDay",
-    "Inspection",
-    "InspectionChecklist",
-    "InspectionChecklistItem",
-    "InspectionChecklistVersion",
-    "InspectionCondition",
-    "InspectionMeasurement",
-    "InspectionPoint",
-    "LeagueInspectionProfile",
     "LeagueScheduleOverrides",
     "Match",
     "MatchCapabilityToken",
@@ -97,8 +76,6 @@ __all__ = [
     "RefereePlanSettings",
     "RefereeTeamConflict",
     "ResultSubmission",
-    "Robot",
-    "RobotPhoto",
     "ScheduleTemplate",
     "SoccerStageConfig",
     "bracket_size_label",
@@ -108,7 +85,6 @@ __all__ = [
     "max_rounds_for",
     "parse_knockout_choice",
     "plays_third_place",
-    "robot_photo_path",
 ]
 
 # Host-only free text (``HostOnlyFieldMixin`` in admin): an edit is logged, its text is not.
@@ -126,17 +102,7 @@ for model, path in (
     (Match, "stage__league__tournament"),
     (ScheduleTemplate, "tournament"),
     (LeagueScheduleOverrides, "league__tournament"),
-    (LeagueInspectionProfile, "league__tournament"),
-    (Robot, "team__league__tournament"),
     (Module, "tournament"),
-    (InspectionChecklist, "tournament"),
-    (InspectionChecklistItem, "checklist__tournament"),
-    (InspectionChecklistVersion, "checklist__tournament"),
-    (InspectionPoint, "league__tournament"),
-    (Inspection, "robot__team__league__tournament"),
-    (InspectionMeasurement, "inspection__robot__team__league__tournament"),
-    (InspectionCondition, "inspection__robot__team__league__tournament"),
-    (RobotPhoto, "robot__team__league__tournament"),
     (Referee, "tournament"),
     (RefereeAvailability, "referee__tournament"),
     (RefereeLeagueEligibility, "referee__tournament"),

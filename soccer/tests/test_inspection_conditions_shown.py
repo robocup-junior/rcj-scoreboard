@@ -6,20 +6,17 @@ import pytest
 from django.utils import timezone
 
 from core.tests.factories import TeamFactory, UserFactory
-from soccer.models import Inspection, InspectionCondition
-from soccer.tests.factories import (
-    InspectionFactory,
-    LeagueInspectionProfileFactory,
-    MatchFactory,
-    RobotFactory,
-)
+from inspection.models import Inspection, InspectionCondition
+from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
+from soccer.inspection_gate import match_occasion
+from soccer.tests.factories import MatchFactory
 from soccer.tests.test_inspection_views import html, robot_url
 
 pytestmark = pytest.mark.django_db
 
 
 def _world(league):
-    LeagueInspectionProfileFactory(league=league, mode="daily", robots_per_team=1)
+    LeagueInspectionFactory(league=league, mode="daily", robots_per_team=1)
     team = TeamFactory(league=league)
     robot = RobotFactory(team=team, number=1)
     return team, robot
@@ -36,7 +33,7 @@ def test_a_met_condition_names_who_how_and_which_match(host_client, league, stag
         met_at=timezone.now(),
         met_by=user,
         met_via="app",
-        met_match=match,
+        met_occasion=match_occasion(match),
     )
     InspectionCondition.objects.create(inspection=inspection, text="Fix", position=1)
     page = html(host_client.get(robot_url(team)))

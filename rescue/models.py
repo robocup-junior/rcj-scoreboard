@@ -57,7 +57,7 @@ def _generate_access_token():
 
 class RescueLeagueConfig(models.Model):
     """Rescue-only settings for one ``core.League`` (league_type=RESCUE),
-    kept in the rescue app the same way ``soccer.LeagueInspectionProfile``
+    kept in the rescue app the same way ``inspection.LeagueInspection``
     keeps Soccer settings out of ``core``.
 
     ``subleague`` is the one source-CMS league (``leagues.json``) the

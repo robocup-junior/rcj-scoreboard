@@ -17,12 +17,12 @@ from core.archive_views import TournamentLockedPostMixin
 from core.mixins import CapabilityRequiredMixin
 from core.models import League
 from core.roles import Cap
-from soccer import inspection_checklists as lists
-from soccer.models import (
-    InspectionChecklist,
-    InspectionChecklistItem,
+from inspection import checklists as lists
+from inspection.models import (
+    ChecklistItem,
+    ChecklistTemplate,
     InspectionPoint,
-    LeagueInspectionProfile,
+    LeagueInspection,
 )
 
 KINDS = {"template": "From a template", "copy": "Copy of an existing checklist", "blank": "Blank"}
@@ -41,7 +41,7 @@ class _Base(TournamentLockedPostMixin, CapabilityRequiredMixin, TemplateView):
 
     def checklist(self):
         return get_object_or_404(
-            InspectionChecklist, pk=self.kwargs["pk"], tournament=self.tournament, archived=False
+            ChecklistTemplate, pk=self.kwargs["pk"], tournament=self.tournament, archived=False
         )
 
     def require_change(self, checklist):
@@ -67,7 +67,7 @@ class ChecklistListView(_Base):
         ctx = super().get_context_data(**kwargs)
         leagues = list(self.tournament.leagues.order_by("order", "name"))
         rows = list(
-            InspectionChecklist.objects.filter(tournament=self.tournament, archived=False)
+            ChecklistTemplate.objects.filter(tournament=self.tournament, archived=False)
             .annotate(item_count=Count("items", distinct=True), latest=Max("versions__number"))
             .order_by("name")
         )
@@ -82,7 +82,7 @@ class ChecklistListView(_Base):
                 reverse("tournament:setup_inspection", kwargs={"slug": self.tournament.slug})
                 + f"?assign={row.pk}"
             )
-            groups.setdefault(row.league_type, []).append(row)
+            groups.setdefault(row.sport, []).append(row)
         order = sorted(
             groups,
             key=lambda t: (
@@ -119,11 +119,11 @@ class ChecklistCreateView(_Base):
                 "copy": "New checklist as a copy",
                 "blank": "New blank checklist",
             }[self.kind],
-            templates=[(v, lbl) for v, lbl in LeagueInspectionProfile.Category.choices],
+            templates=[(v, lbl) for v, lbl in LeagueInspection.Category.choices],
             league_types=League.Type.choices,
-            sources=InspectionChecklist.objects.filter(
+            sources=ChecklistTemplate.objects.filter(
                 tournament=self.tournament, archived=False
-            ).order_by("league_type", "name"),
+            ).order_by("sport", "name"),
             form=kwargs.get("form") or {},
         )
         return ctx
@@ -134,7 +134,7 @@ class ChecklistCreateView(_Base):
             copy_of = None
             if self.kind == "copy":
                 copy_of = get_object_or_404(
-                    InspectionChecklist,
+                    ChecklistTemplate,
                     pk=int(data.get("source") or 0),
                     tournament=self.tournament,
                     archived=False,
@@ -142,7 +142,7 @@ class ChecklistCreateView(_Base):
             checklist = lists.create_checklist(
                 self.tournament,
                 name=data.get("name", ""),
-                league_type=data.get("league_type", ""),
+                sport=data.get("league_type", ""),
                 template_key=data.get("template", "") if self.kind == "template" else "",
                 copy_of=copy_of,
             )
@@ -201,7 +201,7 @@ class ChecklistEditView(_Base):
                 messages.success(request, "Item added.")
             elif action in ("update_item", "move_up", "move_down"):
                 item = get_object_or_404(
-                    InspectionChecklistItem, pk=int(post.get("item") or 0), checklist=checklist
+                    ChecklistItem, pk=int(post.get("item") or 0), checklist=checklist
                 )
                 if action == "update_item":
                     lists.update_item(
@@ -241,7 +241,7 @@ class ChecklistCopyView(_Base):
         copy = lists.create_checklist(
             self.tournament,
             name=lists.copy_name(self.tournament, original),
-            league_type="",
+            sport="",
             copy_of=original,
         )
         messages.success(request, f"Made {copy.name}: same items, used by no league.")
@@ -260,7 +260,7 @@ class ChecklistDeleteView(_Base):
                 "league"
             )
         )
-        from soccer.models import Inspection
+        from inspection.models import Inspection
 
         records = Inspection.objects.filter(checklist_version__checklist=checklist).count()
         users = lists.used_by(checklist)
@@ -272,9 +272,9 @@ class ChecklistDeleteView(_Base):
             ],
             show_league=len(users) > 1,
             records=records,
-            others=InspectionChecklist.objects.filter(tournament=self.tournament, archived=False)
+            others=ChecklistTemplate.objects.filter(tournament=self.tournament, archived=False)
             .exclude(pk=checklist.pk)
-            .order_by("league_type", "name"),
+            .order_by("sport", "name"),
             in_use=bool(point_rows) or InspectionPoint.objects.filter(checklist=checklist).exists(),
             error=kwargs.get("error", ""),
         )
@@ -288,7 +288,7 @@ class ChecklistDeleteView(_Base):
         no_inspections = raw == "none"
         if raw and not no_inspections:
             replacement = get_object_or_404(
-                InspectionChecklist,
+                ChecklistTemplate,
                 pk=int(raw) if raw.isdigit() else 0,
                 tournament=self.tournament,
                 archived=False,

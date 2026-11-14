@@ -1,33 +1,16 @@
-"""Domain helpers for soccer robot inspection: MAC normalisation, robot rows, day statuses."""
+"""Domain helpers for robot inspection: robot rows, day statuses, conditions."""
 
 import datetime
-import re
 import zoneinfo
 
-from django.db.models import Q
 from django.utils import timezone
 
 from core.models import tournament_tz
 
-_MAC_SEPARATOR_RE = re.compile(r"[:\-.\s]")
-MAC_PATTERN = r"^([0-9A-F]{2}:){5}[0-9A-F]{2}$"
-
-
-def normalize_mac(raw: str) -> str:
-    """``AA:BB:..`` for 12 hex digits with common separators; else stripped/upper for the validator.
-
-    Hex is never harvested out of surrounding junk.
-    """
-    stripped = raw.strip().upper()
-    candidate = _MAC_SEPARATOR_RE.sub("", stripped)
-    if re.fullmatch(r"[0-9A-F]{12}", candidate):
-        return ":".join(candidate[i : i + 2] for i in range(0, 12, 2))
-    return stripped
-
 
 def robots_per_team(profile) -> int:
-    """How many robots a team of the profile's league fields. Every reader asks here, so the
-    number can move (for example to a per-robot setting) without hunting for call sites."""
+    """How many robots a team of the league setup's league fields. Every reader asks here, so
+    the number can move (for example to a per-robot setting) without hunting for call sites."""
     return profile.robots_per_team
 
 
@@ -36,7 +19,7 @@ def mint_robots(teams, profile) -> None:
 
     Each insert still goes through get_or_create so it is audited and a concurrent mint is harmless.
     """
-    from soccer.models import Robot
+    from inspection.models import Robot
 
     existing = set(
         Robot.objects.filter(team__in=teams, number__lte=robots_per_team(profile)).values_list(
@@ -59,37 +42,14 @@ def day_bounds(date: datetime.date, tz: zoneinfo.ZoneInfo) -> tuple:
     return start, start + datetime.timedelta(days=1)
 
 
-def first_match_starts(team_ids, date, tz) -> dict:
-    """``{team_id: earliest scheduled_start}`` on ``date`` in ``tz``, in one query.
-
-    Byes and cancelled matches don't count; teams without a match that day are absent.
-    """
-    from soccer.models import Match
-
-    team_ids = list(team_ids)
-    start, end = day_bounds(date, tz)
-    matches = (
-        Match.objects.filter(scheduled_start__gte=start, scheduled_start__lt=end, is_bye=False)
-        .filter(Q(home_team_id__in=team_ids) | Q(away_team_id__in=team_ids))
-        .exclude(status=Match.Status.CANCELLED)
-        .order_by("scheduled_start")
-        .values_list("home_team_id", "away_team_id", "scheduled_start")
-    )
-    starts = {}
-    for home_id, away_id, scheduled_start in matches:
-        starts.setdefault(home_id, scheduled_start)
-        starts.setdefault(away_id, scheduled_start)
-    return starts
-
-
 def team_inspection_statuses(pairs, profile_by_team) -> dict:
     """Batch ``(team_id, date) -> "ok" | "conditional" | "pregame" | "failed" | "missing"``.
 
-    Thin wrapper over ``soccer.inspection_rules.day_clearances``'s rules for one release:
-    the team's status is its worst fielded robot's (no profile: "missing").
+    Thin wrapper over ``inspection.rules.day_clearances``'s rules for one release:
+    the team's status is its worst fielded robot's (no setup: "missing").
     """
     from core.models import Team
-    from soccer.inspection_rules import resolve_days
+    from inspection.rules import resolve_days
 
     pairs = set(pairs)
     teams = {t.pk: t for t in Team.objects.filter(pk__in={team_id for team_id, _ in pairs})}
@@ -103,7 +63,7 @@ def team_inspection_statuses(pairs, profile_by_team) -> dict:
 
 def league_inspection_robots(teams, profile, date) -> dict:
     """``{team_id: [{"robot", "status", "note"}, ...]}`` for teams sharing ``profile``."""
-    from soccer.inspection_rules import day_clearances
+    from inspection.rules import day_clearances
 
     teams = list(teams)
     if profile is None:
@@ -116,7 +76,7 @@ def league_inspection_robots(teams, profile, date) -> dict:
 
 def rollup_status(robots) -> str:
     """The team status for ``league_inspection_robots()`` rows, as ``team_inspection_statuses()``."""
-    from soccer.inspection_rules import worst_status
+    from inspection.rules import worst_status
 
     if not robots:
         return "missing"
@@ -160,27 +120,26 @@ def clear_if_all_met(inspection, *, user=None, now=None) -> bool:
     return True
 
 
-def confirm_conditions(match, condition_ids, *, user, via) -> int:
-    """Mark the match's open conditions in ``condition_ids`` as met; the count newly confirmed.
-
-    Only conditions of this match's two teams (their robots' open Conditionals) can be
-    confirmed; other ids are ignored. An inspection whose conditions are now all met is
-    cleared. The caller holds ``lock_tournament``, so a concurrent clear or inspection is seen.
+def confirm_conditions_of(clearances, condition_ids, occasion, *, user, via) -> int:
+    """Mark the open conditions in ``condition_ids`` among ``clearances`` (``TeamClearance``
+    rows) as met at ``occasion`` (its key); the count newly confirmed. Other ids are ignored. An
+    inspection whose conditions are now all met is cleared. The caller holds
+    ``lock_tournament``, so a concurrent clear or inspection is seen.
     """
+    from inspection.rules import Need
+
     wanted = {int(pk) for pk in condition_ids}
     now = timezone.now()
     confirmed, touched = 0, {}
-    from soccer.inspection_rules import Need, match_block
-
-    for block in match_block(match):
-        for robot in block.robots:
+    for clearance in clearances:
+        for robot in clearance.robots:
             if Need.CONDITIONS not in robot.needs:
                 continue
             for condition in robot.open_conditions:
                 if condition.pk in wanted and not condition.is_met:
                     condition.met_at, condition.met_by = now, user
-                    condition.met_match, condition.met_via = match, via
-                    condition.save(update_fields=["met_at", "met_by", "met_match", "met_via"])
+                    condition.met_occasion, condition.met_via = occasion, via
+                    condition.save(update_fields=["met_at", "met_by", "met_occasion", "met_via"])
                     confirmed += 1
                     touched[robot.inspection.pk] = robot.inspection
     for inspection in touched.values():

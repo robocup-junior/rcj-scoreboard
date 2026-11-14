@@ -5,9 +5,9 @@ import pytest
 from django.db import IntegrityError, transaction
 
 from core.tests.factories import LeagueFactory, TournamentFactory
-from soccer.inspection_checklists import seed_checklist, seed_league_checklist
-from soccer.inspection_criteria import TEMPLATES, template_for
-from soccer.models import InspectionChecklist, InspectionChecklistVersion
+from inspection.checklists import seed_checklist, seed_league_checklist
+from inspection.criteria import TEMPLATES, template_for
+from inspection.models import ChecklistTemplate, ChecklistVersion
 
 pytestmark = pytest.mark.django_db
 
@@ -23,11 +23,11 @@ def test_seeding_a_template_keeps_todays_criterion_keys(tournament, template_key
     assert [item.position for item in items] == list(range(len(items)))
 
 
-def test_the_checklist_knows_its_league_type_and_name(tournament):
+def test_the_checklist_knows_its_sport_and_name(tournament):
     soccer = seed_checklist(tournament, "vision")
     rescue = seed_checklist(tournament, "rescue", "Rescue checklist")
-    assert (soccer.name, soccer.league_type) == ("Soccer Vision", "soccer")
-    assert (rescue.name, rescue.league_type, rescue.items.count()) == (
+    assert (soccer.name, soccer.sport) == ("Soccer Vision", "soccer")
+    assert (rescue.name, rescue.sport, rescue.items.count()) == (
         "Rescue checklist",
         "rescue",
         0,
@@ -60,7 +60,7 @@ def test_a_version_appears_only_when_the_content_changed(tournament):
     second = checklist.current_version()
     assert second.number == 2 and second.pk != first.pk
     assert checklist.current_version().pk == second.pk
-    assert InspectionChecklistVersion.objects.filter(checklist=checklist).count() == 2
+    assert ChecklistVersion.objects.filter(checklist=checklist).count() == 2
 
 
 def test_editing_never_touches_an_earlier_version(tournament):
@@ -98,9 +98,7 @@ def test_an_item_key_is_unique_within_its_checklist(tournament):
     checklist = seed_checklist(tournament, "vision")
     with pytest.raises(IntegrityError), transaction.atomic():
         checklist.items.create(key="dimensions_ok", label="again", kind="bool")
-    other = InspectionChecklist.objects.create(
-        tournament=tournament, name="Other", league_type="soccer"
-    )
+    other = ChecklistTemplate.objects.create(tournament=tournament, name="Other", sport="soccer")
     other.items.create(key="dimensions_ok", label="same key, another list", kind="bool")
 
 

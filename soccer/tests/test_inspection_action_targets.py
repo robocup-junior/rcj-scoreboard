@@ -8,13 +8,10 @@ from django.urls import reverse
 
 from core.models import tournament_tz
 from core.tests.factories import TeamFactory
-from soccer.inspection import tournament_today
-from soccer.tests.factories import (
-    InspectionFactory,
-    LeagueInspectionProfileFactory,
-    MatchFactory,
-    RobotFactory,
-)
+from inspection.service import clear_open_conditional, tournament_today
+from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
+from soccer.inspection_gate import match_occasion
+from soccer.tests.factories import MatchFactory
 from soccer.tests.test_inspection_views import robot_url
 
 pytestmark = pytest.mark.django_db
@@ -47,7 +44,7 @@ class Forms(HTMLParser):
 
 @pytest.fixture
 def records(tournament, league, stage):
-    LeagueInspectionProfileFactory(league=league, mode="every_game", robots_per_team=1)
+    LeagueInspectionFactory(league=league, mode="every_game", robots_per_team=1)
     team = TeamFactory(league=league)
     robot = RobotFactory(team=team, number=1)
     day = tournament_today(tournament)
@@ -59,7 +56,7 @@ def records(tournament, league, stage):
             scheduled_start=dt.datetime.combine(day, dt.time(hour), tournament_tz(tournament)),
         )
         inspection = InspectionFactory(
-            robot=robot, inspection_date=day, result="conditional", for_match=match
+            robot=robot, inspection_date=day, result="conditional", occasion=match_occasion(match)
         )
         inspection.conditions.create(text=f"Conditions for {hour}:00", position=0)
         matches.append(match)
@@ -95,7 +92,6 @@ def test_explicit_foreign_inspection_cannot_clear_the_current_robot(host_client,
 
 def test_repeated_clear_of_a_closed_record_does_not_clear_another(host_client, records):
     team, _robot, _matches, inspections = records
-    from soccer.inspection import clear_open_conditional
 
     clear_open_conditional(inspections[0], user=None, note="Already cleared")
     response = host_client.post(

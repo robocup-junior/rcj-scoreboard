@@ -123,7 +123,7 @@ STEPS: tuple[Step, ...] = (
         "inspect",
         "Inspection",
         "How each league's robots are inspected.",
-        pages=("setup_inspection", "soccer:inspection_profile", "soccer:inspection_items"),
+        pages=("setup_inspection", "soccer:inspection_setup", "soccer:inspection_items"),
         needs=("leagues",),
         side="Leagues",
     ),

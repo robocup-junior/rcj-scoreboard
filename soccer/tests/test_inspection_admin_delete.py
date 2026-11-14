@@ -9,19 +9,20 @@ from django.urls import reverse
 
 from core.models import Team
 from core.tests.factories import TeamFactory, UserFactory
-from soccer.models import (
+from inspection.models import (
     Inspection,
     InspectionCondition,
-    InspectionMeasurement,
-    Match,
+    InspectionResult,
     Robot,
 )
-from soccer.tests.factories import (
+from inspection.tests.factories import (
     InspectionFactory,
-    LeagueInspectionProfileFactory,
-    MatchFactory,
+    LeagueInspectionFactory,
     RobotFactory,
 )
+from soccer.inspection_gate import match_occasion
+from soccer.models import Match
+from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -37,7 +38,7 @@ def superuser(client):
 def _world(league, stage, with_match):
     """A robot with a Conditional inspection, its measurement and condition; for a match when
     ``with_match`` (a team that played a match is protected, so the team case has none)."""
-    LeagueInspectionProfileFactory(league=league, category="infrared", robots_per_team=1)
+    LeagueInspectionFactory(league=league, category="infrared", robots_per_team=1)
     team = TeamFactory(league=league)
     robot = RobotFactory(team=team, number=1)
     match = None
@@ -47,8 +48,10 @@ def _world(league, stage, with_match):
             home_team=team,
             scheduled_start=dt.datetime.now(dt.UTC) + dt.timedelta(hours=1),
         )
-    record = InspectionFactory(robot=robot, for_match=match, result="conditional")
-    measurement = InspectionMeasurement.objects.create(
+    record = InspectionFactory(
+        robot=robot, occasion=match_occasion(match) if match else "", result="conditional"
+    )
+    measurement = InspectionResult.objects.create(
         inspection=record, criterion_key="weight_g", value_number=1200, passed=True
     )
     condition = InspectionCondition.objects.create(inspection=record, text="Tape the handle")
@@ -57,7 +60,7 @@ def _world(league, stage, with_match):
         "robot": robot,
         "match": match,
         "record": record,
-        "rows": [(InspectionMeasurement, measurement.pk), (InspectionCondition, condition.pk)],
+        "rows": [(InspectionResult, measurement.pk), (InspectionCondition, condition.pk)],
     }
 
 
@@ -130,30 +133,30 @@ def test_admin_deletion_logs_each_inspection_with_what_it_went_with(superuser, w
 def test_admin_still_never_deletes_an_inspection_or_its_rows_directly(superuser, world):
     record = world["record"]
     measurement_pk = world["rows"][0][1]
-    change = superuser.get(reverse("admin:soccer_inspection_change", args=[record.pk]))
+    change = superuser.get(reverse("admin:inspection_inspection_change", args=[record.pk]))
     assert change.status_code == 200
     assert "deletelink" not in change.content.decode()  # no delete button
-    for name in ("soccer_inspection", "soccer_inspectionmeasurement"):
+    for name in ("inspection_inspection", "inspection_inspectionresult"):
         changelist = superuser.get(reverse(f"admin:{name}_changelist"))
         assert "delete_selected" not in changelist.content.decode()  # no delete action
     assert (
         superuser.post(
-            reverse("admin:soccer_inspection_delete", args=[record.pk]), {"post": "yes"}
+            reverse("admin:inspection_inspection_delete", args=[record.pk]), {"post": "yes"}
         ).status_code
         == 403
     )
     assert (
         superuser.post(
-            reverse("admin:soccer_inspectionmeasurement_delete", args=[measurement_pk]),
+            reverse("admin:inspection_inspectionresult_delete", args=[measurement_pk]),
             {"post": "yes"},
         ).status_code
         == 403
     )
     superuser.post(
-        reverse("admin:soccer_inspection_changelist"),
+        reverse("admin:inspection_inspection_changelist"),
         {"action": "delete_selected", "_selected_action": [record.pk], "post": "yes"},
     )
-    assert superuser.get(reverse("admin:soccer_inspection_add")).status_code == 403
+    assert superuser.get(reverse("admin:inspection_inspection_add")).status_code == 403
     assert Inspection.objects.filter(pk=record.pk).exists()
-    assert InspectionMeasurement.objects.filter(pk=measurement_pk).exists()
+    assert InspectionResult.objects.filter(pk=measurement_pk).exists()
     assert not _deleted(Inspection, record.pk).exists()

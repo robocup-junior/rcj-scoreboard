@@ -1,8 +1,8 @@
 """Can every earlier inspection state be rebuilt from the audit log and the checklist versions?
 
 Each test does something through the real views, then rebuilds the state from before it using
-only ``LogEntry`` rows and ``InspectionChecklistVersion`` rows (``rebuild`` below never reads an
-``Inspection``, ``InspectionMeasurement`` or ``InspectionCondition`` row) and compares it with
+only ``LogEntry`` rows and ``ChecklistVersion`` rows (``rebuild`` below never reads an
+``Inspection``, ``InspectionResult`` or ``InspectionCondition`` row) and compares it with
 what the database held then. A case with a real gap is written as the complete expectation and
 marked ``xfail(strict=True)`` with what is lost.
 """
@@ -23,17 +23,19 @@ from django.utils.dateparse import parse_datetime
 from core.activity import tournament_entries
 from core.models import StaffGrant
 from core.tests.factories import TeamFactory, UserFactory
-from soccer.inspection import tournament_today
-from soccer.models import (
+from inspection.models import (
+    ChecklistVersion,
     Inspection,
-    InspectionChecklistVersion,
     InspectionCondition,
-    InspectionMeasurement,
     InspectionPoint,
-    Match,
+    InspectionResult,
     Robot,
 )
-from soccer.tests.factories import LeagueInspectionProfileFactory, MatchFactory, RobotFactory
+from inspection.service import tournament_today
+from inspection.tests.factories import LeagueInspectionFactory, RobotFactory
+from soccer.inspection_gate import match_occasion
+from soccer.models import Match
+from soccer.tests.factories import MatchFactory
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
@@ -98,7 +100,7 @@ def host_client_for(tournament):
 
 @pytest.fixture
 def world(tournament, league, stage):
-    LeagueInspectionProfileFactory(league=league, category="entry_ir", robots_per_team=2)
+    LeagueInspectionFactory(league=league, category="entry_ir", robots_per_team=2)
     team = TeamFactory(league=league)
     point = InspectionPoint.objects.get(league=league)
     return SimpleNamespace(
@@ -120,13 +122,15 @@ def save(client, team, data, number=1, **extra):
     assert resp.status_code == 302, resp.content[:300]
     robot = Robot.objects.get(team=team, number=number)
     day = extra.get("date")
-    qs = Inspection.objects.filter(robot=robot, for_match=None)
+    qs = Inspection.objects.filter(robot=robot, occasion="")
     if day:
         qs = qs.filter(inspection_date=day)
     return (
         qs.get()
         if not extra.get("match")
-        else Inspection.objects.get(robot=robot, for_match__code=extra["match"])
+        else Inspection.objects.get(
+            robot=robot, occasion=match_occasion(Match.objects.get(code=extra["match"]))
+        )
     )
 
 
@@ -167,13 +171,13 @@ def _answer(inputs, value_number, value_bool, value_choice, passed):
     }
 
 
-def _condition(text, position, met_at, met_by, met_match, met_via):
+def _condition(text, position, met_at, met_by, met_occasion, met_via):
     return {
         "text": text,
         "position": int(position),
         "met_at": _when(met_at),
         "met_by": _id(met_by),
-        "met_match": _id(met_match),
+        "met_occasion": _id(met_occasion),
         "met_via": met_via or "",
     }
 
@@ -185,7 +189,7 @@ def snapshot(inspection):
         "pk": inspection.pk,
         "robot": _id(inspection.robot_id),
         "date": str(inspection.inspection_date),
-        "for_match": _id(inspection.for_match_id),
+        "occasion": _id(inspection.occasion),
         "result": inspection.result,
         "notes": inspection.notes,
         "inspected_by": _id(inspection.inspected_by_id),
@@ -198,10 +202,10 @@ def snapshot(inspection):
             m.criterion_key: _answer(
                 m.inputs, m.value_number, m.value_bool, m.value_choice, m.passed
             )
-            for m in inspection.measurements.all()
+            for m in inspection.results.all()
         },
         "conditions": [
-            _condition(c.text, c.position, c.met_at, c.met_by_id, c.met_match_id, c.met_via)
+            _condition(c.text, c.position, c.met_at, c.met_by_id, c.met_occasion, c.met_via)
             for c in inspection.conditions.order_by("position")
         ],
         "saved_at": inspection.updated_at,
@@ -262,8 +266,8 @@ def rebuild(inspection_pk, upto, *, only_deletes=False):
     if not state:
         return None
     answers, conditions, stamps = {}, [], [e.timestamp for e in used]
-    for pk in _children(InspectionMeasurement, inspection_pk, upto, only_deletes):
-        m, m_alive, m_used = _replay(InspectionMeasurement, pk, upto, only_deletes=only_deletes)
+    for pk in _children(InspectionResult, inspection_pk, upto, only_deletes):
+        m, m_alive, m_used = _replay(InspectionResult, pk, upto, only_deletes=only_deletes)
         if not (m_alive or only_deletes):
             continue
         stamps += [e.timestamp for e in m_used]
@@ -285,19 +289,17 @@ def rebuild(inspection_pk, upto, *, only_deletes=False):
                 c["position"],
                 c.get("met_at"),
                 c.get("met_by"),
-                c.get("met_match"),
+                c.get("met_occasion"),
                 c.get("met_via"),
             )
         )
     version_id = _id(state.get("checklist_version"))
-    version = (
-        InspectionChecklistVersion.objects.filter(pk=version_id).first() if version_id else None
-    )
+    version = ChecklistVersion.objects.filter(pk=version_id).first() if version_id else None
     return {
         "pk": int(inspection_pk),
         "robot": _id(state["robot"]),
         "date": state["inspection_date"],
-        "for_match": _id(state.get("for_match")),
+        "occasion": _id(state.get("occasion")),
         "result": state["result"],
         "notes": state.get("notes", ""),
         "inspected_by": _id(state.get("inspected_by")),
@@ -415,7 +417,7 @@ def test_the_version_row_keeps_the_criteria_through_every_edit_and_the_delete_fl
     world.host.post(edit, {"action": "move_up", "item": handle.pk})
     world.host.post(edit, {"action": "rename", "name": "Renamed list"})
     save(world.inspector2, world.team, SECOND)
-    assert InspectionChecklistVersion.objects.filter(checklist=world.checklist).count() >= 2
+    assert ChecklistVersion.objects.filter(checklist=world.checklist).count() >= 2
 
     # Deleted through the delete flow (INS-17): "No inspections" for the leagues that used it.
     resp = world.host.post(
@@ -427,24 +429,22 @@ def test_the_version_row_keeps_the_criteria_through_every_edit_and_the_delete_fl
     assert world.checklist.archived
 
     def v1_now():
-        row = InspectionChecklistVersion.objects.get(pk=v1.pk)
+        row = ChecklistVersion.objects.get(pk=v1.pk)
         return (row.items, row.content_hash, row.created_at, row.number)
 
     assert v1_now() == frozen  # never altered, never deleted
-    row = InspectionChecklistVersion.objects.get(pk=v1.pk)
+    row = ChecklistVersion.objects.get(pk=v1.pk)
     assert [(r["key"], r["label"], r["kind"], r["position"]) for r in row.items] == labels
     assert [c.label for c in row.criteria()] == [
         r["label"] for r in v1.items if r["kind"] != "notice"
     ]
     # The log never records an update or a delete of a version row (it is written once).
-    changed = LogEntry.objects.filter(content_type=_ct(InspectionChecklistVersion)).exclude(
-        action=CREATE
-    )
+    changed = LogEntry.objects.filter(content_type=_ct(ChecklistVersion)).exclude(action=CREATE)
     assert not changed.exists()
     # And the first save still points at it, by the id the log holds.
     assert rebuild(first.pk, at)["checklist_version"] == v1.pk
     created = LogEntry.objects.get(
-        content_type=_ct(InspectionChecklistVersion), object_pk=str(v1.pk), action=CREATE
+        content_type=_ct(ChecklistVersion), object_pk=str(v1.pk), action=CREATE
     )
     assert json.loads(created.changes_dict["items"][1]) == v1.items  # even the log holds the items
 
@@ -546,7 +546,7 @@ def test_a_condition_confirmed_at_the_match_is_logged_with_who_when_where_and_be
     assert entry.actor_id == world.host.user.pk
     assert changes["met_by"][1] == str(world.host.user.pk)
     assert abs((_when(changes["met_at"][1]) - entry.timestamp).total_seconds()) < 3
-    assert changes["met_match"][1] == str(match.pk)  # where: the match it was confirmed at
+    assert changes["met_occasion"][1] == match_occasion(match)  # where it was confirmed
     assert changes["met_via"][1] == "web"
     assert _when(changes["met_at"][0]) is None
     cleared = LogEntry.objects.get(
@@ -569,7 +569,7 @@ def _removed_with(upto, parent_model, parent_pk, inspection, before, tournament,
     for e in deletes:
         models[e.content_type.model].append(e)
     assert [e.object_pk for e in models["inspection"]] == [str(inspection.pk)]
-    assert len(models["inspectionmeasurement"]) == len(before["answers"])
+    assert len(models["inspectionresult"]) == len(before["answers"])
     assert len(models["inspectioncondition"]) == len(before["conditions"])
     parent = [e for e in deletes if e.content_type == _ct(parent_model)]
     assert [e.object_pk for e in parent] == [str(parent_pk)]
@@ -589,7 +589,7 @@ def test_removing_a_robot_keeps_its_inspection_in_the_log(world):
     inspection = _loaded_robot(world)
     before = snapshot(inspection)
     robot = inspection.robot
-    profile = world.league.inspection_profile
+    profile = world.league.inspection_setup
     profile.robots_per_team = 1
     profile.save()
     at = mark()
@@ -623,7 +623,7 @@ def test_removing_a_team_keeps_its_inspection_in_the_log(world):
 
 # clause: IN-04.audit-5
 def test_removing_a_match_keeps_its_pregame_inspection_in_the_log(tournament, league, stage):
-    LeagueInspectionProfileFactory(
+    LeagueInspectionFactory(
         league=league, category="entry_ir", robots_per_team=1, mode="every_game"
     )
     team = TeamFactory(league=league)
@@ -636,7 +636,7 @@ def test_removing_a_match_keeps_its_pregame_inspection_in_the_log(tournament, le
     inspector = staff_client(tournament, "soccer.inspector")
     inspection = save(inspector, team, FIRST, match=match.code)
     before = snapshot(inspection)
-    assert before["for_match"] == str(match.pk)
+    assert before["occasion"] == match_occasion(match)
     host = host_client_for(tournament)
     at = mark()
     resp = host.post(
@@ -651,7 +651,7 @@ def test_removing_a_match_keeps_its_pregame_inspection_in_the_log(tournament, le
 
 
 def _pregame_world(tournament, league, stage, **match_kw):
-    LeagueInspectionProfileFactory(
+    LeagueInspectionFactory(
         league=league, category="entry_ir", robots_per_team=1, mode="every_game"
     )
     team = TeamFactory(league=league)
@@ -716,7 +716,7 @@ def test_discarding_a_swiss_round_keeps_its_matches_pregame_inspection_in_the_lo
 def test_a_cascade_delete_entry_itself_says_it_was_removed_by_the_cascade(world):
     inspection = _loaded_robot(world)
     robot = inspection.robot
-    profile = world.league.inspection_profile
+    profile = world.league.inspection_setup
     profile.robots_per_team = 1
     profile.save()
     at = mark()
@@ -761,7 +761,7 @@ def test_rows_of_a_replaced_inspection_are_not_titled_with_the_new_result(world,
     assert first.result == "conditional"
     at = mark()
     save(world.inspector2, world.team, SECOND)  # replaces it: now a Fail
-    ct = ContentType.objects.get_for_model(InspectionMeasurement)
+    ct = ContentType.objects.get_for_model(InspectionResult)
     deletes = LogEntry.objects.filter(pk__gt=at, content_type=ct, action=DELETE)
     assert deletes.exists()
     for entry in deletes:  # the title of the row itself

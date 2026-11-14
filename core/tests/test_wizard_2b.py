@@ -11,7 +11,7 @@ from core import breaks_setup, setup_templates, wizard
 from core.models import TeamEvent
 from core.setup_apply import apply_template
 from core.tests.factories import LeagueFactory, StageFactory
-from soccer.models import LeagueInspectionProfile
+from inspection.models import LeagueInspection
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
@@ -47,7 +47,7 @@ def test_there_are_twelve_steps_and_inspection_and_hand_ins_are_two_of_them():
     keys = list(wizard.KEYS)
     assert keys.index("inspect") + 1 == keys.index("handin") < keys.index("remind")
     assert wizard.step_for_page("documents:hub") == "handin"
-    assert wizard.step_for_page("soccer:inspection_profile") == "inspect"
+    assert wizard.step_for_page("soccer:inspection_setup") == "inspect"
     assert wizard.step_for_page("tournament:calendar") == "breaks"
     assert wizard.step_for_page("tournament:entry_list") == "stages"
     assert wizard.step_for_page("tournament:notification_settings") == "remind"
@@ -200,12 +200,12 @@ def two(started):
 
 
 def _checklist(tournament, name="Entry checklist", template="vision"):
-    from soccer.inspection_checklists import seed_checklist
+    from inspection.checklists import seed_checklist
 
     return seed_checklist(tournament, template, name)
 
 
-def _add_point(host_client, tournament, league, checklist, name="Check-in", moment="check_in"):
+def _add_point(host_client, tournament, league, checklist, name="Check-in", moment="once"):
     return host_client.post(
         _url("setup_inspection", tournament),
         {
@@ -236,9 +236,9 @@ def test_adding_a_point_makes_the_leagues_profile(host_client, started, two):
     checklist = _checklist(started)
     _add_point(host_client, started, sv, checklist)
     _add_point(host_client, started, rl, _checklist(started, "Rescue checklist", "rescue"))
-    profile = LeagueInspectionProfile.objects.get(league=sv)
+    profile = LeagueInspection.objects.get(league=sv)
     assert (profile.mode, profile.robots_per_team) == ("once", 2)
-    assert LeagueInspectionProfile.objects.get(league=rl).robots_per_team == 1
+    assert LeagueInspection.objects.get(league=rl).robots_per_team == 1
 
 
 def test_removing_the_last_point_switches_inspection_off(host_client, started, two):
@@ -249,13 +249,13 @@ def test_removing_the_last_point_switches_inspection_off(host_client, started, t
         _url("setup_inspection", started),
         {"action": "remove_point", "league": "SV", "point": point.pk},
     )
-    assert not LeagueInspectionProfile.objects.filter(league=sv).exists()  # V5-19
+    assert not LeagueInspection.objects.filter(league=sv).exists()  # V5-19
     assert not sv.inspection_points.exists()
 
 
 def test_the_old_profile_page_goes_to_the_step(host_client, started, two):
     _at(started, "inspect")
-    url = reverse("soccer:inspection_profile", kwargs={"slug": started.slug, "abbrev": "SV"})
+    url = reverse("soccer:inspection_setup", kwargs={"slug": started.slug, "abbrev": "SV"})
     response = host_client.get(url)
     assert response.status_code == 302
     assert response["Location"] == _url("setup_inspection", started) + "#insp-SV"
@@ -425,7 +425,7 @@ def test_a_refused_inspection_save_is_not_reported_as_saved_to_the_wizard(
     )
     assert response["X-Wizard-Saved"] == "0"
     assert response["X-Wizard-Location"] == _url("setup_inspection", started)
-    assert LeagueInspectionProfile.objects.get(league=sv).robots_per_team == 2
+    assert LeagueInspection.objects.get(league=sv).robots_per_team == 2
 
 
 def test_the_lines_have_editable_lengths(host_client, started):

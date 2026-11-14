@@ -21,34 +21,39 @@ from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
 from core.models import Team, tournament_tz
 from core.nav import safe_next_url
 from core.roles import Cap, Sport
-from soccer.inspection import (
-    MAC_PATTERN,
+from inspection.checklists import checklist_for as checklist_for_league
+from inspection.checklists import point_for_recording
+from inspection.criteria import BATTERY, CHOICE, TEMPLATES, describe_battery
+from inspection.forms import PhotoForm, build_inspection_form_class
+from inspection.models import (
+    ChecklistTemplate,
+    Inspection,
+    InspectionResult,
+    Photo,
+    Robot,
+)
+from inspection.photos import ROBOT_PHOTO_MAX_BYTES
+from inspection.service import (
     clear_if_all_met,
     clear_open_conditional,
     day_bounds,
-    first_match_starts,
     league_inspection_robots,
     mint_robots,
-    normalize_mac,
     robots_per_team,
     rollup_status,
     sync_conditions,
     tournament_today,
 )
-from soccer.inspection_checklists import checklist_for as checklist_for_league
-from soccer.inspection_checklists import point_for_recording
-from soccer.inspection_criteria import BATTERY, CHOICE, TEMPLATES, describe_battery
-from soccer.inspection_forms import ModuleForm, RobotPhotoForm, build_inspection_form_class
-from soccer.inspection_photos import ROBOT_PHOTO_MAX_BYTES
-from soccer.match_numbers import find_match
-from soccer.models import (
-    Inspection,
-    InspectionChecklist,
-    InspectionMeasurement,
-    Module,
-    Robot,
-    RobotPhoto,
+from soccer.inspection_gate import (
+    first_match_starts,
+    match_key,
+    match_occasion,
+    matches_by_occasion,
 )
+from soccer.match_numbers import find_match
+from soccer.models import Module
+from soccer.module_forms import ModuleForm
+from soccer.modules import MAC_PATTERN, normalize_mac
 
 
 def _requested_date(request, today):
@@ -79,7 +84,7 @@ class _NextMatches:
     def _next_matches(self, teams, view_date, tz) -> dict:
         """``{team_id: {"match", "clearance"}}``: each team's first unreported game that day."""
 
-        from soccer.inspection_rules import match_clearances
+        from soccer.inspection_gate import match_clearances
         from soccer.models import Match
 
         start, end = day_bounds(view_date, tz)
@@ -118,7 +123,7 @@ class LeagueInspectionDashboardView(
         is_today = view_date == today
         teams = list(self.league.teams.order_by("name"))
         starts = first_match_starts((team.pk for team in teams), view_date, tz)
-        profile = getattr(self.league, "inspection_profile", None)
+        profile = getattr(self.league, "inspection_setup", None)
         archived = self.tournament.is_archived
         if profile is not None and not archived:  # an archived tournament is read-only
             mint_robots(teams, profile)
@@ -185,7 +190,7 @@ class InspectionSurplusRobotsView(
     required_caps = Cap.LEAGUE_CONFIGURE
 
     def surplus(self):
-        profile = getattr(self.league, "inspection_profile", None)
+        profile = getattr(self.league, "inspection_setup", None)
         if profile is None:
             raise Http404("League is not inspectable.")
         return Robot.objects.filter(
@@ -202,7 +207,7 @@ class InspectionSurplusRobotsView(
             .order_by("team__name", "number")
         )
         return super().get_context_data(
-            robots=robots, profile=self.league.inspection_profile, **kwargs
+            robots=robots, profile=self.league.inspection_setup, **kwargs
         )
 
     def locked_post(self, request, *args, **kwargs):
@@ -238,7 +243,7 @@ class InspectionScanRobotView(CapabilityRequiredMixin, LeagueScopedMixin, View):
         mac = normalize_mac(raw)
         if not re.fullmatch(MAC_PATTERN, mac):
             return "Scanned QR code is not a valid module MAC address."
-        profile = getattr(self.league, "inspection_profile", None)
+        profile = getattr(self.league, "inspection_setup", None)
         if profile is None:
             return "League is not inspectable."
         module = (
@@ -273,7 +278,7 @@ class _RobotScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
 
     @cached_property
     def profile(self):
-        profile = getattr(self.league, "inspection_profile", None)
+        profile = getattr(self.league, "inspection_setup", None)
         if profile is None:
             raise Http404("League is not inspectable.")
         return profile
@@ -313,7 +318,7 @@ class _RobotScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
 
     def requested_match(self, code):
         """The match a pre-game inspection is for: ``(match, error)``; ``(None, None)`` without one."""
-        from soccer.inspection_rules import pregame_match_error
+        from soccer.inspection_gate import pregame_match_error
 
         if not code:
             return None, None
@@ -327,8 +332,8 @@ class _RobotScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
         """The robot's record for ``day`` (the plain one), or the one for ``match``."""
         records = self.robot.inspections.all()
         if match is not None:
-            return records.filter(for_match=match).first()
-        return records.filter(inspection_date=day, for_match__isnull=True).first()
+            return records.filter(occasion=match_occasion(match)).first()
+        return records.filter(inspection_date=day, occasion="").first()
 
     def day_entries(self, day, match=None):
         """Every inspection of the robot on ``day``, labelled: the plain one, then per match.
@@ -337,21 +342,17 @@ class _RobotScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
         """
         on_day = Q(inspection_date=day)
         if match is not None:
-            on_day |= Q(for_match=match)
+            on_day |= Q(occasion=match_occasion(match))
         records = list(
             self.robot.inspections.filter(on_day)
-            .select_related(
-                "for_match__home_team",
-                "for_match__away_team",
-                "checklist_version__checklist",
-                "cleared_by",
-            )
-            .order_by("for_match__scheduled_start", "pk")
+            .select_related("checklist_version__checklist", "cleared_by")
+            .order_by("pk")
         )
+        matches = matches_by_occasion(r.occasion for r in records if r.occasion)
         every_game = self.profile.mode == self.profile.Mode.EVERY_GAME
         entries = []
         for record in records:
-            match = record.for_match
+            match = matches.get(record.occasion)
             if match is not None:
                 label = f"Before match {match.code}"
                 teams = " vs ".join(t.name for t in (match.home_team, match.away_team) if t)
@@ -359,12 +360,19 @@ class _RobotScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
             else:
                 label = "Extra inspection" if every_game else "Daily inspection"
             entries.append({"inspection": record, "label": label, "match": match})
-        entries.sort(key=lambda e: e["match"] is not None)
+        # The plain record first, then the matches in the order they are played.
+        entries.sort(
+            key=lambda e: (
+                e["match"] is not None,
+                e["match"].scheduled_start is None if e["match"] else False,
+                e["match"].scheduled_start if e["match"] and e["match"].scheduled_start else 0,
+            )
+        )
         return entries
 
     def open_conditional(self):
         """The robot's clearance when its latest inspection is an open Conditional (any day)."""
-        from soccer.inspection_rules import Need, day_clearances
+        from inspection.rules import Need, day_clearances
 
         clearance = day_clearances(
             [self.robot.team], self.profile, tournament_today(self.tournament)
@@ -391,14 +399,14 @@ class _RobotScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
 def photo_context(robot, day):
     """The photos taken on ``day``: one per Top/Front/Bottom slot, plus numbered Others."""
     photos = list(robot.photos.filter(photo_date=day).order_by("created_at", "pk"))
-    slots = {slot: None for slot in RobotPhoto.STANDARD_SLOTS}
+    slots = {slot: None for slot in Photo.STANDARD_SLOTS}
     others = []
     for photo in photos:
         if photo.slot in slots:
             slots[photo.slot] = photo
         else:
             others.append(photo)
-    labels = dict(RobotPhoto.SLOT_CHOICES)
+    labels = dict(Photo.SLOT_CHOICES)
     return {
         "photo_slots": [(slot, labels[slot], photo) for slot, photo in slots.items()],
         "other_photos": others,
@@ -423,7 +431,11 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
                 if re.fullmatch("[0-9]{1,18}", compare)
                 else None
             )
-            match = compared.for_match if compared is not None else None
+            match = (
+                matches_by_occasion([compared.occasion]).get(compared.occasion)
+                if compared
+                else None
+            )
             return self._render_readonly(view_date, today, match=match)
         match, error = self.requested_match(request.GET.get("match"))
         recorded = self._recorded_match(request.GET.get("match")) if error else None
@@ -438,7 +450,7 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
             # (?new=1) starts an empty one.
             return self._render_readonly(view_date, today, match=match)
         form_class = build_inspection_form_class(
-            self.profile.category, checklist_for_league(self.league, match)
+            self.profile.category, checklist_for_league(self.league, match_key(match))
         )
         if error:
             messages.error(request, error)
@@ -447,7 +459,10 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
     def _recorded_match(self, code):
         """The match ``code`` names when the robot has an inspection for it, else None."""
         match = find_match(self.tournament, code) if code else None
-        if match is None or not self.robot.inspections.filter(for_match=match).exists():
+        if (
+            match is None
+            or not self.robot.inspections.filter(occasion=match_occasion(match)).exists()
+        ):
             return None
         return match
 
@@ -460,7 +475,7 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
 
     def locked_post(self, request, *args, **kwargs):
         match, error = self.requested_match(request.POST.get("match"))
-        checklist = checklist_for_league(self.league, match)
+        checklist = checklist_for_league(self.league, match_key(match))
         form = build_inspection_form_class(self.profile.category, checklist)(request.POST)
         today = tournament_today(self.tournament)
         day = self.posted_day(today)
@@ -473,7 +488,7 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
         with transaction.atomic():
             previous = self.day_inspection(day, match)
             if previous is not None:  # a new inspection starts empty; the audit log keeps the old
-                for old in (*previous.conditions.all(), *previous.measurements.all()):
+                for old in (*previous.conditions.all(), *previous.results.all()):
                     old.delete()  # one by one, so each removal is audited
             defaults = {
                 "result": result,
@@ -492,15 +507,15 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
             if match is not None:  # one full inspection per robot and match
                 inspection, _ = Inspection.objects.update_or_create(
                     robot=self.robot,
-                    for_match=match,
+                    occasion=match_occasion(match),
                     defaults={**defaults, "inspection_date": day},
                 )
             else:
                 inspection, _ = Inspection.objects.update_or_create(
-                    robot=self.robot, inspection_date=day, for_match=None, defaults=defaults
+                    robot=self.robot, inspection_date=day, occasion="", defaults=defaults
                 )
             for crit, values, passed, inputs in form.measurement_rows():
-                InspectionMeasurement.objects.update_or_create(
+                InspectionResult.objects.update_or_create(
                     inspection=inspection,
                     criterion_key=crit.key,
                     defaults={**values, "passed": passed, "inputs": inputs},
@@ -540,7 +555,7 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
         return photo_context(self.robot, day)
 
     def _render(self, form, status=200, day=None, match=None):
-        from soccer.inspection_rules import upcoming_matches
+        from soccer.inspection_gate import upcoming_matches
 
         today = tournament_today(self.tournament)
         day = day or today
@@ -564,20 +579,18 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
         return render(self.request, self.template_name, context, status=status)
 
     def _crit_rows(self, inspection, criteria, off):
-        measurements = {m.criterion_key: m for m in inspection.measurements.all()}
+        results = {r.criterion_key: r for r in inspection.results.all()}
         # An item switched off since still shows its recorded answer.
-        criteria = (*criteria, *(c for c in off if c.key in measurements))
+        criteria = (*criteria, *(c for c in off if c.key in results))
         return [
             {
                 "crit": crit,
-                "measurement": measurements.get(crit.key),
-                "choice_label": dict(crit.choices).get(measurements[crit.key].value_choice, "")
-                if crit.kind == CHOICE and crit.key in measurements
+                "result": results.get(crit.key),
+                "choice_label": dict(crit.choices).get(results[crit.key].value_choice, "")
+                if crit.kind == CHOICE and crit.key in results
                 else "",
-                "how": describe_battery(
-                    measurements[crit.key].inputs, measurements[crit.key].value_number
-                )
-                if crit.kind == BATTERY and crit.key in measurements
+                "how": describe_battery(results[crit.key].inputs, results[crit.key].value_number)
+                if crit.kind == BATTERY and crit.key in results
                 else "",
             }
             for crit in criteria
@@ -586,7 +599,7 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
     def _compare_choices(self, entries):
         """The checklists the comparison offers: the tournament's (as the Inspection setup page
         offers them), plus a record's own if it was deleted since, each with its label."""
-        from soccer.inspection_points import checklist_uses, compare_choice_label
+        from inspection.points import checklist_uses, compare_choice_label
 
         own = {
             e["inspection"].checklist_version.checklist_id
@@ -596,7 +609,7 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
         if not own:
             return []
         choices = list(
-            InspectionChecklist.objects.filter(
+            ChecklistTemplate.objects.filter(
                 Q(archived=False) | Q(pk__in=own), tournament=self.tournament
             )
         )
@@ -651,9 +664,7 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
 
     def _render_readonly(self, view_date, today, match=None):
         entries = self.day_entries(view_date, match)
-        recorded = {
-            m.criterion_key for entry in entries for m in entry["inspection"].measurements.all()
-        }
+        recorded = {r.criterion_key for entry in entries for r in entry["inspection"].results.all()}
         criteria = list(TEMPLATES.get(self.profile.category, ()))
         choices = self._compare_choices(entries)
         for entry in entries:
@@ -739,9 +750,9 @@ class RobotRenameView(TournamentLockedPostMixin, _RobotScopedMixin, View):
         return self.redirect_to_robot()
 
 
-class RobotPhotoUploadView(_RobotScopedMixin, View):
+class PhotoUploadView(_RobotScopedMixin, View):
     def post(self, request, *args, **kwargs):
-        form = RobotPhotoForm(request.POST, request.FILES)
+        form = PhotoForm(request.POST, request.FILES)
         if not form.is_valid():
             messages.error(request, f"Could not upload photo: {_form_error_text(form)}")
             return self.redirect_to_robot()
@@ -755,7 +766,7 @@ class RobotPhotoUploadView(_RobotScopedMixin, View):
         label = photo.get_slot_display()
         try:
             with transaction.atomic():
-                if photo.slot in RobotPhoto.STANDARD_SLOTS:
+                if photo.slot in Photo.STANDARD_SLOTS:
                     # A new photo replaces the slot's photo for today; per-row delete() so
                     # auditlog sees it and both files go.
                     for old in self.robot.photos.filter(photo_date=today, slot=photo.slot):
@@ -773,14 +784,14 @@ class RobotPhotoUploadView(_RobotScopedMixin, View):
         return self.redirect_to_robot(saved=photo.slot, anchor=f"photo-{photo.slot}")
 
 
-class RobotPhotoServeView(_RobotScopedMixin, View):
+class PhotoServeView(_RobotScopedMixin, View):
     """Stream a photo behind the inspection gate; MEDIA_URL is not served in production.
 
     ``?variant=thumb`` serves the thumbnail (the original when there is none yet).
     """
 
     def get(self, request, *args, **kwargs):
-        photo = get_object_or_404(RobotPhoto, pk=self.kwargs["photo_pk"], robot=self.robot)
+        photo = get_object_or_404(Photo, pk=self.kwargs["photo_pk"], robot=self.robot)
         field = (
             photo.thumbnail
             if request.GET.get("variant") == "thumb" and photo.thumbnail
@@ -792,9 +803,9 @@ class RobotPhotoServeView(_RobotScopedMixin, View):
             raise Http404("Photo file is missing from storage.") from exc
 
 
-class RobotPhotoDeleteView(_RobotScopedMixin, View):
+class PhotoDeleteView(_RobotScopedMixin, View):
     def post(self, request, *args, **kwargs):
-        photo = get_object_or_404(RobotPhoto, pk=self.kwargs["photo_pk"], robot=self.robot)
+        photo = get_object_or_404(Photo, pk=self.kwargs["photo_pk"], robot=self.robot)
         slot, label = photo.slot, photo.get_slot_display()
         photo.delete()
         messages.success(request, f"{label} photo deleted.")

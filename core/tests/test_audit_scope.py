@@ -19,6 +19,7 @@ from core.audit import (
 )
 from core.models import RegionAdmin, User
 from core.tests import factories
+from inspection.tests import factories as isf
 from rescue.tests import factories as rescue_factories
 from soccer.models import MatchCapabilityToken, Referee
 from soccer.tests import factories as soccer_factories
@@ -76,7 +77,7 @@ UNLOGGED_LINKS = {
     "core.User.groups": "Django groups are unused: access comes from memberships and grants",
     "core.User.user_permissions": "Django permissions are unused, as for groups",
 }
-_APPS = {"core", "soccer", "rescue", "documents"}
+_APPS = {"core", "soccer", "rescue", "documents", "inspection"}
 
 
 def _project_models():
@@ -161,12 +162,12 @@ STAMPED = [
     (factories.VolunteerAssignmentFactory, lambda o: o.volunteer.tournament, None),
     (soccer_factories.MatchFactory, lambda o: o.stage.league.tournament, "comment"),
     (soccer_factories.ScheduleTemplateFactory, lambda o: o.tournament, None),
-    (soccer_factories.LeagueInspectionProfileFactory, lambda o: o.league.tournament, None),
-    (soccer_factories.RobotFactory, lambda o: o.team.league.tournament, None),
-    (soccer_factories.InspectionPointFactory, lambda o: o.league.tournament, "name"),
+    (isf.LeagueInspectionFactory, lambda o: o.league.tournament, None),
+    (isf.RobotFactory, lambda o: o.team.league.tournament, None),
+    (isf.InspectionPointFactory, lambda o: o.league.tournament, "name"),
     (soccer_factories.ModuleFactory, lambda o: o.tournament, None),
-    (soccer_factories.InspectionFactory, lambda o: o.robot.team.league.tournament, None),
-    (soccer_factories.RobotPhotoFactory, lambda o: o.robot.team.league.tournament, None),
+    (isf.InspectionFactory, lambda o: o.robot.team.league.tournament, None),
+    (isf.PhotoFactory, lambda o: o.robot.team.league.tournament, None),
     (soccer_factories.RefereeFactory, lambda o: o.tournament, "first_name"),
     (soccer_factories.RefereeAvailabilityFactory, lambda o: o.referee.tournament, None),
     (soccer_factories.RefereeLeagueEligibilityFactory, lambda o: o.referee.tournament, None),

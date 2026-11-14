@@ -7,8 +7,8 @@ from pathlib import Path
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
-from soccer.inspection_photos import strip_metadata
-from soccer.models import RobotPhoto
+from inspection.models import Photo
+from inspection.photos import strip_metadata
 
 # Left in MEDIA_ROOT by ``--once`` after a run with no failures; bump the version to run again.
 MARKER_NAME = ".photo-metadata-stripped-v1"
@@ -38,7 +38,7 @@ class Command(BaseCommand):
             self.stdout.write("Already done (marker present), skipping.")
             return
         changed = failed = missing = 0
-        for photo in RobotPhoto.objects.exclude(image="").order_by("pk"):
+        for photo in Photo.objects.exclude(image="").order_by("pk"):
             try:
                 path = Path(photo.image.path)
                 data = path.read_bytes()

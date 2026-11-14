@@ -23,11 +23,12 @@ from core.scopes import leagues_with
 from core.team_reach import attach_reach
 from core.todo import TodoContext, league_todo, tournament_next_step
 from core.widgets import league_label
-from soccer.inspection import (
+from inspection.rules import block_message
+from inspection.service import (
     day_bounds,
     tournament_today,
 )
-from soccer.inspection_rules import block_message, match_block, match_clearances
+from soccer.inspection_gate import match_block, match_clearances
 from soccer.match_numbers import find_match
 from soccer.models import Match
 from soccer.scoring import result_text, result_warnings, unconfirmed
@@ -59,7 +60,7 @@ def annotate_entry_rows(tournament, rows, tz):
     ``row_state`` is ``enterable`` (scheduled, both teams), ``waiting`` (scheduled, a team
     still a placeholder) or ``scored`` (anything reported).
 
-    Only profiled leagues are flagged, through the one resolver (``soccer.inspection_rules``).
+    Only profiled leagues are flagged, through the one resolver (``inspection.rules``).
     In daily mode a future day is not flagged: recording is today-only, so it could never be
     cleared ahead of time.
     """

@@ -15,22 +15,20 @@ from django.utils.html import escape
 
 from core.models import StaffGrant
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, UserFactory
-from soccer.inspection import tournament_today
-from soccer.models import (
+from inspection.models import (
     Inspection,
-    InspectionMeasurement,
     InspectionPoint,
-    Match,
-    Module,
+    InspectionResult,
 )
-from soccer.tests.factories import (
+from inspection.service import tournament_today
+from inspection.tests.factories import (
     InspectionFactory,
-    LeagueInspectionProfileFactory,
-    MatchFactory,
-    ModuleFactory,
+    LeagueInspectionFactory,
+    PhotoFactory,
     RobotFactory,
-    RobotPhotoFactory,
 )
+from soccer.models import Match, Module
+from soccer.tests.factories import MatchFactory, ModuleFactory
 from tests.audit_guard import unlogged_writes
 from tests.helpers import assert_access
 
@@ -42,7 +40,7 @@ PASS, FAIL, CONDITIONAL = "pass", "fail", "conditional"
 
 @pytest.fixture
 def profile(league):
-    return LeagueInspectionProfileFactory(league=league, category="infrared", robots_per_team=1)
+    return LeagueInspectionFactory(league=league, category="infrared", robots_per_team=1)
 
 
 @pytest.fixture
@@ -263,7 +261,7 @@ class TestDashboardFirstMatch:
             (self.utc(2026, 6, 28, 0, 30), False),
             (self.utc(2026, 6, 29, 2, 0), False),  # a past day: everything has started
         ]:
-            with mock.patch("soccer.inspection.timezone.now", return_value=now):
+            with mock.patch("inspection.service.timezone.now", return_value=now):
                 assert ("Started" in self.page(inspector_client, league)) is started
 
     def test_started_pill_is_amber_until_the_team_is_cleared(self, inspector_client, tokyo, league):
@@ -274,7 +272,9 @@ class TestDashboardFirstMatch:
         self.match(tokyo, cleared, pending, 2026, 6, 28, 1, 0)
         self.page(inspector_client, league)
         InspectionFactory(robot=cleared.robots.get(), inspection_date=self.DAY, result=PASS)
-        with mock.patch("soccer.inspection.timezone.now", return_value=self.utc(2026, 6, 28, 2, 0)):
+        with mock.patch(
+            "inspection.service.timezone.now", return_value=self.utc(2026, 6, 28, 2, 0)
+        ):
             page = self.page(inspector_client, league)
         assert page.count('pill mute">Started') == 1
         assert page.count('pill warn">Started') == 1
@@ -354,11 +354,11 @@ class TestScanForward:
     )
     def test_problems_bounce_to_dashboard(self, inspector_client, league, scenario, raw, message):
         if scenario != "no_profile":
-            LeagueInspectionProfileFactory(league=league, robots_per_team=1)
+            LeagueInspectionFactory(league=league, robots_per_team=1)
             robot_league = league
             if scenario == "other_league":
                 robot_league = LeagueFactory(tournament=league.tournament, abbrev="OTHER")
-                LeagueInspectionProfileFactory(league=robot_league)
+                LeagueInspectionFactory(league=robot_league)
             robot = RobotFactory(
                 team=TeamFactory(league=robot_league, name="Other Team"),
                 number=2 if scenario == "surplus" else 1,
@@ -397,9 +397,9 @@ class TestRecording:
         assert inspector_client.post(robot_url(team), FULL_PASS).status_code == 302
         inspection = Inspection.objects.get(robot__team=team)
         assert inspection.result == PASS and inspection.inspected_by is not None
-        weight = inspection.measurements.get(criterion_key="weight_g")
+        weight = inspection.results.get(criterion_key="weight_g")
         assert (float(weight.value_number), weight.passed) == (1490, True)
-        dims = inspection.measurements.get(criterion_key="dimensions_ok")
+        dims = inspection.results.get(criterion_key="dimensions_ok")
         assert (dims.value_bool, dims.passed) == (True, True)
 
         inspector_client.post(
@@ -408,7 +408,7 @@ class TestRecording:
         )
         inspection = Inspection.objects.get(robot__team=team)  # same record, edited
         assert inspection.result == CONDITIONAL
-        assert float(inspection.measurements.get(criterion_key="weight_g").value_number) == 1300
+        assert float(inspection.results.get(criterion_key="weight_g").value_number) == 1300
 
     @pytest.mark.parametrize(
         "crit, value, result, saved",
@@ -431,7 +431,7 @@ class TestRecording:
         if saved:
             assert resp.status_code == 302
             assert inspection.result == result
-            assert inspection.measurements.get(criterion_key=crit).passed is False
+            assert inspection.results.get(criterion_key=crit).passed is False
         else:
             assert resp.status_code == 400
             assert "contradicts the failing measurement" in html(resp)
@@ -472,10 +472,10 @@ class TestRecording:
         robot = RobotFactory(team=team, number=1)
         past = tournament_today(profile.league.tournament) - datetime.timedelta(days=1)
         inspection = InspectionFactory(robot=robot, inspection_date=past, notes="looked good")
-        InspectionMeasurement.objects.create(
+        InspectionResult.objects.create(
             inspection=inspection, criterion_key="weight_g", value_number=1400, passed=True
         )
-        photo = RobotPhotoFactory(robot=robot, inspection=inspection, photo_date=past)
+        photo = PhotoFactory(robot=robot, inspection=inspection, photo_date=past)
         page = html(inspector_client.get(robot_url(team), {"date": past.isoformat()}))
         assert "read-only" in page
         assert "Save checklist" not in page
@@ -501,8 +501,8 @@ class TestRecording:
         self, inspector_client, profile, team, media_root
     ):
         robot = RobotFactory(team=team, number=1)
-        photo = RobotPhotoFactory(robot=robot)
-        stale = RobotPhotoFactory(robot=robot)
+        photo = PhotoFactory(robot=robot)
+        stale = PhotoFactory(robot=robot)
         with unlogged_writes("test data: a photo from an earlier day"):
             type(stale).objects.filter(pk=stale.pk).update(
                 created_at=stale.created_at - datetime.timedelta(days=3)
@@ -596,7 +596,7 @@ class TestConditionsAndKicker:
             robot_url(team), {**FULL_PASS, "crit_kicker_compliant": "none"}
         )
         assert resp.status_code == 302
-        kicker = InspectionMeasurement.objects.get(criterion_key="kicker_compliant")
+        kicker = InspectionResult.objects.get(criterion_key="kicker_compliant")
         assert (kicker.value_choice, kicker.passed) == ("none", True)
         page = html(inspector_client.get(robot_url(team)))
         assert "No kicker" in page and 'name="crit_kicker_compliant"' not in page
@@ -612,7 +612,7 @@ class TestConditionsAndKicker:
             robot=RobotFactory(team=team, number=1), inspection_date=yesterday, result=CONDITIONAL
         )
         inspection.conditions.create(text="Tape the handle")
-        InspectionMeasurement.objects.create(
+        InspectionResult.objects.create(
             inspection=inspection,
             criterion_key="kicker_compliant",
             value_choice="none",
@@ -772,7 +772,7 @@ class TestNavigation:
         self, inspector_client, league, inspectable
     ):
         if inspectable:
-            LeagueInspectionProfileFactory(league=league)
+            LeagueInspectionFactory(league=league)
         dashboard = league_url("soccer:inspection_dashboard", league)
         for page in (
             league_url("tournament:league_detail", league),

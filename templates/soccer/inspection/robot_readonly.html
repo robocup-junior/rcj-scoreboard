@@ -66,16 +66,16 @@
                 <td>
                   {% if row.not_recorded %}<span class="muted">not on this record</span>
                   {% elif row.crit.kind == "number" or row.crit.kind == "battery" %}
-                    {% if row.how %}{{ row.how }}{% elif row.measurement.value_number is not None %}{{ row.measurement.value_number }}{% else %}<span class="muted">—</span>{% endif %}
+                    {% if row.how %}{{ row.how }}{% elif row.result.value_number is not None %}{{ row.result.value_number }}{% else %}<span class="muted">—</span>{% endif %}
                   {% elif row.crit.kind == "choice" %}
                     {% if row.choice_label %}{{ row.choice_label }}{% else %}<span class="muted">—</span>{% endif %}
                   {% else %}
-                    {% if row.measurement.value_bool is True %}Yes{% elif row.measurement.value_bool is False %}No{% else %}<span class="muted">—</span>{% endif %}
+                    {% if row.result.value_bool is True %}Yes{% elif row.result.value_bool is False %}No{% else %}<span class="muted">—</span>{% endif %}
                   {% endif %}
                 </td>
                 <td>
-                  {% if row.measurement.passed is True %}<span class="pill ok">pass</span>
-                  {% elif row.measurement.passed is False %}<span class="pill danger">fail</span>
+                  {% if row.result.passed is True %}<span class="pill ok">pass</span>
+                  {% elif row.result.passed is False %}<span class="pill danger">fail</span>
                   {% else %}<span class="muted">—</span>{% endif %}
                 </td>
                 {% if entry.version %}<td data-comparison-cell{% if not entry.compare_open %} hidden{% endif %}>{{ row.comparison }}</td>{% endif %}

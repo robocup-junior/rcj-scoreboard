@@ -84,15 +84,15 @@ robot_patterns = [
         inspection.RobotInspectionClearView.as_view(),
         name="robot_inspection_clear",
     ),
-    path("photos/", inspection.RobotPhotoUploadView.as_view(), name="robot_photo_upload"),
+    path("photos/", inspection.PhotoUploadView.as_view(), name="robot_photo_upload"),
     path(
         "photos/<int:photo_pk>/image/",
-        inspection.RobotPhotoServeView.as_view(),
+        inspection.PhotoServeView.as_view(),
         name="robot_photo_image",
     ),
     path(
         "photos/<int:photo_pk>/delete/",
-        inspection.RobotPhotoDeleteView.as_view(),
+        inspection.PhotoDeleteView.as_view(),
         name="robot_photo_delete",
     ),
 ]
@@ -113,7 +113,7 @@ league_patterns = [
     path(
         "inspection/profile/",
         inspection._InspectionSettingsRedirect.as_view(),
-        name="inspection_profile",
+        name="inspection_setup",
     ),
     path(
         "inspection/items/",

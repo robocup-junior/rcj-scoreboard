@@ -4,9 +4,9 @@ import pytest
 from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, TournamentFactory
-from soccer.inspection_checklists import add_item, seed_checklist
-from soccer.models import InspectionChecklist
-from soccer.tests.factories import InspectionPointFactory
+from inspection.checklists import add_item, seed_checklist
+from inspection.models import ChecklistTemplate
+from inspection.tests.factories import InspectionPointFactory
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
@@ -115,7 +115,7 @@ def test_foreign_type_remains_a_reusable_source_for_only_the_callers_own_points(
         )
     )
     assert copied.status_code == 302
-    clone = InspectionChecklist.objects.get(tournament=tournament, name="Reusable source (copy)")
+    clone = ChecklistTemplate.objects.get(tournament=tournament, name="Reusable source (copy)")
     assert clone.content() == source.content()
     assert not clone.points.exists()
     settings = reverse("tournament:setup_inspection", kwargs={"slug": tournament.slug})

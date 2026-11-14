@@ -271,7 +271,7 @@ class CabinetFile(models.Model):
         # Django's save() skips validation; run the cross-field invariant
         # explicitly so it cannot persist via the programmatic path (fail
         # loudly), not only through forms/full_clean(). Mirrors
-        # RobotPhoto.save()/Module.save().
+        # Photo.save()/Module.save().
         self.clean()
         super().save(*args, **kwargs)
 

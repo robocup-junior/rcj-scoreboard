@@ -10,9 +10,9 @@ from django.urls import reverse
 
 from core.models import StaffGrant
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
-from soccer.inspection_checklists import seed_checklist
-from soccer.models import Inspection, InspectionPoint, LeagueInspectionProfile
-from soccer.tests.factories import InspectionFactory, LeagueInspectionProfileFactory, RobotFactory
+from inspection.checklists import seed_checklist
+from inspection.models import Inspection, InspectionPoint, LeagueInspection
+from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
 from soccer.tests.test_inspection_views import FULL_PASS, robot_url
 
 pytestmark = pytest.mark.django_db
@@ -40,7 +40,7 @@ def infrared(tournament):
     return seed_checklist(tournament, "infrared", "SIR checklist")
 
 
-def add(client, league, checklist, name="Check-in", moment="check_in"):
+def add(client, league, checklist, name="Check-in", moment="once"):
     return command(
         client,
         league.tournament,
@@ -54,7 +54,7 @@ def add(client, league, checklist, name="Check-in", moment="check_in"):
 
 class TestPage:
     def test_one_block_per_league_with_the_drawn_table(self, host_client, league, entry):
-        LeagueInspectionProfileFactory(league=league, mode="every_game", robots_per_team=2)
+        LeagueInspectionFactory(league=league, mode="every_game", robots_per_team=2)
         rescue = LeagueFactory(
             tournament=league.tournament,
             abbrev="RSIM",
@@ -141,7 +141,7 @@ class TestPage:
     def test_no_per_league_profile_page_and_no_module_registry_link(
         self, host_client, league, entry
     ):
-        LeagueInspectionProfileFactory(league=league)
+        LeagueInspectionFactory(league=league)
         page = host_client.get(settings_url(league.tournament)).content.decode()
         for gone in ("Inspection profile", "Module registry", "Checklist items", "How often"):
             assert gone not in page
@@ -201,9 +201,9 @@ class TestAddingAPoint:
         response = add(host_client, league, entry)
         assert response.status_code == 302
         point = InspectionPoint.objects.get(league=league)
-        assert (point.name, point.moment, point.checklist) == ("Check-in", "check_in", entry)
-        assert LeagueInspectionProfile.objects.get(league=league).robots_per_team == 2
-        add(host_client, league, entry, name="After repairs", moment="before_each_match")
+        assert (point.name, point.moment, point.checklist) == ("Check-in", "once", entry)
+        assert LeagueInspection.objects.get(league=league).robots_per_team == 2
+        add(host_client, league, entry, name="After repairs", moment="before_each")
         names = list(InspectionPoint.objects.filter(league=league).values_list("name", flat=True))
         assert names == ["Check-in", "After repairs"]
 
@@ -239,7 +239,7 @@ class TestAddingAPoint:
         rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
         checklist = seed_checklist(tournament, "rescue", "Rescue checklist")
         assert add(host_client, rescue, checklist).status_code == 302
-        profile = LeagueInspectionProfile.objects.get(league=rescue)
+        profile = LeagueInspection.objects.get(league=rescue)
         assert (profile.robots_per_team, profile.mode, profile.category) == (1, "once", "rescue")
         team = TeamFactory(league=rescue)
         dashboard = host_client.get(
@@ -256,7 +256,7 @@ class TestAddingAPoint:
 class TestChangingAChecklist:
     @pytest.fixture
     def point(self, league, entry, host_client):
-        add(host_client, league, entry, name="Before each match", moment="before_each_match")
+        add(host_client, league, entry, name="Before each match", moment="before_each")
         return InspectionPoint.objects.get(league=league)
 
     def change(self, client, point, checklist, **extra):
@@ -297,7 +297,7 @@ class TestChangingAChecklist:
         else:
             assert not InspectionPoint.objects.filter(pk=point.pk).exists()
         assert response.status_code == 302
-        assert not LeagueInspectionProfile.objects.filter(league=point.league).exists()
+        assert not LeagueInspection.objects.filter(league=point.league).exists()
 
     def test_without_records_it_is_taken_at_once(self, host_client, point, infrared):
         response = self.change(host_client, point, infrared)
@@ -366,7 +366,7 @@ class TestRemovingAPoint:
     ):
         assert self.remove(host_client, point).status_code == 302
         assert not InspectionPoint.objects.exists()
-        assert not LeagueInspectionProfile.objects.filter(league=league).exists()
+        assert not LeagueInspection.objects.filter(league=league).exists()
 
     def test_with_records_the_red_box_asks_and_switching_off_keeps_them(
         self, host_client, point, league
@@ -385,7 +385,7 @@ class TestRemovingAPoint:
         assert point.active is False
         inspection.refresh_from_db()
         assert inspection.point == point  # the record keeps its point
-        assert not LeagueInspectionProfile.objects.filter(league=league).exists()
+        assert not LeagueInspection.objects.filter(league=league).exists()
 
     def test_a_switched_off_name_can_be_used_again(self, host_client, point, league, entry):
         InspectionFactory(robot=RobotFactory(team=TeamFactory(league=league)), point=point)
@@ -418,46 +418,49 @@ class TestRobotsPerTeam:
 
     @pytest.mark.parametrize("bad", ["0", "11", "x", ""])
     def test_one_to_ten(self, host_client, league, bad):
-        LeagueInspectionProfileFactory(league=league, robots_per_team=2)
+        LeagueInspectionFactory(league=league, robots_per_team=2)
         response = self.save(host_client, league.tournament, IR=bad)
         assert any("Not saved: robots per team must be 1 to 10" in t for t in texts(response))
-        assert LeagueInspectionProfile.objects.get(league=league).robots_per_team == 2
+        assert LeagueInspection.objects.get(league=league).robots_per_team == 2
 
     def test_a_valid_number_is_saved_with_the_summary(self, host_client, league):
-        LeagueInspectionProfileFactory(league=league, robots_per_team=2)
+        LeagueInspectionFactory(league=league, robots_per_team=2)
         LeagueFactory(tournament=league.tournament, abbrev="NO", name="Nothing")
         response = self.save(host_client, league.tournament, IR=3)
-        assert LeagueInspectionProfile.objects.get(league=league).robots_per_team == 3
+        assert LeagueInspection.objects.get(league=league).robots_per_team == 3
         assert "Inspection saved. 1 of 2 leagues are inspected, 1 with no inspections." in (
             texts(response)
         )
 
     def test_one_bad_number_saves_nothing(self, host_client, tournament, league):
-        LeagueInspectionProfileFactory(league=league, robots_per_team=2)
+        LeagueInspectionFactory(league=league, robots_per_team=2)
         other = LeagueFactory(tournament=tournament, abbrev="SE", name="Soccer Entry")
-        LeagueInspectionProfileFactory(league=other, robots_per_team=2)
+        LeagueInspectionFactory(league=other, robots_per_team=2)
         self.save(host_client, tournament, IR=4, SE=99)
-        assert set(LeagueInspectionProfile.objects.values_list("robots_per_team", flat=True)) == {2}
+        assert set(LeagueInspection.objects.values_list("robots_per_team", flat=True)) == {2}
 
     def test_rescue_keeps_its_one_robot(self, host_client, tournament):
         rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
-        LeagueInspectionProfileFactory(league=rescue, robots_per_team=1, category="rescue")
+        LeagueInspectionFactory(league=rescue, robots_per_team=1, category="rescue")
         self.save(host_client, tournament, RL=5)
-        assert LeagueInspectionProfile.objects.get(league=rescue).robots_per_team == 1
+        assert LeagueInspection.objects.get(league=rescue).robots_per_team == 1
 
 
 class TestRecordingUsesThePoints:
     def test_a_match_is_recorded_at_the_before_each_match_point(
         self, host_client, league, entry, infrared, stage
     ):
+        from soccer.inspection_gate import match_occasion
         from soccer.tests.factories import MatchFactory
 
-        add(host_client, league, entry, name="In", moment="check_in")
-        add(host_client, league, infrared, name="Match", moment="before_each_match")
+        add(host_client, league, entry, name="In", moment="once")
+        add(host_client, league, infrared, name="Match", moment="before_each")
         team = TeamFactory(league=league)
         match = MatchFactory(stage=stage, home_team=team, away_team=TeamFactory(league=league))
         page = host_client.get(robot_url(team) + f"?match={match.code}").content.decode()
         assert "Weight" in page  # the infrared checklist, not the entry one
         host_client.post(robot_url(team), {**FULL_PASS, "match": match.code})
         point = InspectionPoint.objects.get(league=league, name="Match")
-        assert Inspection.objects.get(robot__team=team, for_match=match).point == point
+        assert (
+            Inspection.objects.get(robot__team=team, occasion=match_occasion(match)).point == point
+        )

@@ -348,3 +348,15 @@ class StageEntryModelAdmin(admin.ModelAdmin):
     search_fields = ("team__name", "stage__name", "stage__league__name")
     autocomplete_fields = ("stage", "team")
     readonly_fields = ("entered_at",)
+
+
+class FrozenOneToOneMixin:
+    """Read-only OneToOne target on change: moving it collides with or strands a config row."""
+
+    frozen_field = ""
+
+    def get_readonly_fields(self, request, obj=None):
+        readonly = tuple(super().get_readonly_fields(request, obj))
+        if obj is None or self.frozen_field in readonly:
+            return readonly
+        return (*readonly, self.frozen_field)

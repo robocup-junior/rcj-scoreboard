@@ -69,6 +69,12 @@ from documents.tests.factories import (
     seed_item,
     tournament_type,
 )
+from inspection.tests.factories import (
+    ChecklistTemplateFactory,
+    LeagueInspectionFactory,
+    PhotoFactory,
+    RobotFactory,
+)
 from rescue.constants import (
     RESCUE_APP_LABEL,
     RESCUE_STAGE_TYPE_LINE,
@@ -87,15 +93,12 @@ from rescue.tests.factories import (
 from soccer.models import RefereePlanDraft
 from soccer.tests.factories import (
     FieldAvailabilityFactory,
-    LeagueInspectionProfileFactory,
     MatchFactory,
     MatchRefereeFactory,
     ModuleFactory,
     RefereeAvailabilityFactory,
     RefereeFactory,
     RefereeTeamConflictFactory,
-    RobotFactory,
-    RobotPhotoFactory,
     make_soccer_stage,
 )
 from tests.helpers import make_caller
@@ -398,7 +401,7 @@ CAPABILITIES = {
     "soccer:inspection_checklist_copy": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
     "soccer:inspection_checklist_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
     "soccer:inspection_dashboard": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
-    "soccer:inspection_profile": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "soccer:inspection_setup": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "soccer:inspection_items": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "soccer:inspection_scan_robot": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
     "soccer:robot_inspection": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
@@ -955,7 +958,7 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
     robot = RobotFactory(team=so_team, number=1)
     field = FieldFactory(tournament=tournament)
     so.fields.add(field)
-    LeagueInspectionProfileFactory(league=so)
+    LeagueInspectionFactory(league=so)
     rl.fields.add(field)
 
     def rescue_stage(stage_type):
@@ -986,8 +989,6 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
     }
     for stored in review_file.values():
         stored.submission.record_version()  # the submitted version holds the file reviewers get
-
-    from soccer.tests.factories import InspectionChecklistFactory
 
     return World(
         tournament=tournament,
@@ -1020,7 +1021,7 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         field_availability=FieldAvailabilityFactory(field=field),
         robot=robot,
         module=ModuleFactory(tournament=tournament, robot=robot),
-        photo=RobotPhotoFactory(robot=robot),
+        photo=PhotoFactory(robot=robot),
         email=OutboundEmailFactory(tournament=tournament, team=so_team),
         draft=Mailing.objects.create(tournament=tournament, subject="Draft", status="draft"),
         template=MailTemplateFactory(tournament=tournament),
@@ -1039,7 +1040,7 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
             SOCCER: _team_event(tournament, so, so_team),
             RESCUE: _team_event(tournament, rl, rl_team),
         },
-        inspection_checklist=InspectionChecklistFactory(tournament=tournament),
+        inspection_checklist=ChecklistTemplateFactory(tournament=tournament),
         event_category=add_category(tournament, "Jury walk"),
         field_type=add_field_type(tournament, "Jury arena"),
         contact_kind=add_kind(tournament, "Coach"),
@@ -1452,7 +1453,7 @@ _WRONG_ABBREV_HANDLER_STATUS = {
     "soccer:league_next_matches": {"GET": 200},  # an empty public display
     "soccer:league_standings": {"GET": 200},  # an empty public league page
     "soccer:inspection_dashboard": {"GET": 200},  # inspection supports rescue too
-    "soccer:inspection_profile": {"GET": 302},  # to the Inspection settings page
+    "soccer:inspection_setup": {"GET": 302},  # to the Inspection settings page
     "soccer:inspection_items": {"GET": 302},
     "soccer:inspection_scan_robot": {"GET": 302},  # missing MAC bounces to dashboard
     # Invalid forms redirect before resolving the robot; valid bodies are tested below.
@@ -1525,15 +1526,14 @@ def test_sport_routes_with_another_leagues_abbreviation(kind, public, settings, 
     ["soccer:robot_module_register", "soccer:robot_module_attach", "soccer:robot_photo_upload"],
 )
 def test_valid_inspection_posts_cannot_address_a_team_in_another_league(name, settings, tmp_path):
-    from soccer.inspection_forms import ModuleForm, RobotPhotoForm
+    from inspection.forms import PhotoForm
+    from soccer.module_forms import ModuleForm
 
     settings.MEDIA_ROOT = tmp_path
     world = build_world(True)
     # Give the destination a valid profile: rejection must be about the foreign team,
     # rather than about rescue inspection not being configured.
-    LeagueInspectionProfileFactory(
-        league=world.league[RESCUE], category="rescue", robots_per_team=1
-    )
+    LeagueInspectionFactory(league=world.league[RESCUE], category="rescue", robots_per_team=1)
     client = new_client("host", world)  # bypass all capabilities to reach the object boundary
     route = next(route for route in TOURNAMENT_ROUTES if route.name == name)
     kwargs = route_kwargs(route, world, SOCCER)
@@ -1548,7 +1548,7 @@ def test_valid_inspection_posts_cannot_address_a_team_in_another_league(name, se
         image = BytesIO()
         Image.new("RGB", (2, 2), "red").save(image, format="PNG")
         photo = SimpleUploadedFile("photo.png", image.getvalue(), content_type="image/png")
-        assert RobotPhotoForm({}, {"image": photo}).is_valid()
+        assert PhotoForm({}, {"image": photo}).is_valid()
         data = {
             "image": SimpleUploadedFile("photo.png", image.getvalue(), content_type="image/png")
         }

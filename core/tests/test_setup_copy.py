@@ -18,6 +18,7 @@ from core.tests.factories import (
     VolunteerFactory,
     make_event_block,
 )
+from inspection.tests.factories import LeagueInspectionFactory
 from rescue.models import RescueField, RescueLeagueConfig, RescueRankingConfig, RescueRound
 from rescue.tests.factories import RescueFieldFactory, RescueRoundFactory
 from soccer.models import (
@@ -25,7 +26,6 @@ from soccer.models import (
     LeagueScheduleOverrides,
 )
 from soccer.tests.factories import (
-    LeagueInspectionProfileFactory,
     MatchFactory,
     RefereeFactory,
     SoccerStageConfigFactory,
@@ -101,9 +101,7 @@ def source():
         grid_after="keep",
         leagues=[sir],
     )
-    LeagueInspectionProfileFactory(
-        league=sir, category="infrared", robots_per_team=2, mode="every_game"
-    )
+    LeagueInspectionFactory(league=sir, category="infrared", robots_per_team=2, mode="every_game")
     RescueRoundFactory(tournament=t, name="R1")
     RescueFieldFactory(tournament=t, name="Arena 1")
     # People and results, which must never be copied.
@@ -172,14 +170,14 @@ def test_the_setup_is_copied_and_remapped(source):
         [],
     )
     assert (awards.starts_at.date(), list(awards.leagues.all())) == (D(2026, 8, 12), [sir])
-    assert (sir.inspection_profile.category, sir.inspection_profile.robots_per_team) == (
+    assert (sir.inspection_setup.category, sir.inspection_setup.robots_per_team) == (
         "infrared",
         2,
     )
     point = sir.inspection_points.get()
     assert (point.name, point.moment, point.active) == (
         "Before each match",
-        "before_each_match",
+        "before_each",
         True,
     )
     # The point's checklist is the target's own copy, with its items; the source's is untouched.

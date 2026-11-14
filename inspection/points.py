@@ -1,8 +1,8 @@
 """Changing a league's inspection points (INS-B): the commands the Inspection settings page
 sends, with the checks that belong to them.
 
-A league has a ``LeagueInspectionProfile`` exactly while it has an active point: adding the first
-point makes the profile, removing the last one takes it away (robots and results stay, as when
+A league has a ``LeagueInspection`` exactly while it has an active point: adding the first
+point makes the setup, removing the last one takes it away (robots and results stay, as when
 inspection was switched off before). Every write is an ordinary model save or delete, so it
 reaches the audit log.
 """
@@ -13,12 +13,13 @@ from django.db import transaction
 from django.db.models import Max
 
 from core.league_catalog import catalog_entry_for
-from soccer.models import (
+from inspection.models import (
+    ChecklistTemplate,
     Inspection,
-    InspectionChecklist,
     InspectionPoint,
-    LeagueInspectionProfile,
+    LeagueInspection,
 )
+from inspection.sports import hooks_for
 
 NAME_MAX = InspectionPoint._meta.get_field("name").max_length
 
@@ -28,7 +29,7 @@ class PointError(Exception):
 
 
 def is_inspectable(league) -> bool:
-    return bool(LeagueInspectionProfile.category_choices_for_league_type(league.league_type))
+    return bool(LeagueInspection.category_choices_for_league_type(league.league_type))
 
 
 def records_of(point: InspectionPoint) -> int:
@@ -39,13 +40,13 @@ def records_of(point: InspectionPoint) -> int:
 def default_robots_per_team(league) -> int:
     """Robots per team a profile made now starts with: the league type's fixed number, else
     the catalog's for this league, else the field's default."""
-    fixed = LeagueInspectionProfile.default_robots_per_team_for_league_type(league.league_type)
+    fixed = LeagueInspection.default_robots_per_team_for_league_type(league.league_type)
     if fixed is not None:
         return fixed
     entry = catalog_entry_for(league)
     if entry is not None and entry.robots_per_team:
         return entry.robots_per_team
-    return LeagueInspectionProfile._meta.get_field("robots_per_team").default
+    return LeagueInspection._meta.get_field("robots_per_team").default
 
 
 def clean_robots(raw) -> int:
@@ -53,23 +54,23 @@ def clean_robots(raw) -> int:
         number = int(str(raw).strip())
     except TypeError, ValueError:
         raise PointError("1 to 10 robots.") from None
-    if not 1 <= number <= LeagueInspectionProfile.MAX_ROBOTS_PER_TEAM:
+    if not 1 <= number <= LeagueInspection.MAX_ROBOTS_PER_TEAM:
         raise PointError("1 to 10 robots.")
     return number
 
 
-def checklist_choices(tournament, league) -> list[tuple[str, list[InspectionChecklist]]]:
+def checklist_choices(tournament, league) -> list[tuple[str, list[ChecklistTemplate]]]:
     """Every checklist of the tournament, grouped by league type with the league's own type on
     top (INS-2): ``[(group label, [checklist, ...]), ...]``. Each checklist carries
     ``current_number`` (its latest version number, or ``None`` while nothing was recorded)."""
     from core.models import League
 
     labels = dict(League.Type.choices)
-    groups: dict[str, list[InspectionChecklist]] = {}
-    for checklist in InspectionChecklist.objects.filter(
+    groups: dict[str, list[ChecklistTemplate]] = {}
+    for checklist in ChecklistTemplate.objects.filter(
         tournament=tournament, archived=False
     ).annotate(current_number=Max("versions__number")):
-        groups.setdefault(checklist.league_type, []).append(checklist)
+        groups.setdefault(checklist.sport, []).append(checklist)
     order = sorted(groups, key=lambda t: (t != league.league_type, labels.get(t, t)))
     return [(f"{labels.get(t, t)} checklists", groups[t]) for t in order]
 
@@ -78,7 +79,7 @@ def default_checklist(tournament, league) -> int | None:
     """The checklist the add row starts on: the league's own "<League> checklist", else the
     first checklist copied from the rulebook checklist of the league's catalog entry; ``None``
     when neither exists (the host picks)."""
-    own = InspectionChecklist.objects.filter(
+    own = ChecklistTemplate.objects.filter(
         tournament=tournament, name=f"{league.name} checklist", archived=False
     ).first()
     if own is not None:
@@ -87,7 +88,7 @@ def default_checklist(tournament, league) -> int | None:
     if entry is None or not entry.inspection_category:
         return None
     return (
-        InspectionChecklist.objects.filter(
+        ChecklistTemplate.objects.filter(
             tournament=tournament, template_key=entry.inspection_category, archived=False
         )
         .order_by("pk")
@@ -96,7 +97,7 @@ def default_checklist(tournament, league) -> int | None:
     )
 
 
-def checklist_label(checklist: InspectionChecklist) -> str:
+def checklist_label(checklist: ChecklistTemplate) -> str:
     number = getattr(checklist, "current_number", None)
     return f"{checklist.name} (v{number})" if number else checklist.name
 
@@ -116,7 +117,7 @@ def users_of(checklist_ids, tournament) -> dict[int, list[str]]:
     return out
 
 
-def compare_choice_label(checklist: InspectionChecklist, uses: dict[int, str]) -> str:
+def compare_choice_label(checklist: ChecklistTemplate, uses: dict[int, str]) -> str:
     """A checklist as the comparison's dropdown names it, with where and when it is used."""
     if checklist.pk in uses:
         return f"{checklist.name} · used in {uses[checklist.pk]}"
@@ -159,12 +160,12 @@ def _clean_name(league, name: str, *, exclude=None) -> str:
     return name
 
 
-def _checklist(league, checklist_id) -> InspectionChecklist:
+def _checklist(league, checklist_id) -> ChecklistTemplate:
     try:
-        return InspectionChecklist.objects.get(
+        return ChecklistTemplate.objects.get(
             pk=int(checklist_id), tournament_id=league.tournament_id, archived=False
         )
-    except TypeError, ValueError, InspectionChecklist.DoesNotExist:
+    except TypeError, ValueError, ChecklistTemplate.DoesNotExist:
         raise PointError("Pick a checklist.") from None
 
 
@@ -176,9 +177,12 @@ def add_point(league, *, name, moment, checklist_id) -> InspectionPoint:
         raise PointError("Pick when the point is asked.")
     name = _clean_name(league, name)
     checklist = _checklist(league, checklist_id)
-    if not LeagueInspectionProfile.objects.filter(league=league).exists():
-        LeagueInspectionProfile.objects.create(
-            league=league, robots_per_team=default_robots_per_team(league)
+    if not LeagueInspection.objects.filter(league=league).exists():
+        hooks = hooks_for(league.league_type)
+        LeagueInspection.objects.create(
+            league=league,
+            robots_per_team=default_robots_per_team(league),
+            on_missing=hooks.default_on_missing if hooks else LeagueInspection.OnMissing.BLOCK,
         )
     last = InspectionPoint.objects.filter(league=league).aggregate(last=Max("order"))["last"]
     point = InspectionPoint(
@@ -214,7 +218,7 @@ def remove_point(point: InspectionPoint) -> str:
     else:
         point.delete()
         outcome = "deleted"
-    profile = LeagueInspectionProfile.objects.filter(league=league).first()
+    profile = LeagueInspection.objects.filter(league=league).first()
     if (
         profile is not None
         and not InspectionPoint.objects.filter(league=league, active=True).exists()

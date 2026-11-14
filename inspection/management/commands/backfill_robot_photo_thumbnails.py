@@ -2,8 +2,8 @@
 
 from django.core.management.base import BaseCommand, CommandError
 
-from soccer.inspection_photos import make_thumbnail
-from soccer.models import RobotPhoto
+from inspection.models import Photo
+from inspection.photos import make_thumbnail
 
 
 class Command(BaseCommand):
@@ -18,7 +18,7 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, dry_run=False, **options):
-        pending = RobotPhoto.objects.filter(thumbnail="").select_related(
+        pending = Photo.objects.filter(thumbnail="").select_related(
             "robot__team__league__tournament"
         )
         made = failed = 0

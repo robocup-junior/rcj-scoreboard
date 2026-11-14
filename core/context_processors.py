@@ -135,7 +135,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
     leagues = list(
         League.objects.filter(tournament__slug=slug)
         .order_by("order", "name")
-        .select_related("inspection_profile")
+        .select_related("inspection_setup")
         .annotate(nav_team_count=Count("teams"))
         .prefetch_related(STAGES_PREFETCH)
     )
@@ -163,7 +163,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
         league.nav_caps = snapshot.caps(league)
         # The league's Inspection link: inspectors of a league with a profile.
         league.nav_has_inspection = (
-            getattr(league, "inspection_profile", None) is not None
+            getattr(league, "inspection_setup", None) is not None
             and Cap.SOCCER_INSPECT in league.nav_caps
         )
 

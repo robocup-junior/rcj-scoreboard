@@ -8,14 +8,12 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
-from soccer.inspection_rules import Need, day_clearances, match_block, match_clearances
-from soccer.models import Inspection, Match
-from soccer.tests.factories import (
-    InspectionFactory,
-    LeagueInspectionProfileFactory,
-    MatchFactory,
-    RobotFactory,
-)
+from inspection.models import Inspection
+from inspection.rules import Need, day_clearances
+from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
+from soccer.inspection_gate import match_block, match_clearances, match_occasion
+from soccer.models import Match
+from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -35,7 +33,7 @@ def stage(tournament):
 
 
 def setup_profile(stage, mode, robots=2):
-    return LeagueInspectionProfileFactory(league=stage.league, mode=mode, robots_per_team=robots)
+    return LeagueInspectionFactory(league=stage.league, mode=mode, robots_per_team=robots)
 
 
 def make_match(stage, day, hour=10, tz="Europe/Bratislava", minute=0):
@@ -120,7 +118,7 @@ class TestEveryGame:
         b = make_match(stage, DAY1, hour=11)
         b.home_team = a.home_team
         b.save()
-        InspectionFactory(robot=robot(a), inspection_date=DAY1, for_match=a)
+        InspectionFactory(robot=robot(a), inspection_date=DAY1, occasion=match_occasion(a))
         assert needs(a) == () and home(a).robots[0].pregame_inspected is True
         assert needs(b) == (Need.PREGAME_INSPECTION,)
 
@@ -132,8 +130,10 @@ class TestEveryGame:
         b = make_match(stage, DAY1, hour=11)
         b.home_team = a.home_team
         b.save()
-        InspectionFactory(robot=robot(a), inspection_date=DAY1, for_match=a)
-        InspectionFactory(robot=robot(a), inspection_date=DAY1, for_match=b, result=COND)
+        InspectionFactory(robot=robot(a), inspection_date=DAY1, occasion=match_occasion(a))
+        InspectionFactory(
+            robot=robot(a), inspection_date=DAY1, occasion=match_occasion(b), result=COND
+        )
         assert needs(a) == ()
         assert needs(b) == (Need.CONDITIONS,)
 
@@ -144,7 +144,7 @@ class TestEveryGame:
         b.home_team = a.home_team
         b.save()
         for match in (a, b):
-            InspectionFactory(robot=robot(a), inspection_date=DAY1, for_match=match)
+            InspectionFactory(robot=robot(a), inspection_date=DAY1, occasion=match_occasion(match))
         stage.delete()  # two games of one robot on one day must not collide as plain records
         assert not Inspection.objects.exists()
 
@@ -163,7 +163,12 @@ class TestEveryGame:
     def test_a_fail_for_the_match(self, stage):
         setup_profile(stage, "every_game")
         match = make_match(stage, DAY1)
-        InspectionFactory(robot=robot(match), inspection_date=DAY1, for_match=match, result="fail")
+        InspectionFactory(
+            robot=robot(match),
+            inspection_date=DAY1,
+            occasion=match_occasion(match),
+            result="fail",
+        )
         assert needs(match) == (Need.FAILED,)
 
     def test_day_view_has_no_match(self, stage):
@@ -213,7 +218,7 @@ class TestRobotsAndTeams:
         RobotFactory(team=match.home_team, number=3)
         assert [r.number for r in home(match).robots] == [1]
         team = TeamFactory(league=stage.league)  # no Robot rows at all
-        clearance = day_clearances([team], stage.league.inspection_profile, DAY1)[team.pk]
+        clearance = day_clearances([team], stage.league.inspection_setup, DAY1)[team.pk]
         assert clearance.robots[0].robot_id is None
         assert clearance.robots[0].needs == (Need.INSPECTION_TODAY,)
 

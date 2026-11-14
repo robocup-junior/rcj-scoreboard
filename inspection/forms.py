@@ -2,9 +2,7 @@ from django import forms
 from django.core.files.uploadedfile import SimpleUploadedFile
 from PIL import Image
 
-from core.models import Team
-from soccer.inspection import normalize_mac
-from soccer.inspection_criteria import (
+from inspection.criteria import (
     BATTERY,
     BOOL,
     CELL_TYPES,
@@ -13,20 +11,20 @@ from soccer.inspection_criteria import (
     TEMPLATES,
     resolve_battery,
 )
-from soccer.inspection_photos import (
+from inspection.models import Inspection, Photo
+from inspection.photos import (
     ROBOT_PHOTO_MAX_BYTES,
     make_thumbnail,
     strip_metadata,
     validate_original,
 )
-from soccer.models import Inspection, Module, RobotPhoto
 
 
-class RobotPhotoForm(forms.ModelForm):
+class PhotoForm(forms.ModelForm):
     MAX_IMAGE_BYTES = ROBOT_PHOTO_MAX_BYTES
 
     class Meta:
-        model = RobotPhoto
+        model = Photo
         fields = ["image", "caption", "slot"]
 
     def __init__(self, *args, **kwargs):
@@ -35,7 +33,7 @@ class RobotPhotoForm(forms.ModelForm):
         self.thumbnail = None
 
     def clean_slot(self):
-        return self.cleaned_data.get("slot") or RobotPhoto.SLOT_OTHER
+        return self.cleaned_data.get("slot") or Photo.SLOT_OTHER
 
     def clean_image(self):
         image = self.cleaned_data["image"]
@@ -133,7 +131,7 @@ class _Notice:
 def build_inspection_form_class(category: str, checklist=None):
     """A Form with one optional ``crit_<key>`` field per criterion plus ``result``/``notes``.
 
-    With ``checklist`` (the ``InspectionChecklist`` the league's point uses), its active items
+    With ``checklist`` (the ``ChecklistTemplate`` the league's point uses), its active items
     are the criteria, its notices are kept on ``form.notices`` (shown to the inspector, never
     recorded) and its switched-off items on ``form.switched_off``. Without one the rulebook
     template of ``category`` is read.
@@ -266,56 +264,3 @@ def build_inspection_form_class(category: str, checklist=None):
     fields["measurement_rows"] = measurement_rows
     fields["clean"] = clean
     return type("InspectionRecordForm", (forms.Form,), fields)
-
-
-class _TeamsByLeagueIterator(forms.models.ModelChoiceIterator):
-    """Teams as optgroups, one per league."""
-
-    def __iter__(self):
-        if self.field.empty_label is not None:
-            yield ("", self.field.empty_label)
-        groups = {}
-        for team in self.queryset:
-            groups.setdefault(team.league.name, []).append(self.choice(team))
-        yield from groups.items()
-
-
-class TeamByLeagueField(forms.ModelChoiceField):
-    iterator = _TeamsByLeagueIterator
-
-
-class ModuleForm(forms.ModelForm):
-    DUPLICATE_MAC_ERROR = "This MAC is already registered for this tournament."
-
-    class Meta:
-        model = Module
-        fields = ["mac_address", "team", "label"]
-        field_classes = {"team": TeamByLeagueField}
-
-    def __init__(self, *args, tournament=None, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.tournament = tournament or (
-            self.instance.tournament if self.instance.tournament_id else None
-        )
-        # Hook for static/js/mac_scanner.js; inert on pages that do not load it.
-        self.fields["mac_address"].widget.attrs["data-mac-scan"] = True
-        team = self.fields["team"]
-        team.required = False
-        team.empty_label = "No team"
-        team.label = "Team (optional)"
-        teams = Team.objects.select_related("league").order_by("league__name", "name")
-        team.queryset = (
-            teams.filter(league__tournament=self.tournament) if self.tournament else teams.none()
-        )
-
-    def clean_mac_address(self):
-        # The Upper("mac_address") functional unique constraint is invisible to
-        # ModelForm.validate_unique, so check duplicates here.
-        mac = normalize_mac(self.cleaned_data["mac_address"])
-        if self.tournament is not None:
-            duplicates = Module.objects.filter(tournament=self.tournament, mac_address=mac)
-            if self.instance.pk:
-                duplicates = duplicates.exclude(pk=self.instance.pk)
-            if duplicates.exists():
-                raise forms.ValidationError(self.DUPLICATE_MAC_ERROR)
-        return mac

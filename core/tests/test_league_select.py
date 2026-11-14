@@ -112,13 +112,13 @@ def test_ticking_a_league_sets_it_up_from_the_catalog(host_client, tournament):
         "soccer",
         "2v2",
     )
-    assert (infrared.inspection_profile.category, infrared.inspection_profile.robots_per_team) == (
+    assert (infrared.inspection_setup.category, infrared.inspection_setup.robots_per_team) == (
         "infrared",
         2,
     )
     entry = tournament.leagues.get(abbrev="SESK")
-    assert (entry.table_type, entry.inspection_profile.category) == ("1v1", "entry_sk")
-    assert entry.inspection_profile.robots_per_team == 1
+    assert (entry.table_type, entry.inspection_setup.category) == ("1v1", "entry_sk")
+    assert entry.inspection_setup.robots_per_team == 1
 
 
 def test_ticked_soccer_leagues_get_the_soccer_scoring_defaults(host_client, tournament):

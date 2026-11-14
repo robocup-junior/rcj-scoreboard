@@ -9,14 +9,9 @@ from django.utils import timezone
 
 from core.models import StaffGrant, UserPreference
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
-from soccer.models import LeagueInspectionProfile
-from soccer.tests.factories import (
-    InspectionFactory,
-    LeagueInspectionProfileFactory,
-    RefereeFactory,
-    RefereeLeagueEligibilityFactory,
-    RobotFactory,
-)
+from inspection.models import LeagueInspection
+from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
+from soccer.tests.factories import RefereeFactory, RefereeLeagueEligibilityFactory
 from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
@@ -155,7 +150,7 @@ def test_team_regions_are_not_offered_or_filterable_without_the_affiliation_righ
 @pytest.fixture
 def inspected(tournament, league):
     """Four teams on an inspected league: one ok, one failed, one unfinished, one untouched."""
-    LeagueInspectionProfileFactory(league=league, robots_per_team=1)
+    LeagueInspectionFactory(league=league, robots_per_team=1)
     # "Today" is the tournament's date, as the view computes it, not the process's UTC date.
     today = timezone.now().astimezone(zoneinfo.ZoneInfo(tournament.timezone)).date()
     teams = {}
@@ -200,7 +195,7 @@ def test_inspection_filter_only_for_inspectors_on_inspected_soccer_league(
     rescue = LeagueFactory(tournament=tournament, abbrev="RS", name="Rescue", league_type="rescue")
     TeamFactory(league=plain, name="Plain")
     TeamFactory(league=rescue, name="Rescuer")
-    assert not LeagueInspectionProfile.objects.filter(league__in=[plain, rescue]).exists()
+    assert not LeagueInspection.objects.filter(league__in=[plain, rescue]).exists()
     url = teams_url(tournament)
 
     def control_shown(role, **params):
@@ -227,7 +222,7 @@ def test_inspection_filter_only_for_inspectors_on_inspected_soccer_league(
 
 def test_rescue_league_with_inspection_profile_gets_no_inspection_filter(client_as, tournament):
     rescue = LeagueFactory(tournament=tournament, abbrev="RS", name="Rescue", league_type="rescue")
-    LeagueInspectionProfileFactory(league=rescue, category="rescue", robots_per_team=1)
+    LeagueInspectionFactory(league=rescue, category="rescue", robots_per_team=1)
     TeamFactory(league=rescue, name="Rescuer")
     response = client_as("inspector").get(
         teams_url(tournament), {"league": rescue.pk, "inspection": "failed"}

@@ -2,9 +2,9 @@
 
 from playwright.sync_api import expect
 
-from soccer.inspection_checklists import seed_checklist
-from soccer.models import Inspection, InspectionChecklist, InspectionPoint, LeagueInspectionProfile
-from soccer.tests.factories import InspectionPointFactory
+from inspection.checklists import seed_checklist
+from inspection.models import ChecklistTemplate, Inspection, InspectionPoint, LeagueInspection
+from inspection.tests.factories import InspectionPointFactory
 
 
 def _list(page, smoke):
@@ -13,7 +13,7 @@ def _list(page, smoke):
 
 def test_create_from_template_copy_edit_and_assign(host_page, smoke):
     page = host_page
-    LeagueInspectionProfile.objects.create(league=smoke.league, robots_per_team=1)
+    LeagueInspection.objects.create(league=smoke.league, robots_per_team=1)
     base = seed_checklist(smoke.tournament, "infrared", "Base")
     point = InspectionPointFactory(league=smoke.league, checklist=base)
     _list(page, smoke)
@@ -30,7 +30,7 @@ def test_create_from_template_copy_edit_and_assign(host_page, smoke):
         "button", name="Copy"
     ).click()
     expect(page.get_by_role("cell", name="Base (copy)", exact=True)).to_be_visible()
-    regional = InspectionChecklist.objects.get(name="Regional")
+    regional = ChecklistTemplate.objects.get(name="Regional")
     page.locator(f'tr[data-checklist="{regional.pk}"]').get_by_text("Assign this checklist").click()
     expect(page.locator("[data-assign]")).to_be_visible()
     page.get_by_role("button", name="Assign").click()
@@ -42,7 +42,7 @@ def test_versions_v1_then_v2_and_old_record_keeps_v1(host_page, smoke):
     from core.tests.factories import TeamFactory
 
     page = host_page
-    LeagueInspectionProfile.objects.create(league=smoke.league, robots_per_team=1)
+    LeagueInspection.objects.create(league=smoke.league, robots_per_team=1)
     c = seed_checklist(smoke.tournament, "rescue", "Rescue checklist")
     InspectionPointFactory(league=smoke.league, checklist=c)
     team = TeamFactory(league=smoke.league)
@@ -65,7 +65,7 @@ def test_delete_with_replacement(host_page, smoke):
     page = host_page
     old = seed_checklist(smoke.tournament, "infrared", "Old")
     seed_checklist(smoke.tournament, "vision", "New")
-    LeagueInspectionProfile.objects.create(league=smoke.league)
+    LeagueInspection.objects.create(league=smoke.league)
     point = InspectionPointFactory(league=smoke.league, checklist=old)
     _list(page, smoke)
     page.locator(f'tr[data-checklist="{old.pk}"]').get_by_text("Delete").click()

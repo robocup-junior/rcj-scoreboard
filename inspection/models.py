@@ -1,26 +1,30 @@
-"""Robot inspection: league profile, robots, modules, daily records, photos."""
+"""Robot inspection shared by every sport: league setup, checklists, points, robots, records,
+photos. Sports plug in through ``inspection.sports`` (occasions = matches / runs)."""
+
+import hashlib
+import json
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
-from django.db.models.functions import Upper
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
 from django.utils import timezone
 
+from core.audit import audit_register
 from core.models import League, Team, Tournament, tournament_tz
 from core.storage import delete_storage_file_on_commit
-from soccer.inspection import MAC_PATTERN, normalize_mac
 
 
-class LeagueInspectionProfile(models.Model):
-    """Per-league inspection config: how many robots a team has. A league has a profile exactly
-    while it has an active ``InspectionPoint``; the points say when robots are inspected and
-    against which checklist (``mode`` and ``category`` are read from them).
+class LeagueInspection(models.Model):
+    """Per-league inspection config: how many robots a team has and what happens when a robot
+    is not cleared. A league has a row exactly while it has an active ``InspectionPoint``; the
+    points say when robots are inspected and against which checklist (``mode`` and
+    ``category`` are read from them).
 
     Soccer keeps its Vision/Infrared split, Rescue and OnStage get one fixed single-robot
-    profile each. League types without a category are not inspectable.
+    setup each. League types without a category are not inspectable.
     """
 
     class Category(models.TextChoices):
@@ -55,9 +59,14 @@ class LeagueInspectionProfile(models.Model):
         DAILY = "daily", "Once a day"
         EVERY_GAME = "every_game", "Before every match"
 
-    league = models.OneToOneField(
-        League, on_delete=models.CASCADE, related_name="inspection_profile"
-    )
+    class OnMissing(models.TextChoices):
+        """What a robot without its inspection means at an occasion."""
+
+        BLOCK = "block", "Block"
+        WARN = "warn", "Warn"
+        IGNORE = "ignore", "Ignore"
+
+    league = models.OneToOneField(League, on_delete=models.CASCADE, related_name="inspection_setup")
     # mint_robots() inserts rows per team from a GET, so a typo here must not mass-insert.
     MAX_ROBOTS_PER_TEAM = 10
 
@@ -66,18 +75,23 @@ class LeagueInspectionProfile(models.Model):
         validators=[MinValueValidator(1), MaxValueValidator(MAX_ROBOTS_PER_TEAM)],
         help_text="Robots auto-created per team. Lowering never deletes.",
     )
+    on_missing = models.CharField(max_length=8, choices=OnMissing.choices, default=OnMissing.BLOCK)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         constraints = [
             models.CheckConstraint(
                 condition=models.Q(robots_per_team__gte=1, robots_per_team__lte=10),
-                name="soccer_inspectionprofile_robots_per_team_range",
+                name="inspection_leagueinspection_robots_per_team_range",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(on_missing__in=["block", "warn", "ignore"]),
+                name="inspection_leagueinspection_on_missing_valid",
             ),
         ]
 
     def __str__(self):
-        return f"Inspection profile for {self.league.name}"
+        return f"Inspection setup for {self.league.name}"
 
     _UNSET = object()
     _mode_override = _UNSET
@@ -88,7 +102,7 @@ class LeagueInspectionProfile(models.Model):
         point is "before each match", else ``daily`` when one is "every tournament day", else
         ``once``; ``None`` when no point is active (the league is not inspected).
 
-        Reads the points on every access; ``match_clearances`` reads it once per call.
+        Reads the points on every access; the rules read it once per call.
         """
         if self._mode_override is not self._UNSET:
             return self._mode_override
@@ -109,9 +123,9 @@ class LeagueInspectionProfile(models.Model):
 
     @classmethod
     def mode_of_moments(cls, moments):
-        if InspectionPoint.Moment.BEFORE_EACH_MATCH in moments:
+        if InspectionPoint.Moment.BEFORE_EACH in moments:
             return cls.Mode.EVERY_GAME
-        if InspectionPoint.Moment.EACH_MORNING in moments:
+        if InspectionPoint.Moment.DAILY in moments:
             return cls.Mode.DAILY
         if moments:
             return cls.Mode.ONCE
@@ -159,32 +173,49 @@ class LeagueInspectionProfile(models.Model):
         return cls.ROBOTS_PER_TEAM_BY_CATEGORY.get(category)
 
 
-class InspectionChecklist(models.Model):
-    """An inspection checklist as data (INS-2): a named list of items a tournament inspects
-    robots against. Seeded from the rulebook templates (``soccer.inspection_criteria``), then
-    the host's own. Editing never touches recorded history: a recording reads the immutable
-    ``InspectionChecklistVersion`` that matched the content when it was saved."""
+class ChecklistTemplate(models.Model):
+    """An inspection checklist as data: a named list of items robots are inspected against.
+
+    ``tournament`` NULL is the site library; set, it is the tournament's own copy (``source``
+    points at the library row it was copied from). Seeded from the rulebook templates
+    (``inspection.criteria``), then the host's own. Editing never touches recorded history: a
+    recording reads the immutable ``ChecklistVersion`` that matched the content when it was
+    saved."""
 
     tournament = models.ForeignKey(
-        Tournament, on_delete=models.CASCADE, related_name="inspection_checklists"
+        Tournament,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="inspection_checklists",
+    )
+    source = models.ForeignKey(
+        "self", on_delete=models.SET_NULL, null=True, blank=True, related_name="copies"
     )
     name = models.CharField(max_length=100)
-    league_type = models.CharField(max_length=16, choices=League.Type.choices)
-    #: The rulebook template it was seeded from (a ``LeagueInspectionProfile.Category``), or "".
+    sport = models.CharField(max_length=16, choices=League.Type.choices)
+    #: The rulebook template it was seeded from (a ``LeagueInspection.Category``), or "".
     template_key = models.CharField(
-        max_length=16, blank=True, choices=LeagueInspectionProfile.Category.choices
+        max_length=16, blank=True, choices=LeagueInspection.Category.choices
     )
+    #: Inspectors must attach at least one robot photo.
+    requires_robot_photo = models.BooleanField(default=False)
     #: Deleted from the lists; kept for the versions the records point at.
     archived = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        ordering = ["league_type", "name"]
+        ordering = ["sport", "name"]
         constraints = [
             models.UniqueConstraint(
                 fields=["tournament", "name"],
                 condition=models.Q(archived=False),
-                name="soccer_inspectionchecklist_name_uniq",
+                name="inspection_checklisttemplate_name_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=["sport", "name"],
+                condition=models.Q(archived=False, tournament__isnull=True),
+                name="inspection_checklisttemplate_library_name_uniq",
             ),
         ]
 
@@ -199,20 +230,17 @@ class InspectionChecklist(models.Model):
         return [item.as_dict() for item in self.items.all()]
 
     def content_hash(self) -> str:
-        import hashlib
-        import json
-
         blob = json.dumps(self.content(), sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(blob.encode()).hexdigest()
 
-    def current_version(self) -> InspectionChecklistVersion:
+    def current_version(self) -> ChecklistVersion:
         """The version that matches the content now: a new one only when the content changed
         since the latest (created lazily, when an inspection is saved)."""
         digest = self.content_hash()
         latest = self.versions.order_by("-number").first()
         if latest is not None and latest.content_hash == digest:
             return latest
-        return InspectionChecklistVersion.objects.create(
+        return ChecklistVersion.objects.create(
             checklist=self,
             number=(latest.number + 1) if latest else 1,
             items=self.content(),
@@ -220,9 +248,9 @@ class InspectionChecklist(models.Model):
         )
 
 
-class InspectionChecklistItem(models.Model):
-    """One line of a checklist. Seeded keys equal the ``criterion_key`` of today's recorded
-    measurements, so existing records still match."""
+class ChecklistItem(models.Model):
+    """One line of a checklist. Seeded keys equal the ``criterion_key`` of recorded results, so
+    existing records still match."""
 
     class Kind(models.TextChoices):
         NUMBER = "number", "Number"
@@ -231,9 +259,7 @@ class InspectionChecklistItem(models.Model):
         BATTERY = "battery", "Battery voltage"
         NOTICE = "notice", "Notice for the team"
 
-    checklist = models.ForeignKey(
-        InspectionChecklist, on_delete=models.CASCADE, related_name="items"
-    )
+    checklist = models.ForeignKey(ChecklistTemplate, on_delete=models.CASCADE, related_name="items")
     key = models.SlugField(max_length=64, allow_unicode=False)
     label = models.CharField(max_length=200)
     kind = models.CharField(max_length=8, choices=Kind.choices)
@@ -251,11 +277,11 @@ class InspectionChecklistItem(models.Model):
         ordering = ["position", "pk"]
         constraints = [
             models.UniqueConstraint(
-                fields=["checklist", "key"], name="soccer_inspectionchecklistitem_key_uniq"
+                fields=["checklist", "key"], name="inspection_checklistitem_key_uniq"
             ),
             models.CheckConstraint(
                 condition=models.Q(kind__in=["number", "bool", "choice", "battery", "notice"]),
-                name="soccer_inspectionchecklistitem_kind_valid",
+                name="inspection_checklistitem_kind_valid",
             ),
         ]
 
@@ -281,7 +307,7 @@ class InspectionChecklistItem(models.Model):
     def criterion(self):
         """This item as the ``Criterion`` the recording form and the evaluation use; ``None``
         for a notice (never recorded)."""
-        from soccer.inspection_criteria import Criterion
+        from inspection.criteria import Criterion
 
         if self.kind not in (
             self.Kind.NUMBER,
@@ -304,12 +330,12 @@ class InspectionChecklistItem(models.Model):
         )
 
 
-class InspectionChecklistVersion(models.Model):
+class ChecklistVersion(models.Model):
     """The checklist's content as it was when an inspection was saved. Immutable: it is written
     once, when the content differs from the latest version's, and never edited."""
 
     checklist = models.ForeignKey(
-        InspectionChecklist, on_delete=models.CASCADE, related_name="versions"
+        ChecklistTemplate, on_delete=models.CASCADE, related_name="versions"
     )
     number = models.PositiveIntegerField()
     created_at = models.DateTimeField(auto_now_add=True)
@@ -320,7 +346,7 @@ class InspectionChecklistVersion(models.Model):
         ordering = ["checklist", "number"]
         constraints = [
             models.UniqueConstraint(
-                fields=["checklist", "number"], name="soccer_inspectionchecklistversion_number_uniq"
+                fields=["checklist", "number"], name="inspection_checklistversion_number_uniq"
             ),
         ]
 
@@ -336,7 +362,7 @@ class InspectionChecklistVersion(models.Model):
         """The version's checks as ``Criterion`` objects, in order (notices left out). Items
         switched off in this version are left out unless their key is in ``include`` (a recorded
         answer still shows what was asked)."""
-        from soccer.inspection_criteria import Criterion
+        from inspection.criteria import Criterion
 
         return [
             Criterion(
@@ -358,21 +384,21 @@ class InspectionChecklistVersion(models.Model):
 
 
 class InspectionPoint(models.Model):
-    """A moment at which a league's robots are inspected, and the checklist used then
-    (INS-A a, INS-B a). The league's ``LeagueInspectionProfile.mode`` is read from its active
-    points. Removing a point that has records switches it off (``active=False``) instead of
-    deleting it, so the records keep their point."""
+    """A moment at which a league's robots are inspected, and the checklist used then.
+    The league's ``LeagueInspection.mode`` is read from its active points. Removing a point
+    that has records switches it off (``active=False``) instead of deleting it, so the records
+    keep their point."""
 
     class Moment(models.TextChoices):
-        CHECK_IN = "check_in", "once"
-        EACH_MORNING = "each_morning", "every tournament day"
-        BEFORE_EACH_MATCH = "before_each_match", "before each match"
+        ONCE = "once", "once"
+        DAILY = "daily", "every tournament day"
+        BEFORE_EACH = "before_each", "before each match"
 
     league = models.ForeignKey(League, on_delete=models.CASCADE, related_name="inspection_points")
     name = models.CharField(max_length=100)
-    moment = models.CharField(max_length=20, choices=Moment.choices)
+    moment = models.CharField(max_length=12, choices=Moment.choices)
     checklist = models.ForeignKey(
-        "InspectionChecklist",
+        ChecklistTemplate,
         on_delete=models.PROTECT,
         null=True,
         blank=True,
@@ -385,13 +411,13 @@ class InspectionPoint(models.Model):
         ordering = ["league", "order", "pk"]
         constraints = [
             models.CheckConstraint(
-                condition=models.Q(moment__in=["check_in", "each_morning", "before_each_match"]),
-                name="soccer_inspectionpoint_moment_valid",
+                condition=models.Q(moment__in=["once", "daily", "before_each"]),
+                name="inspection_inspectionpoint_moment_valid",
             ),
             models.UniqueConstraint(
                 fields=["league", "name"],
                 condition=models.Q(active=True),
-                name="soccer_inspectionpoint_name_uniq",
+                name="inspection_inspectionpoint_name_uniq",
             ),
         ]
 
@@ -419,10 +445,10 @@ class Robot(models.Model):
         ordering = ["team", "number"]
         constraints = [
             models.UniqueConstraint(
-                fields=["team", "number"], name="soccer_robot_team_number_uniq"
+                fields=["team", "number"], name="inspection_robot_team_number_uniq"
             ),
             models.CheckConstraint(
-                condition=models.Q(number__gte=1), name="soccer_robot_number_gte_1"
+                condition=models.Q(number__gte=1), name="inspection_robot_number_gte_1"
             ),
         ]
 
@@ -430,68 +456,8 @@ class Robot(models.Model):
         return f"{self.team.name} — robot {self.number}"
 
 
-class Module(models.Model):
-    """A hardware module identified by MAC, tournament-scoped, held by at most one robot."""
-
-    tournament = models.ForeignKey(
-        Tournament, on_delete=models.CASCADE, related_name="inspection_modules"
-    )
-    mac_address = models.CharField(
-        max_length=17,
-        validators=[
-            RegexValidator(MAC_PATTERN, "Enter a valid MAC address (e.g. A1:B2:C3:D4:E5:F6).")
-        ],
-    )
-    label = models.CharField("Label / robot number", max_length=100, blank=True)
-    robot = models.ForeignKey(
-        Robot, on_delete=models.SET_NULL, null=True, blank=True, related_name="modules"
-    )
-    team = models.ForeignKey(
-        Team, on_delete=models.SET_NULL, null=True, blank=True, related_name="modules"
-    )
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        ordering = ["tournament", "mac_address"]
-        constraints = [
-            models.UniqueConstraint(
-                "tournament", Upper("mac_address"), name="soccer_module_tournament_mac_ci_uniq"
-            )
-        ]
-
-    def __str__(self):
-        return f"{self.mac_address} ({self.label})" if self.label else self.mac_address
-
-    def save(self, *args, **kwargs):
-        if self.mac_address:
-            self.mac_address = normalize_mac(self.mac_address)
-        # save() skips validation; fail loudly on programmatic writes too.
-        self._meta.get_field("mac_address").run_validators(self.mac_address)
-        self.clean()
-        super().save(*args, **kwargs)
-
-    def clean(self):
-        if (
-            self.robot is not None
-            and self.tournament_id is not None
-            and self.robot.team.league.tournament_id != self.tournament_id
-        ):
-            raise ValidationError(
-                {"robot": "Robot belongs to a different tournament than this module."}
-            )
-        if (
-            self.team is not None
-            and self.tournament_id is not None
-            and self.team.league.tournament_id != self.tournament_id
-        ):
-            raise ValidationError(
-                {"team": "Team belongs to a different tournament than this module."}
-            )
-
-
 class Inspection(models.Model):
-    """One daily inspection record per robot (latest edit wins)."""
+    """One recorded inspection of a robot (latest edit of a day wins)."""
 
     class Result(models.TextChoices):
         PASS = "pass", "Pass"
@@ -507,27 +473,19 @@ class Inspection(models.Model):
     robot = models.ForeignKey(Robot, on_delete=models.CASCADE, related_name="inspections")
     inspection_date = models.DateField()
     result = models.CharField(max_length=12, choices=Result.choices)
-    # Before-every-game mode: the match this full inspection was done right before.
-    for_match = models.ForeignKey(
-        "soccer.Match",
-        # A pre-game inspection belongs to its match and goes with it (each row is audit logged).
-        # SET_NULL would turn two of one robot's games on a day into colliding plain records.
-        on_delete=models.CASCADE,
-        null=True,
-        blank=True,
-        related_name="pregame_inspections",
-    )
+    # Before-every-game mode: the occasion (``match:12``) this full inspection was done right
+    # before; the sport that owns the occasion deletes it with the occasion.
+    occasion = models.CharField(max_length=40, blank=True)
     inspected_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
-    # The inspection point it was recorded at. Nothing sets it until the desk records against
-    # points; a deleted point leaves the record in place.
+    # The inspection point it was recorded at; a deleted point leaves the record in place.
     point = models.ForeignKey(
         InspectionPoint, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
-    # The checklist as it was when recorded (INS-3 a): a later edit never changes this record.
+    # The checklist as it was when recorded: a later edit never changes this record.
     checklist_version = models.ForeignKey(
-        InspectionChecklistVersion,
+        ChecklistVersion,
         on_delete=models.PROTECT,
         null=True,
         blank=True,
@@ -548,25 +506,25 @@ class Inspection(models.Model):
     class Meta:
         ordering = ["-inspection_date", "robot"]
         constraints = [
-            # One record per robot and day, except the full inspections recorded for a match.
+            # One record per robot and day, except the full inspections recorded for an occasion.
             models.UniqueConstraint(
                 fields=["robot", "inspection_date"],
-                condition=models.Q(for_match__isnull=True),
-                name="soccer_inspection_robot_date_uniq",
+                condition=models.Q(occasion=""),
+                name="inspection_inspection_robot_date_uniq",
             ),
             models.UniqueConstraint(
-                fields=["robot", "for_match"],
-                condition=models.Q(for_match__isnull=False),
-                name="soccer_inspection_robot_match_uniq",
+                fields=["robot", "occasion"],
+                condition=~models.Q(occasion=""),
+                name="inspection_inspection_robot_occasion_uniq",
             ),
             models.CheckConstraint(
                 condition=models.Q(result__in=["pass", "fail", "conditional"]),
-                name="soccer_inspection_result_valid",
+                name="inspection_inspection_result_valid",
             ),
             models.CheckConstraint(
                 condition=models.Q(result="conditional")
                 | models.Q(cleared_at__isnull=True, cleared_how="", clear_note=""),
-                name="soccer_inspection_cleared_only_conditional",
+                name="inspection_inspection_cleared_only_conditional",
             ),
         ]
 
@@ -577,18 +535,18 @@ class Inspection(models.Model):
         return f"{self.robot} on {self.inspection_date}"
 
     def clean(self):
-        if self.for_match_id is None:
+        if not self.occasion:
             return
-        from soccer.inspection_rules import pregame_match_error
+        from inspection.sports import occasion_error
 
-        profile = getattr(self.robot.team.league, "inspection_profile", None)
+        setup = getattr(self.robot.team.league, "inspection_setup", None)
         error = (
-            pregame_match_error(self.robot, profile, self.for_match)
-            if profile is not None
-            else "This league has no inspection profile."
+            occasion_error(self.robot, setup, self.occasion)
+            if setup is not None
+            else "This league has no inspection setup."
         )
         if error:
-            raise ValidationError({"for_match": error})
+            raise ValidationError({"occasion": error})
 
     @property
     def is_open_conditional(self) -> bool:
@@ -597,7 +555,7 @@ class Inspection(models.Model):
 
 
 class InspectionCondition(models.Model):
-    """One thing a Conditional robot must still fix, confirmed by the match's referee."""
+    """One thing a Conditional robot must still fix, confirmed at the next occasion."""
 
     class Via(models.TextChoices):
         WEB = "web", "Match page"
@@ -610,9 +568,7 @@ class InspectionCondition(models.Model):
     met_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
-    met_match = models.ForeignKey(
-        "soccer.Match", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
-    )
+    met_occasion = models.CharField(max_length=40, blank=True)
     met_via = models.CharField(max_length=4, choices=Via.choices, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -624,14 +580,19 @@ class InspectionCondition(models.Model):
 
     @property
     def met_text(self) -> str:
-        """ "met by <name> via <web|app> at match <label>" (parts left out when not stored)."""
+        """ "met by <name> via <web|app> at <occasion label>" (parts left out when not stored)."""
         text = "met"
         if self.met_by_id:
             text += f" by {self.met_by.get_full_name() or self.met_by.email}"
         if self.met_via:
             text += f" via {self.met_via}"
-        if self.met_match_id:
-            text += f" at match {self.met_match.label}"
+        if self.met_occasion:
+            from inspection.sports import occasion_label
+
+            league = self.inspection.robot.team.league
+            label = occasion_label(league.league_type, self.met_occasion)
+            if label:
+                text += f" at {label}"
         return text
 
     @property
@@ -639,10 +600,10 @@ class InspectionCondition(models.Model):
         return self.met_at is not None
 
 
-class InspectionMeasurement(models.Model):
-    inspection = models.ForeignKey(
-        Inspection, on_delete=models.CASCADE, related_name="measurements"
-    )
+class InspectionResult(models.Model):
+    """One row per checklist item of an inspection: pass / fail or the measured value."""
+
+    inspection = models.ForeignKey(Inspection, on_delete=models.CASCADE, related_name="results")
     criterion_key = models.CharField(max_length=64)
     value_number = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
     value_bool = models.BooleanField(null=True, blank=True)
@@ -658,7 +619,7 @@ class InspectionMeasurement(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["inspection", "criterion_key"],
-                name="soccer_measurement_inspection_key_uniq",
+                name="inspection_result_inspection_key_uniq",
             )
         ]
 
@@ -672,17 +633,23 @@ class InspectionMeasurement(models.Model):
         return f"{self.criterion_key} = {value}"
 
 
-def robot_photo_path(instance, filename):
-    team = instance.robot.team
+def _photo_team(instance):
+    return instance.robot.team if instance.robot_id else instance.team
+
+
+def photo_path(instance, filename):
+    team = _photo_team(instance)
     return f"robots/{team.league.tournament_id}/{team.pk}/{filename}"
 
 
-def robot_photo_thumb_path(instance, filename):
-    team = instance.robot.team
+def photo_thumb_path(instance, filename):
+    team = _photo_team(instance)
     return f"robots/{team.league.tournament_id}/{team.pk}/thumbs/{filename}"
 
 
-class RobotPhoto(models.Model):
+class Photo(models.Model):
+    """A photo of a robot or, with ``team`` set instead, of the team (exactly one is set)."""
+
     SLOT_TOP = "top"
     SLOT_FRONT = "front"
     SLOT_BOTTOM = "bottom"
@@ -696,10 +663,15 @@ class RobotPhoto(models.Model):
     #: Slots that hold one photo per robot per day; "other" holds any number.
     STANDARD_SLOTS = (SLOT_TOP, SLOT_FRONT, SLOT_BOTTOM)
 
-    robot = models.ForeignKey(Robot, on_delete=models.CASCADE, related_name="photos")
+    robot = models.ForeignKey(
+        Robot, on_delete=models.CASCADE, null=True, blank=True, related_name="photos"
+    )
+    team = models.ForeignKey(
+        Team, on_delete=models.CASCADE, null=True, blank=True, related_name="inspection_photos"
+    )
     # The original upload, stored unchanged; ``thumbnail`` is what the pages display.
-    image = models.ImageField(upload_to=robot_photo_path)
-    thumbnail = models.ImageField(upload_to=robot_photo_thumb_path, blank=True)
+    image = models.ImageField(upload_to=photo_path)
+    thumbnail = models.ImageField(upload_to=photo_thumb_path, blank=True)
     slot = models.CharField(max_length=8, choices=SLOT_CHOICES, default=SLOT_OTHER)
     # The tournament-local day the photo belongs to (defaults to today on first save).
     photo_date = models.DateField()
@@ -713,24 +685,37 @@ class RobotPhoto(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        ordering = ["robot", "-created_at"]
+        ordering = ["robot", "team", "-created_at"]
         constraints = [
             models.UniqueConstraint(
                 fields=["robot", "photo_date", "slot"],
                 condition=~models.Q(slot="other"),
-                name="soccer_robotphoto_slot_day_uniq",
-            )
+                name="inspection_photo_slot_day_uniq",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(robot__isnull=False, team__isnull=True)
+                    | models.Q(robot__isnull=True, team__isnull=False)
+                ),
+                name="inspection_photo_robot_xor_team",
+            ),
         ]
 
     def __str__(self):
-        return f"Photo of {self.robot}"
+        return f"Photo of {self.robot or self.team}"
 
     def save(self, *args, **kwargs):
+        self.check_owner()
         if self.photo_date is None:
-            tournament = self.robot.team.league.tournament
+            tournament = _photo_team(self).league.tournament
             self.photo_date = timezone.now().astimezone(tournament_tz(tournament)).date()
         self.clean()
         super().save(*args, **kwargs)
+
+    def check_owner(self):
+        """Exactly one of robot / team. Not in ``clean()``: a form fills the owner after it."""
+        if (self.robot_id is None) == (self.team_id is None):
+            raise ValidationError("A photo is of a robot or of a team, not both or neither.")
 
     def clean(self):
         if self.inspection is not None and self.inspection.robot_id != self.robot_id:
@@ -739,8 +724,25 @@ class RobotPhoto(models.Model):
             )
 
 
-@receiver(post_delete, sender=RobotPhoto)
-def _delete_robot_photo_file(sender, instance, **kwargs):
+@receiver(post_delete, sender=Photo)
+def _delete_photo_file(sender, instance, **kwargs):
     """Delete the storage object after the row delete commits (Django never does this itself)."""
-    delete_storage_file_on_commit(instance.image, "robot photo file")
-    delete_storage_file_on_commit(instance.thumbnail, "robot photo thumbnail")
+    delete_storage_file_on_commit(instance.image, "inspection photo file")
+    delete_storage_file_on_commit(instance.thumbnail, "inspection photo thumbnail")
+
+
+for _model, _path, _unscoped in (
+    (LeagueInspection, "league__tournament", False),
+    (Robot, "team__league__tournament", False),
+    # NULL tournament: the site library, which is not audited (as the document type library).
+    (ChecklistTemplate, "tournament", True),
+    (ChecklistItem, "checklist__tournament", True),
+    (ChecklistVersion, "checklist__tournament", True),
+    (InspectionPoint, "league__tournament", False),
+    (Inspection, "robot__team__league__tournament", False),
+    (InspectionResult, "inspection__robot__team__league__tournament", False),
+    (InspectionCondition, "inspection__robot__team__league__tournament", False),
+    # A team photo (no robot) reaches its tournament through the team only; those are not audited.
+    (Photo, "robot__team__league__tournament", True),
+):
+    audit_register(_model, tournament=_path, unscoped_rows=_unscoped)

@@ -22,11 +22,11 @@ from core.todo import (
     TodoItem,
     TodoSport,
 )
+from inspection.models import LeagueInspection
 from soccer.conflict_alerts import open_conflicts
 from soccer.models import (
     KNOCKOUT_SINGLE_ROUND,
     STAGE_TYPE_SWISS,
-    LeagueInspectionProfile,
     Referee,
     RefereeAvailability,
     ScheduleTemplate,
@@ -176,9 +176,7 @@ def load(ctx: TodoContext) -> SoccerData:
         referees_ready=any(referee_flags),
         referees_per_match=1 if per_match is None else per_match,
         inspection_leagues=frozenset(
-            LeagueInspectionProfile.objects.filter(league__in=leagues).values_list(
-                "league_id", flat=True
-            )
+            LeagueInspection.objects.filter(league__in=leagues).values_list("league_id", flat=True)
             if setup
             else ()
         ),

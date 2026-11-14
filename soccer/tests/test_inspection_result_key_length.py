@@ -3,8 +3,8 @@
 import pytest
 
 from core.tests.factories import TeamFactory
-from soccer.models import Inspection, InspectionChecklist, InspectionMeasurement
-from soccer.tests.factories import InspectionPointFactory, LeagueInspectionProfileFactory
+from inspection.models import ChecklistTemplate, Inspection, InspectionResult
+from inspection.tests.factories import InspectionPointFactory, LeagueInspectionFactory
 from soccer.tests.test_inspection_checklists_pages import u
 from soccer.tests.test_inspection_views import robot_url
 
@@ -17,9 +17,9 @@ LONG_LABEL = "The robot has no sharp or dangerous external edges"
 def test_supported_item_key_records_with_blank_or_answered_value(
     host_client, tournament, league, key_kind, answered
 ):
-    LeagueInspectionProfileFactory(league=league, mode=None, robots_per_team=1)
-    checklist = InspectionChecklist.objects.create(
-        tournament=tournament, league_type="soccer", name="Long item recording"
+    LeagueInspectionFactory(league=league, mode=None, robots_per_team=1)
+    checklist = ChecklistTemplate.objects.create(
+        tournament=tournament, sport="soccer", name="Long item recording"
     )
     InspectionPointFactory(league=league, checklist=checklist)
     if key_kind == "existing64":
@@ -44,7 +44,7 @@ def test_supported_item_key_records_with_blank_or_answered_value(
     response = host_client.post(robot_url(team), data)
     assert response.status_code == 302, response.content
     inspection = Inspection.objects.get(robot__team=team)
-    measurements = list(InspectionMeasurement.objects.filter(inspection=inspection))
+    measurements = list(InspectionResult.objects.filter(inspection=inspection))
     assert {row.criterion_key for row in measurements} == set(keys)
     for row in measurements:
         # SQLite does not enforce varchar length, so validate the same persisted contract too.

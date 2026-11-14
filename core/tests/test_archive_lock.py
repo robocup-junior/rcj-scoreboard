@@ -114,7 +114,7 @@ READ_ONLY = frozenset(
         "soccer:inspection_checklists",
         "soccer:inspection_dashboard",
         "soccer:inspection_scan_robot",
-        "soccer:inspection_profile",
+        "soccer:inspection_setup",
         "soccer:inspection_items",
         "soccer:robot_photo_image",
         "rescue:landing",

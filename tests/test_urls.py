@@ -84,7 +84,7 @@ EXPECTED_GATES = {
         "rescue:stage_map_import",
         "rescue:stage_maps",
         "rescue:stage_maps_pdf",
-        "soccer:inspection_profile",
+        "soccer:inspection_setup",
         "soccer:inspection_items",
         "soccer:inspection_surplus_robots",
         "tournament:entry_activate",

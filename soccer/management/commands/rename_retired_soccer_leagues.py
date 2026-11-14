@@ -20,8 +20,8 @@ from core.archive import TournamentArchived, lock_tournament
 from core.audit import audit_context
 from core.league_catalog import catalog_entry_for, is_retired_name
 from core.models import League
-from soccer.inspection_checklists import seed_checklist
-from soccer.models import Inspection, InspectionChecklist, LeagueInspectionProfile
+from inspection.checklists import seed_checklist
+from inspection.models import ChecklistTemplate, Inspection, LeagueInspection
 
 
 def plan_for(league):
@@ -35,11 +35,11 @@ def plan_for(league):
     changes = [("name", league.name, entry.name)]
     if not league.catalog_key and not siblings.filter(catalog_key=entry.key).exists():
         changes.append(("catalog_key", "", entry.key))
-    profile = getattr(league, "inspection_profile", None)
+    profile = getattr(league, "inspection_setup", None)
     if (
         profile is not None
-        and entry.inspection_category == LeagueInspectionProfile.Category.ENTRY_INFRARED
-        and profile.category == LeagueInspectionProfile.Category.INFRARED
+        and entry.inspection_category == LeagueInspection.Category.ENTRY_INFRARED
+        and profile.category == LeagueInspection.Category.INFRARED
         and not Inspection.objects.filter(robot__team__league=league).exists()
     ):
         changes.append(("inspection checklist", profile.category, entry.inspection_category))
@@ -104,7 +104,7 @@ class Command(BaseCommand):
                 if any(field == "inspection checklist" for field, _old, _new in changes):
                     # Nothing was recorded, so the points can use the new league's checklist.
                     checklist_name = f"{entry.name} checklist"
-                    checklist = InspectionChecklist.objects.filter(
+                    checklist = ChecklistTemplate.objects.filter(
                         tournament_id=league.tournament_id, name=checklist_name, archived=False
                     ).first() or seed_checklist(
                         league.tournament, entry.inspection_category, checklist_name

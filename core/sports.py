@@ -86,7 +86,7 @@ def _inspection() -> Tool:
         "🔍",
         "How each league's robots are inspected: its inspection points and checklists.",
         "tournament:setup_inspection",
-        ("tournament:setup_inspection", "soccer:inspection_profile", "soccer:inspection_items"),
+        ("tournament:setup_inspection", "soccer:inspection_setup", "soccer:inspection_items"),
         Cap.LEAGUE_CONFIGURE,
     )
 

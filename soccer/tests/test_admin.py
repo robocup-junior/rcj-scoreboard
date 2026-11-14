@@ -12,8 +12,9 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
 )
+from inspection.models import LeagueInspection
+from inspection.tests.factories import LeagueInspectionFactory
 from soccer.models import (
-    LeagueInspectionProfile,
     Match,
     Referee,
     RefereeTeamConflict,
@@ -58,7 +59,7 @@ def test_admin_pages_render(admin_client, model, factory):
     [
         (SoccerStageConfig, "stage", factories.SoccerStageConfigFactory),
         (ScheduleTemplate, "tournament", _schedule_template),
-        (LeagueInspectionProfile, "league", factories.LeagueInspectionProfileFactory),
+        (LeagueInspection, "league", LeagueInspectionFactory),
     ],
 )
 def test_one_to_one_target_is_frozen_after_creation(model, field, factory):

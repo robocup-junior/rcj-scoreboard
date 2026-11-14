@@ -5,9 +5,9 @@ from auditlog.models import LogEntry
 from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, TeamFactory
-from soccer.inspection_checklists import seed_checklist
-from soccer.models import Inspection, InspectionChecklist, InspectionPoint
-from soccer.tests.factories import InspectionPointFactory, LeagueInspectionProfileFactory
+from inspection.checklists import seed_checklist
+from inspection.models import ChecklistTemplate, Inspection, InspectionPoint
+from inspection.tests.factories import InspectionPointFactory, LeagueInspectionFactory
 from soccer.tests.test_inspection_views import FULL_PASS, robot_url
 
 pytestmark = pytest.mark.django_db
@@ -18,7 +18,7 @@ def u(name, tournament, **kw):
 
 
 def test_list_groups_by_type_and_shows_users(host_client, tournament, league):
-    LeagueInspectionProfileFactory(league=league)
+    LeagueInspectionFactory(league=league)
     seed_checklist(tournament, "rescue", "Rescue Line checklist")
     page = host_client.get(u("inspection_checklists", tournament)).content.decode()
     assert "Create new checklist" in page and "Assign this checklist" in page
@@ -27,10 +27,10 @@ def test_list_groups_by_type_and_shows_users(host_client, tournament, league):
 
 
 def test_list_refuses_post_without_writing(host_client, tournament):
-    before = InspectionChecklist.objects.count()
+    before = ChecklistTemplate.objects.count()
     response = host_client.post(u("inspection_checklists", tournament), {})
     assert response.status_code == 405
-    assert InspectionChecklist.objects.count() == before
+    assert ChecklistTemplate.objects.count() == before
 
 
 @pytest.mark.parametrize("kind", ["template", "copy", "blank"])
@@ -39,7 +39,7 @@ def test_create_three_ways(host_client, tournament, kind):
     data = {"name": "New one", "template": "vision", "source": src.pk, "league_type": "rescue"}
     r = host_client.post(u("inspection_checklist_new", tournament, kind=kind), data)
     assert r.status_code == 302
-    new = InspectionChecklist.objects.get(name="New one")
+    new = ChecklistTemplate.objects.get(name="New one")
     assert new.items.exists() is (kind != "blank")
 
 
@@ -55,7 +55,7 @@ def test_duplicate_name_refused(host_client, tournament):
 def test_copy_and_edit_items(host_client, tournament):
     c = seed_checklist(tournament, "infrared", "SIR checklist")
     host_client.post(u("inspection_checklist_copy", tournament, pk=c.pk))
-    copy = InspectionChecklist.objects.get(name="SIR (copy)")
+    copy = ChecklistTemplate.objects.get(name="SIR (copy)")
     assert copy.items.count() == c.items.count()
     url = u("inspection_checklist_edit", tournament, pk=copy.pk)
     host_client.post(url, {"action": "add_item", "label": "Tape on", "kind": "bool"})
@@ -102,7 +102,7 @@ def test_delete_confirmation_offers_no_inspections_preselected(host_client, tour
 def test_delete_last_checklist_via_no_inspections_logs_points_and_deletion(
     host_client, tournament, league
 ):
-    LeagueInspectionProfileFactory(league=league)
+    LeagueInspectionFactory(league=league)
     only = seed_checklist(tournament, "infrared", "Only")
     point = InspectionPointFactory(league=league, checklist=only)
     point_id = point.pk
@@ -117,7 +117,7 @@ def test_delete_last_checklist_via_no_inspections_logs_points_and_deletion(
         .exists()
     )
     assert (
-        LogEntry.objects.get_for_model(InspectionChecklist)
+        LogEntry.objects.get_for_model(ChecklistTemplate)
         .filter(object_pk=str(only.pk), changes__has_key="archived")
         .exists()
     )
@@ -125,7 +125,7 @@ def test_delete_last_checklist_via_no_inspections_logs_points_and_deletion(
 
 # clause: INS-17.4
 def test_delete_with_no_inspections_keeps_recorded_inspections(host_client, tournament, league):
-    LeagueInspectionProfileFactory(league=league, mode=None, robots_per_team=1)
+    LeagueInspectionFactory(league=league, mode=None, robots_per_team=1)
     c = seed_checklist(tournament, "infrared", "Recorded")
     point = InspectionPointFactory(league=league, checklist=c)
     host_client.post(robot_url(TeamFactory(league=league)), FULL_PASS)
@@ -172,7 +172,7 @@ def test_delete_without_permission_is_refused_even_for_no_inspections(
 
 
 def test_assign_popover_existing_new_and_red_box(host_client, tournament, league):
-    LeagueInspectionProfileFactory(league=league, mode=None)
+    LeagueInspectionFactory(league=league, mode=None)
     a = seed_checklist(tournament, "infrared", "A")
     b = seed_checklist(tournament, "vision", "B")
     point = InspectionPointFactory(league=league, checklist=a)
@@ -195,14 +195,14 @@ def test_assign_popover_existing_new_and_red_box(host_client, tournament, league
             "target": "new",
             "new_league": league.abbrev,
             "new_name": "After repairs",
-            "new_moment": "check_in",
+            "new_moment": "once",
         },
     )
     assert InspectionPoint.objects.filter(name="After repairs", checklist=a).exists()
 
 
 def test_versions_follow_edits_and_old_records_keep_theirs(host_client, tournament, league):
-    LeagueInspectionProfileFactory(league=league, mode=None, robots_per_team=1)
+    LeagueInspectionFactory(league=league, mode=None, robots_per_team=1)
     c = seed_checklist(tournament, "infrared", "SIR checklist")
     InspectionPointFactory(league=league, checklist=c)
     team = TeamFactory(league=league)
@@ -241,7 +241,7 @@ def test_delete_message_no_inspections_counts_a_league_with_recorded_inspections
     host_client, tournament, league
 ):
     # Its point is switched off, not deleted, and the league still switches.
-    LeagueInspectionProfileFactory(league=league, mode=None, robots_per_team=1)
+    LeagueInspectionFactory(league=league, mode=None, robots_per_team=1)
     c = seed_checklist(tournament, "infrared", "Recorded2")
     InspectionPointFactory(league=league, checklist=c)
     InspectionPointFactory(league=LeagueFactory(tournament=tournament), checklist=c)
@@ -273,7 +273,7 @@ def test_delete_message_replacement_agrees_with_count(host_client, tournament, c
 def test_delete_page_records_sentence_agrees_with_count(
     host_client, tournament, league, count, expected
 ):
-    LeagueInspectionProfileFactory(league=league, mode=None, robots_per_team=1)
+    LeagueInspectionFactory(league=league, mode=None, robots_per_team=1)
     c = seed_checklist(tournament, "infrared", "Agree3")
     InspectionPointFactory(league=league, checklist=c)
     for _ in range(count):

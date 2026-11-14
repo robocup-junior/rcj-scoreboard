@@ -25,6 +25,8 @@ from core.audit import log_change
 from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin
 from core.models import League
 from core.roles import Cap, Sport
+from inspection.notices import notices_for_league
+from inspection.rules import block_message
 from soccer import publishing
 from soccer import warnings as registry
 from soccer.assignments import (
@@ -42,9 +44,7 @@ from soccer.assignments import (
     set_pinned,
 )
 from soccer.forms import MatchResultForm
-from soccer.inspection import confirm_conditions
-from soccer.inspection_notices import notices_for_league
-from soccer.inspection_rules import block_message, match_block
+from soccer.inspection_gate import confirm_conditions, match_block
 from soccer.models import Match, MatchCapabilityToken, MatchReferee, Referee
 from soccer.permissions import can_edit_match
 from soccer.scoring import result_warnings, unconfirmed

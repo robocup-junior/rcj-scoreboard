@@ -16,9 +16,10 @@ from django_ratelimit.decorators import ratelimit
 from core.archive import TournamentArchived, lock_tournament
 from core.audit import audit_context
 from core.ratelimit import client_ip
-from soccer.inspection import confirm_conditions, robots_per_team
-from soccer.inspection_notices import notices_for_league
-from soccer.inspection_rules import block_message, match_block, match_clearances
+from inspection.notices import notices_for_league
+from inspection.rules import block_message
+from inspection.service import robots_per_team
+from soccer.inspection_gate import confirm_conditions, match_block, match_clearances
 from soccer.models import Match, MatchCapabilityToken, Module, ResultSubmission
 from soccer.scheduling import effective_match_timing
 from soccer.scoring import result_warnings
@@ -195,7 +196,7 @@ class _Submission:
 
 def _team_module_macs(team):
     """MAC of each fielded robot's comm module, indexed by robot number (``""`` for none)."""
-    profile = getattr(team.league, "inspection_profile", None)
+    profile = getattr(team.league, "inspection_setup", None)
     if profile is None:
         return []
     by_robot = {}

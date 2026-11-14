@@ -19,7 +19,9 @@ from django.utils import timezone
 
 from core.activity_tags import GAMEPLAY, SETUP
 from core.models import Team
-from soccer.models import Inspection, Match, Robot
+from inspection.models import Inspection, Robot
+from soccer.inspection_gate import match_occasion, match_pk
+from soccer.models import Match
 from soccer.scheduling import effective_match_duration
 
 
@@ -27,11 +29,11 @@ def _match_marker(match) -> dict:
     return {"context_match": {"id": match.pk, "code": match.code}}
 
 
-def _day_context(tournament, date: datetime.date | None, for_match=None) -> dict:
+def _day_context(tournament, date: datetime.date | None, match=None) -> dict:
     """Gameplay for an inspection (or photo) done for a match, or on a day of the tournament
     (the begin-of-day inspection); setup otherwise (a day outside the event)."""
-    if for_match is not None:
-        return {"context": GAMEPLAY, **_match_marker(for_match)}
+    if match is not None:
+        return {"context": GAMEPLAY, **_match_marker(match)}
     on_a_day = date is not None and tournament.start_date <= date <= tournament.end_date
     return {"context": GAMEPLAY if on_a_day else SETUP}
 
@@ -91,17 +93,23 @@ def removed_with(inspection) -> str | None:
         return "team"
     if inspection.robot_id in pending.get("robot", ()):
         return "robot"
-    if inspection.for_match_id in pending.get("match", ()):
+    if match_pk(inspection.occasion) in pending.get("match", ()):
         return "match"
     return None
+
+
+def _occasion_match(inspection):
+    """The match a pre-game inspection was recorded for, if it still exists."""
+    pk = match_pk(inspection.occasion)
+    return Match.objects.filter(pk=pk).first() if pk is not None else None
 
 
 def inspection_context(inspection) -> dict:
     cause = removed_with(inspection)  # a cascade: the entry names what removed it
     try:
         tournament = inspection.robot.team.league.tournament
-        # ``for_match`` is a pre-game inspection: gameplay, and it involves that match.
-        context = _day_context(tournament, inspection.inspection_date, inspection.for_match)
+        # An occasion is a pre-game inspection: gameplay, and it involves that match.
+        context = _day_context(tournament, inspection.inspection_date, _occasion_match(inspection))
     except ObjectDoesNotExist:  # a parent went first: keep what the cascade tells us
         if cause is None:
             raise
@@ -109,8 +117,8 @@ def inspection_context(inspection) -> dict:
     return {**context, "removed_with": cause} if cause else context
 
 
-def measurement_context(measurement) -> dict:
-    return inspection_context(measurement.inspection)
+def result_context(result) -> dict:
+    return inspection_context(result.inspection)
 
 
 def condition_context(condition) -> dict:
@@ -118,8 +126,8 @@ def condition_context(condition) -> dict:
 
 
 def photo_context(photo) -> dict:
-    tournament = photo.robot.team.league.tournament
-    return _day_context(tournament, photo.photo_date)
+    team = photo.robot.team if photo.robot_id else photo.team
+    return _day_context(team.league.tournament, photo.photo_date)
 
 
 def match_in_progress(team_id: int | None, now=None) -> Match | None:
@@ -145,3 +153,12 @@ def module_context(module) -> dict:
         return {}
     match = match_in_progress(module.robot.team_id)
     return _match_marker(match) if match else {}
+
+
+@receiver(pre_delete, sender=Match, dispatch_uid="soccer_match_takes_its_inspections")
+def _match_takes_its_inspections(sender, instance, **kwargs):
+    """A pre-game inspection belongs to its match and goes with it (each row is audit logged).
+
+    Connected after the removal markers above, so the entries can say the match removed them."""
+    for inspection in Inspection.objects.filter(occasion=match_occasion(instance)):
+        inspection.delete()
