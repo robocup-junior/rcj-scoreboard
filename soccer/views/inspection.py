@@ -425,7 +425,7 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
             match = compared.for_match if compared is not None else None
             return self._render_readonly(view_date, today, match=match)
         match, error = self.requested_match(request.GET.get("match"))
-        if not error and not request.GET.get("new") and self.day_inspection(view_date, match):
+        if not error and not request.GET.get("new") and self._has_record(view_date, match):
             # A recorded inspection is shown, never re-opened as a form; "New inspection"
             # (?new=1) starts an empty one.
             return self._render_readonly(view_date, today, match=match)
@@ -435,6 +435,13 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
         if error:
             messages.error(request, error)
         return self._render(form_class(), day=view_date, match=match)
+
+    def _has_record(self, day, match):
+        """Whether the page shows the day's records instead of a form. "Before each match"
+        without a match: any record of the robot that day, for a match or not."""
+        if match is None and self.profile.mode == self.profile.Mode.EVERY_GAME:
+            return self.robot.inspections.filter(inspection_date=day).exists()
+        return self.day_inspection(day, match) is not None
 
     def locked_post(self, request, *args, **kwargs):
         match, error = self.requested_match(request.POST.get("match"))

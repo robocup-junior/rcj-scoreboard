@@ -334,3 +334,72 @@ def test_the_pregame_count_needs_every_fielded_robot_inspected(profile, league, 
     assert pregame_matches_today(league, today=day) == 1  # robot 2 of the home team is not yet
     InspectionFactory(robot=team.robots.get(number=2), for_match=match, inspection_date=day)
     assert pregame_matches_today(league, today=day) == 0
+
+
+class TestPlainRobotLink:
+    """Q37: the robot's link without a match, in a "before each match" league."""
+
+    # clause: IN-04.q37-1
+    @pytest.mark.parametrize("bound", [True, False])
+    def test_a_record_today_shows_the_list_and_new_inspection_not_a_form(
+        self, inspector_client, stage, team, bound
+    ):
+        first, _ = two_matches(stage, team)
+        record = InspectionFactory(
+            robot=team.robots.get(),
+            for_match=first if bound else None,
+            inspection_date=tournament_today(stage.league.tournament),
+            notes="checked at the desk",
+        )
+        resp = inspector_client.get(robot_url(team))
+        page = resp.content.decode()
+        assert resp.status_code == 200
+        assert 'id="checklist-form"' not in page and 'name="result"' not in page
+        assert [e["inspection"] for e in resp.context["entries"]] == [record]
+        label = f"Before match {first.code}" if bound else "Extra inspection"
+        assert label in page and "checked at the desk" in page and "· recorded" in page
+        assert f'{robot_url(team)}?new=1">New inspection</a>' in page
+
+    # clause: IN-04.q37-2
+    def test_new_inspection_opens_the_empty_form_not_tied_to_a_match(
+        self, inspector_client, stage, team
+    ):
+        first, _ = two_matches(stage, team)
+        InspectionFactory(
+            robot=team.robots.get(),
+            for_match=first,
+            inspection_date=tournament_today(stage.league.tournament),
+        )
+        page = inspector_client.get(robot_url(team, new=1)).content.decode()
+        assert 'id="checklist-form"' in page
+        assert 'type="hidden" name="match"' not in page
+        inspector_client.post(robot_url(team), FULL_PASS)
+        assert Inspection.objects.filter(for_match__isnull=True).count() == 1
+
+    # clause: IN-04.q37-3
+    def test_without_a_record_today_the_page_opens_the_empty_form(
+        self, inspector_client, stage, team
+    ):
+        first, _ = two_matches(stage, team)
+        yesterday = tournament_today(stage.league.tournament) - dt.timedelta(days=1)
+        InspectionFactory(robot=team.robots.get(), for_match=first, inspection_date=yesterday)
+        page = inspector_client.get(robot_url(team)).content.decode()
+        assert 'id="checklist-form"' in page and "· recorded" not in page
+
+    # clause: IN-04.q37-4
+    @pytest.mark.parametrize("moment", ["each_morning", "check_in"])
+    def test_other_modes_keep_the_form_beside_a_match_record(
+        self, inspector_client, stage, team, profile, moment
+    ):
+        first, _ = two_matches(stage, team)
+        point = InspectionPoint.objects.get(league=profile.league)
+        point.moment = moment
+        point.save()
+        robot = team.robots.get()
+        today = tournament_today(stage.league.tournament)
+        InspectionFactory(robot=robot, for_match=first, inspection_date=today)
+        page = inspector_client.get(robot_url(team)).content.decode()
+        assert 'id="checklist-form"' in page  # only a record without a match is shown instead
+        InspectionFactory(robot=robot, inspection_date=today)
+        page = inspector_client.get(robot_url(team)).content.decode()
+        assert 'id="checklist-form"' not in page and "· recorded" in page
