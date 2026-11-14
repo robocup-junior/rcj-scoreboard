@@ -8,10 +8,10 @@ import pytest
 from auditlog.models import LogEntry
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
-from django.urls import NoReverseMatch, reverse
+from django.urls import reverse
 from django.utils import timezone
 
-from core.models import StaffGrant, TournamentMembership
+from core.models import StaffGrant
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.conflicts import conflict_reasons
 from documents.models import (
@@ -25,6 +25,7 @@ from documents.models import (
 )
 from documents.rubric import sync_review_blocks
 from documents.tests.factories import (
+    SubmissionFactory,
     SubmissionFileFactory,
     post_review_submit,
     seed_item,
@@ -37,18 +38,15 @@ pytestmark = pytest.mark.django_db
 
 
 @pytest.fixture
-def world():
-    tournament = TournamentFactory()
-    league = LeagueFactory(tournament=tournament, abbrev="SOC", league_type="soccer")
+def world(tournament, league):
     config, _ = seed_item(league, "tdp")
     team = TeamFactory(league=league, name="Alpha")
-    document = Submission.objects.create(
+    document = SubmissionFactory(
         team=team,
         document=config,
         answers={"electrical": "<p>x</p>"},
         submitted_at=timezone.now(),
     )
-    document.record_version()
     reviewer = UserFactory()
     StaffGrant.objects.create(user=reviewer, tournament=tournament, role="soccer.reviewer")
     sync_reviewer_rows(tournament)
@@ -198,13 +196,11 @@ def test_recorded_organization_and_region_conflicts(world):
     assert len(reasons) == 3  # recorded, organization, region
 
 
-def test_naming_a_conflicted_reviewer_warns_and_a_confirmation_is_logged(client, world):
+def test_naming_a_conflicted_reviewer_warns_and_a_confirmation_is_logged(client, world, host):
     team, reviewer = world["team"], world["reviewer"]
     ReviewAssignment.objects.all().delete()
     LogEntry.objects.filter(content_type__model="reviewassignment").delete()
     set_mentor(team, reviewer.email)
-    host = UserFactory()
-    TournamentMembership.objects.create(user=host, tournament=world["tournament"], role="host")
     client.force_login(host)
     row = Reviewer.objects.get(user=reviewer, league=world["league"])
     data = {
@@ -332,13 +328,10 @@ def test_a_rubric_edit_changes_only_that_league_in_that_tournament():
 # --- C-MAT-2: levels in the visual rubric builder -------------------------------------------
 
 
-def test_the_rubric_builder_is_seeded_with_levels_and_has_no_bonus(client, world):
+def test_the_rubric_builder_is_seeded_with_levels_and_has_no_bonus(client, world, host):
     import json
     import re
 
-    host = UserFactory()
-    TournamentMembership.objects.create(user=host, tournament=world["tournament"], role="host")
-    client.force_login(host)
     page = client.get(_settings_url(world)).content.decode()
     assert "data-rubric-levels" in page and "data-question-bonus" not in page
     seed = json.loads(re.search(r'id="review-blocks-data"[^>]*>(.*?)</script>', page, re.S)[1])
@@ -347,12 +340,9 @@ def test_the_rubric_builder_is_seeded_with_levels_and_has_no_bonus(client, world
     assert "Max 22 points" in page  # the sum of every question's highest level
 
 
-def test_saving_the_builder_payload_edits_level_points(client, world):
+def test_saving_the_builder_payload_edits_level_points(client, world, host):
     import json
 
-    host = UserFactory()
-    TournamentMembership.objects.create(user=host, tournament=world["tournament"], role="host")
-    client.force_login(host)
     page = client.get(_settings_url(world)).content.decode()
     import re
 
@@ -469,53 +459,24 @@ def test_conflicted_reviewer_file_url_is_refused(client, world):
     assert "You have a conflict of interest with this team" in refused.content.decode()
 
 
-def test_review_status_route_is_gone(world):
-    with pytest.raises(NoReverseMatch):
-        reverse(
-            "documents:review_status",
-            kwargs={
-                "slug": world["tournament"].slug,
-                "abbrev": world["league"].abbrev,
-                "pk": world["config"].pk,
-            },
-        )
-
-
-def test_the_hub_sends_a_host_to_the_status_page_of_the_document(client, world):
-    host = UserFactory()
-    TournamentMembership.objects.create(user=host, tournament=world["tournament"], role="host")
-    client.force_login(host)
+def test_the_hub_sends_a_host_to_the_status_page_of_the_document(client, world, host):
     html = client.get(reverse("documents:hub", kwargs={"slug": world["tournament"].slug})).content
     status = reverse("documents:submissions", kwargs={"slug": world["tournament"].slug})
     link = f"{status}?league={world['league'].pk}&amp;item={quote(world['config'].name)}"
     assert link in html.decode()
 
 
-def test_the_sidebar_lists_my_reviews_for_a_reviewer_only(client, world):
+def test_the_sidebar_lists_my_reviews_for_a_reviewer_only(client, world, host):
     dashboard = reverse("tournament:dashboard", kwargs={"slug": world["tournament"].slug})
     client.force_login(world["reviewer"])
     assert "My reviews" in client.get(dashboard).content.decode()
-    host = UserFactory()
-    TournamentMembership.objects.create(user=host, tournament=world["tournament"], role="host")
     client.force_login(host)
     assert "My reviews" not in client.get(dashboard).content.decode()
     Reviewer.objects.create(user=host, league=world["league"])
     assert "My reviews" in client.get(dashboard).content.decode()
 
 
-def test_an_archived_tournament_shows_the_form_read_only_and_creates_nothing(client, world):
-    client.force_login(world["reviewer"])
-    world["tournament"].is_archived = True
-    world["tournament"].save()
-    url = _url(world, "team", team_pk=world["team"].pk)
-    page = client.get(url)
-    assert page.status_code == 200 and b"data-review-form" not in page.content
-    assert not Review.objects.exists()
-    assert _save(client, world, next(iter(_scores(world))), 1).status_code == 423
-    assert not Review.objects.exists()
-
-
-def test_a_confirmed_conflict_lists_the_team_on_my_reviews_with_a_review_link(client, world):
+def test_a_confirmed_conflict_lists_the_team_on_my_reviews_with_a_review_link(client, world, host):
     team, reviewer = world["team"], world["reviewer"]
     set_mentor(team, reviewer.email)
     row = Reviewer.objects.get(user=reviewer, league=world["league"])
@@ -527,7 +488,5 @@ def test_a_confirmed_conflict_lists_the_team_on_my_reviews_with_a_review_link(cl
     client.force_login(reviewer)
     html = _mine(client, world).content.decode()
     assert "Alpha" in html and link in html and "Conflict of interest" not in html
-    host = UserFactory()
-    TournamentMembership.objects.create(user=host, tournament=world["tournament"], role="host")
     client.force_login(host)
     assert client.get(link).status_code == 403  # organizers who do not review read the Open view

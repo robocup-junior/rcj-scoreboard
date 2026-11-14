@@ -2,6 +2,7 @@
 has shortcut buttons."""
 
 import datetime
+import json
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -10,7 +11,7 @@ from django.urls import reverse
 from core.tests.factories import TournamentFactory
 from documents.deadlines import deadline_shortcuts
 from documents.models import Document
-from documents.tests.factories import item_kwargs, item_pk, seed_standard
+from documents.tests.factories import item_kwargs, item_pk, seed_item, seed_standard
 
 pytestmark = pytest.mark.django_db
 
@@ -76,21 +77,11 @@ def test_a_seeded_item_starts_with_the_given_deadline_or_none(league):
     assert seed_item(league, "poster")[0].default_deadline is None
 
 
-def test_the_zone_is_saved_shown_and_the_local_reading_is_left_to_the_browser(
-    client, tournament, league, host, hub_url
-):
-    import json
-
-    from documents.tests.factories import seed_item
-
-    config, _ = seed_item(league, "tdp")
-    url = reverse("documents:settings", kwargs=item_kwargs(league, config))
-    page = client.get(url).content.decode()
-    assert page.index("Anywhere on Earth") < page.index("Tournament zone")  # AoE first
-    data = {
+def _deadline_post(config, zone, local="2027-03-29T23:59"):
+    return {
         "name": config.name,
-        "deadline_zone": "aoe",
-        "default_deadline": "2027-03-29T23:59",
+        "deadline_zone": zone,
+        "default_deadline": local,
         "requirement": "required",
         "hand_in": "form",
         "formats": "",
@@ -102,30 +93,36 @@ def test_the_zone_is_saved_shown_and_the_local_reading_is_left_to_the_browser(
         "scoring_max_points": "7",
         "scoring_bonus_points": "0",
     }
-    assert client.post(url, data).status_code == 302
-    config.refresh_from_db()
-    assert config.deadline_zone == "aoe"
-    assert config.default_deadline == datetime.datetime(2027, 3, 30, 11, 59, tzinfo=datetime.UTC)
-    reread = client.get(url).content.decode()
-    assert 'value="2027-03-29T23:59"' in reread
-    hub = client.get(hub_url).content.decode()
-    assert "Mon 29 Mar 23:59 AoE" in hub and "data-deadline=" in hub
-    data["deadline_zone"] = "Europe/Berlin"
-    data["default_deadline"] = "2027-03-29T23:59"
-    client.post(url, data)
-    config.refresh_from_db()
-    assert config.deadline_zone == ""
-    assert config.default_deadline == datetime.datetime(2027, 3, 29, 21, 59, tzinfo=datetime.UTC)
-    assert "Mon 29 Mar 23:59 Europe/Berlin" in client.get(hub_url).content.decode()
 
 
-def test_any_zone_is_stored_and_shown_and_a_late_evening_utc_hand_in_is_on_time(
-    client, tournament, league, host, hub_url
+@pytest.mark.parametrize(
+    "zone,stored,utc,shown",
+    [
+        ("aoe", "aoe", (3, 30, 11, 59), "Mon 29 Mar 23:59 AoE"),
+        ("Europe/Berlin", "", (3, 29, 21, 59), "Mon 29 Mar 23:59 Europe/Berlin"),
+        ("Asia/Tokyo", "Asia/Tokyo", (3, 29, 14, 59), "Mon 29 Mar 23:59 Asia/Tokyo"),
+    ],
+)
+def test_a_zone_is_stored_read_back_and_shown_on_the_hub(
+    client, tournament, league, host, hub_url, zone, stored, utc, shown
 ):
-    import json
+    """The tournament's own zone is stored as blank; the local reading is left to the browser."""
+    config, _ = seed_item(league, "tdp")
+    url = reverse("documents:settings", kwargs=item_kwargs(league, config))
 
-    from documents.tests.factories import seed_item
+    assert client.post(url, _deadline_post(config, zone)).status_code == 302
 
+    config.refresh_from_db()
+    assert config.deadline_zone == stored
+    assert config.default_deadline == datetime.datetime(2027, *utc, tzinfo=datetime.UTC)
+    assert 'value="2027-03-29T23:59"' in client.get(url).content.decode()
+    hub = client.get(hub_url).content.decode()
+    assert shown in hub and "data-deadline=" in hub
+
+
+def test_the_zone_picker_lists_anywhere_on_earth_first_and_refuses_an_unknown_zone(
+    client, tournament, league, host
+):
     config, _ = seed_item(league, "tdp")
     url = reverse("documents:settings", kwargs=item_kwargs(league, config))
     page = client.get(url).content.decode()
@@ -134,29 +131,7 @@ def test_any_zone_is_stored_and_shown_and_a_late_evening_utc_hand_in_is_on_time(
         < page.index("Tournament zone")
         < page.index(">Africa/Abidjan<")
     )
-    data = {
-        "name": config.name,
-        "deadline_zone": "Asia/Tokyo",
-        "default_deadline": "2027-03-29T23:59",
-        "requirement": "required",
-        "hand_in": "form",
-        "formats": "",
-        "late_policy": "accept_late",
-        "late_penalty_percent": "0",
-        "score_mode": config.score_mode,
-        "blocks_json": json.dumps(config.blocks),
-        "blocks_editor": "json",
-        "scoring_max_points": "7",
-        "scoring_bonus_points": "0",
-    }
-    assert client.post(url, data).status_code == 302
-    config.refresh_from_db()
-    assert config.deadline_zone == "Asia/Tokyo"
-    assert config.default_deadline == datetime.datetime(2027, 3, 29, 14, 59, tzinfo=datetime.UTC)
-    assert "Mon 29 Mar 23:59 Asia/Tokyo" in client.get(hub_url).content.decode()
-    assert 'value="2027-03-29T23:59"' in client.get(url).content.decode()
-    data["deadline_zone"] = "Not/AZone"
-    assert client.post(url, data).status_code == 400  # refused
+    assert client.post(url, _deadline_post(config, "Not/AZone")).status_code == 400
 
 
 # --- ${deadline} of a hand-in message -------------------------------------------------------
