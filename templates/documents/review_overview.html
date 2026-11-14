@@ -88,7 +88,7 @@
           <tr>
             <th scope="row">Total</th>
             {% for cell in totals.cells %}<td class="text-end{% if cell.uncounted %} is-uncounted muted{% endif %}">{% if cell.value is None %}&mdash;{% else %}{{ cell.value }}{% endif %}</td>{% endfor %}
-            <td class="text-end">{% if totals.average is None %}<span class="muted">&mdash;</span>{% else %}<strong>{{ totals.average|floatformat:"-2" }}</strong>{% endif %}</td>
+            <td class="text-end">{% if totals.average is None %}<span class="muted">&mdash;</span>{% else %}<strong{% if totals.penalty %} title="{{ totals.raw|floatformat:"-2" }} before the {{ totals.penalty }}% late penalty"{% endif %}>{{ totals.average|floatformat:"-2" }}</strong>{% if totals.penalty %} <span class="muted small">({{ totals.raw|floatformat:"-2" }} before the {{ totals.penalty }}% late penalty)</span>{% endif %}{% endif %}</td>
           </tr>
         </tfoot>
       </table>

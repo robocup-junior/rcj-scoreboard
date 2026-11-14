@@ -53,7 +53,13 @@ from documents.review_todo import (
     review_state,
     rows_for,
 )
-from documents.scoring import _question_average, allowed_scores, is_scored, question_top
+from documents.scoring import (
+    _question_average,
+    allowed_scores,
+    is_scored,
+    penalty_multiplier,
+    question_top,
+)
 from documents.submissions import ReviewerProgress
 
 
@@ -635,7 +641,7 @@ class ReviewOverviewView(CapabilityRequiredMixin, _LeagueDocumentMixin, View):
                 "columns": columns,
                 "score_blocks": score_blocks,
                 "overall": overall,
-                "totals": _totals_row(columns, blocks),
+                "totals": _totals_row(columns, blocks, submission),
                 "status_url": _status_url(self),
             },
         )
@@ -766,9 +772,11 @@ def _counted_ratings(question, columns) -> list[Decimal]:
     ]
 
 
-def _totals_row(columns, blocks) -> dict:
+def _totals_row(columns, blocks, submission) -> dict:
     """Each column's total (the sum of its scores to this document's questions; ``None`` with no
-    score) and the sum of the questions' trimmed averages (``None`` when no review counts)."""
+    score) and the points as Status shows them: the sum of the questions' trimmed averages (each at
+    most the question's top) after the team's late penalty (``None`` when no review counts);
+    ``raw`` is the sum before the penalty and ``penalty`` the percent taken off."""
     questions = [q for block in blocks for q in block.questions.all()]
     cells = []
     for column in columns:
@@ -783,8 +791,16 @@ def _totals_row(columns, blocks) -> dict:
         )
     if not any(column["counts"] for column in columns):
         return {"cells": cells, "average": None}
-    average = sum((_question_average(_counted_ratings(q, columns)) for q in questions), Decimal(0))
-    return {"cells": cells, "average": average}
+    raw = sum(
+        (min(_question_average(_counted_ratings(q, columns)), question_top(q)) for q in questions),
+        Decimal(0),
+    )
+    return {
+        "cells": cells,
+        "average": raw * penalty_multiplier(submission),
+        "raw": raw,
+        "penalty": submission.penalty_percent,
+    }
 
 
 class ReviewFileServeView(_ReviewerOrHostRequiredMixin, View):
