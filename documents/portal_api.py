@@ -12,8 +12,9 @@ from django.views.generic import View
 
 from core.archive import locks_tournament
 from core.roles import Cap
-from documents.models import Submission, SubmissionFile, items_for_team
-from documents.portal import TeamPortalMixin
+from documents.forms import AnswerImageUploadForm
+from documents.models import Submission, SubmissionFile, SubmissionImage, items_for_team
+from documents.portal import TeamPortalMixin, answer_file_url
 from documents.submit import (
     AnswerRejected,
     remove_answer_file,
@@ -112,17 +113,6 @@ class AnswerFileView(_DraftEndpoint):
 
     http_method_names = ["get", "post"]
 
-    def file_url(self, question_id):
-        base = reverse(
-            "portal:answer_file",
-            kwargs={
-                "slug": self.tournament.slug,
-                "team_pk": self.team.pk,
-                "pk": self.kwargs["pk"],
-            },
-        )
-        return f"{base}?question_id={question_id}"
-
     def get(self, request, *args, **kwargs):
         question_id = request.GET.get("question_id")
         if not question_id:
@@ -160,7 +150,9 @@ class AnswerFileView(_DraftEndpoint):
             {
                 "name": stored.original_name,
                 "size": stored.file.size,
-                "url": self.file_url(question_id),
+                "url": answer_file_url(
+                    self.tournament, self.team, self.submission.document, question_id
+                ),
                 "revision": revision,
             }
         )
@@ -238,3 +230,35 @@ class ShareView(_DraftEndpoint):
             self.submission.public = public
             self.submission.save(update_fields=["public"])
         return JsonResponse({"public": public})
+
+
+class AnswerImageUploadView(_DraftEndpoint):
+    """POST ``question_id`` and ``file``: one inline image for an ``input`` answer's rich-text
+    editor, with the upload rules of a ``picture`` question. 200 ``{"url": ...}``, the
+    ``documents:answer_image`` path keyed by the image's ``access_key``."""
+
+    @locks_tournament
+    def post(self, request, *args, **kwargs):
+        if refusal := self.load():
+            return refusal
+        question_id = (request.POST.get("question_id") or "").strip()
+        config = self.submission.document
+        valid_qids = {
+            question["question_id"]
+            for block in config.blocks
+            for question in block.get("questions", [])
+            if question.get("type") == "input"
+        }
+        if question_id not in valid_qids:
+            return _error("Unknown question.")
+        form = AnswerImageUploadForm(request.POST, request.FILES)
+        if not form.is_valid():
+            return _error(" ".join(form.errors.get("file", [])))
+        image = SubmissionImage.objects.create(
+            submission=self.submission, question_id=question_id, file=form.cleaned_data["file"]
+        )
+        url = reverse(
+            "documents:answer_image",
+            kwargs={"slug": self.tournament.slug, "key": image.access_key},
+        )
+        return JsonResponse({"url": url})

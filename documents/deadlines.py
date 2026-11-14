@@ -1,4 +1,4 @@
-"""Hand-in deadlines and their zone (P-M13', FA-2 a, U-ZONE-LABEL).
+"""Hand-in deadlines and their zone.
 
 A deadline is one instant. The host reads and writes it in a zone: ``"aoe"`` ("Anywhere on
 Earth", UTC-12, so a deadline of "23:59 on the 7th" is met by every team while it is still the
@@ -7,18 +7,28 @@ zone. ``Document.deadline_zone`` remembers which one the host used, and every di
 names it. A viewer whose own zone differs also gets their local reading, added in the browser
 (``static/js/deadline_local.js``) from the ``data-deadline`` instant."""
 
-from datetime import timedelta, timezone
+from datetime import UTC, datetime, time, timedelta, timezone
+from functools import cache
 from zoneinfo import ZoneInfo, available_timezones
 
 from django.utils import timezone as dj_timezone
 from django.utils.html import format_html
 
 from core.models import tournament_tz
+from documents.models import items_for_team
 
 #: Anywhere on Earth: UTC-12.
 AOE = timezone(timedelta(hours=-12), "AoE")
 AOE_LABEL = "AoE"
 AOE_VALUE = "aoe"
+#: The AoE entry of every zone list: ``(value, label)``.
+AOE_CHOICE = (AOE_VALUE, "Anywhere on Earth (UTC-12)")
+
+
+@cache
+def _all_zones() -> tuple[str, ...]:
+    """Every IANA zone name, sorted; the tz database is scanned once."""
+    return tuple(sorted(available_timezones()))
 
 
 def zone_tz(zone, tournament):
@@ -39,14 +49,19 @@ def zone_label(zone, tournament) -> str:
     return zone or tournament.timezone
 
 
+def tournament_zone_choice(tournament) -> tuple[str, str]:
+    own = tournament_tz(tournament).key
+    return (own, f"Tournament zone ({own})")
+
+
 def zone_choices(tournament) -> list[tuple[str, str]]:
     """The zone list: Anywhere on Earth first, the tournament's zone second, then every zone
     (the pick list is searchable by typing)."""
     own = tournament_tz(tournament).key
     return [
-        (AOE_VALUE, "Anywhere on Earth (UTC-12)"),
-        (own, f"Tournament zone ({own})"),
-        *((name, name) for name in sorted(available_timezones()) if name != own),
+        AOE_CHOICE,
+        tournament_zone_choice(tournament),
+        *((name, name) for name in _all_zones() if name != own),
     ]
 
 
@@ -54,12 +69,41 @@ def zone_regions(skip="") -> list[tuple[str, list[tuple[str, str]]]]:
     """Every IANA zone under its region (Europe, America, ...) as Django grouped choices, so the
     long list renders as ``<optgroup>``s."""
     regions: dict[str, list[tuple[str, str]]] = {}
-    for name in sorted(available_timezones()):
+    for name in _all_zones():
         if name != skip:
             regions.setdefault(name.split("/")[0] if "/" in name else "Other", []).append(
                 (name, name)
             )
     return list(regions.items())
+
+
+def is_zone(zone) -> bool:
+    """Whether ``zone`` is a value of the zone list: AoE or an IANA name."""
+    return zone == AOE_VALUE or zone in _all_zones()
+
+
+def stored_zone(zone, tournament) -> str:
+    """The zone value to store: blank for the tournament's own zone."""
+    return "" if zone == tournament_tz(tournament).key else zone
+
+
+def deadline_date(config, tournament) -> str:
+    """The item's deadline as a ``YYYY-MM-DD`` date in the zone it was set in ("" for none)."""
+    if not config.default_deadline:
+        return ""
+    local = dj_timezone.localtime(
+        config.default_deadline, zone_tz(config.deadline_zone, tournament)
+    )
+    return f"{local:%Y-%m-%d}"
+
+
+def local_deadline(date_text, time_text, zone, tournament):
+    """The aware datetime for a posted date and time read in ``zone``; ``None`` when unreadable."""
+    try:
+        naive = datetime.strptime(f"{date_text} {time_text or '23:59'}", "%Y-%m-%d %H:%M")
+    except ValueError:
+        return None
+    return naive.replace(tzinfo=zone_tz(stored_zone(zone, tournament), tournament))
 
 
 def zone_groups(tournament) -> list:
@@ -93,15 +137,12 @@ def deadline_shortcuts(tournament) -> list[dict]:
     ``datetime-local`` string and ``zone`` is ``"aoe"``, so a hand-in made any time on the day is
     on time for every team. "First day of the tournament" is its first day, "Two weeks before"
     the day 14 days earlier. ``past``: that moment has already gone by."""
-    from datetime import UTC, datetime, time, timedelta, timezone
-
-    aoe = timezone(timedelta(hours=-12))
     first_day = tournament.start_date
     two_weeks_before = first_day - timedelta(days=14)
     now = datetime.now(UTC)
 
     def past(day):
-        return datetime.combine(day, time(23, 59), tzinfo=aoe) < now
+        return datetime.combine(day, time(23, 59), tzinfo=AOE) < now
 
     return [
         {
@@ -124,8 +165,6 @@ def deadline_shortcuts(tournament) -> list[dict]:
 def team_deadline_text(team, tournament) -> str:
     """``${deadline}`` of a hand-in message: the earliest deadline among the team's documents
     that are on, in the zone it was set in; a fallback when none has one."""
-    from documents.models import items_for_team
-
     documents = [d for d in items_for_team(team, on=True) if d.default_deadline]
     if not documents:
         return "the date the organizers gave you"

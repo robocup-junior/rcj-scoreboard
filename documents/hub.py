@@ -4,13 +4,12 @@ One hub for every sport: a card per league, a row per document, with the host's 
 document (requirement, hand-in mode, deadline, late rule, rubric, ranking weight). A league has the documents its host adds; nothing is added by itself.
 """
 
-from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
 from django.db.models import Count
 from django.http import Http404, JsonResponse
-from django.shortcuts import get_object_or_404, redirect, render
+from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.functional import cached_property
@@ -18,130 +17,38 @@ from django.views.generic import TemplateView
 
 from core.archive import locks_tournament
 from core.ids import parse_pk
-from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
-from core.models import League, Team, tournament_tz
+from core.mixins import CapabilityRequiredMixin
+from core.models import League, tournament_tz
 from core.nav import append_next
 from core.roles import Cap
 from core.sports import DOCUMENTS_TABS
 from core.ui import tab_items
 from documents.deadlines import (
+    AOE_CHOICE,
     AOE_VALUE,
+    deadline_date,
     deadline_shortcuts,
     deadline_text,
-    zone_choices,
-    zone_groups,
+    is_zone,
+    local_deadline,
+    stored_zone,
+    tournament_zone_choice,
+    zone_regions,
     zone_tz,
 )
-from documents.forms import TeamDocumentForm, name_taken
+from documents.forms import name_taken
 from documents.models import Document, Reviewer, Submission
 from documents.scope import leagues_for
 from documents.scoring import (
-    TOLERANCE,
+    check_weights,
     counting_documents,
     document_max_points,
     effective_weights,
     weight_problems,
+    weights_text,
 )
 from documents.tabs import settings_path
 from documents.types import add_document, templates_for_league, type_differences
-
-# ---------------------------------------------------------------------------
-# Host: per-team state of one document
-# ---------------------------------------------------------------------------
-
-
-class DocumentTeamsView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView):
-    """Every team of a league with its hand-in state for one document (enabled, public,
-    deadline, penalty), each row a single-row-edit form: the row to update is the ``team_pk``
-    POST field on this same URL (mirrors ``CabinetFolderView``'s delete-vs-upload
-    discrimination).
-
-    Searchable by team name entirely client-side (``static/js/team_access_filter.js``,
-    live on every keystroke, no server round-trip): the view always renders every team, and
-    ``?q=...`` only seeds the search box (a deep link, and the no-JS fallback)."""
-
-    required_caps = Cap.DOCS_CONFIGURE
-    template_name = "documents/teams.html"
-
-    @cached_property
-    def config(self):
-        return get_object_or_404(Document, league=self.league, pk=self.kwargs["pk"])
-
-    def get(self, request, *args, **kwargs):
-        return render(request, self.template_name, self._context())
-
-    @locks_tournament
-    def post(self, request, *args, **kwargs):
-        team_pk = parse_pk(request.POST.get("team_pk"))
-        if team_pk is None:
-            raise Http404
-        team = get_object_or_404(Team, pk=team_pk, league=self.league)
-        # An unsaved stand-in until the form is valid: a rejected post creates no row.
-        document = Submission.objects.filter(team=team, document=self.config).first() or Submission(
-            team=team, document=self.config
-        )
-        form = self._row_form(team, document, data=request.POST)
-        if form.is_valid():
-            form.save()
-            messages.success(request, f"Updated document access for {team.name}.")
-            return redirect(self._list_url())
-        # Every row has the same fields, so name the team in the summary
-        # links. Relabel the cached bound fields: is_valid() already built them.
-        for bound_field in form:
-            bound_field.label = f"{team.name} \u00b7 {bound_field.label}"
-        return render(
-            request,
-            self.template_name,
-            self._context(error_team_pk=team.pk, error_form=form),
-            status=400,
-        )
-
-    def _list_url(self):
-        url = reverse(
-            "documents:teams",
-            kwargs={
-                "slug": self.tournament.slug,
-                "abbrev": self.league.abbrev,
-                "pk": self.config.pk,
-            },
-        )
-        query = self.request.GET.urlencode()
-        return f"{url}?{query}" if query else url
-
-    def _row_form(self, team, document, data=None):
-        # One form per row on a single page: per-row ids keep them unique
-        # and let the "Not saved" summary link to the failing row's input.
-        form = TeamDocumentForm(
-            data, instance=document, tournament=self.tournament, auto_id=f"id_team{team.pk}_%s"
-        )
-        # HTML5 form="..." attribute lets each row's inputs live inside the
-        # <table> while submitting to a same-named empty <form> placed
-        # outside it -- valid markup for "one form per table row" without
-        # nesting <form> inside <tr>. See teams.html.
-        form_id = f"doc-row-{team.pk}"
-        for field in form.fields.values():
-            field.widget.attrs["form"] = form_id
-        return form
-
-    def _context(self, error_team_pk=None, error_form=None):
-        documents_by_team = {d.team_id: d for d in Submission.objects.filter(document=self.config)}
-        rows = []
-        for team in self.league.teams.order_by("name"):
-            document = documents_by_team.get(team.pk)
-            if error_team_pk == team.pk:
-                form = error_form
-            else:
-                form = self._row_form(team, document or Submission())
-            rows.append({"team": team, "document": document, "form": form})
-        return {
-            "tournament": self.tournament,
-            "league": self.league,
-            "config": self.config,
-            "error_form": error_form,
-            "q": (self.request.GET.get("q") or "").strip(),
-            "rows": rows,
-            "settings_url": settings_path(self.tournament, self.config),
-        }
 
 
 def hand_in_text(config) -> str:
@@ -153,26 +60,6 @@ def hand_in_text(config) -> str:
         if config.max_file_mb:
             parts.append(f"{config.max_file_mb} MB")
     return " \u00b7 ".join(parts)
-
-
-def _deadline_date(config, tournament) -> str:
-    """The item's deadline as a ``YYYY-MM-DD`` date in the zone it was set in ("" for none)."""
-    if not config.default_deadline:
-        return ""
-    return f"{timezone.localtime(config.default_deadline, zone_tz(config.deadline_zone, tournament)):%Y-%m-%d}"
-
-
-def _stored_zone(zone, tournament) -> str:
-    return "" if zone == tournament_tz(tournament).key else zone
-
-
-def _local_deadline(date_text, time_text, zone, tournament):
-    """The aware datetime for a posted date and time read in ``zone``; ``None`` when unreadable."""
-    try:
-        naive = datetime.strptime(f"{date_text} {time_text or '23:59'}", "%Y-%m-%d %H:%M")
-    except ValueError:
-        return None
-    return naive.replace(tzinfo=zone_tz(_stored_zone(zone, tournament), tournament))
 
 
 class DocumentsTabMixin(CapabilityRequiredMixin):
@@ -189,13 +76,16 @@ class DocumentsTabMixin(CapabilityRequiredMixin):
 
     def leagues(self, *, all_sports=False) -> list:
         """The leagues the caller configures documents in (of ``?sport=``, unless
-        ``all_sports``)."""
-        sport = None if all_sports else self.sport or None
-        return list(
-            leagues_for(self.request.user, self.tournament, Cap.DOCS_CONFIGURE, sport).order_by(
-                "order", "name"
+        ``all_sports``); looked up once per request."""
+        cache = self.__dict__.setdefault("_leagues", {})
+        if all_sports not in cache:
+            sport = None if all_sports else self.sport or None
+            cache[all_sports] = list(
+                leagues_for(self.request.user, self.tournament, Cap.DOCS_CONFIGURE, sport).order_by(
+                    "order", "name"
+                )
             )
-        )
+        return cache[all_sports]
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -251,6 +141,8 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
             .annotate(n=Count("pk"))
         )
 
+        type_values = {}
+
         def cell_of(config, weights):
             scored_no_rubric = (
                 config.is_on
@@ -263,10 +155,10 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
                 "handed_in": handed_in.get(config.pk, 0),
                 "late": late.get(config.pk, 0),
                 "on_time_kept": kept_on_time.get(config.pk, 0),
-                "changed": bool(type_differences(config)),
+                "changed": bool(type_differences(config, type_values)),
                 "custom": config.type_id is None,
                 "hand_in_text": hand_in_text(config),
-                "deadline_date": _deadline_date(config, self.tournament),
+                "deadline_date": deadline_date(config, self.tournament),
                 "no_deadline": config.is_on and not config.default_deadline,
                 "rubric_missing": scored_no_rubric,
                 "max_points": document_max_points(config) or None,
@@ -277,8 +169,9 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
         rows = []
         for league in leagues:
             configs = configs_by_league.get(league.pk, [])
-            weights = effective_weights(league)
-            problems = weight_problems(league)
+            counting = counting_documents(league, configs)
+            weights = effective_weights(league, counting)
+            problems = weight_problems(league, counting)
             cells = [cell_of(c, weights) for c in configs]
             on = [c for c in configs if c.is_on]
             no_deadline = sum(1 for cell in cells if cell["no_deadline"])
@@ -314,21 +207,20 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
                     "weights": {
                         "count": len(weights),
                         "ok": not problems,
-                        "text": f"Weights: {total.normalize():f}% \u2713"
-                        if not problems
-                        else " ".join(problems),
+                        "text": weights_text(total) if not problems else " ".join(problems),
                     }
                     if weights
                     else None,
                 }
             )
         shortcuts = deadline_shortcuts(self.tournament)
+        own_zone = tournament_tz(self.tournament).key
         ctx.update(
             {
                 "rows": rows,
                 "shortcuts": shortcuts,
-                "zones": zone_choices(self.tournament)[:2],
-                "zone_groups": zone_groups(self.tournament)[2:],
+                "zones": [AOE_CHOICE, tournament_zone_choice(self.tournament)],
+                "zone_groups": zone_regions(skip=own_zone),
                 "zone_default": AOE_VALUE,
                 "requirements": Document.Requirement.choices,
                 "has_leagues": bool(leagues),
@@ -356,7 +248,7 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
             return self._bulk_deadline(request)
         if action == "save_weights":
             return self._save_weights(request)
-        return self._back()
+        raise Http404
 
     def _scoped_items(self):
         """The documents of the leagues the caller configures."""
@@ -395,7 +287,7 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
                 time_text = f"{local:%H:%M}"
             else:
                 zone, time_text = AOE_VALUE, "23:59"
-            deadline = _local_deadline(date_text, time_text, zone, self.tournament)
+            deadline = local_deadline(date_text, time_text, zone, self.tournament)
             if deadline is None:
                 messages.error(
                     request, "That date could not be read; the deadline was not changed."
@@ -416,12 +308,10 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
         found = self._scoped_items().in_bulk([int(i) for i in ids])
         configs = [found[int(i)] for i in ids if int(i) in found]
         zone = post.get("zone") or AOE_VALUE
-        if zone not in {value for value, _ in zone_choices(self.tournament)}:
+        if not is_zone(zone):
             messages.error(request, "Pick a time zone from the list.")
             return back
-        deadline = _local_deadline(
-            post.get("date", ""), post.get("time", ""), zone, self.tournament
-        )
+        deadline = local_deadline(post.get("date", ""), post.get("time", ""), zone, self.tournament)
         if deadline is None:
             messages.error(request, "Pick a date for the deadline first.")
             return back
@@ -450,7 +340,7 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
                                 c.default_deadline, c.deadline_zone, self.tournament
                             ),
                             "new": deadline_text(
-                                deadline, _stored_zone(zone, self.tournament), self.tournament
+                                deadline, stored_zone(zone, self.tournament), self.tournament
                             ),
                         }
                         for c in replaced
@@ -472,7 +362,7 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
             if keep and config.default_deadline:
                 continue
             config.default_deadline = deadline
-            config.deadline_zone = _stored_zone(zone, self.tournament)
+            config.deadline_zone = stored_zone(zone, self.tournament)
             config.save(update_fields=["default_deadline", "deadline_zone"])
             changed += 1
         messages.success(
@@ -495,8 +385,8 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
                 return None, None, f"Give {config.name} a weight between 0 and 100%."
             weights[config.pk] = value.quantize(Decimal("0.01"))
         total = sum(weights.values(), Decimal(0))
-        if documents and abs(total - 100) > TOLERANCE:
-            return None, total, f"Weights add up to {total.normalize():f}%, must be 100%."
+        if documents and (error := check_weights(total)):
+            return None, total, error
         return weights, total, None
 
     def _save_weights(self, request):
@@ -525,9 +415,7 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
             config.ranking_weight = weights[config.pk]
             config.save(update_fields=["ranking_weight"])
         if wants_json:
-            return JsonResponse(
-                {"message": "Weights saved", "text": f"Weights: {total.normalize():f}% \u2713"}
-            )
+            return JsonResponse({"message": "Weights saved", "text": weights_text(total)})
         messages.success(request, f"Saved the weights of {league.abbrev}.")
         return self._back()
 

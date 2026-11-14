@@ -1,8 +1,12 @@
 """The General / Blocks / Rubric tabs of the document and template editors."""
 
+from django.db import transaction
 from django.urls import reverse
 
+from core.nav import safe_next_url
 from core.ui import tab_list
+from documents.blocks import builder_seed
+from documents.rubric import PostedRubric
 
 #: The frame of the editor page: a tournament's, or (outside one) the site's.
 TOURNAMENT_BASE = "tournament/_base_tournament.html"
@@ -27,13 +31,9 @@ def settings_path(tournament, config):
     )
 
 
-def document_tabs(config, tournament, active):
+def editor_tabs(url, active):
     """General, Blocks and Rubric are panels of one page, switched in the browser
     (``editor_tabs.js``)."""
-    return editor_tabs(settings_path(tournament, config), active)
-
-
-def editor_tabs(url, active):
     return tab_list(
         active,
         [
@@ -42,3 +42,57 @@ def editor_tabs(url, active):
             ("rubric", "Rubric", url + "?tab=rubric"),
         ],
     )
+
+
+def editor_context(
+    request,
+    *,
+    form,
+    rubric,
+    saved_blocks,
+    rubric_seed,
+    points,
+    name,
+    heading,
+    tabs_url,
+    tabs_label,
+    cancel_url,
+    **extra,
+):
+    """What the editor page of a document or a template shows: the form, the block builder, the
+    rubric tab and the tab bar. ``rubric``: the posted rubric after a failed save, else None;
+    ``rubric_seed``: the saved rubric tree; ``points``: its "N points" line. ``extra`` is what
+    only one editor adds."""
+    rubric = rubric or PostedRubric({})
+    builder_blocks, raw_blocks_json = builder_seed(saved_blocks, form)
+    tab = editor_tab(request.GET.get("tab"), form=form, rubric_errors=rubric.errors)
+    return {
+        "editor_name": name,
+        "heading": heading,
+        "next_url": safe_next_url(request),
+        "cancel_url": cancel_url,
+        "tab": tab,
+        "editor_tabs": editor_tabs(tabs_url, tab),
+        "tabs_label": tabs_label,
+        "form": form,
+        "builder_blocks": builder_blocks,
+        "raw_blocks_json": raw_blocks_json,
+        **rubric.context(rubric_seed, points),
+        **extra,
+    }
+
+
+def save_editor(form, rubric, store_rubric, *, after_form=None) -> bool:
+    """One save for the whole editor: the settings form, the blocks and the rubric together, or
+    nothing. ``store_rubric(saved, payload)`` writes the rubric when the page posted one;
+    ``after_form(saved)`` runs between. False (nothing saved) while the form or the rubric has
+    errors."""
+    if not form.is_valid() or rubric.errors:
+        return False
+    with transaction.atomic():
+        saved = form.save()
+        if after_form is not None:
+            after_form(saved)
+        if rubric.present:
+            store_rubric(saved, rubric.payload)
+    return True

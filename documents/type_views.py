@@ -3,7 +3,6 @@
 are the only ways a library template reaches a tournament."""
 
 from django.contrib import messages
-from django.db import transaction
 from django.db.models import Prefetch
 from django.http import Http404, HttpResponse
 from django.shortcuts import redirect, render
@@ -26,9 +25,8 @@ from core.saved_filters import (
 )
 from core.shorturl import SiteAdminRequiredMixin
 from core.sports import SITE_TYPES_LIST, TYPES_LIST
-from documents.forms import DocumentTypeForm
+from documents.forms import DocumentTypeForm, audience_choices
 from documents.hub import DocumentsTabMixin
-from documents.items import builder_seed
 from documents.library import (
     MAX_BYTES,
     LibraryFileError,
@@ -38,7 +36,7 @@ from documents.library import (
 from documents.models import Document, DocumentType
 from documents.rubric import PostedRubric, points_line
 from documents.scoring import payload_max_points
-from documents.tabs import SITE_BASE, TOURNAMENT_BASE, editor_tab, editor_tabs
+from documents.tabs import SITE_BASE, TOURNAMENT_BASE, editor_context, save_editor
 from documents.types import blank_type_fields, copy_to_tournament, update_from_library
 
 
@@ -162,12 +160,7 @@ class _ListPage(_TypePages):
     def audience_choices(self):
         """The "For" choices of a new template: Everyone first, then the sports in the sidebar's
         order, limited to those the caller may file under."""
-        sports = self.form_sports()
-        return [
-            (value, label)
-            for value, label in [("", "Everyone"), *League.Type.ordered_choices()]
-            if sports is None or value in sports
-        ]
+        return audience_choices(self.form_sports())
 
     def create(self, request):
         name = (request.POST.get("name") or "").strip()
@@ -192,42 +185,31 @@ class _ListPage(_TypePages):
 
 class _EditPage(_TypePages):
     def edit_page(self, request, chosen, form, status=200, rubric=None):
-        blocks, raw = builder_seed(chosen.blocks, form)
-        rubric = rubric or PostedRubric({})
-        tab = editor_tab(
-            request.GET.get("tab"),
-            form=form,
-            rubric_errors=rubric.errors,
-        )
-        return self.page(
+        context = editor_context(
             request,
-            "documents/editor.html",
-            {
-                "is_document": False,
-                "editor_name": chosen.name,
-                "heading": chosen.name,
-                "doc_type": chosen,
-                "form": form,
-                "tab": tab,
-                "editor_tabs": editor_tabs(self.edit_url(chosen), tab),
-                "tabs_label": "Template editor",
-                "builder_blocks": blocks,
-                "next_url": safe_next_url(request),
-                "cancel_url": self.return_url(request),
-                "update_url": append_next(
-                    reverse(
-                        "documents:tournament_type_update",
-                        kwargs=self.type_route_kwargs(pk=chosen.pk),
-                    ),
-                    safe_next_url(request),
-                )
-                if self.scope_tournament() and chosen.source_id
-                else "",
-                "raw_blocks_json": raw,
-                **rubric.context(chosen.rubric, points_line(payload_max_points(chosen.rubric))),
-            },
-            status=status,
+            form=form,
+            rubric=rubric,
+            saved_blocks=chosen.blocks,
+            rubric_seed=chosen.rubric,
+            points=points_line(payload_max_points(chosen.rubric)),
+            name=chosen.name,
+            heading=chosen.name,
+            tabs_url=self.edit_url(chosen),
+            tabs_label="Template editor",
+            cancel_url=self.return_url(request),
+            is_document=False,
+            doc_type=chosen,
+            update_url=append_next(
+                reverse(
+                    "documents:tournament_type_update",
+                    kwargs=self.type_route_kwargs(pk=chosen.pk),
+                ),
+                safe_next_url(request),
+            )
+            if self.scope_tournament() and chosen.source_id
+            else "",
         )
+        return self.page(request, "documents/editor.html", context, status=status)
 
     def return_url(self, request):
         """Where Save and Cancel go: the page the editor was opened from, else the list."""
@@ -239,17 +221,17 @@ class _EditPage(_TypePages):
             request, chosen, DocumentTypeForm(instance=chosen, sports=self.form_sports())
         )
 
+    @staticmethod
+    def _store_rubric(saved, payload):
+        saved.rubric = payload
+        saved.save(update_fields=["rubric"])
+
     def save(self, request):
         """One save for the whole editor: settings, blocks and rubric together, or nothing."""
         chosen = self.get_type()
         form = DocumentTypeForm(request.POST, instance=chosen, sports=self.form_sports())
         rubric = PostedRubric(request.POST)
-        if form.is_valid() and not rubric.errors:
-            with transaction.atomic():
-                saved = form.save()
-                if rubric.present:
-                    saved.rubric = rubric.payload
-                    saved.save(update_fields=["rubric"])
+        if save_editor(form, rubric, self._store_rubric):
             messages.success(request, "Template saved.")
             return redirect(self.return_url(request))
         return self.edit_page(request, chosen, form, status=400, rubric=rubric)

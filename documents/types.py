@@ -87,23 +87,21 @@ def _fields_of(type: DocumentType) -> dict:
     }
 
 
-def _blank_fields(name: str) -> dict:
-    """A new empty document: the model's defaults (the same a new template has), unscored, with
-    the one-question form."""
-    return {
-        "name": name,
-        "scoring": {"unscored": True},
-        "blocks": default_blocks(Document.HandIn.FORM, name),
-    }
-
-
 def blank_type_fields(name: str) -> dict:
-    """The settings of a new empty template: what ``_blank_fields`` gives a new document."""
+    """The settings of a new empty template: the model's defaults, unscored, with the
+    one-question form."""
     return {
         "name": name,
         "unscored": True,
         "blocks": default_blocks(Document.HandIn.FORM, name),
     }
+
+
+def _blank_fields(name: str) -> dict:
+    """A new empty document: the settings of a new empty template."""
+    fields = blank_type_fields(name)
+    unscored = fields.pop("unscored")
+    return {**fields, "scoring": {"unscored": unscored}}
 
 
 def free_name(league, name: str, *, exclude_pk=None) -> str:
@@ -244,13 +242,20 @@ def _document_values(document: Document) -> dict:
     }
 
 
-def type_differences(document: Document) -> list[str]:
+def type_differences(document: Document, type_values: dict | None = None) -> list[str]:
     """The keys of ``TYPE_FIELDS`` in which ``document`` differs from its type; empty for a
     document with no type and for one right after it was added. File formats count only when a
-    file is handed in: the settings page stores its default list for any other hand-in."""
+    file is handed in: the settings page stores its default list for any other hand-in.
+    ``type_values``: a dict a caller checking many documents passes, so each type is read once."""
     if document.type_id is None:
         return []
-    want, have = _type_values(document.type), _document_values(document)
+    if type_values is None:
+        want = _type_values(document.type)
+    else:
+        if document.type_id not in type_values:
+            type_values[document.type_id] = _type_values(document.type)
+        want = type_values[document.type_id]
+    have = _document_values(document)
     differing = [key for key in TYPE_FIELDS if want[key] != have[key]]
     if Document.HandIn.FILE not in (want["hand_in"], have["hand_in"]):
         differing = [key for key in differing if key != "file_formats"]

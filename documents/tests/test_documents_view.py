@@ -118,6 +118,11 @@ def test_the_requirement_is_set_inline_and_off_keeps_the_row(
     assert Document.objects.filter(league=league).count() == 3
 
 
+def test_an_unknown_hub_action_is_refused_not_ignored(client, tournament, league, host, hub_url):
+    assert client.post(hub_url, {"action": "no_such_action"}).status_code == 404
+    assert client.post(hub_url, {}).status_code == 404
+
+
 def test_the_bar_sets_one_deadline_on_the_ticked_rows_in_the_chosen_zone(
     client, tournament, league, host, hub_url
 ):
