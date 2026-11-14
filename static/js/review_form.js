@@ -144,14 +144,10 @@
   function wireShowRanges() {
     var box = document.querySelector("[data-show-ranges]");
     if (!box) return;
-    try {
-      box.checked = showRangesDefault(localStorage.getItem(RANGES_KEY));
-      box.addEventListener("change", function () {
-        localStorage.setItem(RANGES_KEY, box.checked ? "1" : "0");
-      });
-    } catch (e) {
-      /* storage blocked: the switch still works for this page */
-    }
+    box.checked = showRangesDefault(root.rcj.local.get(RANGES_KEY));
+    box.addEventListener("change", function () {
+      root.rcj.local.set(RANGES_KEY, box.checked ? "1" : "0");
+    });
   }
 
   function init(form) {

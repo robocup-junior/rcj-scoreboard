@@ -43,13 +43,12 @@
   }
 
   function storageKey(table) {
-    var sport = new URLSearchParams(location.search).get("sport") || "";
-    return "sort:" + location.pathname + "?sport=" + sport + ":" + table.id;
+    return window.rcj.local.key("sort", table.id);
   }
 
   function load(table) {
     try {
-      var v = JSON.parse(localStorage.getItem(storageKey(table)));
+      var v = JSON.parse(window.rcj.local.get(storageKey(table)));
       return v && typeof v.col === "number" && (v.dir === "asc" || v.dir === "desc") ? v : null;
     } catch (e) {
       return null;
@@ -57,11 +56,7 @@
   }
 
   function save(table, state) {
-    try {
-      localStorage.setItem(storageKey(table), JSON.stringify(state));
-    } catch (e) {
-      /* storage unavailable: the sort just is not remembered */
-    }
+    window.rcj.local.set(storageKey(table), JSON.stringify(state));
   }
 
   function kindOf(th) {

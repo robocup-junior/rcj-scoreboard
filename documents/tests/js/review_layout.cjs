@@ -6,6 +6,7 @@ const store = {};
 globalThis.localStorage = {getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = v; }};
 globalThis.matchMedia = () => ({matches: true});
 globalThis.addEventListener = () => {};
+require(path.resolve(__dirname, '../../../static/js/rcj.js'));
 const {normalizeTitle, findSection, clampDivider, wireDivider} =
   require(path.resolve(__dirname, '../../../static/js/review_layout.js'));
 

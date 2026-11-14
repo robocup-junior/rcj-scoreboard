@@ -396,6 +396,22 @@
     };
   };
 
+  // ---- local: this browser's memory (localStorage), never throws ----------------------------
+  // key(prefix, id) is the one "per page + sport" rule: cards and sorted tables remember their
+  // state under the page's path and ?sport=, so the same id on another page or sport is separate.
+  rcj.local = {
+    key: function (prefix, id) {
+      var sport = new URLSearchParams(root.location.search).get("sport") || "";
+      return prefix + ":" + root.location.pathname + "?sport=" + sport + ":" + id;
+    },
+    get: function (key) {
+      try { return root.localStorage.getItem(key); } catch (e) { return null; } // storage blocked
+    },
+    set: function (key, value) {
+      try { root.localStorage.setItem(key, String(value)); } catch (e) { /* storage blocked: not remembered */ }
+    },
+  };
+
   // ---- toast: success stays until the next click; errors are never toasts -----------------
   var LEVELS = { success: "success", info: "info", warning: "warning", error: "danger", danger: "danger" };
   function toastStack() {
