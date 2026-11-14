@@ -347,3 +347,30 @@ def test_apply_proposal_writes_the_rows_in_one_insert_however_many_teams():
             if q["sql"].startswith('INSERT INTO "documents_reviewassignment"')
         ]
         assert len(inserts) == 1
+
+
+def test_a_declared_conflict_does_not_count_and_the_reviewer_is_not_proposed_again():
+    from django.utils import timezone
+
+    from documents.models import Reviewer
+    from documents.tests.factories import ReviewFactory, SubmissionFactory
+
+    _t, _league, document, blocks, volunteers, teams = _soccer_world(reviewers=4, teams=1)
+    (team,) = teams
+    assigned = [Reviewer.objects.get(user=v.user, league=document.league) for v in volunteers[:3]]
+    for reviewer in assigned:
+        for block in blocks:
+            ReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=team)
+    submission = SubmissionFactory(team=team, document=document)
+    ReviewFactory(
+        submission=submission, reviewer=assigned[0].user, conflict_declared_at=timezone.now()
+    )
+
+    proposal = build_proposal(document)
+
+    assert [(t, r.user) for t, r in proposal.pairs] == [(team, volunteers[3].user)]
+
+    ReviewAssignment.objects.filter(reviewer=assigned[0]).delete()
+    again = build_proposal(document)
+
+    assert [(t, r.user) for t, r in again.pairs] == [(team, volunteers[3].user)]

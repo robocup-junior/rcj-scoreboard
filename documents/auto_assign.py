@@ -16,7 +16,7 @@ from core.audit import audit_context, created_changes, log_bulk, not_yet_logged
 from core.models import User
 from core.models_volunteer import Volunteer
 from documents.conflicts import conflict_reasons
-from documents.models import ReviewAssignment, ReviewBlock, Reviewer
+from documents.models import Review, ReviewAssignment, ReviewBlock, Reviewer
 
 #: Different reviewers every team should have per document.
 TARGET = 3
@@ -187,12 +187,24 @@ class Proposal:
         return len(self.pairs)
 
 
-def _existing(config, conflicted=None) -> dict:
+def _declared_conflicts(config) -> dict:
+    """``{user pk: {team pk}}``: the conflicts reviewers declared on ``config`` and an organizer
+    has not cleared. Such a reviewer cannot open that team's review, confirmed or not."""
+    declared: dict = {}
+    for user_pk, team_pk in Review.objects.filter(
+        submission__document=config, conflict_declared_at__isnull=False
+    ).values_list("reviewer_id", "submission__team_id"):
+        declared.setdefault(user_pk, set()).add(team_pk)
+    return declared
+
+
+def _existing(config, conflicted, declared) -> dict:
     """``{team pk: {reviewer pk}}`` already assigned on any section; an all-teams row covers
-    every team. A reviewer with a conflict of interest the host did not confirm is left out
-    of that team (they are skipped there), so they do not count toward the target.
-    ``conflicted`` (``{reviewer pk: {team pk: reasons}}``) is what the caller already computed;
-    the others are computed here."""
+    every team. A reviewer with a conflict of interest the host did not confirm, or one they
+    declared themselves, is left out of that team (they are skipped there), so they do not
+    count toward the target. ``conflicted`` (``{reviewer pk: {team pk: reasons}}``) is what the
+    caller already computed; the others are computed here. ``declared``: as
+    ``_declared_conflicts``."""
     rows = list(
         ReviewAssignment.objects.filter(review_block__document=config).values_list(
             "reviewer_id", "team_id", "conflict_confirmed", "reviewer__user"
@@ -214,8 +226,10 @@ def _existing(config, conflicted=None) -> dict:
     covered: dict = {team: set() for team in league_teams}
     for reviewer_id, team_id, _confirmed, _user in rows:
         for team in league_teams if team_id is None else [team_id]:
-            if team in covered and (
-                team not in skipped[reviewer_id] or (reviewer_id, team) in confirmed
+            if (
+                team in covered
+                and team not in declared.get(user_of[reviewer_id], ())
+                and (team not in skipped[reviewer_id] or (reviewer_id, team) in confirmed)
             ):
                 covered[team].add(reviewer_id)
     return covered
@@ -237,10 +251,14 @@ def build_proposal(config) -> Proposal:
     conflicted: dict = {}  # reviewer pk -> {team pk: reasons}
     for reviewer, _volunteer in pairs:
         conflicted[reviewer.pk] = conflict_reasons(reviewer.user, league, teams)
+    declared = _declared_conflicts(config)
+    for reviewer, _volunteer in pairs:
+        for team_pk in declared.get(reviewer.user_id, ()):
+            conflicted[reviewer.pk].setdefault(team_pk, []).append("declared a conflict")
     eligible = {
         team.pk: {c.key for c in candidates if team.pk not in conflicted[c.key]} for team in teams
     }
-    existing = _existing(config, conflicted)
+    existing = _existing(config, conflicted, declared)
     result = plan([t.pk for t in teams], candidates, eligible, existing)
 
     team_by_pk = {t.pk: t for t in teams}
