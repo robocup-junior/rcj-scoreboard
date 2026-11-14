@@ -19,7 +19,7 @@ pytestmark = pytest.mark.django_db
 
 
 def settings_url(tournament):
-    return reverse("tournament:setup_inspection", kwargs={"slug": tournament.slug})
+    return reverse("inspection:setup", kwargs={"slug": tournament.slug})
 
 
 def command(client, tournament, **data):
@@ -84,18 +84,11 @@ class TestPage:
             )
         assert f'<option value="{entry.pk}" selected>' in selectors[0]
 
-    # clause: IN-03.3
-    def test_introduction_has_one_inspection_link(self, host_client, league, entry):
-        page = host_client.get(settings_url(league.tournament)).content.decode()
-        introduction = re.search(r'<p class="text-muted">(.*?)</p>', page, re.S).group(1)
-        inspection_links = re.findall(r'<a href="([^"]*)">Inspection page</a>', introduction)
-        assert inspection_links == [settings_url(league.tournament)]
-
     # clause: INS-16.11c
     def test_the_setup_page_links_to_manage_checklists(self, host_client, league, entry):
         tournament = league.tournament
         page = host_client.get(settings_url(tournament)).content.decode()
-        checklists_url = reverse("soccer:inspection_checklists", kwargs={"slug": tournament.slug})
+        checklists_url = reverse("inspection:checklists", kwargs={"slug": tournament.slug})
         assert re.findall(r'<a href="([^"]*)">Manage checklists</a>', page) == [checklists_url]
         assert host_client.get(checklists_url).status_code == 200
 
@@ -109,7 +102,7 @@ class TestPage:
         for pk, row in rows:
             point = InspectionPoint.objects.get(pk=pk)
             url = reverse(
-                "soccer:inspection_checklist_edit",
+                "inspection:checklist_edit",
                 kwargs={
                     "slug": league.tournament.slug,
                     "pk": point.checklist_id,

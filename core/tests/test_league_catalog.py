@@ -118,9 +118,7 @@ class TestChecklistPreselect:
     """The add row of the Inspection page starts on the league's own checklist."""
 
     def _default(self, host_client, tournament, league):
-        response = host_client.get(
-            reverse("tournament:setup_inspection", kwargs={"slug": tournament.slug})
-        )
+        response = host_client.get(reverse("inspection:setup", kwargs={"slug": tournament.slug}))
         block = next(b for b in response.context["blocks"] if b["league"] == league)
         return block["default_checklist"]
 

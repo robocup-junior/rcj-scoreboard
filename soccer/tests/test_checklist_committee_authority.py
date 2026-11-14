@@ -45,7 +45,7 @@ def test_committee_changes_only_its_own_sports_live_checklist(
     client.force_login(make_caller(f"{caller_sport}.committee", tournament))
     if operation == "edit":
         url = reverse(
-            "soccer:inspection_checklist_edit", kwargs={"slug": tournament.slug, "pk": checklist.pk}
+            "inspection:checklist_edit", kwargs={"slug": tournament.slug, "pk": checklist.pk}
         )
         posted = {
             "action": "update_item",
@@ -61,7 +61,7 @@ def test_committee_changes_only_its_own_sports_live_checklist(
             f"{target_sport} replacement",
         )
         url = reverse(
-            "soccer:inspection_checklist_delete",
+            "inspection:checklist_delete",
             kwargs={"slug": tournament.slug, "pk": checklist.pk},
         )
         posted = {"replacement": replacement.pk}
@@ -102,23 +102,19 @@ def test_foreign_type_remains_a_reusable_source_for_only_the_callers_own_points(
     other_point = InspectionPointFactory(league=other_league, checklist=old)
     InspectionPointFactory(league=other_league, checklist=source, name="Foreign usage")
     client.force_login(make_caller(f"{caller_sport}.committee", tournament))
-    detail = reverse(
-        "soccer:inspection_checklist_edit", kwargs={"slug": tournament.slug, "pk": source.pk}
-    )
+    detail = reverse("inspection:checklist_edit", kwargs={"slug": tournament.slug, "pk": source.pk})
     page = client.get(detail)
     assert page.status_code == 200 and b"Shared rules to read" in page.content
     assert page.context["can_change"] is False
     assert b'class="border-0 p-0 m-0" disabled' in page.content
     copied = client.post(
-        reverse(
-            "soccer:inspection_checklist_copy", kwargs={"slug": tournament.slug, "pk": source.pk}
-        )
+        reverse("inspection:checklist_copy", kwargs={"slug": tournament.slug, "pk": source.pk})
     )
     assert copied.status_code == 302
     clone = ChecklistTemplate.objects.get(tournament=tournament, name="Reusable source (copy)")
     assert clone.content() == source.content()
     assert not clone.points.exists()
-    settings = reverse("tournament:setup_inspection", kwargs={"slug": tournament.slug})
+    settings = reverse("inspection:setup", kwargs={"slug": tournament.slug})
     assert client.get(settings, {"assign": source.pk}).status_code == 200
     data = {"action": "assign", "assign_checklist": source.pk, "target": "existing"}
     assert client.post(settings, {**data, "existing": own_point.pk}).status_code == 302
@@ -146,8 +142,8 @@ def test_shared_mutation_needs_every_attached_league_including_inactive(
     before = item.label
     replacement = seed_checklist(tournament, "vision", "Replacement")
     client.force_login(make_caller(role, tournament))
-    name = "inspection_checklist_edit" if operation == "edit" else "inspection_checklist_delete"
-    path = reverse(f"soccer:{name}", kwargs={"slug": tournament.slug, "pk": checklist.pk})
+    name = "checklist_edit" if operation == "edit" else "checklist_delete"
+    path = reverse(f"inspection:{name}", kwargs={"slug": tournament.slug, "pk": checklist.pk})
     data = (
         {"action": "update_item", "item": item.pk, "label": "Changed", "active": "1"}
         if operation == "edit"
@@ -184,8 +180,8 @@ def test_unused_checklist_retains_generic_configure_permission(client, role, ope
     item = add_item(checklist, label="Unused item", kind="bool")
     version = checklist.current_version()
     client.force_login(make_caller(role, tournament))
-    name = "inspection_checklist_edit" if operation == "edit" else "inspection_checklist_delete"
-    path = reverse(f"soccer:{name}", kwargs={"slug": tournament.slug, "pk": checklist.pk})
+    name = "checklist_edit" if operation == "edit" else "checklist_delete"
+    path = reverse(f"inspection:{name}", kwargs={"slug": tournament.slug, "pk": checklist.pk})
     data = (
         {"action": "update_item", "item": item.pk, "label": "Editable unused", "active": "1"}
         if operation == "edit"

@@ -79,15 +79,16 @@ def _document_tools(sport: str) -> tuple[Tool, ...]:
     )
 
 
-def _inspection() -> Tool:
-    """The one Inspection settings page (robots per team and inspection points of every league)."""
+def _inspection(sport: str, extra_prefixes: tuple[str, ...] = ()) -> Tool:
+    """The Inspection hub opened for this sport: checklists, setup and the sport's own tabs."""
     return Tool(
         "Inspection",
         "🔍",
-        "How each league's robots are inspected: its inspection points and checklists.",
-        "tournament:setup_inspection",
-        ("tournament:setup_inspection", "soccer:inspection_setup", "soccer:inspection_items"),
+        "How each league's robots are inspected: its checklists, points and settings.",
+        "inspection:hub",
+        ("inspection:", *extra_prefixes),
         Cap.LEAGUE_CONFIGURE,
+        query=f"?sport={sport}",
     )
 
 
@@ -126,7 +127,7 @@ SPORTS: tuple[Sport, ...] = (
                 ("rescue:field",),
                 Cap.LEAGUE_CONFIGURE,
             ),
-            _inspection(),
+            _inspection(League.Type.RESCUE),
             *_document_tools(League.Type.RESCUE),
             _volunteers(League.Type.RESCUE),
         ),
@@ -169,15 +170,7 @@ SPORTS: tuple[Sport, ...] = (
                 ("soccer:award_",),
                 Cap.DOCS_REVIEW,
             ),
-            _inspection(),
-            Tool(
-                "Soccer communication modules",
-                "🔧",
-                "Which communication module (by MAC address) belongs to which team.",
-                "soccer:inspection_modules",
-                ("soccer:inspection_module",),
-                Cap.SOCCER_INSPECT,
-            ),
+            _inspection(League.Type.SOCCER, ("soccer:inspection_module",)),
             *_document_tools(League.Type.SOCCER),
             _volunteers(League.Type.SOCCER),
         ),

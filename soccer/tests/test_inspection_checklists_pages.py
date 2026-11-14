@@ -15,7 +15,9 @@ pytestmark = pytest.mark.django_db
 
 
 def u(name, tournament, **kw):
-    return reverse(f"soccer:{name}", kwargs={"slug": tournament.slug, **kw})
+    return reverse(
+        f"inspection:{name.removeprefix('inspection_')}", kwargs={"slug": tournament.slug, **kw}
+    )
 
 
 def test_list_groups_by_type_and_shows_users(host_client, tournament, league):
@@ -185,10 +187,10 @@ def test_assign_popover_existing_new_and_red_box(host_client, tournament, league
     b = seed_checklist(tournament, "vision", "B")
     point = InspectionPointFactory(league=league, checklist=a)
     page = host_client.get(
-        reverse("tournament:setup_inspection", kwargs={"slug": tournament.slug}), {"assign": b.pk}
+        reverse("inspection:setup", kwargs={"slug": tournament.slug}), {"assign": b.pk}
     ).content.decode()
     assert "Use <em>B</em> for:" in page and "data-assign" in page
-    url = reverse("tournament:setup_inspection", kwargs={"slug": tournament.slug})
+    url = reverse("inspection:setup", kwargs={"slug": tournament.slug})
     host_client.post(
         url,
         {"action": "assign", "assign_checklist": b.pk, "target": "existing", "existing": point.pk},

@@ -282,7 +282,7 @@ CAPABILITIES = {
     "tournament:setup_venue": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:setup_move": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:setup_breaks_add": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
-    "tournament:setup_inspection": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
+    "inspection:setup": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
     "tournament:notification_reminders": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:setup_reminders": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:team_reminders": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
@@ -395,14 +395,13 @@ CAPABILITIES = {
     "soccer:match_reopen": CapabilityRule(Cap.RESULTS_CORRECT, "league"),
     "soccer:match_reopen_confirm": CapabilityRule(Cap.RESULTS_CORRECT, "league"),
     "soccer:dashboard_jump_to_match": CapabilityRule(Cap.RESULTS_ENTER, SOCCER),
-    "soccer:inspection_checklists": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
-    "soccer:inspection_checklist_new": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
-    "soccer:inspection_checklist_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
-    "soccer:inspection_checklist_copy": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
-    "soccer:inspection_checklist_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
+    "inspection:hub": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
+    "inspection:checklists": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
+    "inspection:checklist_new": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
+    "inspection:checklist_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
+    "inspection:checklist_copy": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
+    "inspection:checklist_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
     "soccer:inspection_dashboard": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
-    "soccer:inspection_setup": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
-    "soccer:inspection_items": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "soccer:inspection_scan_robot": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
     "soccer:robot_inspection": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
     "soccer:robot_inspection_clear": CapabilityRule(Cap.SOCCER_INSPECTION_OVERRIDE, "league"),
@@ -1457,8 +1456,6 @@ _WRONG_ABBREV_HANDLER_STATUS = {
     "soccer:league_next_matches": {"GET": 200},  # an empty public display
     "soccer:league_standings": {"GET": 200},  # an empty public league page
     "soccer:inspection_dashboard": {"GET": 200},  # inspection supports rescue too
-    "soccer:inspection_setup": {"GET": 302},  # to the Inspection settings page
-    "soccer:inspection_items": {"GET": 302},
     "soccer:inspection_scan_robot": {"GET": 302},  # missing MAC bounces to dashboard
     # Invalid forms redirect before resolving the robot; valid bodies are tested below.
     "soccer:robot_module_register": {"POST": 302},

@@ -1,10 +1,11 @@
-"""Inspection settings: every league's robots per team and inspection points on one page (INS-B).
+"""The Setup tab of the inspection hub: every league's robots per team, what a missing inspection
+means, and its inspection points on one page.
 
-One implementation inside and outside the setup wizard (INS-4 a): the wizard's Inspection step
-is this page. Each league is one block: "Robots per team", then its points (Point, When,
-Checklist, actions) and "+ Add inspection point". Changes to the points are commands, each its
-own POST that comes back to the league's block; the robots numbers are saved with "Save
-inspection". A change that touches recorded inspections asks first, in a red box.
+One implementation inside and outside the setup wizard: the wizard's Inspection step is this
+page. Each league is one block: "Robots per team", "Missing inspection", then its points (Point,
+When, Checklist, actions) and "+ Add inspection point". Changes to the points are commands, each
+its own POST that comes back to the league's block; the other settings are saved with "Save".
+A change that touches recorded inspections asks first, in a red box.
 """
 
 from django.contrib import messages
@@ -15,9 +16,8 @@ from django.urls import reverse
 from django.views.generic import TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
-from core.mixins import CapabilityRequiredMixin
-from core.roles import Cap
 from inspection import points
+from inspection.hub import InspectionTabMixin
 from inspection.models import (
     ChecklistTemplate,
     Inspection,
@@ -25,29 +25,20 @@ from inspection.models import (
     LeagueInspection,
     Robot,
 )
+from inspection.sports import hooks_for
 
 
-class InspectionSettingsView(TournamentLockedPostMixin, CapabilityRequiredMixin, TemplateView):
-    required_caps = Cap.LEAGUE_CONFIGURE
-    template_name = "setup/inspection.html"
+class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, TemplateView):
+    template_name = "inspection/setup.html"
+    active_tab = "setup"
 
     # -- what the page shows -------------------------------------------------------------
 
-    def _leagues(self):
-        """The tournament's leagues the caller may configure."""
-        return [
-            league
-            for league in self.tournament.leagues.select_related("inspection_setup").order_by(
-                "order", "name"
-            )
-            if Cap.LEAGUE_CONFIGURE in self.staff.caps(league)
-        ]
-
     def _league(self, abbrev):
-        return next((lg for lg in self._leagues() if lg.abbrev == abbrev), None)
+        return next((lg for lg in self.leagues() if lg.abbrev == abbrev), None)
 
     def _blocks(self, *, confirm=None, add=None):
-        leagues = self._leagues()
+        leagues = self.leagues()
         all_points = list(
             InspectionPoint.objects.filter(league__in=leagues, active=True).select_related(
                 "checklist"
@@ -79,6 +70,9 @@ class InspectionSettingsView(TournamentLockedPostMixin, CapabilityRequiredMixin,
                         "checklist_label": points.checklist_label(point.checklist)
                         if point.checklist
                         else "",
+                        "edit_url": self._edit_url(point.checklist_id)
+                        if point.checklist_id
+                        else "",
                         "shared_with": shared if len(shared) > 1 else [],
                     }
                 )
@@ -102,6 +96,12 @@ class InspectionSettingsView(TournamentLockedPostMixin, CapabilityRequiredMixin,
             )
         return blocks
 
+    def _edit_url(self, pk):
+        return (
+            reverse("inspection:checklist_edit", kwargs={"slug": self.tournament.slug, "pk": pk})
+            + self.sport_query()
+        )
+
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx.setdefault("blocks", self._blocks())
@@ -109,13 +109,14 @@ class InspectionSettingsView(TournamentLockedPostMixin, CapabilityRequiredMixin,
         ctx["on_missing_choices"] = LeagueInspection.OnMissing.choices
         ctx["page_url"] = self._page_url()
         ctx["assign"] = self._assign_context()
-        ctx["checklists_url"] = reverse(
-            "soccer:inspection_checklists", kwargs={"slug": self.tournament.slug}
+        ctx["checklists_url"] = (
+            reverse("inspection:checklists", kwargs={"slug": self.tournament.slug})
+            + self.sport_query()
         )
         return ctx
 
     def _assign_context(self):
-        """The "Assign this checklist" pop-over (INS-18) when arriving with ``?assign=<id>``."""
+        """The "Assign this checklist" pop-over when arriving with ``?assign=<id>``."""
         raw = self.request.GET.get("assign") or self.request.POST.get("assign_checklist")
         if not (raw or "").isdigit():
             return None
@@ -124,7 +125,7 @@ class InspectionSettingsView(TournamentLockedPostMixin, CapabilityRequiredMixin,
         ).first()
         if checklist is None:
             return None
-        leagues = [lg for lg in self._leagues() if points.is_inspectable(lg)]
+        leagues = [lg for lg in self.leagues() if points.is_inspectable(lg)]
         existing = [
             (p.pk, f"{p.league.abbrev} · {p.name}")
             for p in InspectionPoint.objects.filter(league__in=leagues, active=True).select_related(
@@ -134,7 +135,8 @@ class InspectionSettingsView(TournamentLockedPostMixin, CapabilityRequiredMixin,
         return {"checklist": checklist, "points": existing, "leagues": leagues}
 
     def _page_url(self, abbrev=""):
-        url = reverse("tournament:setup_inspection", kwargs={"slug": self.tournament.slug})
+        url = reverse("inspection:setup", kwargs={"slug": self.tournament.slug})
+        url += self.sport_query()
         return f"{url}#insp-{abbrev}" if abbrev else url
 
     def _render(self, *, confirm=None, add=None):
@@ -184,7 +186,8 @@ class InspectionSettingsView(TournamentLockedPostMixin, CapabilityRequiredMixin,
                 )
             except points.PointError as exc:
                 messages.error(request, str(exc))
-                return redirect(f"{self._page_url()}?assign={checklist.pk}")
+                sep = "&" if "?" in self._page_url() else "?"
+                return redirect(f"{self._page_url()}{sep}assign={checklist.pk}")
             self._warn_pregame(request, league, point)
             messages.success(request, f"Added {point.name} to {league.abbrev}.")
             return self._back(league)
@@ -192,7 +195,7 @@ class InspectionSettingsView(TournamentLockedPostMixin, CapabilityRequiredMixin,
             InspectionPoint.objects.filter(
                 pk=int(request.POST.get("existing") or 0),
                 active=True,
-                league__in=self._leagues(),
+                league__in=self.leagues(),
             )
             .select_related("league", "checklist")
             .first()
@@ -237,14 +240,14 @@ class InspectionSettingsView(TournamentLockedPostMixin, CapabilityRequiredMixin,
         return self._back(league)
 
     def _warn_pregame(self, request, league, point):
-        """A point "before each match" puts today's matches in front of the desk: say how many."""
+        """A point "before each occasion" puts today's matches or runs in front of the desk: the
+        sport says how many (``InspectionHooks.before_each_warning``)."""
         if point.moment != InspectionPoint.Moment.BEFORE_EACH:
             return
-        from soccer.inspection_gate import pregame_matches_today, pregame_warning_text
-
-        count = pregame_matches_today(league)
-        if count:
-            messages.warning(request, pregame_warning_text(count))
+        hooks = hooks_for(league.league_type)
+        text = hooks.before_each_warning(league) if hooks is not None else None
+        if text:
+            messages.warning(request, text)
 
     def _set_checklist(self, request, league):
         point = self._point(request, league)
@@ -305,7 +308,7 @@ class InspectionSettingsView(TournamentLockedPostMixin, CapabilityRequiredMixin,
 
     def _save_robots(self, request):
         """Validate every number first, then save: a refused save changes nothing."""
-        leagues = self._leagues()
+        leagues = self.leagues()
         inspected = [lg for lg in leagues if getattr(lg, "inspection_setup", None)]
         changes, missing, problems = [], [], []
         for league in inspected:
@@ -352,13 +355,11 @@ class InspectionSettingsView(TournamentLockedPostMixin, CapabilityRequiredMixin,
             f"{total - len(inspected)} with no inspections.",
         )
         if surplus is not None:  # robots above the new number: offer to remove them
-            messages.warning(
-                request, "Some robots are now above the profile. You can remove them here."
-            )
-            return redirect(
-                reverse(
-                    "soccer:inspection_surplus_robots",
-                    kwargs={"slug": self.tournament.slug, "abbrev": surplus.abbrev},
+            hooks = hooks_for(surplus.league_type)
+            url = hooks.surplus_robots_url(surplus) if hooks is not None else None
+            if url:
+                messages.warning(
+                    request, "Some robots are now above the profile. You can remove them here."
                 )
-            )
+                return redirect(url)
         return redirect(self._page_url())

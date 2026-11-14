@@ -83,6 +83,9 @@
     <a class="side-item{% if nav_section_key == 'cabinet' %} active{% endif %}" href="{% url 'cabinet:browse' slug=tournament.slug %}">
       <span class="icon">▥</span><span>Cabinet</span>
     </a>
+    <a class="side-item{% if nav_section_key == 'inspection' %} active{% endif %}" href="{% url 'inspection:hub' slug=tournament.slug %}">
+      <span class="icon">⌕</span><span>Inspection</span>
+    </a>
   {% endif %}
   {% if nav_my_matches_url %}
     <a class="side-item{% if nav_section_key == 'my_matches' %} active{% endif %}" href="{{ nav_my_matches_url }}">

@@ -28,6 +28,7 @@ from core.nav_sections import SHARED_NAMESPACES, resolve_section
 from core.roles import Cap
 from core.scopes import is_linked_referee, staff_snapshot, tournaments_visible_to
 from core.sports import STAGES_PREFETCH, page_sport, sport_tree
+from inspection.sports import extra_tab_views
 
 logger = logging.getLogger(__name__)
 
@@ -68,14 +69,20 @@ _EMPTY_NAV = {
 
 
 def _shared_page_sport(request, match, league) -> str | None:
-    """The sport of a documents or Cabinet page: its ``?sport=``, else the sport of the league
-    its URL names (``league``, already found; a team folder: the team's league); None for a
-    page about the whole tournament."""
-    if match is None or match.namespace not in SHARED_NAMESPACES:
+    """The sport of a documents, Cabinet or inspection page: its ``?sport=``, else the sport of
+    the league its URL names (``league``, already found; a team folder: the team's league); None
+    for a page about the whole tournament. A sport's own tab of the inspection hub (soccer's
+    Modules) is that sport's page."""
+    if match is None:
+        return None
+    own_tab_sport = extra_tab_views().get(match.view_name)
+    if match.namespace not in SHARED_NAMESPACES and own_tab_sport is None:
         return None
     sport = request.GET.get("sport") or match.kwargs.get("sport")
     if sport in League.Type.values:
         return sport
+    if own_tab_sport is not None:
+        return own_tab_sport
     if league is not None:
         return league.league_type
     team_pk = match.kwargs.get("team_pk")

@@ -115,9 +115,7 @@ def test_editing_copy_keeps_old_inspection_version(tournament):
 
 
 def test_template_flow_copies_from_the_library(host_client, tournament):
-    url = reverse(
-        "soccer:inspection_checklist_new", kwargs={"slug": tournament.slug, "kind": "template"}
-    )
+    url = reverse("inspection:checklist_new", kwargs={"slug": tournament.slug, "kind": "template"})
     page = host_client.get(url).content.decode()
     assert "no checklist templates yet" in page and LIBRARY not in page
     import_bundled()
@@ -130,9 +128,7 @@ def test_template_flow_copies_from_the_library(host_client, tournament):
 
 
 def test_empty_library_links_site_admins_to_it(admin_client, tournament):
-    url = reverse(
-        "soccer:inspection_checklist_new", kwargs={"slug": tournament.slug, "kind": "template"}
-    )
+    url = reverse("inspection:checklist_new", kwargs={"slug": tournament.slug, "kind": "template"})
     page = admin_client.get(url).content.decode()
     assert LIBRARY in page
 
@@ -167,9 +163,7 @@ def test_update_from_library_needs_a_source(tournament):
 def test_editor_button_updates_the_copy(host_client, tournament):
     import_bundled()
     [copy] = copy_to_tournament([site_rows().get(name="Rescue Maze")], tournament)
-    url = reverse(
-        "soccer:inspection_checklist_edit", kwargs={"slug": tournament.slug, "pk": copy.pk}
-    )
+    url = reverse("inspection:checklist_edit", kwargs={"slug": tournament.slug, "pk": copy.pk})
     assert "Update from the library" in host_client.get(url).content.decode()
     item = copy.items.get(key="size_cm")
     item.limit = 99
@@ -178,9 +172,7 @@ def test_editor_button_updates_the_copy(host_client, tournament):
     assert response.status_code == 302
     assert copy.items.get(key="size_cm").limit == 25.0
     blank = ChecklistTemplateFactory(tournament=tournament)
-    other = reverse(
-        "soccer:inspection_checklist_edit", kwargs={"slug": tournament.slug, "pk": blank.pk}
-    )
+    other = reverse("inspection:checklist_edit", kwargs={"slug": tournament.slug, "pk": blank.pk})
     assert "Update from the library" not in host_client.get(other).content.decode()
     assert host_client.post(other, {"action": "update_from_library"}).status_code == 400
 

@@ -1,11 +1,12 @@
-"""The tournament's Soccer tile for inspection says where inspection is set up (per league)."""
+"""The Soccer and Rescue tools list the inspection hub, opened for their own sport."""
+
+import pytest
 
 from core.sports import SPORTS_BY_KEY
 
 
-def test_inspection_tile_says_it_is_per_league_and_links_to_the_leagues():
-    tile = next(
-        t for t in SPORTS_BY_KEY["soccer"].tools if t.url_name == "tournament:setup_inspection"
-    )
+@pytest.mark.parametrize("sport", ["soccer", "rescue"])
+def test_inspection_tool_opens_the_hub_for_its_sport(sport):
+    tile = next(t for t in SPORTS_BY_KEY[sport].tools if t.url_name == "inspection:hub")
     assert tile.label == "Inspection"
-    assert tile.url_name == "tournament:setup_inspection"
+    assert tile.query == f"?sport={sport}"

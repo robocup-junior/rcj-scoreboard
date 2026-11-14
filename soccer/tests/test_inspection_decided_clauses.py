@@ -19,7 +19,9 @@ pytestmark = pytest.mark.django_db
 
 
 def u(name, tournament, **kw):
-    return reverse(f"soccer:{name}", kwargs={"slug": tournament.slug, **kw})
+    return reverse(
+        f"inspection:{name.removeprefix('inspection_')}", kwargs={"slug": tournament.slug, **kw}
+    )
 
 
 @pytest.fixture

@@ -414,14 +414,6 @@ class TestPages:
             name, kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, **extra}
         )
 
-    def test_the_old_profile_address_goes_to_the_inspection_page(self, host_client, league):
-        resp = host_client.get(self.url("soccer:inspection_setup", league))
-        assert resp.status_code == 302
-        assert resp.url == (
-            reverse("tournament:setup_inspection", kwargs={"slug": league.tournament.slug})
-            + f"#insp-{league.abbrev}"
-        )
-
     def test_record_and_review_an_entry_robot(self, inspector_client, league):
         LeagueInspectionFactory(league=league, category="entry_sk", robots_per_team=1)
         team = TeamFactory(league=league)

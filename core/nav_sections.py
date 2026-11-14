@@ -2,7 +2,7 @@
 
 One table, read by ``core.context_processors.nav``, so the topbar crumb and the highlighted
 sidebar item agree on every nested page. ``landing`` must be reversible from the tournament
-slug alone; sections without such a page (inspection) carry ``None`` and render as
+slug alone; sections without such a page (volunteer request) carry ``None`` and render as
 plain text.
 """
 
@@ -32,7 +32,7 @@ _STAFF = Section("staff", "Volunteer Accounts", "tournament:staff_roles")
 _MAIL = Section("mail", "Messages", "tournament:mail_outgoing")
 _ACTIVITY = Section("activity", "Activity", "tournament:activity")
 _FIELDS = Section("fields", "Fields", "tournament:field_list_all")
-_INSPECTION = Section("inspection", "Inspection", None)
+_INSPECTION = Section("inspection", "Inspection", "inspection:hub")
 _RESULTS = Section("results", "Enter results", "soccer:results_entry")
 _SETTINGS = Section("settings", "Settings", "tournament:edit")
 _CALENDAR = Section("calendar", "Calendar", "tournament:calendar")
@@ -87,10 +87,11 @@ _PREFIXES: tuple[tuple[str, Section], ...] = (
 
 # Pages every sport shares: they follow the sport (``?sport=`` or the page's league); without one
 # they belong to the tournament-level entry.
-SHARED_NAMESPACES = ("documents", "cabinet")
+SHARED_NAMESPACES = ("documents", "cabinet", "inspection")
 _SHARED: tuple[tuple[str, Section], ...] = (
     ("documents:", _DOCUMENTS),
     ("cabinet:", _CABINET),
+    ("inspection:", _INSPECTION),
 )
 _BY_SPORT = {"rescue": _RESCUE, "soccer": _SOCCER}
 

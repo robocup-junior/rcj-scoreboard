@@ -1,0 +1,13 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load ui %}
+
+{% block page_title %}Inspection · {% endblock %}
+{% block tournament_heading %}Inspection{% endblock %}
+
+{% block tournament_content %}
+{% page_tabs tabs label="Inspection" %}
+
+{% card title="Inspections" %}
+  {% card_empty "Recording and status of inspections come to this tab next. Set up what is inspected on the Setup tab and the lists to check against on the Checklists tab." %}
+{% endcard %}
+{% endblock %}

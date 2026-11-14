@@ -10,9 +10,11 @@ from __future__ import annotations
 import datetime
 
 from django.db.models import F, Q
+from django.urls import reverse
 from django.utils import timezone
 
 from core.models import tournament_tz
+from core.roles import Cap
 from inspection.models import LeagueInspection
 from inspection.rules import Need, Request, occasion_clearances
 from inspection.service import (
@@ -21,7 +23,7 @@ from inspection.service import (
     robots_per_team,
     tournament_today,
 )
-from inspection.sports import Occasion
+from inspection.sports import ExtraTab, Occasion
 from soccer.models import Match
 
 SPORT = "soccer"
@@ -241,6 +243,20 @@ class SoccerHooks:
     """Soccer's occasions: the matches of a team (``match:<pk>``)."""
 
     has_before_each = True
+    # The module registry is soccer's own page, shown as a tab of the inspection hub.
+    extra_tabs = (ExtraTab("modules", "Modules", "soccer:inspection_modules", Cap.SOCCER_INSPECT),)
+
+    @staticmethod
+    def before_each_warning(league) -> str | None:
+        count = pregame_matches_today(league)
+        return pregame_warning_text(count) if count else None
+
+    @staticmethod
+    def surplus_robots_url(league) -> str:
+        return reverse(
+            "soccer:inspection_surplus_robots",
+            kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
+        )
 
     @staticmethod
     def _occasion(match) -> Occasion:

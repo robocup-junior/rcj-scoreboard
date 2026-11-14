@@ -112,8 +112,8 @@ class TestDashboard:
         assert f'"{robot_url(team)}"' in host_page
         assert modules_url(profile.league.tournament) in host_page
         assert (
-            reverse("tournament:setup_inspection", kwargs={"slug": profile.league.tournament.slug})
-            + f"#insp-{profile.league.abbrev}"
+            reverse("inspection:setup", kwargs={"slug": profile.league.tournament.slug})
+            + f"?sport=soccer#insp-{profile.league.abbrev}"
             in host_page
         )
         junk = html(inspector_client.get(url, {"date": "junk"}))
@@ -144,11 +144,10 @@ class TestDashboard:
         client = client_for("host") if configurer else inspector_client
         page = html(client.get(league_url("soccer:inspection_dashboard", league)))
         assert "No inspection points for this league." in page
-        settings_url = reverse(
-            "tournament:setup_inspection", kwargs={"slug": league.tournament.slug}
-        )
+        settings_url = reverse("inspection:setup", kwargs={"slug": league.tournament.slug})
         assert (
-            f'<a href="{settings_url}#insp-{league.abbrev}">Add an inspection point' in page
+            f'<a href="{settings_url}?sport=soccer#insp-{league.abbrev}">Add an inspection point'
+            in page
         ) is (configurer)
         assert ("Ask an organizer of the tournament" in page) is not configurer
 
@@ -782,7 +781,7 @@ class TestNavigation:
 
     def test_profile_setup_link_is_host_only(self, client_for, league):
         detail = league_url("tournament:league_detail", league)
-        setup = reverse("tournament:setup_inspection", kwargs={"slug": league.tournament.slug})
+        setup = reverse("inspection:setup", kwargs={"slug": league.tournament.slug})
         assert setup in html(client_for("host").get(detail))
         assert setup not in html(client_for("scorer").get(detail))
 

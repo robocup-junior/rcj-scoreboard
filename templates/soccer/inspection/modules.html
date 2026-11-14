@@ -1,33 +1,29 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load nav_extras static %}
+{% load nav_extras static ui %}
 
-{% block page_title %}Soccer Communication Modules · {% endblock %}
-{% block tournament_heading %}
-  Soccer communication modules <span class="muted">· {{ modules|length }}</span>
-{% endblock %}
+{% block page_title %}Modules · Inspection · {% endblock %}
+{% block tournament_heading %}Inspection{% endblock %}
 
 {% block tournament_content %}
+{% page_tabs tabs label="Inspection" %}
 {% include "_error_summary.html" %}
 {% if "soccer.modules.manage" in caps %}
-<div class="panel mb-3">
-  <div class="panel-head">
-    <div class="panel-title">Register a module</div>
-  </div>
-  <form method="post" novalidate class="panel-body">
+{% card title="Register a module" %}
+  <form method="post" novalidate>
     {% csrf_token %}
     <div class="form-grid">
       {{ form }}
     </div>
     <button type="submit" class="btn btn-primary btn-sm">Add / save module</button>
   </form>
-</div>
+{% endcard %}
 {% else %}
 <p class="muted">The soccer committee registers modules; assign them to robots from a robot's inspection page.</p>
 {% endif %}
 
 <div class="panel" id="module-registry">
   <div class="panel-head">
-    <div class="panel-title">Modules</div>
+    <div class="panel-title">Modules <span class="muted">· {{ modules|length }}</span></div>
     <div class="module-search" role="search">
       <input type="search"
              id="module-search-input"

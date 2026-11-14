@@ -42,7 +42,7 @@ def _add(host_client, league, moment):
         tournament=league.tournament, name=f"{league.name} checklist"
     ).first() or seed_league_checklist(league, "infrared")
     return host_client.post(
-        reverse("tournament:setup_inspection", kwargs={"slug": league.tournament.slug}),
+        reverse("inspection:setup", kwargs={"slug": league.tournament.slug}),
         {
             "action": "add_point",
             "league": league.abbrev,

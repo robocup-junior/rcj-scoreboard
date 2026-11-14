@@ -1,17 +1,17 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load ui %}
 {% comment %}
-  Inspection settings (soccer.views.inspection_settings.InspectionSettingsView), the wizard's
-  Inspection step and the same page outside the wizard: one block per league, its robots per
-  team and its inspection points (INS-B). Point changes are their own POSTs back to the league's
-  block; "Save" saves the robots numbers.
+  The Setup tab (inspection.setup_views.InspectionSetupView), the wizard's Inspection step and the
+  same page outside the wizard: one block per league, its robots per team, what a missing
+  inspection means and its inspection points. Point changes are their own POSTs back to the
+  league's block; "Save" saves the robots numbers.
 {% endcomment %}
-{% block page_title %}Inspection · {% endblock %}
+{% block page_title %}Setup · Inspection · {% endblock %}
 {% block tournament_heading %}Inspection{% endblock %}
 
 {% block tournament_content %}
-<p class="text-muted">Choose how each league's robots are inspected: its inspection points say when a robot is checked (once, every tournament day, before each match) and against which checklist. Everything stays editable later on the <a href="{{ page_url }}">Inspection page</a>. <a href="{{ checklists_url }}">Manage checklists</a>.</p>
-
-<p class="text-muted">Default values pending review.</p>
+{% page_tabs tabs label="Inspection" %}
+<p class="text-muted">Choose how each league's robots are inspected: its inspection points say when a robot is checked (once, every tournament day, before each match) and against which checklist. Everything stays editable later on this tab. <a href="{{ checklists_url }}">Manage checklists</a>.</p>
 
 {% if assign %}
 <div class="alert alert-info" role="dialog" aria-label="Assign this checklist" data-assign>
@@ -68,7 +68,7 @@
                 <input type="hidden" name="action" value="remove_point">
                 <button type="submit" class="btn btn-danger btn-sm" data-confirm-ok>Switch off</button>
               {% endif %}
-              <a class="btn btn-outline-secondary btn-sm" href="{{ page_url }}?back=1#insp-{{ league.abbrev }}" data-confirm-cancel>Cancel</a>
+              <a class="btn btn-outline-secondary btn-sm" href="{{ page_url }}#insp-{{ league.abbrev }}" data-confirm-cancel>Cancel</a>
             </form>
           </div>
         {% endif %}
@@ -101,7 +101,7 @@
                   {% if row.shared_with %}<span class="text-muted small">used by {{ row.shared_with|join:", " }}</span>{% endif %}
                 </td>
                 <td class="text-nowrap">
-                  {% if row.point.checklist_id %}<a href="{% url 'soccer:inspection_checklist_edit' slug=tournament.slug pk=row.point.checklist_id %}">Edit checklist</a> &middot; {% endif %}
+                  {% if row.edit_url %}<a href="{{ row.edit_url }}">Edit checklist</a> &middot; {% endif %}
                   {% if row.records %}<span class="pill mute" data-records>{{ row.records }} inspection{{ row.records|pluralize }} recorded</span> &middot; {% endif %}
                   <form method="post" class="d-inline">
                     {% csrf_token %}
@@ -138,7 +138,7 @@
               {% endfor %}
             </select>
             <button type="submit" class="btn btn-primary btn-sm">Add</button>
-            <a class="btn btn-outline-secondary btn-sm" href="{{ page_url }}?back=1#insp-{{ league.abbrev }}">Cancel</a>
+            <a class="btn btn-outline-secondary btn-sm" href="{{ page_url }}#insp-{{ league.abbrev }}">Cancel</a>
             {% if add.error %}<span class="text-danger small align-self-center" role="alert" data-add-error>{{ add.error }}</span>{% endif %}
           </form>
         </details>

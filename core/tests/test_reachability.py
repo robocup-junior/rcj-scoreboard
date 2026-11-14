@@ -213,23 +213,23 @@ UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
         ("onstage.committee-private", "onstage.committee-public"),
         "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
     ),
-    "soccer:inspection_checklists": (
+    "inspection:checklists": (
         ("onstage.committee-private", "onstage.committee-public"),
         "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
     ),
-    "soccer:inspection_checklist_new": (
+    "inspection:checklist_new": (
         ("onstage.committee-private", "onstage.committee-public"),
         "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
     ),
-    "soccer:inspection_checklist_edit": (
+    "inspection:checklist_edit": (
         ("onstage.committee-private", "onstage.committee-public"),
         "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
     ),
-    "soccer:inspection_checklist_delete": (
+    "inspection:checklist_delete": (
         ("onstage.committee-private", "onstage.committee-public"),
         "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
     ),
-    "tournament:setup_inspection": (
+    "inspection:setup": (
         ("onstage.committee-private", "onstage.committee-public"),
         "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
     ),

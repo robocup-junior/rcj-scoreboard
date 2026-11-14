@@ -11,20 +11,20 @@ from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
-from django.urls import reverse
 from django.utils import timezone
 from django.views.generic import TemplateView, View
 
 from core.archive_views import TournamentLockedPostMixin
 from core.crud import FormPageMixin
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
-from core.models import Team, tournament_tz
+from core.models import League, Team, tournament_tz
 from core.nav import safe_next_url
 from core.roles import Cap, Sport
 from inspection.checklists import checklist_for as checklist_for_league
 from inspection.checklists import point_for_recording, rulebook_criteria
 from inspection.criteria import BATTERY, CHOICE, describe_battery
 from inspection.forms import PhotoForm, build_inspection_form_class
+from inspection.hub import tab_bar
 from inspection.models import (
     ChecklistTemplate,
     Inspection,
@@ -65,17 +65,6 @@ def _requested_date(request, today):
 
 def _form_error_text(form):
     return "; ".join(e for errors in form.errors.values() for e in errors)
-
-
-class _InspectionSettingsRedirect(CapabilityRequiredMixin, LeagueScopedMixin, View):
-    """The old per-league "Inspection profile" and "Checklist items" addresses (INS-4 a): the
-    one Inspection settings page, at this league's block."""
-
-    required_caps = Cap.LEAGUE_CONFIGURE
-
-    def get(self, request, *args, **kwargs):
-        url = reverse("tournament:setup_inspection", kwargs={"slug": self.tournament.slug})
-        return redirect(f"{url}#insp-{self.league.abbrev}")
 
 
 class _NextMatches:
@@ -904,7 +893,8 @@ class _ModuleFormView(CapabilityRequiredMixin, View):
 
 
 class ModuleRegistryView(_ModuleFormView):
-    """The registry: inspectors read it, the committee registers and edits."""
+    """The registry, the Modules tab of the inspection hub: inspectors read it, the committee
+    registers and edits."""
 
     template_name = "soccer/inspection/modules.html"
     required_caps = {"GET": Cap.SOCCER_INSPECT, "POST": Cap.SOCCER_MODULES_MANAGE}
@@ -913,7 +903,15 @@ class ModuleRegistryView(_ModuleFormView):
         modules = Module.objects.filter(tournament=self.tournament).select_related(
             "robot__team", "team"
         )
-        return super().get_context_data(modules=modules, **kwargs)
+        sport = self.request.GET.get("sport", "")
+        tabs = tab_bar(
+            self.request,
+            self.tournament,
+            self.staff,
+            sport if sport in League.Type.values else "",
+            "modules",
+        )
+        return super().get_context_data(modules=modules, tabs=tabs, **kwargs)
 
 
 class ModuleEditView(FormPageMixin, _ModuleFormView):

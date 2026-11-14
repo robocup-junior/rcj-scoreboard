@@ -29,15 +29,10 @@ pytestmark = pytest.mark.django_db
 
 
 # clause: IN-06.1
-def test_legacy_items_without_profile(host_client, league):
+def test_setup_page_without_profile(host_client, league):
     assert not LeagueInspection.objects.filter(league=league).exists()
-    response = host_client.get(league_url("soccer:inspection_items", league))
-    assert response.status_code == 302
-    assert response.url == (
-        reverse("tournament:setup_inspection", kwargs={"slug": league.tournament.slug})
-        + f"#insp-{league.abbrev}"
-    )
-    assert host_client.get(response.url).status_code == 200
+    response = host_client.get(reverse("inspection:setup", kwargs={"slug": league.tournament.slug}))
+    assert response.status_code == 200
 
 
 # clause: IN-04.4

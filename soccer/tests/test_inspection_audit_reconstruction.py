@@ -69,7 +69,11 @@ SECOND = {
 
 
 def url(name, tournament, **kw):
-    return reverse(f"soccer:{name}", kwargs={"slug": tournament.slug, **kw})
+    if name.startswith("inspection_checklist"):
+        name = f"inspection:{name.removeprefix('inspection_')}"
+    else:
+        name = f"soccer:{name}"
+    return reverse(name, kwargs={"slug": tournament.slug, **kw})
 
 
 def robot_url(team, number=1, name="soccer:robot_inspection"):

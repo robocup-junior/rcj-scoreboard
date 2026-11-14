@@ -21,6 +21,10 @@ def _url(name, tournament, **kwargs):
     return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
 
 
+def _setup_inspection_url(tournament):
+    return reverse("inspection:setup", kwargs={"slug": tournament.slug})
+
+
 @pytest.fixture
 def started(tournament):
     apply_template(tournament, setup_templates.load("rcj-standard"))
@@ -47,7 +51,7 @@ def test_there_are_twelve_steps_and_inspection_and_hand_ins_are_two_of_them():
     keys = list(wizard.KEYS)
     assert keys.index("inspect") + 1 == keys.index("handin") < keys.index("remind")
     assert wizard.step_for_page("documents:hub") == "handin"
-    assert wizard.step_for_page("soccer:inspection_setup") == "inspect"
+    assert wizard.step_for_page("inspection:setup") == "inspect"
     assert wizard.step_for_page("tournament:calendar") == "breaks"
     assert wizard.step_for_page("tournament:entry_list") == "stages"
     assert wizard.step_for_page("tournament:notification_settings") == "remind"
@@ -207,7 +211,7 @@ def _checklist(tournament, name="Entry checklist", template="vision"):
 
 def _add_point(host_client, tournament, league, checklist, name="Check-in", moment="once"):
     return host_client.post(
-        _url("setup_inspection", tournament),
+        _setup_inspection_url(tournament),
         {
             "action": "add_point",
             "league": league.abbrev,
@@ -220,7 +224,7 @@ def _add_point(host_client, tournament, league, checklist, name="Check-in", mome
 
 def test_every_league_gets_a_block_with_an_add_button_rescue_included(host_client, started, two):
     _at(started, "inspect")
-    response = host_client.get(_url("setup_inspection", started))
+    response = host_client.get(_setup_inspection_url(started))
     html = response.content.decode()
     assert "Step 9 of 12: Inspection" in html
     blocks = {b["league"].abbrev: b for b in response.context["blocks"]}
@@ -246,31 +250,23 @@ def test_removing_the_last_point_switches_inspection_off(host_client, started, t
     _add_point(host_client, started, sv, _checklist(started))
     point = sv.inspection_points.get()
     host_client.post(
-        _url("setup_inspection", started),
+        _setup_inspection_url(started),
         {"action": "remove_point", "league": "SV", "point": point.pk},
     )
     assert not LeagueInspection.objects.filter(league=sv).exists()  # V5-19
     assert not sv.inspection_points.exists()
 
 
-def test_the_old_profile_page_goes_to_the_step(host_client, started, two):
-    _at(started, "inspect")
-    url = reverse("soccer:inspection_setup", kwargs={"slug": started.slug, "abbrev": "SV"})
-    response = host_client.get(url)
-    assert response.status_code == 302
-    assert response["Location"] == _url("setup_inspection", started) + "#insp-SV"
-
-
 def test_inspection_warns_when_leagues_were_skipped(host_client, started):
     wizard.mark(started, "leagues", wizard.SKIPPED)
     _at(started, "inspect")
-    html = host_client.get(_url("setup_inspection", started)).content.decode()
+    html = host_client.get(_setup_inspection_url(started)).content.decode()
     assert "wizard-warning" in html and "was skipped" in html
 
 
 def test_the_inspection_page_is_for_those_who_configure_leagues(client_for, started):
     assert_access(
-        client_for, _url("setup_inspection", started), anon=404, viewer=403, scorer=403, host=200
+        client_for, _setup_inspection_url(started), anon=404, viewer=403, scorer=403, host=200
     )
 
 
@@ -419,12 +415,12 @@ def test_a_refused_inspection_save_is_not_reported_as_saved_to_the_wizard(
     sv, _ = two
     _add_point(host_client, started, sv, _checklist(started))
     response = host_client.post(
-        _url("setup_inspection", started),
+        _setup_inspection_url(started),
         {"action": "save_robots", "robots__SV": "11"},
         HTTP_X_REQUESTED_WITH="wizard",
     )
     assert response["X-Wizard-Saved"] == "0"
-    assert response["X-Wizard-Location"] == _url("setup_inspection", started)
+    assert response["X-Wizard-Location"] == _setup_inspection_url(started)
     assert LeagueInspection.objects.get(league=sv).robots_per_team == 2
 
 

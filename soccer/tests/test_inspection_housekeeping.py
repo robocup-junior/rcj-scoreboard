@@ -126,14 +126,14 @@ class TestSurplusRobots:
     def test_lowering_the_profile_redirects_to_the_surplus_page(self, host_client, profile, team):
         RobotFactory(team=team, number=2)
         resp = host_client.post(
-            reverse("tournament:setup_inspection", kwargs={"slug": team.league.tournament.slug}),
+            reverse("inspection:setup", kwargs={"slug": team.league.tournament.slug}),
             {"action": "save_robots", f"robots__{team.league.abbrev}": 1},
         )
         assert resp.status_code == 302 and resp["Location"] == self.surplus_url(team.league)
 
     def test_no_surplus_goes_back_to_the_league(self, host_client, profile, team):
         resp = host_client.post(
-            reverse("tournament:setup_inspection", kwargs={"slug": team.league.tournament.slug}),
+            reverse("inspection:setup", kwargs={"slug": team.league.tournament.slug}),
             {"action": "save_robots", f"robots__{team.league.abbrev}": 3},
         )
         assert resp["Location"] != self.surplus_url(team.league)

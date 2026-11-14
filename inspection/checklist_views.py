@@ -1,6 +1,7 @@
-"""Inspection checklists (W3-C2): the list, create (from a template, as a copy, blank), the item
-editor, copy and delete. Recorded inspections are frozen against a checklist version, so editing
-or deleting never changes a record (deleting only hides the checklist)."""
+"""The Checklists tab of the inspection hub: the tournament's checklists, create (from the site
+library, as a copy, blank), the item editor, copy and delete. Recorded inspections are frozen
+against a checklist version, so editing or deleting never changes a record (deleting only hides
+the checklist)."""
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
@@ -12,11 +13,19 @@ from django.urls import reverse
 from django.views.generic import TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
-from core.mixins import CapabilityRequiredMixin
 from core.models import League
-from core.roles import Cap
+from core.picklists import league_filter_groups
+from core.saved_filters import (
+    FilterSpec,
+    filter_bar_context,
+    leagues_cleaner,
+    resolve_filters,
+    sport_key,
+)
 from inspection import checklists as lists
-from inspection.models import ChecklistTemplate, InspectionPoint
+from inspection.hub import InspectionScopeMixin, InspectionTabMixin
+from inspection.models import ChecklistTemplate, Inspection, InspectionPoint
+from inspection.nav import CHECKLISTS_LIST
 from inspection.templates_lib import (
     copy_one,
     copy_to_tournament,
@@ -32,11 +41,21 @@ SUBLINES = {
 }
 
 
-class _Base(TournamentLockedPostMixin, CapabilityRequiredMixin, TemplateView):
-    required_caps = Cap.LEAGUE_CONFIGURE
+class _EditLink:
+    """The link to a checklist's editor, carrying ``?sport=``."""
 
+    def edit_url(self, pk):
+        return (
+            reverse("inspection:checklist_edit", kwargs={"slug": self.tournament.slug, "pk": pk})
+            + self.sport_query()
+        )
+
+
+class _Base(_EditLink, TournamentLockedPostMixin, InspectionScopeMixin, TemplateView):
     def list_url(self):
-        return self.url("soccer:inspection_checklists")
+        return reverse("inspection:checklists", kwargs={"slug": self.tournament.slug}) + (
+            self.sport_query()
+        )
 
     def checklist(self):
         return get_object_or_404(
@@ -52,23 +71,44 @@ class _Base(TournamentLockedPostMixin, CapabilityRequiredMixin, TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["list_url"] = self.list_url()
-        ctx["settings_url"] = reverse(
-            "tournament:setup_inspection", kwargs={"slug": self.tournament.slug}
+        ctx["settings_url"] = reverse("inspection:setup", kwargs={"slug": self.tournament.slug}) + (
+            self.sport_query()
         )
         return ctx
 
 
-class ChecklistListView(_Base):
+class ChecklistListView(_EditLink, InspectionTabMixin, TemplateView):
     http_method_names = ["get", "head", "options"]
-    template_name = "soccer/inspection/checklists.html"
+    template_name = "inspection/checklists.html"
+    active_tab = "checklists"
+
+    def filter_spec(self, mine):
+        return FilterSpec(
+            key=sport_key(CHECKLISTS_LIST, self.sport),
+            fields={"league": leagues_cleaner(self.tournament, within=mine)},
+            multi=frozenset({"league"}),
+            carry=("sport",),
+        )
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        leagues = list(self.tournament.leagues.order_by("order", "name"))
+        leagues = self.leagues()
+        mine = {league.pk for league in leagues}
+        spec = self.filter_spec(mine)
+        state = resolve_filters(self.request, self.tournament, spec)
+        everything = ChecklistTemplate.objects.filter(tournament=self.tournament, archived=False)
+        if self.sport:
+            everything = everything.filter(sport__in=["", self.sport])
+        shown = everything
+        if "league" in state.values:
+            used = InspectionPoint.objects.filter(
+                league__in=state.values["league"], active=True
+            ).values("checklist")
+            shown = shown.filter(pk__in=used)
         rows = list(
-            ChecklistTemplate.objects.filter(tournament=self.tournament, archived=False)
-            .annotate(item_count=Count("items", distinct=True), latest=Max("versions__number"))
-            .order_by("name")
+            shown.annotate(
+                item_count=Count("items", distinct=True), latest=Max("versions__number")
+            ).order_by("name")
         )
         own_types = [lg.league_type for lg in leagues]
         labels = dict(League.Type.choices)
@@ -78,9 +118,11 @@ class ChecklistListView(_Base):
             row.can_change = lists.can_change(row, self.staff)
             row.all_leagues = bool(leagues) and len(row.users) == len(leagues)
             row.assign_url = (
-                reverse("tournament:setup_inspection", kwargs={"slug": self.tournament.slug})
+                reverse("inspection:setup", kwargs={"slug": self.tournament.slug})
                 + f"?assign={row.pk}"
+                + (f"&sport={self.sport}" if self.sport else "")
             )
+            row.edit_url = self.edit_url(row.pk)
             groups.setdefault(row.sport, []).append(row)
         order = sorted(
             groups,
@@ -95,12 +137,18 @@ class ChecklistListView(_Base):
             kinds=[(k, label, SUBLINES[k]) for k, label in KINDS.items()],
             league_count=len(leagues),
             own_type_label=", ".join(dict.fromkeys(labels[t] for t in own_types if t in labels)),
+            league_groups=league_filter_groups(leagues),
+            selected_leagues=sorted(lg.pk for lg in state.values.get("league", [])),
+            rows=len(rows),
+            **filter_bar_context(
+                spec, state, shown=len(rows), total=everything.count(), noun="checklist"
+            ),
         )
         return ctx
 
 
 class ChecklistCreateView(_Base):
-    template_name = "soccer/inspection/checklist_new.html"
+    template_name = "inspection/checklist_new.html"
 
     @property
     def kind(self):
@@ -151,10 +199,8 @@ class ChecklistCreateView(_Base):
         except (ValueError, TypeError) as exc:
             context = self.get_context_data(form=dict(data.items()), error=str(exc))
             return self.render_to_response(context, status=400)
-        messages.success(
-            request, f"Made {checklist.name}. Assign it to a point on the Inspection page."
-        )
-        return redirect(self.url("soccer:inspection_checklist_edit", pk=checklist.pk))
+        messages.success(request, f"Made {checklist.name}. Assign it to a point on the Setup tab.")
+        return redirect(self.edit_url(checklist.pk))
 
     def _copy_from_library(self, data):
         """A copy of the site library row picked in the form, named ``name`` when given."""
@@ -170,7 +216,7 @@ class ChecklistCreateView(_Base):
 
 
 class ChecklistEditView(_Base):
-    template_name = "soccer/inspection/checklist_edit.html"
+    template_name = "inspection/checklist_edit.html"
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -187,7 +233,7 @@ class ChecklistEditView(_Base):
         return ctx
 
     def _back(self):
-        return redirect(self.url("soccer:inspection_checklist_edit", pk=self.kwargs["pk"]))
+        return redirect(self.edit_url(self.kwargs["pk"]))
 
     def locked_post(self, request, *args, **kwargs):
         checklist = self.checklist()
@@ -224,7 +270,7 @@ class ChecklistCopyView(_Base):
 
 
 class ChecklistDeleteView(_Base):
-    template_name = "soccer/inspection/checklist_delete.html"
+    template_name = "inspection/checklist_delete.html"
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -235,8 +281,6 @@ class ChecklistDeleteView(_Base):
                 "league"
             )
         )
-        from inspection.models import Inspection
-
         records = Inspection.objects.filter(checklist_version__checklist=checklist).count()
         users = lists.used_by(checklist)
         ctx.update(

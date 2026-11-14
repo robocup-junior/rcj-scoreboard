@@ -37,7 +37,7 @@
       {% endif %}
     {% elif "league.configure" in caps %}
       <a class="btn"
-         href="{% url 'tournament:setup_inspection' slug=tournament.slug %}#insp-{{ league.abbrev }}">Set up inspection</a>
+         href="{% url 'inspection:setup' slug=tournament.slug %}?sport={{ league.league_type }}#insp-{{ league.abbrev }}">Set up inspection</a>
     {% endif %}
   {% endif %}
   {% if "league.configure" in caps %}
