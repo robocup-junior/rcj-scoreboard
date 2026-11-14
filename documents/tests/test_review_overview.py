@@ -270,3 +270,24 @@ def test_status_points_equal_the_open_total_and_the_ranking_with_five_reviewers(
         reverse("documents:submissions", kwargs={"slug": world["tournament"].slug})
     ).content.decode()
     assert "From 5 counted reviews; highest and lowest dropped" in status
+
+
+def test_open_total_is_after_the_late_penalty_like_status(client, world):
+    from documents.submissions import submission_rows
+
+    for name, score in zip("ABC", (2, 4, 6), strict=True):
+        _review(world, _reviewer(world, name), score)
+    world["submission"].penalty_percent = 50
+    world["submission"].save()
+    client.force_login(world["host"])
+
+    response = client.get(_url(world))
+    totals = response.context["totals"]
+    (row,) = [
+        r
+        for r in submission_rows(world["tournament"], [world["league"]])
+        if r.team == world["team"]
+    ]
+    assert totals["raw"] == row.raw_points == 4
+    assert totals["average"] == row.points == 2
+    assert "4 before the 50% late penalty" in response.content.decode()
