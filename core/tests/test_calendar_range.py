@@ -1,13 +1,10 @@
 """P-C21: Shift-click range selection (static/js/calendar_range.js, run with node)."""
 
 import json
-import shutil
-import subprocess
 
-import pytest
 from django.conf import settings
 
-pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+from tests.helpers import run_node
 
 
 def run_js(expression: str):
@@ -15,8 +12,7 @@ def run_js(expression: str):
         f"const R = require({json.dumps(str(settings.BASE_DIR / 'static/js/calendar_range.js'))});"
         f"console.log(JSON.stringify({expression}));"
     )
-    out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True)
-    return json.loads(out.stdout)
+    return run_node(script)
 
 
 def test_shift_click_selects_the_rectangle_between_two_items():

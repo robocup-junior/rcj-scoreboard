@@ -1,7 +1,5 @@
 """Progressive widget markup and shipped-JS controls, without a browser-layout claim."""
 
-import json
-import subprocess
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -11,6 +9,7 @@ from django.urls import reverse
 from core.tests.factories import LeagueFactory, TeamFactory
 from core.widgets import PickList
 from soccer.tests.factories import RefereeFactory
+from tests.helpers import run_node
 
 pytestmark = pytest.mark.django_db
 
@@ -50,13 +49,7 @@ def test_referee_conflicts_use_one_picklist_search_with_school_labels(host_clien
 
 
 def test_shipped_picklist_collapses_after_init_and_keeps_search_and_close_behavior():
-    result = subprocess.run(
-        ["node", str(Path(__file__).with_name("js") / "picklist_progressive.cjs")],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    data = json.loads(result.stdout)
+    data = run_node(Path(__file__).with_name("js") / "picklist_progressive.cjs")
     assert data["initialized"] == {"panelHidden": True, "triggerHidden": False}
     assert data["opened"] is True
     assert data["unchangedSubmissions"] == 0

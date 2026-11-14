@@ -1,26 +1,16 @@
 """Exercise calendar refresh/filter functions with a small Node DOM stand-in."""
 
-import json
-import shutil
-import subprocess
 from pathlib import Path
 
-import pytest
+from tests.helpers import run_node
 
 SOURCE = Path("static/js/calendar_app.js")
-pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="Node is unavailable")
 
 
 def run_function(start, end, setup, call):
     source = SOURCE.read_text()
     fragment = source[source.index(start) : source.index(end, source.index(start))]
-    result = subprocess.run(
-        ["node", "-e", setup + "\n" + fragment + "\n" + call],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    return json.loads(result.stdout)
+    return run_node(setup + "\n" + fragment + "\n" + call)
 
 
 def test_referee_url_keeps_repeated_filters():

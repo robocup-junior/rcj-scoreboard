@@ -1,5 +1,12 @@
 """Helpers shared by tests across apps."""
 
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
 from core.roles import REVIEWER_ROLE_KEYS, ROLES
 
 ANON_REDIRECT = "login"
@@ -14,6 +21,21 @@ def assert_access(client_for, url, *, method="get", data=None, **expected):
             assert "/accounts/login/" in response["Location"], role
         else:
             assert response.status_code == want, (role, response.status_code, want)
+
+
+def run_node(script, *args, cwd=None):
+    """Run node and return the JSON it printed (``None`` when it printed nothing).
+
+    ``script`` is a ``Path`` to a script file (``args`` are passed to it) or a source string for
+    ``node -e``. Skips when node is missing; a non-zero exit fails with node's stderr.
+    """
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    command = [node, str(script), *args] if isinstance(script, Path) else [node, "-e", script]
+    result = subprocess.run(command, capture_output=True, text=True, cwd=cwd)
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout) if result.stdout.strip() else None
 
 
 def make_scorer(tournament, user=None):
