@@ -27,7 +27,7 @@
     });
 
     if (emptyRow) emptyRow.hidden = visible !== 0;
-    if (countEl) countEl.textContent = visible === total ? String(total) : visible + " / " + total;
+    if (countEl) countEl.textContent = visible === total ? String(total) : visible + " of " + total + " teams";
   }
 
   searchInput.addEventListener("input", apply);

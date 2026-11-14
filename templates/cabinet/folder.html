@@ -21,12 +21,12 @@
 {% card title=league|yesno:"Teams in this league,Teams" count=folder_teams|length flush=True %}
   <div class="table-wrap">
     <table class="table table-sm table-borderless stack" aria-label="Teams">
-      <thead><tr><th>Team</th><th style="text-align:right">Actions</th></tr></thead>
+      <thead><tr><th>Team</th><th class="text-end">Actions</th></tr></thead>
       <tbody>
         {% for folder_team in folder_teams %}
         <tr>
           <td class="stack-title">{{ folder_team.name }}{% if everyone %} <span class="muted">&middot; {{ folder_team.league.abbrev }}</span>{% endif %}</td>
-          <td class="stack-actions" style="text-align:right">{% team_portal_actions folder_team %}</td>
+          <td class="stack-actions text-end">{% team_portal_actions folder_team %}</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -55,7 +55,7 @@
             <th>Size</th>
             <th>Uploaded by</th>
             <th>Date</th>
-            <th style="text-align:right">Operation</th>
+            <th class="text-end">Operation</th>
           </tr>
         </thead>
         <tbody>
@@ -68,7 +68,7 @@
               <td>{{ file.size|filesizeformat }}</td>
               <td>{{ file.uploaded_by|default:"—" }}</td>
               <td>{{ file.created_at|date:"Y-m-d H:i" }}</td>
-              <td class="stack-actions" style="text-align:right">
+              <td class="stack-actions text-end">
                 <form method="post" data-confirm="Delete {{ file.original_name }}? This cannot be undone." data-confirm-label="Delete the file">
                   {% csrf_token %}
                   <input type="hidden" name="delete" value="{{ file.pk }}">

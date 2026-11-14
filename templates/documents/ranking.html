@@ -10,7 +10,7 @@
 {% include "_saved_filter_bar.html" with controls="documents/_ranking_controls.html" live=1 %}
 
 {% for card in ranked %}
-{% card title=card.league.abbrev subtitle=card.league.name collapsible=True flush=True %}
+{% card title=card.league.abbrev subtitle=card.league.name collapsible=True remember=True id="rank-"|add:card.league.abbrev flush=True %}
   {% card_pills %}{% for problem in card.problems %}<span class="pill warn">{{ problem }}</span> {% endfor %}{% endcard_pills %}
   {% if forloop.first %}<p class="card-intro">Interim totals per league: each counting document's score in percent, and the weighted total. Teams without a submitted review count 0.</p>{% endif %}
   {% if card.rows %}

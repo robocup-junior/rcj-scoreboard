@@ -14,6 +14,7 @@ const ids = {'filter-q': search, 'team-filter-count': count, 'team-filter-empty'
 global.document = {getElementById: id => ids[id], querySelector: () => count, querySelectorAll: () => rows};
 vm.runInThisContext(fs.readFileSync(path.resolve(__dirname, '../../../static/js/team_access_filter.js'), 'utf8'));
 const initial = rows.map(row => row.hidden);
+const initialCount = count.textContent;
 search.value = '';
 search.listeners.input();
-console.log(JSON.stringify({initial, widened: rows.map(row => row.hidden), count: count.textContent}));
+console.log(JSON.stringify({initial, widened: rows.map(row => row.hidden), initialCount, count: count.textContent}));

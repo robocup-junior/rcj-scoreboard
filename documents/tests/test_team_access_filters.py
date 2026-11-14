@@ -67,6 +67,7 @@ def test_the_shipped_live_filter_widens_when_the_seeded_query_is_cleared():
     state = json.loads(result.stdout)
     assert state["initial"] == [False, True]
     assert state["widened"] == [False, False]
+    assert state["initialCount"] == "1 of 2 teams"
     assert state["count"] == "2"
 
 
