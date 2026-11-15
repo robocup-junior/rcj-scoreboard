@@ -65,7 +65,7 @@
             {% if confirm.kind == "change" %}
               <strong>{{ league.abbrev }} &middot; {{ confirm.point.name }}</strong> has {{ confirm.records }} inspection{{ confirm.records|pluralize }} recorded against <em>{{ confirm.old }}</em>. They stay as recorded. New inspections use <em>{{ confirm.new }}</em>.
             {% else %}
-              <strong>{{ league.abbrev }} &middot; {{ confirm.point.name }}</strong> has {{ confirm.records }} inspection{{ confirm.records|pluralize }} recorded. They stay as recorded; the point is switched off, not deleted.
+              <strong>{{ league.abbrev }} &middot; {{ confirm.point.name }}</strong> has {{ confirm.records }} inspection{{ confirm.records|pluralize }} recorded. Removing the inspection point keeps {{ confirm.records|pluralize:"it,them" }} as recorded, visible on the teams' pages.
             {% endif %}
             <form method="post" class="mt-2 d-flex gap-2">
               {% csrf_token %}
@@ -78,7 +78,7 @@
                 <button type="submit" class="btn btn-danger btn-sm" data-confirm-ok>Change checklist</button>
               {% else %}
                 <input type="hidden" name="action" value="remove_point">
-                <button type="submit" class="btn btn-danger btn-sm" data-confirm-ok>Switch off</button>
+                <button type="submit" class="btn btn-danger btn-sm" data-confirm-ok>Remove inspection point</button>
               {% endif %}
               <a class="btn btn-outline-secondary btn-sm" href="{{ page_url }}" data-confirm-cancel>Cancel</a>
             </form>
@@ -101,7 +101,6 @@
                     <input type="hidden" name="league" value="{{ league.abbrev }}">
                     <input type="hidden" name="point" value="{{ row.point.pk }}">
                     <select name="checklist" class="form-select form-select-sm d-inline-block w-auto" aria-label="Checklist of {{ row.point.name }}">
-                      <option value="none">No inspections</option>
                       {% for pk, text in block.options %}<option value="{{ pk }}"{% if pk == row.point.checklist_id %} selected{% endif %}>{{ text }}</option>{% endfor %}
                     </select>
                     <button type="submit" class="btn btn-outline-secondary btn-sm" data-auto-submit-fallback>Change</button>
@@ -111,13 +110,13 @@
                 <td class="text-nowrap">
                   {% if row.records %}<span class="pill mute" data-records>{{ row.records }} inspection{{ row.records|pluralize }} recorded</span>{% endif %}
                   {% if row.edit_url %}<a class="btn btn-sm btn-outline-secondary" href="{{ row.edit_url }}">Edit checklist</a>{% endif %}
-                  <form method="post" class="d-inline" data-confirm="{% if row.records %}Switch off {{ row.point.name }} in {{ league.abbrev }}? {{ row.records }} inspection{{ row.records|pluralize }} recorded against it stay as recorded; the point is switched off, not deleted.{% else %}Remove {{ row.point.name }} from {{ league.abbrev }}?{% endif %}" data-confirm-label="{% if row.records %}Switch off{% else %}Remove{% endif %}" data-confirm-danger>
+                  <form method="post" class="d-inline" data-confirm="{% if row.records %}Remove inspection point {{ row.point.name }} from {{ league.abbrev }}? Its {{ row.records }} recorded inspection{{ row.records|pluralize }} stay{{ row.records|pluralize:"s," }} as recorded and stay{{ row.records|pluralize:"s," }} visible on the teams' pages.{% else %}Remove inspection point {{ row.point.name }} from {{ league.abbrev }}?{% endif %}" data-confirm-label="Remove inspection point" data-confirm-danger>
                     {% csrf_token %}
                     <input type="hidden" name="action" value="remove_point">
                     <input type="hidden" name="league" value="{{ league.abbrev }}">
                     <input type="hidden" name="point" value="{{ row.point.pk }}">
                     <input type="hidden" name="confirm" value="1">
-                    <button type="submit" class="btn btn-sm btn-outline-danger">Remove</button>
+                    <button type="submit" class="btn btn-sm btn-outline-danger">Remove inspection point</button>
                   </form>
                 </td>
               </tr>

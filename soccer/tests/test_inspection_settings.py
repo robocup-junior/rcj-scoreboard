@@ -13,6 +13,7 @@ from inspection.models import Inspection, InspectionPoint, LeagueInspection
 from inspection.tests.factories import (
     FULL_PASS,
     InspectionFactory,
+    InspectionPointFactory,
     LeagueInspectionFactory,
     RobotFactory,
     plain_checklist,
@@ -162,20 +163,6 @@ class TestChangingAChecklist:
             **extra,
         )
 
-    # clause: IN-03.2
-    def test_no_inspections_removes_the_point_and_its_profile(self, host_client, point):
-        response = command(
-            host_client,
-            point.league.tournament,
-            action="set_checklist",
-            league=point.league.abbrev,
-            point=point.pk,
-            checklist="none",
-        )
-        assert response.status_code == 302
-        assert not InspectionPoint.objects.filter(pk=point.pk).exists()
-        assert not LeagueInspection.objects.filter(league=point.league).exists()
-
     def test_without_records_it_is_taken_at_once(self, host_client, point, infrared):
         response = self.change(host_client, point, infrared)
         assert response.status_code == 302
@@ -214,7 +201,8 @@ class TestChangingAChecklist:
     def test_a_point_whose_league_has_no_records_at_it_is_not_asked(
         self, host_client, point, infrared, league
     ):
-        InspectionFactory(robot=RobotFactory(team=TeamFactory(league=league)), point=None)
+        other = InspectionPointFactory(league=league, name="Other", checklist=point.checklist)
+        InspectionFactory(robot=RobotFactory(team=TeamFactory(league=league)), point=other)
         assert self.change(host_client, point, infrared).status_code == 302
 
     def test_the_same_checklist_changes_nothing(self, host_client, point, entry):
@@ -245,7 +233,7 @@ class TestRemovingAPoint:
         assert not InspectionPoint.objects.exists()
         assert not LeagueInspection.objects.filter(league=league).exists()
 
-    def test_with_records_the_red_box_asks_and_switching_off_keeps_them(
+    def test_with_records_the_red_box_asks_and_removing_keeps_them(
         self, host_client, point, league
     ):
         inspection = InspectionFactory(
@@ -254,8 +242,11 @@ class TestRemovingAPoint:
         response = self.remove(host_client, point)
         page = response.content.decode()
         assert response.status_code == 200
-        assert "has 1 inspection recorded. They stay as recorded; the point is switched off" in page
-        assert ">Switch off</button>" in page
+        assert (
+            "has 1 inspection recorded. Removing the inspection point keeps it as recorded" in page
+        )
+        assert ">Remove inspection point</button>" in page
+        assert "witch" not in page.replace("Switched off (not checked)", "")
         assert InspectionPoint.objects.get(pk=point.pk).active
         assert self.remove(host_client, point, confirm="1").status_code == 302
         point.refresh_from_db()

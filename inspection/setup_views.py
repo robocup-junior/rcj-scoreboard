@@ -258,8 +258,6 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
         if point is None:
             return HttpResponseBadRequest("Unknown point.")
         checklist_id = request.POST.get("checklist", "")
-        if checklist_id == "none":
-            return self._remove_point(request, league)
         try:
             new = points._checklist(league, checklist_id)
         except points.PointError as exc:
@@ -303,11 +301,11 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
         if outcome == "switched_off":
             messages.success(
                 request,
-                f"{league.abbrev} · {name} is switched off. Its {records} recorded "
-                f"inspection{'s' if records != 1 else ''} stay as recorded.",
+                f"Removed the inspection point {name} from {league.abbrev}; its {records} "
+                f"recorded inspection{'s' if records != 1 else ''} stay{'s' if records == 1 else ''}.",
             )
         else:
-            messages.success(request, f"Removed {name} from {league.abbrev}.")
+            messages.success(request, f"Removed the inspection point {name} from {league.abbrev}.")
         return self._back(league)
 
     def _save_robots(self, request):
