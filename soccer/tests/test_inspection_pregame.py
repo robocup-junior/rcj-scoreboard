@@ -6,7 +6,7 @@ from urllib.parse import quote, urlencode
 import pytest
 from django.urls import reverse
 
-from core.models import StaffGrant
+from core.models import StaffGrant, tournament_tz
 from core.tests.factories import TeamFactory, UserFactory
 from inspection.models import Inspection, InspectionPoint
 from inspection.service import tournament_today
@@ -14,7 +14,7 @@ from inspection.tests.factories import InspectionFactory, LeagueInspectionFactor
 from soccer.inspection_gate import match_occasion, pregame_matches_today
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory
-from soccer.tests.test_inspection_views import FULL_PASS
+from soccer.tests.test_inspection_views import FULL_PASS, robot_url
 from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
@@ -49,26 +49,34 @@ def two_matches(stage, team):
     return first, second
 
 
-def robot_url(team, **query):
-    league = team.league
-    url = reverse(
-        "soccer:robot_inspection",
-        kwargs={
-            "slug": league.tournament.slug,
-            "abbrev": league.abbrev,
-            "team_pk": team.pk,
-            "number": 1,
-        },
+def today_matches(stage, team):
+    """Two matches on the tournament's local today (the page lists today's occasions only)."""
+    tournament = stage.league.tournament
+    day = tournament_today(tournament)
+    tz = tournament_tz(tournament)
+    first, second = (
+        MatchFactory(
+            stage=stage,
+            home_team=team,
+            scheduled_start=dt.datetime.combine(day, dt.time(hour), tzinfo=tz),
+        )
+        for hour in (10, 15)
     )
-    return url + ("?" + urlencode(query) if query else "")
+    return first, second
+
+
+def form_url(team, match, **query):
+    return robot_url(team, new=1, occasion=match_occasion(match), **query)
 
 
 class TestPregame:
     def test_nothing_is_created_by_opening_the_page(self, inspector_client, stage, team):
-        first, _ = two_matches(stage, team)
+        first, second = today_matches(stage, team)
         page = inspector_client.get(robot_url(team)).content.decode()
-        assert "Inspection before a match" in page and f"Match {first.code}" in page
-        inspector_client.get(robot_url(team, match=first.code))
+        for match in (first, second):
+            assert f"&amp;occasion={quote(match_occasion(match))}" in page
+            assert f"match {match.label} at " in page  # labelled by the hook
+        inspector_client.get(form_url(team, first))
         assert not Inspection.objects.exists()
 
     def test_a_plain_save_records_no_match(self, inspector_client, stage, team):
@@ -80,10 +88,12 @@ class TestPregame:
 
     def test_a_full_inspection_for_the_next_match(self, inspector_client, stage, team):
         first, second = two_matches(stage, team)
-        page = inspector_client.get(robot_url(team, match=first.code)).content.decode()
-        assert f'name="match" value="{first.code}"' in page
-        resp = inspector_client.post(robot_url(team), {**FULL_PASS, "match": first.code})
-        assert resp.status_code == 302 and f"match={quote(first.code, safe='')}" in resp["Location"]
+        page = inspector_client.get(form_url(team, first)).content.decode()
+        assert f'name="occasion" value="{match_occasion(first)}"' in page
+        resp = inspector_client.post(
+            robot_url(team), {**FULL_PASS, "occasion": match_occasion(first)}
+        )
+        assert resp.status_code == 302 and resp["Location"] == robot_url(team, saved=1)
         inspection = Inspection.objects.get()
         assert inspection.occasion == match_occasion(first) and inspection.inspected_by is not None
         assert inspection.results.count() > 5  # the normal full checklist
@@ -93,28 +103,34 @@ class TestPregame:
         self, inspector_client, stage, team
     ):
         _, second = two_matches(stage, team)
-        inspector_client.post(robot_url(team), {**FULL_PASS, "match": second.code})
+        inspector_client.post(robot_url(team), {**FULL_PASS, "occasion": match_occasion(second)})
         assert Inspection.objects.get().occasion == match_occasion(second)
 
     def test_resaving_updates_the_same_record_and_a_plain_one_coexists(
         self, inspector_client, stage, team
     ):
         first, _ = two_matches(stage, team)
-        inspector_client.post(robot_url(team), {**FULL_PASS, "match": first.code})
+        key = match_occasion(first)
+        inspector_client.post(robot_url(team), {**FULL_PASS, "occasion": key})
         inspector_client.post(
             robot_url(team),
-            {**FULL_PASS, "match": first.code, "result": "fail", "crit_handle": "false"},
+            {**FULL_PASS, "occasion": key, "result": "fail", "crit_handle": "false"},
         )
         inspector_client.post(robot_url(team), FULL_PASS)
         today = tournament_today(stage.league.tournament)
         assert Inspection.objects.filter(inspection_date=today).count() == 2
-        assert Inspection.objects.get(occasion=match_occasion(first)).result == "fail"
+        assert Inspection.objects.get(occasion=key).result == "fail"
 
     def test_a_conditional_pregame_inspection_blocks_until_met(self, inspector_client, stage, team):
         first, _ = two_matches(stage, team)
         inspector_client.post(
             robot_url(team),
-            {**FULL_PASS, "match": first.code, "result": "conditional", "conditions": "Tape it"},
+            {
+                **FULL_PASS,
+                "occasion": match_occasion(first),
+                "result": "conditional",
+                "conditions": "Tape it",
+            },
         )
         assert match_needs(first) == ["conditions"]
 
@@ -122,30 +138,31 @@ class TestPregame:
     def test_refused_matches(self, inspector_client, stage, team, case):
         first, _ = two_matches(stage, team)
         if case == "third_team":
-            code = MatchFactory(stage=stage).code
+            key = match_occasion(MatchFactory(stage=stage))
         elif case == "reported":
             with unlogged_writes("test data: a reported match"):
                 Match.objects.filter(pk=first.pk).update(status=Match.Status.COMPLETED)
-            code = first.code
+            key = match_occasion(first)
         elif case == "bye":
-            code = MatchFactory(stage=stage, home_team=team, away_team=None, is_bye=True).code
+            key = match_occasion(
+                MatchFactory(stage=stage, home_team=team, away_team=None, is_bye=True)
+            )
         else:
-            code = "NOPE"
-        resp = inspector_client.post(robot_url(team), {**FULL_PASS, "match": code})
+            key = "NOPE"
+        resp = inspector_client.post(robot_url(team), {**FULL_PASS, "occasion": key})
         assert resp.status_code == 400
         assert not Inspection.objects.exists()
 
     def test_refused_in_daily_mode(self, inspector_client, stage, team, profile):
-        first, _ = two_matches(stage, team)
+        first, _ = today_matches(stage, team)
         point = InspectionPoint.objects.get(league=profile.league)
         point.moment = "daily"
         point.save()
-        resp = inspector_client.post(robot_url(team), {**FULL_PASS, "match": first.code})
-        assert resp.status_code == 400 and not Inspection.objects.exists()
-        assert (
-            "Inspection before a match"
-            not in inspector_client.get(robot_url(team)).content.decode()
+        resp = inspector_client.post(
+            robot_url(team), {**FULL_PASS, "occasion": match_occasion(first)}
         )
+        assert resp.status_code == 400 and not Inspection.objects.exists()
+        assert "occasion=" not in inspector_client.get(robot_url(team)).content.decode()
 
     def test_two_inspections_one_day_only_with_different_matches(self, stage, team):
         first, second = two_matches(stage, team)
@@ -164,7 +181,7 @@ class TestPregame:
             kwargs={"slug": stage.league.tournament.slug, "number": first.number},
         )
         page = host_client.get(url).content.decode()
-        assert "Inspect robot 1 now" in page and f"?match={quote(first.code)}" in page
+        assert "Inspect robot 1 now" in page and f"occasion={match_occasion(first)}" in page
 
 
 def test_activity_tags_put_a_pregame_inspection_in_gameplay_with_its_match(stage, team):
@@ -230,28 +247,26 @@ class TestReporting:
 
 
 class TestHistoryAndCorrections:
-    """The day's inspections are listed with their match; the committee can correct them."""
+    """The robot's history lists the inspections with their match; a played match's record is
+    final."""
 
     def play(self, match):
         with unlogged_writes("test data: a played match"):
             Match.objects.filter(pk=match.pk).update(status=Match.Status.COMPLETED)
 
-    def delete_url(self, team):
-        """The committee's delete route no longer exists."""
-        return robot_url(team).split("?")[0] + "inspection/delete/"
-
-    def test_a_plain_save_is_just_saved_and_listed_as_an_extra_inspection(
+    def test_a_plain_save_is_just_saved_and_listed_in_the_history(
         self, inspector_client, stage, team
     ):
         first, _ = two_matches(stage, team)
         resp = inspector_client.post(robot_url(team), FULL_PASS, follow=True)
         page = resp.content.decode()
-        assert "Checklist saved for robot 1 (Pass)." in page
+        assert "Inspection saved for the robot (Pass)." in page
         assert "does not count" not in page
-        assert "Extra inspection" in page  # listed on the day
+        inspection = Inspection.objects.get()
+        assert f"?robot=1&amp;inspection={inspection.pk}" in page  # listed in the history
         assert match_needs(first) == ["pregame_inspection"]
 
-    def test_the_read_only_day_lists_pregame_inspections_with_their_match(
+    def test_the_history_lists_pregame_inspections_with_their_match(
         self, inspector_client, stage, team
     ):
         first, second = two_matches(stage, team)
@@ -262,13 +277,13 @@ class TestHistoryAndCorrections:
                 robot=robot, occasion=match_occasion(match), inspection_date=yesterday
             )
         InspectionFactory(robot=robot, inspection_date=yesterday)
-        page = inspector_client.get(robot_url(team, date=yesterday.isoformat())).content.decode()
-        assert f"Before match {first.code}" in page and f"Before match {second.code}" in page
-        assert "Extra inspection" in page
+        page = inspector_client.get(robot_url(team)).content.decode()
+        assert f"Before match {first.label}" in page and f"Before match {second.label}" in page
+        assert page.count("data-inspection=") == 3
 
     # clause: IN-04.ro-2
     # clause: IN-04.ro-3
-    def test_nobody_edits_or_deletes_a_played_pregame_inspection(
+    def test_nobody_edits_a_played_pregame_inspection(
         self, host_client, inspector_client, stage, team
     ):
         first, _ = two_matches(stage, team)
@@ -276,14 +291,10 @@ class TestHistoryAndCorrections:
         self.play(first)
         for client in (host_client, inspector_client):
             resp = client.post(
-                robot_url(team), {**FULL_PASS, "match": first.code, "result": "fail"}
+                robot_url(team),
+                {**FULL_PASS, "occasion": match_occasion(first), "result": "fail"},
             )
             assert resp.status_code == 400  # a played match cannot be inspected again
-            resp = client.post(
-                self.delete_url(team),
-                {"date": inspection.inspection_date.isoformat(), "inspection": inspection.pk},
-            )
-            assert resp.status_code == 404
         inspection.refresh_from_db()
         assert inspection.result == "pass"
 
@@ -291,8 +302,8 @@ class TestHistoryAndCorrections:
         self, inspector_client, stage, team
     ):
         # "New inspection" on a match record whose match was played since: the page must not
-        # open the form without the match, where saving would replace the extra inspection.
-        first, _ = two_matches(stage, team)
+        # open the form, where saving would replace the extra inspection.
+        first, second = two_matches(stage, team)
         robot = team.robots.get()
         today = tournament_today(stage.league.tournament)
         record = InspectionFactory(
@@ -300,39 +311,49 @@ class TestHistoryAndCorrections:
         )
         extra = InspectionFactory(robot=robot, inspection_date=today, notes="the extra one")
         self.play(first)
-        for query in ({"match": first.code}, {"new": 1, "match": first.code}):
-            resp = inspector_client.get(robot_url(team, **query))
-            page = resp.content.decode()
-            assert resp.status_code == 200
-            assert 'id="checklist-form"' not in page and 'name="result"' not in page
-            assert record in [e["inspection"] for e in resp.context["entries"]]
-        assert f"Match {first.code} is not an upcoming match." in page  # only for ?new=1
+        self.play(second)
+        # A record exists: it is shown, with the reason.
+        resp = inspector_client.get(form_url(team, first))
+        page = resp.content.decode()
+        assert resp.status_code == 200
+        assert 'id="insp-form"' not in page and 'name="result"' not in page
+        assert resp.context["entry"]["inspection"] == record
+        assert f"Match {first.code} is not an upcoming match." in page
+        # No record: the overview with the reason.
+        resp = inspector_client.get(form_url(team, second))
+        page = resp.content.decode()
+        assert resp.status_code == 200
+        assert 'id="insp-form"' not in page and 'name="result"' not in page
+        assert f"Match {second.code} is not an upcoming match." in page
         extra.refresh_from_db()
         assert extra.notes == "the extra one"
 
     # clause: IN-04.q39
-    def test_new_inspection_button_is_absent_on_a_played_matchs_record(
-        self, inspector_client, stage, team
-    ):
+    def test_a_played_matchs_record_offers_no_new_inspection(self, inspector_client, stage, team):
+        first, _second = two_matches(stage, team)
+        today = tournament_today(stage.league.tournament)
+        record = InspectionFactory(
+            robot=team.robots.get(), occasion=match_occasion(first), inspection_date=today
+        )
+        url = robot_url(team, inspection=record.pk)
+        assert "new=1" in inspector_client.get(url).content.decode()
+        self.play(first)
+        assert "new=1" not in inspector_client.get(url).content.decode()
+
+    def test_new_inspection_on_a_match_record_keeps_that_match(self, inspector_client, stage, team):
         first, second = two_matches(stage, team)
         robot = team.robots.get()
         today = tournament_today(stage.league.tournament)
+        InspectionFactory(robot=robot, occasion=match_occasion(first), inspection_date=today)
         record = InspectionFactory(
-            robot=robot, occasion=match_occasion(first), inspection_date=today
+            robot=robot, occasion=match_occasion(second), inspection_date=today
         )
-        InspectionFactory(robot=robot, occasion=match_occasion(second), inspection_date=today)
-        button = ">New inspection</a>"
-        views = lambda m, r: (  # noqa: E731
-            {"match": m.code},
-            {"date": today.isoformat(), "compare": r.pk},
-        )
-        record2 = robot.inspections.get(occasion=match_occasion(second))
-        for query in views(second, record2):
-            assert button in inspector_client.get(robot_url(team, **query)).content.decode()
-        self.play(first)
-        for query in views(first, record):
-            page = inspector_client.get(robot_url(team, **query)).content.decode()
-            assert button not in page and "Record today" in page
+        for query in ({}, {"compare": record.pk}):
+            page = inspector_client.get(
+                robot_url(team, inspection=record.pk, **query)
+            ).content.decode()
+            assert ">New inspection</a>" in page
+            assert f"&amp;occasion={quote(match_occasion(second))}" in page
 
     def test_after_the_committee_clears_a_conditional_the_panel_offers_inspect_now(
         self, host_client, stage, team
@@ -340,18 +361,18 @@ class TestHistoryAndCorrections:
         first, second = two_matches(stage, team)
         host_client.post(
             robot_url(team),
-            {**FULL_PASS, "match": first.code, "result": "conditional", "conditions": "Tape it"},
-        )
-        clear = reverse(
-            "soccer:robot_inspection_clear",
-            kwargs={
-                "slug": stage.league.tournament.slug,
-                "abbrev": stage.league.abbrev,
-                "team_pk": team.pk,
-                "number": 1,
+            {
+                **FULL_PASS,
+                "occasion": match_occasion(first),
+                "result": "conditional",
+                "conditions": "Tape it",
             },
         )
-        host_client.post(clear, {"clear_note": "checked"})
+        clear = reverse(
+            "inspection:robot_clear",
+            kwargs={"slug": stage.league.tournament.slug, "team_pk": team.pk},
+        )
+        host_client.post(clear, {"robot": 1, "clear_note": "checked"})
         # Clearing does not count as the second game's pre-game inspection.
         assert match_needs(second) == ["pregame_inspection"]
         page = host_client.get(
@@ -391,7 +412,8 @@ def test_the_pregame_count_needs_every_fielded_robot_inspected(profile, league, 
 
 
 class TestPlainRobotLink:
-    """Q37: the robot's link without a match, in a "before each match" league."""
+    """Q37: the robot's page in a "before each match" league lists its records; a form opens
+    only through "New inspection"."""
 
     # clause: IN-04.q37-1
     @pytest.mark.parametrize("bound", [True, False])
@@ -408,11 +430,12 @@ class TestPlainRobotLink:
         resp = inspector_client.get(robot_url(team))
         page = resp.content.decode()
         assert resp.status_code == 200
-        assert 'id="checklist-form"' not in page and 'name="result"' not in page
-        assert [e["inspection"] for e in resp.context["entries"]] == [record]
-        label = f"Before match {first.code}" if bound else "Extra inspection"
-        assert label in page and "checked at the desk" in page and "· recorded" in page
-        assert f'{robot_url(team)}?new=1">New inspection</a>' in page
+        assert 'id="insp-form"' not in page and 'name="result"' not in page
+        assert [h["inspection"] for h in resp.context["sections"][0]["history"]] == [record]
+        assert f"?robot=1&amp;inspection={record.pk}" in page
+        if bound:
+            assert f"Before match {first.label}" in page
+        assert f'href="{robot_url(team, new=1)}">New inspection</a>' in page.replace("&amp;", "&")
 
     # clause: IN-04.q37-2
     def test_new_inspection_opens_the_empty_form_not_tied_to_a_match(
@@ -425,57 +448,41 @@ class TestPlainRobotLink:
             inspection_date=tournament_today(stage.league.tournament),
         )
         page = inspector_client.get(robot_url(team, new=1)).content.decode()
-        assert 'id="checklist-form"' in page
-        assert 'type="hidden" name="match"' not in page
+        assert 'id="insp-form"' in page
+        assert 'name="occasion" value=""' in page
         inspector_client.post(robot_url(team), FULL_PASS)
         assert Inspection.objects.filter(occasion="").count() == 1
 
     # clause: IN-04.q37-3
-    def test_without_a_record_today_the_page_opens_the_empty_form(
+    def test_without_a_record_today_the_page_still_opens_no_form(
         self, inspector_client, stage, team
     ):
         first, _ = two_matches(stage, team)
         yesterday = tournament_today(stage.league.tournament) - dt.timedelta(days=1)
-        InspectionFactory(
+        record = InspectionFactory(
             robot=team.robots.get(), occasion=match_occasion(first), inspection_date=yesterday
         )
-        page = inspector_client.get(robot_url(team)).content.decode()
-        assert 'id="checklist-form"' in page and "· recorded" not in page
+        resp = inspector_client.get(robot_url(team))
+        page = resp.content.decode()
+        assert 'id="insp-form"' not in page and 'name="result"' not in page
+        assert [h["today"] for h in resp.context["sections"][0]["history"]] == [False]
+        assert f"?robot=1&amp;inspection={record.pk}" in page
 
-    # clause: IN-04.q37-4
-    @pytest.mark.parametrize("moment", ["daily", "once"])
-    def test_other_modes_keep_the_form_beside_a_match_record(
-        self, inspector_client, stage, team, profile, moment
-    ):
-        first, _ = two_matches(stage, team)
-        point = InspectionPoint.objects.get(league=profile.league)
-        point.moment = moment
-        point.save()
-        robot = team.robots.get()
-        today = tournament_today(stage.league.tournament)
-        InspectionFactory(robot=robot, occasion=match_occasion(first), inspection_date=today)
-        page = inspector_client.get(robot_url(team)).content.decode()
-        assert 'id="checklist-form"' in page  # only a record without a match is shown instead
-        InspectionFactory(robot=robot, inspection_date=today)
-        page = inspector_client.get(robot_url(team)).content.decode()
-        assert 'id="checklist-form"' not in page and "· recorded" in page
-
-    def test_hiding_the_comparison_without_javascript_keeps_the_match_record(
+    def test_hiding_the_comparison_without_javascript_keeps_the_record(
         self, inspector_client, stage, team
     ):
-        # A match record of an earlier day, compared on today's page: the no-JavaScript
-        # "Hide the comparison" link keeps the match, so it shows the record, not a form.
+        # A match record of an earlier day, compared: the no-JavaScript "Hide the comparison"
+        # link goes back to the record, not to a form.
         first, _ = two_matches(stage, team)
-        inspector_client.post(robot_url(team), {**FULL_PASS, "match": first.code})
+        inspector_client.post(robot_url(team), {**FULL_PASS, "occasion": match_occasion(first)})
         record = Inspection.objects.get(occasion=match_occasion(first))
-        today = tournament_today(stage.league.tournament)
-        record.inspection_date = today - dt.timedelta(days=1)
+        record.inspection_date = tournament_today(stage.league.tournament) - dt.timedelta(days=1)
         record.save(update_fields=["inspection_date"])
         page = inspector_client.get(
-            robot_url(team, date=today.isoformat(), compare=record.pk)
+            robot_url(team, inspection=record.pk, compare=record.pk)
         ).content.decode()
-        hide = f"?date={today.isoformat()}&amp;match={quote(first.code)}"
-        assert f'href="{hide}" data-compare-toggle' in page
-        resp = inspector_client.get(robot_url(team) + hide.replace("&amp;", "&"))
-        assert 'id="checklist-form"' not in resp.content.decode()
-        assert [e["inspection"] for e in resp.context["entries"]] == [record]
+        hide = robot_url(team, inspection=record.pk).replace("&", "&amp;")
+        assert f'href="{hide}" data-compare-toggle' in page and "Hide the comparison" in page
+        resp = inspector_client.get(robot_url(team, inspection=record.pk))
+        assert 'id="insp-form"' not in resp.content.decode()
+        assert resp.context["entry"]["inspection"] == record

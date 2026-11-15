@@ -12,6 +12,7 @@ from core.models import StaffGrant, Team
 from core.roles import ROLES, Cap
 from core.tests.factories import TeamFactory, UserFactory
 from inspection.models import Inspection, LeagueInspection
+from inspection.nav import team_url
 from inspection.service import tournament_today
 from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
 from soccer.inspection_gate import match_block, match_occasion
@@ -314,16 +315,12 @@ class TestResultsEntry:
 
 
 class TestCommitteeClear:
-    def clear_url(self, match, team):
-        return reverse(
-            "soccer:robot_inspection_clear",
-            kwargs={
-                "slug": match.stage.league.tournament.slug,
-                "abbrev": match.stage.league.abbrev,
-                "team_pk": team.pk,
-                "number": 1,
-            },
+    def clear(self, client, match, team, inspection, **body):
+        url = reverse(
+            "inspection:robot_clear",
+            kwargs={"slug": match.stage.league.tournament.slug, "team_pk": team.pk},
         )
+        return client.post(url, {"robot": 1, "inspection": inspection.pk, **body})
 
     def inspector(self, client, tournament):
         user = UserFactory()
@@ -334,18 +331,19 @@ class TestCommitteeClear:
     def test_inspector_is_refused(self, client, setup):
         inspection, _ = conditional(setup.home_team)
         self.inspector(client, setup.stage.league.tournament)
-        resp = client.post(self.clear_url(setup, setup.home_team), {"clear_note": "ok"})
+        resp = self.clear(client, setup, setup.home_team, inspection, clear_note="ok")
         assert resp.status_code == 403
         inspection.refresh_from_db()
         assert inspection.is_open_conditional
 
     def test_committee_needs_a_note_then_clears_and_logs(self, host_client, setup):
         inspection, _ = conditional(setup.home_team)
-        url = self.clear_url(setup, setup.home_team)
-        host_client.post(url, {"clear_note": "  "})
+        self.clear(host_client, setup, setup.home_team, inspection, clear_note="  ")
         inspection.refresh_from_db()
         assert inspection.is_open_conditional
-        host_client.post(url, {"clear_note": "Checked at the desk"})
+        self.clear(
+            host_client, setup, setup.home_team, inspection, clear_note="Checked at the desk"
+        )
         inspection.refresh_from_db()
         assert (inspection.cleared_how, inspection.clear_note) == (
             "committee",
@@ -362,59 +360,34 @@ class TestCommitteeClear:
     def test_clearing_and_the_inspectors_save_run_under_the_tournament_lock(
         self, host_client, setup
     ):
-        conditional(setup.home_team)
+        inspection, _ = conditional(setup.home_team)
         with mock.patch("core.archive_views.lock_tournament") as lock:
-            host_client.post(self.clear_url(setup, setup.home_team), {"clear_note": "ok"})
+            self.clear(host_client, setup, setup.home_team, inspection, clear_note="ok")
             host_client.post(
-                reverse(
-                    "soccer:robot_inspection",
-                    kwargs={
-                        "slug": setup.stage.league.tournament.slug,
-                        "abbrev": setup.stage.league.abbrev,
-                        "team_pk": setup.home_team.pk,
-                        "number": 1,
-                    },
-                ),
-                {},
+                team_url(setup.stage.league.tournament.slug, setup.home_team, 1), {"robot": 1}
             )
         assert lock.call_count == 2
 
     def test_robot_page_shows_the_open_conditions_and_form(self, host_client, setup):
         conditional(setup.home_team)
-        robot_url = reverse(
-            "soccer:robot_inspection",
-            kwargs={
-                "slug": setup.stage.league.tournament.slug,
-                "abbrev": setup.stage.league.abbrev,
-                "team_pk": setup.home_team.pk,
-                "number": 1,
-            },
-        )
+        robot_url = team_url(setup.stage.league.tournament.slug, setup.home_team, 1)
         page = host_client.get(robot_url).content.decode()
         assert "Open conditions" in page and "Clear conditions" in page
-        assert page.count('id="open-conditions"') == 1  # one panel, not two
+        assert page.count('id="open-conditions-1"') == 1  # one panel, not two
 
     def test_robot_page_of_a_warn_league_does_not_say_may_not_play(self, host_client, setup):
         profile = LeagueInspection.objects.get(league=setup.stage.league)
         profile.on_missing = "warn"
         profile.save()
         conditional(setup.home_team)
-        robot_url = reverse(
-            "soccer:robot_inspection",
-            kwargs={
-                "slug": setup.stage.league.tournament.slug,
-                "abbrev": setup.stage.league.abbrev,
-                "team_pk": setup.home_team.pk,
-                "number": 1,
-            },
-        )
+        robot_url = team_url(setup.stage.league.tournament.slug, setup.home_team, 1)
         page = host_client.get(robot_url).content.decode()
-        assert "Robot 1 is not cleared" in page and "may not play" not in page
+        assert "Open conditions" in page and "may not play" not in page
 
 
 def test_only_the_committee_holds_the_override_cap():
-    assert Cap.SOCCER_INSPECTION_OVERRIDE in ROLES["soccer.committee"].caps
-    assert Cap.SOCCER_INSPECTION_OVERRIDE not in ROLES["soccer.inspector"].caps
+    assert Cap.INSPECTION_OVERRIDE in ROLES["soccer.committee"].caps
+    assert Cap.INSPECTION_OVERRIDE not in ROLES["soccer.inspector"].caps
 
 
 class TestModeGate:

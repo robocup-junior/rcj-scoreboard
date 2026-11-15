@@ -67,7 +67,7 @@ House style matches `rcj-slot-manager`.
      | Route (under `/t/<slug>/`) | Largest file (form limit) | Proxy cap |
      |---|---|---|
      | everything else (answer images 5 MB) | 10 MB | `12m` |
-     | `leagues/<abbrev>/inspection/teams/<pk>/robots/<n>/photos/` (robot photos, kept as originals) | 20 MB | `25m` |
+     | `inspection/teams/<pk>/photos/` (robot and team photos, kept as originals) | 20 MB | `25m` |
      | `cabinet/everyone/`, `cabinet/sport/<sport>/`, `cabinet/league/<abbrev>/`, `cabinet/team/<pk>/` (host Cabinet uploads) | 100 MB | `105m` |
      | `leagues/<abbrev>/documents/<pk>/files/` (Cabinet picker upload in the description editor) | 100 MB | `105m` |
      | `team/<pk>/documents/<pk>/answer-file/` (portal file answer, one file per request: picture 5, pdf 20, zip 50, movie 500 MB) | 500 MB | `520m` |
@@ -98,8 +98,8 @@ House style matches `rcj-slot-manager`.
          client_max_body_size 105m;       # Cabinet picker upload
          proxy_pass http://127.0.0.1:8000;
      }
-     location ~ ^/t/[^/]+/leagues/[^/]+/inspection/teams/\d+/robots/\d+/photos/$ {
-         client_max_body_size 25m;       # robot photos: 20 MB limit in the app
+     location ~ ^/t/[^/]+/inspection/teams/\d+/photos/$ {
+         client_max_body_size 25m;       # robot and team photos: 20 MB limit in the app
          proxy_pass http://127.0.0.1:8000;
      }
      location / {

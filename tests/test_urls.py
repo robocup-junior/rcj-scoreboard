@@ -240,28 +240,30 @@ EXPECTED_GATES = {
         "soccer:stage_progress",
         "tournament:stage_continue_checks",
     },
-    "CapabilityRequiredMixin(SOCCER_INSPECT)": {
+    "CapabilityRequiredMixin(INSPECTION_RECORD; capability_league=_TeamMixin)": {
+        "inspection:photo_delete",
+        "inspection:photo_image",
+        "inspection:photo_upload",
+        "inspection:robot_rename",
+        "inspection:team",
+    },
+    "CapabilityRequiredMixin(INSPECTION_RECORD)": {
         "soccer:inspection_dashboard",
         "soccer:inspection_scan_robot",
-        "soccer:robot_inspection",
         "soccer:robot_module_attach",
         "soccer:robot_module_detach",
-        "soccer:robot_photo_delete",
-        "soccer:robot_photo_image",
-        "soccer:robot_photo_upload",
-        "soccer:robot_rename",
     },
     "CapabilityRequiredMixin(SOCCER_MODULES_MANAGE)": {
         "soccer:robot_module_register",
     },
-    "CapabilityRequiredMixin(SOCCER_INSPECTION_OVERRIDE)": {
-        "soccer:robot_inspection_clear",
+    "CapabilityRequiredMixin(INSPECTION_OVERRIDE; capability_league=_TeamMixin)": {
+        "inspection:robot_clear",
     },
     "CapabilityRequiredMixin(SOCCER_MODULES_MANAGE; sport=soccer)": {
         "soccer:inspection_module_delete",
         "soccer:inspection_module_edit",
     },
-    "CapabilityRequiredMixin(GET=SOCCER_INSPECT, POST=SOCCER_MODULES_MANAGE; sport=soccer)": {
+    "CapabilityRequiredMixin(GET=INSPECTION_RECORD, POST=SOCCER_MODULES_MANAGE; sport=soccer)": {
         "soccer:inspection_modules",
         "tournament:setup_modules",
     },

@@ -97,6 +97,12 @@ class ChecklistEditor:
         ]
         self.formset = ItemFormSet(data, initial=initial, prefix="items")
         self.name = (data.get("name", "") if data is not None else checklist.name).strip()
+        # An unticked box posts nothing, so a POST without it means off.
+        self.requires_photo = (
+            data.get("requires_robot_photo") == "on"
+            if data is not None
+            else checklist.requires_robot_photo
+        )
         self.name_error = ""
         for form in self.formset.forms:
             form.item = self.by_pk.get(self._pk(form))
@@ -130,9 +136,15 @@ class ChecklistEditor:
     @transaction.atomic
     def save(self) -> None:
         checklist = self.checklist
+        changed = []
         if self.name != checklist.name:
             checklist.name = self.name
-            checklist.save(update_fields=["name"])
+            changed.append("name")
+        if self.requires_photo != checklist.requires_robot_photo:
+            checklist.requires_robot_photo = self.requires_photo
+            changed.append("requires_robot_photo")
+        if changed:
+            checklist.save(update_fields=changed)
         order = []
         forms = sorted(
             enumerate(self.formset.forms),

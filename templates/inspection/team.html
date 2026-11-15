@@ -1,0 +1,100 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load ui static %}
+{% comment %}
+  The team inspection page (inspection.team_views.TeamView): the team photo, then one card per robot
+  with its status, open conditions, photo, history (read-only) and New inspection. A league with
+  one robot shows "the robot" and no picker. A sport's own panel per robot is its hook's HTML.
+{% endcomment %}
+{% block page_title %}{{ team.name }} · Inspection · {% endblock %}
+{% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">{{ team.name }}</span>{% endblock %}
+{% block tournament_heading %}<span class="lg-code">{{ league.abbrev }}</span> {{ team.name }}{% endblock %}
+
+{% block tournament_actions %}
+  {% if focused and not single %}<a class="btn btn-sm btn-outline-secondary" href="{{ all_url }}">All robots</a>{% endif %}
+{% endblock %}
+
+{% block tournament_content %}
+{% card title="Team" %}
+  {% include "inspection/_team_photos.html" with photos=team_photos label="Team photo" robot=None %}
+{% endcard %}
+
+{% for s in sections %}
+  <span id="robot-{{ s.robot.number }}"></span>
+  {% card title=s.heading %}
+    {% card_pills %}<span class="pill {% if s.status == 'ok' %}ok{% elif s.status == 'failed' %}danger{% elif s.status == 'missing' %}mute{% else %}warn{% endif %}" data-robot-status="{{ s.status }}">{{ s.status_text }}</span>{% endcard_pills %}
+    {% if can_write %}
+      {% card_actions %}<a class="btn btn-sm btn-primary" href="{{ s.new_url }}">New inspection</a>{% endcard_actions %}
+    {% endif %}
+
+    {% if saved and saved == s.robot.number|stringformat:"s" %}<p class="just-saved muted">Saved.</p>{% endif %}
+
+    {% if s.open_block %}
+      <div class="insp-open" id="open-conditions-{{ s.robot.number }}">
+        <strong>Open conditions</strong>
+        <p class="muted mb-2">Inspected {{ s.open_block.inspection.inspection_date }}. They are ticked off at the next match or run{% if can_clear %}, or cleared here{% endif %}.</p>
+        <ul class="mb-3">
+          {% for condition in s.open_block.open_conditions %}
+            <li>{{ condition.text }}
+              {% if condition.met_at %}<span class="pill ok" data-met>{{ condition.met_text }}</span>{% else %}<span class="pill warn">open</span>{% endif %}</li>
+          {% endfor %}
+        </ul>
+        {% if can_clear and can_write %}
+          <form method="post" class="photo-upload-row" action="{% url 'inspection:robot_clear' slug=tournament.slug team_pk=team.pk %}">
+            {% csrf_token %}
+            <input type="hidden" name="robot" value="{{ s.robot.number }}">
+            <input type="hidden" name="inspection" value="{{ s.open_block.inspection.pk }}">
+            <input type="text" name="clear_note" class="form-control" required maxlength="500"
+                   placeholder="Why are the conditions cleared?" aria-label="Why are the conditions cleared?">
+            <button type="submit" class="btn btn-outline-primary">Clear conditions</button>
+          </form>
+        {% endif %}
+      </div>
+    {% endif %}
+
+    {% if can_write and s.occasions %}
+      <div class="insp-occasions">
+        <span class="muted">Before today's</span>
+        {% for occasion in s.occasions %}
+          <a class="btn btn-sm btn-outline-primary" href="{{ s.new_url }}&amp;occasion={{ occasion.key|urlencode }}">{{ occasion.label }}</a>
+        {% endfor %}
+      </div>
+    {% endif %}
+
+    {% include "inspection/_team_photos.html" with photos=s.photos robot=s.robot label=s.photo_label %}
+
+    {% if can_write and not single %}
+      <form method="post" class="photo-upload-row" action="{% url 'inspection:robot_rename' slug=tournament.slug team_pk=team.pk %}">
+        {% csrf_token %}
+        <input type="hidden" name="robot" value="{{ s.robot.number }}">
+        <input type="text" name="name" value="{{ s.robot.name }}" maxlength="100" class="form-control"
+               placeholder="Robot name (optional)" aria-label="Robot {{ s.robot.number }} name">
+        <button type="submit" class="btn btn-outline-secondary">Rename</button>
+      </form>
+    {% endif %}
+
+    <h3 class="insp-sub">History</h3>
+    {% if s.history %}
+      <div class="table-wrap">
+        <table class="table table-sm mb-0" aria-label="History of {{ s.words }}">
+          <tbody>
+            {% for h in s.history %}
+              <tr data-inspection="{{ h.inspection.pk }}">
+                <td>{{ h.inspection.inspection_date|date:"j M" }}{% if h.today %} <span class="muted">today</span>{% endif %}</td>
+                <td>{{ h.label }}</td>
+                <td>{% if h.inspection.result == "conditional" and h.inspection.cleared_at %}Pass{% else %}{{ h.inspection.get_result_display }}{% if h.inspection.result == "conditional" %} (open){% endif %}{% endif %}</td>
+                <td class="text-end"><a class="btn btn-sm btn-outline-secondary" href="?robot={{ s.robot.number }}&amp;inspection={{ h.inspection.pk }}">View</a></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="muted mb-0">Not inspected yet.</p>
+    {% endif %}
+
+    {{ s.extras }}
+  {% endcard %}
+{% endfor %}
+{% for src in scripts %}<script src="{% static src %}" defer></script>{% endfor %}
+<script src="{% static 'js/inspection_form.js' %}" defer></script>
+{% endblock %}

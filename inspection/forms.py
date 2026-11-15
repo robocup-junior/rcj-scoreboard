@@ -57,6 +57,10 @@ class PhotoForm(forms.ModelForm):
         return image
 
 
+#: A decimal input opens the numeric keyboard with a decimal point on a phone.
+_DECIMAL = {"inputmode": "decimal", "autocomplete": "off"}
+
+
 def _battery_fields(crit):
     """The three ways to enter a battery voltage, as separate optional fields."""
     key = f"crit_{crit.key}"
@@ -83,6 +87,7 @@ def _battery_fields(crit):
             min_value=0,
             max_digits=7,
             decimal_places=2,
+            widget=forms.NumberInput(attrs=_DECIMAL),
             help_text="Typed from the pack's label, not a meter reading.",
         ),
         f"{key}_measured": forms.DecimalField(
@@ -91,6 +96,7 @@ def _battery_fields(crit):
             min_value=0,
             max_digits=7,
             decimal_places=2,
+            widget=forms.NumberInput(attrs=_DECIMAL),
         ),
         f"{key}_tolerance": forms.DecimalField(
             label="Battery: tolerance of the measurement (%), instead of the cell type",
@@ -99,6 +105,7 @@ def _battery_fields(crit):
             max_value=50,
             max_digits=5,
             decimal_places=2,
+            widget=forms.NumberInput(attrs=_DECIMAL),
             help_text=(
                 "Optional alternative to the cell type: the measured voltage may exceed the "
                 "limit by this percentage."
@@ -128,6 +135,15 @@ class _Notice:
         self.label = label
 
 
+def _tri_state(raw):
+    """A posted yes/no answer as True, False or None (unanswered)."""
+    if raw in (True, "True", "true", "1"):
+        return True
+    if raw in (False, "False", "false", "0"):
+        return False
+    return None
+
+
 def build_inspection_form_class(category: str, checklist=None):
     """A Form with one optional ``crit_<key>`` field per criterion plus ``result``/``notes``.
 
@@ -154,6 +170,7 @@ def build_inspection_form_class(category: str, checklist=None):
                 required=False,
                 choices=[("", "---------"), *crit.choices],
                 help_text=crit.rule,
+                widget=forms.Select(attrs={"data-passing": ",".join(sorted(crit.passing))}),
             )
         elif crit.kind == BOOL:
             fields[key] = forms.NullBooleanField(
@@ -167,10 +184,21 @@ def build_inspection_form_class(category: str, checklist=None):
                 max_digits=7,
                 decimal_places=2,
                 help_text=crit.rule,
+                widget=forms.NumberInput(
+                    attrs={
+                        "inputmode": "decimal",
+                        "autocomplete": "off",
+                        "data-limit": "" if crit.limit is None else f"{crit.limit:g}",
+                    }
+                ),
             )
 
     # Blank first choice so an untouched submit cannot certify the robot.
-    fields["result"] = forms.ChoiceField(choices=[("", "---------"), *Inspection.Result.choices])
+    # The result sits in the page's bottom bar, outside the form element, hence ``form=``.
+    fields["result"] = forms.ChoiceField(
+        choices=[("", "Result"), *Inspection.Result.choices],
+        widget=forms.Select(attrs={"form": "insp-form", "data-result": ""}),
+    )
     fields["conditions"] = forms.CharField(
         label="Conditions",
         required=False,
@@ -259,8 +287,38 @@ def build_inspection_form_class(category: str, checklist=None):
         """The ``conditions`` text as a list of lines: trimmed, no blanks, no repeats."""
         return parse_condition_lines(self.cleaned_data.get("conditions", ""))
 
+    def rows(self):
+        """One entry per criterion for the page: its ``crit``; ``field`` (one input) or ``fields``
+        (a battery's inputs); for a yes/no item ``chosen`` ("pass", "fail" or "") and the posted
+        ``pass_value`` / ``fail_value``."""
+        out = []
+        for crit in criteria:
+            key = f"crit_{crit.key}"
+            if crit.kind == BATTERY:
+                suffixes = ("_cell_type", "_cells", "", "_measured", "_tolerance")
+                out.append({"crit": crit, "fields": [self[key + s] for s in suffixes]})
+            elif crit.kind == BOOL:
+                answer = _tri_state(self[key].value())
+                out.append(
+                    {
+                        "crit": crit,
+                        "field": self[key],
+                        "pass_value": "true" if crit.expected else "false",
+                        "fail_value": "false" if crit.expected else "true",
+                        "chosen": ""
+                        if answer is None
+                        else "pass"
+                        if answer == crit.expected
+                        else "fail",
+                    }
+                )
+            else:
+                out.append({"crit": crit, "field": self[key]})
+        return out
+
     fields["condition_lines"] = condition_lines
     fields["resolve_batteries"] = resolve_batteries
     fields["measurement_rows"] = measurement_rows
+    fields["rows"] = rows
     fields["clean"] = clean
     return type("InspectionRecordForm", (forms.Form,), fields)

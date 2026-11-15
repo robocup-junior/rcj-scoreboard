@@ -85,9 +85,6 @@ ALLOWED_SINGLE: dict[str, str] = {
     "route:soccer:match_schedule.field": f"{_D} D-1: the match schedule's Table select",
     # MV-1 a: stays single. (The Dashboard's team-schedule select is C-21 below: it stays single
     # but has to be the single-choice pick list.)
-    "tpl:templates/soccer/inspection/robot.html:match": (
-        "MV-1 a: the inspection desk's pre-game match select (matches, not teams)"
-    ),
 }
 
 ALLOWED_TEXT: dict[str, str] = {
@@ -159,7 +156,7 @@ NOT_ENTITY: dict[str, str] = {
     "tpl:templates/inspection/setup.html:checklist": "W3-FU-6 FU6-ADDED-RECORDS, tentatively accepted 2026-11-10",
     "tpl:templates/inspection/setup.html:existing": "W3-FU-6 FU6-ADDED-RECORDS, tentatively accepted 2026-11-10",
     "tpl:templates/inspection/checklist_delete.html:replacement": "W3-FU-6 FU6-ADDED-RECORDS, tentatively accepted 2026-11-10",
-    "tpl:templates/soccer/inspection/robot_readonly.html:checklist": "IN-04 Q36: the user chose a dropdown of the checklists to compare with, 2026-11-14 (the texts name leagues, not the values)",
+    "tpl:templates/inspection/team_record.html:checklist": "IN-04 Q36: the user chose a dropdown of the checklists to compare with, 2026-11-14 (the texts name leagues, not the values)",
     "tpl:templates/team/contact_kind_delete.html:move_to": "W3-FU-6 FU6-ADDED-RECORDS, tentatively accepted 2026-11-10",
     "tpl:templates/inspection/setup.html:moment": "W3-FU-6 FU6-ADDED-SETTINGS, tentatively accepted 2026-11-10",
     "tpl:templates/inspection/setup.html:new_moment": "W3-FU-6 FU6-ADDED-SETTINGS, tentatively accepted 2026-11-10",
@@ -436,7 +433,7 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         "CK-CHOOSERS-14",
         "W3-B5",
         "Robot inspection: hand-made module combobox",
-        _P + "soccer/inspection/robot.html:module_pk",
+        _P + "soccer/inspection/_robot_modules.html:module_pk",
         "js:module_combobox.js",
     ),
     "TZ": _gap(

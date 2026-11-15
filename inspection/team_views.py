@@ -1,0 +1,548 @@
+"""The team inspection page, for every sport: the team's robots, the team photo and robot photos,
+the history of recorded inspections (read-only once recorded) and the form for a new inspection.
+
+``/t/<slug>/inspection/teams/<team_pk>/`` lists the robots; ``?robot=N`` narrows it to one,
+``?robot=N&new=1`` opens the form (``&occasion=<key>`` for one match or run) and
+``?robot=N&inspection=<pk>`` a recorded inspection. Soccer-only parts (modules) come from the
+sport's hooks. A caller sees only the teams of the sports where they hold ``inspection.record``.
+"""
+
+import datetime
+import re
+from functools import cached_property
+
+from django.contrib import messages
+from django.core.exceptions import PermissionDenied
+from django.db import IntegrityError, transaction
+from django.db.models import Q
+from django.http import FileResponse, Http404, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.views.generic import TemplateView, View
+
+from core.archive_views import TournamentLockedPostMixin
+from core.mixins import CapabilityRequiredMixin
+from core.models import Team, tournament_tz
+from core.nav import safe_next_url
+from core.roles import Cap
+from inspection.checklists import checklist_for, point_for_recording
+from inspection.forms import PhotoForm, build_inspection_form_class
+from inspection.models import Inspection, InspectionResult, Photo, Robot
+from inspection.nav import HUB_SPORTS, team_url
+from inspection.photos import ROBOT_PHOTO_MAX_BYTES
+from inspection.record import record_entry
+from inspection.rules import Need, day_clearances
+from inspection.service import (
+    clear_if_all_met,
+    clear_open_conditional,
+    day_bounds,
+    mint_robots,
+    robots_per_team,
+    sync_conditions,
+    tournament_today,
+)
+from inspection.sports import (
+    hooks_for,
+    occasion_error,
+    occasion_label,
+    robot_extras,
+)
+
+STATUS_WORDS = {
+    "ok": "Passed",
+    "conditional": "Conditional",
+    "failed": "Failed",
+    "missing": "Not inspected",
+    "pregame": "Inspect before the next match",
+}
+_NUMBER = re.compile("[0-9]{1,18}")
+
+
+def _pk(raw) -> int | None:
+    return int(raw) if _NUMBER.fullmatch(str(raw or "")) else None
+
+
+def _form_error_text(form):
+    return "; ".join(e for errors in form.errors.values() for e in errors)
+
+
+def _wants_json(request) -> bool:
+    return request.headers.get("X-Requested-With") == "fetch"
+
+
+def photo_context(photos) -> dict:
+    """``photos`` newest first: the one shown, the older ones behind it."""
+    photos = list(photos)
+    return {"newest": photos[0] if photos else None, "older": photos[1:], "count": len(photos)}
+
+
+class _TeamMixin(CapabilityRequiredMixin):
+    """Resolve the URL's team and gate on ``inspection.record`` in the team's league, so an
+    inspector of one sport is refused (403) the teams of another."""
+
+    required_caps = Cap.INSPECTION_RECORD
+
+    @cached_property
+    def team(self) -> Team:
+        team = get_object_or_404(
+            Team.objects.select_related("league__tournament"),
+            pk=self.kwargs["team_pk"],
+            league__tournament=self.tournament,
+        )
+        if team.league.league_type not in HUB_SPORTS:
+            raise Http404("This sport has no robot inspection.")
+        return team
+
+    @cached_property
+    def league(self):
+        return self.team.league
+
+    def capability_league(self):
+        return self.league
+
+    def scope_context(self) -> dict:
+        return {**super().scope_context(), "league": self.league, "team": self.team}
+
+    @cached_property
+    def profile(self):
+        profile = getattr(self.league, "inspection_setup", None)
+        if profile is None:
+            raise Http404("League is not inspectable.")
+        return profile
+
+    @cached_property
+    def single(self) -> bool:
+        return robots_per_team(self.profile) == 1
+
+    def posted_robot(self) -> Robot:
+        """The robot a POST is about: ``robot`` in the form, else in the URL."""
+        return self.robot_for(self.request.POST.get("robot") or self.request.GET.get("robot"))
+
+    def robot_for(self, raw) -> Robot:
+        """Robot ``raw`` of the team within the league's robots per team; anything else 404s.
+        An archived tournament is read-only: a GET must not insert rows either."""
+        number = _pk(raw)
+        if number is None or not 1 <= number <= robots_per_team(self.profile):
+            raise Http404("No such robot in this league's inspection setup.")
+        if self.tournament.is_archived:
+            return get_object_or_404(Robot, team=self.team, number=number)
+        robot, _ = Robot.objects.get_or_create(team=self.team, number=number)
+        return robot
+
+    @cached_property
+    def clearance(self):
+        today = tournament_today(self.tournament)
+        return day_clearances([self.team], self.profile, today)[self.team.pk]
+
+    def open_conditional(self, robot):
+        """The robot's clearance when its latest inspection is an open Conditional (any day)."""
+        clearance = self.clearance.robots[robot.number - 1]
+        return clearance if Need.CONDITIONS in clearance.needs else None
+
+    def robot_words(self, robot) -> str:
+        return "the robot" if self.single else f"robot {robot.number}"
+
+    def redirect_to_team(self, robot=None, **query):
+        return redirect(
+            team_url(self.tournament.slug, self.team, robot.number if robot else None, **query)
+        )
+
+
+class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
+    """The team page, a recorded inspection, the form for a new one; POST records it."""
+
+    template_name = "inspection/team.html"
+
+    # -- reading --------------------------------------------------------------------------
+
+    def get(self, request, *args, **kwargs):
+        raw = request.GET.get("robot")
+        if raw is None:
+            return self.overview(None)
+        robot = self.robot_for(raw)
+        if request.GET.get("inspection"):
+            return self.record_page(robot, _pk(request.GET["inspection"]))
+        if request.GET.get("new"):
+            key = request.GET.get("occasion", "")
+            error = occasion_error(robot, self.profile, key) if key else None
+            if error:
+                # A match that can no longer be inspected keeps showing its record.
+                recorded = robot.inspections.filter(occasion=key).first()
+                if recorded is not None:
+                    messages.error(request, error)
+                    return self.record_page(robot, recorded.pk)
+                messages.error(request, error)
+                return self.overview(robot)
+            return self.form_page(self.form_class(key)(), robot, key)
+        return self.overview(robot)
+
+    def form_class(self, key):
+        return build_inspection_form_class(
+            self.profile.category, checklist_for(self.league, key or None)
+        )
+
+    def entry_label(self, inspection) -> str:
+        if inspection.occasion:
+            words = occasion_label(self.league.league_type, inspection.occasion)
+            return f"Before {words}" if words else "Before an earlier occasion"
+        return inspection.point.name if inspection.point_id else "Inspection"
+
+    def occasions(self, robot, today):
+        """The occasions of today the robot can still be inspected for and has no record of."""
+        hooks = hooks_for(self.league.league_type)
+        if hooks is None or not hooks.has_before_each:
+            return []
+        done = set(robot.inspections.exclude(occasion="").values_list("occasion", flat=True))
+        return [
+            occasion
+            for occasion in hooks.occasions_today(self.team, today)
+            if occasion.key not in done and not occasion_error(robot, self.profile, occasion.key)
+        ]
+
+    def section(self, request, robot, clearance, today):
+        history = list(
+            robot.inspections.select_related("point", "inspected_by").order_by(
+                "-inspection_date", "-pk"
+            )
+        )
+        return {
+            "robot": robot,
+            "words": self.robot_words(robot),
+            "heading": "The robot"
+            if self.single
+            else f"Robot {robot.number}" + (f" · {robot.name}" if robot.name else ""),
+            "photo_label": "Photo of the robot"
+            if self.single
+            else f"Photo of robot {robot.number}",
+            "status": clearance.robots[robot.number - 1].status,
+            "status_text": STATUS_WORDS[clearance.robots[robot.number - 1].status],
+            "open_block": self.open_conditional(robot),
+            "history": [
+                {"inspection": i, "label": self.entry_label(i), "today": i.inspection_date == today}
+                for i in history
+            ],
+            "photos": photo_context(robot.photos.order_by("-created_at", "-pk")),
+            "occasions": self.occasions(robot, today),
+            "extras": robot_extras(request, robot),
+            "new_url": team_url(self.tournament.slug, self.team, robot.number, new=1),
+        }
+
+    def common_context(self, **kwargs):
+        today = tournament_today(self.tournament)
+        return self.get_context_data(
+            single=self.single,
+            can_clear=self.holds(Cap.INSPECTION_OVERRIDE),
+            can_write=not self.tournament.is_archived,
+            team_photos=photo_context(self.team.inspection_photos.order_by("-created_at", "-pk")),
+            photo_max_bytes=ROBOT_PHOTO_MAX_BYTES,
+            photo_max_mb=ROBOT_PHOTO_MAX_BYTES // (1024 * 1024),
+            today=today,
+            scripts=getattr(hooks_for(self.league.league_type), "page_scripts", ()),
+            **kwargs,
+        )
+
+    def overview(self, only):
+        if not self.tournament.is_archived:
+            mint_robots([self.team], self.profile)
+        robots = list(
+            Robot.objects.filter(
+                team=self.team, number__lte=robots_per_team(self.profile)
+            ).order_by("number")
+        )
+        if only is not None:
+            robots = [only]
+        today = tournament_today(self.tournament)
+        sections = [self.section(self.request, robot, self.clearance, today) for robot in robots]
+        context = self.common_context(
+            sections=sections,
+            focused=only,
+            all_url=team_url(self.tournament.slug, self.team),
+            saved=self.request.GET.get("saved", ""),
+        )
+        return render(self.request, self.template_name, context)
+
+    def record_page(self, robot, pk):
+        inspection = get_object_or_404(
+            robot.inspections.select_related(
+                "point", "inspected_by", "cleared_by", "checklist_version__checklist"
+            ),
+            pk=pk or 0,
+        )
+        entry, choices = record_entry(
+            inspection, self.tournament, self.profile.category, self.request.GET
+        )
+        entry["label"] = self.entry_label(inspection)
+        today = tournament_today(self.tournament)
+        context = self.common_context(
+            robot=robot,
+            words=self.robot_words(robot),
+            entry=entry,
+            compare_choices=choices,
+            back_url=team_url(self.tournament.slug, self.team, robot.number),
+            record_url=team_url(
+                self.tournament.slug, self.team, robot.number, inspection=inspection.pk
+            ),
+            # A match that was played takes no new inspection: its record shows no button.
+            can_start_new=not self.tournament.is_archived
+            and inspection.inspection_date == today
+            and not (
+                inspection.occasion and occasion_error(robot, self.profile, inspection.occasion)
+            ),
+        )
+        return render(self.request, "inspection/team_record.html", context)
+
+    def form_page(self, form, robot, key, status=200):
+        day = tournament_today(self.tournament)
+        checklist = checklist_for(self.league, key or None)
+        photos_today = robot.photos.filter(photo_date=day).order_by("-created_at", "-pk")
+        context = self.common_context(
+            form=form,
+            robot=robot,
+            words=self.robot_words(robot),
+            occasion=key,
+            occasion_words=occasion_label(self.league.league_type, key) if key else "",
+            requires_photo=bool(checklist and checklist.requires_robot_photo),
+            photos=photo_context(robot.photos.order_by("-created_at", "-pk")),
+            photos_today=photos_today.count(),
+            back_url=team_url(self.tournament.slug, self.team, robot.number),
+        )
+        return render(self.request, "inspection/team_form.html", context, status=status)
+
+    # -- recording ------------------------------------------------------------------------
+
+    def posted_day(self, today):
+        """The day a POST is about: always today. An inspection of another day is never changed."""
+        try:
+            day = datetime.date.fromisoformat(self.request.POST.get("date") or "")
+        except ValueError:
+            day = today
+        if day != today:
+            raise PermissionDenied("An inspection of an earlier day cannot be changed.")
+        return day
+
+    def locked_post(self, request, *args, **kwargs):
+        robot = self.posted_robot()
+        key = request.POST.get("occasion", "")
+        error = occasion_error(robot, self.profile, key) if key else None
+        checklist = checklist_for(self.league, key or None)
+        form = self.form_class(key)(request.POST)
+        day = self.posted_day(tournament_today(self.tournament))
+        valid = form.is_valid()
+        if error:
+            form.add_error(None, error)
+        if (
+            valid
+            and not error
+            and checklist is not None
+            and checklist.requires_robot_photo
+            and not robot.photos.filter(photo_date=day).exists()
+        ):
+            form.add_error(None, "Add a photo of the robot first: this checklist requires one.")
+        if error or form.errors:
+            return self.form_page(form, robot, key, status=400)
+        result = form.cleaned_data["result"]
+        conditional = result == Inspection.Result.CONDITIONAL
+        with transaction.atomic():
+            previous = (
+                robot.inspections.filter(occasion=key).first()
+                if key
+                else robot.inspections.filter(inspection_date=day, occasion="").first()
+            )
+            if previous is not None:  # a new inspection starts empty; the audit log keeps the old
+                for old in (*previous.conditions.all(), *previous.results.all()):
+                    old.delete()  # one by one, so each removal is audited
+            defaults = {
+                "result": result,
+                "notes": form.cleaned_data.get("notes", ""),
+                "inspected_by": request.user,
+            }
+            if checklist is not None:  # what was asked stays as it was, whatever is edited later
+                defaults["checklist_version"] = checklist.current_version()
+            point = point_for_recording(self.league, key or None)
+            if point is not None:  # the inspection point it was recorded at
+                defaults["point"] = point
+            defaults.update(cleared_at=None, cleared_by=None, cleared_how="", clear_note="")
+            # Set here, not left to auto_now: auditlog compares before auto_now applies, so a
+            # new inspection with the same values as the old one would leave no entry.
+            defaults["updated_at"] = timezone.now()
+            if key:  # one full inspection per robot and occasion
+                inspection, _ = Inspection.objects.update_or_create(
+                    robot=robot,
+                    occasion=key,
+                    defaults={**defaults, "inspection_date": day},
+                )
+            else:
+                inspection, _ = Inspection.objects.update_or_create(
+                    robot=robot, inspection_date=day, occasion="", defaults=defaults
+                )
+            for crit, values, passed, inputs in form.measurement_rows():
+                InspectionResult.objects.update_or_create(
+                    inspection=inspection,
+                    criterion_key=crit.key,
+                    defaults={**values, "passed": passed, "inputs": inputs},
+                )
+            if conditional:
+                sync_conditions(inspection, form.condition_lines())
+                clear_if_all_met(inspection, user=request.user)
+            # Adopt photos taken earlier today; per-row save() so auditlog sees it.
+            day_start, day_end = day_bounds(day, tournament_tz(self.tournament))
+            for photo in robot.photos.filter(
+                inspection__isnull=True, created_at__gte=day_start, created_at__lt=day_end
+            ):
+                photo.inspection = inspection
+                photo.save(update_fields=["inspection"])
+        messages.success(request, self.saved_message(robot, inspection))
+        return self.redirect_to_team(robot, saved=robot.number)
+
+    def saved_message(self, robot, inspection):
+        message = (
+            f"Inspection saved for {self.robot_words(robot)} ({inspection.get_result_display()}"
+        )
+        if inspection.result == Inspection.Result.CONDITIONAL:
+            open_count = sum(1 for c in inspection.conditions.all() if not c.is_met)
+            if inspection.cleared_at is not None:
+                message += ", cleared"
+            else:
+                message += f", {open_count} condition{'s' if open_count != 1 else ''} open"
+        return message + ")."
+
+
+class RobotClearView(TournamentLockedPostMixin, _TeamMixin, View):
+    """The committee clears a robot's open Conditional; the note says why."""
+
+    required_caps = Cap.INSPECTION_OVERRIDE
+
+    def locked_post(self, request, *args, **kwargs):
+        robot = self.posted_robot()
+        note = (request.POST.get("clear_note") or "").strip()[:500]
+        raw = (request.POST.get("inspection") or "").strip()
+        if raw:
+            pk = _pk(raw)
+            if pk is None:
+                raise Http404("Inspection not found.")
+            inspection = get_object_or_404(robot.inspections, pk=pk)
+        else:
+            # Untargeted callers still ask to clear the robot's current conditions.
+            block = self.open_conditional(robot)
+            inspection = block.inspection if block is not None else None
+        words = self.robot_words(robot)
+        if inspection is None:
+            messages.info(request, f"{words.capitalize()} has no open conditions.")
+        elif not inspection.is_open_conditional:
+            messages.info(request, "This inspection has no open conditions.")
+        elif not note:
+            messages.error(request, "Write a note saying why the conditions are cleared.")
+        else:
+            clear_open_conditional(inspection, user=request.user, note=note)
+            messages.success(request, f"Cleared the open conditions of {words}.")
+        next_url = safe_next_url(request)
+        return redirect(next_url) if next_url else self.redirect_to_team(robot)
+
+
+class RobotRenameView(TournamentLockedPostMixin, _TeamMixin, View):
+    """Give a robot a name (shown as "Robot 2 · Striker"); blank removes it."""
+
+    def locked_post(self, request, *args, **kwargs):
+        robot = self.posted_robot()
+        name = " ".join((request.POST.get("name") or "").split())
+        if len(name) > Robot._meta.get_field("name").max_length:
+            messages.error(request, "That name is too long.")
+        else:
+            robot.name = name
+            robot.save(update_fields=["name"])
+            words = self.robot_words(robot).capitalize()
+            messages.success(
+                request,
+                f"{words} is now called {name}." if name else "Robot name removed.",
+            )
+        return self.redirect_to_team(robot)
+
+
+class PhotoUploadView(_TeamMixin, View):
+    """Add a photo of a robot (``robot`` = its number) or, without one, of the team. ``fetch``
+    callers get JSON, others a redirect back."""
+
+    def fail(self, message, robot=None):
+        if _wants_json(self.request):
+            return JsonResponse({"ok": False, "error": message}, status=400)
+        messages.error(self.request, f"Could not upload photo: {message}")
+        return self.redirect_to_team(robot)
+
+    def post(self, request, *args, **kwargs):
+        has_robot = request.POST.get("robot") or request.GET.get("robot")
+        robot = self.posted_robot() if has_robot else None
+        form = PhotoForm(request.POST, request.FILES)
+        if not form.is_valid():
+            return self.fail(_form_error_text(form), robot)
+        photo = form.save(commit=False)
+        today = tournament_today(self.tournament)
+        photo.uploaded_by = request.user
+        photo.photo_date = today
+        if robot is not None:
+            photo.robot = robot
+            photo.inspection = robot.inspections.filter(inspection_date=today).first()
+        else:
+            photo.team = self.team
+        photo.thumbnail.save(form.thumbnail.name, form.thumbnail, save=False)
+        try:
+            with transaction.atomic():
+                photo.save()
+        except IntegrityError:  # two uploads to one slot raced
+            return self.fail("please try again.", robot)
+        reduced = (
+            f" (a reduced copy: the original was over {ROBOT_PHOTO_MAX_BYTES // (1024 * 1024)} MB)"
+            if request.POST.get("reduced")
+            else ""
+        )
+        if _wants_json(request):
+            return JsonResponse(
+                {
+                    "ok": True,
+                    "id": photo.pk,
+                    "url": self.url(
+                        "inspection:photo_image", team_pk=self.team.pk, photo_pk=photo.pk
+                    ),
+                    "thumb": self.url(
+                        "inspection:photo_image", team_pk=self.team.pk, photo_pk=photo.pk
+                    )
+                    + "?variant=thumb",
+                    "reduced": bool(reduced),
+                }
+            )
+        messages.success(request, f"{'Robot' if robot else 'Team'} photo saved{reduced}.")
+        return self.redirect_to_team(robot)
+
+
+class _PhotoMixin(_TeamMixin):
+    def photo(self) -> Photo:
+        return get_object_or_404(
+            Photo, Q(robot__team=self.team) | Q(team=self.team), pk=self.kwargs["photo_pk"]
+        )
+
+
+class PhotoServeView(_PhotoMixin, View):
+    """Stream a photo behind the inspection gate; MEDIA_URL is not served in production.
+
+    ``?variant=thumb`` serves the thumbnail (the original when there is none yet).
+    """
+
+    def get(self, request, *args, **kwargs):
+        photo = self.photo()
+        field = (
+            photo.thumbnail
+            if request.GET.get("variant") == "thumb" and photo.thumbnail
+            else photo.image
+        )
+        try:
+            return FileResponse(field.open("rb"))
+        except FileNotFoundError as exc:
+            raise Http404("Photo file is missing from storage.") from exc
+
+
+class PhotoDeleteView(_PhotoMixin, View):
+    def post(self, request, *args, **kwargs):
+        photo = self.photo()
+        robot = photo.robot
+        photo.delete()
+        messages.success(request, "Photo deleted.")
+        return self.redirect_to_team(robot)

@@ -16,7 +16,7 @@ HUB_SPORTS = (League.Type.SOCCER, League.Type.RESCUE)
 
 # Who may open the hub's first tab: those who configure inspections, and the soccer inspectors
 # (the one inspection capability so far; the inspector capabilities of every sport join here).
-HUB_CAPS = (Cap.LEAGUE_CONFIGURE, Cap.SOCCER_INSPECT)
+HUB_CAPS = (Cap.LEAGUE_CONFIGURE, Cap.INSPECTION_RECORD)
 
 # The tab bar of the hub: (key, label, view name), in tab order. A sport adds tabs of its own
 # (``inspection.sports.ExtraTab``, soccer: Modules) after these. A tab is one view of the Inspection
@@ -28,3 +28,15 @@ INSPECTION_TABS = (
     ("setup", "Setup", "inspection:setup"),
 )
 INSPECTION_TAB_VIEWS = frozenset(name for _, _, name in INSPECTION_TABS)
+
+
+def team_url(slug: str, team, robot: int | None = None, **query) -> str:
+    """The team inspection page of ``team`` (``/t/<slug>/inspection/teams/<pk>/``); ``robot``
+    narrows it to one robot, ``query`` adds more (``new=1``, ``occasion=...``)."""
+    from urllib.parse import urlencode
+
+    from django.urls import reverse
+
+    params = {**({"robot": robot} if robot is not None else {}), **query}
+    url = reverse("inspection:team", kwargs={"slug": slug, "team_pk": team.pk})
+    return f"{url}?{urlencode(params)}" if params else url

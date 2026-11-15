@@ -20,7 +20,7 @@
             <strong>{% if block.on_missing == "warn" %}Robot {{ robot.number }} is not cleared{% else %}Robot {{ robot.number }} may not play{% endif %}</strong>
             <span class="muted">({{ robot.reasons }})</span>
             {% if robot.status == "pregame" and can_inspect %}
-              <a class="btn btn-sm btn-outline-primary" href="{% url 'soccer:robot_inspection' slug=tournament.slug abbrev=match.stage.league.abbrev team_pk=block.team.pk number=robot.number %}?match={{ match.code|urlencode }}#checklist">Inspect robot {{ robot.number }} now</a>
+              <a class="btn btn-sm btn-outline-primary" href="{% url 'inspection:team' slug=tournament.slug team_pk=block.team.pk %}?robot={{ robot.number }}&amp;new=1&amp;occasion=match:{{ match.pk }}">Inspect robot {{ robot.number }} now</a>
             {% endif %}
             {% for condition in robot.open_conditions %}
               <div class="form-check">
@@ -33,8 +33,9 @@
           </form>
           {% if can_clear_conditions and robot.open_conditions %}
             <form method="post" class="photo-upload-row mb-3"
-                  action="{% url 'soccer:robot_inspection_clear' slug=tournament.slug abbrev=match.stage.league.abbrev team_pk=block.team.pk number=robot.number %}">
+                  action="{% url 'inspection:robot_clear' slug=tournament.slug team_pk=block.team.pk %}">
               {% csrf_token %}
+              <input type="hidden" name="robot" value="{{ robot.number }}">
               <input type="hidden" name="inspection" value="{{ robot.inspection.pk }}">
               <input type="hidden" name="next" value="{% url 'soccer:match_edit' slug=tournament.slug number=match.number %}">
               <input type="text" name="clear_note" class="form-control" required maxlength="500"

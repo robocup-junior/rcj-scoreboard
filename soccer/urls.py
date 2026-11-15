@@ -64,8 +64,8 @@ match_patterns = [
 
 # Numbers are told apart from the old stage-local codes by being digits only.
 
+# The robot's modules: the soccer part of a robot's team page (the page itself is inspection:team).
 robot_patterns = [
-    path("", inspection.RobotInspectionView.as_view(), name="robot_inspection"),
     path(
         "modules/register/",
         inspection.RobotModuleRegisterView.as_view(),
@@ -76,23 +76,6 @@ robot_patterns = [
         "modules/<int:module_pk>/detach/",
         inspection.RobotModuleDetachView.as_view(),
         name="robot_module_detach",
-    ),
-    path("rename/", inspection.RobotRenameView.as_view(), name="robot_rename"),
-    path(
-        "inspection/clear/",
-        inspection.RobotInspectionClearView.as_view(),
-        name="robot_inspection_clear",
-    ),
-    path("photos/", inspection.PhotoUploadView.as_view(), name="robot_photo_upload"),
-    path(
-        "photos/<int:photo_pk>/image/",
-        inspection.PhotoServeView.as_view(),
-        name="robot_photo_image",
-    ),
-    path(
-        "photos/<int:photo_pk>/delete/",
-        inspection.PhotoDeleteView.as_view(),
-        name="robot_photo_delete",
     ),
 ]
 

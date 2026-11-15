@@ -98,7 +98,7 @@
   var JPEG_QUALITY = 0.8;
 
   // Resize-if-oversized + re-encode as JPEG, mirroring
-  // static/js/robot_photo_upload.js's optimizeFile. GIFs are uploaded
+  // static/js/inspection_form.js's reduceToFit. GIFs are uploaded
   // as-is (a canvas round-trip would flatten animation) subject to the
   // same 5MB server-side cap as everything else.
   function compressImageIfNeeded(file) {

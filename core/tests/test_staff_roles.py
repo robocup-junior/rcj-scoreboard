@@ -137,7 +137,11 @@ def test_committee_grants_own_sport_but_never_committee(tournament):
     chair = UserFactory()
     grant(chair, tournament, "rescue.committee")
 
-    assert grantable_keys(chair, tournament) == {"rescue.judge", "rescue.reviewer"}
+    assert grantable_keys(chair, tournament) == {
+        "rescue.inspector",
+        "rescue.judge",
+        "rescue.reviewer",
+    }
 
 
 def test_judge_cannot_grant(tournament):

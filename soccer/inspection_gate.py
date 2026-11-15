@@ -244,7 +244,17 @@ class SoccerHooks:
 
     has_before_each = True
     # The module registry is soccer's own page, shown as a tab of the inspection hub.
-    extra_tabs = (ExtraTab("modules", "Modules", "soccer:inspection_modules", Cap.SOCCER_INSPECT),)
+    extra_tabs = (
+        ExtraTab("modules", "Modules", "soccer:inspection_modules", Cap.INSPECTION_RECORD),
+    )
+    # What the modules panel of a robot on the team page needs: the MAC field and its QR scanner.
+    page_scripts = (
+        "js/mac_input.js",
+        "js/camera.js",
+        "js/jsqr.min.js",
+        "js/mac_scanner.js",
+        "js/module_combobox.js",
+    )
 
     @staticmethod
     def before_each_warning(league) -> str | None:
@@ -259,29 +269,45 @@ class SoccerHooks:
         )
 
     @staticmethod
-    def robot_url(team, number: int) -> str:
-        league = team.league
-        return reverse(
-            "soccer:robot_inspection",
-            kwargs={
-                "slug": league.tournament.slug,
-                "abbrev": league.abbrev,
-                "team_pk": team.pk,
-                "number": number,
+    def robot_extras(request, robot) -> str:
+        """The robot's modules on the team page: attach, detach and (committee) register."""
+        from django.template.loader import render_to_string
+
+        from core.scopes import staff_snapshot
+        from soccer.models import Module
+
+        team = robot.team
+        tournament = team.league.tournament
+        caps = staff_snapshot(request.user, tournament).caps(team.league)
+        return render_to_string(
+            "soccer/inspection/_robot_modules.html",
+            {
+                "tournament": tournament,
+                "league": team.league,
+                "team": team,
+                "robot": robot,
+                "caps": caps,
+                "can_write": not tournament.is_archived,
+                "modules": robot.modules.order_by("mac_address"),
+                "unassigned_modules": Module.objects.filter(
+                    tournament=tournament, robot__isnull=True
+                ).order_by("mac_address"),
             },
+            request=request,
         )
 
     @staticmethod
     def scan(tournament, raw, staff) -> tuple[str | None, str]:
         """``(robot page URL, "")`` for a scanned module code, or ``(None, why not)``."""
+        from inspection.nav import team_url
         from soccer.views.inspection import scanned_robot
 
         found = scanned_robot(tournament, raw)
         if isinstance(found, str):
             return None, found
-        if Cap.SOCCER_INSPECT not in staff.caps(found.team.league):
+        if Cap.INSPECTION_RECORD not in staff.caps(found.team.league):
             return None, "You do not inspect robots in that league."
-        return SoccerHooks.robot_url(found.team, found.number), ""
+        return team_url(tournament.slug, found.team, found.number), ""
 
     @staticmethod
     def _occasion(match) -> Occasion:

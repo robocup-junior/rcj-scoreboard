@@ -208,7 +208,7 @@ def test_inspection_filter_only_for_inspectors_on_inspected_soccer_league(
     assert inspector_shown is True
     assert inspector_teams == ["Failed"]
     # not_ok = failed + missing is covered by the parametrized test; hidden cases below.
-    # A scorer (what an EDITOR became) holds no soccer.inspect, so no filter either.
+    # A scorer (what an EDITOR became) holds no inspection.record, so no filter either.
     for role in ("anon", "viewer", "scorer"):
         shown, names = control_shown(role, league=league.pk)
         assert shown is False

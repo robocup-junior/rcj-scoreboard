@@ -475,9 +475,10 @@ class TestRecordingUsesThePoints:
         add(host_client, league, infrared, name="Match", moment="before_each")
         team = TeamFactory(league=league)
         match = MatchFactory(stage=stage, home_team=team, away_team=TeamFactory(league=league))
-        page = host_client.get(robot_url(team) + f"?match={match.code}").content.decode()
+        key = match_occasion(match)
+        page = host_client.get(robot_url(team, new=1, occasion=key)).content.decode()
         assert "Weight" in page  # the infrared checklist, not the entry one
-        host_client.post(robot_url(team), {**FULL_PASS, "match": match.code})
+        host_client.post(robot_url(team), {**FULL_PASS, "occasion": key})
         point = InspectionPoint.objects.get(league=league, name="Match")
         assert (
             Inspection.objects.get(robot__team=team, occasion=match_occasion(match)).point == point

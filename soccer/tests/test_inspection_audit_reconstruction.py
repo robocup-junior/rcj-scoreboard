@@ -31,6 +31,7 @@ from inspection.models import (
     InspectionResult,
     Robot,
 )
+from inspection.nav import team_url
 from inspection.service import tournament_today
 from inspection.tests.editor import editor_data
 from inspection.tests.factories import LeagueInspectionFactory, RobotFactory
@@ -77,14 +78,8 @@ def url(name, tournament, **kw):
     return reverse(name, kwargs={"slug": tournament.slug, **kw})
 
 
-def robot_url(team, number=1, name="soccer:robot_inspection"):
-    kw = {
-        "slug": team.league.tournament.slug,
-        "abbrev": team.league.abbrev,
-        "team_pk": team.pk,
-        "number": number,
-    }
-    return reverse(name, kwargs=kw)
+def robot_url(team, number=1):
+    return team_url(team.league.tournament.slug, team, number)
 
 
 def staff_client(tournament, role):
@@ -123,7 +118,9 @@ def world(tournament, league, stage):
 
 
 def save(client, team, data, number=1, **extra):
-    resp = client.post(robot_url(team, number), {**data, **extra})
+    if extra.get("match"):
+        extra["occasion"] = match_occasion(Match.objects.get(code=extra.pop("match")))
+    resp = client.post(robot_url(team, number), {**data, "robot": number, **extra})
     assert resp.status_code == 302, resp.content[:300]
     robot = Robot.objects.get(team=team, number=number)
     day = extra.get("date")
@@ -132,10 +129,8 @@ def save(client, team, data, number=1, **extra):
         qs = qs.filter(inspection_date=day)
     return (
         qs.get()
-        if not extra.get("match")
-        else Inspection.objects.get(
-            robot=robot, occasion=match_occasion(Match.objects.get(code=extra["match"]))
-        )
+        if not extra.get("occasion")
+        else Inspection.objects.get(robot=robot, occasion=extra["occasion"])
     )
 
 
@@ -473,7 +468,7 @@ def test_the_committee_cannot_correct_a_past_day(world):
     first, day = _record_of_yesterday(world)
     before = snapshot(first)
     at = mark()
-    resp = world.committee2.post(robot_url(world.team), {**SECOND, "date": day})
+    resp = world.committee2.post(robot_url(world.team), {**SECOND, "robot": 1, "date": day})
     assert resp.status_code == 403
     assert snapshot(first) == before
     assert not LogEntry.objects.filter(pk__gt=at).exists()  # nothing was written
@@ -486,7 +481,12 @@ def test_the_committee_cannot_delete_a_record(world):
     before = snapshot(first)
     at = mark()
     resp = world.committee.post(
-        robot_url(world.team) + "inspection/delete/", {"date": day, "inspection": first.pk}
+        reverse(
+            "inspection:team",
+            kwargs={"slug": world.tournament.slug, "team_pk": world.team.pk},
+        )
+        + "inspection/delete/",
+        {"date": day, "inspection": first.pk},
     )
     assert resp.status_code == 404
     assert snapshot(first) == before
@@ -503,8 +503,11 @@ def test_clearing_an_open_conditional_shows_who_when_why_and_the_state_before(wo
     assert before["cleared_at"] is None
     at = mark()
     resp = world.committee.post(
-        robot_url(world.team, name="soccer:robot_inspection_clear"),
-        {"inspection": first.pk, "clear_note": "Taped and re-weighed"},
+        reverse(
+            "inspection:robot_clear",
+            kwargs={"slug": world.tournament.slug, "team_pk": world.team.pk},
+        ),
+        {"robot": 1, "inspection": first.pk, "clear_note": "Taped and re-weighed"},
     )
     assert resp.status_code == 302
     assert_same(rebuild(first.pk, at), before)  # open, uncleared, both conditions unmet
@@ -748,7 +751,7 @@ def test_an_archived_tournament_keeps_the_inspection_entries_readable(world):
     world.tournament.save()
 
     # The inspector can no longer write...
-    assert world.inspector.post(robot_url(world.team), FIRST).status_code == 423
+    assert world.inspector.post(robot_url(world.team), {**FIRST, "robot": 1}).status_code == 423
     # ...the entries are still in the tournament's log, on the Activity page and for a rebuild.
     shown = set(tournament_entries(world.tournament).values_list("pk", flat=True))
     mine = LogEntry.objects.filter(content_type=_ct(Inspection), object_pk=str(first.pk))

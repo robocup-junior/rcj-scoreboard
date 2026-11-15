@@ -14,6 +14,14 @@ from soccer.inspection_gate import match_occasion
 from soccer.tests.factories import MatchFactory
 from soccer.tests.test_inspection_views import robot_url
 
+
+def clear_url(team):
+    return reverse(
+        "inspection:robot_clear",
+        kwargs={"slug": team.league.tournament.slug, "team_pk": team.pk},
+    )
+
+
 pytestmark = pytest.mark.django_db
 
 
@@ -68,8 +76,12 @@ def records(tournament, league, stage):
 def test_clear_targets_the_requested_pregame_inspection(host_client, records, selected):
     team, _robot, _matches, inspections = records
     response = host_client.post(
-        robot_url(team, name="soccer:robot_inspection_clear"),
-        {"inspection": inspections[selected].pk, "clear_note": "Committee checked this record"},
+        clear_url(team),
+        {
+            "robot": 1,
+            "inspection": inspections[selected].pk,
+            "clear_note": "Committee checked this record",
+        },
     )
     assert response.status_code == 302
     for index, inspection in enumerate(inspections):
@@ -81,8 +93,8 @@ def test_explicit_foreign_inspection_cannot_clear_the_current_robot(host_client,
     team, _robot, _matches, inspections = records
     foreign = InspectionFactory(result="conditional")
     response = host_client.post(
-        robot_url(team, name="soccer:robot_inspection_clear"),
-        {"inspection": foreign.pk, "clear_note": "Wrong target"},
+        clear_url(team),
+        {"robot": 1, "inspection": foreign.pk, "clear_note": "Wrong target"},
     )
     assert response.status_code == 404
     for inspection in [foreign, *inspections]:
@@ -95,8 +107,8 @@ def test_repeated_clear_of_a_closed_record_does_not_clear_another(host_client, r
 
     clear_open_conditional(inspections[0], user=None, note="Already cleared")
     response = host_client.post(
-        robot_url(team, name="soccer:robot_inspection_clear"),
-        {"inspection": inspections[0].pk, "clear_note": "Repeated request"},
+        clear_url(team),
+        {"robot": 1, "inspection": inspections[0].pk, "clear_note": "Repeated request"},
     )
     assert response.status_code == 302
     inspections[1].refresh_from_db()
@@ -116,7 +128,7 @@ def test_clear_form_submits_the_inspection_it_displays(host_client, records, pag
         url, expected = robot_url(team), inspections[1]
     response = host_client.get(url)
     assert response.status_code == 200
-    action = robot_url(team, name="soccer:robot_inspection_clear")
+    action = clear_url(team)
     forms = [form for form in Forms(response.content.decode()).forms if form["action"] == action]
     assert len(forms) == 1
     assert forms[0]["inputs"].get("inspection") == str(expected.pk)
@@ -126,8 +138,8 @@ def test_clear_form_submits_the_inspection_it_displays(host_client, records, pag
 def test_no_page_offers_to_delete_an_inspection(host_client, records):
     team, robot, _matches, inspections = records
     InspectionFactory(robot=robot, inspection_date=inspections[0].inspection_date)
-    for query in ("", f"?date={inspections[0].inspection_date.isoformat()}"):
-        response = host_client.get(robot_url(team) + query)
+    for query in ({}, {"inspection": inspections[0].pk}):
+        response = host_client.get(robot_url(team, **query))
         assert response.status_code == 200
         assert "inspection/delete" not in response.content.decode()
         assert "Yes, delete this inspection" not in response.content.decode()

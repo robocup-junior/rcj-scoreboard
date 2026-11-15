@@ -1,5 +1,5 @@
-"""Browser checks for the in-page camera (W3-C4, IN-11): robot photos and the MAC scanner work
-on any device whose browser offers camera access, with the file input as the fallback. The
+"""Browser checks for the team page camera: photo upload through the capture input and the MAC
+scanner (which works on any device whose browser offers camera access). The
 fixture browser has a fake camera (--use-fake-device-for-media-stream); the scan test swaps in a
 canvas stream that shows a QR code."""
 
@@ -12,6 +12,7 @@ from playwright.sync_api import expect
 
 from core.tests.factories import TeamFactory
 from inspection.models import LeagueInspection, Photo
+from inspection.nav import team_url
 from inspection.tests.factories import InspectionPointFactory
 
 MAC = "A1:B2:C3:D4:E5:F6"
@@ -40,10 +41,7 @@ def robot_url(smoke):
     LeagueInspection.objects.create(league=smoke.league, robots_per_team=1)
     InspectionPointFactory(league=smoke.league)
     team = TeamFactory(league=smoke.league)
-    return (
-        f"/t/{smoke.tournament.slug}/leagues/{smoke.league.abbrev}"
-        f"/inspection/teams/{team.pk}/robots/1/"
-    )
+    return team_url(smoke.tournament.slug, team, 1)
 
 
 def _open(page, context, url):
@@ -52,28 +50,31 @@ def _open(page, context, url):
     page.goto(url)
 
 
-def _take_photo_in_slot(page):
-    slot = page.locator("#photo-top")
-    slot.get_by_role("button", name="Take photo").click()
-    expect(page.locator(".camera-overlay")).to_be_visible()
-    # Opening the dialog does not mean getUserMedia has delivered its first frame yet.
-    page.wait_for_function(
-        """() => {
-          const video = document.querySelector('.camera-overlay video');
-          return video && video.videoWidth > 0 && video.readyState >= video.HAVE_CURRENT_DATA;
-        }"""
-    )
-    page.locator(".camera-overlay").get_by_role("button", name="Take photo").click()
-    expect(page.locator("#photo-top .pill.ok")).to_be_visible()
-    assert Photo.objects.filter(slot="top").count() == 1
+def _png(tmp_path):
+    from PIL import Image
+
+    path = tmp_path / "robot.png"
+    Image.new("RGB", (64, 48), (200, 30, 30)).save(path)
+    return path
 
 
-def test_take_a_photo_in_the_page_desktop(host_page, context, robot_url):
+def _upload_photo(page, tmp_path):
+    block = page.locator("[data-photo-block]").first
+    block.locator(
+        '[data-photo-upload] input[type="file"][capture="environment"]'
+    ).first.set_input_files(str(_png(tmp_path)))
+    expect(block.locator("[data-photo-newest] img").first).to_be_visible()
+    assert Photo.objects.count() == 1
+
+
+def test_upload_a_photo_through_the_capture_input_desktop(host_page, context, robot_url, tmp_path):
     _open(host_page, context, robot_url)
-    _take_photo_in_slot(host_page)
+    _upload_photo(host_page, tmp_path)
 
 
-def test_take_a_photo_in_the_page_on_a_phone(browser, live_server, smoke, robot_url):
+def test_upload_a_photo_through_the_capture_input_on_a_phone(
+    browser, live_server, smoke, robot_url, tmp_path
+):
     from django.conf import settings
     from django.test import Client
 
@@ -84,7 +85,6 @@ def test_take_a_photo_in_the_page_on_a_phone(browser, live_server, smoke, robot_
         viewport={"width": 390, "height": 800},
         is_mobile=browser.browser_type.name == "chromium",
         has_touch=True,
-        permissions=["camera"] if browser.browser_type.name == "chromium" else [],
     )
     phone.add_cookies(
         [
@@ -97,7 +97,7 @@ def test_take_a_photo_in_the_page_on_a_phone(browser, live_server, smoke, robot_
     )
     page = phone.new_page()
     page.goto(robot_url)
-    _take_photo_in_slot(page)
+    _upload_photo(page, tmp_path)
     phone.close()
 
 
@@ -135,16 +135,10 @@ def test_scan_a_qr_that_encodes_a_mac(host_page, context, robot_url):
     expect(page.locator(".camera-overlay")).to_have_count(0)
 
 
-def test_no_camera_shows_the_file_input_and_the_reason(host_page, robot_url):
+def test_no_camera_shows_the_scan_reason(host_page, robot_url):
     page = host_page
     page.add_init_script(
         "Object.defineProperty(navigator, 'mediaDevices', {value: undefined, configurable: true});"
     )
     page.goto(robot_url)
-    slot = page.locator("#photo-top")
-    expect(slot.get_by_role("button", name="Take photo")).to_be_hidden()
-    expect(slot.locator("[data-camera-reason]")).to_contain_text(
-        "This browser cannot open the camera"
-    )
-    expect(slot.locator('input[type="file"][capture]')).to_have_count(1)
     expect(page.locator(".mac-scan-reason").first).to_contain_text("Scanning is not available")

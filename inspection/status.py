@@ -23,9 +23,10 @@ from django.utils import timezone
 
 from core.models import League, tournament_tz
 from inspection.models import Inspection, InspectionPoint, LeagueInspection, Robot
+from inspection.nav import team_url
 from inspection.rules import worst_status
 from inspection.service import robots_per_team
-from inspection.sports import Occasion, hooks_for, robot_url
+from inspection.sports import Occasion, hooks_for
 
 # The Status filter's values ("passed" is a robot status of "ok") and their words.
 STATUSES = (
@@ -42,7 +43,7 @@ class RobotCell:
     number: int
     status: str
     marker: str
-    url: str | None
+    url: str
 
 
 @dataclass(frozen=True)
@@ -67,9 +68,11 @@ class Row:
 
     @property
     def inspect_url(self) -> str | None:
-        """The page of the first robot not passed (else the first robot), if the sport has one."""
-        linked = [cell for cell in self.robots if cell.url]
-        return next((c.url for c in linked if c.status != "ok"), linked[0].url if linked else None)
+        """The page of the first robot not passed (else the first robot)."""
+        return next(
+            (c.url for c in self.robots if c.status != "ok"),
+            self.robots[0].url if self.robots else None,
+        )
 
     @property
     def due(self) -> bool:
@@ -174,7 +177,11 @@ def rows(tournament, leagues, *, day=None, now=None) -> list[Row]:
                     by_point[point.pk].append(status)
                     statuses.append(status)
                 worst = worst_status(statuses)
-                row.robots.append(RobotCell(number, worst, MARKERS[worst], robot_url(team, number)))
+                row.robots.append(
+                    RobotCell(
+                        number, worst, MARKERS[worst], team_url(tournament.slug, team, number)
+                    )
+                )
             for point in points:
                 status = worst_status(by_point[point.pk])
                 row.points.append(

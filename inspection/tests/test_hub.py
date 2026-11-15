@@ -267,6 +267,6 @@ def test_a_scanned_module_opens_its_robot_or_says_why_not(host_client, tournamen
     hub = url("inspection:hub", tournament)
     found = host_client.get(hub + "?mac_address=AA:BB:CC:DD:EE:FF")
     assert found.status_code == 302
-    assert found["Location"].endswith(f"/teams/{team.pk}/robots/1/")
+    assert found["Location"].endswith(f"/teams/{team.pk}/?robot=1")
     missing = host_client.get(hub + "?mac_address=11:22:33:44:55:66", follow=True)
     assert "No registered module" in missing.content.decode()

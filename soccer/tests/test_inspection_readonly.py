@@ -67,17 +67,22 @@ def html(response):
     return response.content.decode()
 
 
+def record_url(team, inspection, **query):
+    """The read-only page of a recorded inspection."""
+    return robot_url(team, inspection=inspection.pk, **query)
+
+
 # clause: IN-04.ro-1
 def test_a_recorded_inspection_is_shown_read_only_to_everyone(anyone, team, profile):
-    InspectionFactory(robot=RobotFactory(team=team, number=1), notes="looks fine")
-    page = html(anyone.get(robot_url(team)))
-    assert "· recorded" in page and "looks fine" in page
-    assert 'id="checklist-form"' not in page and 'name="result"' not in page
+    inspection = InspectionFactory(robot=RobotFactory(team=team, number=1), notes="looks fine")
+    page = html(anyone.get(record_url(team, inspection)))
+    assert "looks fine" in page
+    assert 'id="insp-form"' not in page and 'name="result"' not in page
     assert ">New inspection</a>" in page
 
 
 # clause: IN-04.ro-1
-def test_todays_record_is_labelled_recorded_and_an_earlier_day_read_only_history(
+def test_todays_record_is_marked_today_and_an_earlier_day_cannot_start_a_new_inspection(
     anyone, tournament, team, profile
 ):
     from inspection.service import tournament_today
@@ -86,23 +91,25 @@ def test_todays_record_is_labelled_recorded_and_an_earlier_day_read_only_history
     day = today - dt.timedelta(days=1)
     robot = RobotFactory(team=team, number=1)
     InspectionFactory(robot=robot, inspection_date=today)
-    InspectionFactory(robot=robot, inspection_date=day)
-    now = html(anyone.get(robot_url(team)))
-    assert "· recorded" in now and "read-only history" not in now
-    earlier = html(anyone.get(robot_url(team), {"date": day.isoformat()}))
-    assert "· read-only history" in earlier and "· recorded" not in earlier
+    earlier = InspectionFactory(robot=robot, inspection_date=day)
+    resp = anyone.get(robot_url(team))
+    assert [h["today"] for h in resp.context["sections"][0]["history"]] == [True, False]
+    assert 'id="insp-form"' not in html(resp)
+    page = html(anyone.get(record_url(team, earlier)))
+    assert 'id="insp-form"' not in page and ">New inspection</a>" not in page
 
 
 # clause: IN-04.ro-4
 def test_a_new_inspection_opens_empty_and_replaces_the_record(inspector, team, profile):
     assert inspector.post(robot_url(team), CONDITIONAL_BODY).status_code == 302
     record = Inspection.objects.get()
-    page = html(inspector.get(robot_url(team), {"new": 1}))
-    assert 'id="checklist-form"' in page
-    form = page.split('id="checklist-form"')[1].split("</form>")[0]
+    page = html(inspector.get(robot_url(team, new=1)))
+    assert 'id="insp-form"' in page
+    form = page.split('id="insp-form"')[1].split("</form>")[0]
     assert "Tape the handle" not in form and "1490" not in form and 'value="12"' not in form
-    assert 'name="result"' in form and "checked" not in form
-    assert 'value="true" selected' not in form and 'value="fail" selected' not in form
+    assert 'name="result"' in page and "checked" not in form  # the result select sits in the bar
+    result = page.split('name="result"')[1].split("</select>")[0]
+    assert result.count("selected") == 1 and 'value="" selected>Result' in result
     # Saving replaces the current record; one record per robot and day stays.
     assert inspector.post(robot_url(team), FAIL_BODY).status_code == 302
     record.refresh_from_db()
@@ -111,27 +118,6 @@ def test_a_new_inspection_opens_empty_and_replaces_the_record(inspector, team, p
     assert record.conditions.count() == 0  # nothing carried over
     # The previous state is in the audit log.
     assert LogEntry.objects.filter(object_pk=str(record.pk), changes__has_key="notes").count() >= 1
-
-
-# clause: IN-04.ro-4
-def test_a_new_inspection_for_the_same_match(inspector, team, stage):
-    LeagueInspectionFactory(
-        league=team.league, category="infrared", robots_per_team=1, mode="every_game"
-    )
-    match = MatchFactory(
-        stage=stage,
-        home_team=team,
-        scheduled_start=dt.datetime.now(dt.UTC) + dt.timedelta(hours=1),
-    )
-    body = {**FULL_PASS, "match": match.code}
-    assert inspector.post(robot_url(team), body).status_code == 302
-    shown = html(inspector.get(robot_url(team), {"match": match.code}))
-    assert "· recorded" in shown and 'id="checklist-form"' not in shown
-    assert f"new=1&amp;match={quote(match.code)}" in shown
-    fresh = html(inspector.get(robot_url(team), {"match": match.code, "new": 1}))
-    assert 'id="checklist-form"' in fresh and f'name="match" value="{match.code}"' in fresh
-    assert inspector.post(robot_url(team), {**body, "result": "fail"}).status_code == 302
-    assert Inspection.objects.get(occasion=match_occasion(match)).result == "fail"
 
 
 def _every_game_match(team, stage):
@@ -145,40 +131,54 @@ def _every_game_match(team, stage):
     )
 
 
+# clause: IN-04.ro-4
+def test_a_new_inspection_for_the_same_match(inspector, team, stage):
+    match = _every_game_match(team, stage)
+    key = match_occasion(match)
+    body = {**FULL_PASS, "occasion": key}
+    assert inspector.post(robot_url(team), body).status_code == 302
+    record = Inspection.objects.get()
+    shown = html(inspector.get(record_url(team, record)))
+    assert 'id="insp-form"' not in shown
+    assert f"new=1&amp;occasion={quote(key)}" in shown
+    fresh = html(inspector.get(robot_url(team, new=1, occasion=key)))
+    assert 'id="insp-form"' in fresh and f'name="occasion" value="{key}"' in fresh
+    assert inspector.post(robot_url(team), {**body, "result": "fail"}).status_code == 302
+    assert Inspection.objects.get(occasion=key).result == "fail"
+
+
 # clause: IN-04.ro-1
-def test_a_match_record_of_an_earlier_day_is_shown_on_the_matchs_read_only_page(
-    inspector, tournament, team, stage
-):
+def test_a_match_record_of_an_earlier_day_is_shown_read_only(inspector, tournament, team, stage):
     from inspection.service import tournament_today
 
     match = _every_game_match(team, stage)
     yesterday = tournament_today(tournament) - dt.timedelta(days=1)
-    InspectionFactory(
+    record = InspectionFactory(
         robot=RobotFactory(team=team, number=1),
         occasion=match_occasion(match),
         inspection_date=yesterday,
         notes="checked the evening before",
     )
-    shown = html(inspector.get(robot_url(team), {"match": match.code}))
-    assert "· recorded" in shown and 'id="checklist-form"' not in shown
-    assert "checked the evening before" in shown and f"Before match {match.code}" in shown
-    assert "No inspection recorded on" not in shown
-    assert f"new=1&amp;match={quote(match.code)}" in shown
+    shown = html(inspector.get(record_url(team, record)))
+    assert 'id="insp-form"' not in shown
+    assert "checked the evening before" in shown and f"Before match {match.label}" in shown
 
 
 # clause: IN-04.ro-7
 def test_compare_on_a_match_record_keeps_new_inspection_on_that_match(
     inspector, tournament, team, stage
 ):
-    from inspection.service import tournament_today
-
     match = _every_game_match(team, stage)
-    assert inspector.post(robot_url(team), {**FULL_PASS, "match": match.code}).status_code == 302
+    assert (
+        inspector.post(
+            robot_url(team), {**FULL_PASS, "occasion": match_occasion(match)}
+        ).status_code
+        == 302
+    )
     record = Inspection.objects.get(occasion=match_occasion(match))
-    today = tournament_today(tournament).isoformat()
-    page = html(inspector.get(robot_url(team), {"date": today, "compare": record.pk}))
-    assert f"new=1&amp;match={quote(match.code)}" in page
-    assert 'href="' + robot_url(team) + '?new=1"' not in page
+    page = html(inspector.get(record_url(team, record, compare=record.pk)))
+    assert f"new=1&amp;occasion={quote(match_occasion(match))}" in page
+    assert 'href="' + robot_url(team, new=1).replace("&", "&amp;") + '"' not in page
 
 
 def test_an_identical_new_inspection_is_still_in_the_audit_log(inspector, team, league):
@@ -219,8 +219,11 @@ def test_clearing_a_conditional_keeps_its_result_and_answers(host_client, team, 
     record = Inspection.objects.get()
     answers = list(record.results.order_by("criterion_key").values())
     resp = host_client.post(
-        robot_url(team, name="soccer:robot_inspection_clear"),
-        {"inspection": record.pk, "clear_note": "Taped it"},
+        reverse(
+            "inspection:robot_clear",
+            kwargs={"slug": team.league.tournament.slug, "team_pk": team.pk},
+        ),
+        {"robot": 1, "inspection": record.pk, "clear_note": "Taped it"},
     )
     assert resp.status_code == 302
     record.refresh_from_db()
@@ -261,7 +264,7 @@ def test_a_condition_confirmed_at_the_match_keeps_result_and_answers(
 def test_compare_works_on_the_current_record(inspector, team, profile):
     inspector.post(robot_url(team), FULL_PASS)
     record = Inspection.objects.get()
-    page = html(inspector.get(robot_url(team), {"compare": record.pk}))
+    page = html(inspector.get(record_url(team, record, compare=record.pk)))
     assert "Hide the comparison" in page and "data-comparison-cell" in page
 
 
@@ -296,9 +299,7 @@ def test_admin_cannot_change_or_delete_an_inspection_over_http(client, team, pro
 
 # clause: IN-04.ro-9
 def test_the_override_right_reads_clear_open_conditions_remove_surplus_robots():
-    assert CAP_LABELS[Cap.SOCCER_INSPECTION_OVERRIDE] == (
-        "Clear open conditions, remove surplus robots"
-    )
+    assert CAP_LABELS[Cap.INSPECTION_OVERRIDE] == "Clear open conditions of an inspection"
 
 
 # clause: IN-04.ro-10
@@ -340,7 +341,7 @@ def _conditional_page(client, team, **kw):
 def test_the_read_only_page_shows_an_open_condition_as_open(anyone, team, profile):
     inspection, _ = _conditional_page(anyone, team)
     InspectionCondition.objects.create(inspection=inspection, text="Tape the handle")
-    page = html(anyone.get(robot_url(team)))
+    page = html(anyone.get(record_url(team, inspection)))
     assert "Tape the handle" in page and ">open</span>" in page
     assert "data-met" not in page and "data-cleared" not in page
 
@@ -353,7 +354,7 @@ def test_the_read_only_page_shows_a_cleared_condition_with_who_when_and_why(anyo
     InspectionCondition.objects.create(inspection=inspection, text="Tape the handle")
     clearer = UserFactory(first_name="Cora", last_name="Mittee")
     clear_open_conditional(inspection, user=clearer, note="Fixed in the pit")
-    page = html(anyone.get(robot_url(team)))
+    page = html(anyone.get(record_url(team, inspection)))
     assert "data-cleared" in page and ">open</span>" not in page
     assert re.search(r"cleared by Cora Mittee, \d{1,2} \w{3} \d\d:\d\d", page)
     assert "Fixed in the pit" in page
@@ -367,7 +368,7 @@ def test_the_clearing_note_is_plain_text_with_no_label(anyone, team, profile):
     inspection, _ = _conditional_page(anyone, team)
     InspectionCondition.objects.create(inspection=inspection, text="Tape the handle")
     clear_open_conditional(inspection, user=UserFactory(), note="Fixed in the pit")
-    page = html(anyone.get(robot_url(team)))
+    page = html(anyone.get(record_url(team, inspection)))
     # The conditions heading, then the note on its own: nothing in front of it.
     shown = re.search(
         r'<div class="mre-toolbar-label">Conditions · cleared [^<]*</div>\s*'
@@ -390,7 +391,7 @@ def test_the_read_only_page_shows_a_condition_met_at_a_match(anyone, team, profi
         met_occasion=match_occasion(match),
         met_via="web",
     )
-    page = html(anyone.get(robot_url(team)))
+    page = html(anyone.get(record_url(team, inspection)))
     assert "data-met" in page and f"at match {match.label}" in page
     assert ">open</span>" not in page
 
@@ -402,7 +403,7 @@ def test_a_cleared_conditional_shows_the_pass_label_in_the_record_header(anyone,
     inspection, _ = _conditional_page(anyone, team)
     InspectionCondition.objects.create(inspection=inspection, text="Tape the handle")
     clear_open_conditional(inspection, user=UserFactory(), note="Fixed")
-    page = html(anyone.get(robot_url(team)))
+    page = html(anyone.get(record_url(team, inspection)))
     assert '<span class="pill ok">✓ Pass</span>' in page
     assert "Conditional (cleared)" not in page and "Conditional (open)" not in page
     assert "data-cleared" in page
@@ -412,6 +413,6 @@ def test_a_cleared_conditional_shows_the_pass_label_in_the_record_header(anyone,
 def test_an_open_conditional_still_shows_conditional_in_the_record_header(anyone, team, profile):
     inspection, _ = _conditional_page(anyone, team)
     InspectionCondition.objects.create(inspection=inspection, text="Tape the handle")
-    page = html(anyone.get(robot_url(team)))
+    page = html(anyone.get(record_url(team, inspection)))
     assert '<span class="pill warn">Conditional (open)</span>' in page
     assert "✓ Pass" not in page

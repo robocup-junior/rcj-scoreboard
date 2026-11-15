@@ -146,6 +146,10 @@ class Route:
         shared league views both, everything else runs once (``None``)."""
         if self.name in SOCCER_ONLY:
             return (SOCCER,)
+        if self.name in TEAM_PHOTO_ROUTES:
+            return (SOCCER,)
+        if self.name in TEAM_PAGE_ROUTES:
+            return (SOCCER, RESCUE)
         if self.name in BLOCK_OWNER_ROUTES or self.name == "cabinet:team":
             return (SOCCER, RESCUE)  # a team's folder, in either sport
         if self.name in PORTAL_RESCUE_ONLY:
@@ -206,6 +210,18 @@ SOCCER_ONLY = frozenset(
 
 # Routes whose league is the one the object (an event block) belongs to, not one in the URL.
 BLOCK_OWNER_ROUTES: frozenset[str] = frozenset()
+
+# The team inspection page and what it posts: the league is the team's, in either sport. A photo's
+# own routes run on soccer only, because the world's one photo is a soccer robot's.
+TEAM_PAGE_ROUTES = frozenset(
+    {
+        "inspection:team",
+        "inspection:robot_clear",
+        "inspection:robot_rename",
+        "inspection:photo_upload",
+    }
+)
+TEAM_PHOTO_ROUTES = frozenset({"inspection:photo_image", "inspection:photo_delete"})
 
 
 @dataclass(frozen=True)
@@ -399,18 +415,19 @@ CAPABILITIES = {
     "inspection:checklists": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
     "inspection:checklist_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
     "inspection:checklist_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
-    "soccer:inspection_dashboard": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
-    "soccer:inspection_scan_robot": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
-    "soccer:robot_inspection": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
-    "soccer:robot_inspection_clear": CapabilityRule(Cap.SOCCER_INSPECTION_OVERRIDE, "league"),
-    "soccer:robot_rename": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
+    "soccer:inspection_dashboard": CapabilityRule(Cap.INSPECTION_RECORD, "league"),
+    "soccer:inspection_scan_robot": CapabilityRule(Cap.INSPECTION_RECORD, "league"),
+    # The team page and its photos are shared by both sports; the capability is read in the team's league.
+    "inspection:team": CapabilityRule(Cap.INSPECTION_RECORD, "league"),
+    "inspection:robot_clear": CapabilityRule(Cap.INSPECTION_OVERRIDE, "league"),
+    "inspection:robot_rename": CapabilityRule(Cap.INSPECTION_RECORD, "league"),
+    "inspection:photo_upload": CapabilityRule(Cap.INSPECTION_RECORD, "league"),
+    "inspection:photo_image": CapabilityRule(Cap.INSPECTION_RECORD, "league"),
+    "inspection:photo_delete": CapabilityRule(Cap.INSPECTION_RECORD, "league"),
     "soccer:inspection_surplus_robots": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "soccer:robot_module_register": CapabilityRule(Cap.SOCCER_MODULES_MANAGE, "league"),
-    "soccer:robot_module_attach": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
-    "soccer:robot_module_detach": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
-    "soccer:robot_photo_upload": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
-    "soccer:robot_photo_image": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
-    "soccer:robot_photo_delete": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
+    "soccer:robot_module_attach": CapabilityRule(Cap.INSPECTION_RECORD, "league"),
+    "soccer:robot_module_detach": CapabilityRule(Cap.INSPECTION_RECORD, "league"),
     "soccer:stage_progress": CapabilityRule(Cap.SCHEDULE_VIEW, "league"),
     "tournament:stage_continue_checks": CapabilityRule(Cap.SCHEDULE_VIEW, "league"),
     "soccer:advance_confirm": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
@@ -430,10 +447,10 @@ CAPABILITIES = {
     "soccer:stage_publish": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "tournament:calendar_move_column": CapabilityRule(Cap.SCHEDULE_VIEW, None),
     "soccer:inspection_modules": CapabilityRule(
-        Cap.SOCCER_INSPECT, SOCCER, post=Cap.SOCCER_MODULES_MANAGE
+        Cap.INSPECTION_RECORD, SOCCER, post=Cap.SOCCER_MODULES_MANAGE
     ),
     "tournament:setup_modules": CapabilityRule(
-        Cap.SOCCER_INSPECT, SOCCER, post=Cap.SOCCER_MODULES_MANAGE
+        Cap.INSPECTION_RECORD, SOCCER, post=Cap.SOCCER_MODULES_MANAGE
     ),
     "soccer:inspection_module_edit": CapabilityRule(Cap.SOCCER_MODULES_MANAGE, SOCCER),
     "soccer:inspection_module_delete": CapabilityRule(Cap.SOCCER_MODULES_MANAGE, SOCCER),
@@ -543,6 +560,9 @@ PUBLIC_POST = {
 EMPTY_POST_404 = frozenset(
     {
         "soccer:robot_module_attach",  # module_pk
+        "inspection:team",  # robot
+        "inspection:robot_clear",  # robot
+        "inspection:robot_rename",  # robot
         "documents:teams",  # team_pk
         "documents:review_reopen",  # reviewer
         "documents:review_clear_conflict",  # reviewer
@@ -696,10 +716,10 @@ _INSPECTION_HUB = Rule(
         or any(
             cap in c.caps(sp)
             for sp in HUB_SPORTS
-            for cap in (Cap.LEAGUE_CONFIGURE, Cap.SOCCER_INSPECT)
+            for cap in (Cap.LEAGUE_CONFIGURE, Cap.INSPECTION_RECORD)
         )
     ),
-    "league.configure or soccer.inspect in a league of a sport with inspection (not OnStage)",
+    "league.configure or inspection.record in a league of a sport with inspection (not OnStage)",
 )
 EXCEPTIONS: dict[str, Rule] = {
     "inspection:hub": _INSPECTION_HUB,
@@ -994,6 +1014,7 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
     field = FieldFactory(tournament=tournament)
     so.fields.add(field)
     LeagueInspectionFactory(league=so)
+    LeagueInspectionFactory(league=rl, category="rescue_line", robots_per_team=1)
     rl.fields.add(field)
 
     def rescue_stage(stage_type):
@@ -1513,7 +1534,6 @@ _WRONG_ABBREV_HANDLER_STATUS = {
     "soccer:inspection_scan_robot": {"GET": 302},  # missing MAC bounces to dashboard
     # Invalid forms redirect before resolving the robot; valid bodies are tested below.
     "soccer:robot_module_register": {"POST": 302},
-    "soccer:robot_photo_upload": {"POST": 302},
 }
 
 
@@ -1578,10 +1598,9 @@ def test_sport_routes_with_another_leagues_abbreviation(kind, public, settings, 
 
 @pytest.mark.parametrize(
     "name",
-    ["soccer:robot_module_register", "soccer:robot_module_attach", "soccer:robot_photo_upload"],
+    ["soccer:robot_module_register", "soccer:robot_module_attach"],
 )
 def test_valid_inspection_posts_cannot_address_a_team_in_another_league(name, settings, tmp_path):
-    from inspection.forms import PhotoForm
     from soccer.module_forms import ModuleForm
 
     settings.MEDIA_ROOT = tmp_path
@@ -1596,18 +1615,24 @@ def test_valid_inspection_posts_cannot_address_a_team_in_another_league(name, se
     if name == "soccer:robot_module_register":
         data = {"mac_address": "11:22:33:44:55:66"}
         assert ModuleForm(data, tournament=world.tournament).is_valid()
-    elif name == "soccer:robot_module_attach":
+    else:
         unattached = ModuleFactory(tournament=world.tournament, robot=None)
         data = {"module_pk": unattached.pk}
-    else:
-        image = BytesIO()
-        Image.new("RGB", (2, 2), "red").save(image, format="PNG")
-        photo = SimpleUploadedFile("photo.png", image.getvalue(), content_type="image/png")
-        assert PhotoForm({}, {"image": photo}).is_valid()
-        data = {
-            "image": SimpleUploadedFile("photo.png", image.getvalue(), content_type="image/png")
-        }
     response = send(client, "post", url_for(route, kwargs), data)
+    assert response.status_code == 404, crash_note(client, response)
+
+
+def test_a_valid_photo_post_cannot_address_a_team_of_another_tournament(settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    world = build_world(True)
+    foreign = TeamFactory(league=LeagueFactory())
+    client = new_client("host", world)  # bypass all capabilities to reach the object boundary
+    route = next(route for route in TOURNAMENT_ROUTES if route.name == "inspection:photo_upload")
+    kwargs = {**route_kwargs(route, world, SOCCER), "team_pk": foreign.pk}
+    image = BytesIO()
+    Image.new("RGB", (2, 2), "red").save(image, format="PNG")
+    photo = SimpleUploadedFile("photo.png", image.getvalue(), content_type="image/png")
+    response = send(client, "post", url_for(route, kwargs), {"image": photo})
     assert response.status_code == 404, crash_note(client, response)
 
 

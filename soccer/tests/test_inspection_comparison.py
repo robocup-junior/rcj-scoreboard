@@ -60,17 +60,19 @@ def test_compare_definitions_preserves_record(inspector_client, team, profile, p
     ChecklistItem.objects.create(
         checklist=checklist, key="battery_label", label="Battery label readable", kind="bool"
     )
-    day = record.inspection_date.isoformat()
-    initial = inspector_client.get(robot_url(team), {"date": day})
+    initial = inspector_client.get(robot_url(team, inspection=record.pk))
     assert initial.status_code == 200
     page = initial.content.decode()
     # IN-04.ro-7: today's record is read-only, so it offers the comparison like an earlier day's
     assert ">Compare with checklist</a>" in page
     # Without JavaScript the toggle is a plain link to the comparison (and its dropdown).
-    assert f'href="?date={day}&amp;compare={record.pk}" data-compare-toggle' in page
+    assert (
+        f'{robot_url(team, inspection=record.pk).replace("&", "&amp;")}&amp;compare={record.pk}" data-compare-toggle'
+        in page
+    )
     assert "Showing the record as recorded." in page
     assert '<th scope="col" data-comparison-cell hidden>In v2 today</th>' in page
-    response = inspector_client.get(robot_url(team), {"date": day, "compare": record.pk})
+    response = inspector_client.get(robot_url(team, inspection=record.pk, compare=record.pk))
     assert response.status_code == 200
     page = response.content.decode()
     assert "upcoming (not yet recorded)" not in page
@@ -84,7 +86,7 @@ def test_compare_definitions_preserves_record(inspector_client, team, profile, p
     assert "removed in v2" in page
     assert "added in v2" in page
     assert "not on this record" in page
-    rows = response.context["entries"][0]["crit_rows"]
+    rows = response.context["entry"]["crit_rows"]
     weight_row = next(row for row in rows if getattr(row["crit"], "key", None) == "weight_g")
     assert weight_row["crit"].label == next(
         item["label"] for item in snapshot if item["key"] == "weight_g"
@@ -104,7 +106,7 @@ def test_comparison_can_be_hidden_without_losing_history(inspector_client, team,
     record = Inspection.objects.get(robot__team=team)
     record.inspection_date -= datetime.timedelta(days=1)
     record.save(update_fields=["inspection_date"])
-    response = inspector_client.get(robot_url(team), {"date": record.inspection_date.isoformat()})
+    response = inspector_client.get(robot_url(team, inspection=record.pk))
     assert "Showing the record as recorded." in response.content.decode()
     assert "Hide the comparison" not in response.content.decode()
 
@@ -129,10 +131,10 @@ def _spare(league, **kwargs):
 
 
 def _compare(client, team, record, checklist=None):
-    query = {"date": record.inspection_date.isoformat(), "compare": record.pk}
+    query = {"inspection": record.pk, "compare": record.pk}
     if checklist is not None:
         query["checklist"] = checklist.pk
-    response = client.get(robot_url(team), query)
+    response = client.get(robot_url(team, **query))
     assert response.status_code == 200
     return response
 
@@ -140,12 +142,10 @@ def _compare(client, team, record, checklist=None):
 # clause: IN-04.q36-1
 def test_the_comparison_action_reads_compare_with_checklist(inspector_client, team, profile):
     record = _recorded(inspector_client, team)
-    page = inspector_client.get(robot_url(team)).content.decode()
+    page = inspector_client.get(robot_url(team, inspection=record.pk)).content.decode()
     assert 'data-compare-label="Compare with checklist">Compare with checklist</a>' in page
-    listed = inspector_client.get(robot_url(team), {"new": 1}).content.decode()
-    assert f'compare={record.pk}">Compare with checklist</a>' in listed
     for old in ("Compare with today", "Compare with the checklist today"):
-        assert old not in page and old not in listed
+        assert old not in page
 
 
 # clause: IN-04.q36-2
@@ -173,14 +173,14 @@ def test_the_dropdown_offers_the_tournaments_checklists_and_reloads_on_change(
     form = page[page.index('<form method="get" class="d-inline-block" data-auto-submit') :]
     form = form[: form.index("</form>")]
     assert "data-comparison-cell>" in form  # shown with the comparison
-    assert f'name="date" value="{record.inspection_date.isoformat()}"' in form
+    assert f'name="inspection" value="{record.pk}"' in form
     assert f'name="compare" value="{record.pk}"' in form and 'name="checklist"' in form
     assert "data-auto-submit-fallback>Apply</button>" in form  # works without JS
-    chosen = _compare(inspector_client, team, record, spare).context["entries"][0]
+    chosen = _compare(inspector_client, team, record, spare).context["entry"]
     assert chosen["compare_checklist"] == spare and chosen["compare_open"]
     # an unknown or foreign checklist falls back to the record's own
     foreign = ChecklistTemplate.objects.get(name="Elsewhere list")
-    entry = _compare(inspector_client, team, record, foreign).context["entries"][0]
+    entry = _compare(inspector_client, team, record, foreign).context["entry"]
     assert entry["compare_checklist"] == own
 
 
@@ -213,9 +213,9 @@ def test_the_records_own_checklist_is_preselected(inspector_client, team, profil
     page = response.content.decode()
     assert f'<option value="{own.pk}" selected>' in page
     assert f'<option value="{spare.pk}" selected>' not in page
-    entry = response.context["entries"][0]
+    entry = response.context["entry"]
     assert entry["compare_checklist"] == own and not entry["compare_foreign"]
-    same = _compare(inspector_client, team, record, own).context["entries"][0]
+    same = _compare(inspector_client, team, record, own).context["entry"]
     assert [r["comparison"] for r in same["crit_rows"]] == [
         r["comparison"] for r in entry["crit_rows"]
     ]
@@ -252,7 +252,7 @@ def test_rows_match_by_key_between_the_record_and_another_checklist(
 ):
     record = _recorded(inspector_client, team)
     spare = _spare(league)
-    entry = _compare(inspector_client, team, record, spare).context["entries"][0]
+    entry = _compare(inspector_client, team, record, spare).context["entry"]
     rows = {getattr(r["crit"], "key", None) or r["crit"]["key"]: r for r in entry["crit_rows"]}
     assert "limit 1500.0 → 900" in rows["weight_g"]["comparison"]  # same key: compared
     assert rows["weight_g"]["result"] is not None

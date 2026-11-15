@@ -16,6 +16,11 @@
         <span class="form-label d-block">Sport</span>
         <span>{{ checklist.get_sport_display }}</span>
       </div>
+      <div class="form-check mb-2">
+        <input type="checkbox" class="form-check-input" id="requires-robot-photo" name="requires_robot_photo"{% if editor.requires_photo %} checked{% endif %}>
+        <label class="form-check-label" for="requires-robot-photo">Require a robot photo</label>
+        <div class="form-text">An inspection against this checklist cannot be saved before a photo of the robot is added that day.</div>
+      </div>
       {% if update_source and can_change %}
       <div>
         <button type="button" class="btn btn-outline-secondary" data-open-dialog="update-from-library">Update from the library</button>

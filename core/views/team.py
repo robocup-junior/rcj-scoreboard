@@ -103,7 +103,7 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
             league is not None
             and league.league_type == League.Type.SOCCER
             and hasattr(league, "inspection_setup")
-            and Cap.SOCCER_INSPECT in self.staff.caps(league)
+            and Cap.INSPECTION_RECORD in self.staff.caps(league)
         )
 
     @cached_property

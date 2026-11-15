@@ -55,10 +55,12 @@ class Cap(StrEnum):
     # Every sport (#402): the Cabinet is for the teams of any league.
     TEAM_RESOURCES = "teams.resources"  # cabinet files
 
+    # Robot inspection, read in the sport of the league (soccer and rescue).
+    INSPECTION_RECORD = "inspection.record"  # team inspection page: checks, photos, rename
+    INSPECTION_OVERRIDE = "inspection.override"  # clear open conditions
+
     # Soccer only.
-    SOCCER_INSPECT = "soccer.inspect"  # robot inspection desk: checks, photos, module assignment
     SOCCER_MODULES_MANAGE = "soccer.modules.manage"  # register, edit, delete modules
-    SOCCER_INSPECTION_OVERRIDE = "soccer.inspection.override"  # clear conditions, fix past days
 
     # Generic mail, held by both committees; hosts see every sport.
     MAIL_SEND = "mail.send"  # compose, sent log, email detail (teams of the sport)
@@ -96,9 +98,9 @@ CAP_LABELS: dict[Cap, str] = {
     Cap.DOCS_CONFIGURE: "Set up documents and reviews",
     Cap.DOCS_REVIEW: "Review assigned team documents",
     Cap.TEAM_RESOURCES: "Manage the Cabinet",
-    Cap.SOCCER_INSPECT: "Inspect robots and assign them communication modules",
+    Cap.INSPECTION_RECORD: "Inspect robots and take their photos",
+    Cap.INSPECTION_OVERRIDE: "Clear open conditions of an inspection",
     Cap.SOCCER_MODULES_MANAGE: "Register, edit and delete communication modules",
-    Cap.SOCCER_INSPECTION_OVERRIDE: "Clear open conditions, remove surplus robots",
     Cap.MAIL_SEND: "Email teams of the sport and read the outgoing messages",
     Cap.MAIL_TEMPLATES_MANAGE: "Create, edit and delete email templates",
     Cap.TOURNAMENT_SETTINGS: "Change or delete the tournament and its schedule settings",
@@ -162,6 +164,13 @@ ROLES: dict[str, Role] = {
             frozenset(),
         ),
         Role(
+            "rescue.inspector",
+            Sport.RESCUE,
+            "Robot inspector",
+            "Inspects the robots of every rescue league: records checks and takes photos.",
+            frozenset({Cap.INSPECTION_RECORD}),
+        ),
+        Role(
             "rescue.reviewer",
             Sport.RESCUE,
             "Document reviewer",
@@ -221,7 +230,7 @@ ROLES: dict[str, Role] = {
             "Runs the inspection desk: scans robots, records checks and photos, assigns "
             "registered modules.",
             # The inspection desk is its own page; no stage progress needed.
-            frozenset({Cap.SOCCER_INSPECT}),
+            frozenset({Cap.INSPECTION_RECORD}),
         ),
         Role(
             "soccer.reviewer",

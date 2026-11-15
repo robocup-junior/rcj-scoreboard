@@ -60,8 +60,11 @@ def tab_bar(request, tournament, staff, sport, active):
     else:
         spec = []
     for kind in dict.fromkeys(league.league_type for league in leagues):
+        # A sport's tab is for those who hold its capability in that sport.
         spec += [
-            (tab.key, tab.label, tab.view_name) for tab in extra_tabs(kind) if holds(Cap(tab.cap))
+            (tab.key, tab.label, tab.view_name)
+            for tab in extra_tabs(kind)
+            if staff.everything or Cap(tab.cap) in staff.caps(None, kind)
         ]
     return tab_items(request, spec, active, keep=("sport",), slug=tournament.slug)
 

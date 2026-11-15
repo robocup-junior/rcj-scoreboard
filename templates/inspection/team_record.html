@@ -1,0 +1,117 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load tz static %}
+{% comment %}A recorded inspection (team_views.TeamView, ?robot=N&inspection=<pk>): read-only, against the checklist version it was recorded with, with the comparison to a checklist as it is today.{% endcomment %}
+{% block page_title %}{{ team.name }} · Inspection · {% endblock %}
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <a href="{{ back_url }}">{{ team.name }}</a>
+  <span class="sep">/</span>
+  <span class="cur">{{ entry.label }}</span>
+{% endblock %}
+{% block tournament_heading %}<span class="lg-code">{{ league.abbrev }}</span> {{ team.name }} · {% if single %}the robot{% else %}Robot {{ robot.number }}{% if robot.name %} · {{ robot.name }}{% endif %}{% endif %}{% endblock %}
+
+{% block tournament_actions %}
+  <a class="btn btn-sm btn-outline-secondary" href="{{ back_url }}">Back to the team</a>
+  {% if can_start_new %}<a class="btn btn-sm" href="{{ back_url }}&amp;new=1{% if entry.inspection.occasion %}&amp;occasion={{ entry.inspection.occasion|urlencode }}{% endif %}">New inspection</a>{% endif %}
+{% endblock %}
+
+{% block tournament_content %}
+  {% with inspection=entry.inspection %}
+  <div class="panel" data-inspection-comparison>
+    <div class="panel-head">
+      <div class="panel-title">{{ entry.label }} · {{ inspection.inspection_date|date:"j M Y" }}</div>
+      {% if inspection.result == "pass" %}<span class="pill ok">✓ Pass</span>
+      {% elif inspection.result == "fail" %}<span class="pill danger">✕ Fail</span>
+      {% elif inspection.cleared_at %}<span class="pill ok">✓ Pass</span>
+      {% else %}<span class="pill warn">Conditional (open)</span>{% endif %}
+    </div>
+
+    {% if inspection.point %}<div class="panel-body muted">{{ inspection.point.name }}</div>{% endif %}
+    {% if entry.version %}
+      <div class="panel-body muted" data-checklist-version>Checked against {{ entry.version.checklist.name }} v{{ entry.version.number }} ({% timezone tournament.timezone %}{{ entry.version.created_at|date:"j M H:i" }}{% endtimezone %})</div>
+      <div class="panel-body">
+        <a role="button" class="btn btn-sm btn-outline-secondary" href="{% if entry.compare_open %}{{ record_url }}{% else %}{{ record_url }}&amp;compare={{ inspection.pk }}{% endif %}" data-compare-toggle aria-expanded="{% if entry.compare_open %}true{% else %}false{% endif %}" data-compare-label="Compare with checklist">{% if entry.compare_open %}Hide the comparison{% else %}Compare with checklist{% endif %}</a>
+        <form method="get" class="d-inline-block" data-auto-submit data-comparison-cell{% if not entry.compare_open %} hidden{% endif %}>
+          <input type="hidden" name="robot" value="{{ robot.number }}">
+          <input type="hidden" name="inspection" value="{{ inspection.pk }}">
+          <input type="hidden" name="compare" value="{{ inspection.pk }}">
+          <select name="checklist" class="form-select form-select-sm d-inline-block w-auto" aria-label="Compare with checklist">
+            {% for choice in compare_choices %}<option value="{{ choice.pk }}"{% if choice.pk == entry.compare_checklist.pk %} selected{% endif %}>{{ choice.compare_label }}</option>{% endfor %}
+          </select>
+          <button type="submit" class="btn btn-sm btn-outline-secondary" data-auto-submit-fallback>Apply</button>
+        </form>
+        <span class="muted" data-compare-state>{% if entry.compare_open %}The record columns did not change.{% else %}Showing the record as recorded.{% endif %}</span>
+      </div>
+    {% endif %}
+    <div class="table-wrap">
+      <table class="table mb-0">
+        <thead>
+          <tr><th scope="col">Criterion</th><th scope="col">Recorded</th><th scope="col">Result</th>{% if entry.version %}<th scope="col" data-comparison-cell{% if not entry.compare_open %} hidden{% endif %}>{% if entry.compare_foreign %}In {{ entry.compare_checklist.name }} v{{ entry.current_number }}{% else %}In v{{ entry.current_number }} today{% endif %}</th>{% endif %}</tr>
+        </thead>
+        <tbody>
+          {% for row in entry.crit_rows %}
+            <tr{% if row.comparison_only %} data-comparison-cell{% if not entry.compare_open %} hidden{% endif %}{% endif %}>
+              <td>{{ row.crit.label }}{% if row.crit.unit %} ({{ row.crit.unit }}){% endif %}</td>
+              <td>
+                {% if row.not_recorded %}<span class="muted">not on this record</span>
+                {% elif row.crit.kind == "number" or row.crit.kind == "battery" %}
+                  {% if row.how %}{{ row.how }}{% elif row.result.value_number is not None %}{{ row.result.value_number }}{% else %}<span class="muted">—</span>{% endif %}
+                {% elif row.crit.kind == "choice" %}
+                  {% if row.choice_label %}{{ row.choice_label }}{% else %}<span class="muted">—</span>{% endif %}
+                {% else %}
+                  {% if row.result.value_bool is True %}Yes{% elif row.result.value_bool is False %}No{% else %}<span class="muted">—</span>{% endif %}
+                {% endif %}
+              </td>
+              <td>
+                {% if row.result.passed is True %}<span class="pill ok">pass</span>
+                {% elif row.result.passed is False %}<span class="pill danger">fail</span>
+                {% else %}<span class="muted">—</span>{% endif %}
+              </td>
+              {% if entry.version %}<td data-comparison-cell{% if not entry.compare_open %} hidden{% endif %}>{{ row.comparison }}</td>{% endif %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if entry.notices %}
+      <div class="panel-body">
+        <div class="mre-toolbar-label">Notices for the team</div>
+        <ul class="mb-0">{% for notice in entry.notices %}<li>{{ notice.label }}</li>{% endfor %}</ul>
+      </div>
+    {% endif %}
+    {% if inspection.result == "conditional" %}
+      <div class="panel-body">
+        <div class="mre-toolbar-label">Conditions{% if inspection.cleared_at %} · cleared {% if inspection.cleared_how == "committee" %}by {% if inspection.cleared_by %}{{ inspection.cleared_by.get_full_name|default:inspection.cleared_by.email }}{% else %}the committee{% endif %}{% else %}(all met){% endif %}{% if inspection.cleared_how == "committee" %}, {% timezone tournament.timezone %}{{ inspection.cleared_at|date:"j M H:i" }}{% endtimezone %}{% endif %}{% endif %}</div>
+        {% if inspection.cleared_how == "committee" and inspection.clear_note %}<p class="muted mb-2" data-clear-note>{{ inspection.clear_note }}</p>{% endif %}
+        <ul class="mb-0">
+          {% for condition in inspection.conditions.all %}
+            <li>{{ condition.text }}
+              {% if condition.met_at %}<span class="pill ok" data-met>{{ condition.met_text }}</span>{% elif inspection.cleared_how == "committee" %}<span class="pill ok" data-cleared>Cleared</span>{% else %}<span class="pill warn">open</span>{% endif %}</li>
+          {% empty %}<li class="muted">No conditions recorded.</li>{% endfor %}
+        </ul>
+      </div>
+    {% endif %}
+    {% if inspection.notes %}
+      <div class="panel-body">
+        <div class="mre-toolbar-label">Notes</div>
+        <p style="margin:4px 0 0">{{ inspection.notes }}</p>
+      </div>
+    {% endif %}
+    {% if inspection.photos.all %}
+      <div class="panel-body">
+        <div class="mre-toolbar-label">Photos</div>
+        <ul class="photo-list photo-list-flush">
+          {% for photo in inspection.photos.all %}
+            <li class="photo-item"><a href="{% url 'inspection:photo_image' slug=tournament.slug team_pk=team.pk photo_pk=photo.pk %}" target="_blank" rel="noopener"><img src="{% url 'inspection:photo_image' slug=tournament.slug team_pk=team.pk photo_pk=photo.pk %}?variant=thumb" alt="Photo of {{ words }}" class="photo-thumb"></a></li>
+          {% endfor %}
+        </ul>
+      </div>
+    {% endif %}
+    <div class="panel-body muted" style="font-size:12px">
+      {% if inspection.inspected_by %}Inspected by {{ inspection.inspected_by.email }} · {% endif %}
+      last updated {% timezone tournament.timezone %}{{ inspection.updated_at|date:"Y-m-d H:i" }}{% endtimezone %}
+    </div>
+  </div>
+  {% endwith %}
+  <script src="{% static 'js/inspection_comparison.js' %}" defer></script>
+{% endblock %}

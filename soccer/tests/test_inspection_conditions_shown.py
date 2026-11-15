@@ -54,6 +54,6 @@ def test_a_cleared_conditional_says_by_whom(host_client, league):
         cleared_how="committee",
     )
     InspectionCondition.objects.create(inspection=inspection, text="Tape")
-    page = html(host_client.get(robot_url(team), {"date": day.isoformat()}))
+    page = html(host_client.get(robot_url(team, inspection=inspection.pk)))
     assert "cleared by Cora Committee" in page
     assert Inspection.objects.count() == 1

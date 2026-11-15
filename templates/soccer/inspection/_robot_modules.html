@@ -1,0 +1,60 @@
+{% load nav_extras %}{% comment %}The modules of a robot on the team page (soccer's ``robot_extras`` hook): the ones attached, assign a free one and, for the committee, register a new one.{% endcomment %}
+<h3 class="insp-sub">Modules</h3>
+{% if modules %}
+  <div class="table-wrap">
+    <table class="table table-sm mb-0" aria-label="Modules of the robot">
+      <thead>
+        <tr><th scope="col">MAC</th><th scope="col">Label / robot number</th><th scope="col" class="text-end">Actions</th></tr>
+      </thead>
+      <tbody>
+        {% for module in modules %}
+          <tr>
+            <td>{{ module.mac_address }}</td>
+            <td>{% if module.label %}{{ module.label }}{% else %}<span class="muted">—</span>{% endif %}</td>
+            <td class="text-end">
+              <span class="row-actions">
+                {% if "soccer.modules.manage" in caps %}
+                  <a class="btn btn-sm btn-outline-secondary" href="{% url_back_here 'soccer:inspection_module_edit' slug=tournament.slug pk=module.pk %}">Edit</a>
+                {% endif %}
+                {% if can_write %}
+                  <form method="post" action="{% url 'soccer:robot_module_detach' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number module_pk=module.pk %}">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-sm btn-outline-secondary">Detach</button>
+                  </form>
+                {% endif %}
+              </span>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% else %}
+  <p class="muted">No modules assigned to this robot.</p>
+{% endif %}
+{% if can_write %}
+  {% if unassigned_modules %}
+    <form method="post" class="photo-upload-row" data-module-combobox
+          action="{% url 'soccer:robot_module_attach' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}">
+      {% csrf_token %}
+      <select name="module_pk" class="form-select" aria-label="Unassigned module" required>
+        <option value="">Assign existing module…</option>
+        {% for module in unassigned_modules %}
+          <option value="{{ module.pk }}" data-search="{{ module.mac_address }} {{ module.label }}">{{ module.mac_address }}{% if module.label %} · {{ module.label }}{% endif %}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="btn btn-outline-primary">Assign</button>
+    </form>
+  {% endif %}
+  {% if "soccer.modules.manage" in caps %}
+    <form method="post" class="photo-upload-row"
+          action="{% url 'soccer:robot_module_register' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}">
+      {% csrf_token %}
+      <input type="text" name="mac_address" class="form-control" maxlength="17" data-mac-scan placeholder="MAC (e.g. A1:B2:C3:D4:E5:F6)" aria-label="MAC address" required>
+      <input type="text" name="label" class="form-control" placeholder="Label / robot number (optional)" aria-label="Label / robot number">
+      <button type="submit" class="btn btn-outline-primary">Register for this robot</button>
+    </form>
+  {% elif not unassigned_modules %}
+    <p class="muted mb-0">No registered modules are free to assign. The soccer committee registers them in the module registry.</p>
+  {% endif %}
+{% endif %}

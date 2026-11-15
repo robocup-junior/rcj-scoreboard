@@ -168,10 +168,11 @@ def _tournament_context(user, slug, is_region_admin, request, match):
     )
     for league in leagues:
         league.nav_caps = snapshot.caps(league)
-        # The league's Inspection link: inspectors of a league with a profile.
+        # The league's Inspection link (soccer's dashboard): inspectors of a league with a profile.
         league.nav_has_inspection = (
-            getattr(league, "inspection_setup", None) is not None
-            and Cap.SOCCER_INSPECT in league.nav_caps
+            league.league_type == League.Type.SOCCER
+            and getattr(league, "inspection_setup", None) is not None
+            and Cap.INSPECTION_RECORD in league.nav_caps
         )
 
     # Rows are deleted when emptied, but check the value so a stray empty row never badges.

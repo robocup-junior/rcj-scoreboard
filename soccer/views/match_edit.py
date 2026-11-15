@@ -194,8 +194,8 @@ class MatchEditView(MatchEditAccessMixin, View):
         context["inspection_notices"] = (
             notices_for_league(match.stage.league) if match.status == Match.Status.SCHEDULED else []
         )
-        context["can_inspect"] = Cap.SOCCER_INSPECT in context["caps"]
-        context["can_clear_conditions"] = Cap.SOCCER_INSPECTION_OVERRIDE in context["caps"]
+        context["can_inspect"] = Cap.INSPECTION_RECORD in context["caps"]
+        context["can_clear_conditions"] = Cap.INSPECTION_OVERRIDE in context["caps"]
         context["revocable_app_tokens_text"] = SimpleLazyObject(
             lambda: _revocable_tokens_text(match)
         )
