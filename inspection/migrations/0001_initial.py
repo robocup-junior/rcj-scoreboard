@@ -23,7 +23,7 @@ class Migration(migrations.Migration):
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
                 ('name', models.CharField(max_length=100)),
                 ('sport', models.CharField(choices=[('soccer', 'Soccer'), ('rescue', 'Rescue'), ('onstage', 'OnStage')], max_length=16)),
-                ('template_key', models.CharField(blank=True, choices=[('vision', 'Soccer Vision'), ('infrared', 'Soccer Infrared'), ('entry_sk', 'Soccer Entry Standard Kit'), ('entry_ir', 'Soccer Entry Infrared'), ('rescue', 'Rescue'), ('onstage', 'OnStage')], max_length=16)),
+                ('template_key', models.CharField(blank=True, choices=[('vision', 'Soccer Vision'), ('infrared', 'Soccer Infrared'), ('entry_sk', 'Soccer Entry Standard Kit'), ('entry_ir', 'Soccer Entry Infrared'), ('rescue_line', 'Rescue Line'), ('rescue_maze', 'Rescue Maze'), ('rescue_simulation', 'Rescue Simulation'), ('onstage', 'OnStage')], max_length=32)),
                 ('requires_robot_photo', models.BooleanField(default=False)),
                 ('archived', models.BooleanField(default=False)),
                 ('created_at', models.DateTimeField(auto_now_add=True)),

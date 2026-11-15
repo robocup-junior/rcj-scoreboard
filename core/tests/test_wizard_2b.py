@@ -239,7 +239,7 @@ def test_adding_a_point_makes_the_leagues_profile(host_client, started, two):
     sv, rl = two
     checklist = _checklist(started)
     _add_point(host_client, started, sv, checklist)
-    _add_point(host_client, started, rl, _checklist(started, "Rescue checklist", "rescue"))
+    _add_point(host_client, started, rl, _checklist(started, "Rescue checklist", "rescue_line"))
     profile = LeagueInspection.objects.get(league=sv)
     assert (profile.mode, profile.robots_per_team) == ("once", 2)
     assert LeagueInspection.objects.get(league=rl).robots_per_team == 1
