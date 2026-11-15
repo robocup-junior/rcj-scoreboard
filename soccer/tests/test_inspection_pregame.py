@@ -90,7 +90,8 @@ class TestPregame:
         inspector_client.post(robot_url(team), FULL_PASS)
         inspection = Inspection.objects.get()
         assert inspection.occasion == ""
-        assert match_needs(first) == ["pregame_inspection"]  # a plain inspection never counts
+        # a plain inspection never counts for the match (the daily point may still ask its own)
+        assert "pregame_inspection" in match_needs(first)
 
     def test_a_before_each_only_league_refuses_a_save_without_a_match(
         self, inspector_client, stage, team
@@ -229,7 +230,7 @@ class TestHistoryAndCorrections:
         assert "does not count" not in page
         inspection = Inspection.objects.get()
         assert f"?robot=1&amp;inspection={inspection.pk}" in page  # listed in the history
-        assert match_needs(first) == ["pregame_inspection"]
+        assert "pregame_inspection" in match_needs(first)  # the plain record is the daily point's
 
     def test_the_history_lists_pregame_inspections_with_their_match(
         self, inspector_client, stage, team

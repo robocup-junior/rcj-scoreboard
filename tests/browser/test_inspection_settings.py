@@ -72,7 +72,7 @@ def test_one_block_per_league_with_the_drawn_table(host_page, world):
     expect(block(page, "RSIM").locator("summary")).to_have_text("+ Add inspection point")
 
 
-def test_the_when_wordings_and_the_checklist_groups(host_page, world):
+def test_the_when_wordings_and_the_checklists_of_the_leagues_sport(host_page, world):
     page = host_page
     open_page(page, world)
     add = block(page, "SE")
@@ -80,9 +80,11 @@ def test_the_when_wordings_and_the_checklist_groups(host_page, world):
     expect(add.locator('select[name="moment"] option')).to_have_text(
         ["once", "every tournament day", "before each match"]
     )
-    groups = add.locator('form[data-add-point] select[name="checklist"] optgroup')
-    labels = groups.evaluate_all("els => els.map(e => e.label)")
-    assert labels == ["Soccer checklists", "Rescue checklists"]
+    select = add.locator('form[data-add-point] select[name="checklist"]')
+    expect(select.locator("optgroup")).to_have_count(0)
+    texts = select.locator("option").all_text_contents()
+    assert any("SE checklist" in text for text in texts)
+    assert not any("Rescue" in text for text in texts)
 
 
 def test_add_a_point_inline(host_page, world):
@@ -197,7 +199,8 @@ def test_remove_a_point_with_records_says_the_records_stay(host_page, world):
     row = block(page, "SIR").locator("tbody tr").first
     row.get_by_role("button", name="Remove").click()
     expect(confirm_dialog(page)).to_contain_text(
-        "Remove inspection point Check-in from SIR? Its 14 recorded inspections stay as recorded "
+        "Remove inspection point Before each match from SIR? Its 14 recorded inspections stay as "
+        "recorded "
         "and stay visible on the teams' pages."
     )
     confirm_dialog(page).get_by_role("button", name="Cancel").click()
