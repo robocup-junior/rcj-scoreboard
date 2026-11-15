@@ -46,6 +46,14 @@ def two_matches(stage, team):
     return first, second
 
 
+def add_daily_point(league):
+    """A second, every-day point: a plain inspection (one without a match) is recorded at it."""
+    before_each = InspectionPoint.objects.get(league=league, moment="before_each")
+    InspectionPoint.objects.create(
+        league=league, name="Each morning", moment="daily", checklist=before_each.checklist
+    )
+
+
 def today_matches(stage, team):
     """Two matches on the tournament's local today (the page lists today's occasions only)."""
     tournament = stage.league.tournament
@@ -78,10 +86,22 @@ class TestPregame:
 
     def test_a_plain_save_records_no_match(self, inspector_client, stage, team):
         first, _ = two_matches(stage, team)
+        add_daily_point(stage.league)
         inspector_client.post(robot_url(team), FULL_PASS)
         inspection = Inspection.objects.get()
         assert inspection.occasion == ""
         assert match_needs(first) == ["pregame_inspection"]  # a plain inspection never counts
+
+    def test_a_before_each_only_league_refuses_a_save_without_a_match(
+        self, inspector_client, stage, team
+    ):
+        first, _ = two_matches(stage, team)
+        resp = inspector_client.post(robot_url(team), FULL_PASS)
+        assert resp.status_code == 302 and not Inspection.objects.exists()
+        assert match_needs(first) == ["pregame_inspection"]
+        inspector_client.post(robot_url(team), {**FULL_PASS, "occasion": KIND.key(first)})
+        assert Inspection.objects.get().occasion == KIND.key(first)
+        assert match_needs(first) == []
 
     def test_a_full_inspection_for_the_next_match(self, inspector_client, stage, team):
         first, second = two_matches(stage, team)
@@ -105,6 +125,7 @@ class TestPregame:
         self, inspector_client, stage, team
     ):
         first, _ = two_matches(stage, team)
+        add_daily_point(stage.league)
         key = KIND.key(first)
         inspector_client.post(robot_url(team), {**FULL_PASS, "occasion": key})
         inspector_client.post(
@@ -201,6 +222,7 @@ class TestHistoryAndCorrections:
         self, inspector_client, stage, team
     ):
         first, _ = two_matches(stage, team)
+        add_daily_point(stage.league)
         resp = inspector_client.post(robot_url(team), FULL_PASS, follow=True)
         page = resp.content.decode()
         assert "Inspection saved for the robot (Pass)." in page
@@ -347,23 +369,25 @@ class TestPlainRobotLink:
         assert f"?robot=1&amp;inspection={record.pk}" in page
         if bound:
             assert f"Before match {first.label}" in page
-        assert f'href="{robot_url(team, new=1)}">New inspection</a>' in page.replace("&amp;", "&")
+        new_url = robot_url(team, new=1, occasion=KIND.key(first))
+        assert f'href="{new_url}">New inspection</a>' in page.replace("&amp;", "&")
 
     # clause: IN-04.q37-2
-    def test_new_inspection_opens_the_empty_form_not_tied_to_a_match(
-        self, inspector_client, stage, team
-    ):
+    def test_new_inspection_opens_the_form_for_the_next_match(self, inspector_client, stage, team):
         first, _ = two_matches(stage, team)
         InspectionFactory(
             robot=team.robots.get(),
             occasion=KIND.key(first),
             inspection_date=tournament_today(stage.league.tournament),
         )
-        page = inspector_client.get(robot_url(team, new=1)).content.decode()
+        # A league that inspects only before each match has no inspection without a match.
+        resp = inspector_client.get(robot_url(team, new=1))
+        assert resp.status_code == 302 and resp["Location"] == form_url(team, first)
+        page = inspector_client.get(resp["Location"]).content.decode()
         assert 'id="insp-form"' in page
-        assert 'name="occasion" value=""' in page
+        assert f'name="occasion" value="{KIND.key(first)}"' in page
         inspector_client.post(robot_url(team), FULL_PASS)
-        assert Inspection.objects.filter(occasion="").count() == 1
+        assert Inspection.objects.filter(occasion="").count() == 0
 
     # clause: IN-04.q37-3
     def test_without_a_record_today_the_page_still_opens_no_form(
