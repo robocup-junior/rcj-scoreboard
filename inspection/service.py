@@ -61,28 +61,6 @@ def team_inspection_statuses(pairs, profile_by_team) -> dict:
     return {key: clearance.status for key, clearance in resolved.items()}
 
 
-def league_inspection_robots(teams, profile, date) -> dict:
-    """``{team_id: [{"robot", "status", "note"}, ...]}`` for teams sharing ``profile``."""
-    from inspection.rules import day_clearances
-
-    teams = list(teams)
-    if profile is None:
-        return {team.pk: [] for team in teams}
-    return {
-        team_id: [{"robot": r.number, "status": r.status, "note": r.note} for r in clearance.robots]
-        for team_id, clearance in day_clearances(teams, profile, date).items()
-    }
-
-
-def rollup_status(robots) -> str:
-    """The team status for ``league_inspection_robots()`` rows, as ``team_inspection_statuses()``."""
-    from inspection.rules import worst_status
-
-    if not robots:
-        return "missing"
-    return worst_status(row["status"] for row in robots)
-
-
 def sync_conditions(inspection, lines) -> bool:
     """Make ``inspection``'s conditions ``lines``, keeping the met state of unchanged texts.
 

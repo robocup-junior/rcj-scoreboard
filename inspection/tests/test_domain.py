@@ -20,10 +20,9 @@ from inspection.models import (
     Robot,
     photo_path,
 )
+from inspection.rules import day_clearances, worst_status
 from inspection.service import (
-    league_inspection_robots,
     mint_robots,
-    rollup_status,
     team_inspection_statuses,
     tournament_today,
 )
@@ -44,7 +43,8 @@ def team_inspection_status(team, date):
 
 def team_inspection_robots(team, date):
     profile = getattr(team.league, "inspection_setup", None)
-    return league_inspection_robots([team], profile, date)[team.pk]
+    robots = day_clearances([team], profile, date)[team.pk].robots if profile else []
+    return [{"robot": r.number, "status": r.status, "note": r.note} for r in robots]
 
 
 @pytest.mark.parametrize(
@@ -183,12 +183,11 @@ class TestConditionalStatus:
     def _team(self):
         return TeamFactory(league=LeagueInspectionFactory(robots_per_team=2).league)
 
-    def test_rollup_ranks_missing_failed_conditional_ok(self):
-        row = lambda status: {"robot": 1, "status": status, "note": ""}  # noqa: E731
-        assert rollup_status([row("ok"), row("conditional")]) == "conditional"
-        assert rollup_status([row("conditional"), row("failed")]) == "failed"
-        assert rollup_status([row("conditional"), row("missing")]) == "missing"
-        assert rollup_status([row("ok"), row("ok")]) == "ok"
+    def test_worst_status_ranks_missing_failed_conditional_ok(self):
+        assert worst_status(["ok", "conditional"]) == "conditional"
+        assert worst_status(["conditional", "failed"]) == "failed"
+        assert worst_status(["conditional", "missing"]) == "missing"
+        assert worst_status(["ok", "ok"]) == "ok"
 
     def test_open_conditional_is_conditional_and_cleared_is_ok(self):
         team = self._team()

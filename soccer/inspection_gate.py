@@ -69,27 +69,6 @@ def match_date(match, today: datetime.date) -> datetime.date:
     return match.scheduled_start.astimezone(tournament_tz(match.stage.league.tournament)).date()
 
 
-def first_match_starts(team_ids, date, tz) -> dict:
-    """``{team_id: earliest scheduled_start}`` on ``date`` in ``tz``, in one query.
-
-    Byes and cancelled matches don't count; teams without a match that day are absent.
-    """
-    team_ids = list(team_ids)
-    start, end = day_bounds(date, tz)
-    matches = (
-        Match.objects.filter(scheduled_start__gte=start, scheduled_start__lt=end, is_bye=False)
-        .filter(Q(home_team_id__in=team_ids) | Q(away_team_id__in=team_ids))
-        .exclude(status=Match.Status.CANCELLED)
-        .order_by("scheduled_start")
-        .values_list("home_team_id", "away_team_id", "scheduled_start")
-    )
-    starts = {}
-    for home_id, away_id, scheduled_start in matches:
-        starts.setdefault(home_id, scheduled_start)
-        starts.setdefault(away_id, scheduled_start)
-    return starts
-
-
 def match_clearances(matches, *, today=None, profile=None) -> dict:
     """``{(match_id, side): TeamClearance}`` for the scheduled-with-teams matches.
 
