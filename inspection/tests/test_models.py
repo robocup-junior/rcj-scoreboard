@@ -100,3 +100,37 @@ def test_a_league_setup_blocks_by_default_and_is_inspected_only_with_a_point(lea
     assert setup.mode is None
     InspectionPoint.objects.create(league=league, name="Entry", moment="before_each")
     assert LeagueInspection.objects.get(pk=setup.pk).mode == "every_game"
+
+
+def test_a_tournament_with_points_and_recorded_inspections_can_be_deleted(host_client, tournament):
+    from core.models import Tournament
+
+    setup = LeagueInspectionFactory(league__tournament=tournament)
+    point = setup.league.inspection_points.get()
+    robot = RobotFactory(team__league=setup.league)
+    InspectionFactory(robot=robot, point=point, checklist_version=point.checklist.current_version())
+
+    response = host_client.post(f"/t/{tournament.slug}/delete/", {"confirm_slug": tournament.slug})
+
+    assert response.status_code == 302 and response["Location"] == "/"
+    assert not Tournament.objects.filter(pk=tournament.pk).exists()
+    assert not Inspection.objects.exists() and not InspectionPoint.objects.exists()
+    assert not ChecklistTemplate.objects.filter(tournament=tournament).exists()
+
+
+def test_a_checklist_or_point_in_use_cannot_be_deleted_directly(league):
+    from django.db.models import RestrictedError
+
+    setup = LeagueInspectionFactory(league=league)
+    point = setup.league.inspection_points.get()
+    checklist = point.checklist
+    with pytest.raises(RestrictedError):
+        checklist.delete()
+
+    InspectionFactory(point=point, checklist_version=checklist.current_version())
+    with pytest.raises(RestrictedError):
+        point.delete()
+    point.checklist = None
+    point.save()
+    with pytest.raises(RestrictedError):
+        checklist.delete()  # the recorded version still holds it
