@@ -1222,6 +1222,12 @@ class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
                         request, self.template_name, self._context(stage, run, locked), status=400
                     )
                 _lock_play_fields(form, status_open="status" in request.POST)
+            else:
+                # A form rendered locked (the saved team was blocked) omits its disabled result
+                # fields: an edit that clears the run keeps the run's values for them.
+                for name in _PLAY_FIELDS:
+                    if name not in request.POST:
+                        form.fields[name].disabled = True
             if form.is_valid():
                 form.save()
                 messages.success(request, "Run updated.")

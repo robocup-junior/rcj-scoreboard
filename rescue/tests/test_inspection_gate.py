@@ -294,7 +294,8 @@ def test_line_and_maze_judge_posts_follow_the_inspection_gate(
 
 
 def test_run_edit_saves_a_schedule_only_form_when_blocked(client):
-    """A browser omits the disabled status/result controls; the rest still saves."""
+    """A request without the status and result fields (the locked form disables the results)
+    still saves the rest."""
     tournament, stage, _team, run = _setup("block")
     _host(client, tournament)
     data = _edit_data(run, comment="moved")
@@ -431,3 +432,19 @@ def test_run_edit_gates_the_day_a_run_is_moved_to(client):
     assert resp.status_code == 302
     run.refresh_from_db()
     assert run.status == RescueRun.Status.SCORED
+
+
+def test_run_edit_moves_a_blocked_run_to_a_cleared_team_from_the_locked_form(client):
+    """The locked form omits its disabled result fields; giving the run to a cleared team keeps
+    the run's values instead of refusing the missing fields."""
+    tournament, stage, _team, run = _setup("block")
+    cleared = TeamFactory(league=stage.league)
+    InspectionFactory(robot=RobotFactory(team=cleared, number=1), occasion=KIND.key(run))
+    _host(client, tournament)
+    data = _edit_data(run, team=cleared.pk)
+    for name in ("score", "time_seconds", "adjustment"):
+        del data[name]
+    resp, _ = _edit(client, tournament, stage, run, data)
+    assert resp.status_code == 302
+    run.refresh_from_db()
+    assert (run.team_id, run.score, run.status) == (cleared.pk, 0, RescueRun.Status.PENDING)
