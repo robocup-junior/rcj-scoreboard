@@ -10,6 +10,7 @@
 {% block tournament_heading %}Edit run{% endblock %}
 
 {% block tournament_content %}
+{% include "rescue/_run_inspection_panel.html" %}
 <div class="panel">
   <form method="post" class="panel-body" novalidate>
     {% csrf_token %}

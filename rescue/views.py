@@ -15,12 +15,14 @@ from django.db import IntegrityError, transaction
 from django.db.models import Count, Max, ProtectedError
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import content_disposition_header
 from django.views.generic import TemplateView, View
 from django.views.generic.edit import CreateView
 
 from core.archive import TournamentArchived, lock_tournament
+from core.archive_views import TournamentLockedPostMixin
 from core.audit import created_changes, import_context, log_bulk
 from core.crud import FailedSaveStatusMixin
 from core.csv_import import ParsedImport, decode_upload
@@ -33,6 +35,7 @@ from core.mixins import (
     role_denied_message,
 )
 from core.models import League, Stage, tournament_tz
+from core.nav import safe_next_url
 from core.roles import Cap, Sport
 from core.scopes import tournaments_editable_by
 from rescue.constants import (
@@ -56,6 +59,12 @@ from rescue.forms import (
     RescueStageForm,
     normalize_line_map_definition,
     normalize_maze_map_definition,
+)
+from rescue.inspection_gate import (
+    OPEN_STATUSES,
+    confirm_conditions,
+    inspection_context,
+    run_blocks,
 )
 from rescue.map_render import compose_scoresheet_page, render_line_map_png, render_maze_map_png
 from rescue.models import (
@@ -1045,6 +1054,12 @@ class RescueRunOverviewView(CapabilityRequiredMixin, StageScopedMixin, TemplateV
 
         paginator = Paginator(runs, self.paginate_by)
         page = paginator.get_page(self.request.GET.get("page"))
+        blocks = run_blocks(page.object_list)
+        for run in page.object_list:
+            clearance = blocks.get(run.pk, [None])[0]
+            run.inspection_pill = (
+                None if clearance is None else ("blocked" if clearance.blocked else "not inspected")
+            )
 
         ctx.update(
             {
@@ -1149,7 +1164,43 @@ class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
             "run": run,
             "form": form,
             "run_version": run_version(run),
+            **inspection_context(self.staff, stage.league, run),
         }
+
+
+class RescueRunInspectionConfirmView(
+    TournamentLockedPostMixin, CapabilityRequiredMixin, StageScopedMixin, View
+):
+    """POST: tick off the open inspection conditions of a run's team at that run."""
+
+    required_caps = Cap.RESULTS_ENTER
+
+    def locked_post(self, request, *args, **kwargs):
+        stage = _require_run_stage(_require_rescue_stage(self.stage))
+        caps = self.staff.caps(stage.league)
+        if Cap.INSPECTION_RECORD not in caps and Cap.INSPECTION_OVERRIDE not in caps:
+            raise PermissionDenied
+        run = get_object_or_404(RescueRun, pk=self.kwargs["run_pk"], stage=stage)
+        ids = [pk for pk in request.POST.getlist("condition") if pk.isdecimal()]
+        if run.status not in OPEN_STATUSES:
+            messages.error(request, "Conditions can only be confirmed before the run is played.")
+        elif not ids:
+            messages.error(request, "Tick the conditions that have been met.")
+        else:
+            confirmed = confirm_conditions(run, ids, user=request.user, via="web")
+            noun = "condition" if confirmed == 1 else "conditions"
+            messages.success(request, f"Confirmed {confirmed} {noun}.")
+        return redirect(
+            safe_next_url(request)
+            or reverse(
+                "rescue:stage_runs",
+                kwargs={
+                    "slug": self.tournament.slug,
+                    "abbrev": stage.league.abbrev,
+                    "pk": stage.pk,
+                },
+            )
+        )
 
 
 # ---------------------------------------------------------------------------

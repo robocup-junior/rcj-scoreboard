@@ -1,0 +1,49 @@
+{% comment %}"Before the run": the team's robots that are not cleared, with the open inspection conditions.{% endcomment %}
+{% if inspection_blocks %}
+  <div class="panel mb-3" id="before-run">
+    <div class="panel-head">
+      <div class="panel-title">Before the run</div>
+      {% for block in inspection_blocks %}{% if block.blocked %}<span class="pill danger">{{ block.team.name }} cannot be judged</span>{% else %}<span class="pill warn">{{ block.team.name }}: the robot is not inspected</span>{% endif %}{% endfor %}
+    </div>
+    <div class="panel-body">
+      {% for block in inspection_blocks %}
+        <p class="{% if block.blocked %}text-danger{% else %}muted{% endif %}">
+          {% if block.blocked %}{{ block.message }} Scoring is off until that is sorted out.
+          {% else %}{{ block.message }} This league only warns, so the run can still be scored.{% endif %}
+          {% if can_inspect %}<a href="{% url 'inspection:team' slug=tournament.slug team_pk=block.team.pk %}">Open the team inspection page</a>{% endif %}
+        </p>
+        {% for robot in block.cant_play %}
+          <form method="post" class="mb-3" action="{% url 'rescue:stage_run_inspection_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.path }}">
+            <strong>{% if block.blocked %}{{ block.team.name }}'s robot may not run{% else %}{{ block.team.name }}: the robot is not inspected{% endif %}</strong>
+            <span class="muted">({{ robot.reasons }})</span>
+            {% if robot.status == "pregame" and can_inspect %}
+              <a class="btn btn-sm btn-outline-primary" href="{% url 'inspection:team' slug=tournament.slug team_pk=block.team.pk %}?robot={{ robot.number }}&amp;new=1&amp;occasion=run:{{ run.pk }}">Inspect the robot now</a>
+            {% endif %}
+            {% for condition in robot.open_conditions %}
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" name="condition" value="{{ condition.pk }}"
+                       id="cond-{{ condition.pk }}"{% if condition.met_at %} checked disabled{% endif %}>
+                <label class="form-check-label" for="cond-{{ condition.pk }}">{{ condition.text }}{% if condition.met_at %} <span class="pill ok" data-met>{{ condition.met_text }}</span>{% endif %}</label>
+              </div>
+            {% endfor %}
+            {% if robot.open_conditions and can_confirm_conditions %}<button type="submit" class="btn btn-sm btn-primary mt-2">Confirm conditions</button>{% endif %}
+          </form>
+          {% if can_clear_conditions and robot.open_conditions %}
+            <form method="post" class="photo-upload-row mb-3"
+                  action="{% url 'inspection:robot_clear' slug=tournament.slug team_pk=block.team.pk %}">
+              {% csrf_token %}
+              <input type="hidden" name="robot" value="{{ robot.number }}">
+              <input type="hidden" name="inspection" value="{{ robot.inspection.pk }}">
+              <input type="hidden" name="next" value="{{ request.path }}">
+              <input type="text" name="clear_note" class="form-control" required maxlength="500"
+                     placeholder="Committee: why clear the robot?" aria-label="Why clear the robot?">
+              <button type="submit" class="btn btn-sm btn-outline-primary">Clear</button>
+            </form>
+          {% endif %}
+        {% endfor %}
+      {% endfor %}
+    </div>
+  </div>
+{% endif %}

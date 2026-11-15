@@ -81,6 +81,7 @@ class RescueSimulationJudgeView(JudgeRunViewBase):
 
     template_name = "rescue/judge_simulation.html"
     stage_type = RESCUE_STAGE_TYPE_SIMULATION
+    judge_url_name = "rescue:stage_run_judge_simulation"
 
     def _locked_response(self, request, stage, run):
         messages.error(

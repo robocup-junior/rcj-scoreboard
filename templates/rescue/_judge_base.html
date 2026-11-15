@@ -23,11 +23,15 @@
   </div>
 </div>
 
+{% include "rescue/_run_inspection_panel.html" %}
+
 {% if locked %}
   <div class="alert alert-warning">
     This run is <strong>{{ run.get_status_display }}</strong> and can no longer be scored from the
     judge UI. Use "Manual edit instead" above for corrections.
   </div>
+{% elif inspection_blocked %}
+  {# The inspection panel above says why; the server refuses a save as well. #}
 {% else %}
 {% block judge_form %}{% endblock %}
 {% endif %}

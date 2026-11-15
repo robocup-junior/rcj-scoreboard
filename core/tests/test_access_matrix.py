@@ -504,6 +504,7 @@ CAPABILITIES = {
     "rescue:stage_run_judge_line": CapabilityRule(Cap.RESULTS_ENTER, "league"),
     "rescue:stage_run_judge_simulation": CapabilityRule(Cap.RESULTS_ENTER, "league"),
     "rescue:stage_run_judge_maze": CapabilityRule(Cap.RESULTS_ENTER, "league"),
+    "rescue:stage_run_inspection_confirm": CapabilityRule(Cap.RESULTS_ENTER, "league"),
 }
 
 

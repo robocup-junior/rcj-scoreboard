@@ -82,7 +82,7 @@
                 <td>{{ run.score }}</td>
                 <td>{{ run.adjustment }}%</td>
                 <td>{{ run.time_display }}</td>
-                <td><span class="pill mute">{{ run.get_status_display }}</span></td>
+                <td><span class="pill mute">{{ run.get_status_display }}</span>{% if run.inspection_pill %} <span class="pill {% if run.inspection_pill == 'blocked' %}danger{% else %}warn{% endif %}">{{ run.inspection_pill }}</span>{% endif %}</td>
                 <td>
                   <a class="btn btn-sm" href="{% url 'rescue:stage_run_edit' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">Edit</a>
                   {% if stage.stage_type == "line" %}

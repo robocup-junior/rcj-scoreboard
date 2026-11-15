@@ -315,6 +315,7 @@ LOCKED = frozenset(
         "rescue:stage_run_edit",
         "rescue:stage_run_judge_line",
         "rescue:stage_run_judge_maze",
+        "rescue:stage_run_inspection_confirm",
         "rescue:stage_run_judge_simulation",
         "rescue:stage_technical_challenge",
         "rescue:stage_ranking",
