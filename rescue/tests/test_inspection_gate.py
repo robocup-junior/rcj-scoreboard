@@ -483,21 +483,29 @@ def test_run_edit_gates_a_cleared_start_time_as_today(client):
     assert (run.status, run.score) == (RescueRun.Status.PENDING, 0)
 
 
-def test_an_open_conditional_recorded_after_the_runs_day_still_blocks(client):
+@pytest.mark.parametrize("earlier_pass", [False, True])
+def test_an_open_conditional_recorded_after_the_runs_day_still_blocks(earlier_pass):
     """A run left over from yesterday, inspected today as Conditional: its open conditions block
-    the run like a same-day record's would, and are offered for confirmation."""
+    the run like a same-day record's would, and confirming them clears that record."""
     from inspection.service import tournament_today
 
     tournament, _stage, team, run = _setup("block")
     run.start_time = timezone.now() - datetime.timedelta(days=1)
     run.save()
+    robot = RobotFactory(team=team, number=1)
+    today = tournament_today(tournament)
+    if earlier_pass:
+        InspectionFactory(robot=robot, inspection_date=today - datetime.timedelta(days=2))
     inspection = InspectionFactory(
-        robot=RobotFactory(team=team, number=1),
-        occasion=KIND.key(run),
-        inspection_date=tournament_today(tournament),
-        result="conditional",
+        robot=robot, occasion=KIND.key(run), inspection_date=today, result="conditional"
     )
     condition = InspectionCondition.objects.create(inspection=inspection, text="Tape the battery")
     [block] = KIND.block(run)
     assert block.blocked
+    assert block.robots[0].inspection == inspection
     assert [c.pk for c in block.robots[0].open_conditions] == [condition.pk]
+    user = _member(tournament, TournamentMembership.Role.HOST)
+    assert KIND.confirm_conditions(run, [condition.pk], user=user, via="web") == 1
+    inspection.refresh_from_db()
+    assert inspection.cleared_at is not None
+    assert KIND.block(run) == []
