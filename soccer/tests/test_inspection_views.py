@@ -9,8 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import escape
 
-from core.models import StaffGrant
-from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
+from core.tests.factories import LeagueFactory, TeamFactory
 from inspection.models import (
     Inspection,
     InspectionPoint,
@@ -19,10 +18,14 @@ from inspection.models import (
 from inspection.nav import team_url
 from inspection.service import tournament_today
 from inspection.tests.factories import (
+    FULL_PASS,
     InspectionFactory,
     LeagueInspectionFactory,
     PhotoFactory,
     RobotFactory,
+    html,
+    league_url,
+    robot_url,
 )
 from soccer.models import Module
 from soccer.tests.factories import ModuleFactory
@@ -33,48 +36,6 @@ pytestmark = pytest.mark.django_db
 
 MAC = "A1:B2:C3:D4:E5:F6"
 PASS, FAIL, CONDITIONAL = "pass", "fail", "conditional"
-
-
-@pytest.fixture
-def profile(league):
-    return LeagueInspectionFactory(league=league, category="infrared", robots_per_team=1)
-
-
-@pytest.fixture
-def team(league):
-    return TeamFactory(league=league)
-
-
-@pytest.fixture
-def media_root(settings, tmp_path):
-    settings.MEDIA_ROOT = tmp_path
-    return tmp_path
-
-
-def _staff_client(client, tournament, role):
-    user = UserFactory()
-    StaffGrant.objects.create(user=user, tournament=tournament, role=role)
-    client.force_login(user)
-    return client
-
-
-@pytest.fixture
-def inspector_client(client, tournament):
-    return _staff_client(client, tournament, "soccer.inspector")
-
-
-@pytest.fixture
-def committee_client(client, tournament):
-    return _staff_client(client, tournament, "soccer.committee")
-
-
-def league_url(name, league):
-    return reverse(name, kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev})
-
-
-def robot_url(team, number=1, **query):
-    """The team inspection page narrowed to robot ``number`` (``query`` adds more)."""
-    return team_url(team.league.tournament.slug, team, number, **query)
 
 
 def module_url(team, name, number=1, league=None, **extra):
@@ -91,10 +52,6 @@ def module_url(team, name, number=1, league=None, **extra):
 
 def modules_url(tournament, name="soccer:inspection_modules", **extra):
     return reverse(name, kwargs={"slug": tournament.slug, **extra})
-
-
-def html(response):
-    return response.content.decode()
 
 
 class TestArchived:
@@ -191,21 +148,6 @@ class TestModuleSearch:
             assert hook in bar
         assert "Find" not in page
         assert "js/mac_scanner.js" in page
-
-
-FULL_PASS = {
-    "crit_dimensions_ok": "true",
-    "crit_ball_zone_ok": "true",
-    "crit_weight_g": "1490",
-    "crit_no_ir_emission": "true",
-    "crit_voltage_v": "12",
-    "crit_top_marker": "true",
-    "crit_handle": "true",
-    "crit_kicker_compliant": "yes",
-    "crit_colors_ok": "true",
-    "result": PASS,
-    "notes": "",
-}
 
 
 class TestRecording:

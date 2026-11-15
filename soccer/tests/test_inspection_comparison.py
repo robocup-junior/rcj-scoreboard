@@ -1,7 +1,4 @@
 """Frozen definitions compared with a checklist as it is now (screen H)."""
-from inspection.tests.factories import FULL_PASS, robot_url
-
-# ruff: noqa: F811 -- imported pytest fixtures are requested by name
 
 import datetime
 
@@ -17,14 +14,7 @@ from inspection.models import (
     InspectionPoint,
     LeagueInspection,
 )
-from soccer.tests.test_inspection_views import (  # noqa: F401
-    FULL_PASS,
-    inspector_client,
-    league_url,
-    profile,
-    robot_url,
-    team,
-)
+from inspection.tests.factories import FULL_PASS, robot_url
 
 pytestmark = pytest.mark.django_db
 

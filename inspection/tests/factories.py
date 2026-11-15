@@ -126,3 +126,94 @@ class PhotoFactory(factory.django.DjangoModelFactory):
 
     robot = factory.SubFactory(RobotFactory)
     image = factory.django.ImageField(filename="robot.png", format="PNG", width=10, height=10)
+
+
+# --- helpers shared by the inspection tests of every app ---------------------------------------
+
+FULL_PASS = {
+    "crit_dimensions_ok": "true",
+    "crit_ball_zone_ok": "true",
+    "crit_weight_g": "1490",
+    "crit_no_ir_emission": "true",
+    "crit_voltage_v": "12",
+    "crit_top_marker": "true",
+    "crit_handle": "true",
+    "crit_kicker_compliant": "yes",
+    "crit_colors_ok": "true",
+    "result": "pass",
+    "notes": "",
+}
+
+
+def staff_client(client, tournament, role):
+    """``client`` logged in as a new user holding ``role`` in ``tournament``."""
+    from core.models import StaffGrant
+    from core.tests.factories import UserFactory
+
+    user = UserFactory()
+    StaffGrant.objects.create(user=user, tournament=tournament, role=role)
+    client.force_login(user)
+    return client
+
+
+def html(response) -> str:
+    return response.content.decode()
+
+
+def robot_url(team, number=1, **query):
+    """The team inspection page narrowed to robot ``number`` (``query`` adds more)."""
+    from inspection.nav import team_url
+
+    return team_url(team.league.tournament.slug, team, number, **query)
+
+
+def league_url(name, league):
+    from django.urls import reverse
+
+    return reverse(name, kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev})
+
+
+def upload(image, name="robot.png", fmt="PNG", **save_kwargs):
+    """``image`` (a PIL image) encoded as an uploaded file."""
+    import io
+
+    from django.core.files.uploadedfile import SimpleUploadedFile
+
+    buf = io.BytesIO()
+    image.save(buf, format=fmt, **save_kwargs)
+    return SimpleUploadedFile(name, buf.getvalue(), content_type=f"image/{fmt.lower()}")
+
+
+def png(name="robot.png"):
+    from PIL import Image
+
+    return upload(Image.new("RGB", (10, 10), "red"), name)
+
+
+def gps_jpeg(orientation=1):
+    """A noisy JPEG carrying GPS, camera make and (optionally) orientation EXIF, plus a comment."""
+    import io
+
+    from PIL import Image
+
+    image = Image.effect_noise((64, 48), 80).convert("RGB")
+    exif = Image.Exif()
+    exif[0x010F] = "SecretCam"
+    if orientation != 1:
+        exif[0x0112] = orientation
+    exif.get_ifd(0x8825).update({1: "N", 2: (48.0, 51.0, 24.0), 3: "E", 4: (2.0, 17.0, 40.0)})
+    buf = io.BytesIO()
+    image.save(buf, "JPEG", exif=exif, comment=b"hello", quality=90)
+    return buf.getvalue()
+
+
+def pixels_equal(a: bytes, b: bytes) -> bool:
+    import io
+
+    from PIL import Image, ImageChops
+
+    with Image.open(io.BytesIO(a)) as x, Image.open(io.BytesIO(b)) as y:
+        return (
+            x.size == y.size
+            and ImageChops.difference(x.convert("RGB"), y.convert("RGB")).getbbox() is None
+        )

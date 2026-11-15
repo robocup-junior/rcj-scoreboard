@@ -35,17 +35,16 @@ def media_root(settings, tmp_path):
     return tmp_path
 
 
-    return _upload(Image.new("RGB", (10, 10), "red"), name)
 class TestOriginalAndThumbnail:
     def test_validate_original_accepts_and_leaves_bytes(self):
-        upload = _upload(Image.new("RGB", (40, 30), "red"), "a.jpg", "JPEG")
+        upload = make_upload(Image.new("RGB", (40, 30), "red"), "a.jpg", "JPEG")
         before = hashlib.sha256(upload.read()).hexdigest()
         validate_original(upload)
         assert hashlib.sha256(upload.read()).hexdigest() == before
 
     def test_validate_original_rejects_other_formats_and_non_images(self):
         with pytest.raises(ValidationError, match="JPEG, PNG or WebP"):
-            validate_original(_upload(Image.new("RGB", (10, 10)), "a.gif", "GIF"))
+            validate_original(make_upload(Image.new("RGB", (10, 10)), "a.gif", "GIF"))
         with pytest.raises(ValidationError, match="valid image"):
             validate_original(SimpleUploadedFile("a.jpg", b"not an image", "image/jpeg"))
 
@@ -58,10 +57,10 @@ class TestOriginalAndThumbnail:
     def test_decompression_bomb_is_rejected(self, monkeypatch):
         monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 100)
         with pytest.raises(ValidationError, match="too many pixels"):
-            validate_original(_upload(Image.new("RGB", (100, 100)), "bomb.png"))
+            validate_original(make_upload(Image.new("RGB", (100, 100)), "bomb.png"))
 
     def test_large_photo_thumbnail_is_bounded_jpeg(self):
-        upload = _upload(Image.new("RGB", (2600, 1800), "red"), "big.jpg", "JPEG", quality=95)
+        upload = make_upload(Image.new("RGB", (2600, 1800), "red"), "big.jpg", "JPEG", quality=95)
         thumb = make_thumbnail(upload)
         assert thumb.name == "big.jpg"
         assert thumb.size < upload.size
@@ -73,7 +72,7 @@ class TestOriginalAndThumbnail:
         image = Image.new("RGB", (120, 60), "blue")
         exif = image.getexif()
         exif[274] = 6  # rotate 90 degrees clockwise on display
-        upload = _upload(image, "sideways.jpg", "JPEG", exif=exif.tobytes())
+        upload = make_upload(image, "sideways.jpg", "JPEG", exif=exif.tobytes())
         with Image.open(make_thumbnail(upload)) as stored:
             assert stored.size == (60, 120)
             assert stored.getexif().get(274) is None
@@ -85,16 +84,16 @@ class TestOriginalAndThumbnail:
             for y in range(20):
                 palette.putpixel((x, y), 1)
         palette.info["transparency"] = 0
-        with Image.open(make_thumbnail(_upload(palette))) as stored:
+        with Image.open(make_thumbnail(make_upload(palette))) as stored:
             assert min(stored.convert("RGB").getpixel((2, 2))) > 200
 
     def test_unsanitisable_filename_falls_back(self):
-        assert make_thumbnail(_png("\U0001f600.png")).name == "robot-photo.jpg"
+        assert make_thumbnail(png("\U0001f600.png")).name == "robot-photo.jpg"
 
 
 class TestStripMetadata:
     def test_jpeg_loses_gps_and_keeps_pixels(self):
-        raw = _gps_jpeg()
+        raw = gps_jpeg()
         assert b"SecretCam" in raw
         clean = strip_metadata(raw)
         with Image.open(io.BytesIO(clean)) as im:
@@ -102,14 +101,14 @@ class TestStripMetadata:
             assert not im.getexif()
             assert "comment" not in im.info
         assert b"SecretCam" not in clean
-        assert _pixels_equal(raw, clean)
+        assert pixels_equal(raw, clean)
         # Lossless: the compressed scan data is byte-identical.
         sos = raw.index(b"\xff\xda")
         assert clean.endswith(raw[sos:])
         assert strip_metadata(clean) == clean
 
     def test_orientation_tag_is_kept_alone(self):
-        clean = strip_metadata(_gps_jpeg(orientation=6))
+        clean = strip_metadata(gps_jpeg(orientation=6))
         with Image.open(io.BytesIO(clean)) as im:
             assert dict(im.getexif()) == {0x0112: 6}
             assert im.size == (64, 48)
@@ -127,7 +126,7 @@ class TestStripMetadata:
         assert b"secret" not in clean and b"somebody" not in clean
         with Image.open(io.BytesIO(clean)) as im:
             assert not im.text
-        assert _pixels_equal(raw, clean)
+        assert pixels_equal(raw, clean)
         assert strip_metadata(clean) == clean
 
     def test_webp_exif_is_removed_and_orientation_kept(self):
@@ -140,11 +139,11 @@ class TestStripMetadata:
         assert b"SecretCam" not in clean
         with Image.open(io.BytesIO(clean)) as im:
             assert dict(im.getexif()) == {0x0112: 3}
-        assert _pixels_equal(buf.getvalue(), clean)
+        assert pixels_equal(buf.getvalue(), clean)
         assert strip_metadata(clean) == clean
 
     def test_garbage_is_rejected(self):
-        for data in (b"", b"not an image", _gps_jpeg()[:-30]):
+        for data in (b"", b"not an image", gps_jpeg()[:-30]):
             with pytest.raises(ValueError):
                 strip_metadata(data)
 
@@ -171,7 +170,7 @@ class TestBackfillCommands:
 
     def test_strip_backfill_cleans_stored_originals_and_is_idempotent(self):
         photo = PhotoFactory()
-        raw = _gps_jpeg()
+        raw = gps_jpeg()
         path = pathlib.Path(photo.image.path)
         path.write_bytes(raw)
         out = io.StringIO()
@@ -180,7 +179,7 @@ class TestBackfillCommands:
         assert path.read_bytes() == raw
         call_command("strip_robot_photo_metadata", stdout=io.StringIO())
         assert b"SecretCam" not in path.read_bytes()
-        assert _pixels_equal(raw, path.read_bytes())
+        assert pixels_equal(raw, path.read_bytes())
         out = io.StringIO()
         call_command("strip_robot_photo_metadata", stdout=out)
         assert "Stripped 0" in out.getvalue()

@@ -7,16 +7,16 @@ import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
 
-from core.models import StaffGrant
-from core.tests.factories import TeamFactory, UserFactory
+from core.tests.factories import TeamFactory
 from inspection.models import Inspection, InspectionResult, Robot
-from inspection.nav import team_url
 from inspection.service import tournament_today
 from inspection.tests.factories import (
     InspectionFactory,
     LeagueInspectionFactory,
     PhotoFactory,
     RobotFactory,
+    league_url,
+    robot_url,
 )
 
 pytestmark = pytest.mark.django_db
@@ -33,14 +33,6 @@ def team(league, profile):
 
 
 @pytest.fixture
-def inspector_client(client, tournament):
-    user = UserFactory()
-    StaffGrant.objects.create(user=user, tournament=tournament, role="soccer.inspector")
-    client.force_login(user)
-    return client
-
-
-@pytest.fixture
 def event_days(tournament):
     """The event spans yesterday..tomorrow, so yesterday is a past event day."""
     today = tournament_today(tournament)
@@ -50,19 +42,11 @@ def event_days(tournament):
     return today
 
 
-def page(team, number=1, **query):
-    return team_url(team.league.tournament.slug, team, number, **query)
-
-
 def rename_url(team):
     return reverse(
         "inspection:robot_rename",
         kwargs={"slug": team.league.tournament.slug, "team_pk": team.pk},
     )
-
-
-def league_url(name, league):
-    return reverse(name, kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev})
 
 
 class TestRename:
@@ -72,7 +56,7 @@ class TestRename:
         robot = Robot.objects.get(team=team, number=1)
         assert robot.name == "Striker"
         assert LogEntry.objects.filter(object_pk=str(robot.pk), changes__has_key="name").exists()
-        page_html = inspector_client.get(page(team)).content.decode()
+        page_html = inspector_client.get(robot_url(team)).content.decode()
         assert "Robot 1 · Striker" in page_html or 'value="Striker"' in page_html
 
     def test_blank_removes_the_name_and_too_long_is_refused(self, inspector_client, team):
@@ -152,12 +136,14 @@ class TestPastDays:
         client = request.getfixturevalue(client_name)
         inspection = self.make_past(team, event_days)
         day = inspection.inspection_date.isoformat()
-        page_html = client.get(page(team, 1, inspection=inspection.pk)).content.decode()
+        page_html = client.get(robot_url(team, 1, inspection=inspection.pk)).content.decode()
         assert 'name="date"' not in page_html and "Delete" not in page_html
         assert "inspection/delete" not in page_html
-        post = client.post(page(team), {"robot": 1, "date": day, "result": "fail", "notes": "x"})
+        post = client.post(
+            robot_url(team), {"robot": 1, "date": day, "result": "fail", "notes": "x"}
+        )
         assert post.status_code == 403
-        delete = client.post(page(team).split("?")[0] + "inspection/delete/", {"date": day})
+        delete = client.post(robot_url(team).split("?")[0] + "inspection/delete/", {"date": day})
         assert delete.status_code == 404
         inspection.refresh_from_db()
         assert inspection.result == "pass"
@@ -166,7 +152,7 @@ class TestPastDays:
         RobotFactory(team=team, number=1)
         for day in (event_days + dt.timedelta(days=1), event_days - dt.timedelta(days=30)):
             resp = host_client.post(
-                page(team), {"robot": 1, "date": day.isoformat(), "result": "pass"}
+                robot_url(team), {"robot": 1, "date": day.isoformat(), "result": "pass"}
             )
             assert resp.status_code == 403
         assert not Inspection.objects.exists()

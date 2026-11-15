@@ -48,7 +48,7 @@ def _url(team, name, **extra):
 
 def _post(client, team, upload=None, robot=1, follow=False, **extra):
     """Add a photo of robot ``robot``; ``robot=None`` adds a team photo."""
-    data = {"image": upload or _png(), **extra}
+    data = {"image": upload or png(), **extra}
     if robot:
         data["robot"] = robot
     return client.post(_url(team, "photo_upload"), data, follow=follow)
@@ -56,7 +56,7 @@ def _post(client, team, upload=None, robot=1, follow=False, **extra):
 
 class TestUploadAndServe:
     def test_stored_original_has_no_gps_and_the_same_pixels(self, inspector_client, team):
-        raw = _gps_jpeg(orientation=6)
+        raw = gps_jpeg(orientation=6)
         upload = SimpleUploadedFile("gps.jpg", raw, content_type="image/jpeg")
         assert _post(inspector_client, team, upload).status_code == 302
         photo = Photo.objects.get()
@@ -64,12 +64,12 @@ class TestUploadAndServe:
         assert b"SecretCam" not in stored
         with Image.open(io.BytesIO(stored)) as im:
             assert not im.getexif().get_ifd(0x8825)
-        assert _pixels_equal(raw, stored)
+        assert pixels_equal(raw, stored)
         with photo.thumbnail.open("rb") as f, Image.open(f) as thumb:
             assert thumb.size == (48, 64)  # orientation 6 applied to the thumbnail
 
     def test_original_is_stored_unchanged_with_a_thumbnail(self, inspector_client, team):
-        upload = _upload(Image.new("RGB", (1600, 900), "red"), "front.jpg", "JPEG", quality=92)
+        upload = make_upload(Image.new("RGB", (1600, 900), "red"), "front.jpg", "JPEG", quality=92)
         digest = hashlib.sha256(upload.read()).hexdigest()
         upload.seek(0)
         resp = _post(inspector_client, team, upload)
@@ -103,7 +103,7 @@ class TestUploadAndServe:
     def test_fetch_upload_answers_json(self, inspector_client, team):
         resp = inspector_client.post(
             _url(team, "photo_upload"),
-            {"image": _png(), "robot": 1},
+            {"image": png(), "robot": 1},
             headers={"X-Requested-With": "fetch"},
         )
         photo = Photo.objects.get()
@@ -147,7 +147,7 @@ class TestUploadAndServe:
     def test_thumb_variant_serves_thumbnail_and_falls_back_to_original(
         self, inspector_client, team
     ):
-        big = _upload(Image.new("RGB", (1600, 900), "red"), "x.jpg", "JPEG")
+        big = make_upload(Image.new("RGB", (1600, 900), "red"), "x.jpg", "JPEG")
         _post(inspector_client, team, big)
         photo = Photo.objects.get()
         full = inspector_client.get(_url(team, "photo_image", photo_pk=photo.pk))
@@ -186,7 +186,7 @@ class TestUploadAndServe:
         """The explicit request limits must not shrink what PhotoForm accepts:
         files are spooled to disk past FILE_UPLOAD_MAX_MEMORY_SIZE, never refused."""
         noise = Image.frombytes("RGB", (1800, 1700), os.urandom(1800 * 1700 * 3))
-        upload = _upload(noise, compress_level=0)
+        upload = make_upload(noise, compress_level=0)
         assert upload.size > settings.FILE_UPLOAD_MAX_MEMORY_SIZE
         assert upload.size > settings.DATA_UPLOAD_MAX_MEMORY_SIZE
         assert upload.size < photos.ROBOT_PHOTO_MAX_BYTES
@@ -210,14 +210,14 @@ class TestUploadAndServe:
         junk = SimpleUploadedFile("robot.jpg", b"not an image", "image/jpeg")
         resp = _post(inspector_client, team, junk)
         assert resp.status_code == 302
-        gif = _upload(Image.new("RGB", (10, 10)), "robot.gif", "GIF")
+        gif = make_upload(Image.new("RGB", (10, 10)), "robot.gif", "GIF")
         resp = _post(inspector_client, team, gif, follow=True)
         assert "JPEG, PNG or WebP" in resp.content.decode()
         assert not Photo.objects.exists()
 
     def test_undecodable_upload_is_rejected(self, inspector_client, team):
         # A truncated JPEG passes the header checks but fails the full decode.
-        full = _upload(Image.new("RGB", (400, 400), "red"), fmt="JPEG").read()
+        full = make_upload(Image.new("RGB", (400, 400), "red"), fmt="JPEG").read()
         upload = SimpleUploadedFile("robot.jpg", full[: len(full) // 2], "image/jpeg")
         resp = _post(inspector_client, team, upload, follow=True)
         assert "Upload a valid image file." in resp.content.decode()
