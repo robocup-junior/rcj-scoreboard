@@ -21,7 +21,7 @@
   function enhance(input, submitOnFill) {
     var btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "btn btn-outline-secondary btn-sm mac-scan-btn";
+    btn.className = "btn btn-sm mac-scan-btn " + (input.dataset.macScanClass || "btn-outline-secondary");
     btn.textContent = "Scan QR";
     btn.addEventListener("click", function () {
       RCJCamera.scan({
@@ -38,7 +38,11 @@
         },
       });
     });
-    input.insertAdjacentElement("afterend", btn);
+    // data-mac-scan-slot="<input id>" places the button elsewhere (the Inspections filter bar
+    // puts it at the right end); otherwise it follows the input.
+    var slot = input.id && document.querySelector('[data-mac-scan-slot="' + input.id + '"]');
+    if (slot) slot.appendChild(btn);
+    else input.insertAdjacentElement("afterend", btn);
   }
 
   function init() {

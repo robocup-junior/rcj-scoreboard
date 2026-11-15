@@ -31,7 +31,7 @@
           </td>
           <td>{% if row.next_occasion %}{{ row.next_occasion.label }}{% else %}<span class="muted">—</span>{% endif %}</td>
           <td>
-            {% if row.inspect_url %}<a class="btn btn-sm btn-outline-secondary" href="{{ row.inspect_url }}">Inspect</a>{% endif %}
+            {% if row.inspect_url %}<a class="btn btn-sm btn-outline-primary" href="{{ row.inspect_url }}">Inspect</a>{% endif %}
           </td>
         </tr>
         {% endfor %}
