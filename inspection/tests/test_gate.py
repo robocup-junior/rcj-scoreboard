@@ -60,3 +60,42 @@ def test_defaults_soccer_block_rescue_warn():
     assert LeagueInspection.objects.filter(league=rescue).values_list(
         "robots_per_team", "on_missing"
     ).get() == (1, "warn")
+
+
+def test_on_missing_ignore_keeps_the_status_and_mode_but_never_blocks(match, client):
+    from django.urls import reverse
+
+    from inspection.service import team_inspection_statuses
+    from inspection.tests.factories import InspectionFactory, RobotFactory
+    from soccer.tests.referee_api_helpers import mint_scorer_token
+
+    setup = LeagueInspectionFactory(
+        league=match.stage.league, mode="daily", robots_per_team=1, on_missing="ignore"
+    )
+    robot = RobotFactory(team=match.home_team, number=1)
+    clearances = KIND.clearances([match])
+    home, away = clearances[(match.pk, "home")], clearances[(match.pk, "away")]
+    InspectionFactory(robot=robot, inspection_date=home.date)
+
+    clearances = KIND.clearances([match])
+    home, away = clearances[(match.pk, "home")], clearances[(match.pk, "away")]
+    assert (home.mode, home.status, away.status) == ("daily", "ok", "missing")
+    assert home.can_play and away.can_play  # nothing is enforced for either
+    assert not (away.blocked or away.warns) and away.cant_play == () and away.label == ""
+    assert KIND.block(match) == []
+    teams_page = team_inspection_statuses(
+        [(match.home_team.pk, home.date), (match.away_team.pk, home.date)],
+        {match.home_team.pk: setup, match.away_team.pk: setup},
+    )
+    assert teams_page == {
+        (match.home_team.pk, home.date): "ok",
+        (match.away_team.pk, home.date): "missing",
+    }
+
+    _token, raw, _ = mint_scorer_token(match)
+    body = client.get(reverse("soccer_api:match_detail"), HTTP_AUTHORIZATION=f"Bearer {raw}").json()
+    assert body["inspection_mode"] == "daily"
+    assert body["home_inspection_status"] == "ok" and body["away_inspection_status"] == "missing"
+    assert [r["robot"] for r in body["home_inspection_robots"]] == [1]
+    assert body["blocked"] is False and body["block_message"] == ""
+    assert body["home_can_play"] is True and body["away_can_play"] is True

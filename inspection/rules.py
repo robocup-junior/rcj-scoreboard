@@ -97,7 +97,7 @@ class TeamClearance:
 
     @property
     def can_play(self) -> bool:
-        return self.mode is None or any(robot.can_play for robot in self.robots)
+        return self.mode is None or self.ignores or any(robot.can_play for robot in self.robots)
 
     @property
     def blocked(self) -> bool:
@@ -116,8 +116,17 @@ class TeamClearance:
         return worst_status(robot.status for robot in self.robots) if self.robots else "missing"
 
     @property
+    def ignores(self) -> bool:
+        """The league ignores a missing inspection: robots keep their status, nothing is
+        blocked, warned about or asked for."""
+        return self.on_missing == "ignore"
+
+    @property
     def cant_play(self) -> tuple:
-        """The fielded robots that may not play (all of them when the team is blocked)."""
+        """The fielded robots that may not play (all of them when the team is blocked); none in
+        a league that ignores missing inspections."""
+        if self.ignores:
+            return ()
         return tuple(robot for robot in self.robots if not robot.can_play)
 
     @property
@@ -173,7 +182,8 @@ class Request:
 
 def _with_modes(requests) -> list:
     """``requests`` with each setup's mode filled in (read once per setup). A setup whose
-    league has no active point, or ignores missing inspections, counts as no setup."""
+    league has no active point counts as no setup; one that ignores missing inspections keeps
+    its mode (the clearance neutralises the block and the warning)."""
     modes = {}
     out = []
     for r in requests:
@@ -182,7 +192,7 @@ def _with_modes(requests) -> list:
             continue
         key = id(r.profile)
         if key not in modes:
-            modes[key] = None if r.profile.on_missing == "ignore" else r.profile.mode
+            modes[key] = r.profile.mode
         out.append(
             dataclasses.replace(r, mode=modes[key])
             if modes[key] is not None
