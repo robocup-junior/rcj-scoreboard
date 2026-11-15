@@ -481,3 +481,23 @@ def test_run_edit_gates_a_cleared_start_time_as_today(client):
     assert resp.status_code == 400
     run.refresh_from_db()
     assert (run.status, run.score) == (RescueRun.Status.PENDING, 0)
+
+
+def test_an_open_conditional_recorded_after_the_runs_day_still_blocks(client):
+    """A run left over from yesterday, inspected today as Conditional: its open conditions block
+    the run like a same-day record's would, and are offered for confirmation."""
+    from inspection.service import tournament_today
+
+    tournament, _stage, team, run = _setup("block")
+    run.start_time = timezone.now() - datetime.timedelta(days=1)
+    run.save()
+    inspection = InspectionFactory(
+        robot=RobotFactory(team=team, number=1),
+        occasion=KIND.key(run),
+        inspection_date=tournament_today(tournament),
+        result="conditional",
+    )
+    condition = InspectionCondition.objects.create(inspection=inspection, text="Tape the battery")
+    [block] = KIND.block(run)
+    assert block.blocked
+    assert [c.pk for c in block.robots[0].open_conditions] == [condition.pk]

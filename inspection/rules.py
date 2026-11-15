@@ -235,6 +235,13 @@ def occasion_clearances(requests) -> dict:
     attach_occasion_starts(
         (i for rows in by_robot.values() for i in rows), {r.sport for r in profiled if r.sport}
     )
+    occasions = {r.occasion for r in profiled if r.occasion and r.mode == "every_game"}
+    pregame = {}
+    if occasions:
+        for inspection in Inspection.objects.filter(occasion__in=occasions):
+            pregame[(inspection.robot_id, inspection.occasion)] = inspection
+            if inspection.is_open_conditional:
+                open_ids.append(inspection.pk)
     conditions = {}
     if open_ids:
         for condition in (
@@ -243,11 +250,6 @@ def occasion_clearances(requests) -> dict:
             .order_by("inspection_id", "position", "id")
         ):
             conditions.setdefault(condition.inspection_id, []).append(condition)
-    occasions = {r.occasion for r in profiled if r.occasion and r.mode == "every_game"}
-    pregame = {}
-    if occasions:
-        for inspection in Inspection.objects.filter(occasion__in=occasions):
-            pregame[(inspection.robot_id, inspection.occasion)] = inspection
 
     out = {}
     for req in requests:
@@ -322,6 +324,7 @@ class Judgment:
     latest: object | None  # the record the rules start from
     counted: object | None  # the record that counts (for an occasion: the one made for it)
     pregame_inspected: bool | None  # None outside every_game
+    blocker: object | None = None  # the open Conditional behind CONDITIONS, if any
 
 
 def judge(
@@ -338,6 +341,10 @@ def judge(
     Mode = LeagueInspection.Mode
     latest = latest_counting(history, date, occasion, occasion_start)
     blocker = latest if blocking is None else blocking
+    if mode == Mode.EVERY_GAME and recorded is not None and recorded.is_open_conditional:
+        # The occasion's own record, even one made after the occasion's day (a run left over
+        # from yesterday, inspected today), which the history up to ``date`` does not hold.
+        blocker = recorded
     needs = []
     pregame_inspected = None
     counted = latest
@@ -371,7 +378,14 @@ def judge(
         status = "pregame"
     else:
         status = "ok"
-    return Judgment(tuple(needs), status, latest, counted, pregame_inspected)
+    return Judgment(
+        tuple(needs),
+        status,
+        latest,
+        counted,
+        pregame_inspected,
+        blocker if Need.CONDITIONS in needs else None,
+    )
 
 
 def belongs(inspection, point) -> bool:
@@ -433,8 +447,10 @@ def _robot_clearance(req, number, robots, by_robot, conditions, pregame) -> Robo
     ]
     needs = tuple(dict.fromkeys(need for j in judgments for need in j.needs))
     if Need.CONDITIONS in needs:
-        shown = blocking
-        open_conditions = tuple(conditions.get(blocking.pk, ()))
+        # The open Conditional that blocks: an occasion's own record when ``judge`` chose it
+        # (one made after the occasion's day, say), else the latest that counts.
+        shown = next((j.blocker for j in judgments if j.blocker is not None), blocking)
+        open_conditions = tuple(conditions.get(shown.pk, ()))
     else:
         counted = [j.counted if j.counted is not None else j.latest for j in judgments]
         shown = max(
