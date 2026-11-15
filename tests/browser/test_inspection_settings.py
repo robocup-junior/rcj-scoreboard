@@ -26,7 +26,7 @@ def world(smoke):
     )
     se_list = seed_checklist(t, "entry_sk", "SE checklist")
     sir_list = seed_checklist(t, "infrared", "SIR checklist")
-    seed_checklist(t, "rescue", "Rescue Line checklist")
+    seed_checklist(t, "rescue_line", "Rescue Line checklist")
     infrared = seed_checklist(t, "infrared", "Infrared (regional)")
     profile_se = LeagueInspection.objects.create(league=se, robots_per_team=1)
     LeagueInspection.objects.create(league=sir, robots_per_team=2)
@@ -47,7 +47,7 @@ def world(smoke):
 
 
 def open_page(page, smoke):
-    page.goto(f"/t/{smoke.tournament.slug}/setup/inspection/")
+    page.goto(f"/t/{smoke.tournament.slug}/inspection/setup/")
 
 
 def block(page, abbrev):

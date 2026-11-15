@@ -25,7 +25,7 @@ def test_load_rcj_templates_is_idempotent(admin_client):
     names = set(site_rows().values_list("name", flat=True))
     assert {"Soccer Vision", "Rescue Line", "Rescue Maze", "Rescue Simulation"} <= names
     items = ChecklistItem.objects.filter(checklist__tournament__isnull=True).count()
-    assert import_bundled() == (0, total)
+    assert import_bundled() == (0, 0)
     assert site_rows().count() == total
     assert ChecklistItem.objects.filter(checklist__tournament__isnull=True).count() == items
 
@@ -199,3 +199,50 @@ def test_library_duplicate_name_says_library(admin_client):
     response = admin_client.post(edit, editor_data(row, name="Rescue Maze"))
     assert response.status_code == 400
     assert "The library already has a checklist called Rescue Maze." in response.content.decode()
+
+
+def test_updated_counts_only_rows_that_really_changed(admin_client):
+    import_bundled()
+    row = site_rows().get(name="Rescue Line")
+    item = row.items.get(key="battery_safe")
+    item.label = "Changed"
+    item.save()
+    assert import_bundled() == (0, 1)
+    assert import_bundled() == (0, 0)
+
+
+def test_an_admin_template_does_not_stop_the_bundled_ones_from_loading(tournament):
+    from core.tests.factories import LeagueFactory
+    from inspection.checklists import seed_league_checklist
+
+    ChecklistTemplate.objects.create(name="Mine", sport="soccer")
+    league = LeagueFactory(tournament=tournament, abbrev="SV", name="Vision league")
+    checklist = seed_league_checklist(league, "vision")
+    assert checklist.items.exists()
+    assert checklist.source.name == "Soccer Vision"
+
+
+def test_each_rescue_row_has_its_own_key_and_its_own_items(tournament):
+    from inspection.checklists import seed_checklist
+
+    import_bundled()
+    keys = {r.name: r.template_key for r in site_rows().filter(sport="rescue")}
+    assert keys == {
+        "Rescue Line": "rescue_line",
+        "Rescue Maze": "rescue_maze",
+        "Rescue Simulation": "rescue_simulation",
+    }
+    maze = seed_checklist(tournament, "rescue_maze")
+    assert maze.source.name == "Rescue Maze"
+    assert set(maze.items.values_list("key", flat=True)) == set(
+        site_rows().get(name="Rescue Maze").items.values_list("key", flat=True)
+    )
+
+
+def test_a_library_name_is_free_per_sport(admin_client):
+    ChecklistTemplate.objects.create(name="Shared", sport="soccer")
+    response = admin_client.post(
+        LIBRARY, {"action": "create", "name": "Shared", "league_type": "rescue"}, follow=True
+    )
+    assert site_rows().filter(name="Shared").count() == 2
+    assert "already has" not in response.content.decode()

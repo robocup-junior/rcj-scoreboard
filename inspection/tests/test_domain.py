@@ -165,6 +165,12 @@ class TestModels:
 
 @pytest.mark.django_db
 class TestForms:
+    @pytest.fixture(autouse=True)
+    def library(self):
+        from inspection.library import import_bundled
+
+        import_bundled()
+
     def test_record_form_rejects_blank_result_and_negative_measurement(self):
         form_class = build_inspection_form_class("vision")
         assert form_class().fields["result"].choices[0][0] == ""

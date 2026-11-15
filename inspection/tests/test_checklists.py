@@ -32,7 +32,7 @@ def test_seeding_loads_the_library_when_it_is_empty(tournament):
 
 def test_the_checklist_knows_its_sport_and_name(tournament):
     soccer = seed_checklist(tournament, "vision")
-    rescue = seed_checklist(tournament, "rescue", "Rescue checklist")
+    rescue = seed_checklist(tournament, "rescue_line", "Rescue checklist")
     assert (soccer.name, soccer.sport) == ("Soccer Vision", "soccer")
     assert (rescue.name, rescue.sport, rescue.items.count()) == ("Rescue checklist", "rescue", 6)
 

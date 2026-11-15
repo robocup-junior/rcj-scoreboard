@@ -1,5 +1,5 @@
 """The site checklist library (site admins only): the list, "Load the RCJ templates" and the item
-editor. A tournament copies a row from "From a template" on its Checklists page; editing a row
+editor. A tournament copies a row from the Library card of its Checklists tab; editing a row
 never touches a copy."""
 
 from django.contrib import messages

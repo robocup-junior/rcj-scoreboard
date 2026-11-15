@@ -1,4 +1,4 @@
-"""Browser checks for checklist management (W3-C2)."""
+"""Browser checks for the hub's Checklists tab and the checklist editor (W3-C2)."""
 
 from playwright.sync_api import expect
 
@@ -8,34 +8,55 @@ from inspection.tests.factories import InspectionPointFactory
 
 
 def _list(page, smoke):
-    page.goto(f"/t/{smoke.tournament.slug}/inspection/checklists/")
+    page.goto(f"/t/{smoke.tournament.slug}/inspection/checklists/?sport=soccer")
 
 
-def test_create_from_template_copy_edit_and_assign(host_page, smoke):
+def _row(page, checklist):
+    return page.locator(f'tr[data-checklist="{checklist.pk}"]')
+
+
+def test_create_copy_edit_and_assign(host_page, smoke):
     page = host_page
     LeagueInspection.objects.create(league=smoke.league, robots_per_team=1)
     base = seed_checklist(smoke.tournament, "infrared", "Base")
     point = InspectionPointFactory(league=smoke.league, checklist=base)
     _list(page, smoke)
-    page.get_by_text("Create new checklist").click()
-    page.get_by_text("From a template").click()
-    page.fill('input[name="name"]', "Regional")
+    # New checklist card: a name, then the editor.
+    page.fill('form[aria-label="New checklist"] input[name="name"]', "Regional")
     page.get_by_role("button", name="Create checklist").click()
-    expect(page.locator("h1")).to_have_text("Regional")
-    page.fill('form[data-add-item] input[name="label"]', "Spare battery")
+    expect(page.locator("#checklist-name")).to_have_value("Regional")
+    # One form: add a row, type in it, one Save.
     page.get_by_role("button", name="Add item").click()
-    expect(page.locator('input[name="label"][value="Spare battery"]')).to_have_count(1)
-    _list(page, smoke)
-    page.locator("tr[data-checklist] >> text=Base").locator("..").get_by_role(
-        "button", name="Copy"
-    ).click()
-    expect(page.get_by_role("cell", name="Base (copy)", exact=True)).to_be_visible()
+    page.locator("[data-item-row]").last.locator('input[name$="-label"]').fill("Spare battery")
+    page.get_by_role("button", name="Save").click()
     regional = ChecklistTemplate.objects.get(name="Regional")
-    page.locator(f'tr[data-checklist="{regional.pk}"]').get_by_text("Assign this checklist").click()
+    assert list(regional.items.values_list("label", flat=True)) == ["Spare battery"]
+    # Copy from the list.
+    _row(page, base).get_by_role("button", name="Copy").click()
+    expect(page.get_by_role("cell", name="Base (copy)")).to_be_visible()
+    # Assign opens the Setup tab with the assign box.
+    _row(page, regional).get_by_role("link", name="Assign").click()
     expect(page.locator("[data-assign]")).to_be_visible()
-    page.get_by_role("button", name="Assign").click()
+    page.get_by_role("button", name="Assign", exact=True).click()
     point.refresh_from_db()
     assert point.checklist == regional
+
+
+def test_remove_hides_the_row_and_cancel_keeps_it(host_page, smoke):
+    page = host_page
+    checklist = seed_checklist(smoke.tournament, "infrared", "Editable")
+    count = checklist.items.count()
+    page.goto(f"/t/{smoke.tournament.slug}/inspection/checklists/{checklist.pk}/?sport=soccer")
+    rows = page.locator("[data-item-row]:visible")
+    expect(rows).to_have_count(count)
+    rows.first.get_by_role("button", name="Remove item").click()
+    expect(rows).to_have_count(count - 1)
+    page.get_by_role("link", name="Cancel").click()
+    assert checklist.items.count() == count
+    page.goto(f"/t/{smoke.tournament.slug}/inspection/checklists/{checklist.pk}/?sport=soccer")
+    page.locator("[data-item-row]").first.get_by_role("button", name="Remove item").click()
+    page.get_by_role("button", name="Save").click()
+    assert checklist.items.count() == count - 1
 
 
 def test_versions_v1_then_v2_and_old_record_keeps_v1(host_page, smoke):
@@ -43,7 +64,7 @@ def test_versions_v1_then_v2_and_old_record_keeps_v1(host_page, smoke):
 
     page = host_page
     LeagueInspection.objects.create(league=smoke.league, robots_per_team=1)
-    c = seed_checklist(smoke.tournament, "rescue", "Rescue checklist")
+    c = seed_checklist(smoke.tournament, "rescue_line", "Rescue checklist")
     InspectionPointFactory(league=smoke.league, checklist=c)
     team = TeamFactory(league=smoke.league)
     base = f"/t/{smoke.tournament.slug}/leagues/{smoke.league.abbrev}/inspection/teams/{team.pk}/robots/1/"
@@ -52,8 +73,9 @@ def test_versions_v1_then_v2_and_old_record_keeps_v1(host_page, smoke):
     page.get_by_role("button", name="Save").first.click()
     assert Inspection.objects.get().checklist_version.number == 1
     page.goto(f"/t/{smoke.tournament.slug}/inspection/checklists/{c.pk}/")
-    page.fill('form[data-add-item] input[name="label"]', "Extra")
     page.get_by_role("button", name="Add item").click()
+    page.locator("[data-item-row]").last.locator('input[name$="-label"]').fill("Extra")
+    page.get_by_role("button", name="Save").click()
     team2 = TeamFactory(league=smoke.league)
     page.goto(base.replace(f"/{team.pk}/", f"/{team2.pk}/"))
     page.select_option('select[name="result"]', "pass")
@@ -68,7 +90,9 @@ def test_delete_with_replacement(host_page, smoke):
     LeagueInspection.objects.create(league=smoke.league)
     point = InspectionPointFactory(league=smoke.league, checklist=old)
     _list(page, smoke)
-    page.locator(f'tr[data-checklist="{old.pk}"]').get_by_text("Delete").click()
+    # In use: the list's Delete is off; the way out is the page of the leagues that use it.
+    expect(_row(page, old).get_by_role("button", name="Delete")).to_be_disabled()
+    _row(page, old).get_by_role("link", name="Switch leagues and delete").click()
     expect(page.locator("[data-delete-dialog]")).to_contain_text('Delete "Old"?')
     page.select_option('select[name="replacement"]', label="New")
     page.get_by_role("button", name="Delete and switch 1 league").click()

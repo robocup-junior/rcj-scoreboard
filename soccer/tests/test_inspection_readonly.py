@@ -184,7 +184,7 @@ def test_compare_on_a_match_record_keeps_new_inspection_on_that_match(
 def test_an_identical_new_inspection_is_still_in_the_audit_log(inspector, team, league):
     # A checklist with no items: the same inspector records the same result twice. Nothing
     # but the time differs, and the second inspection must still leave an entry.
-    LeagueInspectionFactory(league=league, category="rescue", robots_per_team=1)
+    LeagueInspectionFactory(league=league, category="rescue_line", robots_per_team=1)
     assert inspector.post(robot_url(team), {"result": "pass"}).status_code == 302
     assert inspector.post(robot_url(team), {"result": "pass"}).status_code == 302
     record = Inspection.objects.get()

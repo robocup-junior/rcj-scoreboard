@@ -222,7 +222,7 @@ def test_inspection_filter_only_for_inspectors_on_inspected_soccer_league(
 
 def test_rescue_league_with_inspection_profile_gets_no_inspection_filter(client_as, tournament):
     rescue = LeagueFactory(tournament=tournament, abbrev="RS", name="Rescue", league_type="rescue")
-    LeagueInspectionFactory(league=rescue, category="rescue", robots_per_team=1)
+    LeagueInspectionFactory(league=rescue, category="rescue_line", robots_per_team=1)
     TeamFactory(league=rescue, name="Rescuer")
     response = client_as("inspector").get(
         teams_url(tournament), {"league": rescue.pk, "inspection": "failed"}

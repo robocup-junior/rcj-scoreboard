@@ -80,7 +80,9 @@ const out = {};
   const s = setup();
   s.editor.click(button('data-add-item'));
   s.editor.click(button('data-remove', s.body.children[3]));
-  out.removeNew = {rows: s.body.children.length, total: s.total.value};
+  const fresh = s.body.children[3];
+  out.removeNew = {rows: s.body.children.length, total: s.total.value, hidden: fresh.hidden,
+    delete: fresh.fields.DELETE.checked};
 }
 {
   const s = setup();

@@ -117,16 +117,45 @@ SOCCER_LEAGUES = (
 )
 
 RESCUE_LEAGUES = (
-    CatalogLeague("rescue_line", "Rescue Line", "RL", "rescue", subleague="line"),
     CatalogLeague(
-        "rescue_line_entry", "Rescue Line Entry", "RLE", "rescue", subleague="line_entry"
+        "rescue_line",
+        "Rescue Line",
+        "RL",
+        "rescue",
+        inspection_category="rescue_line",
+        subleague="line",
     ),
-    CatalogLeague("rescue_maze", "Rescue Maze", "RM", "rescue", subleague="maze"),
     CatalogLeague(
-        "rescue_maze_entry", "Rescue Maze Entry", "RME", "rescue", subleague="maze_entry"
+        "rescue_line_entry",
+        "Rescue Line Entry",
+        "RLE",
+        "rescue",
+        inspection_category="rescue_line",
+        subleague="line_entry",
     ),
     CatalogLeague(
-        "rescue_simulation", "Rescue Simulation", "RSIM", "rescue", subleague="simulation"
+        "rescue_maze",
+        "Rescue Maze",
+        "RM",
+        "rescue",
+        inspection_category="rescue_maze",
+        subleague="maze",
+    ),
+    CatalogLeague(
+        "rescue_maze_entry",
+        "Rescue Maze Entry",
+        "RME",
+        "rescue",
+        inspection_category="rescue_maze",
+        subleague="maze_entry",
+    ),
+    CatalogLeague(
+        "rescue_simulation",
+        "Rescue Simulation",
+        "RSIM",
+        "rescue",
+        inspection_category="rescue_simulation",
+        subleague="simulation",
     ),
 )
 

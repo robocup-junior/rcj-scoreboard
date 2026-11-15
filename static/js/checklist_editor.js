@@ -43,12 +43,9 @@
         body.insertBefore(row, direction < 0 ? sibling : sibling.nextElementSibling);
         renumber();
       } else if (row && button.hasAttribute("data-remove")) {
-        if (field(row, "pk").value) {
-          field(row, "DELETE").checked = true;
-          row.hidden = true;
-        } else {
-          row.remove();
-        }
+        // Hidden, not dropped: the form indexes stay dense and Save skips a removed new row.
+        field(row, "DELETE").checked = true;
+        row.hidden = true;
         renumber();
       }
     }

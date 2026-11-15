@@ -32,7 +32,9 @@ class LeagueInspection(models.Model):
         INFRARED = "infrared", "Soccer Infrared"
         ENTRY_STANDARD_KIT = "entry_sk", "Soccer Entry Standard Kit"
         ENTRY_INFRARED = "entry_ir", "Soccer Entry Infrared"
-        RESCUE = "rescue", "Rescue"
+        RESCUE_LINE = "rescue_line", "Rescue Line"
+        RESCUE_MAZE = "rescue_maze", "Rescue Maze"
+        RESCUE_SIMULATION = "rescue_simulation", "Rescue Simulation"
         ONSTAGE = "onstage", "OnStage"
 
     CATEGORY_CHOICES_BY_LEAGUE_TYPE = {
@@ -42,7 +44,11 @@ class LeagueInspection(models.Model):
             Category.ENTRY_STANDARD_KIT,
             Category.ENTRY_INFRARED,
         ),
-        League.Type.RESCUE: (Category.RESCUE,),
+        League.Type.RESCUE: (
+            Category.RESCUE_LINE,
+            Category.RESCUE_MAZE,
+            Category.RESCUE_SIMULATION,
+        ),
         League.Type.ONSTAGE: (Category.ONSTAGE,),
     }
     ROBOTS_PER_TEAM_BY_LEAGUE_TYPE = {
@@ -196,7 +202,7 @@ class ChecklistTemplate(models.Model):
     sport = models.CharField(max_length=16, choices=League.Type.choices)
     #: The rulebook template it was seeded from (a ``LeagueInspection.Category``), or "".
     template_key = models.CharField(
-        max_length=16, blank=True, choices=LeagueInspection.Category.choices
+        max_length=32, blank=True, choices=LeagueInspection.Category.choices
     )
     #: Inspectors must attach at least one robot photo.
     requires_robot_photo = models.BooleanField(default=False)

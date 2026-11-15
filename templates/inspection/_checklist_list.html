@@ -1,4 +1,4 @@
-{# The checklists of one library (site or tournament), shaped like documents/_type_list.html. Needs: checklists [{checklist, url, in_use, can_change, item_count, users}] on the tournament page, rows [{row, url, copy_count}] on the site page; type_scope (the tournament, None on the site page); the filter bar's state, chips and count_label; library, is_site_admin and archived on the tournament page. #}
+{# The checklists of one library (site or tournament), shaped like documents/_type_list.html. Needs: on the tournament tab (type_scope is the tournament) checklists [{checklist, url, in_use, can_change, item_count, latest, users}], library [{row, copy, copy_url, original_url}], new_for_choices, new_for, is_site_admin and archived; on the site page (type_scope None) rows [{row, url}] (row.item_count, row.copy_count) and new_for_choices; both: the filter bar's state, chips and count_label. #}
 {% load ui %}
 {% if type_scope %}
 {% if not archived %}

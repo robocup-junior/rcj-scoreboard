@@ -57,7 +57,8 @@ class ItemForm(forms.Form):
             return any(
                 (self[name].value() or "").strip() for name in ("label", "rule", "limit", "unit")
             )
-        return bool(set(self.changed_data) - {"position"})
+        # A saved row's kind is fixed (shown as text, not posted).
+        return bool(set(self.changed_data) - {"position", "kind"})
 
     def clean_label(self):
         label = " ".join((self.cleaned_data.get("label") or "").split())
@@ -105,6 +106,10 @@ class ChecklistEditor:
         raw = form["pk"].value()
         return int(raw) if str(raw or "").isdigit() else None
 
+    @staticmethod
+    def _removed(form) -> bool:
+        return bool(getattr(form, "cleaned_data", {}).get("DELETE"))
+
     def is_valid(self) -> bool:
         valid = self.formset.is_valid()
         if not self.name:
@@ -114,12 +119,13 @@ class ChecklistEditor:
                 self.name = _free_name(self.checklist.tournament, self.name)
             except ValueError as exc:
                 self.name_error = str(exc)
+        self.stale = False
         for form in self.formset.forms:
             pk = self._pk(form)
-            if pk is not None and pk not in self.by_pk:
-                form.add_error(None, "This item is not on the checklist any more.")
+            if pk is not None and pk not in self.by_pk and not self._removed(form):
+                self.stale = True
                 valid = False
-        return valid and not self.name_error
+        return valid and not self.name_error and not self.stale
 
     @transaction.atomic
     def save(self) -> None:
@@ -136,7 +142,7 @@ class ChecklistEditor:
             pk = self._pk(form)
             deleted = self.formset.can_delete and self.formset._should_delete_form(form)
             if deleted:
-                if pk is not None:
+                if pk in self.by_pk:
                     self.by_pk[pk].delete()
                 continue
             if not form.has_changed() and pk is None:

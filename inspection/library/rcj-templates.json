@@ -651,7 +651,7 @@
   {
    "name": "Rescue Line",
    "sport": "rescue",
-   "template_key": "rescue",
+   "template_key": "rescue_line",
    "requires_robot_photo": false,
    "items": [
     {
@@ -731,7 +731,7 @@
   {
    "name": "Rescue Maze",
    "sport": "rescue",
-   "template_key": "rescue",
+   "template_key": "rescue_maze",
    "requires_robot_photo": false,
    "items": [
     {
@@ -811,7 +811,7 @@
   {
    "name": "Rescue Simulation",
    "sport": "rescue",
-   "template_key": "rescue",
+   "template_key": "rescue_simulation",
    "requires_robot_photo": false,
    "items": [
     {

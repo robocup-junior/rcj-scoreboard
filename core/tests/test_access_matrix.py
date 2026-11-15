@@ -606,6 +606,12 @@ OBJECT_SPORT_403: dict[str, tuple[Cap, str | None]] = {
     "cabinet:team": (Cap.TEAM_RESOURCES, None),
     "cabinet:file": (Cap.TEAM_RESOURCES, RESCUE),
 }
+# The same for writes only: reading a checklist of another sport (to copy or assign it) stays
+# open, changing one does not.
+OBJECT_SPORT_403_ON_POST: dict[str, tuple[Cap, str | None]] = {
+    "inspection:checklist_edit": (Cap.LEAGUE_CONFIGURE, None),
+    "inspection:checklist_delete": (Cap.LEAGUE_CONFIGURE, None),
+}
 
 # Views whose URL carries a credential (a key or a signed-in team) instead of a role: no
 # visibility check, identical for every caller. A wrong credential is a 404.
@@ -1154,7 +1160,9 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "team_event": world.team_event[sport],
             "event_category": world.event_category,
             "field_type": world.field_type,
-            "inspection_checklist": world.inspection_checklist,
+            "inspection_checklist": (
+                world.rescue_checklist if sport == RESCUE else world.inspection_checklist
+            ),
             "contact_kind": world.contact_kind,
             "item": world.item[sport],
             "doc_type": world.doc_type,
@@ -1284,6 +1292,10 @@ def expected_outcome(
             return Outcome.NOT_FOUND
     if outcome is Outcome.ALLOW and route.name in HOST_ONLY_403 and not caller.everything:
         return Outcome.FORBIDDEN
+    if outcome is Outcome.ALLOW and route.name in OBJECT_SPORT_403_ON_POST and method == "POST":
+        cap, object_sport = OBJECT_SPORT_403_ON_POST[route.name]
+        if cap not in caller.caps(object_sport or sport or SOCCER):
+            return Outcome.FORBIDDEN
     if outcome is Outcome.ALLOW and route.name in OBJECT_SPORT_403:
         cap, object_sport = OBJECT_SPORT_403[route.name]
         # The file downloads take no POST: the gate lets it through to a 405.
@@ -1576,7 +1588,7 @@ def test_valid_inspection_posts_cannot_address_a_team_in_another_league(name, se
     world = build_world(True)
     # Give the destination a valid profile: rejection must be about the foreign team,
     # rather than about rescue inspection not being configured.
-    LeagueInspectionFactory(league=world.league[RESCUE], category="rescue", robots_per_team=1)
+    LeagueInspectionFactory(league=world.league[RESCUE], category="rescue_line", robots_per_team=1)
     client = new_client("host", world)  # bypass all capabilities to reach the object boundary
     route = next(route for route in TOURNAMENT_ROUTES if route.name == name)
     kwargs = route_kwargs(route, world, SOCCER)

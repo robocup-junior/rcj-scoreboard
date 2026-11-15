@@ -27,8 +27,8 @@ def test_removing_a_saved_row_hides_it_and_ticks_delete(seen):
     assert seen["removeSaved"] == {"hidden": True, "delete": True, "stillThere": 3, "total": "3"}
 
 
-def test_removing_a_new_row_drops_it(seen):
-    assert seen["removeNew"] == {"rows": 3, "total": "4"}
+def test_removing_a_new_row_hides_it_and_keeps_the_indexes_dense(seen):
+    assert seen["removeNew"] == {"rows": 4, "total": "4", "hidden": True, "delete": True}
 
 
 def test_up_and_down_swap_the_rows_and_their_positions(seen):

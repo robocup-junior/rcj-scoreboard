@@ -33,6 +33,7 @@
   {% card title="Items" count=editor.formset.total_form_count flush=True %}
     {{ editor.formset.management_form }}
     {% if editor.formset.non_form_errors %}<div class="alert alert-danger m-3" role="alert">{{ editor.formset.non_form_errors }}</div>{% endif %}
+    {% if editor.stale %}<div class="alert alert-danger m-3" role="alert">An item on this page was changed or deleted by someone else. Reload the page and make your changes again.</div>{% endif %}
     <div class="table-wrap">
       <table class="table table-sm table-borderless align-middle mb-0" aria-label="Checklist items">
         <thead><tr><th scope="col">Item</th><th scope="col">Kind</th><th scope="col">Rule</th><th scope="col">Limit</th><th scope="col">On</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>

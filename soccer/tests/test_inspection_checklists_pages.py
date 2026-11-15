@@ -23,7 +23,7 @@ def u(name, tournament, **kw):
 
 def test_list_shows_checklists_with_their_users(host_client, tournament, league):
     LeagueInspectionFactory(league=league)
-    seed_checklist(tournament, "rescue", "Rescue Line checklist")
+    seed_checklist(tournament, "rescue_line", "Rescue Line checklist")
     page = host_client.get(u("inspection_checklists", tournament)).content.decode()
     assert "New checklist" in page and "Assign" in page
     assert "Rescue Line checklist" in page and "Soccer Infrared" in page

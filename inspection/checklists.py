@@ -36,14 +36,27 @@ def default_name(template_key: str) -> str:
 
 def library_row(template_key: str) -> ChecklistTemplate | None:
     """The site library row of the rulebook category ``template_key`` (the first by name when a
-    category has several, like Rescue's three), loading the bundled library first when the
-    library is empty. ``None`` for a category without one (OnStage)."""
-    from inspection.library import import_bundled
+    category has several). Reads only; ``ensure_library_row`` loads what is missing. ``None``
+    for a category without one (OnStage)."""
+    return (
+        ChecklistTemplate.objects.filter(
+            tournament__isnull=True, archived=False, template_key=template_key
+        )
+        .order_by("name")
+        .first()
+    )
 
-    rows = ChecklistTemplate.objects.filter(tournament__isnull=True, archived=False)
-    if not rows.exists():
+
+def ensure_library_row(template_key: str) -> ChecklistTemplate | None:
+    """``library_row``, loading the bundled library first when no row has that key and the
+    bundle has it (an admin's own templates do not stop the rulebook ones from loading)."""
+    from inspection.library import bundled, import_bundled
+
+    row = library_row(template_key)
+    if row is None and any(t["template_key"] == template_key for t in bundled()):
         import_bundled()
-    return rows.filter(template_key=template_key).order_by("name").first()
+        row = library_row(template_key)
+    return row
 
 
 def rulebook_criteria(category: str) -> list:
@@ -66,7 +79,7 @@ def seed_checklist(tournament, template_key: str, name: str = "") -> ChecklistTe
     from inspection.templates_lib import copy_one
 
     sport = SPORT_OF[template_key]
-    row = library_row(template_key)
+    row = ensure_library_row(template_key)
     name = name or (row.name if row else default_name(template_key))
     if row is not None:
         return copy_one(row, tournament, _free_name(tournament, name))
@@ -116,15 +129,20 @@ def checklist_for(league: League, occasion: str | None = None) -> ChecklistTempl
 # -- managing checklists (W3-C2) ---------------------------------------------------------------
 
 
-def _free_name(tournament, name: str) -> str:
+def _free_name(tournament, name: str, sport: str | None = None) -> str:
+    """``name`` tidied, or ``ValueError`` when it is empty, too long or taken: in the tournament,
+    or, for a library row (``tournament`` empty), in its sport (the database's rule)."""
     name = " ".join((name or "").split())
     if not name:
         raise ValueError("Give the checklist a name.")
     if len(name) > ChecklistTemplate._meta.get_field("name").max_length:
         raise ValueError("That name is too long.")
-    if ChecklistTemplate.objects.filter(
+    taken = ChecklistTemplate.objects.filter(
         tournament=tournament, name__iexact=name, archived=False
-    ).exists():
+    )
+    if tournament is None and sport:
+        taken = taken.filter(sport=sport)
+    if taken.exists():
         owner = "The tournament" if tournament is not None else "The library"
         raise ValueError(f"{owner} already has a checklist called {name}.")
     return name
@@ -152,7 +170,8 @@ def create_checklist(tournament, *, name, sport, copy_of=None):
     """A new checklist: as a copy of ``copy_of`` or blank (a library template is copied with
     ``inspection.templates_lib.copy_to_tournament``). Raises ``ValueError`` with the text the
     page shows."""
-    name = _free_name(tournament, name)
+    sport = copy_of.sport if copy_of is not None else sport
+    name = _free_name(tournament, name, sport)
     template_key = ""
     if copy_of is not None:
         sport, template_key = copy_of.sport, copy_of.template_key
@@ -245,15 +264,20 @@ def parse_limit(raw) -> float | None:
         raise ValueError("A limit is a number.") from None
 
 
+def configures(staff, sport: str) -> bool:
+    """Whether ``staff`` may configure inspections of ``sport``."""
+    return Cap.LEAGUE_CONFIGURE in staff.caps(None, sport)
+
+
 def can_change(checklist: ChecklistTemplate, staff) -> bool:
-    """Unused lists keep generic setup access; used lists need every attached league's access.
+    """Unused lists need the capability in their sport; used lists need every attached league's.
 
     Inactive points count too: archiving switches those points along with active ones.
-    The checklist's league type is classification, not ownership.
+    The checklist's sport is classification, but it bounds who may touch an unused list.
     """
     leagues = list(League.objects.filter(inspection_points__checklist=checklist).distinct())
     if not leagues:
-        return Cap.LEAGUE_CONFIGURE in staff.caps()
+        return configures(staff, checklist.sport)
     return all(Cap.LEAGUE_CONFIGURE in staff.caps(league) for league in leagues)
 
 

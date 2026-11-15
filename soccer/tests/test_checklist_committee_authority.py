@@ -26,7 +26,7 @@ def test_committee_changes_only_its_own_sports_live_checklist(
     }
     checklists = {
         sport: seed_checklist(
-            tournament, "infrared" if sport == "soccer" else "rescue", f"{sport} live rules"
+            tournament, "infrared" if sport == "soccer" else "rescue_line", f"{sport} live rules"
         )
         for sport in leagues
     }
@@ -53,7 +53,7 @@ def test_committee_changes_only_its_own_sports_live_checklist(
     else:
         replacement = seed_checklist(
             tournament,
-            "vision" if target_sport == "soccer" else "rescue",
+            "vision" if target_sport == "soccer" else "rescue_line",
             f"{target_sport} replacement",
         )
         url = reverse(
@@ -91,7 +91,7 @@ def test_foreign_type_remains_a_reusable_source_for_only_the_callers_own_points(
     other_league = LeagueFactory(tournament=tournament, league_type=other_sport)
     old = seed_checklist(tournament, "infrared", "Old source")
     source = seed_checklist(
-        tournament, "rescue" if other_sport == "rescue" else "vision", "Reusable source"
+        tournament, "rescue_line" if other_sport == "rescue" else "vision", "Reusable source"
     )
     add_item(source, label="Shared rules to read", kind="bool")
     own_point = InspectionPointFactory(league=own_league, checklist=old)
@@ -169,11 +169,15 @@ def test_shared_mutation_needs_every_attached_league_including_inactive(
 
 
 @pytest.mark.parametrize("role", ["soccer.committee", "rescue.committee"])
+@pytest.mark.parametrize("own_sport", [True, False], ids=["own", "foreign"])
 @pytest.mark.parametrize("operation", ["edit", "archive"])
-def test_unused_checklist_retains_generic_configure_permission(client, role, operation):
+def test_an_unused_checklist_needs_the_capability_in_its_own_sport(
+    client, role, own_sport, operation
+):
     tournament = TournamentFactory()
-    foreign_template = "rescue" if role == "soccer.committee" else "infrared"
-    checklist = seed_checklist(tournament, foreign_template, "Unused foreign classification")
+    soccer = role == "soccer.committee"
+    template = "infrared" if soccer == own_sport else "rescue_line"
+    checklist = seed_checklist(tournament, template, "Unused checklist")
     item = add_item(checklist, label="Unused item", kind="bool")
     version = checklist.current_version()
     client.force_login(make_caller(role, tournament))
@@ -184,9 +188,14 @@ def test_unused_checklist_retains_generic_configure_permission(client, role, ope
         if operation == "edit"
         else {}
     )
-    assert client.post(path, data).status_code == 302
+    response = client.post(path, data)
     item.refresh_from_db()
     checklist.refresh_from_db()
-    assert (item.label == "Editable unused") if operation == "edit" else checklist.archived
+    if own_sport:
+        assert response.status_code == 302
+        assert (item.label == "Editable unused") if operation == "edit" else checklist.archived
+    else:
+        assert response.status_code == 403
+        assert item.label == "Unused item" and not checklist.archived
     version.refresh_from_db()
     assert any(row["label"] == "Unused item" for row in version.items)

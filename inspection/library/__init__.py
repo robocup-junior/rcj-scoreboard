@@ -33,13 +33,14 @@ def bundled() -> list[dict]:
 
 @transaction.atomic
 def import_bundled() -> tuple[int, int]:
-    """Create or update the site rows from the bundled file; ``(added, updated)``. Running it
-    again changes nothing."""
+    """Create or update the site rows from the bundled file; ``(added, updated)``. ``updated``
+    counts rows that existed and really changed, so running it again returns ``(0, 0)``."""
     added = updated = 0
     for entry in bundled():
         row = ChecklistTemplate.objects.filter(
             tournament__isnull=True, sport=entry["sport"], name=entry["name"], archived=False
         ).first()
+        changed_row, is_new = False, row is None
         if row is None:
             row = ChecklistTemplate.objects.create(
                 sport=entry["sport"],
@@ -48,11 +49,14 @@ def import_bundled() -> tuple[int, int]:
                 requires_robot_photo=entry["requires_robot_photo"],
             )
             added += 1
-        else:
+        elif (row.template_key, row.requires_robot_photo) != (
+            entry["template_key"],
+            entry["requires_robot_photo"],
+        ):
             row.template_key = entry["template_key"]
             row.requires_robot_photo = entry["requires_robot_photo"]
             row.save(update_fields=["template_key", "requires_robot_photo"])
-            updated += 1
+            changed_row = True
         existing = {item.key: item for item in row.items.all()}
         for position, data in enumerate(entry["items"]):
             fields = {name: data[name] for name in ITEM_FIELDS}
@@ -61,6 +65,7 @@ def import_bundled() -> tuple[int, int]:
                 ChecklistItem.objects.create(
                     checklist=row, key=data["key"], position=position, **fields
                 )
+                changed_row = True
                 continue
             changed = {
                 name: value for name, value in fields.items() if getattr(item, name) != value
@@ -71,4 +76,7 @@ def import_bundled() -> tuple[int, int]:
                 for name, value in changed.items():
                     setattr(item, name, value)
                 item.save()
+                changed_row = True
+        if changed_row and not is_new:
+            updated += 1
     return added, updated

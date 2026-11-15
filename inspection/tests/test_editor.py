@@ -114,3 +114,26 @@ def test_an_item_of_another_checklist_is_refused(host_client, tournament, edit, 
     data["items-0-pk"] = other.items.first().pk
     assert host_client.post(edit, data).status_code == 400
     assert other.items.first().label == other.items.first().label
+
+
+def test_a_removed_row_that_is_gone_does_not_block_the_save(host_client, edit, checklist):
+    data = editor_data(checklist)
+    data["items-0-pk"] = 999999
+    data["items-0-DELETE"] = "on"
+    assert host_client.post(edit, data).status_code == 302
+
+
+def test_a_row_that_is_gone_is_a_visible_form_level_error(host_client, edit, checklist):
+    data = editor_data(checklist)
+    data["items-0-pk"] = 999999
+    response = host_client.post(edit, data)
+    assert response.status_code == 400
+    assert "changed or deleted by someone else" in response.content.decode()
+
+
+def test_an_untouched_save_updates_no_item_rows(host_client, edit, checklist, monkeypatch):
+    def refuse(*args, **kwargs):
+        raise AssertionError("an item was updated")
+
+    monkeypatch.setattr("inspection.editor.update_item", refuse)
+    assert host_client.post(edit, editor_data(checklist)).status_code == 302

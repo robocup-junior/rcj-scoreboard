@@ -149,7 +149,7 @@ class TestPage:
     def test_the_checklist_options_are_grouped_by_type_with_the_leagues_own_first(
         self, host_client, league, entry
     ):
-        seed_checklist(league.tournament, "rescue", "Rescue Line checklist")
+        seed_checklist(league.tournament, "rescue_line", "Rescue Line checklist")
         response = host_client.get(settings_url(league.tournament))
         (block,) = response.context["blocks"]
         assert [label for label, _ in block["groups"]] == ["Soccer checklists", "Rescue checklists"]
@@ -230,10 +230,14 @@ class TestAddingAPoint:
         self, host_client, tournament
     ):
         rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
-        checklist = seed_checklist(tournament, "rescue", "Rescue checklist")
+        checklist = seed_checklist(tournament, "rescue_line", "Rescue checklist")
         assert add(host_client, rescue, checklist).status_code == 302
         profile = LeagueInspection.objects.get(league=rescue)
-        assert (profile.robots_per_team, profile.mode, profile.category) == (1, "once", "rescue")
+        assert (profile.robots_per_team, profile.mode, profile.category) == (
+            1,
+            "once",
+            "rescue_line",
+        )
         team = TeamFactory(league=rescue)
         dashboard = host_client.get(
             reverse("soccer:inspection_dashboard", kwargs={"slug": tournament.slug, "abbrev": "RL"})
@@ -455,7 +459,7 @@ class TestRobotsPerTeam:
 
     def test_rescue_keeps_its_one_robot(self, host_client, tournament):
         rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
-        LeagueInspectionFactory(league=rescue, robots_per_team=1, category="rescue")
+        LeagueInspectionFactory(league=rescue, robots_per_team=1, category="rescue_line")
         self.save(host_client, tournament, RL=5)
         assert LeagueInspection.objects.get(league=rescue).robots_per_team == 1
 

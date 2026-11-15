@@ -17,7 +17,6 @@ from django.views.generic import TemplateView
 from core.archive_views import TournamentLockedPostMixin
 from core.ids import parse_pk
 from core.picklists import league_filter_groups
-from core.roles import Cap
 from core.saved_filters import (
     FilterSpec,
     clean_text,
@@ -90,14 +89,14 @@ class ChecklistListView(_Base, InspectionTabMixin):
         return ChecklistTemplate.objects.filter(tournament=self.tournament, archived=False)
 
     def sports(self):
-        """The sports the page lists: ``?sport=``, else every hub sport the caller configures."""
-        if self.sport:
-            return [self.sport]
-        return [
-            sport
-            for sport in HUB_SPORTS
-            if self.staff.everything or Cap.LEAGUE_CONFIGURE in self.staff.caps(None, sport)
-        ]
+        """The sports the page lists: ``?sport=`` when the caller configures it (else 403), else
+        every hub sport the caller configures."""
+        allowed = [sport for sport in HUB_SPORTS if lists.configures(self.staff, sport)]
+        if not self.sport:
+            return allowed
+        if self.sport not in allowed:
+            raise PermissionDenied("You do not configure inspections for that sport.")
+        return [self.sport]
 
     def listed_checklists(self):
         return self.tournament_checklists().filter(sport__in=self.sports())
@@ -156,7 +155,8 @@ class ChecklistListView(_Base, InspectionTabMixin):
             }
             for site in library
         ]
-        sports = [(s.value, s.label) for s in HUB_SPORTS]
+        allowed = self.sports()
+        sports = [(s.value, s.label) for s in HUB_SPORTS if s in allowed]
         ctx.update(
             checklists=rows,
             library=library_rows_,
@@ -200,7 +200,9 @@ class ChecklistListView(_Base, InspectionTabMixin):
         name = (request.POST.get("name") or "").strip()
         sport = request.POST.get("league_type", "")
         if sport not in [s.value for s in HUB_SPORTS]:
-            sport = self.sport or HUB_SPORTS[0].value
+            sport = self.sport or self.sports()[0]
+        if sport not in self.sports():
+            raise PermissionDenied("You do not configure inspections for that sport.")
         try:
             checklist = lists.create_checklist(self.tournament, name=name, sport=sport)
         except (ValueError, TypeError) as exc:

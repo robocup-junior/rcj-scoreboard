@@ -22,7 +22,7 @@ from inspection.criteria import (
     resolve_battery,
 )
 from inspection.forms import build_inspection_form_class
-from inspection.library import bundled
+from inspection.library import bundled, import_bundled
 from inspection.models import Inspection, InspectionResult, LeagueInspection
 from inspection.tests.factories import LeagueInspectionFactory, criteria_for
 from tests.audit_guard import unlogged_writes
@@ -314,6 +314,11 @@ def entry_form(category, **data):
 
 @pytest.mark.django_db
 class TestRecordForm:
+    @pytest.fixture(autouse=True)
+    def library(self):
+        # The rulebook checks are read from the library; provisioning loads it, a bare form does not.
+        import_bundled()
+
     def test_pass_refused_with_three_drive_motors_in_standard_kit(self):
         """[Entry rules 8.5.4] at most two drive motors."""
         form = entry_form("entry_sk", crit_drive_motors="3", result="pass")
