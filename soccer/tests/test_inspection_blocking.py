@@ -10,7 +10,7 @@ from django.urls import reverse
 
 from core.models import Team
 from core.tests.factories import TeamFactory, UserFactory
-from inspection.models import Inspection, LeagueInspection
+from inspection.models import Inspection, InspectionPoint, LeagueInspection
 from inspection.service import tournament_today
 from inspection.tests.factories import (
     InspectionFactory,
@@ -352,6 +352,7 @@ class TestModeGate:
         """A "before each match" point (the default a soccer league starts with) blocks robots
         not inspected for the match (#403)."""
         match = bare("daily")
+        InspectionPoint.objects.filter(league=match.stage.league).delete()
         LeagueInspection.objects.filter(league=match.stage.league).delete()
         profile = LeagueInspectionFactory(
             league=match.stage.league, mode="every_game", robots_per_team=2

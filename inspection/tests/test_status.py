@@ -39,15 +39,15 @@ def names(rows):
 def test_due_today_lists_once_never_passed_daily_not_done_and_next_occasion(tournament, stage):
     league = stage.league
     LeagueInspectionFactory(league=league, mode="once", robots_per_team=1)
-    InspectionPoint.objects.create(league=league, name="Morning", moment="daily")
-    InspectionPoint.objects.create(league=league, name="Pre-match", moment="before_each")
+    morning = InspectionPoint.objects.create(league=league, name="Morning", moment="daily")
+    pre = InspectionPoint.objects.create(league=league, name="Pre-match", moment="before_each")
     once = InspectionPoint.objects.get(league=league, moment="once")
     match = MatchFactory(stage=stage, scheduled_start=NOW + datetime.timedelta(hours=2))
     done = match.home_team
     day = today(tournament)
     robot = RobotFactory(team=done, number=1)
     InspectionFactory(robot=robot, point=once, inspection_date=day)
-    pre = InspectionPoint.objects.get(league=league, moment="before_each")
+    InspectionFactory(robot=robot, point=morning, inspection_date=day)
     InspectionFactory(robot=robot, point=pre, inspection_date=day, occasion=f"match:{match.pk}")
     never = match.away_team
     yesterday = TeamFactory(league=league, name="Yesterday")
@@ -56,13 +56,17 @@ def test_due_today_lists_once_never_passed_daily_not_done_and_next_occasion(tour
 
     rows = due_today(tournament, ["soccer"])
 
-    assert set(names(rows)) == {never.name, "Yesterday"}  # the team with all three is done
-    by_name = {row.team.name: row for row in rows}
-    never_row = by_name[never.name]
-    assert {c.point.name: c.status for c in never_row.points}["Check-in"] == "missing"
+    assert {(row.team.name, row.point.name) for row in rows} == {
+        (never.name, "Check-in"),
+        (never.name, "Morning"),
+        (never.name, "Pre-match"),
+        ("Yesterday", "Morning"),
+    }  # the team with all three done has no row
+    by_key = {(row.team.name, row.point.name): row for row in rows}
+    never_row = by_key[(never.name, "Check-in")]
+    assert never_row.status == "missing"
     assert never_row.next_occasion.key == f"match:{match.pk}"
     assert "at" in never_row.next_occasion.label
-    assert [c.point.name for c in by_name["Yesterday"].points if c.due] == ["Morning"]
 
 
 def test_before_each_is_due_only_when_the_next_occasion_is_today(tournament, stage):

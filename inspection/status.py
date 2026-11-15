@@ -1,17 +1,17 @@
-"""What the hub's Inspections tab shows: one row per team of a league with inspection points,
-the status of each point, the team's next occasion and whether something is due today.
+"""What the hub's Inspections tab shows: one row per team and inspection point of a league, the
+point's status for each robot, the team's next occasion and whether something is due today.
 
-A point's status for a robot is ``inspection.rules.judge``, the gate's own rule, asked in the
-mode of the point's moment over the robot's inspections of the point's kind (an occasion's
-record counts for "before each" points, any other for the rest). Per moment:
+A point's status for a robot is ``inspection.rules.judge_point``, the gate's own rule, asked in
+the mode of the point's moment over the robot's inspections at that point (an occasion's record
+counts for "before each" points). Per moment:
 
-- ``once``: the robot's latest inspection counts for the rest of the event.
+- ``once``: the robot's latest inspection at the point counts for the rest of the event.
 - ``daily``: only an inspection of the day counts.
 - ``before_each``: only the inspection recorded for the team's next occasion counts (or, with no
   occasion to come, the latest one).
 
 An open Conditional on the latest inspection that counts is never passed, whatever came before:
-it carries over until cleared or replaced by a newer inspection. A team's status is its worst
+it carries over until cleared or replaced by a newer inspection. A row's status is its worst
 robot's. The sport's occasions come from ``inspection.sports`` hooks; a sport without hooks
 has none.
 """
@@ -26,7 +26,7 @@ from django.utils import timezone
 from core.models import League, tournament_tz
 from inspection.models import Inspection, InspectionPoint, LeagueInspection, Robot
 from inspection.nav import team_url
-from inspection.rules import attach_occasion_starts, judge, latest_counting, worst_status
+from inspection.rules import attach_occasion_starts, judge_point, latest_counting, worst_status
 from inspection.service import robots_per_team
 from inspection.sports import Occasion, hooks_for
 
@@ -48,21 +48,17 @@ class RobotCell:
     url: str
 
 
-@dataclass(frozen=True)
-class PointCell:
-    point: InspectionPoint
-    status: str
-    due: bool  # not passed and due on the row's day
-
-
 @dataclass
 class Row:
+    """One team at one inspection point: the point's status for each robot."""
+
     team: object
     league: League
+    point: InspectionPoint
     single_robot: bool
     robots: list[RobotCell] = field(default_factory=list)
-    points: list[PointCell] = field(default_factory=list)
     next_occasion: Occasion | None = None
+    due: bool = False  # not passed and due on the row's day
 
     @property
     def status(self) -> str:
@@ -77,16 +73,14 @@ class Row:
         )
 
     @property
-    def due(self) -> bool:
-        return any(cell.due for cell in self.points)
-
-    @property
     def sort_key(self):
         start = self.next_occasion.starts_at if self.next_occasion else None
         return (
             start is None,
             start or datetime.datetime.max.replace(tzinfo=datetime.UTC),
             self.team.name.lower(),
+            self.point.order,
+            self.point.pk,
         )
 
 
@@ -100,37 +94,19 @@ def inspected_leagues(leagues) -> list[League]:
     return [league for league in leagues if league.pk in live]
 
 
-def _belongs(inspection, point) -> bool:
-    """An inspection counts for every point of its kind, like the gate: one made for an
-    occasion for "before each", any other (one a day) for the rest."""
-    return bool(inspection.occasion) == (point.moment == InspectionPoint.Moment.BEFORE_EACH)
-
-
-_MODES = {
-    InspectionPoint.Moment.ONCE: LeagueInspection.Mode.ONCE,
-    InspectionPoint.Moment.DAILY: LeagueInspection.Mode.DAILY,
-    InspectionPoint.Moment.BEFORE_EACH: LeagueInspection.Mode.EVERY_GAME,
-}
-
-
 def point_status(point, history, day, occasion) -> str:
     """The status of ``point`` for a robot whose inspections (newest first, with
-    ``occasion_start`` attached) are ``history``: ``inspection.rules.judge`` asked in the mode
-    of the point's moment, over the inspections of the point's kind. "Before each" asks for
-    the team's next ``occasion``; with none to come, the latest inspection counts as for
-    "once". An open Conditional on the latest inspection that counts blocks every point."""
+    ``occasion_start`` attached) are ``history``: ``inspection.rules.judge_point``, the gate's
+    own rule. "Before each" asks for the team's next ``occasion``; with none to come, the
+    latest inspection counts as for "once". An open Conditional on the latest inspection that
+    counts blocks every point."""
     key = occasion.key if occasion else ""
     start = occasion.starts_at if occasion else None
-    mine = [i for i in history if _belongs(i, point)]
-    mode, recorded = _MODES[point.moment], None
-    if point.moment == InspectionPoint.Moment.BEFORE_EACH:
-        if occasion is None:
-            mode = LeagueInspection.Mode.ONCE
-        else:
-            recorded = next((i for i in mine if i.occasion == key), None)
     blocking = latest_counting(history, day, key, start)
-    status = judge(mode, mine, day, key, start, recorded, blocking).status
-    return "missing" if status == "pregame" else status
+    judged = judge_point(
+        point, history, day, key, start, blocking=blocking, once_without_occasion=True
+    )
+    return "missing" if judged.status == "pregame" else judged.status
 
 
 def _is_due(point, status, day, occasion, tz) -> bool:
@@ -160,7 +136,9 @@ def rows(tournament, leagues, *, day=None, now=None) -> list[Row]:
     out = []
     for league in inspected_leagues(leagues):
         setup = LeagueInspection.objects.get(league=league)
-        points = list(InspectionPoint.objects.filter(league=league, active=True))
+        points = list(
+            InspectionPoint.objects.filter(league=league, active=True).order_by("order", "pk")
+        )
         teams = list(league.teams.order_by("name"))
         robots = {(r.team_id, r.number): r for r in Robot.objects.filter(team__in=teams)}
         history = {}
@@ -176,28 +154,22 @@ def rows(tournament, leagues, *, day=None, now=None) -> list[Row]:
         count = robots_per_team(setup)
         for team in teams:
             occasion = _occasion(team, hooks, day, today, now)
-            row = Row(team, league, single_robot=count == 1, next_occasion=occasion)
-            by_point = {p.pk: [] for p in points}
+            statuses = {p.pk: [] for p in points}
             for number in range(1, count + 1):
                 robot = robots.get((team.pk, number))
                 inspections = history.get(robot.pk, []) if robot else []
-                statuses = []
                 for point in points:
-                    status = point_status(point, inspections, day, occasion)
-                    by_point[point.pk].append(status)
-                    statuses.append(status)
-                worst = worst_status(statuses)
-                row.robots.append(
-                    RobotCell(
-                        number, worst, MARKERS[worst], team_url(tournament.slug, team, number)
-                    )
-                )
+                    statuses[point.pk].append(point_status(point, inspections, day, occasion))
             for point in points:
-                status = worst_status(by_point[point.pk])
-                row.points.append(
-                    PointCell(point, status, _is_due(point, status, day, occasion, tz))
-                )
-            out.append(row)
+                cells = [
+                    RobotCell(
+                        number, status, MARKERS[status], team_url(tournament.slug, team, number)
+                    )
+                    for number, status in enumerate(statuses[point.pk], start=1)
+                ]
+                row = Row(team, league, point, count == 1, cells, occasion)
+                row.due = _is_due(point, row.status, day, occasion, tz)
+                out.append(row)
     return out
 
 

@@ -22,8 +22,8 @@
 {% for s in sections %}
   {% card title=s.heading id=s.anchor %}
     {% card_pills %}<span class="pill {% if s.status == 'ok' %}ok{% elif s.status == 'failed' %}danger{% elif s.status == 'missing' %}mute{% else %}warn{% endif %}" data-robot-status="{{ s.status }}">{{ s.status_text }}</span>{% endcard_pills %}
-    {% if can_write and s.new_url %}
-      {% card_actions %}<a class="btn btn-sm btn-primary" href="{{ s.new_url }}">New inspection</a>{% endcard_actions %}
+    {% if can_write and s.new_links %}
+      {% card_actions %}{% for link in s.new_links %}<a class="btn btn-sm btn-primary" href="{{ link.url }}">New inspection{% if s.new_links|length > 1 %}: {{ link.label }}{% endif %}</a>{% endfor %}{% endcard_actions %}
     {% endif %}
 
     {% if saved and saved == s.robot.number|stringformat:"s" %}<p class="just-saved muted">Saved.</p>{% endif %}

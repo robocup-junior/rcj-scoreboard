@@ -109,6 +109,20 @@ class InspectionPointFactory(factory.django.DjangoModelFactory):
     moment = "once"
 
 
+def point_of(robot, occasion: str = ""):
+    """The league's active point an inspection of ``robot`` counts for: its first "before each"
+    point for an occasion, else its first other point; one is made when the league has none."""
+    from inspection.models import InspectionPoint
+
+    league = robot.team.league
+    wanted_before = bool(occasion)
+    for point in InspectionPoint.objects.filter(league=league, active=True).order_by("order", "pk"):
+        if (point.moment == "before_each") == wanted_before:
+            return point
+    moment, name = ("before_each", "Before each") if wanted_before else ("once", "Check-in")
+    return InspectionPoint.objects.create(league=league, name=name, moment=moment)
+
+
 class InspectionFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = "inspection.Inspection"
@@ -116,6 +130,8 @@ class InspectionFactory(factory.django.DjangoModelFactory):
     robot = factory.SubFactory(RobotFactory)
     inspection_date = factory.LazyFunction(datetime.date.today)
     result = Inspection.Result.PASS
+    occasion = ""
+    point = factory.LazyAttribute(lambda o: point_of(o.robot, o.occasion))
 
 
 class PhotoFactory(factory.django.DjangoModelFactory):

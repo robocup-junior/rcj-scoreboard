@@ -12,7 +12,7 @@ from django.urls import reverse
 
 from core.models import tournament_tz
 from core.roles import Cap
-from inspection.models import LeagueInspection, Robot
+from inspection.models import InspectionPoint, LeagueInspection, Robot
 from inspection.occasions import OccasionKind
 from inspection.rules import Need
 from inspection.service import day_bounds, robots_per_team, tournament_today
@@ -63,8 +63,8 @@ def pregame_matches_today(league, *, today=None) -> int:
     )
     profile = LeagueInspection.objects.filter(league=league).first()
     profile = profile or LeagueInspection(league=league)
-    profile.mode = LeagueInspection.Mode.EVERY_GAME
-    clearances = KIND.clearances(matches, today=today, profile=profile)
+    before_each = InspectionPoint(league=league, moment=InspectionPoint.Moment.BEFORE_EACH)
+    clearances = KIND.clearances(matches, today=today, profile=profile, points=(before_each,))
     count = 0
     for match in matches:
         for side in ("home", "away"):

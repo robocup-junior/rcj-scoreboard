@@ -26,7 +26,7 @@ from core.mixins import CapabilityRequiredMixin
 from core.models import Team, tournament_tz
 from core.nav import safe_next_url
 from core.roles import Cap
-from inspection.checklists import checklist_for, point_for_recording, points_for
+from inspection.checklists import points_for
 from inspection.forms import PhotoForm, build_inspection_form_class
 from inspection.models import Inspection, InspectionPoint, InspectionResult, Photo, Robot
 from inspection.nav import HUB_SPORTS, team_url
@@ -193,8 +193,9 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
             return self.record_page(robot, parse_pk(request.GET["inspection"]))
         if request.GET.get("new"):
             key = request.GET.get("occasion", "")
-            if not key and not self.standing_point:
-                return self.occasion_redirect(robot)
+            point = self.recording_point(key, request.GET.get("point"))
+            if not key and point is None:
+                return self.point_missing(robot)
             error = occasion_error(robot, self.profile, key) if key else None
             if error:
                 # A match that can no longer be inspected keeps showing its record.
@@ -204,12 +205,12 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
                     return self.record_page(robot, recorded.pk)
                 messages.error(request, error)
                 return self.overview()
-            return self.form_page(self.form_class(key)(), robot, key)
+            return self.form_page(self.form_class(point)(), robot, key, point)
         return self.overview()
 
-    def form_class(self, key):
+    def form_class(self, point):
         return build_inspection_form_class(
-            self.profile.category, checklist_for(self.league, key or None)
+            self.profile.category, point.checklist if point is not None else None
         )
 
     def entry_label(self, inspection) -> str:
@@ -242,12 +243,33 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
         return hooks.next_occasion(self.team, timezone.now())
 
     @cached_property
-    def standing_point(self) -> bool:
-        """Whether the league has a point that is not "before each": a generic inspection is
-        recorded at it. Without one an inspection is only counted for an occasion."""
-        return not self.point_list or any(
-            p.moment != InspectionPoint.Moment.BEFORE_EACH for p in self.point_list
-        )
+    def standing_points(self):
+        """The league's points that are not "before each": a generic inspection is recorded at
+        one of them. Without any an inspection is only counted for an occasion."""
+        return [p for p in self.point_list if p.moment != InspectionPoint.Moment.BEFORE_EACH]
+
+    def recording_point(self, key, raw=None):
+        """The point an inspection is recorded at: for an occasion (``key``) the league's
+        "before each" point; else the standing point named by ``raw`` (its id), or the only one
+        the league has. ``None`` when ``raw`` names no standing point or none was chosen among
+        several."""
+        if key:
+            return next(
+                (p for p in self.point_list if p.moment == InspectionPoint.Moment.BEFORE_EACH),
+                None,
+            )
+        if raw:
+            pk = parse_pk(raw)
+            return next((p for p in self.standing_points if p.pk == pk), None)
+        return self.standing_points[0] if len(self.standing_points) == 1 else None
+
+    def point_missing(self, robot):
+        """No point chosen for a standing inspection: a league with only "before each" points
+        goes to the next occasion, else the inspector is asked to choose."""
+        if not self.standing_points:
+            return self.occasion_redirect(robot)
+        messages.error(self.request, "Choose the inspection point first.")
+        return self.redirect_to_team(robot)
 
     def occasion_redirect(self, robot):
         """A league that inspects only before each match or run has no inspection without an
@@ -257,16 +279,20 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
             return self.redirect_to_team(robot)
         return self.redirect_to_team(robot, new=1, occasion=self.next_occasion.key)
 
-    def new_url(self, robot):
-        """Where New inspection goes: the form, for the next occasion when the league inspects
-        only before each. ``None`` when there is nothing to record."""
-        if self.standing_point:
-            return team_url(self.tournament.slug, self.team, robot.number, new=1)
+    def new_links(self, robot):
+        """Where New inspection goes, as ``[{"label", "url"}]``: one link per standing point
+        (the inspector says which point is recorded), or, for a league that inspects only
+        before each, the next occasion. Empty when there is nothing to record."""
+        slug = self.tournament.slug
+        if self.standing_points:
+            return [
+                {"label": p.name, "url": team_url(slug, self.team, robot.number, new=1, point=p.pk)}
+                for p in self.standing_points
+            ]
         if self.next_occasion is None:
-            return None
-        return team_url(
-            self.tournament.slug, self.team, robot.number, new=1, occasion=self.next_occasion.key
-        )
+            return []
+        url = team_url(slug, self.team, robot.number, new=1, occasion=self.next_occasion.key)
+        return [{"label": "", "url": url}]
 
     def section(self, request, robot, clearance, today):
         history = list(
@@ -312,7 +338,7 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
             else ("Photo of the robot" if self.single else f"Photo of robot {robot.number}"),
             "occasions": self.occasions(robot, today),
             "extras": robot_extras(request, robot),
-            "new_url": self.new_url(robot),
+            "new_links": self.new_links(robot),
             "occasion_url": team_url(self.tournament.slug, self.team, robot.number, new=1),
         }
 
@@ -374,9 +400,9 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
         )
         return render(self.request, "inspection/team_record.html", context)
 
-    def form_page(self, form, robot, key, status=200):
+    def form_page(self, form, robot, key, point, status=200):
         day = tournament_today(self.tournament)
-        checklist = checklist_for(self.league, key or None)
+        checklist = point.checklist if point is not None else None
         slots = checklist.photo_slots if checklist else []
         blocks, other = slot_blocks(robot, slots, day)
         context = self.common_context(
@@ -384,6 +410,7 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
             robot=robot,
             words=self.robot_words(robot),
             occasion=key,
+            point=point,
             occasion_words=occasion_label(self.league.league_type, key) if key else "",
             slot_blocks=blocks,
             other_photos=other,
@@ -408,11 +435,12 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
     def locked_post(self, request, *args, **kwargs):
         robot = self.posted_robot()
         key = request.POST.get("occasion", "")
-        if not key and not self.standing_point:
-            return self.occasion_redirect(robot)
+        point = self.recording_point(key, request.POST.get("point"))
+        if not key and point is None:
+            return self.point_missing(robot)
         error = occasion_error(robot, self.profile, key) if key else None
-        checklist = checklist_for(self.league, key or None)
-        form = self.form_class(key)(request.POST)
+        checklist = point.checklist if point is not None else None
+        form = self.form_class(point)(request.POST)
         day = self.posted_day(tournament_today(self.tournament))
         valid = form.is_valid()
         if error:
@@ -421,14 +449,14 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
         if missing:
             form.add_error(None, f"Add the required photos first: {', '.join(missing)}.")
         if error or form.errors:
-            return self.form_page(form, robot, key, status=400)
+            return self.form_page(form, robot, key, point, status=400)
         result = form.cleaned_data["result"]
         conditional = result == Inspection.Result.CONDITIONAL
         with transaction.atomic():
             previous = (
                 robot.inspections.filter(occasion=key).first()
                 if key
-                else robot.inspections.filter(inspection_date=day, occasion="").first()
+                else robot.inspections.filter(point=point, inspection_date=day, occasion="").first()
             )
             if previous is not None:  # a new inspection starts empty; the audit log keeps the old
                 for old in (*previous.conditions.all(), *previous.results.all()):
@@ -440,9 +468,7 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
             }
             if checklist is not None:  # what was asked stays as it was, whatever is edited later
                 defaults["checklist_version"] = checklist.current_version()
-            point = point_for_recording(self.league, key or None)
-            if point is not None:  # the inspection point it was recorded at
-                defaults["point"] = point
+            defaults["point"] = point
             defaults.update(cleared_at=None, cleared_by=None, cleared_how="", clear_note="")
             # Set here, not left to auto_now: auditlog compares before auto_now applies, so a
             # new inspection with the same values as the old one would leave no entry.
@@ -453,9 +479,9 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
                     occasion=key,
                     defaults={**defaults, "inspection_date": day},
                 )
-            else:
+            else:  # one per robot, point and day
                 inspection, _ = Inspection.objects.update_or_create(
-                    robot=robot, inspection_date=day, occasion="", defaults=defaults
+                    robot=robot, point=point, inspection_date=day, occasion="", defaults=defaults
                 )
             for crit, values, passed, inputs in form.measurement_rows():
                 InspectionResult.objects.update_or_create(

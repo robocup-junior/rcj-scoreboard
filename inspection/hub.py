@@ -226,7 +226,7 @@ class HubView(InspectionTabMixin, TemplateView):
                 state,
                 shown=len(shown),
                 total=len(every_row),
-                noun="team",
+                noun="row",
                 q_label="Team",
                 choices=(
                     ("status", "Status", texts["status"]),

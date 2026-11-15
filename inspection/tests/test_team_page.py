@@ -133,15 +133,19 @@ def test_soccer_team_opens_with_every_robot_side_by_side_and_no_picker(soccer_in
 
 def test_each_robot_card_shows_the_status_of_every_point(soccer_inspector, soccer):
     team = TeamFactory(league=soccer)
-    InspectionPointFactory(league=soccer, name="Check-in", moment="once", checklist=None)
+    check_in = InspectionPointFactory(league=soccer, name="Check-in", moment="once", checklist=None)
     InspectionFactory(
-        robot=RobotFactory(team=team, number=1), inspection_date=tournament_today(soccer.tournament)
+        robot=RobotFactory(team=team, number=1),
+        point=check_in,
+        inspection_date=tournament_today(soccer.tournament),
     )
     page = soccer_inspector.get(page_url(team)).content.decode()
     robot_one, robot_two = page.split('id="robot-2"')[0], page.split('id="robot-2"')[1]
     for card in (robot_one, robot_two):
         assert "Each morning" in card and "Check-in" in card
-    assert robot_one.count('data-point-status="ok"') == 2  # a pass today counts for both points
+    # A pass at Check-in counts for Check-in only: the morning point is still missing.
+    assert robot_one.count('data-point-status="ok"') == 1
+    assert robot_one.count('data-point-status="missing"') == 1
     assert robot_two.count('data-point-status="missing"') == 2
 
 

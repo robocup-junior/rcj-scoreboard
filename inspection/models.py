@@ -435,7 +435,7 @@ class Robot(models.Model):
 
 
 class Inspection(models.Model):
-    """One recorded inspection of a robot (latest edit of a day wins)."""
+    """One recorded inspection of a robot at one inspection point (latest edit of a day wins)."""
 
     class Result(models.TextChoices):
         PASS = "pass", "Pass"
@@ -457,13 +457,11 @@ class Inspection(models.Model):
     inspected_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
-    # The inspection point it was recorded at. A point with records is switched off, never
-    # deleted (``remove_point``); RESTRICT keeps it so, while deleting the league or tournament
-    # takes the point and its records together. SET_NULL would rewrite every record the same
-    # delete is about to remove.
-    point = models.ForeignKey(
-        InspectionPoint, on_delete=models.RESTRICT, null=True, blank=True, related_name="+"
-    )
+    # The inspection point it was recorded at (ruling 29): status and the gate count a robot's
+    # inspections per point. A point with records is switched off, never deleted
+    # (``remove_point``); RESTRICT keeps it so, while deleting the league or tournament takes the
+    # point and its records together.
+    point = models.ForeignKey(InspectionPoint, on_delete=models.RESTRICT, related_name="+")
     # The checklist as it was when recorded: a later edit never changes this record.
     checklist_version = models.ForeignKey(
         ChecklistVersion,
@@ -487,11 +485,12 @@ class Inspection(models.Model):
     class Meta:
         ordering = ["-inspection_date", "robot"]
         constraints = [
-            # One record per robot and day, except the full inspections recorded for an occasion.
+            # One record per robot, point and day, except the full inspections recorded for an
+            # occasion (one per robot and occasion).
             models.UniqueConstraint(
-                fields=["robot", "inspection_date"],
+                fields=["robot", "point", "inspection_date"],
                 condition=models.Q(occasion=""),
-                name="inspection_inspection_robot_date_uniq",
+                name="inspection_inspection_robot_point_date_uniq",
             ),
             models.UniqueConstraint(
                 fields=["robot", "occasion"],

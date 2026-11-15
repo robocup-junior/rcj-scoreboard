@@ -37,7 +37,7 @@
     <input type="hidden" name="occasion" value="{{ occasion }}">
     <input type="hidden" name="date" value="{{ today|date:'Y-m-d' }}">
     {% include "_error_summary.html" %}
-    {% if occasion %}<p class="muted">Before {{ occasion_words }}.</p>{% endif %}
+    {% if occasion %}<p class="muted">Before {{ occasion_words }}.</p>{% elif point %}<input type="hidden" name="point" value="{{ point.pk }}"><p class="muted">{{ point.name }}</p>{% endif %}
     {% if form.notices %}
       <div class="notice-list mb-3" role="note">
         <div class="mre-toolbar-label">Tell the team</div>

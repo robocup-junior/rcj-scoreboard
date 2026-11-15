@@ -1,16 +1,16 @@
 """One resolver for "may this robot take the field, and what is missing?".
 
 Everything that shows or enforces inspection asks here: the dashboard, the team list, Enter
-results, the match page and the referee API. The rules depend on the league's mode, which the
-league's active inspection points decide (``LeagueInspection.mode``: the strictest one wins,
-"before each match" over "every tournament day" over "once"):
+results, the match page and the referee API. A robot is judged once per active inspection point of
+its league (ruling 29), each in the mode of the point's moment, over the inspections recorded at
+that point (``judge_point``); the robot needs what any point needs:
 
-- ``once``: the robot's latest inspection counts for the rest of the event.
-- ``daily``: each day needs its own inspection.
-- ``every_game``: each robot needs a full inspection recorded for that occasion (a match or run;
-  the sport names it, ``match:12``).
+- ``once``: the robot's latest inspection of the point counts for the rest of the event.
+- ``daily``: each day needs its own inspection of the point.
+- ``every_game`` ("before each"): each robot needs a full inspection recorded for that occasion
+  (a match or run; the sport names it, ``match:12``).
 
-In every mode an open Conditional on the robot's latest inspection blocks it (it carries over
+An open Conditional on the robot's latest inspection (at any point) blocks it (it carries over
 until cleared or replaced by a newer inspection), and a robot above ``robots_per_team`` is
 ignored. A team can take the field when any fielded robot can; with no setup nothing is
 enforced. Forfeits and withdrawals are never blocked: this only describes who may take the field.
@@ -166,7 +166,8 @@ class Request:
     """One question for the resolver: ``team`` on ``date``, at ``occasion`` when it has one.
 
     ``occasion_start`` is when that occasion starts (None: unscheduled); ``sport`` names the
-    hooks that can tell when the occasions of recorded inspections started.
+    hooks that can tell when the occasions of recorded inspections started. ``points`` are the
+    inspection points asked (None: the league's active ones, read once per resolve).
     """
 
     key: object
@@ -177,25 +178,34 @@ class Request:
     occasion: str = ""
     occasion_start: datetime.datetime | None = None
     sport: str = ""
-    mode: str | None = None  # the setup's mode, read once per resolve
+    points: tuple | None = None
+    mode: str | None = None  # what the points add up to, set by ``_with_points``
 
 
-def _with_modes(requests) -> list:
-    """``requests`` with each setup's mode filled in (read once per setup). A setup whose
-    league has no active point counts as no setup; one that ignores missing inspections keeps
-    its mode (the clearance neutralises the block and the warning)."""
-    modes = {}
+def _with_points(requests) -> list:
+    """``requests`` with their points and the mode those add up to filled in (one query for all
+    leagues). A setup whose league has no active point counts as no setup; one that ignores
+    missing inspections keeps its points (the clearance neutralises the block and the
+    warning)."""
+    from inspection.models import InspectionPoint, LeagueInspection
+
+    wanted = {r.profile.league_id for r in requests if r.profile is not None and r.points is None}
+    live: dict[int, list] = {}
+    if wanted:
+        for point in InspectionPoint.objects.filter(league_id__in=wanted, active=True).order_by(
+            "order", "pk"
+        ):
+            live.setdefault(point.league_id, []).append(point)
     out = []
     for r in requests:
         if r.profile is None:
             out.append(r)
             continue
-        key = id(r.profile)
-        if key not in modes:
-            modes[key] = r.profile.mode
+        points = tuple(live.get(r.profile.league_id, ()) if r.points is None else r.points)
+        mode = LeagueInspection.mode_of_moments({p.moment for p in points})
         out.append(
-            dataclasses.replace(r, mode=modes[key])
-            if modes[key] is not None
+            dataclasses.replace(r, points=points, mode=mode)
+            if mode is not None
             else dataclasses.replace(r, profile=None)
         )
     return out
@@ -205,7 +215,7 @@ def occasion_clearances(requests) -> dict:
     """``{request.key: TeamClearance}`` for ``requests`` in a constant number of queries."""
     from inspection.models import Inspection, InspectionCondition, Robot
 
-    requests = _with_modes(list(requests))
+    requests = _with_points(list(requests))
     profiled = [r for r in requests if r.profile is not None]
     team_ids = {r.team.pk for r in profiled}
     robots = {}
@@ -368,22 +378,86 @@ def judge(
     return Judgment(tuple(needs), status, latest, counted, pregame_inspected)
 
 
+def belongs(inspection, point) -> bool:
+    """Whether ``inspection`` counts for ``point`` (ruling 29). One recorded at a "once" or
+    "daily" point counts for that point only; one made for an occasion counts for the league's
+    "before each" points (occasions have one flow, recorded at the first of them)."""
+    if point.moment == point.Moment.BEFORE_EACH:
+        return bool(inspection.occasion)
+    return not inspection.occasion and inspection.point_id == point.pk
+
+
+def judge_point(
+    point,
+    history,
+    date,
+    occasion="",
+    occasion_start=None,
+    *,
+    recorded=None,
+    blocking=None,
+    once_without_occasion=False,
+) -> Judgment:
+    """``judge`` for one inspection ``point``: asked in the mode of its moment over the
+    inspections of ``history`` that belong to it. A "before each" point asks for the inspection
+    made for ``occasion`` (``recorded``, else found in ``history``); with no occasion it asks
+    for one all the same, or, with ``once_without_occasion`` (the hub: nothing to come), counts
+    the latest like "once". ``blocking`` is the inspection whose open Conditional blocks every
+    point (default: the latest of the point's own)."""
+    from inspection.models import LeagueInspection
+
+    mine = [i for i in history if belongs(i, point)]
+    mode = LeagueInspection.mode_of_moments({point.moment})
+    if point.moment == point.Moment.BEFORE_EACH:
+        if not occasion and once_without_occasion:
+            mode = LeagueInspection.Mode.ONCE
+        elif occasion and recorded is None:
+            recorded = next((i for i in mine if i.occasion == occasion), None)
+    return judge(mode, mine, date, occasion, occasion_start, recorded, blocking)
+
+
 def _robot_clearance(req, number, robots, by_robot, conditions, pregame) -> RobotClearance:
+    """One robot's clearance: its inspections judged once per active point of the league and
+    the answers added up (a need of any point is a need of the robot; the status is the worst)."""
     robot = robots.get(number)
     history = by_robot.get(robot.pk, []) if robot else []
     recorded = pregame.get((robot.pk, req.occasion)) if robot and req.occasion else None
-    j = judge(req.mode, history, req.date, req.occasion, req.occasion_start, recorded)
-    open_conditions = tuple(conditions.get(j.latest.pk, ())) if Need.CONDITIONS in j.needs else ()
-    shown = j.counted if j.counted is not None else j.latest
+    blocking = latest_counting(history, req.date, req.occasion, req.occasion_start)
+    judgments = [
+        judge_point(
+            point,
+            history,
+            req.date,
+            req.occasion,
+            req.occasion_start,
+            recorded=recorded,
+            blocking=blocking,
+        )
+        for point in req.points
+    ]
+    needs = tuple(dict.fromkeys(need for j in judgments for need in j.needs))
+    if Need.CONDITIONS in needs:
+        shown = blocking
+        open_conditions = tuple(conditions.get(blocking.pk, ()))
+    else:
+        counted = [j.counted if j.counted is not None else j.latest for j in judgments]
+        shown = max(
+            (i for i in counted if i is not None),
+            key=lambda i: (i.inspection_date, i.pk),
+            default=None,
+        )
+        open_conditions = ()
     return RobotClearance(
         number=number,
         robot_id=robot.pk if robot else None,
         name=robot.name if robot else "",
         inspection=shown,
         open_conditions=open_conditions,
-        pregame_inspected=j.pregame_inspected,
-        needs=j.needs,
-        status=j.status,
+        pregame_inspected=next(
+            (j.pregame_inspected for j in judgments if j.pregame_inspected is not None), None
+        ),
+        needs=needs,
+        status=worst_status(j.status for j in judgments),
         note=(shown.notes or "") if shown and shown.inspection_date == req.date else "",
     )
 

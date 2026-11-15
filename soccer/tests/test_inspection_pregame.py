@@ -350,14 +350,13 @@ class TestPlainRobotLink:
     only through "New inspection"."""
 
     # clause: IN-04.q37-1
-    @pytest.mark.parametrize("bound", [True, False])
     def test_a_record_today_shows_the_list_and_new_inspection_not_a_form(
-        self, inspector_client, stage, team, bound
+        self, inspector_client, stage, team
     ):
         first, _ = two_matches(stage, team)
         record = InspectionFactory(
             robot=team.robots.get(),
-            occasion=KIND.key(first) if bound else "",
+            occasion=KIND.key(first),
             inspection_date=tournament_today(stage.league.tournament),
             notes="checked at the desk",
         )
@@ -367,8 +366,7 @@ class TestPlainRobotLink:
         assert 'id="insp-form"' not in page and 'name="result"' not in page
         assert [h["inspection"] for h in resp.context["sections"][0]["history"]] == [record]
         assert f"?robot=1&amp;inspection={record.pk}" in page
-        if bound:
-            assert f"Before match {first.label}" in page
+        assert f"Before match {first.label}" in page
         new_url = robot_url(team, new=1, occasion=KIND.key(first))
         assert f'href="{new_url}">New inspection</a>' in page.replace("&amp;", "&")
 

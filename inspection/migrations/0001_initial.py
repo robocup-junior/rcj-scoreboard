@@ -129,7 +129,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='inspection',
             name='point',
-            field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.RESTRICT, related_name='+', to='inspection.inspectionpoint'),
+            field=models.ForeignKey(on_delete=django.db.models.deletion.RESTRICT, related_name='+', to='inspection.inspectionpoint'),
         ),
         migrations.CreateModel(
             name='InspectionResult',
@@ -248,7 +248,7 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name='inspection',
-            constraint=models.UniqueConstraint(condition=models.Q(('occasion', '')), fields=('robot', 'inspection_date'), name='inspection_inspection_robot_date_uniq'),
+            constraint=models.UniqueConstraint(condition=models.Q(('occasion', '')), fields=('robot', 'point', 'inspection_date'), name='inspection_inspection_robot_point_date_uniq'),
         ),
         migrations.AddConstraint(
             model_name='inspection',

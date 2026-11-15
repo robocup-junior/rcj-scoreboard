@@ -13,11 +13,12 @@
   {% if rows %}
   <div class="table-wrap">
     <table class="table table-sm table-borderless" aria-label="Inspections">
-      <thead><tr><th>Team</th><th>Robots</th><th>Points</th><th>Next</th><th></th></tr></thead>
+      <thead><tr><th>Team</th><th>Point</th><th>Robots</th><th>Status</th><th>Next</th><th></th></tr></thead>
       <tbody>
         {% for row in rows %}
-        <tr data-team="{{ row.team.pk }}"{% if row.due %} data-due{% endif %}>
+        <tr data-team="{{ row.team.pk }}" data-point="{{ row.point.pk }}"{% if row.due %} data-due{% endif %}>
           <td>{{ row.team.name }} <span class="pill mute">{{ row.league.abbrev }}</span></td>
+          <td title="{{ row.point.get_moment_display }}">{{ row.point.name }}</td>
           <td>
             {% for cell in row.robots %}
               {% if cell.url %}<a href="{{ cell.url }}">{% if row.single_robot %}Robot{% else %}Robot {{ cell.number }}{% endif %}</a>{% else %}{% if row.single_robot %}Robot{% else %}Robot {{ cell.number }}{% endif %}{% endif %}
@@ -25,9 +26,7 @@
             {% endfor %}
           </td>
           <td>
-            {% for cell in row.points %}
-              <span class="pill {% if cell.status == 'ok' %}ok{% elif cell.status == 'missing' %}mute{% else %}warn{% endif %}" title="{{ cell.point.get_moment_display }}">{{ cell.point.name }}: {% if cell.status == 'ok' %}passed{% else %}{{ cell.status }}{% endif %}</span>
-            {% endfor %}
+            <span class="pill {% if row.status == 'ok' %}ok{% elif row.status == 'missing' %}mute{% else %}warn{% endif %}" data-row-status="{{ row.status }}">{% if row.status == 'ok' %}passed{% else %}{{ row.status }}{% endif %}</span>
           </td>
           <td>{% if row.next_occasion %}{{ row.next_occasion.label }}{% else %}<span class="muted">—</span>{% endif %}</td>
           <td>

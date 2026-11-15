@@ -75,7 +75,7 @@ def _record(robot, spec, day, matches):
 
 def _hub(tournament, league, team):
     row = next(r for r in status.rows(tournament, [league], now=NOW) if r.team == team)
-    return row.points[0].status
+    return row.status
 
 
 def _gate(clearance):

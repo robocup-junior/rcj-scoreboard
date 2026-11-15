@@ -172,12 +172,13 @@ class OccasionKind:
 
     # --- the gate --------------------------------------------------------------------------
 
-    def clearances(self, objs, *, today=None, profile=None) -> dict:
+    def clearances(self, objs, *, today=None, profile=None, points=None) -> dict:
         """``{(obj.pk, side): TeamClearance}`` for the rows' teams the gate asks about.
 
         The date is the occasion's local date (today when unscheduled). Rows need
         ``stage__league__tournament`` and their teams loaded. ``profile`` (unsaved is fine)
-        replaces the saved setup of their league, for asking what another mode would require.
+        replaces the saved setup of their league and ``points`` (unsaved is fine) its active
+        inspection points, for asking what another setup would require.
         """
         entries = [(obj, entry) for obj in objs for entry in self.entries(obj)]
         if not entries:
@@ -205,6 +206,7 @@ class OccasionKind:
                     self.key(obj),
                     self.start(obj),
                     self.sport,
+                    points,
                 )
             )
         return occasion_clearances(requests)
