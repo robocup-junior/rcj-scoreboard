@@ -67,19 +67,21 @@ def test_versions_v1_then_v2_and_old_record_keeps_v1(host_page, smoke):
     c = seed_checklist(smoke.tournament, "rescue_line", "Rescue checklist")
     InspectionPointFactory(league=smoke.league, checklist=c)
     team = TeamFactory(league=smoke.league)
-    base = f"/t/{smoke.tournament.slug}/leagues/{smoke.league.abbrev}/inspection/teams/{team.pk}/robots/1/"
-    page.goto(base)
+    base = f"/t/{smoke.tournament.slug}/inspection/teams/{{}}/?robot=1&new=1"
+    page.goto(base.format(team.pk))
     page.select_option('select[name="result"]', "pass")
-    page.get_by_role("button", name="Save").first.click()
+    page.get_by_role("button", name="Save").click()
+    page.wait_for_url("**saved=1")
     assert Inspection.objects.get().checklist_version.number == 1
     page.goto(f"/t/{smoke.tournament.slug}/inspection/checklists/{c.pk}/")
     page.get_by_role("button", name="Add item").click()
     page.locator("[data-item-row]").last.locator('input[name$="-label"]').fill("Extra")
     page.get_by_role("button", name="Save").click()
     team2 = TeamFactory(league=smoke.league)
-    page.goto(base.replace(f"/{team.pk}/", f"/{team2.pk}/"))
+    page.goto(base.format(team2.pk))
     page.select_option('select[name="result"]', "pass")
-    page.get_by_role("button", name="Save").first.click()
+    page.get_by_role("button", name="Save").click()
+    page.wait_for_url("**saved=1")
     assert sorted(Inspection.objects.values_list("checklist_version__number", flat=True)) == [1, 2]
 
 
