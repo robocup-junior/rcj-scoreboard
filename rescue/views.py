@@ -9,7 +9,7 @@ from datetime import datetime
 
 from auditlog.models import LogEntry
 from django.contrib import messages
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Max, ProtectedError
@@ -1135,19 +1135,31 @@ def _posts_play_change(form, data) -> bool:
     )
 
 
-def _run_as_posted(run, stage, data):
-    """``run`` with the team ``data`` assigns, as an unsaved copy, so the gate asks about the
-    team the form would save: a team assigned in the same POST as a score is gated too. The run
-    itself when the team stays or the posted one is not a team of the league (the form refuses
-    that)."""
-    posted = data.get("team", "")
-    if posted == str(run.team_id or "") or not posted.isdigit():
-        return run
-    team = stage.league.teams.filter(pk=posted).first()
-    if team is None:
-        return run
+def _posted(form, name, default):
+    """The posted ``name`` as ``form`` cleans it; ``default`` when it is not posted or does not
+    clean (the form reports that itself)."""
+    if name not in form.data:
+        return default
+    try:
+        return form.fields[name].clean(form[name].data)
+    except ValidationError:
+        return default
+
+
+def _run_as_posted(run, form):
+    """An unsaved copy of ``run`` as ``form`` would save it, for the gate: the posted team and
+    start time, so a team or a day changed in the same POST as a score is gated too. A cancelled
+    run the POST reopens is asked about as pending (cancelling skips the gate, playing again does
+    not); a played run keeps its status, so correcting a result stays possible."""
+    status = run.status
+    if status == RescueRun.Status.CANCELLED and form.data.get("status", status) != status:
+        status = RescueRun.Status.PENDING
     return RescueRun(
-        pk=run.pk, stage=stage, team=team, status=run.status, start_time=run.start_time
+        pk=run.pk,
+        stage=run.stage,
+        team=_posted(form, "team", run.team),
+        start_time=_posted(form, "start_time", run.start_time),
+        status=status,
     )
 
 
@@ -1199,8 +1211,8 @@ class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
                 )
             # Asked before the form is validated: validating it writes the posted status onto
             # ``run``.
-            blocks = [b for b in KIND.block(_run_as_posted(run, stage, request.POST)) if b.blocked]
             form = RescueRunForm(request.POST, instance=run, stage=stage)
+            blocks = [b for b in KIND.block(_run_as_posted(run, form)) if b.blocked]
             if blocks:
                 if _posts_play_change(form, request.POST):
                     messages.error(request, f"Inspection: {block_message(blocks)}")
