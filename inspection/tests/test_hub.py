@@ -213,11 +213,11 @@ def test_rescue_single_robot_has_no_picker(host_client, tournament, rescue):
     assert "Solo" in page and "Robot 1" not in page
 
 
-def test_soccer_tab_has_the_scan_box_and_inspect_link(host_client, tournament, soccer):
+def test_soccer_tab_has_the_module_search_and_inspect_link(host_client, tournament, soccer):
     LeagueInspectionFactory(league=soccer, robots_per_team=2, mode="once")
     _team_in(soccer, "Alpha")
     page = host_client.get(url("inspection:hub", tournament, "soccer")).content.decode()
-    assert 'name="mac_address"' in page
+    assert 'name="mac"' in page and "data-mac-scan-submit" in page
     assert "Inspect</a>" in page and "Robot 1" in page
 
 
@@ -255,18 +255,125 @@ def test_a_rescue_committee_cannot_create_or_copy_a_soccer_checklist(
     assert not ChecklistTemplate.objects.filter(tournament=tournament).exists()
 
 
-def test_a_scanned_module_opens_its_robot_or_says_why_not(host_client, tournament, soccer):
+def test_a_module_mac_filters_to_its_team_or_says_why_not(host_client, tournament, soccer):
     from soccer.models import Module
 
     LeagueInspectionFactory(league=soccer, robots_per_team=2, mode="once")
     team = _team_in(soccer, "Alpha")
+    other = _team_in(soccer, "Bravo")
     robot = team.robots.get()
     Module.objects.create(
         tournament=tournament, mac_address="AA:BB:CC:DD:EE:FF", robot=robot, team=team
     )
     hub = url("inspection:hub", tournament)
-    found = host_client.get(hub + "?mac_address=AA:BB:CC:DD:EE:FF")
-    assert found.status_code == 302
-    assert found["Location"].endswith(f"/teams/{team.pk}/?robot=1")
-    missing = host_client.get(hub + "?mac_address=11:22:33:44:55:66", follow=True)
-    assert "No registered module" in missing.content.decode()
+    found = host_client.get(hub + "?mac=AA:BB:CC:DD:EE:FF")
+    assert found.status_code == 200
+    page = found.content.decode()
+    assert f'data-team="{team.pk}"' in page and f'data-team="{other.pk}"' not in page
+    missing = host_client.get(hub + "?mac=11:22:33:44:55:66")
+    assert missing.status_code == 200  # no redirect
+    page = missing.content.decode()
+    assert "No registered module with MAC 11:22:33:44:55:66." in page
+    assert "data-team=" not in page
+
+
+def sidebar(response):
+    page = response.content.decode()
+    return page[page.index('class="side-section"') :]
+
+
+def test_an_inspector_has_my_inspections_instead_of_the_inspection_tool(
+    client_for, tournament, soccer
+):
+    LeagueInspectionFactory(league=soccer)
+    hub = client_for("soccer.inspector").get(url("inspection:hub", tournament, "soccer"))
+    side = sidebar(hub)
+    mine = f'href="{reverse("inspection:hub", kwargs={"slug": tournament.slug})}?due=1&amp;sport=soccer"'
+    assert mine in side and "My inspections" in side
+    assert 'class="side-tool' not in side or "Inspection</a>" not in side
+
+
+def test_my_inspections_opens_the_inspections_tab_on_due_today(client_for, tournament, soccer):
+    LeagueInspectionFactory(league=soccer)
+    client = client_for("soccer.inspector")
+    side = sidebar(client.get(url("inspection:hub", tournament, "soccer")))
+    link = side[side.index("href=", side.rindex("<a", 0, side.index("My inspections"))) :]
+    target = link.split('"')[1].replace("&amp;", "&")
+    response = client.get(target)
+    assert response.status_code == 200
+    assert response.context["state"].values["due"] == "1"
+    assert tab_labels(response) == ["Inspections", "Modules"]
+
+
+@pytest.mark.parametrize("role", ["soccer.committee", "host"])
+def test_committee_and_host_keep_the_inspection_entry(client_for, tournament, soccer, role):
+    LeagueInspectionFactory(league=soccer)
+    side = sidebar(client_for(role).get(url("inspection:hub", tournament, "soccer")))
+    assert "My inspections" not in side
+    assert "Inspection</a>" in side or "Inspection</span>" in side
+
+
+def test_the_sidebar_has_no_per_league_inspection_link(host_client, tournament, soccer):
+    LeagueInspectionFactory(league=soccer)
+    side = sidebar(host_client.get(url("inspection:hub", tournament, "soccer")))
+    assert 'class="side-item nested-2' not in side
+
+
+def test_setup_has_no_manage_checklists_or_save_button(host_client, tournament, soccer):
+    LeagueInspectionFactory(league=soccer)
+    page = host_client.get(url("inspection:setup", tournament, "soccer")).content.decode()
+    assert "Manage checklists" not in page
+    assert 'id="robots-form"' not in page
+    assert page.count('data-robots-form="SV"') == 1
+    form = page[page.index('data-robots-form="SV"') :]
+    form = form[: form.index("</form>")]
+    assert "data-auto-submit" in page[page.index("<form", page.index("Missing") - 900) :]
+    save = form.index("Save")
+    assert form.rindex("<noscript>", 0, save) != -1  # only the no-JS fallback
+
+
+def test_setup_row_actions_are_buttons_and_remove_asks_first(host_client, tournament, soccer):
+    profile = LeagueInspectionFactory(league=soccer)
+    point = InspectionPoint.objects.get(league=soccer)
+    InspectionFactory(robot=RobotFactory(team=TeamFactory(league=soccer)), point=point)
+    page = host_client.get(url("inspection:setup", tournament, "soccer")).content.decode()
+    assert 'class="btn btn-sm btn-outline-secondary" href=' in page
+    assert ">Edit checklist</a>" in page
+    assert 'class="btn btn-sm btn-outline-danger">Remove</button>' in page
+    assert "data-confirm=" in page and "switched off, not deleted" in page
+    # With the dialog confirmed the form posts at once, and recorded inspections switch it off.
+    response = host_client.post(
+        url("inspection:setup", tournament, "soccer"),
+        {"action": "remove_point", "league": "SV", "point": point.pk, "confirm": "1"},
+    )
+    assert response.status_code == 302
+    point.refresh_from_db()
+    assert not point.active
+    assert profile.league.inspection_setup
+
+
+def test_setup_remove_without_records_asks_with_a_plain_dialog(host_client, tournament, soccer):
+    LeagueInspectionFactory(league=soccer)
+    page = host_client.get(url("inspection:setup", tournament, "soccer")).content.decode()
+    assert "switched off, not deleted" not in page
+    assert 'data-confirm="Remove ' in page
+
+
+def test_setup_autosave_message_names_the_league(host_client, tournament, soccer):
+    LeagueInspectionFactory(league=soccer, robots_per_team=2)
+    response = host_client.post(
+        url("inspection:setup", tournament, "soccer"),
+        {"action": "save_robots", "robots__SV": "3"},
+        follow=True,
+    )
+    assert "Saved SV." in [str(m) for m in response.context["messages"]]
+
+
+def test_setup_links_the_surplus_robots_page(host_client, tournament, soccer):
+    LeagueInspectionFactory(league=soccer, robots_per_team=1)
+    page = host_client.get(url("inspection:setup", tournament, "soccer")).content.decode()
+    surplus = reverse(
+        "soccer:inspection_surplus_robots", kwargs={"slug": tournament.slug, "abbrev": "SV"}
+    )
+    assert f'href="{surplus}">Surplus robots' in page
+    assert host_client.get(surplus).status_code == 200

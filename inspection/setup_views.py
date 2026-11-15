@@ -4,7 +4,8 @@ means, and its inspection points on one page.
 One implementation inside and outside the setup wizard: the wizard's Inspection step is this
 page. Each league is one block: "Robots per team", "Missing inspection", then its points (Point,
 When, Checklist, actions) and "+ Add inspection point". Changes to the points are commands, each
-its own POST that comes back to the league's block; the other settings are saved with "Save".
+its own POST that comes back to the league's block; the league's two settings save themselves
+on change (one small form per league, no Save button).
 A change that touches recorded inspections asks first, in a red box.
 """
 
@@ -80,6 +81,7 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
             blocks.append(
                 {
                     "league": league,
+                    "surplus_url": self._surplus_url(league, profile),
                     "default_checklist": points.default_checklist(self.tournament, league),
                     "inspectable": points.is_inspectable(league),
                     "profile": profile,
@@ -96,6 +98,11 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
             )
         return blocks
 
+    def _surplus_url(self, league, profile):
+        """The sport's page for deleting robots above the league's robots per team."""
+        hooks = hooks_for(league.league_type)
+        return hooks.surplus_robots_url(league) if profile and hooks else None
+
     def _edit_url(self, pk):
         return (
             reverse("inspection:checklist_edit", kwargs={"slug": self.tournament.slug, "pk": pk})
@@ -109,10 +116,6 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
         ctx["on_missing_choices"] = LeagueInspection.OnMissing.choices
         ctx["page_url"] = self._page_url()
         ctx["assign"] = self._assign_context()
-        ctx["checklists_url"] = (
-            reverse("inspection:checklists", kwargs={"slug": self.tournament.slug})
-            + self.sport_query()
-        )
         return ctx
 
     def _assign_context(self):
@@ -348,12 +351,13 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
                 and Robot.objects.filter(team__league=profile.league, number__gt=number).exists()
             ):
                 surplus = profile.league
-        total = len(leagues)
-        messages.success(
-            request,
-            f"Inspection saved. {len(inspected)} of {total} leagues are inspected, "
-            f"{total - len(inspected)} with no inspections.",
-        )
+        sent = [
+            lg.abbrev
+            for lg in inspected
+            if f"robots__{lg.abbrev}" in request.POST or f"on_missing__{lg.abbrev}" in request.POST
+        ]
+        if sent:
+            messages.success(request, f"Saved {', '.join(sent)}.")
         if surplus is not None:  # robots above the new number: offer to remove them
             hooks = hooks_for(surplus.league_type)
             url = hooks.surplus_robots_url(surplus) if hooks is not None else None

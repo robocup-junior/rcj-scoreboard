@@ -536,7 +536,6 @@ PAGES = [
     "tournament:volunteer_setup",
     "tournament:league_create",
     "tournament:league_detail",
-    "soccer:inspection_dashboard",
     "tournament:league_list",
     "tournament:calendar",
     "tournament:team_event_list",
@@ -555,7 +554,7 @@ PAGES = [
 ]
 
 
-LEAGUE_PAGES = {"tournament:league_detail", "soccer:inspection_dashboard"}
+LEAGUE_PAGES = {"tournament:league_detail"}
 
 
 class _RenderedText(HTMLParser):

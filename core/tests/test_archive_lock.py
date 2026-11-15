@@ -112,8 +112,6 @@ READ_ONLY = frozenset(
         "soccer:advance_pairings",
         "soccer:advance_placement",
         "inspection:hub",
-        "soccer:inspection_dashboard",
-        "soccer:inspection_scan_robot",
         "inspection:photo_image",
         "rescue:landing",
         "rescue:league",

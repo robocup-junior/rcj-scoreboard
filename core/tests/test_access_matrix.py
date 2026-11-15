@@ -414,8 +414,6 @@ CAPABILITIES = {
     "inspection:checklists": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
     "inspection:checklist_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
     "inspection:checklist_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
-    "soccer:inspection_dashboard": CapabilityRule(Cap.INSPECTION_RECORD, "league"),
-    "soccer:inspection_scan_robot": CapabilityRule(Cap.INSPECTION_RECORD, "league"),
     # The team page and its photos are shared by both sports; the capability is read in the team's league.
     "inspection:team": CapabilityRule(Cap.INSPECTION_RECORD, "league"),
     "inspection:robot_clear": CapabilityRule(Cap.INSPECTION_OVERRIDE, "league"),
@@ -1529,8 +1527,6 @@ def test_tournament_routes_by_caller(kind, public, settings, tmp_path):
 _WRONG_ABBREV_HANDLER_STATUS = {
     "soccer:league_next_matches": {"GET": 200},  # an empty public display
     "soccer:league_standings": {"GET": 200},  # an empty public league page
-    "soccer:inspection_dashboard": {"GET": 200},  # inspection supports rescue too
-    "soccer:inspection_scan_robot": {"GET": 302},  # missing MAC bounces to dashboard
     # Invalid forms redirect before resolving the robot; valid bodies are tested below.
     "soccer:robot_module_register": {"POST": 302},
 }

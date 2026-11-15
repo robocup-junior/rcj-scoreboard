@@ -72,8 +72,6 @@ class TestRename:
         robot = Robot.objects.get(team=team, number=1)
         assert robot.name == "Striker"
         assert LogEntry.objects.filter(object_pk=str(robot.pk), changes__has_key="name").exists()
-        dashboard = inspector_client.get(league_url("soccer:inspection_dashboard", team.league))
-        assert "Robot 1 · Striker" in dashboard.content.decode()
         page_html = inspector_client.get(page(team)).content.decode()
         assert "Robot 1 · Striker" in page_html or 'value="Striker"' in page_html
 

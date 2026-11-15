@@ -9,7 +9,10 @@ from __future__ import annotations
 
 import datetime
 from dataclasses import dataclass
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
+
+if TYPE_CHECKING:
+    from inspection.models import Robot
 
 
 @dataclass(frozen=True)
@@ -66,8 +69,8 @@ def can_scan(sport: str) -> bool:
     return hasattr(hooks_for(sport), "scan")
 
 
-def scan(sport: str, tournament, raw: str, staff) -> tuple[str | None, str]:
-    """``(robot page URL, "")`` for a scanned code of ``sport``, or ``(None, why not)``."""
+def scan(sport: str, tournament, raw: str, staff) -> tuple[Robot | None, str]:
+    """``(robot, "")`` for a module code of ``sport``, or ``(None, why not)``."""
     return hooks_for(sport).scan(tournament, raw, staff)
 
 
@@ -105,9 +108,9 @@ class InspectionHooks(Protocol):
         """Optional: HTML of the sport's own panel for ``robot`` on the team page (soccer: the
         modules attached to it). A sport without it shows none."""
 
-    def scan(self, tournament, raw: str, staff) -> tuple[str | None, str]:
-        """Optional: ``(robot page URL, "")`` for a scanned module code, or ``(None, why not)``.
-        A sport without it has no scan box on the Inspections tab."""
+    def scan(self, tournament, raw: str, staff) -> tuple[Robot | None, str]:
+        """Optional: ``(robot, "")`` for a module code (scanned or typed), or ``(None, why not)``.
+        A sport without it has no module QR search in the Inspections tab's filter bar."""
 
 
 _REGISTRY: dict[str, InspectionHooks] = {}

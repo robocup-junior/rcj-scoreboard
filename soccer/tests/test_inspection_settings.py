@@ -12,7 +12,12 @@ from core.models import StaffGrant
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
 from inspection.checklists import seed_checklist
 from inspection.models import Inspection, InspectionPoint, LeagueInspection
-from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
+from inspection.tests.factories import (
+    InspectionFactory,
+    LeagueInspectionFactory,
+    RobotFactory,
+    plain_checklist,
+)
 from soccer.tests.test_inspection_views import FULL_PASS, robot_url
 
 pytestmark = pytest.mark.django_db
@@ -32,12 +37,12 @@ def texts(response):
 
 @pytest.fixture
 def entry(tournament):
-    return seed_checklist(tournament, "entry_sk", "SE checklist")
+    return plain_checklist(tournament, "entry_sk", "SE checklist")
 
 
 @pytest.fixture
 def infrared(tournament):
-    return seed_checklist(tournament, "infrared", "SIR checklist")
+    return plain_checklist(tournament, "infrared", "SIR checklist")
 
 
 def add(client, league, checklist, name="Check-in", moment="once"):
@@ -85,12 +90,12 @@ class TestPage:
         assert f'<option value="{entry.pk}" selected>' in selectors[0]
 
     # clause: INS-16.11c
-    def test_the_setup_page_links_to_manage_checklists(self, host_client, league, entry):
-        tournament = league.tournament
-        page = host_client.get(settings_url(tournament)).content.decode()
-        checklists_url = reverse("inspection:checklists", kwargs={"slug": tournament.slug})
-        assert re.findall(r'<a href="([^"]*)">Manage checklists</a>', page) == [checklists_url]
-        assert host_client.get(checklists_url).status_code == 200
+    def test_the_setup_page_has_no_manage_checklists_button_or_intro(
+        self, host_client, league, entry
+    ):
+        page = host_client.get(settings_url(league.tournament)).content.decode()
+        assert "Manage checklists" not in page
+        assert "Choose how each league" not in page
 
     # clause: IN-03.4
     def test_each_point_links_to_its_checklist_editor(self, host_client, league, entry, infrared):
@@ -108,7 +113,12 @@ class TestPage:
                     "pk": point.checklist_id,
                 },
             )
-            assert row.count(f'<a href="{url}">Edit checklist</a>') == 1
+            assert (
+                row.count(
+                    f'class="btn btn-sm btn-outline-secondary" href="{url}">Edit checklist</a>'
+                )
+                == 1
+            )
             assert host_client.get(url).status_code == 200
 
     # clause: IN-03.6
@@ -120,16 +130,7 @@ class TestPage:
         blocks = re.findall(r'<section[^>]*data-league="[^"]+"[^>]*>(.*?)</section>', page, re.S)
         assert len(blocks) == 2
         for block in blocks:
-            for configured in (league, other):
-                desk_url = reverse(
-                    "soccer:inspection_dashboard",
-                    kwargs={
-                        "slug": league.tournament.slug,
-                        "abbrev": configured.abbrev,
-                    },
-                )
-                assert desk_url not in block
-                assert "Inspection desk" not in block
+            assert "Inspection desk" not in block
 
     def test_no_per_league_profile_page_and_no_module_registry_link(
         self, host_client, league, entry
@@ -230,7 +231,7 @@ class TestAddingAPoint:
         self, host_client, tournament
     ):
         rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
-        checklist = seed_checklist(tournament, "rescue_line", "Rescue checklist")
+        checklist = plain_checklist(tournament, "rescue_line", "Rescue checklist")
         assert add(host_client, rescue, checklist).status_code == 302
         profile = LeagueInspection.objects.get(league=rescue)
         assert (profile.robots_per_team, profile.mode, profile.category) == (
@@ -239,10 +240,10 @@ class TestAddingAPoint:
             "rescue_line",
         )
         team = TeamFactory(league=rescue)
-        dashboard = host_client.get(
-            reverse("soccer:inspection_dashboard", kwargs={"slug": tournament.slug, "abbrev": "RL"})
+        hub = host_client.get(
+            reverse("inspection:hub", kwargs={"slug": tournament.slug}) + "?sport=rescue"
         )
-        assert dashboard.status_code == 200 and team.name in dashboard.content.decode()
+        assert hub.status_code == 200 and team.name in hub.content.decode()
         assert host_client.get(robot_url(team)).status_code == 200
         assert host_client.post(robot_url(team), {"result": "pass"}).status_code == 302
         inspection = Inspection.objects.get(robot__team=team)
@@ -425,9 +426,7 @@ class TestRobotsPerTeam:
         LeagueFactory(tournament=league.tournament, abbrev="NO", name="Nothing")
         response = self.save(host_client, league.tournament, IR=3)
         assert LeagueInspection.objects.get(league=league).robots_per_team == 3
-        assert "Inspection saved. 1 of 2 leagues are inspected, 1 with no inspections." in (
-            texts(response)
-        )
+        assert "Saved IR." in texts(response)
 
     def test_on_missing_is_saved_next_to_robots(self, host_client, league):
         LeagueInspectionFactory(league=league, robots_per_team=2)

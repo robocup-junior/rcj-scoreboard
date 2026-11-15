@@ -97,6 +97,11 @@
       <span class="icon">✓</span><span>My reviews</span>
     </a>
   {% endif %}
+  {% if nav_my_inspections_url %}
+    <a class="side-item{% if view_name == 'inspection:hub' %} active{% endif %}" href="{{ nav_my_inspections_url }}">
+      <span class="icon">▢</span><span>My inspections</span>
+    </a>
+  {% endif %}
 
   {% if nav_sports and nav_is_staff %}
     <div class="side-sep"></div>
@@ -132,7 +137,7 @@
           {% for league in group.leagues %}
             <div class="side-league" data-nav-node="league-{{ league.pk }}"{% if league.nav_current %} data-nav-current{% endif %}>
               <div class="side-league-head">
-                {% if league.nav_stages or league.nav_has_inspection %}
+                {% if league.nav_stages %}
                   <button type="button" class="side-toggle" aria-expanded="{{ league.nav_current|yesno:'true,false' }}"
                           aria-controls="nav-league-{{ league.pk }}" aria-label="{{ league.name }}: show or hide its stages"></button>
                 {% else %}
@@ -144,10 +149,6 @@
                 </a>
               </div>
               <div class="side-league-body" id="nav-league-{{ league.pk }}"{% if not league.nav_current %} hidden{% endif %}>
-                {% if league.nav_has_inspection %}
-                  <a class="side-item nested-2{% if league.nav_current and view_name == 'soccer:inspection_dashboard' %} active{% endif %}"
-                     href="{% url 'soccer:inspection_dashboard' slug=tournament.slug abbrev=league.abbrev %}">Inspection</a>
-                {% endif %}
                 {% for stage in league.nav_stages %}
                   <a class="side-item nested-2{% if stage.nav_active %} active{% endif %}" href="{{ stage.nav_url }}">{{ stage.name }}</a>
                 {% endfor %}

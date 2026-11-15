@@ -142,10 +142,6 @@ UNLINKED: dict[str, str] = {
         "follow-up of Schedule automatically: opened by the result report's Resolve button "
         "(templates/stage/autoplace_report.html:90)"
     ),
-    "soccer:inspection_surplus_robots": (
-        "follow-up of saving an inspection profile that leaves robots above it: flash message "
-        "and redirect (soccer/views/inspection.py:144)"
-    ),
     "tournament:stage_series": (
         "wizard step page: the Setup wizard's Continue/Back buttons post to setup_move, which "
         "redirects here (core/wizard.py:118); later stages are added on the League page"

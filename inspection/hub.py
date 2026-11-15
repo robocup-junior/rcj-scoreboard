@@ -4,10 +4,7 @@ Only the sports of ``HUB_SPORTS`` are in the hub."""
 
 import datetime
 
-from django.contrib import messages
 from django.core.exceptions import PermissionDenied
-from django.shortcuts import redirect
-from django.urls import reverse
 from django.utils.functional import cached_property
 from django.views.generic import TemplateView
 
@@ -161,6 +158,7 @@ class HubView(InspectionTabMixin, TemplateView):
                 "status": lambda raw: raw if raw in dict(STATUSES) else None,
                 "day": _clean_day,
                 "due": lambda raw: raw if raw == "1" else None,
+                "mac": clean_text,
             },
             multi=frozenset({"league"}),
             carry=("sport",),
@@ -174,21 +172,16 @@ class HubView(InspectionTabMixin, TemplateView):
     def get(self, request, *args, **kwargs):
         if self.sport and self.sport not in self.allowed_sports():
             raise PermissionDenied("You do not inspect robots of that sport.")
-        if "mac_address" in request.GET:
-            return self.scanned(request.GET["mac_address"])
         return super().get(request, *args, **kwargs)
 
-    def scanned(self, raw):
-        """A scanned module code: open the robot's page, or say why not and show the tab."""
+    def scanned_team(self, raw):
+        """``(team pk, "")`` of the robot a module MAC belongs to, or ``(None, why not)``."""
         error = "Nothing here reads module QR codes."
         for sport in self.scan_sports():
-            target, error = scan(sport, self.tournament, raw, self.staff)
-            if target:
-                return redirect(target)
-        messages.error(self.request, error)
-        return redirect(
-            reverse("inspection:hub", kwargs={"slug": self.tournament.slug}) + self.sport_query()
-        )
+            robot, error = scan(sport, self.tournament, raw, self.staff)
+            if robot:
+                return robot.team_id, ""
+        return None, error
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -215,10 +208,15 @@ class HubView(InspectionTabMixin, TemplateView):
             status=values.get("status", ""),
             due=due,
         )
+        scan_error = ""
+        if values.get("mac") and self.scan_sports():
+            team_pk, scan_error = self.scanned_team(values["mac"])
+            shown = [row for row in shown if row.team.pk == team_pk]
         texts = {
             "status": dict(STATUSES),
             "due": {"1": "Due today"},
             "day": {values["day"]: values["day"]} if "day" in values else {},
+            "mac": {values["mac"]: values["mac"]} if "mac" in values else {},
         }
         ctx.update(
             rows=shown,
@@ -228,6 +226,7 @@ class HubView(InspectionTabMixin, TemplateView):
             selected_leagues=sorted(lg.pk for lg in values.get("league", [])),
             archived=self.tournament.is_archived,
             has_leagues=bool(leagues),
+            scan_error=scan_error,
             **filter_bar_context(
                 spec,
                 state,
@@ -239,6 +238,7 @@ class HubView(InspectionTabMixin, TemplateView):
                     ("status", "Status", texts["status"]),
                     ("day", "Day", texts["day"]),
                     ("due", "Show", texts["due"]),
+                    ("mac", "Module QR", texts["mac"]),
                 ),
             ),
         )

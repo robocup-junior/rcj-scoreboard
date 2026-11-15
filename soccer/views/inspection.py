@@ -1,22 +1,20 @@
-"""Soccer's robot inspection pages: the league dashboard, the module registry and the module
+"""Soccer's robot inspection pages: the surplus robots, the module registry and the module
 actions of a robot. The robot's own page is the team page of the ``inspection`` app."""
 
-import datetime
 import re
 from functools import cached_property
 
 from django.contrib import messages
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Q
+from django.db.models import Count
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
-from django.utils import timezone
 from django.views.generic import TemplateView, View
 
 from core.archive_views import TournamentLockedPostMixin
 from core.crud import FormPageMixin
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
-from core.models import League, Team, tournament_tz
+from core.models import League, Team
 from core.nav import safe_next_url
 from core.roles import Cap, Sport
 from inspection.hub import tab_bar
@@ -25,133 +23,15 @@ from inspection.models import (
 )
 from inspection.nav import team_url
 from inspection.service import (
-    day_bounds,
-    league_inspection_robots,
-    mint_robots,
     robots_per_team,
-    rollup_status,
-    tournament_today,
-)
-from soccer.inspection_gate import (
-    first_match_starts,
 )
 from soccer.models import Module
 from soccer.module_forms import ModuleForm
 from soccer.modules import MAC_PATTERN, normalize_mac
 
 
-def _requested_date(request, today):
-    try:
-        return datetime.date.fromisoformat(request.GET.get("date") or "")
-    except ValueError:
-        return today
-
-
 def _form_error_text(form):
     return "; ".join(e for errors in form.errors.values() for e in errors)
-
-
-class _NextMatches:
-    """The dashboard's every-game "Next match" column."""
-
-    def _next_matches(self, teams, view_date, tz) -> dict:
-        """``{team_id: {"match", "clearance"}}``: each team's first unreported game that day."""
-
-        from soccer.inspection_gate import match_clearances
-        from soccer.models import Match
-
-        start, end = day_bounds(view_date, tz)
-        ids = [team.pk for team in teams]
-        matches = list(
-            Match.objects.filter(
-                scheduled_start__gte=start,
-                scheduled_start__lt=end,
-                status=Match.Status.SCHEDULED,
-                is_bye=False,
-            )
-            .filter(Q(home_team_id__in=ids) | Q(away_team_id__in=ids))
-            .select_related("home_team", "away_team", "stage__league__tournament")
-            .order_by("scheduled_start", "pk")
-        )
-        clearances = match_clearances(matches)
-        found = {}
-        for match in matches:
-            for side in ("home", "away"):
-                team_id = getattr(match, f"{side}_team_id")
-                if team_id in ids and team_id not in found and (match.pk, side) in clearances:
-                    found[team_id] = {"match": match, "clearance": clearances[(match.pk, side)]}
-        return found
-
-
-class LeagueInspectionDashboardView(
-    _NextMatches, CapabilityRequiredMixin, LeagueScopedMixin, TemplateView
-):
-    template_name = "soccer/inspection/dashboard.html"
-    required_caps = Cap.INSPECTION_RECORD
-
-    def get_context_data(self, **kwargs):
-        tz = tournament_tz(self.tournament)
-        today = tournament_today(self.tournament)
-        view_date = _requested_date(self.request, today)
-        is_today = view_date == today
-        teams = list(self.league.teams.order_by("name"))
-        starts = first_match_starts((team.pk for team in teams), view_date, tz)
-        profile = getattr(self.league, "inspection_setup", None)
-        archived = self.tournament.is_archived
-        if profile is not None and not archived:  # an archived tournament is read-only
-            mint_robots(teams, profile)
-        robots = league_inspection_robots(teams, profile, view_date)
-        if archived:  # the robot page 404s for a number without a row, so don't link to it
-            existing = _existing_robot_numbers(teams)
-            robots = {
-                pk: [row for row in rows if (pk, row["robot"]) in existing]
-                for pk, rows in robots.items()
-            }
-        names = {
-            (team_id, number): name
-            for team_id, number, name in Robot.objects.filter(team__in=teams)
-            .exclude(name="")
-            .values_list("team_id", "number", "name")
-        }
-        for team_id, team_robots in robots.items():
-            for row in team_robots:
-                row["name"] = names.get((team_id, row["robot"]), "")
-        every_game = profile is not None and profile.mode == profile.Mode.EVERY_GAME
-        next_matches = self._next_matches(teams, view_date, tz) if every_game else {}
-        only_cant_play = every_game and self.request.GET.get("cant_play") == "1"
-        now = timezone.now()
-        rows = []
-        for team in teams:
-            first_match = starts.get(team.pk)
-            row = {
-                "team": team,
-                "robots": robots[team.pk],
-                "status": rollup_status(robots[team.pk]),
-                "first_match": first_match,
-                "started": is_today and first_match is not None and first_match <= now,
-                "next_match": next_matches.get(team.pk),
-            }
-            if only_cant_play and not (
-                row["next_match"] and row["next_match"]["clearance"].blocked
-            ):
-                continue
-            rows.append(row)
-        # Soonest first so teams about to play stand out; teams without a match that day last.
-        rows.sort(key=lambda row: (row["first_match"] is None, row["first_match"] or now))
-        return super().get_context_data(
-            view_date=view_date,
-            is_today=is_today,
-            is_past=view_date < today,
-            is_future=view_date > today,
-            rows=rows,
-            display_tz=tz,
-            has_profile=profile is not None,
-            mode_label=profile.get_mode_display() if profile is not None else "",
-            every_game=every_game,
-            only_cant_play=only_cant_play,
-            cant_play_count=sum(1 for n in next_matches.values() if n["clearance"].blocked),
-            **kwargs,
-        )
 
 
 class InspectionSurplusRobotsView(
@@ -197,14 +77,11 @@ class InspectionSurplusRobotsView(
         return redirect(self.url("soccer:inspection_surplus_robots"))
 
 
-def scanned_robot(tournament, raw, league=None):
-    """The robot a scanned module MAC belongs to, or the user-facing error string. With a
-    ``league`` the robot must be of it; without, any league of the tournament will do."""
+def scanned_robot(tournament, raw):
+    """The robot a module MAC (scanned or typed) belongs to, or the user-facing error string."""
     mac = normalize_mac(raw)
     if not re.fullmatch(MAC_PATTERN, mac):
-        return "Scanned QR code is not a valid module MAC address."
-    if league is not None and getattr(league, "inspection_setup", None) is None:
-        return "League is not inspectable."
+        return "That is not a valid module MAC address."
     module = (
         Module.objects.select_related("robot__team__league__inspection_setup")
         .filter(tournament=tournament, mac_address__iexact=mac)
@@ -215,35 +92,12 @@ def scanned_robot(tournament, raw, league=None):
     robot = module.robot
     if robot is None:
         return f"Module {mac} is registered but not assigned to a robot."
-    if league is not None and robot.team.league_id != league.id:
-        return (
-            f"Module {mac} belongs to {robot.team.league.abbrev}/{robot.team.name}, "
-            "not this league."
-        )
     profile = getattr(robot.team.league, "inspection_setup", None)
     if profile is None:
         return f"Module {mac} belongs to a league without inspection."
     if robot.number > robots_per_team(profile):
         return f"Module {mac} belongs to a robot outside this league's inspection profile."
     return robot
-
-
-class InspectionScanRobotView(CapabilityRequiredMixin, LeagueScopedMixin, View):
-    """Resolve a scanned module MAC to the league's robot page, or bounce to the dashboard."""
-
-    required_caps = Cap.INSPECTION_RECORD
-
-    def get(self, request, *args, **kwargs):
-        found = scanned_robot(self.tournament, request.GET.get("mac_address", ""), self.league)
-        if isinstance(found, str):
-            messages.error(request, found)
-            return redirect(self.url("soccer:inspection_dashboard"))
-        return redirect(team_url(self.tournament.slug, found.team, found.number))
-
-
-def _existing_robot_numbers(teams) -> set:
-    """``{(team_id, number)}`` of the Robot rows that exist for ``teams``."""
-    return set(Robot.objects.filter(team__in=teams).values_list("team_id", "number"))
 
 
 class _RobotScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):

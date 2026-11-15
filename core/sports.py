@@ -84,15 +84,15 @@ def _document_tools(sport: str) -> tuple[Tool, ...]:
 
 
 def _inspection(sport: str, extra_prefixes: tuple[str, ...] = ()) -> Tool:
-    """The Inspection hub opened for this sport: checklists, setup and the sport's own tabs.
-    Inspectors (``inspection.record``) reach it too, for its first tab."""
+    """The Inspection hub opened for this sport: inspections, checklists, setup and the sport's
+    own tabs. Inspectors (``inspection.record``) have "My inspections" in the sidebar instead."""
     return Tool(
         "Inspection",
         "🔍",
         "How each league's robots are inspected: its checklists, points and settings.",
         "inspection:hub",
         ("inspection:", *extra_prefixes),
-        (Cap.LEAGUE_CONFIGURE, Cap.INSPECTION_RECORD),
+        Cap.LEAGUE_CONFIGURE,
         query=f"?sport={sport}",
     )
 

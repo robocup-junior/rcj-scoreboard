@@ -33,7 +33,7 @@
     {% if league.inspection_setup %}
       {% if "inspection.record" in caps %}
         <a class="btn"
-           href="{% url 'soccer:inspection_dashboard' slug=tournament.slug abbrev=league.abbrev %}">Inspection</a>
+           href="{% url 'inspection:hub' slug=tournament.slug %}?sport=soccer">Inspection</a>
       {% endif %}
     {% elif "league.configure" in caps %}
       <a class="btn"

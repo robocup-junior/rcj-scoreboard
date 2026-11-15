@@ -1,5 +1,6 @@
 // Filter forms marked [data-auto-submit] apply themselves when a select, a checkbox or a radio
-// changes, so a host does not have to hunt for an Apply button. A form marked
+// changes (or any field marked data-submit-on-change, such as a number box), so a host does not
+// have to hunt for an Apply button. A form marked
 // data-auto-submit="live" (the saved filter bar of the Documents pages) also applies a date when
 // it changes and a search or text box ~300 ms after the last keystroke (or at once on Enter). A
 // pick list in the form applies itself on tick (picklist.js). All of them end in
@@ -26,7 +27,7 @@
       clearTimeout(timer);
       form.requestSubmit();
     }
-    var CHANGED = 'select, input[type="checkbox"], input[type="radio"]' + (live ? ', input[type="date"]' : "");
+    var CHANGED = 'select, input[type="checkbox"], input[type="radio"]' + (live ? ', input[type="date"]' : "") + ", [data-submit-on-change]";
     form.addEventListener("change", function (event) {
       if (event.target.closest("[data-pl-popover]")) return; // the pick list submits itself
       if (event.target.matches(CHANGED)) submit();

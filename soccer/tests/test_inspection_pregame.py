@@ -1,7 +1,7 @@
 """Pre-game inspections (#403): a full inspection recorded for one match, never by default."""
 
 import datetime as dt
-from urllib.parse import quote, urlencode
+from urllib.parse import quote
 
 import pytest
 from django.urls import reverse
@@ -205,38 +205,6 @@ def match_needs(match):
 
 
 class TestReporting:
-    def dashboard(self, client, team, **query):
-        league = team.league
-        url = reverse(
-            "soccer:inspection_dashboard",
-            kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
-        )
-        return client.get(url + ("?" + urlencode(query) if query else "")).content.decode()
-
-    def test_every_game_dashboard_shows_the_next_match_and_a_filter(
-        self, inspector_client, stage, team
-    ):
-        two_matches(stage, team)
-        page = self.dashboard(inspector_client, team)
-        assert "Next match" in page and "before every match" in page
-        # Both matches may fall on another local day; the column still renders without a match.
-        assert "Can&#x27;t play next match" in page or "Can't play next match" in page
-
-    def test_the_filter_keeps_only_teams_that_cannot_play_their_next_match(
-        self, inspector_client, stage, team
-    ):
-        other = TeamFactory(league=stage.league, name="Other")
-        RobotFactory(team=other, number=1)
-        today = tournament_today(stage.league.tournament)
-        noon = dt.datetime.combine(today, dt.time(12, 0), tzinfo=dt.UTC)
-        match = MatchFactory(stage=stage, home_team=team, away_team=other, scheduled_start=noon)
-        InspectionFactory(robot=other.robots.get(), occasion=match_occasion(match))
-        everyone = self.dashboard(inspector_client, team)
-        only = self.dashboard(inspector_client, team, cant_play="1")
-        assert "Other" in everyone and team.name in everyone
-        assert team.name in only and ">Other<" not in only
-        assert "inspection needed" in only
-
     def test_enter_results_marker_has_a_reasons_details(self, scorer_client, stage, team):
         two_matches(stage, team)
         url = reverse("soccer:results_entry", kwargs={"slug": stage.league.tournament.slug})

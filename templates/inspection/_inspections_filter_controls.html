@@ -1,8 +1,16 @@
-{# The filters of the Inspections tab, inside templates/_saved_filter_bar.html: Team search, League pick list, Status, Day and the Due today toggle. #}
+{# The filters of the Inspections tab, inside templates/_saved_filter_bar.html: Team search, the module QR (soccer), League pick list, Status, Day and the Due today toggle. #}
 <div>
   <label for="f-insp-q">Team</label>
   <input class="form-control form-control-sm{% if state.values.q %} set{% endif %}" id="f-insp-q" type="search" name="q" value="{{ state.values.q }}" placeholder="Search a team" autocomplete="off">
 </div>
+{% if can_scan %}
+<div>
+  <label for="f-insp-mac">Module QR</label>
+  <div class="d-flex gap-1 align-items-center text-nowrap">
+  <input class="form-control form-control-sm{% if state.values.mac %} set{% endif %}" id="f-insp-mac" type="text" name="mac" value="{{ state.values.mac }}" maxlength="17" data-mac-scan-submit placeholder="Module MAC" autocomplete="off">
+  </div>
+</div>
+{% endif %}
 <div>{% include "_league_filter.html" with filter_id="inspections-league" %}</div>
 <div>
   <label for="f-insp-status">Status</label>

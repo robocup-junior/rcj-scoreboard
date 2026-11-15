@@ -249,8 +249,6 @@ EXPECTED_GATES = {
         "inspection:team",
     },
     "CapabilityRequiredMixin(INSPECTION_RECORD)": {
-        "soccer:inspection_dashboard",
-        "soccer:inspection_scan_robot",
         "soccer:robot_module_attach",
         "soccer:robot_module_detach",
     },

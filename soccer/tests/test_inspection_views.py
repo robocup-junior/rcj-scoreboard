@@ -1,20 +1,16 @@
-"""Inspection pages: profile, dashboard, QR forward, per-robot recording, modules, nav."""
+"""Inspection pages: profile, module search, per-robot recording, modules, nav."""
 
 import datetime
-import re
-from unittest import mock
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 import pytest
 from auditlog.models import LogEntry
-from django.db import connection
-from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import escape
 
 from core.models import StaffGrant
-from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, UserFactory
+from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
 from inspection.models import (
     Inspection,
     InspectionPoint,
@@ -28,8 +24,8 @@ from inspection.tests.factories import (
     PhotoFactory,
     RobotFactory,
 )
-from soccer.models import Match, Module
-from soccer.tests.factories import MatchFactory, ModuleFactory
+from soccer.models import Module
+from soccer.tests.factories import ModuleFactory
 from tests.audit_guard import unlogged_writes
 from tests.helpers import assert_access
 
@@ -101,201 +97,6 @@ def html(response):
     return response.content.decode()
 
 
-class TestDashboard:
-    def test_access(self, client_for, inspector_client, public_tournament, profile):
-        url = league_url("soccer:inspection_dashboard", profile.league)
-        assert_access(client_for, url, anon="login", viewer=403, scorer=403)
-        assert inspector_client.get(url).status_code == 200
-
-    def test_today_mints_robots_and_links_editable_pages(
-        self, client_for, inspector_client, profile, team
-    ):
-        profile.robots_per_team = 2
-        profile.save()
-        url = league_url("soccer:inspection_dashboard", profile.league)
-        host_page = html(client_for("host").get(url))
-        assert team.name in host_page
-        assert team.robots.count() == 2
-        assert f'"{robot_url(team)}"' in host_page
-        assert modules_url(profile.league.tournament) in host_page
-        assert (
-            reverse("inspection:setup", kwargs={"slug": profile.league.tournament.slug})
-            + f"?sport=soccer#insp-{profile.league.abbrev}"
-            in host_page
-        )
-        junk = html(inspector_client.get(url, {"date": "junk"}))
-        assert "Read-only history" not in junk
-
-    def test_past_and_future_days_are_read_only(self, inspector_client, profile, team):
-        url = league_url("soccer:inspection_dashboard", profile.league)
-        inspector_client.get(url)
-        today = tournament_today(profile.league.tournament)
-        past = today - datetime.timedelta(days=2)
-        InspectionFactory(robot=team.robots.get(), inspection_date=past)
-
-        past_page = html(inspector_client.get(url, {"date": past.isoformat()}))
-        assert "pill ok" in past_page
-        assert "Read-only history" in past_page
-        assert f'"{robot_url(team)}"' in past_page
-
-        future = today + datetime.timedelta(days=3)
-        future_page = html(inspector_client.get(url, {"date": future.isoformat()}))
-        assert "Upcoming" in future_page
-        assert future.isoformat() in future_page
-        assert robot_url(team) not in future_page
-
-    @pytest.mark.parametrize("configurer", [True, False])
-    def test_missing_profile_links_configurers_to_set_one_up(
-        self, client_for, inspector_client, league, configurer
-    ):
-        client = client_for("host") if configurer else inspector_client
-        page = html(client.get(league_url("soccer:inspection_dashboard", league)))
-        assert "No inspection points for this league." in page
-        settings_url = reverse("inspection:setup", kwargs={"slug": league.tournament.slug})
-        assert (
-            f'<a href="{settings_url}?sport=soccer#insp-{league.abbrev}">Add an inspection point'
-            in page
-        ) is (configurer)
-        assert ("Ask an organizer of the tournament" in page) is not configurer
-
-    def test_marks_each_robots_result_for_the_day(self, inspector_client, profile, team):
-        profile.robots_per_team = 3
-        profile.save()
-        url = league_url("soccer:inspection_dashboard", profile.league)
-        inspector_client.get(url)
-        today = tournament_today(profile.league.tournament)
-        robots = {robot.number: robot for robot in team.robots.all()}
-        InspectionFactory(robot=robots[1], inspection_date=today, result=PASS)
-        InspectionFactory(robot=robots[2], inspection_date=today, result=FAIL)
-        # Yesterday's pass must not leak into today's marks.
-        InspectionFactory(robot=robots[3], inspection_date=today - datetime.timedelta(days=1))
-
-        page = html(inspector_client.get(url))
-        mark = r'<span class="inspection-marker inspection-{}"[^>]*>{}<span class="visually-hidden"> {}</span>'
-        assert re.search(r"Robot 1\s*" + mark.format("ok", "✔", "passed"), page)
-        assert re.search(r"Robot 2\s*" + mark.format("failed", "✕", "failed"), page)
-        assert re.search(r"Robot 3\s*</a>", page)
-        assert "pill danger" not in page  # robot 3 is still missing, so the team pill is pending
-
-    def test_open_conditional_gets_its_own_mark(self, inspector_client, profile, team):
-        url = league_url("soccer:inspection_dashboard", profile.league)
-        inspector_client.get(url)
-        today = tournament_today(profile.league.tournament)
-        InspectionFactory(robot=team.robots.get(), inspection_date=today, result=CONDITIONAL)
-        page = html(inspector_client.get(url))
-        assert re.search(r'Robot 1\s*<span class="inspection-marker inspection-conditional"', page)
-        assert "Conditional (open)" in page
-        assert "✓ Cleared" not in page
-
-    def test_robot_queries_do_not_grow_with_team_count(self, inspector_client, profile):
-        profile.robots_per_team = 2
-        profile.save()
-        url = league_url("soccer:inspection_dashboard", profile.league)
-
-        def robot_queries(team_count):
-            while profile.league.teams.count() < team_count:
-                TeamFactory(league=profile.league)
-            inspector_client.get(url)  # the first visit mints robots one audited insert at a time
-            with CaptureQueriesContext(connection) as ctx:
-                inspector_client.get(url)
-            tables = ('"soccer_robot"', '"soccer_inspection"')
-            return sum(any(t in q["sql"] for t in tables) for q in ctx.captured_queries)
-
-        one = robot_queries(1)
-        assert robot_queries(5) == one
-
-    def test_team_table_stacks_into_cards_on_mobile(self, inspector_client, profile, team):
-        page = html(inspector_client.get(league_url("soccer:inspection_dashboard", profile.league)))
-        assert 'class="table stack"' in page
-        assert f'<td class="stack-title">{team.name}</td>' in page
-        for label in ("Status", "Robots"):
-            assert f'data-label="{label}"' in page
-
-
-class TestDashboardFirstMatch:
-    """Each team's first match of the viewed day, in tournament time, soonest first."""
-
-    DAY = datetime.date(2026, 6, 28)
-
-    @pytest.fixture
-    def tokyo(self, league, profile):
-        league.tournament.timezone = "Asia/Tokyo"
-        league.tournament.save(update_fields=["timezone"])
-        return StageFactory(league=league)
-
-    def utc(self, *args):
-        return datetime.datetime(*args, tzinfo=datetime.UTC)
-
-    def match(self, stage, home, away, *utc, **extra):
-        return MatchFactory(
-            stage=stage, home_team=home, away_team=away, scheduled_start=self.utc(*utc), **extra
-        )
-
-    def page(self, client, league, **params):
-        url = league_url("soccer:inspection_dashboard", league)
-        return html(client.get(url, {"date": self.DAY.isoformat(), **params}))
-
-    def test_shows_local_first_start_and_sorts_soonest_first(self, inspector_client, tokyo, league):
-        late, early, idle = (TeamFactory(league=league, name=n) for n in ("Alpha", "Bravo", "Idle"))
-        other = TeamFactory(league=league, name="Zulu")
-        # 23:30 UTC on the 27th is 08:30 on the 28th in Tokyo; 14:59 UTC is still the 27th.
-        self.match(tokyo, early, other, 2026, 6, 27, 23, 30)
-        self.match(tokyo, other, late, 2026, 6, 28, 5, 0)
-        self.match(tokyo, late, early, 2026, 6, 28, 7, 0)
-        self.match(tokyo, idle, other, 2026, 6, 27, 14, 59)
-
-        page = self.page(inspector_client, league)
-        assert re.search(r'data-label="First match">\s*<span>08:30', page)
-        assert re.search(r'data-label="First match">\s*<span>14:00', page)
-        assert "23:30" not in page and "23:59" not in page and "16:00" not in page
-        order = [page.index(f'"stack-title">{t.name}<') for t in (early, other, late, idle)]
-        assert order == sorted(order)
-
-    def test_ignores_cancelled_matches_and_byes(self, inspector_client, tokyo, league, team):
-        rival = TeamFactory(league=league)
-        self.match(tokyo, team, None, 2026, 6, 28, 0, 0, is_bye=True)
-        self.match(tokyo, team, rival, 2026, 6, 28, 1, 0, status=Match.Status.CANCELLED)
-        self.match(tokyo, team, rival, 2026, 6, 28, 3, 0)
-        page = self.page(inspector_client, league)
-        assert re.search(r'data-label="First match">\s*<span>12:00', page)
-        assert "09:00" not in page and "10:00" not in page
-
-    def test_flags_started_matches_only_today(self, inspector_client, tokyo, league, team):
-        self.match(tokyo, team, TeamFactory(league=league), 2026, 6, 28, 1, 0)
-        for now, started in [
-            (self.utc(2026, 6, 28, 2, 0), True),
-            (self.utc(2026, 6, 28, 0, 30), False),
-            (self.utc(2026, 6, 29, 2, 0), False),  # a past day: everything has started
-        ]:
-            with mock.patch("inspection.service.timezone.now", return_value=now):
-                assert ("Started" in self.page(inspector_client, league)) is started
-
-    def test_started_pill_is_amber_until_the_team_is_cleared(self, inspector_client, tokyo, league):
-        # Fixed names: both teams share the first match, so the page lists them by name, and
-        # the factory's "Team N" sequence sorts "Team 10" before "Team 9" (a flaky order).
-        cleared = TeamFactory(league=league, name="Alpha")
-        pending = TeamFactory(league=league, name="Bravo")
-        self.match(tokyo, cleared, pending, 2026, 6, 28, 1, 0)
-        self.page(inspector_client, league)
-        InspectionFactory(robot=cleared.robots.get(), inspection_date=self.DAY, result=PASS)
-        with mock.patch(
-            "inspection.service.timezone.now", return_value=self.utc(2026, 6, 28, 2, 0)
-        ):
-            page = self.page(inspector_client, league)
-        assert page.count('pill mute">Started') == 1
-        assert page.count('pill warn">Started') == 1
-        assert page.index('pill mute">Started') < page.index(f'"stack-title">{pending.name}<')
-
-    def test_match_times_are_one_query_for_the_whole_league(self, inspector_client, tokyo, league):
-        teams = [TeamFactory(league=league) for _ in range(4)]
-        self.match(tokyo, teams[0], teams[1], 2026, 6, 28, 0, 0)
-        self.match(tokyo, teams[2], teams[3], 2026, 6, 28, 1, 0)
-        with CaptureQueriesContext(connection) as ctx:
-            self.page(inspector_client, league)
-        match_queries = [q for q in ctx.captured_queries if '"soccer_match"' in q["sql"]]
-        assert len(match_queries) == 1
-
-
 class TestArchived:
     """GETs on an archived tournament must not mint placeholder robots."""
 
@@ -303,11 +104,6 @@ class TestArchived:
     def _archive(self, tournament):
         tournament.is_archived = True
         tournament.save()
-
-    def test_dashboard_mints_nothing(self, inspector_client, profile, team):
-        url = league_url("soccer:inspection_dashboard", profile.league)
-        assert inspector_client.get(url).status_code == 200
-        assert not team.robots.exists()
 
     def test_robot_page_needs_an_existing_row(self, inspector_client, profile, team):
         assert inspector_client.get(robot_url(team)).status_code == 404
@@ -317,68 +113,84 @@ class TestArchived:
 
     def test_links_only_to_existing_robots(self, inspector_client, profile, team):
         # The profile grew after robot 1's row was made; robot 2 has no row and would
-        # 404, so neither page may link to it.
+        # 404, so the page may not link to it.
         RobotFactory(team=team, number=1)
         profile.robots_per_team = 2
         profile.save()
         robot_2 = robot_url(team, 2)
         assert robot_2 not in inspector_client.get(robot_url(team)).content.decode()
-        dashboard = league_url("soccer:inspection_dashboard", profile.league)
-        page = inspector_client.get(dashboard).content.decode()
-        assert robot_url(team) in page
-        assert robot_2 not in page
 
 
-class TestScanForward:
+def hub_url(tournament, **query):
+    url = reverse("inspection:hub", kwargs={"slug": tournament.slug})
+    return f"{url}?{urlencode({'sport': 'soccer', **query})}"
+
+
+class TestModuleSearch:
+    """The Inspections tab's Module QR filter: one team's row, or an empty result that says why."""
+
     @pytest.mark.parametrize("raw", [MAC, "a1b2c3d4e5f6"])
-    def test_assigned_module_redirects_to_robot(self, inspector_client, profile, team, raw):
+    def test_assigned_module_filters_to_its_team(self, inspector_client, profile, team, raw):
+        other = TeamFactory(league=profile.league, name="Other team")
         ModuleFactory(
             tournament=team.league.tournament,
             mac_address=MAC,
             robot=RobotFactory(team=team, number=1),
         )
-        resp = inspector_client.get(
-            league_url("soccer:inspection_scan_robot", profile.league), {"mac_address": raw}
-        )
-        assert resp.status_code == 302
-        assert resp["Location"] == robot_url(team)
+        page = html(inspector_client.get(hub_url(team.league.tournament, mac=raw)))
+        assert f'data-team="{team.pk}"' in page
+        assert f'data-team="{other.pk}"' not in page
+        assert robot_url(team) in page
+
+    def test_no_module_shows_every_team(self, inspector_client, profile, team):
+        other = TeamFactory(league=profile.league, name="Other team")
+        page = html(inspector_client.get(hub_url(team.league.tournament)))
+        assert f'data-team="{team.pk}"' in page and f'data-team="{other.pk}"' in page
 
     @pytest.mark.parametrize(
         "scenario, raw, message",
         [
-            ("assigned", "not a mac", "Scanned QR code is not a valid module MAC address."),
+            ("assigned", "not a mac", "That is not a valid module MAC address."),
             ("assigned", "AA:BB:CC:DD:EE:FF", "No registered module with MAC AA:BB:CC:DD:EE:FF."),
             ("unassigned", MAC, f"Module {MAC} is registered but not assigned to a robot."),
-            ("other_league", MAC, f"Module {MAC} belongs to OTHER/Other Team, not this league."),
             (
                 "surplus",
                 MAC,
                 f"Module {MAC} belongs to a robot outside this league's inspection profile.",
             ),
-            ("no_profile", MAC, "League is not inspectable."),
+            ("no_profile", MAC, f"Module {MAC} belongs to a league without inspection."),
         ],
     )
-    def test_problems_bounce_to_dashboard(self, inspector_client, league, scenario, raw, message):
-        if scenario != "no_profile":
-            LeagueInspectionFactory(league=league, robots_per_team=1)
-            robot_league = league
-            if scenario == "other_league":
-                robot_league = LeagueFactory(tournament=league.tournament, abbrev="OTHER")
-                LeagueInspectionFactory(league=robot_league)
-            robot = RobotFactory(
-                team=TeamFactory(league=robot_league, name="Other Team"),
-                number=2 if scenario == "surplus" else 1,
-            )
-            ModuleFactory(
-                tournament=league.tournament,
-                mac_address=MAC,
-                robot=None if scenario == "unassigned" else robot,
-            )
-        resp = inspector_client.get(
-            league_url("soccer:inspection_scan_robot", league), {"mac_address": raw}, follow=True
+    def test_problems_are_an_empty_result_with_the_reason(
+        self, inspector_client, profile, team, scenario, raw, message
+    ):
+        robot_league = profile.league
+        if scenario == "no_profile":
+            robot_league = LeagueFactory(tournament=profile.league.tournament, abbrev="OTHER")
+        robot = RobotFactory(
+            team=TeamFactory(league=robot_league, name="Other Team"),
+            number=2 if scenario == "surplus" else 1,
         )
-        assert resp.redirect_chain[-1][0] == league_url("soccer:inspection_dashboard", league)
-        assert escape(message) in html(resp)
+        ModuleFactory(
+            tournament=profile.league.tournament,
+            mac_address=MAC,
+            robot=None if scenario == "unassigned" else robot,
+        )
+        resp = inspector_client.get(hub_url(profile.league.tournament, mac=raw))
+        assert resp.status_code == 200  # no redirect
+        page = html(resp)
+        assert escape(message) in page
+        assert "data-team=" not in page
+
+    def test_the_search_is_a_filter_bar_control_without_a_find_button(
+        self, inspector_client, profile
+    ):
+        page = html(inspector_client.get(hub_url(profile.league.tournament)))
+        bar = page[page.index('class="fbar') : page.index("</form>", page.index('class="fbar'))]
+        for hook in ("data-mac-scan-submit", 'name="mac"'):
+            assert hook in bar
+        assert "Find" not in page
+        assert "js/mac_scanner.js" in page
 
 
 FULL_PASS = {
@@ -531,14 +343,14 @@ class TestRecording:
         assert stale.inspection is None
         assert entries.count() == logged + 1
 
-    def test_narrowed_page_links_back_to_all_robots(self, inspector_client, profile, team):
+    def test_a_robot_in_the_url_still_shows_every_robot_without_a_picker_button(
+        self, inspector_client, profile, team
+    ):
         profile.robots_per_team = 2
         profile.save()
-        narrowed = html(inspector_client.get(robot_url(team)))
-        assert "Robot 1" in narrowed and "Robot 2" not in narrowed
-        assert f'href="{team_url(team.league.tournament.slug, team)}"' in narrowed
-        everyone = html(inspector_client.get(team_url(team.league.tournament.slug, team)))
-        assert "Robot 1" in everyone and "Robot 2" in everyone
+        for url in (robot_url(team), team_url(team.league.tournament.slug, team)):
+            page = html(inspector_client.get(url))
+            assert "Robot 1" in page and "Robot 2" in page and "All robots" not in page
 
     def test_save_lands_on_the_robot_overview_with_its_history(
         self, inspector_client, profile, team
@@ -772,26 +584,18 @@ class TestPageWiring:
         assert "js/mac_input.js" in page
         assert all(script not in page for script in self.SCANNER)
 
-    def test_dashboard_scan_form(self, inspector_client, profile):
-        page = html(inspector_client.get(league_url("soccer:inspection_dashboard", profile.league)))
-        assert league_url("soccer:inspection_scan_robot", profile.league) in page
-        for hook in [*self.SCANNER, "data-mac-scan-submit", 'name="mac_address"']:
-            assert hook in page
-
 
 class TestNavigation:
-    @pytest.mark.parametrize("inspectable", [True, False])
-    def test_league_and_sidebar_link_inspectable_leagues(
-        self, inspector_client, league, inspectable
-    ):
-        if inspectable:
-            LeagueInspectionFactory(league=league)
-        dashboard = league_url("soccer:inspection_dashboard", league)
-        for page in (
-            league_url("tournament:league_detail", league),
-            reverse("tournament:dashboard", kwargs={"slug": league.tournament.slug}),
-        ):
-            assert (dashboard in html(inspector_client.get(page))) is inspectable
+    def test_the_sidebar_has_no_per_league_inspection_link(self, inspector_client, league):
+        LeagueInspectionFactory(league=league)
+        page = html(
+            inspector_client.get(
+                reverse("tournament:dashboard", kwargs={"slug": league.tournament.slug})
+            )
+        )
+        assert 'soccer/inspection/"' not in page
+        assert f'nested-2" href="{league_url("tournament:league_detail", league)}' not in page
+        assert "My inspections" in page
 
     def test_profile_setup_link_is_host_only(self, client_for, league):
         detail = league_url("tournament:league_detail", league)

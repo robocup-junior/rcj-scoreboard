@@ -88,19 +88,9 @@ league_patterns = [
         name="stage_rest_clashes",
     ),
     path(
-        "inspection/",
-        inspection.LeagueInspectionDashboardView.as_view(),
-        name="inspection_dashboard",
-    ),
-    path(
         "inspection/surplus-robots/",
         inspection.InspectionSurplusRobotsView.as_view(),
         name="inspection_surplus_robots",
-    ),
-    path(
-        "inspection/scan/",
-        inspection.InspectionScanRobotView.as_view(),
-        name="inspection_scan_robot",
     ),
     path("inspection/teams/<int:team_pk>/robots/<int:number>/", include(robot_patterns)),
     path("display/", display.LeagueNextMatchesView.as_view(), name="league_next_matches"),

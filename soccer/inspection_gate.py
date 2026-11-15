@@ -15,7 +15,7 @@ from django.utils import timezone
 
 from core.models import tournament_tz
 from core.roles import Cap
-from inspection.models import LeagueInspection
+from inspection.models import LeagueInspection, Robot
 from inspection.rules import Need, Request, occasion_clearances
 from inspection.service import (
     confirm_conditions_of,
@@ -298,9 +298,8 @@ class SoccerHooks:
         )
 
     @staticmethod
-    def scan(tournament, raw, staff) -> tuple[str | None, str]:
-        """``(robot page URL, "")`` for a scanned module code, or ``(None, why not)``."""
-        from inspection.nav import team_url
+    def scan(tournament, raw, staff) -> tuple[Robot | None, str]:
+        """``(robot, "")`` for a module code (scanned or typed), or ``(None, why not)``."""
         from soccer.views.inspection import scanned_robot
 
         found = scanned_robot(tournament, raw)
@@ -308,7 +307,7 @@ class SoccerHooks:
             return None, found
         if Cap.INSPECTION_RECORD not in staff.caps(found.team.league):
             return None, "You do not inspect robots in that league."
-        return team_url(tournament.slug, found.team, found.number), ""
+        return found, ""
 
     @staticmethod
     def _occasion(match) -> Occasion:
