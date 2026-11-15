@@ -102,11 +102,7 @@
                     <input type="hidden" name="point" value="{{ row.point.pk }}">
                     <select name="checklist" class="form-select form-select-sm d-inline-block w-auto" aria-label="Checklist of {{ row.point.name }}">
                       <option value="none">No inspections</option>
-                      {% for label, options in block.groups %}
-                        <optgroup label="{{ label }}">
-                          {% for pk, text in options %}<option value="{{ pk }}"{% if pk == row.point.checklist_id %} selected{% endif %}>{{ text }}</option>{% endfor %}
-                        </optgroup>
-                      {% endfor %}
+                      {% for pk, text in block.options %}<option value="{{ pk }}"{% if pk == row.point.checklist_id %} selected{% endif %}>{{ text }}</option>{% endfor %}
                     </select>
                     <button type="submit" class="btn btn-outline-secondary btn-sm" data-auto-submit-fallback>Change</button>
                   </form>
@@ -144,11 +140,7 @@
               {% for value, label in moments %}<option value="{{ value }}"{% if add.moment == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
             </select>
             <select name="checklist" class="form-select form-select-sm w-auto" aria-label="Checklist of the new point">
-              {% for label, options in block.groups %}
-                <optgroup label="{{ label }}">
-                  {% for pk, text in options %}<option value="{{ pk }}"{% if add %}{% if add.checklist == pk|stringformat:"s" %} selected{% endif %}{% elif pk == block.default_checklist %} selected{% endif %}>{{ text }}</option>{% endfor %}
-                </optgroup>
-              {% endfor %}
+              {% for pk, text in block.options %}<option value="{{ pk }}"{% if add %}{% if add.checklist == pk|stringformat:"s" %} selected{% endif %}{% elif pk == block.default_checklist %} selected{% endif %}>{{ text }}</option>{% endfor %}
             </select>
             <button type="submit" class="btn btn-primary btn-sm">Add</button>
             <a class="btn btn-outline-secondary btn-sm" href="{{ page_url }}">Cancel</a>

@@ -343,3 +343,57 @@ def test_a_junk_checklist_or_point_id_is_a_400_not_a_500(host_client, tournament
         },
     )
     assert bad_point.status_code == 400
+
+
+def _add_point(client, tournament, league, checklist, **extra):
+    return client.post(
+        url("inspection:setup", tournament),
+        {
+            "action": "add_point",
+            "league": league.abbrev,
+            "name": "Check-in",
+            "moment": "once",
+            "checklist": checklist.pk,
+            **extra,
+        },
+    )
+
+
+def test_the_setup_selects_offer_only_checklists_of_the_leagues_sport(
+    host_client, tournament, soccer, rescue
+):
+    mine = ChecklistTemplateFactory(tournament=tournament, name="Soccer rules", sport="soccer")
+    ChecklistTemplateFactory(tournament=tournament, name="Rescue rules", sport="rescue")
+    LeagueInspectionFactory(league=soccer, robots_per_team=1, mode="once")
+    page = host_client.get(url("inspection:setup", tournament))
+    blocks = {b["league"].abbrev: b for b in page.context["blocks"]}
+    assert sorted(name for _, name in blocks["SV"]["options"]) == [
+        "Soccer Vision checklist",
+        "Soccer rules",
+    ]
+    assert [name for _, name in blocks["RL"]["options"]] == ["Rescue rules"]
+    html = page.content.decode()
+    assert "<optgroup" not in html and "Rescue rules</option>" in html
+    assert mine.pk in [pk for pk, _ in blocks["SV"]["options"]]
+
+
+def test_a_point_refuses_another_sports_checklist_on_add_and_change(
+    host_client, tournament, soccer, rescue
+):
+    soccer_list = ChecklistTemplateFactory(tournament=tournament, sport="soccer")
+    rescue_list = ChecklistTemplateFactory(tournament=tournament, sport="rescue")
+    assert _add_point(host_client, tournament, rescue, soccer_list).status_code == 200
+    assert not InspectionPoint.objects.filter(league=rescue).exists()
+    assert _add_point(host_client, tournament, rescue, rescue_list).status_code == 302
+    point = InspectionPoint.objects.get(league=rescue)
+    host_client.post(
+        url("inspection:setup", tournament),
+        {
+            "action": "set_checklist",
+            "league": rescue.abbrev,
+            "point": point.pk,
+            "checklist": soccer_list.pk,
+        },
+    )
+    point.refresh_from_db()
+    assert point.checklist == rescue_list

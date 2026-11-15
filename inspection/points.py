@@ -59,20 +59,17 @@ def clean_robots(raw) -> int:
     return number
 
 
-def checklist_choices(tournament, league) -> list[tuple[str, list[ChecklistTemplate]]]:
-    """Every checklist of the tournament, grouped by league type with the league's own type on
-    top (INS-2): ``[(group label, [checklist, ...]), ...]``. Each checklist carries
-    ``current_number`` (its latest version number, or ``None`` while nothing was recorded)."""
-    from core.models import League
-
-    labels = dict(League.Type.choices)
-    groups: dict[str, list[ChecklistTemplate]] = {}
-    for checklist in ChecklistTemplate.objects.filter(
-        tournament=tournament, archived=False
-    ).annotate(current_number=Max("versions__number")):
-        groups.setdefault(checklist.sport, []).append(checklist)
-    order = sorted(groups, key=lambda t: (t != league.league_type, labels.get(t, t)))
-    return [(f"{labels.get(t, t)} checklists", groups[t]) for t in order]
+def checklist_choices(tournament, league) -> list[ChecklistTemplate]:
+    """The checklists a point of ``league`` can use: the tournament's live ones of the league's
+    sport (ruling 28), by name. Each carries ``current_number`` (its latest version number, or
+    ``None`` while nothing was recorded)."""
+    return list(
+        ChecklistTemplate.objects.filter(
+            tournament=tournament, archived=False, sport=league.league_type
+        )
+        .annotate(current_number=Max("versions__number"))
+        .order_by("name", "pk")
+    )
 
 
 def default_checklist(tournament, league) -> int | None:
@@ -161,9 +158,13 @@ def _clean_name(league, name: str, *, exclude=None) -> str:
 
 
 def _checklist(league, checklist_id) -> ChecklistTemplate:
+    """The live checklist of the league's tournament and sport, else ``PointError``."""
     try:
         return ChecklistTemplate.objects.get(
-            pk=int(checklist_id), tournament_id=league.tournament_id, archived=False
+            pk=int(checklist_id),
+            tournament_id=league.tournament_id,
+            sport=league.league_type,
+            archived=False,
         )
     except TypeError, ValueError, ChecklistTemplate.DoesNotExist:
         raise PointError("Pick a checklist.") from None

@@ -59,7 +59,7 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
         blocks = []
         for league in leagues:
             profile = getattr(league, "inspection_setup", None)
-            groups = points.checklist_choices(self.tournament, league)
+            choices = points.checklist_choices(self.tournament, league)
             mine = []
             for point in all_points:
                 if point.league_id != league.pk:
@@ -88,10 +88,7 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
                     "profile": profile,
                     "robots_fixed": defaults_for(league.league_type).robots_fixed,
                     "points": mine,
-                    "groups": [
-                        (label, [(c.pk, points.checklist_label(c)) for c in checklists])
-                        for label, checklists in groups
-                    ],
+                    "options": [(c.pk, points.checklist_label(c)) for c in choices],
                     "confirm": confirm if confirm.get("abbrev") == league.abbrev else None,
                     "add": add if add.get("abbrev") == league.abbrev else None,
                 }
@@ -128,7 +125,11 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
         ).first()
         if checklist is None:
             return None
-        leagues = [lg for lg in self.leagues() if points.is_inspectable(lg)]
+        leagues = [
+            lg
+            for lg in self.leagues()
+            if points.is_inspectable(lg) and lg.league_type == checklist.sport
+        ]
         existing = [
             (p.pk, f"{p.league.abbrev} · {p.name}")
             for p in InspectionPoint.objects.filter(league__in=leagues, active=True).select_related(
