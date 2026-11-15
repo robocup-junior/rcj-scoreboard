@@ -146,10 +146,8 @@ class Route:
         shared league views both, everything else runs once (``None``)."""
         if self.name in SOCCER_ONLY:
             return (SOCCER,)
-        if self.name in TEAM_PHOTO_ROUTES:
-            return (SOCCER,)
-        if self.name in TEAM_PAGE_ROUTES:
-            return (SOCCER, RESCUE)
+        if self.name in TEAM_PHOTO_ROUTES or self.name in TEAM_PAGE_ROUTES:
+            return (SOCCER,)  # the world's rescue league has no inspection setup
         if self.name in BLOCK_OWNER_ROUTES or self.name == "cabinet:team":
             return (SOCCER, RESCUE)  # a team's folder, in either sport
         if self.name in PORTAL_RESCUE_ONLY:
@@ -211,8 +209,9 @@ SOCCER_ONLY = frozenset(
 # Routes whose league is the one the object (an event block) belongs to, not one in the URL.
 BLOCK_OWNER_ROUTES: frozenset[str] = frozenset()
 
-# The team inspection page and what it posts: the league is the team's, in either sport. A photo's
-# own routes run on soccer only, because the world's one photo is a soccer robot's.
+# The team inspection page and what it posts: the league is the team's. They run on soccer only
+# (the world's rescue league has no inspection setup, the one photo is a soccer robot's); the
+# rescue side is tested in inspection/tests/test_team_page.py.
 TEAM_PAGE_ROUTES = frozenset(
     {
         "inspection:team",
@@ -1014,7 +1013,6 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
     field = FieldFactory(tournament=tournament)
     so.fields.add(field)
     LeagueInspectionFactory(league=so)
-    LeagueInspectionFactory(league=rl, category="rescue_line", robots_per_team=1)
     rl.fields.add(field)
 
     def rescue_stage(stage_type):

@@ -272,7 +272,8 @@ class _RobotScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
 
     def redirect_to_robot(self):
         """Back to the robot's team page."""
-        return redirect(team_url(self.tournament.slug, self.robot.team, self.robot.number))
+        team = Team(pk=self.kwargs["team_pk"])  # only its pk is read: the URL is not looked up
+        return redirect(team_url(self.tournament.slug, team, self.kwargs["number"]))
 
 
 def _save_module(module) -> bool:
