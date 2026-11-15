@@ -472,3 +472,9 @@ def test_the_inspections_tab_links_every_sport_to_the_team_page(
     for team, robots in ((soccer_team, (1, 2)), (rescue_team, (1,))):
         for number in robots:
             assert f"/inspection/teams/{team.pk}/?robot={number}" in page
+
+
+def test_non_ascii_digits_in_the_robot_or_inspection_are_a_404_not_a_500(soccer_inspector, soccer):
+    team = TeamFactory(league=soccer)
+    assert soccer_inspector.get(page_url(team, "²")).status_code == 404
+    assert soccer_inspector.get(page_url(team, 1, inspection="²")).status_code == 404

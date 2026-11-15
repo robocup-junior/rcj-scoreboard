@@ -240,3 +240,13 @@ def test_a_slot_key_the_checklist_does_not_have_makes_a_new_slot(host_client, ed
     host_client.post(edit, data)
     checklist.refresh_from_db()
     assert [s["key"] for s in checklist.photo_slots] == ["front", "front-2", "bottom"]
+
+
+def test_non_ascii_digits_in_the_row_fields_never_500(host_client, edit, checklist):
+    data = editor_data(checklist)
+    data["items-0-pk"] = "²"
+    data["items-0-position"] = "²"
+    assert host_client.post(edit, data).status_code == 400
+    data = editor_data(checklist)
+    data["items-0-position"] = "²"
+    assert host_client.post(edit, data).status_code < 500

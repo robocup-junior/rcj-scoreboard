@@ -378,3 +378,8 @@ def test_setup_links_the_surplus_robots_page(host_client, tournament, soccer):
     )
     assert f'href="{surplus}">Surplus robots' in page
     assert host_client.get(surplus).status_code == 200
+
+
+def test_a_non_ascii_digit_assign_id_is_ignored(host_client, tournament, soccer):
+    response = host_client.get(url("inspection:setup", tournament, "soccer") + "&assign=²")
+    assert response.status_code == 200

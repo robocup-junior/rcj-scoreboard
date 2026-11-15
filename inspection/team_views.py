@@ -9,7 +9,6 @@ teams of the sports where they hold ``inspection.record``.
 """
 
 import datetime
-import re
 from functools import cached_property
 
 from django.contrib import messages
@@ -22,6 +21,7 @@ from django.utils import timezone
 from django.views.generic import TemplateView, View
 
 from core.archive_views import TournamentLockedPostMixin
+from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin
 from core.models import Team, tournament_tz
 from core.nav import safe_next_url
@@ -58,11 +58,6 @@ STATUS_WORDS = {
     "missing": "Not inspected",
     "pregame": "Inspect before the next match",
 }
-_NUMBER = re.compile("[0-9]{1,18}")
-
-
-def _pk(raw) -> int | None:
-    return int(raw) if _NUMBER.fullmatch(str(raw or "")) else None
 
 
 def _form_error_text(form):
@@ -150,7 +145,7 @@ class _TeamMixin(CapabilityRequiredMixin):
     def robot_for(self, raw) -> Robot:
         """Robot ``raw`` of the team within the league's robots per team; anything else 404s.
         An archived tournament is read-only: a GET must not insert rows either."""
-        number = _pk(raw)
+        number = parse_pk(raw)
         if number is None or not 1 <= number <= robots_per_team(self.profile):
             raise Http404("No such robot in this league's inspection setup.")
         if self.tournament.is_archived:
@@ -190,7 +185,7 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
             return self.overview()
         robot = self.robot_for(raw)
         if request.GET.get("inspection"):
-            return self.record_page(robot, _pk(request.GET["inspection"]))
+            return self.record_page(robot, parse_pk(request.GET["inspection"]))
         if request.GET.get("new"):
             key = request.GET.get("occasion", "")
             error = occasion_error(robot, self.profile, key) if key else None
@@ -461,7 +456,7 @@ class RobotClearView(TournamentLockedPostMixin, _TeamMixin, View):
         note = (request.POST.get("clear_note") or "").strip()[:500]
         raw = (request.POST.get("inspection") or "").strip()
         if raw:
-            pk = _pk(raw)
+            pk = parse_pk(raw)
             if pk is None:
                 raise Http404("Inspection not found.")
             inspection = get_object_or_404(robot.inspections, pk=pk)

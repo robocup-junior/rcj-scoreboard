@@ -17,6 +17,7 @@ from django.urls import reverse
 from django.views.generic import TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
+from core.ids import parse_pk
 from inspection import points
 from inspection.hub import InspectionTabMixin
 from inspection.models import (
@@ -120,11 +121,11 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
 
     def _assign_context(self):
         """The "Assign this checklist" pop-over when arriving with ``?assign=<id>``."""
-        raw = self.request.GET.get("assign") or self.request.POST.get("assign_checklist")
-        if not (raw or "").isdigit():
+        pk = parse_pk(self.request.GET.get("assign") or self.request.POST.get("assign_checklist"))
+        if pk is None:
             return None
         checklist = ChecklistTemplate.objects.filter(
-            pk=int(raw), tournament=self.tournament, archived=False
+            pk=pk, tournament=self.tournament, archived=False
         ).first()
         if checklist is None:
             return None

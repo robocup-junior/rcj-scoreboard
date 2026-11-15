@@ -11,6 +11,7 @@ from django import forms
 from django.db import transaction
 from django.forms import formset_factory
 
+from core.ids import parse_pk
 from inspection import photo_slots as slots_lib
 from inspection.checklists import ADDABLE_KINDS, _free_name, add_item, parse_limit, update_item
 from inspection.models import ChecklistItem
@@ -157,7 +158,7 @@ class ChecklistEditor:
     @staticmethod
     def _pk(form):
         raw = form["pk"].value()
-        return int(raw) if str(raw or "").isdigit() else None
+        return parse_pk(raw)
 
     @staticmethod
     def _removed(form) -> bool:
@@ -245,7 +246,10 @@ class ChecklistEditor:
     @staticmethod
     def _position(form) -> int:
         raw = form["position"].value()
-        return int(raw) if str(raw or "").lstrip("-").isdigit() else 10**6
+        try:
+            return int(raw)
+        except TypeError, ValueError:
+            return 10**6
 
     def _kept_slot_rows(self):
         """The slot rows that stay, in the order wanted: ``(posted key, cleaned data)``. A key
