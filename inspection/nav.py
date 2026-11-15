@@ -10,6 +10,7 @@ SITE_CHECKLISTS_LIST = "inspection_site_checklists"
 
 # The Inspections tab's filter (one per sport).
 INSPECTIONS_LIST = "inspection_inspections"
+MODULES_LIST = "inspection_modules"  # soccer's module registry (its saved filter)
 
 # The sports the hub offers. OnStage has no robots to inspect.
 HUB_SPORTS = (League.Type.SOCCER, League.Type.RESCUE)
@@ -18,10 +19,9 @@ HUB_SPORTS = (League.Type.SOCCER, League.Type.RESCUE)
 # robots (in any hub sport).
 HUB_CAPS = (Cap.LEAGUE_CONFIGURE, Cap.INSPECTION_RECORD)
 
-# The tab bar of the hub: (key, label, view name), in tab order. A sport adds tabs of its own
-# (``inspection.sports.ExtraTab``, soccer: Modules) after these. A tab is one view of the Inspection
-# page, so the topbar trail ends at Inspection on every one. Only the first is for inspectors;
-# the others need ``league.configure``.
+# The tab bar of the hub: (key, label, view name), in tab order. A tab is one view of the
+# Inspection page, so the topbar trail ends at Inspection on every one. Only the first is for
+# inspectors; the others need ``league.configure``.
 INSPECTION_TABS = (
     ("inspections", "Inspections", "inspection:hub"),
     ("checklists", "Checklists", "inspection:checklists"),

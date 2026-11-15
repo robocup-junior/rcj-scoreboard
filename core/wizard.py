@@ -24,7 +24,6 @@ from dataclasses import dataclass
 
 from django.urls import reverse
 
-
 DONE = "done"
 SKIPPED = "skipped"
 

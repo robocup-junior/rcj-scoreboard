@@ -2,7 +2,6 @@
 
 import datetime as dt
 import re
-from urllib.parse import quote
 
 import pytest
 from auditlog.models import LogEntry

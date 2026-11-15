@@ -258,11 +258,11 @@ EXPECTED_GATES = {
         "inspection:robot_clear",
     },
     "CapabilityRequiredMixin(SOCCER_MODULES_MANAGE; sport=soccer)": {
-        "soccer:inspection_module_delete",
-        "soccer:inspection_module_edit",
+        "soccer:module_delete",
+        "soccer:module_edit",
     },
     "CapabilityRequiredMixin(GET=INSPECTION_RECORD, POST=SOCCER_MODULES_MANAGE; sport=soccer)": {
-        "soccer:inspection_modules",
+        "soccer:modules",
         "tournament:setup_modules",
     },
     "CapabilityRequiredMixin(VOLUNTEERS_MANAGE; sport=rescue)": {

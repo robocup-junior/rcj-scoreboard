@@ -223,15 +223,7 @@ urlpatterns = [
         name="dashboard_jump_to_match",
     ),
     path("leagues/<str:abbrev>/", include(league_patterns)),
-    path("inspection/modules/", inspection.ModuleRegistryView.as_view(), name="inspection_modules"),
-    path(
-        "inspection/modules/<int:pk>/edit/",
-        inspection.ModuleEditView.as_view(),
-        name="inspection_module_edit",
-    ),
-    path(
-        "inspection/modules/<int:pk>/delete/",
-        inspection.ModuleDeleteView.as_view(),
-        name="inspection_module_delete",
-    ),
+    path("modules/", inspection.ModuleRegistryView.as_view(), name="modules"),
+    path("modules/<int:pk>/edit/", inspection.ModuleEditView.as_view(), name="module_edit"),
+    path("modules/<int:pk>/delete/", inspection.ModuleDeleteView.as_view(), name="module_delete"),
 ]

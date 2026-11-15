@@ -14,7 +14,6 @@ from core.models import League
 from core.sports import SPORTS_BY_KEY, page_sport, stage_url
 from documents.nav import DOCUMENTS_TAB_VIEWS
 from inspection.nav import INSPECTION_TAB_VIEWS
-from inspection.sports import extra_tab_views
 
 
 @dataclass(frozen=True)
@@ -51,11 +50,7 @@ def _stage_crumb(slug, league, pk) -> Crumb | None:
 
 def is_tab_view(view_name: str) -> bool:
     """Whether the page is one tab of the Documents or Inspection page (not a page below it)."""
-    return (
-        view_name in DOCUMENTS_TAB_VIEWS
-        or view_name in INSPECTION_TAB_VIEWS
-        or view_name in extra_tab_views()
-    )
+    return view_name in DOCUMENTS_TAB_VIEWS or view_name in INSPECTION_TAB_VIEWS
 
 
 def trail(match, section, path, league) -> list[Crumb]:

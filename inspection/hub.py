@@ -1,6 +1,6 @@
-"""The inspection hub: one page per sport-neutral tab (Inspections, Checklists, Setup) and the
-tabs a sport adds (soccer: Modules). ``?sport=`` keeps one sport's leagues and its sidebar entry.
-Only the sports of ``HUB_SPORTS`` are in the hub."""
+"""The inspection hub: one page per sport-neutral tab (Inspections, Checklists, Setup).
+``?sport=`` keeps one sport's leagues and its sidebar entry. Only the sports of ``HUB_SPORTS``
+are in the hub."""
 
 import datetime
 
@@ -29,7 +29,7 @@ from inspection.nav import (
     INSPECTIONS_LIST,
     sports_holding,
 )
-from inspection.sports import can_scan, extra_tabs, scan
+from inspection.sports import can_scan, scan
 from inspection.status import STATUSES, inspected_leagues, rows, select
 
 
@@ -47,10 +47,8 @@ def hub_leagues(tournament, sport=""):
 
 
 def tab_bar(request, tournament, staff, sport, active):
-    """The items of ``{% page_tabs %}`` for the tabs the caller may open. The hub's own tabs need
-    ``league.configure`` (an inspector gets the first only); a sport's tab needs its own
-    capability. Used by the hub's views and by a sport's page that is a tab of it."""
-    leagues = list(hub_leagues(tournament, sport))
+    """The items of ``{% page_tabs %}`` for the tabs the caller may open: the first for anyone
+    who inspects, the others need ``league.configure``."""
 
     def holds(cap) -> bool:
         return bool(sports_holding(staff, (cap,), [sport] if sport else HUB_SPORTS))
@@ -61,13 +59,6 @@ def tab_bar(request, tournament, staff, sport, active):
         spec = list(INSPECTION_TABS[:1])
     else:
         spec = []
-    for kind in dict.fromkeys(league.league_type for league in leagues):
-        # A sport's tab is for those who hold its capability in that sport.
-        spec += [
-            (tab.key, tab.label, tab.view_name)
-            for tab in extra_tabs(kind)
-            if sports_holding(staff, (Cap(tab.cap),), [kind])
-        ]
     return tab_items(request, spec, active, keep=("sport",), slug=tournament.slug)
 
 

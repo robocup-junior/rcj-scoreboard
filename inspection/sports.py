@@ -44,7 +44,6 @@ def defaults_for(sport: str) -> SportDefaults:
     return SPORT_DEFAULTS.get(sport, SPORT_DEFAULTS["soccer"])
 
 
-
 def view_prefixes(sport: str | None = None) -> tuple[str, ...]:
     """Every view-name prefix of the inspection pages a sport's own app provides
     (``OccasionKind.view_prefixes``). All registered sports when ``sport`` is None."""

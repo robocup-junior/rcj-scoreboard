@@ -97,7 +97,7 @@ ALLOWED_TEXT: dict[str, str] = {
         "MAC, label, team and robot search in the Modules filter bar (user OK 2026-11-15), "
         "like the other text searches"
     ),
-    "route:soccer:inspection_modules.q": "MAC, label, team and robot search in the Modules filter bar (user OK 2026-11-15)",
+    "route:soccer:modules.q": "MAC, label, team and robot search in the Modules filter bar (user OK 2026-11-15)",
     "tpl:templates/staff/roles.html:staff-known-accounts": (
         f"{_D} D-8 b: the invite takes a new address (anyone); the datalist only suggests known accounts"
     ),
@@ -278,8 +278,8 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         "W3-B5",
         "Module registry: plain grouped team select",
         "form:ModuleForm.team",
-        "route:soccer:inspection_modules.team",
-        "route:soccer:inspection_module_edit.team",
+        "route:soccer:modules.team",
+        "route:soccer:module_edit.team",
         "route:tournament:setup_modules.team",
     ),
     "C-10": _gap(
