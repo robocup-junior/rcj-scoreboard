@@ -341,9 +341,14 @@ def judge(
     Mode = LeagueInspection.Mode
     latest = latest_counting(history, date, occasion, occasion_start)
     blocker = latest if blocking is None else blocking
-    if mode == Mode.EVERY_GAME and recorded is not None and recorded.is_open_conditional:
-        # The occasion's own record, even one made after the occasion's day (a run left over
-        # from yesterday, inspected today), which the history up to ``date`` does not hold.
+    if (
+        mode == Mode.EVERY_GAME
+        and recorded is not None
+        and (recorded.is_open_conditional or recorded.inspection_date > date)
+    ):
+        # The occasion's own record when it is an open Conditional, or when it was made after
+        # the occasion's day (a run left over from yesterday, inspected today): newer than
+        # anything in the history up to ``date``, so it replaces an older open Conditional.
         blocker = recorded
     needs = []
     pregame_inspected = None

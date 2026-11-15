@@ -509,3 +509,21 @@ def test_an_open_conditional_recorded_after_the_runs_day_still_blocks(earlier_pa
     inspection.refresh_from_db()
     assert inspection.cleared_at is not None
     assert KIND.block(run) == []
+
+
+def test_a_pass_recorded_after_the_runs_day_replaces_an_older_open_conditional():
+    """The run's own record, made today for a run left over from yesterday, is newer than an
+    open Conditional from before: a Pass replaces it, as it would on the run's day."""
+    from inspection.service import tournament_today
+
+    tournament, _stage, team, run = _setup("block")
+    run.start_time = timezone.now() - datetime.timedelta(days=1)
+    run.save()
+    robot = RobotFactory(team=team, number=1)
+    today = tournament_today(tournament)
+    old = InspectionFactory(
+        robot=robot, inspection_date=today - datetime.timedelta(days=2), result="conditional"
+    )
+    InspectionCondition.objects.create(inspection=old, text="Tape the battery")
+    InspectionFactory(robot=robot, occasion=KIND.key(run), inspection_date=today)
+    assert KIND.block(run) == []
