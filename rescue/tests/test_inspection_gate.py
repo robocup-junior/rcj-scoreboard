@@ -463,3 +463,21 @@ def test_run_edit_reopens_a_cancelled_run_while_blocked(client):
     html = client.get(url).content.decode()
     status_select = html.split('name="status"')[1].split("</select>")[0]
     assert 'value="ready"' in status_select and 'value="scored"' not in status_select
+
+
+def test_run_edit_gates_a_cleared_start_time_as_today(client):
+    """A POST without a start time saves the run unscheduled, which counts as today."""
+    from inspection.service import tournament_today
+
+    tournament, stage, team, run = _setup("block", mode="daily")
+    yesterday = tournament_today(tournament) - datetime.timedelta(days=1)
+    run.start_time = timezone.now() - datetime.timedelta(days=1)
+    run.save()
+    InspectionFactory(robot=RobotFactory(team=team, number=1), inspection_date=yesterday)
+    _host(client, tournament)
+    data = _edit_data(run, status="scored", score=50)
+    del data["start_time"]
+    resp, _ = _edit(client, tournament, stage, run, data)
+    assert resp.status_code == 400
+    run.refresh_from_db()
+    assert (run.status, run.score) == (RescueRun.Status.PENDING, 0)

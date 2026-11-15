@@ -1141,10 +1141,8 @@ def _posts_play_change(form, data) -> bool:
 
 
 def _posted(form, name, default):
-    """The posted ``name`` as ``form`` cleans it; ``default`` when it is not posted or does not
-    clean (the form reports that itself)."""
-    if name not in form.data:
-        return default
+    """``name`` as ``form`` will save it: the posted value cleaned (a missing one cleans to
+    empty, as in the form); ``default`` when it does not clean (the form reports that itself)."""
     try:
         return form.fields[name].clean(form[name].data)
     except ValidationError:
