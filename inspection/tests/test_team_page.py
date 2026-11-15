@@ -306,10 +306,13 @@ def test_editing_the_slots_does_not_change_a_recorded_inspections_page(soccer_in
     assert 'data-slot="side"' in new and 'data-slot="top"' not in new  # live, nothing recorded
     assert "Team photo" in page  # the recorded inspection asked for one
 
-    # An upload joins today's inspection and fits what that asked, not the checklist as edited.
+    # An upload joins today's inspection when that asked for its slot; a slot of the checklist
+    # as edited waits, unlinked, for a new inspection.
     assert upload(soccer_inspector, team, 1, slot="front").status_code == 302
     upload(soccer_inspector, team, 1, slot="side")
-    assert sorted(Photo.objects.values_list("slot", flat=True)) == ["front", "top"]
+    linked = Photo.objects.filter(robot__number=1, inspection__isnull=False)
+    assert sorted(linked.values_list("slot", flat=True)) == ["front", "top"]
+    assert Photo.objects.get(robot__number=1, slot="side").inspection is None
     upload(soccer_inspector, team, 2, slot="side")
     assert Photo.objects.filter(robot__number=2, slot="side").count() == 1
 
@@ -497,3 +500,26 @@ def test_a_before_each_league_with_no_next_match_offers_no_new_inspection(
     response = soccer_inspector.get(page_url(team, 1, new=1), follow=True)
     assert response.status_code == 200 and not Inspection.objects.exists()
     assert "no upcoming match" in response.content.decode().lower()
+
+
+def test_a_required_slot_added_after_a_record_can_be_filled_on_the_same_day(
+    soccer_inspector, soccer
+):
+    """A new inspection the same day asks for the checklist as edited; its new required slot
+    takes an upload, which joins the new inspection rather than the recorded one."""
+    team = TeamFactory(league=soccer)
+    ask_photos(soccer)
+    upload(soccer_inspector, team, 1, slot="top")
+    assert soccer_inspector.post(page_url(team), {"robot": 1, **FULL_PASS}).status_code == 302
+    recorded = Inspection.objects.get(robot__number=1)
+    ask_photos(soccer, [{"key": "side", "label": "Side", "required": True}], team_photo=False)
+
+    assert soccer_inspector.post(page_url(team), {"robot": 1, **FULL_PASS}).status_code == 400
+    assert upload(soccer_inspector, team, 1, slot="side").status_code == 302
+    side = Photo.objects.get(slot="side")
+    assert side.inspection is None  # not part of what the recorded inspection asked
+    assert soccer_inspector.post(page_url(team), {"robot": 1, **FULL_PASS}).status_code == 302
+    side.refresh_from_db()
+    assert side.inspection_id == recorded.pk  # the same-day record, re-recorded
+    recorded.refresh_from_db()
+    assert [s["key"] for s in recorded.checklist_version.photo_slots] == ["side"]
