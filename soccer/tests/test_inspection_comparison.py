@@ -1,4 +1,5 @@
 """Frozen definitions compared with a checklist as it is now (screen H)."""
+from inspection.tests.factories import FULL_PASS, robot_url
 
 # ruff: noqa: F811 -- imported pytest fixtures are requested by name
 

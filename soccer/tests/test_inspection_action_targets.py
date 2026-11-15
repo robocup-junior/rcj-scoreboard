@@ -9,10 +9,14 @@ from django.urls import reverse
 from core.models import tournament_tz
 from core.tests.factories import TeamFactory
 from inspection.service import clear_open_conditional, tournament_today
-from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
+from inspection.tests.factories import (
+    InspectionFactory,
+    LeagueInspectionFactory,
+    RobotFactory,
+    robot_url,
+)
 from soccer.inspection_gate import KIND
 from soccer.tests.factories import MatchFactory
-from soccer.tests.test_inspection_views import robot_url
 
 
 def clear_url(team):

@@ -10,40 +10,35 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from PIL import Image
 
-from core.models import StaffGrant
-from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
+from core.tests.factories import LeagueFactory, TeamFactory
 from inspection import photos
 from inspection.models import ChecklistTemplate, Photo
-from inspection.nav import team_url
 from inspection.photos import ROBOT_PHOTO_THUMB_EDGE
 from inspection.service import tournament_today
-from inspection.tests.factories import LeagueInspectionFactory, PhotoFactory, RobotFactory
-from inspection.tests.test_photos import _gps_jpeg, _pixels_equal, _png, _upload
+from inspection.tests.factories import (
+    PhotoFactory,
+    RobotFactory,
+    gps_jpeg,
+    pixels_equal,
+    png,
+    robot_url,
+)
+from inspection.tests.factories import upload as make_upload
 
 pytestmark = pytest.mark.django_db
 
 
 @pytest.fixture(autouse=True)
-def media_root(settings, tmp_path):
-    settings.MEDIA_ROOT = tmp_path
-    return tmp_path
+def _media(media_root):
+    """Every test here writes photos: keep them out of the real media folder."""
 
 
 @pytest.fixture
-def team(league):
-    LeagueInspectionFactory(league=league, robots_per_team=1)
+def team(league, profile):
     checklist = ChecklistTemplate.objects.get(tournament=league.tournament)
     checklist.team_photo = True
     checklist.save()
     return TeamFactory(league=league)
-
-
-@pytest.fixture
-def inspector_client(client, tournament):
-    user = UserFactory()
-    StaffGrant.objects.create(user=user, tournament=tournament, role="soccer.inspector")
-    client.force_login(user)
-    return client
 
 
 def _url(team, name, **extra):
@@ -57,10 +52,6 @@ def _post(client, team, upload=None, robot=1, follow=False, **extra):
     if robot:
         data["robot"] = robot
     return client.post(_url(team, "photo_upload"), data, follow=follow)
-
-
-def _page(team, robot=1, **query):
-    return team_url(team.league.tournament.slug, team, robot, **query)
 
 
 class TestUploadAndServe:
@@ -83,7 +74,7 @@ class TestUploadAndServe:
         upload.seek(0)
         resp = _post(inspector_client, team, upload)
         assert resp.status_code == 302
-        assert resp["Location"] == _page(team)
+        assert resp["Location"] == robot_url(team)
         photo = Photo.objects.get(robot=team.robots.get(number=1))
         assert photo.team is None
         assert photo.photo_date == tournament_today(team.league.tournament)
@@ -144,7 +135,7 @@ class TestUploadAndServe:
         _post(inspector_client, team)
         _post(inspector_client, team)
         _post(inspector_client, team, robot=None)
-        page = inspector_client.get(_page(team)).content.decode()
+        page = inspector_client.get(robot_url(team)).content.decode()
         older, newest = Photo.objects.filter(robot__isnull=False).order_by("pk")
         assert _url(team, "photo_image", photo_pk=newest.pk) + "?variant=thumb" in page
         assert page.index("data-photo-newest") < page.index("data-photo-older-box")
@@ -244,7 +235,7 @@ class TestUploadAndServe:
         _post(inspector_client, team)
         photo = Photo.objects.get()
         resp = inspector_client.post(_url(team, "photo_delete", photo_pk=photo.pk), follow=True)
-        assert resp.redirect_chain[-1][0] == _page(team)
+        assert resp.redirect_chain[-1][0] == robot_url(team)
         assert "Photo deleted." in resp.content.decode()
         assert not Photo.objects.exists()
 
@@ -290,7 +281,7 @@ class TestStorageCleanup:
 
 
 def test_photo_forms_offer_a_camera_field_and_a_plain_file_field(inspector_client, team):
-    page = inspector_client.get(_page(team)).content.decode()
+    page = inspector_client.get(robot_url(team)).content.decode()
     # The team photo block and the robot's: each form has a camera field and a plain file field.
     assert page.count('capture="environment"') == 2
     assert page.count("data-photo-input") == 4

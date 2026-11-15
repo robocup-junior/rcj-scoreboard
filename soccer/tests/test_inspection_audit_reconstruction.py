@@ -31,10 +31,9 @@ from inspection.models import (
     InspectionResult,
     Robot,
 )
-from inspection.nav import team_url
 from inspection.service import tournament_today
 from inspection.tests.editor import editor_data
-from inspection.tests.factories import LeagueInspectionFactory, RobotFactory
+from inspection.tests.factories import LeagueInspectionFactory, RobotFactory, robot_url
 from soccer.inspection_gate import KIND
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory
@@ -76,10 +75,6 @@ def url(name, tournament, **kw):
     else:
         name = f"soccer:{name}"
     return reverse(name, kwargs={"slug": tournament.slug, **kw})
-
-
-def robot_url(team, number=1):
-    return team_url(team.league.tournament.slug, team, number)
 
 
 def staff_client(tournament, role):

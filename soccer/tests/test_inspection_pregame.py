@@ -6,15 +6,20 @@ from urllib.parse import quote
 import pytest
 from django.urls import reverse
 
-from core.models import StaffGrant, tournament_tz
-from core.tests.factories import TeamFactory, UserFactory
+from core.models import tournament_tz
+from core.tests.factories import TeamFactory
 from inspection.models import Inspection, InspectionPoint
 from inspection.service import tournament_today
-from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
+from inspection.tests.factories import (
+    FULL_PASS,
+    InspectionFactory,
+    LeagueInspectionFactory,
+    RobotFactory,
+    robot_url,
+)
 from soccer.inspection_gate import KIND, pregame_matches_today
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory
-from soccer.tests.test_inspection_views import FULL_PASS, robot_url
 from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
@@ -32,14 +37,6 @@ def team(league, profile):
     team = TeamFactory(league=league)
     RobotFactory(team=team, number=1)
     return team
-
-
-@pytest.fixture
-def inspector_client(client, tournament):
-    user = UserFactory()
-    StaffGrant.objects.create(user=user, tournament=tournament, role="soccer.inspector")
-    client.force_login(user)
-    return client
 
 
 def two_matches(stage, team):

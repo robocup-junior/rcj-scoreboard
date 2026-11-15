@@ -11,36 +11,28 @@ from django.urls import reverse
 
 from core.models import StaffGrant
 from core.roles import CAP_LABELS, Cap
-from core.tests.factories import TeamFactory, UserFactory
+from core.tests.factories import UserFactory
 from inspection.models import (
     Inspection,
     InspectionCondition,
     InspectionResult,
 )
 from inspection.tests.factories import (
+    FULL_PASS,
     InspectionFactory,
     LeagueInspectionFactory,
     RobotFactory,
+    html,
+    robot_url,
 )
 from soccer.inspection_gate import KIND
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory
-from soccer.tests.test_inspection_views import FULL_PASS, robot_url
 
 pytestmark = pytest.mark.django_db
 
 FAIL_BODY = {**FULL_PASS, "result": "fail", "crit_handle": "false", "notes": "bent handle"}
 CONDITIONAL_BODY = {**FULL_PASS, "result": "conditional", "conditions": "Tape the handle"}
-
-
-@pytest.fixture
-def profile(league):
-    return LeagueInspectionFactory(league=league, category="infrared", robots_per_team=1)
-
-
-@pytest.fixture
-def team(league):
-    return TeamFactory(league=league)
 
 
 def client_as(client, tournament, role):
@@ -61,10 +53,6 @@ def anyone(request, client, tournament, host_client):
 @pytest.fixture
 def inspector(client, tournament):
     return client_as(client, tournament, "soccer.inspector")
-
-
-def html(response):
-    return response.content.decode()
 
 
 def record_url(team, inspection, **query):

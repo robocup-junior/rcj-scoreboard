@@ -13,12 +13,13 @@ from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
 from inspection.checklists import seed_checklist
 from inspection.models import Inspection, InspectionPoint, LeagueInspection
 from inspection.tests.factories import (
+    FULL_PASS,
     InspectionFactory,
     LeagueInspectionFactory,
     RobotFactory,
     plain_checklist,
+    robot_url,
 )
-from soccer.tests.test_inspection_views import FULL_PASS, robot_url
 
 pytestmark = pytest.mark.django_db
 

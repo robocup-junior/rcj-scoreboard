@@ -8,34 +8,21 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from PIL import Image
 
-from core.models import StaffGrant
-from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
-from inspection.models import ChecklistTemplate, Inspection, LeagueInspection, Photo
+from core.tests.factories import LeagueFactory, TeamFactory
+from inspection.models import ChecklistTemplate, Inspection, Photo
 from inspection.nav import team_url
 from inspection.service import tournament_today
 from inspection.tests.factories import (
+    FULL_PASS,
     InspectionFactory,
     InspectionPointFactory,
     LeagueInspectionFactory,
     PhotoFactory,
     RobotFactory,
+    staff_client,
 )
 
 pytestmark = pytest.mark.django_db
-
-FULL_PASS = {
-    "crit_dimensions_ok": "true",
-    "crit_ball_zone_ok": "true",
-    "crit_weight_g": "1490",
-    "crit_no_ir_emission": "true",
-    "crit_voltage_v": "12",
-    "crit_top_marker": "true",
-    "crit_handle": "true",
-    "crit_kicker_compliant": "yes",
-    "crit_colors_ok": "true",
-    "result": "pass",
-    "notes": "",
-}
 
 
 @pytest.fixture(autouse=True)
@@ -76,16 +63,9 @@ def ask_photos(league, slots=None, *, team_photo=True):
     return checklist
 
 
-def grant(client, tournament, role):
-    user = UserFactory()
-    StaffGrant.objects.create(user=user, tournament=tournament, role=role)
-    client.force_login(user)
-    return client
-
-
 @pytest.fixture
 def soccer_inspector(client, tournament):
-    return grant(client, tournament, "soccer.inspector")
+    return staff_client(client, tournament, "soccer.inspector")
 
 
 def page_url(team, robot=None, **query):
@@ -113,7 +93,7 @@ def upload(client, team, robot=None, name="robot.png", slot=None):
 def test_rescue_inspector_cannot_open_soccer_team(client, tournament, soccer, rescue):
     soccer_team = TeamFactory(league=soccer)
     rescue_team = TeamFactory(league=rescue)
-    grant(client, tournament, "rescue.inspector")
+    staff_client(client, tournament, "rescue.inspector")
     assert client.get(page_url(soccer_team)).status_code == 403
     assert client.get(page_url(soccer_team, 1, new=1)).status_code == 403
     assert client.post(page_url(soccer_team), {"robot": 1, **FULL_PASS}).status_code == 403
@@ -123,7 +103,7 @@ def test_rescue_inspector_cannot_open_soccer_team(client, tournament, soccer, re
 
 def test_rescue_single_robot_has_no_picker(client, tournament, rescue):
     team = TeamFactory(league=rescue)
-    grant(client, tournament, "rescue.inspector")
+    staff_client(client, tournament, "rescue.inspector")
     page = client.get(page_url(team)).content.decode()
     assert "The robot" in page
     assert "Robot 1" not in page and "Rename" not in page
@@ -426,7 +406,7 @@ def test_conditional_keeps_its_conditions_and_the_committee_clears_them(
     assert "Tape the handle" in page and "Clear conditions" not in page
     clear = reverse("inspection:robot_clear", kwargs={"slug": tournament.slug, "team_pk": team.pk})
     assert soccer_inspector.post(clear, {"robot": 1, "clear_note": "ok"}).status_code == 403
-    grant(client, tournament, "soccer.committee")
+    staff_client(client, tournament, "soccer.committee")
     assert "Clear conditions" in client.get(page_url(team)).content.decode()
     assert client.post(clear, {"robot": 1, "clear_note": "Taped"}).status_code == 302
     inspection.refresh_from_db()
@@ -458,7 +438,7 @@ def test_the_inspection_of_an_earlier_day_cannot_be_changed(soccer_inspector, so
 
 def test_archived_tournament_refuses_writes_but_shows_the_page(client, tournament, soccer):
     team = TeamFactory(league=soccer)
-    inspector = grant(client, tournament, "soccer.inspector")
+    inspector = staff_client(client, tournament, "soccer.inspector")
     InspectionFactory(robot=RobotFactory(team=team, number=1))
     PhotoFactory(robot=None, team=team)
     tournament.is_archived = True
@@ -470,15 +450,15 @@ def test_archived_tournament_refuses_writes_but_shows_the_page(client, tournamen
 
 def test_a_league_without_points_has_no_team_page(client, tournament):
     league = LeagueFactory(tournament=tournament)
-    LeagueInspection.objects.create(league=league, robots_per_team=1)
+    LeagueInspectionFactory(league=league, robots_per_team=1, mode=None)
     InspectionPointFactory(league=league)
     team = TeamFactory(league=LeagueFactory(tournament=tournament, abbrev="NO"))
-    grant(client, tournament, "soccer.inspector")
+    staff_client(client, tournament, "soccer.inspector")
     assert client.get(page_url(team)).status_code == 404
 
 
 def test_a_rescue_inspector_sees_no_soccer_modules_tab(client, tournament, soccer, rescue):
-    grant(client, tournament, "rescue.inspector")
+    staff_client(client, tournament, "rescue.inspector")
     response = client.get(reverse("inspection:hub", kwargs={"slug": tournament.slug}))
     assert [tab["label"] for tab in response.context["tabs"]] == ["Inspections"]
 

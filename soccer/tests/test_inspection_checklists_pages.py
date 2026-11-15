@@ -10,11 +10,12 @@ from inspection.library import import_bundled
 from inspection.models import ChecklistTemplate, Inspection, InspectionPoint
 from inspection.tests.editor import editor_data
 from inspection.tests.factories import (
+    FULL_PASS,
     InspectionPointFactory,
     LeagueInspectionFactory,
     plain_checklist,
+    robot_url,
 )
-from soccer.tests.test_inspection_views import FULL_PASS, robot_url
 
 pytestmark = pytest.mark.django_db
 

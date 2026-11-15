@@ -10,8 +10,8 @@ from decimal import Decimal
 import pytest
 from django.urls import reverse
 
-from core.models import League, StaffGrant
-from core.tests.factories import TeamFactory, UserFactory
+from core.models import League
+from core.tests.factories import TeamFactory
 from inspection.criteria import (
     BATTERY,
     BOOL,
@@ -24,8 +24,7 @@ from inspection.criteria import (
 from inspection.forms import build_inspection_form_class
 from inspection.library import bundled, import_bundled
 from inspection.models import Inspection, InspectionResult, LeagueInspection
-from inspection.nav import team_url
-from inspection.tests.factories import LeagueInspectionFactory, criteria_for
+from inspection.tests.factories import LeagueInspectionFactory, criteria_for, robot_url
 from tests.audit_guard import unlogged_writes
 
 ENTRY = ("entry_sk", "entry_ir")
@@ -39,14 +38,6 @@ SHARED_KEYS = [
     "battery_ok",
     "not_22_robot",
 ]
-
-
-@pytest.fixture
-def inspector_client(client, tournament):
-    user = UserFactory()
-    StaffGrant.objects.create(user=user, tournament=tournament, role="soccer.inspector")
-    client.force_login(user)
-    return client
 
 
 def crit(category, key):
@@ -418,10 +409,8 @@ class TestPages:
     def test_record_and_review_an_entry_robot(self, inspector_client, league):
         LeagueInspectionFactory(league=league, category="entry_sk", robots_per_team=1)
         team = TeamFactory(league=league)
-        url = team_url(league.tournament.slug, team, 1)
-        page = inspector_client.get(
-            team_url(league.tournament.slug, team, 1, new=1)
-        ).content.decode()
+        url = robot_url(team, 1)
+        page = inspector_client.get(robot_url(team, 1, new=1)).content.decode()
         assert "Not a 2v2 robot" in page and "Entry rules 8.5.1" in page
         data = {
             "crit_battery_v_cell_type": "lipo",
@@ -439,22 +428,18 @@ class TestPages:
 
         # A recorded inspection is shown read-only (IN-04.ro-1), the inspector's inputs as given.
         record = Inspection.objects.get()
-        again = inspector_client.get(
-            team_url(league.tournament.slug, team, 1, inspection=record.pk)
-        ).content.decode()
+        again = inspector_client.get(robot_url(team, 1, inspection=record.pk)).content.decode()
         assert 'name="crit_battery_v_cells"' not in again and "2 x LiPo" in again
         yesterday = record.inspection_date - datetime.timedelta(days=1)
         with unlogged_writes("test data: the inspection is moved to yesterday"):
             Inspection.objects.update(inspection_date=yesterday)
-        history = inspector_client.get(
-            team_url(league.tournament.slug, team, 1, inspection=record.pk)
-        ).content.decode()
+        history = inspector_client.get(robot_url(team, 1, inspection=record.pk)).content.decode()
         assert "2 x LiPo" in history and "7.40 V nominal" in history
 
     def test_measured_battery_roundtrips(self, inspector_client, league):
         LeagueInspectionFactory(league=league, category="entry_ir", robots_per_team=1)
         team = TeamFactory(league=league)
-        url = team_url(league.tournament.slug, team, 1)
+        url = robot_url(team, 1)
         data = {
             "crit_battery_v_measured": "12.60",
             "crit_battery_v_cell_type": "lipo",
@@ -464,11 +449,8 @@ class TestPages:
         battery = InspectionResult.objects.get(criterion_key="battery_v")
         assert (battery.value_number, battery.passed) == (Decimal("12.60"), True)
         record = Inspection.objects.get()
-        again = inspector_client.get(
-            team_url(league.tournament.slug, team, 1, inspection=record.pk)
-        ).content.decode()
+        again = inspector_client.get(robot_url(team, 1, inspection=record.pk)).content.decode()
         assert 'name="crit_battery_v_measured"' not in again and "12.60" in again
-        fresh = inspector_client.get(
-            team_url(league.tournament.slug, team, 1, new=1)
-        ).content.decode()  # IN-04.ro-4: empty
+        # IN-04.ro-4: empty
+        fresh = inspector_client.get(robot_url(team, 1, new=1)).content.decode()
         assert 'name="crit_battery_v_measured"' in fresh and 'value="12.60"' not in fresh

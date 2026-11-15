@@ -8,13 +8,18 @@ import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
 
-from core.models import StaffGrant, Team
+from core.models import Team
 from core.roles import ROLES, Cap
 from core.tests.factories import TeamFactory, UserFactory
 from inspection.models import Inspection, LeagueInspection
-from inspection.nav import team_url
 from inspection.service import tournament_today
-from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
+from inspection.tests.factories import (
+    InspectionFactory,
+    LeagueInspectionFactory,
+    RobotFactory,
+    robot_url,
+    staff_client,
+)
 from soccer.inspection_gate import KIND
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory
@@ -322,15 +327,9 @@ class TestCommitteeClear:
         )
         return client.post(url, {"robot": 1, "inspection": inspection.pk, **body})
 
-    def inspector(self, client, tournament):
-        user = UserFactory()
-        StaffGrant.objects.create(user=user, tournament=tournament, role="soccer.inspector")
-        client.force_login(user)
-        return client
-
     def test_inspector_is_refused(self, client, setup):
         inspection, _ = conditional(setup.home_team)
-        self.inspector(client, setup.stage.league.tournament)
+        staff_client(client, setup.stage.league.tournament, "soccer.inspector")
         resp = self.clear(client, setup, setup.home_team, inspection, clear_note="ok")
         assert resp.status_code == 403
         inspection.refresh_from_db()
@@ -363,15 +362,12 @@ class TestCommitteeClear:
         inspection, _ = conditional(setup.home_team)
         with mock.patch("core.archive_views.lock_tournament") as lock:
             self.clear(host_client, setup, setup.home_team, inspection, clear_note="ok")
-            host_client.post(
-                team_url(setup.stage.league.tournament.slug, setup.home_team, 1), {"robot": 1}
-            )
+            host_client.post(robot_url(setup.home_team), {"robot": 1})
         assert lock.call_count == 2
 
     def test_robot_page_shows_the_open_conditions_and_form(self, host_client, setup):
         conditional(setup.home_team)
-        robot_url = team_url(setup.stage.league.tournament.slug, setup.home_team, 1)
-        page = host_client.get(robot_url).content.decode()
+        page = host_client.get(robot_url(setup.home_team)).content.decode()
         assert "Open conditions" in page and "Clear conditions" in page
         assert page.count('id="open-conditions-1"') == 1  # one panel, not two
 
@@ -380,8 +376,7 @@ class TestCommitteeClear:
         profile.on_missing = "warn"
         profile.save()
         conditional(setup.home_team)
-        robot_url = team_url(setup.stage.league.tournament.slug, setup.home_team, 1)
-        page = host_client.get(robot_url).content.decode()
+        page = host_client.get(robot_url(setup.home_team)).content.decode()
         assert "Open conditions" in page and "may not play" not in page
 
 

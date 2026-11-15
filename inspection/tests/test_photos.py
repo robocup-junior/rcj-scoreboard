@@ -12,7 +12,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import transaction
-from PIL import Image, ImageChops
+from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 
 from inspection.models import Photo
@@ -23,7 +23,8 @@ from inspection.photos import (
     strip_metadata,
     validate_original,
 )
-from inspection.tests.factories import PhotoFactory
+from inspection.tests.factories import PhotoFactory, gps_jpeg, pixels_equal, png
+from inspection.tests.factories import upload as make_upload
 
 pytestmark = pytest.mark.django_db
 
@@ -34,37 +35,7 @@ def media_root(settings, tmp_path):
     return tmp_path
 
 
-def _upload(image, name="robot.png", fmt="PNG", **save_kwargs):
-    buf = io.BytesIO()
-    image.save(buf, format=fmt, **save_kwargs)
-    return SimpleUploadedFile(name, buf.getvalue(), content_type=f"image/{fmt.lower()}")
-
-
-def _png(name="robot.png"):
     return _upload(Image.new("RGB", (10, 10), "red"), name)
-
-
-def _gps_jpeg(orientation=1):
-    """A noisy JPEG carrying GPS, camera make and (optionally) orientation EXIF, plus a comment."""
-    image = Image.effect_noise((64, 48), 80).convert("RGB")
-    exif = Image.Exif()
-    exif[0x010F] = "SecretCam"
-    if orientation != 1:
-        exif[0x0112] = orientation
-    exif.get_ifd(0x8825).update({1: "N", 2: (48.0, 51.0, 24.0), 3: "E", 4: (2.0, 17.0, 40.0)})
-    buf = io.BytesIO()
-    image.save(buf, "JPEG", exif=exif, comment=b"hello", quality=90)
-    return buf.getvalue()
-
-
-def _pixels_equal(a: bytes, b: bytes) -> bool:
-    with Image.open(io.BytesIO(a)) as x, Image.open(io.BytesIO(b)) as y:
-        return (
-            x.size == y.size
-            and ImageChops.difference(x.convert("RGB"), y.convert("RGB")).getbbox() is None
-        )
-
-
 class TestOriginalAndThumbnail:
     def test_validate_original_accepts_and_leaves_bytes(self):
         upload = _upload(Image.new("RGB", (40, 30), "red"), "a.jpg", "JPEG")
