@@ -455,6 +455,9 @@ COMMANDS = {
     "import_catigoal": "refused: commit_plan raises ImportConflict (TestCatigoal)",
     "import_cms": "refused: CommandError (rescue/tests/test_import_cms.py)",
     "seed_demo": "refused: CommandError (soccer/tests/test_seed_demo_command.py)",
+    "seed_inspection_demo": (
+        "refused: CommandError on an archived tournament (inspection/tests/test_seed_demo.py)"
+    ),
     "seed_onboarding_demo": (
         "refused: DEBUG-only command rejects archived demo tournaments before rebuilding them "
         "(core/management/commands/seed_onboarding_demo.py)"

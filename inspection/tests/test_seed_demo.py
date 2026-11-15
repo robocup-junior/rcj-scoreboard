@@ -37,6 +37,15 @@ def test_refuses_without_debug():
         call_command("seed_inspection_demo", slug=tournament.slug)
 
 
+def test_refuses_an_archived_tournament():
+    tournament, *_ = seeded_tournament()
+    tournament.is_archived = True
+    tournament.save()
+    with pytest.raises(CommandError, match="archived"):
+        call_command("seed_inspection_demo", slug=tournament.slug, force=True)
+    assert counts(tournament)["inspections"] == 0
+
+
 def test_seeds_statuses_and_rerun_adds_nothing(capsys):
     tournament, soccer, _rescue = seeded_tournament()
     call_command("seed_inspection_demo", slug=tournament.slug, force=True)

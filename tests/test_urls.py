@@ -179,6 +179,7 @@ EXPECTED_GATES = {
         "rescue:stage_run_judge_line",
         "rescue:stage_run_judge_maze",
         "rescue:stage_run_judge_simulation",
+        "rescue:stage_run_inspection_confirm",
         "rescue:stage_technical_challenge",
     },
     "CapabilityRequiredMixin(RESULTS_ENTER; sport=soccer)": {
