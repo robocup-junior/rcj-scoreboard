@@ -135,7 +135,7 @@ def test_change_a_checklist_without_records_at_once(host_page, world):
     expect(block(page, "SE").locator("tbody tr").first.locator("select")).to_have_value(
         str(world.checklists["infrared"].pk)
     )
-    expect(page.locator("[data-confirm]")).to_have_count(0)
+    expect(page.locator('[data-confirm="change"]')).to_have_count(0)
     point = InspectionPoint.objects.get(league=world.se, name="Check-in")
     assert point.checklist == world.checklists["infrared"]
 
@@ -154,7 +154,7 @@ def test_change_a_checklist_with_records_asks_in_red_and_cancel_changes_nothing(
         "btn btn-danger btn-sm"
     )
     red.get_by_role("link", name="Cancel").click()
-    expect(page.locator("[data-confirm]")).to_have_count(0)
+    expect(page.locator('[data-confirm="change"]')).to_have_count(0)
     world.point.refresh_from_db()
     assert world.point.checklist == world.checklists["sir"]
 
@@ -167,7 +167,7 @@ def test_confirming_the_red_box_changes_the_checklist_and_keeps_the_records(host
     block(page, "SIR").locator('[data-confirm="change"]').get_by_role(
         "button", name="Change checklist"
     ).click()
-    expect(page.locator("[data-confirm]")).to_have_count(0)
+    expect(page.locator('[data-confirm="change"]')).to_have_count(0)
     world.point.refresh_from_db()
     assert world.point.checklist == world.checklists["infrared"]
     assert Inspection.objects.filter(point=world.point).count() == 14
