@@ -29,7 +29,7 @@ from core.nav_sections import SHARED_NAMESPACES, resolve_section
 from core.roles import Cap
 from core.scopes import is_linked_referee, staff_snapshot, tournaments_visible_to
 from core.sports import STAGES_PREFETCH, page_sport, sport_tree
-from inspection.nav import HUB_SPORTS
+from inspection.nav import sports_holding
 from inspection.sports import extra_tab_views
 
 logger = logging.getLogger(__name__)
@@ -138,11 +138,11 @@ def my_inspections_url(snapshot, slug) -> str | None:
     """The sidebar's "My inspections": the Inspections tab with Due today on, for someone who
     inspects robots in a sport but configures no leagues there (the committee and host reach
     the tab through the sport's Inspection tool). One sport narrows the tab to it."""
+    configuring = sports_holding(snapshot, (Cap.LEAGUE_CONFIGURE,))
     sports = [
         sport
-        for sport in HUB_SPORTS
-        if Cap.INSPECTION_RECORD in snapshot.caps(sport=sport)
-        and Cap.LEAGUE_CONFIGURE not in snapshot.caps(sport=sport)
+        for sport in sports_holding(snapshot, (Cap.INSPECTION_RECORD,))
+        if sport not in configuring
     ]
     if snapshot.everything or not sports:
         return None

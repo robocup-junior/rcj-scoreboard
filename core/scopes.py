@@ -212,14 +212,21 @@ def can(
     return cap in snapshot.caps(league, sport)
 
 
-def leagues_with(user_or_token, tournament: Tournament, cap: Cap) -> QuerySet[League]:
-    """The tournament's leagues in which the caller holds ``cap``."""
+def leagues_for(
+    user_or_token, tournament: Tournament, cap: Cap, sport: str | None = None, reviewer_caps=()
+) -> QuerySet[League]:
+    """The tournament's leagues (of ``sport`` if given) in which the caller holds ``cap``.
+
+    Hosts and site admins hold every capability, so they get every league. A ``cap`` in
+    ``reviewer_caps`` is one a reviewer row grants in its league (documents), so the reviewer
+    lookup is made."""
     leagues = League.objects.filter(tournament=tournament)
-    snapshot = staff_snapshot(user_or_token, tournament)
+    if sport:
+        leagues = leagues.filter(league_type=sport)
+    snapshot = staff_snapshot(user_or_token, tournament, with_reviews=cap in reviewer_caps)
     if snapshot.everything:
         return leagues
-    ids = [lg.pk for lg in leagues if cap in snapshot.caps(lg)]
-    return leagues.filter(pk__in=ids)
+    return leagues.filter(pk__in=[lg.pk for lg in leagues if cap in snapshot.caps(lg)])
 
 
 # ---------------------------------------------------------------------------

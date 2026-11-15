@@ -20,9 +20,15 @@ from core.saved_filters import (
     resolve_filters,
     sport_key,
 )
+from core.scopes import leagues_for
 from core.ui import tab_items
-from inspection.nav import HUB_CAPS, HUB_SPORTS, INSPECTION_TABS, INSPECTIONS_LIST
-from inspection.scope import leagues_for
+from inspection.nav import (
+    HUB_CAPS,
+    HUB_SPORTS,
+    INSPECTION_TABS,
+    INSPECTIONS_LIST,
+    sports_holding,
+)
 from inspection.sports import can_scan, extra_tabs, scan
 from inspection.status import STATUSES, inspected_leagues, rows, select
 
@@ -47,8 +53,7 @@ def tab_bar(request, tournament, staff, sport, active):
     leagues = list(hub_leagues(tournament, sport))
 
     def holds(cap) -> bool:
-        sports = [sport] if sport else HUB_SPORTS
-        return staff.everything or any(cap in staff.caps(None, kind) for kind in sports)
+        return bool(sports_holding(staff, (cap,), [sport] if sport else HUB_SPORTS))
 
     if holds(Cap.LEAGUE_CONFIGURE):
         spec = list(INSPECTION_TABS)
@@ -61,7 +66,7 @@ def tab_bar(request, tournament, staff, sport, active):
         spec += [
             (tab.key, tab.label, tab.view_name)
             for tab in extra_tabs(kind)
-            if staff.everything or Cap(tab.cap) in staff.caps(None, kind)
+            if sports_holding(staff, (Cap(tab.cap),), [kind])
         ]
     return tab_items(request, spec, active, keep=("sport",), slug=tournament.slug)
 
@@ -76,9 +81,7 @@ class InspectionScopeMixin(CapabilityRequiredMixin):
     allowed_caps = (Cap.LEAGUE_CONFIGURE,)
 
     def has_required_role(self, user, tournament) -> bool:
-        return self.staff.everything or any(
-            cap in self.staff.caps(None, sport) for sport in HUB_SPORTS for cap in self.allowed_caps
-        )
+        return bool(sports_holding(self.staff, self.allowed_caps))
 
     @cached_property
     def sport(self) -> str:
@@ -128,17 +131,11 @@ class HubView(InspectionTabMixin, TemplateView):
     allowed_caps = HUB_CAPS
 
     def allowed_sports(self) -> list[str]:
-        return [
-            sport
-            for sport in HUB_SPORTS
-            if self.staff.everything or any(cap in self.staff.caps(None, sport) for cap in HUB_CAPS)
-        ]
+        return sports_holding(self.staff, HUB_CAPS)
 
     def is_inspector(self) -> bool:
         """Holds an inspection capability but configures no inspections."""
-        return not self.staff.everything and not any(
-            Cap.LEAGUE_CONFIGURE in self.staff.caps(None, sport) for sport in HUB_SPORTS
-        )
+        return not sports_holding(self.staff, (Cap.LEAGUE_CONFIGURE,))
 
     def scoped_leagues(self) -> list:
         """The leagues of the caller's sports (``?sport=``) where an inspection capability is held."""

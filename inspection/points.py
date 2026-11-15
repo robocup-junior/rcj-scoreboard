@@ -38,15 +38,15 @@ def records_of(point: InspectionPoint) -> int:
 
 
 def default_robots_per_team(league) -> int:
-    """Robots per team a profile made now starts with: the league type's fixed number, else
-    the catalog's for this league, else the sport's default."""
-    fixed = LeagueInspection.default_robots_per_team_for_league_type(league.league_type)
-    if fixed is not None:
-        return fixed
+    """Robots per team a profile made now starts with: the sport's number when it fixes one,
+    else the catalog's for this league, else the sport's default."""
+    defaults = defaults_for(league.league_type)
+    if defaults.robots_fixed:
+        return defaults.robots_per_team
     entry = catalog_entry_for(league)
     if entry is not None and entry.robots_per_team:
         return entry.robots_per_team
-    return defaults_for(league.league_type)[0]
+    return defaults.robots_per_team
 
 
 def clean_robots(raw) -> int:
@@ -181,7 +181,7 @@ def add_point(league, *, name, moment, checklist_id) -> InspectionPoint:
         LeagueInspection.objects.create(
             league=league,
             robots_per_team=default_robots_per_team(league),
-            on_missing=defaults_for(league.league_type)[1],
+            on_missing=defaults_for(league.league_type).on_missing,
         )
     last = InspectionPoint.objects.filter(league=league).aggregate(last=Max("order"))["last"]
     point = InspectionPoint(

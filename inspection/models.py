@@ -51,10 +51,6 @@ class LeagueInspection(models.Model):
         ),
         League.Type.ONSTAGE: (Category.ONSTAGE,),
     }
-    ROBOTS_PER_TEAM_BY_LEAGUE_TYPE = {
-        League.Type.RESCUE: 1,
-        League.Type.ONSTAGE: 1,
-    }
     # The Entry leagues are 1v1: one robot per team.
     ROBOTS_PER_TEAM_BY_CATEGORY = {Category.ENTRY_STANDARD_KIT: 1, Category.ENTRY_INFRARED: 1}
 
@@ -169,10 +165,6 @@ class LeagueInspection(models.Model):
         """The only category for single-choice league types, else ``None``."""
         categories = cls.CATEGORY_CHOICES_BY_LEAGUE_TYPE.get(league_type, ())
         return categories[0].value if len(categories) == 1 else None
-
-    @classmethod
-    def default_robots_per_team_for_league_type(cls, league_type):
-        return cls.ROBOTS_PER_TEAM_BY_LEAGUE_TYPE.get(league_type)
 
     @classmethod
     def default_robots_per_team_for_category(cls, category):

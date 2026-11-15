@@ -27,7 +27,7 @@ from inspection.models import (
     LeagueInspection,
     Robot,
 )
-from inspection.sports import hooks_for
+from inspection.sports import defaults_for, hooks_for
 
 
 class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, TemplateView):
@@ -86,8 +86,7 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
                     "default_checklist": points.default_checklist(self.tournament, league),
                     "inspectable": points.is_inspectable(league),
                     "profile": profile,
-                    "robots_fixed": league.league_type
-                    in LeagueInspection.ROBOTS_PER_TEAM_BY_LEAGUE_TYPE,
+                    "robots_fixed": defaults_for(league.league_type).robots_fixed,
                     "points": mine,
                     "groups": [
                         (label, [(c.pk, points.checklist_label(c)) for c in checklists])
@@ -321,9 +320,7 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
             if value in LeagueInspection.OnMissing.values and value != profile.on_missing:
                 missing.append((profile, value))
             raw = request.POST.get(f"robots__{league.abbrev}")
-            if raw is None or league.league_type in (
-                LeagueInspection.ROBOTS_PER_TEAM_BY_LEAGUE_TYPE
-            ):
+            if raw is None or defaults_for(league.league_type).robots_fixed:
                 continue
             try:
                 number = points.clean_robots(raw)

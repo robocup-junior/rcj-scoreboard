@@ -30,11 +30,11 @@ from core.saved_filters import (
     resolve_filters,
     sport_key,
 )
+from core.scopes import leagues_for
 from core.sports import CABINET_LIST
 from documents.forms import CabinetFileUploadForm
 from documents.models import CabinetFile
 from documents.portal import TeamPortalMixin, files_for_visitor, mark_files_seen
-from documents.scope import leagues_for
 
 
 class FolderRules:

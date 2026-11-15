@@ -14,8 +14,8 @@ INSPECTIONS_LIST = "inspection_inspections"
 # The sports the hub offers. OnStage has no robots to inspect.
 HUB_SPORTS = (League.Type.SOCCER, League.Type.RESCUE)
 
-# Who may open the hub's first tab: those who configure inspections, and the soccer inspectors
-# (the one inspection capability so far; the inspector capabilities of every sport join here).
+# Who may open the hub's first tab: those who configure inspections and those who inspect
+# robots (in any hub sport).
 HUB_CAPS = (Cap.LEAGUE_CONFIGURE, Cap.INSPECTION_RECORD)
 
 # The tab bar of the hub: (key, label, view name), in tab order. A sport adds tabs of its own
@@ -28,6 +28,16 @@ INSPECTION_TABS = (
     ("setup", "Setup", "inspection:setup"),
 )
 INSPECTION_TAB_VIEWS = frozenset(name for _, _, name in INSPECTION_TABS)
+
+
+def sports_holding(staff, caps, sports=HUB_SPORTS) -> list[str]:
+    """The ``sports`` (the hub's by default) in which ``staff`` holds any of ``caps``; every one
+    for hosts and site admins."""
+    return [
+        sport
+        for sport in sports
+        if staff.everything or any(cap in staff.caps(None, sport) for cap in caps)
+    ]
 
 
 def team_url(slug: str, team, robot: int | None = None, **query) -> str:

@@ -19,7 +19,7 @@ from core.models import League, tournament_tz
 from core.nav import safe_next_url
 from core.numbering import natural_name_key
 from core.roles import Cap, Sport
-from core.scopes import leagues_with
+from core.scopes import leagues_for
 from core.team_reach import attach_reach
 from core.todo import TodoContext, league_todo, tournament_next_step
 from core.widgets import league_label
@@ -167,7 +167,7 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
     def get(self, request, *args, **kwargs):
         tournament = self.tournament
         tz = tournament_tz(tournament)
-        entry_leagues = leagues_with(request.user, tournament, Cap.RESULTS_ENTER)
+        entry_leagues = leagues_for(request.user, tournament, Cap.RESULTS_ENTER)
         listed = Match.objects.filter(stage__league__in=entry_leagues, is_bye=False).exclude(
             status=Match.Status.CANCELLED
         )
@@ -360,7 +360,7 @@ class MatchResultJSONView(MatchMixin, CapabilityRequiredMixin, View):
             return []
         allowed = set(
             Match.objects.filter(
-                stage__league__in=leagues_with(user, self.tournament, Cap.RESULTS_ENTER),
+                stage__league__in=leagues_for(user, self.tournament, Cap.RESULTS_ENTER),
                 code__in=codes,
             ).values_list("code", flat=True)
         )

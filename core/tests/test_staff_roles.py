@@ -12,7 +12,7 @@ from core.roles import CAP_LABELS, ROLES, TOURNAMENT_CAPS, Cap
 from core.scopes import (
     can,
     grantable_roles,
-    leagues_with,
+    leagues_for,
 )
 from core.tests.factories import (
     LeagueFactory,
@@ -102,7 +102,7 @@ def test_judge_holds_no_capability_anywhere(tournament, rl, so):
     for cap in Cap:
         assert not can(judge, tournament, cap, league=rl)
         assert not can(judge, tournament, cap)
-    assert set(leagues_with(judge, tournament, Cap.RESULTS_ENTER)) == set()
+    assert set(leagues_for(judge, tournament, Cap.RESULTS_ENTER)) == set()
 
 
 def test_grant_covers_the_whole_sport_including_later_leagues(tournament, rl, so):
@@ -114,7 +114,7 @@ def test_grant_covers_the_whole_sport_including_later_leagues(tournament, rl, so
     assert can(keeper, tournament, Cap.RESULTS_ENTER, league=later)
     assert not can(keeper, tournament, Cap.RESULTS_ENTER, league=rl)
     assert not can(keeper, tournament, Cap.RESULTS_ENTER, sport="rescue")
-    assert set(leagues_with(keeper, tournament, Cap.RESULTS_ENTER)) == {so, later}
+    assert set(leagues_for(keeper, tournament, Cap.RESULTS_ENTER)) == {so, later}
 
 
 def test_former_editor_scores_soccer_but_nothing_more(tournament, rl, so):

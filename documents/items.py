@@ -15,12 +15,12 @@ from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, TournamentSc
 from core.models import League, Team
 from core.nav import safe_next_url
 from core.roles import Cap
+from core.scopes import leagues_for
 from documents.blocks import CABINET_LINK_RE
 from documents.cabinet import FolderRules, league_scope
 from documents.forms import CabinetFileUploadForm, DocumentForm, TeamDocumentForm
 from documents.models import CabinetFile, Document, ReviewBlock, Submission
 from documents.rubric import PostedRubric, points_line, rubric_seed, sync_review_blocks
-from documents.scope import leagues_for
 from documents.scoring import document_max_points
 from documents.tabs import TOURNAMENT_BASE, editor_context, editor_tab, save_editor, settings_path
 from documents.types import PARTS, update_from_template

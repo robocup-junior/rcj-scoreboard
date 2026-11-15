@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import datetime
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
     from inspection.models import Robot
@@ -35,14 +35,23 @@ class ExtraTab:
     cap: str  # the ``core.roles.Cap`` value the caller needs to open it
 
 
-# What a league of a sport starts with when its first inspection point is added: robots per
-# team and what a missing inspection means.
-SPORT_DEFAULTS: dict[str, tuple[int, str]] = {"soccer": (2, "block"), "rescue": (1, "warn")}
+class SportDefaults(NamedTuple):
+    """What a league of a sport starts with when its first inspection point is added."""
+
+    robots_per_team: int
+    on_missing: str  # what a missing inspection means
+    robots_fixed: bool = False  # the sport fields exactly this many robots: not a setting
 
 
-def defaults_for(sport: str) -> tuple[int, str]:
-    """``(robots_per_team, on_missing)`` a new league of ``sport`` starts with."""
-    return SPORT_DEFAULTS.get(sport, (2, "block"))
+SPORT_DEFAULTS: dict[str, SportDefaults] = {
+    "soccer": SportDefaults(2, "block"),
+    "rescue": SportDefaults(1, "warn", robots_fixed=True),
+}
+
+
+def defaults_for(sport: str) -> SportDefaults:
+    """What a new league of ``sport`` starts with (soccer's for an unknown sport)."""
+    return SPORT_DEFAULTS.get(sport, SPORT_DEFAULTS["soccer"])
 
 
 def extra_tabs(sport: str) -> tuple[ExtraTab, ...]:

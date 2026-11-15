@@ -21,6 +21,7 @@ from inspection.models import (
     InspectionPoint,
     LeagueInspection,
 )
+from inspection.nav import sports_holding
 
 #: The sport each rulebook category belongs to.
 SPORT_OF = {
@@ -271,7 +272,7 @@ def parse_limit(raw) -> float | None:
 
 def configures(staff, sport: str) -> bool:
     """Whether ``staff`` may configure inspections of ``sport``."""
-    return Cap.LEAGUE_CONFIGURE in staff.caps(None, sport)
+    return bool(sports_holding(staff, (Cap.LEAGUE_CONFIGURE,), [sport]))
 
 
 def can_change(checklist: ChecklistTemplate, staff) -> bool:

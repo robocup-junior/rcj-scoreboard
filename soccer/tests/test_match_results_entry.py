@@ -920,7 +920,7 @@ def test_json_unlocked_leaves_out_leagues_the_user_cannot_enter(
     sf1, sf2, _final = semis_and_final
     _post(scorer_client, sf1, _score(sf1, 2, 0))
     monkeypatch.setattr(
-        "soccer.views.results_entry.leagues_with",
+        "soccer.views.results_entry.leagues_for",
         lambda *a, **k: type(sf1.stage.league).objects.none(),
     )
 
