@@ -764,6 +764,48 @@ def test_archived_tournament_refuses_document_writes():
     assert any(name.startswith("documents:") for name, _ in swept)
 
 
+INSPECTION_WRITE_NAMES = (
+    "inspection:",
+    "soccer:inspection_",
+    "soccer:match_inspection_confirm",
+    "soccer:robot_module_",
+    "rescue:stage_run_inspection_confirm",
+)
+
+
+def _inspection_posts():
+    for route in TOURNAMENT_ROUTES:
+        if route.view is None or not route.name.startswith(INSPECTION_WRITE_NAMES):
+            continue
+        for method in unsafe_methods(route.view):
+            yield pytest.param(route.name, method, id=f"{route.name}-{method}")
+
+
+@pytest.mark.parametrize(("name", "method"), list(_inspection_posts()))
+def test_archived_inspection_posts_423(name, method):
+    """Every inspection write (hub tabs, checklist editor, setup, team page, photos, module
+    attach, condition confirm at a match or run) is in the archive sweep, is locked, and is
+    not opted out: ``test_route_on_an_archived_tournament`` answers its 423 and checks that
+    nothing is written, and its GET pages keep answering."""
+    swept = {(p.values[0].name, p.values[2]) for p in _cases()}
+    assert (name, method) in swept
+    assert name in LOCKED and name not in ALLOWED
+
+
+def test_the_inspection_write_routes_are_all_found():
+    names = {p.values[0] for p in _inspection_posts()}
+    assert {
+        "inspection:checklists",
+        "inspection:checklist_edit",
+        "inspection:setup",
+        "inspection:team",
+        "inspection:photo_upload",
+        "inspection:photo_delete",
+        "soccer:match_inspection_confirm",
+        "rescue:stage_run_inspection_confirm",
+    } <= names
+
+
 # ---------------------------------------------------------------------------
 # Real writes: an empty POST proves the lock answers, a valid one that it guards
 # ---------------------------------------------------------------------------

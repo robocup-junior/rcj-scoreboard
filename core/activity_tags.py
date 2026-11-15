@@ -267,8 +267,8 @@ TAGS: dict[str, Tags] = {
     ),
     "inspection.Photo": Tags(
         SETUP,
-        leagues=("robot__team__league_id",),
-        teams=("robot__team_id",),
+        leagues=("robot__team__league_id", "team__league_id"),
+        teams=("robot__team_id", "team_id"),
         contextual=True,
         write_context="soccer.activity_context:photo_context",
     ),

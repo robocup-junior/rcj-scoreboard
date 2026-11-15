@@ -675,6 +675,10 @@ class Photo(models.Model):
     team = models.ForeignKey(
         Team, on_delete=models.CASCADE, null=True, blank=True, related_name="inspection_photos"
     )
+    # Filled from the owner on save: the audit trail's one path to the tournament, robot or team.
+    tournament = models.ForeignKey(
+        Tournament, on_delete=models.CASCADE, related_name="+", editable=False
+    )
     # The original upload, stored unchanged; ``thumbnail`` is what the pages display.
     image = models.ImageField(upload_to=photo_path)
     thumbnail = models.ImageField(upload_to=photo_thumb_path, blank=True)
@@ -712,8 +716,9 @@ class Photo(models.Model):
 
     def save(self, *args, **kwargs):
         self.check_owner()
+        tournament = _photo_team(self).league.tournament
+        self.tournament = tournament
         if self.photo_date is None:
-            tournament = _photo_team(self).league.tournament
             self.photo_date = timezone.now().astimezone(tournament_tz(tournament)).date()
         self.clean()
         super().save(*args, **kwargs)
@@ -748,7 +753,6 @@ for _model, _path, _unscoped in (
     (Inspection, "robot__team__league__tournament", False),
     (InspectionResult, "inspection__robot__team__league__tournament", False),
     (InspectionCondition, "inspection__robot__team__league__tournament", False),
-    # A team photo (no robot) reaches its tournament through the team only; those are not audited.
-    (Photo, "robot__team__league__tournament", True),
+    (Photo, "tournament", False),
 ):
     audit_register(_model, tournament=_path, unscoped_rows=_unscoped)

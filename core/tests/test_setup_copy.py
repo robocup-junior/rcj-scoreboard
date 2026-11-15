@@ -438,3 +438,64 @@ def test_the_group_phase_counts_follow_the_copied_stages(source):
         str(new_swiss.pk): {"groups": 3},
         str(new_finals.pk): {"intake": "group_top", "k": 2},
     }
+
+
+def test_copy_setup_copies_checklists_points_settings_not_results(source, tmp_path, settings):
+    from inspection.models import (
+        ChecklistTemplate,
+        Inspection,
+        InspectionCondition,
+        InspectionPoint,
+        LeagueInspection,
+        Photo,
+        Robot,
+    )
+    from inspection.tests.factories import (
+        ChecklistTemplateFactory,
+        InspectionFactory,
+        PhotoFactory,
+    )
+
+    settings.MEDIA_ROOT = tmp_path
+    sir = source.leagues.get(abbrev="SIR")
+    rescue = LeagueFactory(tournament=source, name="Rescue Line", abbrev="RL", order=3)
+    site_row = ChecklistTemplateFactory(tournament=None, name="Site line", sport="rescue")
+    line = ChecklistTemplateFactory(
+        tournament=source, name="Line checklist", sport="rescue", source=site_row
+    )
+    line.items.create(key="weight", label="Weight", kind="number", position=1)
+    LeagueInspectionFactory(league=rescue, robots_per_team=1, on_missing="ignore", mode=None)
+    InspectionPoint.objects.create(league=rescue, name="Check-in", moment="once", checklist=line)
+    InspectionPoint.objects.create(
+        league=rescue, name="Retired", moment="once", checklist=line, active=False
+    )
+    robot = Robot.objects.create(team=TeamFactory(league=sir), number=1)
+    InspectionFactory(robot=robot)
+    PhotoFactory(robot=robot)
+
+    target = _target()
+    report = copy_setup(source, target)
+
+    new_rescue = target.leagues.get(abbrev="RL")
+    assert new_rescue.pk != rescue.pk
+    profile = LeagueInspection.objects.get(league=new_rescue)
+    assert (profile.robots_per_team, profile.on_missing) == (1, "ignore")
+    point = InspectionPoint.objects.get(league=new_rescue)  # the inactive one is not copied
+    assert point.name == "Check-in"
+    checklist = point.checklist
+    assert checklist.pk != line.pk and checklist.tournament == target
+    assert checklist.source == site_row  # still points at the site row, not at the old copy
+    assert list(checklist.items.values_list("label", flat=True)) == ["Weight"]
+    assert checklist.versions.count() == 0
+    assert ChecklistTemplate.objects.filter(tournament=target).count() == 2
+    assert report.counts["inspection points"] == 2 and report.counts["checklists"] == 2
+    # Never results.
+    for model in (Robot, Inspection, InspectionCondition, Photo):
+        assert not model.objects.filter(
+            **{
+                Robot: {"team__league__tournament": target},
+                Inspection: {"robot__team__league__tournament": target},
+                InspectionCondition: {"inspection__robot__team__league__tournament": target},
+                Photo: {"tournament": target},
+            }[model]
+        ).exists()
