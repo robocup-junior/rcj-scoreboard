@@ -222,10 +222,15 @@ class ChecklistListView(_Base, InspectionTabMixin):
 
     def _copy_checklist(self, request):
         original = self._own(request)
+        # Opening another sport's checklist is fine; its copy is made in a sport the caller
+        # configures, so they can edit, list and use it.
+        allowed = self.sports()
+        if not allowed:
+            raise PermissionDenied("You do not configure inspections.")
         copy = lists.create_checklist(
             self.tournament,
             name=lists.copy_name(self.tournament, original),
-            sport="",
+            sport=original.sport if original.sport in allowed else allowed[0],
             copy_of=original,
         )
         messages.success(request, f"Made {copy.name}: same items, used by no league.")

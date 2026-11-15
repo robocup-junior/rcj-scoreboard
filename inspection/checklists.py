@@ -166,15 +166,17 @@ def copy_row_fields(source: ChecklistTemplate) -> dict:
 
 
 @transaction.atomic
-def copy_checklist(source, tournament, name, *, link=None, archived=False) -> ChecklistTemplate:
+def copy_checklist(
+    source, tournament, name, *, link=None, archived=False, sport=None
+) -> ChecklistTemplate:
     """A copy of ``source`` in ``tournament`` called ``name`` (the caller made sure it is free),
-    with its items; ``link`` is the library row it counts as copied from. One row at a time, so
-    each reaches the audit log."""
+    with its items, in ``sport`` (the source's by default); ``link`` is the library row it counts
+    as copied from. One row at a time, so each reaches the audit log."""
     copy = ChecklistTemplate.objects.create(
         tournament=tournament,
         source=link,
         name=name,
-        sport=source.sport,
+        sport=sport or source.sport,
         archived=archived,
         **copy_row_fields(source),
     )
@@ -185,13 +187,14 @@ def copy_checklist(source, tournament, name, *, link=None, archived=False) -> Ch
 
 @transaction.atomic
 def create_checklist(tournament, *, name, sport, copy_of=None):
-    """A new checklist: as a copy of ``copy_of`` or blank (a library template is copied with
-    ``inspection.templates_lib.copy_to_tournament``). Raises ``ValueError`` with the text the
-    page shows."""
-    sport = copy_of.sport if copy_of is not None else sport
+    """A new checklist: as a copy of ``copy_of`` (in ``sport``, else its own) or blank (a library
+    template is copied with ``inspection.templates_lib.copy_to_tournament``). Raises
+    ``ValueError`` with the text the page shows."""
+    if copy_of is not None:
+        sport = sport or copy_of.sport
     name = _free_name(tournament, name, sport)
     if copy_of is not None:
-        return copy_checklist(copy_of, tournament, name)
+        return copy_checklist(copy_of, tournament, name, sport=sport)
     if sport not in League.Type.values:
         raise ValueError("Choose what the league plays.")
     return ChecklistTemplate.objects.create(tournament=tournament, name=name, sport=sport)

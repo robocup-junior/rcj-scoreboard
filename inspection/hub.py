@@ -32,12 +32,18 @@ from inspection.nav import (
 from inspection.sports import can_scan, scan
 from inspection.status import STATUSES, inspected_leagues, rows, select
 
+# The days the page can work with: the day's bounds, in any timezone, must not leave datetime's
+# range (``?day=9999-12-31`` overflowed there).
+_FIRST_DAY = datetime.date.min + datetime.timedelta(days=2)
+_LAST_DAY = datetime.date.max - datetime.timedelta(days=2)
+
 
 def _clean_day(raw: str) -> str | None:
     try:
-        return datetime.date.fromisoformat(raw).isoformat()
+        day = datetime.date.fromisoformat(raw)
     except ValueError:
         return None
+    return day.isoformat() if _FIRST_DAY <= day <= _LAST_DAY else None
 
 
 def hub_leagues(tournament, sport=""):

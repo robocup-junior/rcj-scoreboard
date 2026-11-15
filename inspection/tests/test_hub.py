@@ -291,3 +291,55 @@ def test_committee_keeps_the_inspection_entry(client_for, tournament, soccer):
 def test_a_non_ascii_digit_assign_id_is_ignored(host_client, tournament, soccer):
     response = host_client.get(url("inspection:setup", tournament, "soccer") + "&assign=²")
     assert response.status_code == 200
+
+
+@pytest.mark.parametrize("day", ["9999-12-31", "0001-01-01"])
+def test_a_day_outside_the_calendar_is_no_day(host_client, tournament, soccer, day):
+    LeagueInspectionFactory(league=soccer)
+    TeamFactory(league=soccer)
+    page = host_client.get(url("inspection:hub", tournament) + f"?day={day}")
+    assert page.status_code == 200
+    assert "day" not in page.context["state"].values
+
+
+def test_a_copy_of_another_sports_checklist_is_made_in_the_callers_sport(
+    client_for, tournament, soccer, rescue
+):
+    soccer_list = ChecklistTemplateFactory(tournament=tournament, name="Weight", sport="soccer")
+    committee = client_for("rescue.committee")
+    listing = url("inspection:checklists", tournament)
+    assert (
+        committee.post(
+            listing, {"action": "copy_checklist", "checklist": soccer_list.pk}
+        ).status_code
+        == 302
+    )
+    clone = ChecklistTemplate.objects.get(tournament=tournament, name="Weight (copy)")
+    assert clone.sport == "rescue" and clone.source_id is None
+    assert [r["checklist"].name for r in committee.get(listing).context["checklists"]] == [
+        "Weight (copy)"
+    ]
+    # A host configures both sports: the copy stays a soccer checklist.
+    client_for("host").post(listing, {"action": "copy_checklist", "checklist": soccer_list.pk})
+    assert ChecklistTemplate.objects.get(tournament=tournament, name="Weight (copy 2)").sport == (
+        "soccer"
+    )
+
+
+@pytest.mark.parametrize("junk", ["²", "9" * 40, "x"])
+def test_a_junk_checklist_or_point_id_is_a_400_not_a_500(host_client, tournament, soccer, junk):
+    LeagueInspectionFactory(league=soccer, robots_per_team=1, mode="once")
+    checklist = ChecklistTemplateFactory(tournament=tournament, sport="soccer")
+    setup = url("inspection:setup", tournament)
+    bad_checklist = host_client.post(setup, {"action": "assign", "assign_checklist": junk})
+    assert bad_checklist.status_code == 400
+    bad_point = host_client.post(
+        setup,
+        {
+            "action": "assign",
+            "assign_checklist": checklist.pk,
+            "target": "existing",
+            "existing": junk,
+        },
+    )
+    assert bad_point.status_code == 400

@@ -170,7 +170,7 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
     def _assign(self, request):
         """Use a checklist for an existing point (red box when it has records) or a new one."""
         checklist = ChecklistTemplate.objects.filter(
-            pk=int(request.POST.get("assign_checklist") or 0),
+            pk=parse_pk(request.POST.get("assign_checklist")) or 0,
             tournament=self.tournament,
             archived=False,
         ).first()
@@ -196,7 +196,7 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
             return self._back(league)
         point = (
             InspectionPoint.objects.filter(
-                pk=int(request.POST.get("existing") or 0),
+                pk=parse_pk(request.POST.get("existing")) or 0,
                 active=True,
                 league__in=self.leagues(),
             )
