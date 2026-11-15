@@ -739,7 +739,7 @@ class RescueStageMapsPdfView(CapabilityRequiredMixin, StageScopedMixin, View):
     asks for them, so a printed stack never carries an unfinished map.
 
     No new PDF dependency: Pillow (already used for robot photo
-    processing, see soccer/inspection_photos.py) writes a list of Image
+    processing, see inspection/photos.py) writes a list of Image
     objects as one multi-page PDF directly.
     """
 

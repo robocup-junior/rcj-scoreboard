@@ -18,7 +18,7 @@ from inspection.photos import make_thumbnail, strip_metadata, validate_original
 class PhotoForm(forms.ModelForm):
     class Meta:
         model = Photo
-        fields = ["image", "caption", "slot"]
+        fields = ["image", "slot"]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

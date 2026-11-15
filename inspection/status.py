@@ -201,15 +201,6 @@ def rows(tournament, leagues, *, day=None, now=None) -> list[Row]:
     return out
 
 
-def due_today(tournament, sports, now=None) -> list[Row]:
-    """The rows of ``sports`` with a point due today and not passed, by next occasion (the
-    soonest first, none last), then team name."""
-    leagues = League.objects.filter(tournament=tournament, league_type__in=sports).order_by(
-        "order", "name"
-    )
-    return select(rows(tournament, list(leagues), now=now), due=True)
-
-
 def select(all_rows, *, q="", leagues=None, status="", due=False) -> list[Row]:
     """``all_rows`` narrowed by team name, leagues, status or "due"; due rows are sorted by next
     occasion then team name, the rest keep their order."""

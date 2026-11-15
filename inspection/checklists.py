@@ -38,7 +38,7 @@ def default_name(template_key: str) -> str:
 def library_row(template_key: str) -> ChecklistTemplate | None:
     """The site library row of the rulebook category ``template_key`` (the first by name when a
     category has several). Reads only; ``ensure_library_row`` loads what is missing. ``None``
-    for a category without one (OnStage)."""
+    for a category without one."""
     return (
         ChecklistTemplate.objects.filter(
             tournament__isnull=True, archived=False, template_key=template_key
@@ -73,7 +73,7 @@ def rulebook_criteria(category: str) -> list:
 def seed_checklist(tournament, template_key: str, name: str = "") -> ChecklistTemplate:
     """A checklist of ``tournament`` copied from the library row of ``template_key``.
 
-    ``name`` defaults to the template's name. A category without a library row (OnStage) gets an
+    ``name`` defaults to the template's name. A category without a library row gets an
     empty checklist. Raises ``KeyError`` for an unknown category and ``ValueError`` when the
     tournament already has a checklist of that name.
     """

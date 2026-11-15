@@ -91,10 +91,18 @@ class SoccerOccasions(OccasionKind):
     panel_id = "before-kickoff"
     panel_title = "Before kick-off"
     other_link_label = ""
-    # The module registry is soccer's own page, shown as a tab of the inspection hub.
+    # The module registry is soccer's own page, shown as a tab of the inspection hub; the other
+    # soccer pages of the inspection section are listed in ``view_prefixes``.
     extra_tabs = (
-        ExtraTab("modules", "Modules", "soccer:inspection_modules", Cap.INSPECTION_RECORD),
+        ExtraTab(
+            "modules",
+            "Modules",
+            "soccer:inspection_modules",
+            Cap.INSPECTION_RECORD,
+            "soccer:inspection_module",
+        ),
     )
+    view_prefixes = ("soccer:inspection_surplus_robots", "soccer:robot_")
     # What the modules panel of a robot on the team page needs: the MAC field and its QR scanner.
     page_scripts = (
         "js/mac_input.js",

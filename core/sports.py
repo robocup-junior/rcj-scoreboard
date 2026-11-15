@@ -5,7 +5,9 @@ it, so a sport-wide page is added in one place and shows up in both. A tool show
 to callers holding its capability in that sport (hosts hold every capability).
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 
 from django.db.models import Prefetch
 from django.urls import reverse
@@ -13,6 +15,7 @@ from django.urls import reverse
 from core.models import League, Stage
 from core.roles import Cap
 from core.saved_filters import sport_key
+from inspection.sports import view_prefixes
 
 # The Cabinet's team folders: one filter per sport (``sport_key``).
 CABINET_LIST = "cabinet"
@@ -28,6 +31,8 @@ class Tool:
     cap: Cap | tuple[Cap, ...] | None = None  # None: everyone; a tuple: anyone holding one of them
     filter_key: str | None = None  # core.saved_filters list key: the sidebar dots a saved filter
     query: str = ""  # appended to the link, for a page several sports share ("?sport=soccer")
+    #: More view-name prefixes, read when asked: what a sport registers after this table is built.
+    more_prefixes: Callable[[], tuple[str, ...]] | None = None
 
     @property
     def caps(self) -> tuple[Cap, ...]:
@@ -39,7 +44,8 @@ class Tool:
     def owns(self, view_name: str, page_sport: str | None = None, sport: str | None = None) -> bool:
         """Whether the page is under the tool. A tool with a ``query`` is a page several sports
         share, so it also needs the page to be about ``sport`` (its league or ``?sport=``)."""
-        return view_name.startswith(self.prefixes) and (not self.query or page_sport == sport)
+        prefixes = self.prefixes + (self.more_prefixes() if self.more_prefixes else ())
+        return view_name.startswith(prefixes) and (not self.query or page_sport == sport)
 
 
 @dataclass(frozen=True)
@@ -83,17 +89,19 @@ def _document_tools(sport: str) -> tuple[Tool, ...]:
     )
 
 
-def _inspection(sport: str, extra_prefixes: tuple[str, ...] = ()) -> Tool:
+def _inspection(sport: str) -> Tool:
     """The Inspection hub opened for this sport: inspections, checklists, setup and the sport's
-    own tabs. Inspectors (``inspection.record``) have "My inspections" in the sidebar instead."""
+    own pages (its hooks, read when asked: the sports register after this table is built).
+    Inspectors (``inspection.record``) have "My inspections" in the sidebar instead."""
     return Tool(
         "Inspection",
         "🔍",
         "How each league's robots are inspected: its checklists, points and settings.",
         "inspection:hub",
-        ("inspection:", *extra_prefixes),
+        ("inspection:",),
         Cap.LEAGUE_CONFIGURE,
         query=f"?sport={sport}",
+        more_prefixes=partial(view_prefixes, sport),
     )
 
 
@@ -175,7 +183,7 @@ SPORTS: tuple[Sport, ...] = (
                 ("soccer:award_",),
                 Cap.DOCS_REVIEW,
             ),
-            _inspection(League.Type.SOCCER, ("soccer:inspection_module",)),
+            _inspection(League.Type.SOCCER),
             *_document_tools(League.Type.SOCCER),
             _volunteers(League.Type.SOCCER),
         ),

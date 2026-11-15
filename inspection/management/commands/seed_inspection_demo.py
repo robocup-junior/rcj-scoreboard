@@ -15,6 +15,7 @@ from django.conf import settings
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+from django.db.models import Q
 from PIL import Image, ImageDraw
 
 from core.audit import audit_context
@@ -36,7 +37,6 @@ from inspection.service import mint_robots, sync_conditions, tournament_today
 
 DEMO_MARKER = {"seed_inspection_demo": True}
 SPORTS = (League.Type.SOCCER, League.Type.RESCUE)
-PHOTO_CAPTION = "Demo photo"
 CONDITION = "Cover the exposed battery connector"
 COLOURS = ("#2b6cb0", "#2f855a", "#b7791f", "#9b2c2c")
 
@@ -168,11 +168,8 @@ class Command(BaseCommand):
     def _photos(self, league, teams):
         """A photo of every slot of the checklist for the robots of the first two inspected teams
         and, when the checklist asks for one, a team photo, once per league."""
-        if Photo.objects.filter(tournament=league.tournament, team__league=league).exists():
-            return
-        if Photo.objects.filter(
-            tournament=league.tournament, robot__team__league=league, caption=PHOTO_CAPTION
-        ).exists():
+        photos = Photo.objects.filter(tournament=league.tournament)
+        if photos.filter(Q(team__league=league) | Q(robot__team__league=league)).exists():
             return
         plan = league_plan(league)
         inspected = [t for t in teams if Inspection.objects.filter(robot__team=t).exists()]
@@ -192,7 +189,7 @@ class Command(BaseCommand):
         upload = SimpleUploadedFile(
             f"demo-{team.pk}.png", buffer.getvalue(), content_type="image/png"
         )
-        form = PhotoForm({"caption": PHOTO_CAPTION, "slot": slot}, {"image": upload})
+        form = PhotoForm({"slot": slot}, {"image": upload})
         if not form.is_valid():
             raise CommandError(f"Demo photo rejected: {form.errors.as_text()}")
         photo = form.save(commit=False)

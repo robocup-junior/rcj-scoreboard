@@ -30,7 +30,7 @@ from inspection.checklists import checklist_for, point_for_recording, points_for
 from inspection.forms import PhotoForm, build_inspection_form_class
 from inspection.models import Inspection, InspectionResult, Photo, Robot
 from inspection.nav import HUB_SPORTS, team_url
-from inspection.photo_slots import league_plan, missing_required
+from inspection.photo_slots import league_plan, missing_required, plan_of
 from inspection.photos import ROBOT_PHOTO_MAX_BYTES
 from inspection.record import record_entry
 from inspection.rules import Need, attach_occasion_starts, day_clearances
@@ -241,12 +241,14 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
 
     def section(self, request, robot, clearance, today):
         history = list(
-            robot.inspections.select_related("point", "inspected_by").order_by(
+            robot.inspections.select_related("point", "inspected_by", "checklist_version").order_by(
                 "-inspection_date", "-pk"
             )
         )
         attach_occasion_starts(history, {self.league.league_type})
-        blocks, other = slot_blocks(robot, self.plan.slots)
+        todays = next((i for i in history if i.inspection_date == today), None)
+        plan = plan_of(todays, self.plan)  # a recorded inspection keeps the slots it asked
+        blocks, other = slot_blocks(robot, plan.slots)
         points = []
         for point in self.point_list:
             status = point_status(point, history, today, self.next_occasion)
@@ -268,8 +270,9 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
             ],
             "slot_blocks": blocks,
             "other_photos": other,
+            "team_photo": plan.team_photo,
             "other_label": "Other photos"
-            if self.plan.slots
+            if plan.slots
             else ("Photo of the robot" if self.single else f"Photo of robot {robot.number}"),
             "occasions": self.occasions(robot, today),
             "extras": robot_extras(request, robot),
@@ -304,7 +307,9 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
         sections = [self.section(self.request, robot, self.clearance, today) for robot in robots]
         context = self.common_context(
             sections=sections,
-            team_photos=self.team_photos() if self.plan.team_photo else None,
+            team_photos=self.team_photos()
+            if any(s["team_photo"] for s in sections) or (not sections and self.plan.team_photo)
+            else None,
             saved=self.request.GET.get("saved", ""),
         )
         return render(self.request, self.template_name, context)
@@ -524,10 +529,18 @@ class PhotoUploadView(_TeamMixin, View):
         photo.uploaded_by = request.user
         photo.photo_date = today
         if robot is not None:
-            if photo.slot != Photo.SLOT_OTHER and photo.slot not in self.plan.keys:
+            # A photo joins today's inspection when there is one, and then fits what that
+            # inspection asked (its version); with none, the checklists as they are now.
+            recorded = (
+                robot.inspections.select_related("checklist_version")
+                .filter(inspection_date=today)
+                .first()
+            )
+            allowed = plan_of(recorded, self.plan).keys
+            if photo.slot != Photo.SLOT_OTHER and photo.slot not in allowed:
                 return self.fail("that photo is not asked for on this team's checklists.", robot)
             photo.robot = robot
-            photo.inspection = robot.inspections.filter(inspection_date=today).first()
+            photo.inspection = recorded
         else:
             photo.slot = Photo.SLOT_OTHER  # the team photo has no slots
             photo.team = self.team

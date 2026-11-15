@@ -71,5 +71,5 @@ class InspectionResultAdmin(ViewOnlyAdmin):
 
 @admin.register(Photo)
 class PhotoAdmin(admin.ModelAdmin):
-    list_display = ("robot", "team", "caption", "inspection", "uploaded_by", "created_at")
+    list_display = ("robot", "team", "inspection", "uploaded_by", "created_at")
     list_select_related = ("robot__team", "team", "inspection", "uploaded_by")

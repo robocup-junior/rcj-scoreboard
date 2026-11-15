@@ -22,7 +22,7 @@ def plain_checklist(tournament, category: str, name: str):
 
 def criteria_for(category: str) -> tuple:
     """The checks the bundled library has for the rulebook ``category`` (empty when it has no
-    template, like OnStage)."""
+    template)."""
     entry = next((t for t in bundled() if t["template_key"] == category), None)
     fields = ("key", "label", "kind", "unit", "limit", "expected", "rule", "measured_allowance")
     return tuple(

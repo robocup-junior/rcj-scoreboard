@@ -407,11 +407,6 @@ class TestProfileModel:
         profile = LeagueInspectionFactory(category=category, robots_per_team=1)
         assert profile.category == category
 
-    def test_entry_is_one_robot_per_team(self):
-        for category in ENTRY:
-            assert LeagueInspection.default_robots_per_team_for_category(category) == 1
-        assert LeagueInspection.default_robots_per_team_for_category("vision") is None
-
 
 @pytest.mark.django_db
 class TestPages:

@@ -23,8 +23,8 @@ class LeagueInspection(models.Model):
     points say when robots are inspected and against which checklist (``mode`` and
     ``category`` are read from them).
 
-    Soccer keeps its Vision/Infrared split, Rescue and OnStage get one fixed single-robot
-    setup each. League types without a category are not inspectable.
+    Soccer keeps its Vision/Infrared split; Rescue has its three. League types without a
+    category are not inspectable.
     """
 
     class Category(models.TextChoices):
@@ -35,7 +35,6 @@ class LeagueInspection(models.Model):
         RESCUE_LINE = "rescue_line", "Rescue Line"
         RESCUE_MAZE = "rescue_maze", "Rescue Maze"
         RESCUE_SIMULATION = "rescue_simulation", "Rescue Simulation"
-        ONSTAGE = "onstage", "OnStage"
 
     CATEGORY_CHOICES_BY_LEAGUE_TYPE = {
         League.Type.SOCCER: (
@@ -49,10 +48,7 @@ class LeagueInspection(models.Model):
             Category.RESCUE_MAZE,
             Category.RESCUE_SIMULATION,
         ),
-        League.Type.ONSTAGE: (Category.ONSTAGE,),
     }
-    # The Entry leagues are 1v1: one robot per team.
-    ROBOTS_PER_TEAM_BY_CATEGORY = {Category.ENTRY_STANDARD_KIT: 1, Category.ENTRY_INFRARED: 1}
 
     class Mode(models.TextChoices):
         """What the league's points add up to for the rules; derived, never stored."""
@@ -136,7 +132,7 @@ class LeagueInspection(models.Model):
     @property
     def category(self):
         """The rulebook category of the league's checklist: the first active point's checklist
-        template, else the league catalog's, else the league type's only one; ``""`` if none."""
+        template, else the league catalog's; ``""`` if none."""
         template = (
             InspectionPoint.objects.filter(
                 league_id=self.league_id, active=True, checklist__isnull=False
@@ -153,22 +149,12 @@ class LeagueInspection(models.Model):
         entry = catalog_entry_for(self.league)
         if entry is not None and entry.inspection_category:
             return entry.inspection_category
-        return self.default_category_for_league_type(self.league.league_type) or ""
+        return ""
 
     @classmethod
     def category_choices_for_league_type(cls, league_type):
         categories = cls.CATEGORY_CHOICES_BY_LEAGUE_TYPE.get(league_type, ())
         return [(category.value, category.label) for category in categories]
-
-    @classmethod
-    def default_category_for_league_type(cls, league_type):
-        """The only category for single-choice league types, else ``None``."""
-        categories = cls.CATEGORY_CHOICES_BY_LEAGUE_TYPE.get(league_type, ())
-        return categories[0].value if len(categories) == 1 else None
-
-    @classmethod
-    def default_robots_per_team_for_category(cls, category):
-        return cls.ROBOTS_PER_TEAM_BY_CATEGORY.get(category)
 
 
 class ChecklistTemplate(models.Model):
@@ -662,7 +648,6 @@ class Photo(models.Model):
     slot = models.CharField(max_length=64, default=SLOT_OTHER)
     # The tournament-local day the photo belongs to (defaults to today on first save).
     photo_date = models.DateField()
-    caption = models.CharField(max_length=200, blank=True)
     inspection = models.ForeignKey(
         Inspection, on_delete=models.SET_NULL, null=True, blank=True, related_name="photos"
     )

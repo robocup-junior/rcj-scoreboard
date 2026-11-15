@@ -61,6 +61,17 @@ def league_plan(league) -> PhotoPlan:
     return PhotoPlan(tuple(slots), team)
 
 
+def plan_of(inspection, live: PhotoPlan) -> PhotoPlan:
+    """What ``inspection`` was checked against: the slots and team photo of its checklist
+    version, so editing the checklist later does not change a recorded inspection. ``live``
+    (``league_plan``, the checklists as they are now) is for no inspection, or one recorded
+    before versions were pinned."""
+    version = inspection.checklist_version if inspection is not None else None
+    if version is None:
+        return live
+    return PhotoPlan(tuple(version.photo_slots), version.team_photo)
+
+
 def missing_required(robot, checklist, day) -> list[str]:
     """Labels of the required slots of ``checklist`` that ``robot`` has no photo of on ``day``."""
     required = [s for s in (checklist.photo_slots if checklist else ()) if s["required"]]

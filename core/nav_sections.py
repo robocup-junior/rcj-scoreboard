@@ -8,6 +8,8 @@ plain text.
 
 from typing import NamedTuple
 
+from inspection.sports import view_prefixes
+
 
 class Section(NamedTuple):
     key: str
@@ -73,8 +75,6 @@ _PREFIXES: tuple[tuple[str, Section], ...] = (
     ("tournament:ical_", _CALENDAR),
     ("rescue:", _RESCUE),
     ("tournament:field_", _FIELDS),
-    ("soccer:inspection_", _INSPECTION),
-    ("soccer:robot_", _INSPECTION),
     ("soccer:award_", _AWARD),
     ("soccer:stage_", _LEAGUES),
     ("soccer:league_", _LEAGUES),
@@ -105,4 +105,7 @@ def resolve_section(view_name: str | None, sport: str | None = None) -> Section 
         if view_name.startswith(prefix):
             return _BY_SPORT.get(sport, section)
     matching = [(p, s) for p, s in _PREFIXES if view_name.startswith(p)]
+    # The inspection pages a sport's own app provides (soccer's modules, surplus robots, robot
+    # module actions), read from its hooks: they register after this module is imported.
+    matching += [(p, _INSPECTION) for p in view_prefixes() if view_name.startswith(p)]
     return max(matching, key=lambda pair: len(pair[0]))[1] if matching else None

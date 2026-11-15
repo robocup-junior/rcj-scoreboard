@@ -4,7 +4,7 @@ import datetime
 
 import pytest
 
-from core.models import tournament_tz
+from core.models import League, tournament_tz
 from core.tests.factories import LeagueFactory, TeamFactory
 from inspection import status
 from inspection.models import Inspection, InspectionPoint
@@ -22,6 +22,14 @@ NOW = datetime.datetime(2026, 6, 10, 8, 0, tzinfo=datetime.UTC)
 
 def today(tournament):
     return NOW.astimezone(tournament_tz(tournament)).date()
+
+
+def due_today(tournament, sports):
+    """The rows of ``sports`` with a point due today, as the hub lists them."""
+    leagues = League.objects.filter(tournament=tournament, league_type__in=sports)
+    return status.select(
+        status.rows(tournament, list(leagues.order_by("order", "name")), now=NOW), due=True
+    )
 
 
 def names(rows):
@@ -46,7 +54,7 @@ def test_due_today_lists_once_never_passed_daily_not_done_and_next_occasion(tour
     old = RobotFactory(team=yesterday, number=1)
     InspectionFactory(robot=old, point=once, inspection_date=day - datetime.timedelta(days=1))
 
-    rows = status.due_today(tournament, ["soccer"], NOW)
+    rows = due_today(tournament, ["soccer"])
 
     assert set(names(rows)) == {never.name, "Yesterday"}  # the team with all three is done
     by_name = {row.team.name: row for row in rows}
@@ -65,7 +73,7 @@ def test_before_each_is_due_only_when_the_next_occasion_is_today(tournament, sta
         home_team=TeamFactory(league=league, name="Tomorrow"),
         scheduled_start=NOW + datetime.timedelta(days=2),
     )
-    assert names(status.due_today(tournament, ["soccer"], NOW)) == []
+    assert names(due_today(tournament, ["soccer"])) == []
 
 
 def test_an_open_conditional_is_due_and_a_cleared_one_is_not(tournament, stage):
@@ -89,7 +97,7 @@ def test_an_open_conditional_is_due_and_a_cleared_one_is_not(tournament, stage):
         cleared_at=NOW,
         cleared_how="committee",
     )
-    rows = status.due_today(tournament, ["soccer"], NOW)
+    rows = due_today(tournament, ["soccer"])
     assert names(rows) == ["Open"]
     assert rows[0].status == "conditional"
 
@@ -121,7 +129,7 @@ def test_due_today_sorted_by_next_occasion_then_team(tournament, stage):
         away_team=TeamFactory(league=league, name="X2"),
         scheduled_start=soon,
     )
-    rows = status.due_today(tournament, ["soccer"], NOW)
+    rows = due_today(tournament, ["soccer"])
     ordered = [n for n in names(rows) if n in {"Alpha", "Bravo", "Charlie", "Aardvark"}]
     assert ordered == ["Bravo", "Charlie", "Alpha", "Aardvark"]
     assert none.name in names(rows)
@@ -132,7 +140,7 @@ def test_league_without_points_not_listed(tournament, stage):
     TeamFactory(league=stage.league)
     other = LeagueFactory(tournament=tournament, abbrev="NP", name="No points")
     TeamFactory(league=other)
-    assert status.due_today(tournament, ["soccer"], NOW) == []
+    assert due_today(tournament, ["soccer"]) == []
     assert status.rows(tournament, [stage.league, other], now=NOW) == []
 
 
@@ -140,7 +148,7 @@ def test_rescue_has_no_next_occasion_but_daily_still_works(tournament):
     rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
     LeagueInspectionFactory(league=rescue, mode="daily", robots_per_team=1)
     team = TeamFactory(league=rescue, name="Robo")
-    rows = status.due_today(tournament, ["rescue"], NOW)
+    rows = due_today(tournament, ["rescue"])
     assert names(rows) == ["Robo"]
     assert rows[0].next_occasion is None and rows[0].single_robot
     InspectionFactory(
@@ -148,4 +156,4 @@ def test_rescue_has_no_next_occasion_but_daily_still_works(tournament):
         point=InspectionPoint.objects.get(league=rescue),
         inspection_date=today(tournament),
     )
-    assert status.due_today(tournament, ["rescue"], NOW) == []
+    assert due_today(tournament, ["rescue"]) == []

@@ -33,6 +33,7 @@ class ExtraTab:
     label: str
     view_name: str  # namespaced, reversible from the tournament slug alone
     cap: str  # the ``core.roles.Cap`` value the caller needs to open it
+    prefix: str  # view-name prefix of the tab's page and the pages that belong to it
 
 
 class SportDefaults(NamedTuple):
@@ -63,6 +64,29 @@ def extra_tabs(sport: str) -> tuple[ExtraTab, ...]:
 def extra_tab_views() -> dict[str, str]:
     """``{view name: sport}`` of every registered sport's extra tabs."""
     return {tab.view_name: sport for sport in _REGISTRY for tab in extra_tabs(sport)}
+
+
+def tab_prefixes(tab_key: str | None = None) -> tuple[str, ...]:
+    """The view-name prefixes of the registered sports' extra tabs (those of ``tab_key`` only,
+    when given): the tab's page and the pages that belong to it (edit, delete)."""
+    return tuple(
+        tab.prefix
+        for sport in _REGISTRY
+        for tab in extra_tabs(sport)
+        if tab_key is None or tab.key == tab_key
+    )
+
+
+def view_prefixes(sport: str | None = None) -> tuple[str, ...]:
+    """Every view-name prefix of the inspection pages a sport's own app provides: its tabs'
+    and its other pages (``OccasionKind.view_prefixes``). All registered sports when ``sport`` is
+    None."""
+    out = []
+    for key in _REGISTRY if sport is None else [sport]:
+        hooks = hooks_for(key)
+        if hooks is not None:
+            out += [tab.prefix for tab in hooks.extra_tabs] + list(hooks.view_prefixes)
+    return tuple(out)
 
 
 def page_scripts(sport: str) -> tuple[str, ...]:

@@ -204,8 +204,8 @@ class TestUploadAndServe:
         assert Photo.objects.filter(robot=team.robots.get(number=1)).exists()
 
     def test_oversize_form_fields_are_refused(self, inspector_client, team, settings):
-        caption = "x" * (settings.DATA_UPLOAD_MAX_MEMORY_SIZE + 1)
-        resp = _post(inspector_client, team, caption=caption)
+        filler = "x" * (settings.DATA_UPLOAD_MAX_MEMORY_SIZE + 1)
+        resp = _post(inspector_client, team, filler=filler)
         assert resp.status_code == 400
         assert not Photo.objects.exists()
 

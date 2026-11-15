@@ -330,6 +330,28 @@ def test_a_recorded_inspection_keeps_the_photo_slots_it_was_checked_against(
     assert newer.number == recorded.number + 1 and newer.photo_slots == []
 
 
+def test_editing_the_slots_does_not_change_a_recorded_inspections_page(soccer_inspector, soccer):
+    team = TeamFactory(league=soccer)
+    ask_photos(soccer)
+    upload(soccer_inspector, team, 1, slot="top")
+    assert soccer_inspector.post(page_url(team), {"robot": 1, **FULL_PASS}).status_code == 302
+    ask_photos(soccer, [{"key": "side", "label": "Side", "required": False}], team_photo=False)
+
+    page = soccer_inspector.get(page_url(team)).content.decode()
+    recorded, new = page.split('id="robot-1"')[1].split('id="robot-2"')
+    assert 'data-slot="top"' in recorded and 'data-slot="front"' in recorded
+    assert 'data-slot="side"' not in recorded
+    assert 'data-slot="side"' in new and 'data-slot="top"' not in new  # live, nothing recorded
+    assert "Team photo" in page  # the recorded inspection asked for one
+
+    # An upload joins today's inspection and fits what that asked, not the checklist as edited.
+    assert upload(soccer_inspector, team, 1, slot="front").status_code == 302
+    upload(soccer_inspector, team, 1, slot="side")
+    assert sorted(Photo.objects.values_list("slot", flat=True)) == ["front", "top"]
+    upload(soccer_inspector, team, 2, slot="side")
+    assert Photo.objects.filter(robot__number=2, slot="side").count() == 1
+
+
 def test_team_photo_newest_shown(soccer_inspector, soccer):
     team = TeamFactory(league=soccer)
     ask_photos(soccer, [])  # the checklist wants a team photo

@@ -44,6 +44,7 @@ class OccasionKind:
     has_before_each = True  # whether the sport has occasions at all
     names_single_robot = False  # with one robot per team messages say "the robot"
     extra_tabs: tuple = ()  # hub tabs the sport's own pages provide
+    view_prefixes: tuple = ()  # view-name prefixes of the sport's other inspection pages
     page_scripts: tuple = ()  # static scripts the sport's robot panel needs
     has_scan = False  # whether the sport reads module QR codes (``scan``)
 
