@@ -70,7 +70,7 @@
                 <input type="hidden" name="action" value="remove_point">
                 <button type="submit" class="btn btn-danger btn-sm" data-confirm-ok>Switch off</button>
               {% endif %}
-              <a class="btn btn-outline-secondary btn-sm" href="{{ page_url }}#insp-{{ league.abbrev }}" data-confirm-cancel>Cancel</a>
+              <a class="btn btn-outline-secondary btn-sm" href="{{ page_url }}" data-confirm-cancel>Cancel</a>
             </form>
           </div>
         {% endif %}
@@ -140,7 +140,7 @@
               {% endfor %}
             </select>
             <button type="submit" class="btn btn-primary btn-sm">Add</button>
-            <a class="btn btn-outline-secondary btn-sm" href="{{ page_url }}#insp-{{ league.abbrev }}">Cancel</a>
+            <a class="btn btn-outline-secondary btn-sm" href="{{ page_url }}">Cancel</a>
             {% if add.error %}<span class="text-danger small align-self-center" role="alert" data-add-error>{{ add.error }}</span>{% endif %}
           </form>
         </details>
