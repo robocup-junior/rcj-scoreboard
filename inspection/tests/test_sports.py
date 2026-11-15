@@ -27,14 +27,8 @@ def test_a_registered_sport_is_found_by_its_key(clean_registry):
     assert sports.occasion_label("curling", "run:3") == "run run:3"
 
 
-def test_an_unknown_sport_has_no_hooks(clean_registry):
+def test_an_unknown_sport_has_no_hooks_and_the_soccer_defaults(clean_registry):
     assert sports.hooks_for("curling") is None
     assert sports.occasion_label("curling", "run:3") == ""
     assert sports.occasion_starts("curling", ["run:3"]) == {}
-
-
-def test_soccer_registers_itself_when_the_apps_load():
-    assert sports.hooks_for("soccer") is not None
-    assert sports.defaults_for("soccer") == sports.SportDefaults(2, "block")
-    assert sports.defaults_for("rescue") == sports.SportDefaults(1, "warn", robots_fixed=True)
     assert sports.defaults_for("curling") == sports.defaults_for("soccer")

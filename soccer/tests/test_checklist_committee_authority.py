@@ -5,20 +5,16 @@ from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, TournamentFactory
 from inspection.checklists import add_item, seed_checklist
-from inspection.models import ChecklistTemplate
+from inspection.models import ChecklistTemplate, InspectionPoint
 from inspection.tests.editor import editor_data
-from inspection.tests.factories import InspectionPointFactory
+from inspection.tests.factories import InspectionPointFactory, LeagueInspectionFactory
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
 
 
-@pytest.mark.parametrize("caller_sport", ["soccer", "rescue"])
 @pytest.mark.parametrize("own_sport", [True, False], ids=["own", "opposite"])
-@pytest.mark.parametrize("operation", ["edit", "archive"])
-def test_committee_changes_only_its_own_sports_live_checklist(
-    client, caller_sport, own_sport, operation
-):
+def test_committee_changes_only_its_own_sports_live_checklist(client, own_sport):
     tournament = TournamentFactory()
     leagues = {
         sport: LeagueFactory(tournament=tournament, league_type=sport)
@@ -36,40 +32,26 @@ def test_committee_changes_only_its_own_sports_live_checklist(
         sport: InspectionPointFactory(league=leagues[sport], checklist=checklists[sport])
         for sport in leagues
     }
-    target_sport = (
-        caller_sport if own_sport else ("rescue" if caller_sport == "soccer" else "soccer")
-    )
+    target_sport = "soccer" if own_sport else "rescue"
     checklist, point = checklists[target_sport], points[target_sport]
     item = checklist.items.order_by("position", "pk").first()
     assert item is not None
     label_before = item.label
-    client.force_login(make_caller(f"{caller_sport}.committee", tournament))
-    if operation == "edit":
-        url = reverse(
-            "inspection:checklist_edit", kwargs={"slug": tournament.slug, "pk": checklist.pk}
-        )
-        posted = editor_data(checklist, edits={item.key: {"label": "Changed by this committee"}})
-    else:
-        url = reverse("inspection:checklists", kwargs={"slug": tournament.slug})
-        posted = {"action": "delete", "checklist": checklist.pk}
-    response = client.post(url, posted)
+    client.force_login(make_caller("soccer.committee", tournament))
+    response = client.post(
+        reverse("inspection:checklist_edit", kwargs={"slug": tournament.slug, "pk": checklist.pk}),
+        editor_data(checklist, edits={item.key: {"label": "Changed by this committee"}}),
+    )
     checklist.refresh_from_db()
     point.refresh_from_db()
     item.refresh_from_db()
     if own_sport:
         assert response.status_code == 302
-        if operation == "edit":
-            assert item.label == "Changed by this committee" and not checklist.archived
-            assert point.checklist_id == checklist.pk
-        else:  # a checklist that a league uses is not deleted: it is changed on the Setup tab
-            assert not checklist.archived and point.checklist_id == checklist.pk
+        assert item.label == "Changed by this committee" and not checklist.archived
     else:
-        assert response.status_code in (403, 404), (
-            f"opposite-sport POST returned {response.status_code}; label changed={item.label != label_before}; "
-            f"archived={checklist.archived}; attached point moved={point.checklist_id != checklist.pk}"
-        )
+        assert response.status_code in (403, 404)
         assert item.label == label_before and not checklist.archived
-        assert point.checklist_id == checklist.pk
+    assert point.checklist_id == checklist.pk
 
 
 @pytest.mark.parametrize("caller_sport", ["soccer", "rescue"])
@@ -114,11 +96,8 @@ def test_foreign_type_remains_a_reusable_source_for_only_the_callers_own_points(
 
 
 @pytest.mark.parametrize("active", [True, False], ids=["active-point", "inactive-point"])
-@pytest.mark.parametrize("operation", ["edit", "archive"])
 @pytest.mark.parametrize("role", ["soccer.committee", "host"])
-def test_shared_mutation_needs_every_attached_league_including_inactive(
-    client, active, operation, role
-):
+def test_shared_edit_needs_every_attached_league_including_inactive(client, active, role):
     tournament = TournamentFactory()
     checklist = seed_checklist(tournament, "infrared", "Shared checklist")
     own = LeagueFactory(tournament=tournament, league_type="soccer")
@@ -129,30 +108,21 @@ def test_shared_mutation_needs_every_attached_league_including_inactive(
     item = checklist.items.first()
     before = item.label
     client.force_login(make_caller(role, tournament))
-    if operation == "edit":
-        path = reverse(
-            "inspection:checklist_edit", kwargs={"slug": tournament.slug, "pk": checklist.pk}
-        )
-        data = editor_data(checklist, edits={item.key: {"label": "Changed"}})
-    else:
-        path = reverse("inspection:checklists", kwargs={"slug": tournament.slug})
-        data = {"action": "delete", "checklist": checklist.pk}
-    response = client.post(path, data)
+    response = client.post(
+        reverse("inspection:checklist_edit", kwargs={"slug": tournament.slug, "pk": checklist.pk}),
+        editor_data(checklist, edits={item.key: {"label": "Changed"}}),
+    )
     item.refresh_from_db()
     checklist.refresh_from_db()
     own_point.refresh_from_db()
     other_point.refresh_from_db()
     if role == "host":
         assert response.status_code == 302
-        if operation == "edit":
-            assert item.label == "Changed" and not checklist.archived
-        else:  # an active point uses it: refused, whatever the inactive one says
-            assert not checklist.archived
-            assert own_point.checklist_id == other_point.checklist_id == checklist.pk
+        assert item.label == "Changed" and not checklist.archived
     else:
         assert response.status_code in (403, 404)
         assert item.label == before and not checklist.archived
-        assert own_point.checklist_id == other_point.checklist_id == checklist.pk
+    assert own_point.checklist_id == other_point.checklist_id == checklist.pk
     version.refresh_from_db()
     assert version.items[0]["label"] == before
 
@@ -189,3 +159,52 @@ def test_an_unused_checklist_needs_the_capability_in_its_own_sport(
         assert item.label == "Unused item" and not checklist.archived
     version.refresh_from_db()
     assert any(row["label"] == "Unused item" for row in version.items)
+
+
+@pytest.mark.parametrize("role", ["rescue.committee", "soccer.committee"])
+@pytest.mark.parametrize("action", ["add_point", "set_checklist", "remove_point"])
+def test_only_the_leagues_own_sport_committee_changes_its_inspection_points(client, role, action):
+    tournament = TournamentFactory()
+    league = LeagueFactory(tournament=tournament, league_type="soccer", abbrev="SV")
+    LeagueInspectionFactory(league=league, mode=None)
+    first = seed_checklist(tournament, "infrared", "First rules")
+    second = seed_checklist(tournament, "vision", "Second rules")
+    point = InspectionPointFactory(league=league, checklist=first, name="Before play")
+    data = {
+        "add_point": {
+            "action": "add_point",
+            "league": "SV",
+            "name": "Extra point",
+            "moment": "once",
+            "checklist": second.pk,
+        },
+        "set_checklist": {
+            "action": "set_checklist",
+            "league": "SV",
+            "point": point.pk,
+            "checklist": second.pk,
+        },
+        "remove_point": {"action": "remove_point", "league": "SV", "point": point.pk},
+    }[action]
+    client.force_login(make_caller(role, tournament))
+    setup = reverse("inspection:setup", kwargs={"slug": tournament.slug})
+    # With and without the sport the caller pretends to act in.
+    for query in ("", "?sport=soccer"):
+        response = client.post(setup + query, data)
+        if role == "soccer.committee":
+            break
+        assert response.status_code in (400, 403, 404)
+    points = InspectionPoint.objects.filter(league=league)
+    if role == "rescue.committee":
+        assert list(points.values_list("pk", "name", "checklist_id", "active")) == [
+            (point.pk, "Before play", first.pk, True)
+        ]
+        return
+    assert response.status_code == 302
+    if action == "add_point":
+        assert points.filter(name="Extra point", checklist=second).exists()
+    elif action == "set_checklist":
+        point.refresh_from_db()
+        assert point.checklist_id == second.pk
+    else:
+        assert not points.exists()

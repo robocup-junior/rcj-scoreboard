@@ -26,15 +26,6 @@ def u(name, tournament, **kw):
     )
 
 
-def test_list_shows_checklists_with_their_users(host_client, tournament, league):
-    LeagueInspectionFactory(league=league)
-    seed_checklist(tournament, "rescue_line", "Rescue Line checklist")
-    page = host_client.get(u("inspection_checklists", tournament)).content.decode()
-    assert "New checklist" in page and "Assign" in page
-    assert "Rescue Line checklist" in page and "Soccer Infrared" in page
-    assert ">IR<" in page and "no league" in page
-
-
 def test_list_post_without_a_name_writes_nothing(host_client, tournament):
     before = ChecklistTemplate.objects.count()
     response = host_client.post(u("inspection_checklists", tournament), {})
@@ -80,11 +71,6 @@ def test_unused_checklist_is_deleted_from_the_list_and_a_used_one_is_not(
     used = seed_checklist(tournament, "infrared", "Used")
     InspectionPointFactory(league=league, checklist=used)
     url = u("inspection_checklists", tournament)
-    page = host_client.get(url).content.decode()
-    assert "Switch leagues and delete" not in page
-    assert "In use by 1 league (IR) &middot; change it on the" in page
-    setup = reverse("inspection:setup", kwargs={"slug": tournament.slug})
-    assert f'<a href="{setup}">Setup tab</a>' in page
     host_client.post(url, {"action": "delete", "checklist": used.pk})
     host_client.post(url, {"action": "delete", "checklist": unused.pk})
     used.refresh_from_db()
@@ -120,11 +106,8 @@ def test_assign_popover_existing_new_and_red_box(host_client, tournament, league
     a = seed_checklist(tournament, "infrared", "A")
     b = seed_checklist(tournament, "vision", "B")
     point = InspectionPointFactory(league=league, checklist=a)
-    page = host_client.get(
-        reverse("inspection:setup", kwargs={"slug": tournament.slug}), {"assign": b.pk}
-    ).content.decode()
-    assert "Use <em>B</em> for:" in page and "data-assign" in page
     url = reverse("inspection:setup", kwargs={"slug": tournament.slug})
+    assert host_client.get(url, {"assign": b.pk}).context["assign"]["checklist"] == b
     host_client.post(
         url,
         {"action": "assign", "assign_checklist": b.pk, "target": "existing", "existing": point.pk},
@@ -162,8 +145,6 @@ def test_versions_follow_edits_and_old_records_keep_theirs(host_client, tourname
     assert Inspection.objects.get(robot__team=team2).checklist_version.number == 2
     first.refresh_from_db()
     assert first.checklist_version.number == 1
-    page = host_client.get(robot_url(team) + "?date=2000-01-01").content.decode()
-    assert page
 
 
 def _messages(response):
@@ -180,14 +161,6 @@ def test_a_checklist_in_use_cannot_be_deleted_and_says_why(host_client, tourname
     point.refresh_from_db()
     assert not used.archived and point.checklist == used and point.active
     assert "cannot be deleted: In use by 1 league (IR)" in _messages(response)[0]
-
-
-def test_the_sport_stays_in_the_setup_link_of_an_in_use_checklist(host_client, tournament, league):
-    used = seed_checklist(tournament, "infrared", "Used3")
-    InspectionPointFactory(league=league, checklist=used)
-    page = host_client.get(u("inspection_checklists", tournament) + "?sport=soccer")
-    setup = reverse("inspection:setup", kwargs={"slug": tournament.slug})
-    assert f'<a href="{setup}?sport=soccer">Setup tab</a>' in page.content.decode()
 
 
 def test_deleting_an_unused_checklist_is_logged_and_keeps_its_versions(

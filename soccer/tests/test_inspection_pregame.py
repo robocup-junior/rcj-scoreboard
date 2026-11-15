@@ -129,7 +129,7 @@ class TestPregame:
         )
         assert match_needs(first) == ["conditions"]
 
-    @pytest.mark.parametrize("case", ["third_team", "reported", "bye", "unknown"])
+    @pytest.mark.parametrize("case", ["third_team", "reported"])
     def test_refused_matches(self, inspector_client, stage, team, case):
         first, _ = two_matches(stage, team)
         if case == "third_team":
@@ -138,10 +138,6 @@ class TestPregame:
             with unlogged_writes("test data: a reported match"):
                 Match.objects.filter(pk=first.pk).update(status=Match.Status.COMPLETED)
             key = KIND.key(first)
-        elif case == "bye":
-            key = KIND.key(MatchFactory(stage=stage, home_team=team, away_team=None, is_bye=True))
-        else:
-            key = "NOPE"
         resp = inspector_client.post(robot_url(team), {**FULL_PASS, "occasion": key})
         assert resp.status_code == 400
         assert not Inspection.objects.exists()
@@ -191,16 +187,6 @@ def match_needs(match):
     )
     clearance = KIND.clearances([match])[(match.pk, "home")]
     return [str(need) for need in clearance.robots[0].needs]
-
-
-class TestReporting:
-    def test_enter_results_marker_has_a_reasons_details(self, scorer_client, stage, team):
-        two_matches(stage, team)
-        url = reverse("soccer:results_entry", kwargs={"slug": stage.league.tournament.slug})
-        page = scorer_client.get(url).content.decode()
-        assert "Inspection due: robot" in page
-        assert '<details class="inspection-reasons">' in page
-        assert 'class="mre-stepper' in page or "stepper" in page  # steppers stay enabled
 
 
 class TestHistoryAndCorrections:

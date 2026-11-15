@@ -6,13 +6,13 @@ from django.db import IntegrityError, transaction
 
 from core.tests.factories import LeagueFactory, TournamentFactory
 from inspection.checklists import seed_checklist, seed_league_checklist
-from inspection.models import ChecklistTemplate, ChecklistVersion, LeagueInspection
+from inspection.models import ChecklistTemplate, ChecklistVersion
 from inspection.tests.factories import criteria_for
 
 pytestmark = pytest.mark.django_db
 
 
-@pytest.mark.parametrize("template_key", [c.value for c in LeagueInspection.Category])
+@pytest.mark.parametrize("template_key", ["entry_ir", "rescue_line"])
 def test_seeding_a_template_keeps_the_library_criterion_keys(tournament, template_key):
     checklist = seed_checklist(tournament, template_key)
     items = list(checklist.items.all())
@@ -28,13 +28,6 @@ def test_seeding_loads_the_library_when_it_is_empty(tournament):
     assert not ChecklistTemplate.objects.filter(tournament__isnull=True).exists()
     checklist = seed_checklist(tournament, "vision")
     assert checklist.source is not None and checklist.source.tournament is None
-
-
-def test_the_checklist_knows_its_sport_and_name(tournament):
-    soccer = seed_checklist(tournament, "vision")
-    rescue = seed_checklist(tournament, "rescue_line", "Rescue checklist")
-    assert (soccer.name, soccer.sport) == ("Soccer Vision", "soccer")
-    assert (rescue.name, rescue.sport, rescue.items.count()) == ("Rescue checklist", "rescue", 6)
 
 
 def test_a_league_gets_its_own_copy_named_after_it(tournament):

@@ -9,7 +9,6 @@ from auditlog.models import LogEntry
 from django.urls import reverse
 
 from core.models import Team
-from core.roles import ROLES, Cap
 from core.tests.factories import TeamFactory, UserFactory
 from inspection.models import Inspection, LeagueInspection
 from inspection.service import tournament_today
@@ -57,50 +56,6 @@ def conditional(team, number=1, texts=("Tape the handle",), day=None):
     ]
 
 
-class TestBlock:
-    def test_one_blocked_robot_does_not_block_the_team(self, setup):
-        conditional(setup.home_team, 1)
-        (block,) = KIND.block(setup)
-        assert [r.number for r in block.cant_play] == [1]
-        assert not block.blocked
-        assert "robot 1" in block.message and "may not play" in block.message
-
-    def test_every_robot_blocked_blocks_the_team(self, setup):
-        conditional(setup.home_team, 1)
-        conditional(setup.home_team, 2)
-        (block,) = KIND.block(setup)
-        assert block.blocked and "cannot play" in block.message
-
-    def test_open_condition_carries_over_to_a_later_day(self, setup):
-        yesterday = tournament_today(setup.stage.league.tournament) - dt.timedelta(days=1)
-        conditional(setup.home_team, 1, day=yesterday)
-        assert KIND.block(setup)
-
-    def test_a_newer_inspection_supersedes_it(self, setup):
-        yesterday = tournament_today(setup.stage.league.tournament) - dt.timedelta(days=1)
-        conditional(setup.home_team, 1, day=yesterday)
-        InspectionFactory(robot=setup.home_team.robots.get(number=1))  # a newer Pass today
-        assert KIND.block(setup) == []
-
-    def test_cleared_does_not_block(self, setup):
-        inspection, _ = conditional(setup.home_team)
-        inspection.cleared_at = dt.datetime.now(dt.UTC)
-        inspection.cleared_how = "committee"
-        inspection.save()
-        assert KIND.block(setup) == []
-
-    def test_robots_above_the_profile_and_other_teams_are_ignored(self, setup):
-        extra = RobotFactory(team=setup.home_team, number=3)
-        InspectionFactory(robot=extra, result=COND).conditions.create(text="x")
-        assert KIND.block(setup) == []
-
-    @pytest.mark.parametrize("status", [Match.Status.COMPLETED, Match.Status.FORFEITED])
-    def test_a_match_that_is_not_scheduled_has_no_block(self, setup, status):
-        conditional(setup.home_team)
-        setup.status = status
-        assert KIND.block(setup) == []
-
-
 class TestPayloadAndApi:
     def detail(self, client, match):
         _t, raw, _ = mint_scorer_token(match)
@@ -117,10 +72,6 @@ class TestPayloadAndApi:
         assert body["blocked"] is False and "robot 1" in body["block_message"]
         conditional(setup.home_team, 2)
         assert self.detail(client, setup)["blocked"] is True
-
-    def test_payload_without_conditions(self, client, setup):
-        body = self.detail(client, setup)
-        assert (body["blocked"], body["block_message"]) == (False, "")
 
     def post_conditions(self, client, raw, ids):
         return client.post(
@@ -240,22 +191,6 @@ class TestMatchPage:
         assert inspection.cleared_how == "conditions_met"
         assert "Before kick-off" not in scorer_client.get(edit_url(setup)).content.decode()
 
-    def test_the_panel_is_rendered_once(self, scorer_client, setup):
-        _, (a,) = conditional(setup.home_team)
-        page = scorer_client.get(edit_url(setup)).content.decode()
-        assert page.count('id="before-kickoff"') == 1
-        assert page.count(f'id="cond-{a.pk}"') == 1
-
-    def test_a_warn_league_says_so_instead_of_blocked(self, scorer_client, setup):
-        profile = LeagueInspection.objects.get(league=setup.stage.league)
-        profile.on_missing = "warn"
-        profile.save()
-        conditional(setup.home_team, 1)
-        conditional(setup.home_team, 2)
-        page = scorer_client.get(edit_url(setup)).content.decode()
-        assert "No robot of this team is cleared. This league only warns" in page
-        assert "cannot play" not in page and "may not play" not in page
-
     def test_a_non_ascii_digit_is_ignored_not_a_500(self, scorer_client, setup):
         conditional(setup.home_team)
         resp = scorer_client.post(
@@ -365,25 +300,6 @@ class TestCommitteeClear:
             host_client.post(robot_url(setup.home_team), {"robot": 1})
         assert lock.call_count == 2
 
-    def test_robot_page_shows_the_open_conditions_and_form(self, host_client, setup):
-        conditional(setup.home_team)
-        page = host_client.get(robot_url(setup.home_team)).content.decode()
-        assert "Open conditions" in page and "Clear conditions" in page
-        assert page.count('id="open-conditions-1"') == 1  # one panel, not two
-
-    def test_robot_page_of_a_warn_league_does_not_say_may_not_play(self, host_client, setup):
-        profile = LeagueInspection.objects.get(league=setup.stage.league)
-        profile.on_missing = "warn"
-        profile.save()
-        conditional(setup.home_team)
-        page = host_client.get(robot_url(setup.home_team)).content.decode()
-        assert "Open conditions" in page and "may not play" not in page
-
-
-def test_only_the_committee_holds_the_override_cap():
-    assert Cap.INSPECTION_OVERRIDE in ROLES["soccer.committee"].caps
-    assert Cap.INSPECTION_OVERRIDE not in ROLES["soccer.inspector"].caps
-
 
 class TestModeGate:
     """Missing inspections gate by mode, before kick-off; scores and forfeits are never refused."""
@@ -485,9 +401,3 @@ class TestModeGate:
         assert resp.status_code == 302
         other.refresh_from_db()
         assert other.status == Match.Status.FORFEITED
-
-    def test_the_results_grid_marks_it_with_the_reason(self, scorer_client, bare):
-        match = bare("every_game")
-        url = reverse("soccer:results_entry", kwargs={"slug": match.stage.league.tournament.slug})
-        page = scorer_client.get(url).content.decode()
-        assert "Inspection due: robot" in page

@@ -1,5 +1,5 @@
-"""Inspection points (P-S11b, data part): derived from the profile's mode until stored, the
-checklist a league works through, and the 0062 data step."""
+"""Inspection points: a league's stored points in order, the point a recording uses and the
+checklist a league works through."""
 
 import pytest
 
@@ -18,6 +18,8 @@ from inspection.tests.factories import InspectionPointFactory, LeagueInspectionF
 class TestPointsFor:
     def test_a_league_without_points_has_none(self, league):
         assert points_for(league) == []
+        assert point_for_recording(league) is None
+        assert checklist_for(league) is None
 
     def test_a_profile_alone_makes_no_point(self, league):
         LeagueInspectionFactory(league=league, mode=None)
@@ -68,15 +70,9 @@ class TestPointForRecording:
         per_match = InspectionPointFactory(league=league, name="M", moment="before_each")
         assert point_for_recording(league) == per_match
 
-    def test_none_without_a_point(self, league):
-        assert point_for_recording(league) is None
-
 
 @pytest.mark.django_db
 class TestChecklistFor:
-    def test_none_without_a_point(self, league):
-        assert checklist_for(league) is None
-
     def test_the_recording_points_checklist(self, league):
         chosen = seed_checklist(league.tournament, "vision", "Chosen")
         InspectionPointFactory(league=league, checklist=chosen)

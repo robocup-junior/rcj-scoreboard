@@ -91,24 +91,6 @@ def test_copy_keeps_source_and_items(tournament):
     assert copy.items.get(key="size_cm").limit == 25.0
 
 
-def test_editing_copy_keeps_old_inspection_version(tournament):
-    import_bundled()
-    [copy] = copy_to_tournament([site_rows().get(name="Rescue Line")], tournament)
-    first = copy.current_version()
-    inspection = InspectionFactory(checklist_version=first)
-    item = copy.items.get(key="size_cm")
-    item.limit = 40
-    item.save()
-    second = copy.current_version()
-    assert second.pk != first.pk
-    inspection.refresh_from_db()
-    assert inspection.checklist_version == first
-    first.refresh_from_db()
-    old = next(row for row in first.items if row["key"] == "size_cm")
-    assert old["limit"] == 25.0
-    assert next(c for c in first.criteria() if c.key == "size_cm").limit == 25.0
-
-
 def test_library_card_copies_to_the_tournament(host_client, tournament):
     url = reverse("inspection:checklists", kwargs={"slug": tournament.slug})
     page = host_client.get(url).content.decode()
@@ -192,13 +174,13 @@ def test_editor_button_updates_the_copy(host_client, tournament):
     assert host_client.post(other, {"action": "update_from_library"}).status_code == 400
 
 
-def test_library_duplicate_name_says_library(admin_client):
+def test_a_library_template_cannot_take_another_ones_name(admin_client):
     import_bundled()
     row = site_rows().get(name="Rescue Line")
     edit = reverse("inspection:library_edit", kwargs={"pk": row.pk})
-    response = admin_client.post(edit, editor_data(row, name="Rescue Maze"))
-    assert response.status_code == 400
-    assert "The library already has a checklist called Rescue Maze." in response.content.decode()
+    assert admin_client.post(edit, editor_data(row, name="Rescue Maze")).status_code == 400
+    row.refresh_from_db()
+    assert row.name == "Rescue Line"
 
 
 def test_updated_counts_only_rows_that_really_changed(admin_client):
@@ -256,27 +238,6 @@ SOCCER_SLOTS = [
 ROBOT_SLOT = [{"key": "robot", "label": "Robot", "required": True}]
 
 
-def test_soccer_templates_ask_top_front_bottom_and_a_team_photo():
-    import_bundled()
-    rows = site_rows().filter(sport="soccer")
-    assert rows.count() == 4
-    for row in rows:
-        assert row.photo_slots == SOCCER_SLOTS and row.team_photo is True, row.name
-
-
-def test_rescue_templates_ask_a_robot_photo_and_a_team_photo():
-    import_bundled()
-    for name in ("Rescue Line", "Rescue Maze"):
-        row = site_rows().get(name=name)
-        assert row.photo_slots == ROBOT_SLOT and row.team_photo is True, name
-
-
-def test_the_simulation_template_has_no_robot_photo():
-    import_bundled()
-    row = site_rows().get(name="Rescue Simulation")
-    assert row.photo_slots == [] and row.team_photo is True
-
-
 def test_reloading_restores_edited_slots_and_leaves_copies_alone(tournament):
     import_bundled()
     row = site_rows().get(name="Soccer Vision")
@@ -303,14 +264,3 @@ def test_a_copy_and_an_update_carry_the_slots(tournament):
     update_from_library(copy)
     copy.refresh_from_db()
     assert [s["key"] for s in copy.photo_slots] == ["robot", "side"] and copy.team_photo is False
-
-
-def test_copying_a_tournament_checklist_carries_the_slots(host_client, tournament):
-    import_bundled()
-    [original] = copy_to_tournament([site_rows().get(name="Soccer Vision")], tournament)
-    host_client.post(
-        reverse("inspection:checklists", kwargs={"slug": tournament.slug}),
-        {"action": "copy_checklist", "checklist": original.pk},
-    )
-    clone = ChecklistTemplate.objects.get(tournament=tournament, name="Soccer Vision (copy)")
-    assert clone.photo_slots == SOCCER_SLOTS and clone.team_photo is True

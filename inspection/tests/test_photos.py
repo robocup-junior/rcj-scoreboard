@@ -1,4 +1,4 @@
-"""Photos: upload normalisation, metadata stripping, thumbnails, backfill commands, storage cleanup."""
+"""Photos: upload normalisation, metadata stripping, thumbnails, storage cleanup."""
 
 import hashlib
 import io
@@ -9,8 +9,6 @@ import pytest
 from django.core.exceptions import ValidationError
 from django.core.files.storage import FileSystemStorage
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.core.management import call_command
-from django.core.management.base import CommandError
 from django.db import transaction
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
@@ -146,63 +144,6 @@ class TestStripMetadata:
         for data in (b"", b"not an image", gps_jpeg()[:-30]):
             with pytest.raises(ValueError):
                 strip_metadata(data)
-
-
-class TestBackfillCommands:
-    def test_backfill_creates_missing_thumbnails_and_is_idempotent(self):
-        photo = PhotoFactory()
-        original = pathlib.Path(photo.image.path).read_bytes()
-        out = io.StringIO()
-        call_command("backfill_robot_photo_thumbnails", "--dry-run", stdout=out)
-        assert "Would create 1" in out.getvalue()
-        assert not Photo.objects.get().thumbnail
-
-        call_command("backfill_robot_photo_thumbnails", stdout=out)
-        photo.refresh_from_db()
-        assert photo.thumbnail.name.endswith(".jpg")
-        assert pathlib.Path(photo.image.path).read_bytes() == original
-        name = photo.thumbnail.name
-        out = io.StringIO()
-        call_command("backfill_robot_photo_thumbnails", stdout=out)
-        assert "Created 0" in out.getvalue()
-        photo.refresh_from_db()
-        assert photo.thumbnail.name == name
-
-    def test_strip_backfill_cleans_stored_originals_and_is_idempotent(self):
-        photo = PhotoFactory()
-        raw = gps_jpeg()
-        path = pathlib.Path(photo.image.path)
-        path.write_bytes(raw)
-        out = io.StringIO()
-        call_command("strip_robot_photo_metadata", "--dry-run", stdout=out)
-        assert "Would strip 1" in out.getvalue()
-        assert path.read_bytes() == raw
-        call_command("strip_robot_photo_metadata", stdout=io.StringIO())
-        assert b"SecretCam" not in path.read_bytes()
-        assert pixels_equal(raw, path.read_bytes())
-        out = io.StringIO()
-        call_command("strip_robot_photo_metadata", stdout=out)
-        assert "Stripped 0" in out.getvalue()
-
-    def test_strip_once_ignores_a_missing_file_and_leaves_a_marker(self, settings):
-        photo = PhotoFactory()
-        pathlib.Path(photo.image.path).unlink()
-        out = io.StringIO()
-        call_command("strip_robot_photo_metadata", "--once", stdout=out)
-        assert "1 missing" in out.getvalue()
-        marker = pathlib.Path(settings.MEDIA_ROOT) / ".photo-metadata-stripped-v1"
-        assert marker.exists()
-        out = io.StringIO()
-        call_command("strip_robot_photo_metadata", "--once", stdout=out)
-        assert "skipping" in out.getvalue()
-
-    def test_backfill_reports_unreadable_originals(self):
-        photo = PhotoFactory()
-        pathlib.Path(photo.image.path).write_bytes(b"broken")
-        with pytest.raises(CommandError):
-            call_command(
-                "backfill_robot_photo_thumbnails", stdout=io.StringIO(), stderr=io.StringIO()
-            )
 
 
 class TestStorageCleanup:

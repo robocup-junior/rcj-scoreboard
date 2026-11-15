@@ -29,13 +29,6 @@ class TestNotices:
             kwargs={"slug": match.stage.league.tournament.slug, "number": match.number},
         )
 
-    def test_a_checklist_without_notices_shows_none(self, client, scorer_client, match):
-        assert self.payload(client, match)["inspection_notices"] == []
-        assert (
-            'id="inspection-notices"'
-            not in scorer_client.get(self.match_url(match)).content.decode()
-        )
-
     def test_notices_reach_the_match_page_and_the_payload(self, client, scorer_client, match):
         checklist = InspectionPoint.objects.get(league=match.stage.league).checklist
         for position, label in enumerate(("Remove the tape", "Bring a spare"), start=100):

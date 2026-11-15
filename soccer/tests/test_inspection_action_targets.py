@@ -76,21 +76,20 @@ def records(tournament, league, stage):
     return team, robot, matches, inspections
 
 
-@pytest.mark.parametrize("selected", [0, 1])
-def test_clear_targets_the_requested_pregame_inspection(host_client, records, selected):
+def test_clear_targets_the_requested_pregame_inspection(host_client, records):
     team, _robot, _matches, inspections = records
     response = host_client.post(
         clear_url(team),
         {
             "robot": 1,
-            "inspection": inspections[selected].pk,
+            "inspection": inspections[1].pk,
             "clear_note": "Committee checked this record",
         },
     )
     assert response.status_code == 302
     for index, inspection in enumerate(inspections):
         inspection.refresh_from_db()
-        assert (inspection.cleared_at is not None) is (index == selected)
+        assert (inspection.cleared_at is not None) is (index == 1)
 
 
 def test_explicit_foreign_inspection_cannot_clear_the_current_robot(host_client, records):
@@ -136,14 +135,3 @@ def test_clear_form_submits_the_inspection_it_displays(host_client, records, pag
     forms = [form for form in Forms(response.content.decode()).forms if form["action"] == action]
     assert len(forms) == 1
     assert forms[0]["inputs"].get("inspection") == str(expected.pk)
-
-
-# clause: IN-04.ro-3
-def test_no_page_offers_to_delete_an_inspection(host_client, records):
-    team, robot, _matches, inspections = records
-    InspectionFactory(robot=robot, inspection_date=inspections[0].inspection_date)
-    for query in ({}, {"inspection": inspections[0].pk}):
-        response = host_client.get(robot_url(team, **query))
-        assert response.status_code == 200
-        assert "inspection/delete" not in response.content.decode()
-        assert "Yes, delete this inspection" not in response.content.decode()

@@ -10,7 +10,6 @@ from django.contrib import admin
 from django.urls import reverse
 
 from core.models import StaffGrant
-from core.roles import CAP_LABELS, Cap
 from core.tests.factories import UserFactory
 from inspection.models import (
     Inspection,
@@ -283,11 +282,6 @@ def test_admin_cannot_change_or_delete_an_inspection_over_http(client, team, pro
     assert record.result == "pass"
 
 
-# clause: IN-04.ro-9
-def test_the_override_right_reads_clear_open_conditions_remove_surplus_robots():
-    assert CAP_LABELS[Cap.INSPECTION_OVERRIDE] == "Clear open conditions of an inspection"
-
-
 # clause: IN-04.ro-10
 def test_removing_a_team_marks_its_inspection_entry(host_client, team, profile):
     record = InspectionFactory(robot=RobotFactory(team=team, number=1))
@@ -324,81 +318,34 @@ def _conditional_page(client, team, **kw):
 
 
 # clause: IN-04.ro-6
-def test_the_read_only_page_shows_an_open_condition_as_open(anyone, team, profile):
-    inspection, _ = _conditional_page(anyone, team)
-    InspectionCondition.objects.create(inspection=inspection, text="Tape the handle")
-    page = html(anyone.get(record_url(team, inspection)))
-    assert "Tape the handle" in page and ">open</span>" in page
-    assert "data-met" not in page and "data-cleared" not in page
-
-
-# clause: IN-04.ro-6
-def test_the_read_only_page_shows_a_cleared_condition_with_who_when_and_why(anyone, team, profile):
+@pytest.mark.parametrize("state", ["open", "cleared", "met_at_match"])
+def test_the_read_only_page_renders_an_open_cleared_or_match_met_condition(
+    inspector, team, profile, stage, state
+):
     from inspection.service import clear_open_conditional
 
-    inspection, _ = _conditional_page(anyone, team)
-    InspectionCondition.objects.create(inspection=inspection, text="Tape the handle")
-    clearer = UserFactory(first_name="Cora", last_name="Mittee")
-    clear_open_conditional(inspection, user=clearer, note="Fixed in the pit")
-    page = html(anyone.get(record_url(team, inspection)))
-    assert "data-cleared" in page and ">open</span>" not in page
-    assert re.search(r"cleared by Cora Mittee, \d{1,2} \w{3} \d\d:\d\d", page)
-    assert "Fixed in the pit" in page
-    assert "Conditional (cleared)" not in page and "✓ Pass" in page
-
-
-# clause: IN-08.q29
-def test_the_clearing_note_is_plain_text_with_no_label(anyone, team, profile):
-    from inspection.service import clear_open_conditional
-
-    inspection, _ = _conditional_page(anyone, team)
-    InspectionCondition.objects.create(inspection=inspection, text="Tape the handle")
-    clear_open_conditional(inspection, user=UserFactory(), note="Fixed in the pit")
-    page = html(anyone.get(record_url(team, inspection)))
-    # The conditions heading, then the note on its own: nothing in front of it.
-    shown = re.search(
-        r'<div class="mre-toolbar-label">Conditions · cleared [^<]*</div>\s*'
-        r"<p[^>]*data-clear-note>(.*?)</p>",
-        page,
-        re.S,
-    )
-    assert shown is not None and shown.group(1) == "Fixed in the pit"
-    assert not re.search(r"Note:|Reason:|Why:", page)
-
-
-# clause: IN-04.ro-6
-def test_the_read_only_page_shows_a_condition_met_at_a_match(anyone, team, profile, stage):
-    inspection, _ = _conditional_page(anyone, team)
+    inspection, _ = _conditional_page(inspector, team)
+    condition = InspectionCondition.objects.create(inspection=inspection, text="Tape the handle")
     match = MatchFactory(stage=stage)
-    InspectionCondition.objects.create(
-        inspection=inspection,
-        text="Tape the handle",
-        met_at=dt.datetime.now(dt.UTC),
-        met_occasion=KIND.key(match),
-        met_via="web",
-    )
-    page = html(anyone.get(record_url(team, inspection)))
-    assert "data-met" in page and f"at match {match.label}" in page
-    assert ">open</span>" not in page
-
-
-# clause: IN-08.q30
-def test_a_cleared_conditional_shows_the_pass_label_in_the_record_header(anyone, team, profile):
-    from inspection.service import clear_open_conditional
-
-    inspection, _ = _conditional_page(anyone, team)
-    InspectionCondition.objects.create(inspection=inspection, text="Tape the handle")
-    clear_open_conditional(inspection, user=UserFactory(), note="Fixed")
-    page = html(anyone.get(record_url(team, inspection)))
-    assert '<span class="pill ok">✓ Pass</span>' in page
-    assert "Conditional (cleared)" not in page and "Conditional (open)" not in page
-    assert "data-cleared" in page
-
-
-# clause: IN-08.q30
-def test_an_open_conditional_still_shows_conditional_in_the_record_header(anyone, team, profile):
-    inspection, _ = _conditional_page(anyone, team)
-    InspectionCondition.objects.create(inspection=inspection, text="Tape the handle")
-    page = html(anyone.get(record_url(team, inspection)))
-    assert '<span class="pill warn">Conditional (open)</span>' in page
-    assert "✓ Pass" not in page
+    if state == "cleared":
+        clearer = UserFactory(first_name="Cora", last_name="Mittee")
+        clear_open_conditional(inspection, user=clearer, note="Fixed in the pit")
+    elif state == "met_at_match":
+        condition.met_at = dt.datetime.now(dt.UTC)
+        condition.met_occasion = KIND.key(match)
+        condition.met_via = "web"
+        condition.save()
+    page = html(inspector.get(record_url(team, inspection)))
+    assert "Tape the handle" in page
+    if state == "open":
+        assert ">open</span>" in page
+        assert "data-met" not in page and "data-cleared" not in page
+        assert "Conditional (open)" in page and "✓ Pass" not in page
+    elif state == "cleared":
+        assert "data-cleared" in page and ">open</span>" not in page
+        assert re.search(r"cleared by Cora Mittee, \d{1,2} \w{3} \d\d:\d\d", page)
+        assert "Fixed in the pit" in page
+        assert "Conditional (cleared)" not in page and "✓ Pass" in page
+    else:
+        assert "data-met" in page and f"at match {match.label}" in page
+        assert ">open</span>" not in page

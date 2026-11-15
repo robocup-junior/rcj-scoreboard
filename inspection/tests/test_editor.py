@@ -26,23 +26,6 @@ def keys(checklist):
     return list(checklist.items.values_list("key", flat=True))
 
 
-def test_the_page_is_one_form_with_one_save_bar(host_client, edit, checklist):
-    page = host_client.get(edit).content.decode()
-    assert page.count('<button type="submit" class="btn btn-primary">Save</button>') == 1
-    assert page.count('name="items-0-label"') == 1 and "items-TOTAL_FORMS" in page
-    assert 'name="action" value="update_item"' not in page
-    assert ">Cancel</a>" in page and "All checklists" not in page
-
-
-def test_saving_without_changes_keeps_the_version(host_client, edit, checklist):
-    version = checklist.current_version()
-    before = keys(checklist)
-    response = host_client.post(edit, editor_data(checklist))
-    assert response.status_code == 302
-    assert keys(checklist) == before
-    assert checklist.current_version() == version
-
-
 def test_one_save_edits_adds_reorders_and_removes(host_client, edit, checklist):
     InspectionFactory(checklist_version=checklist.current_version())
     first, second, last = keys(checklist)[0], keys(checklist)[1], keys(checklist)[-1]
@@ -110,10 +93,12 @@ def test_a_taken_name_is_refused_on_the_name_field(host_client, tournament, edit
 
 def test_an_item_of_another_checklist_is_refused(host_client, tournament, edit, checklist):
     other = seed_checklist(tournament, "vision", "Other")
-    data = editor_data(checklist)
-    data["items-0-pk"] = other.items.first().pk
+    target = other.items.first()
+    data = editor_data(checklist, edits={keys(checklist)[0]: {"label": "Hijacked"}})
+    data["items-0-pk"] = target.pk
     assert host_client.post(edit, data).status_code == 400
-    assert other.items.first().label == other.items.first().label
+    target.refresh_from_db()
+    assert target.label != "Hijacked"
 
 
 def test_a_removed_row_that_is_gone_does_not_block_the_save(host_client, edit, checklist):
@@ -129,14 +114,6 @@ def test_a_row_that_is_gone_is_a_visible_form_level_error(host_client, edit, che
     response = host_client.post(edit, data)
     assert response.status_code == 400
     assert "changed or deleted by someone else" in response.content.decode()
-
-
-def test_an_untouched_save_updates_no_item_rows(host_client, edit, checklist, monkeypatch):
-    def refuse(*args, **kwargs):
-        raise AssertionError("an item was updated")
-
-    monkeypatch.setattr("inspection.editor.update_item", refuse)
-    assert host_client.post(edit, editor_data(checklist)).status_code == 302
 
 
 def slots(checklist):
@@ -179,11 +156,16 @@ def test_one_save_adds_renames_reorders_and_removes_photo_slots(host_client, edi
     assert checklist.team_photo is False
 
 
-def test_a_slot_change_moves_the_version_on_and_the_old_one_keeps_its_slots(
-    host_client, edit, checklist
-):
+def test_the_version_moves_on_only_when_the_content_did(host_client, edit, checklist):
     old = checklist.current_version()
     record = InspectionFactory(checklist_version=old)
+    # Saving as it is, or only renaming the checklist, is no new content.
+    assert host_client.post(edit, editor_data(checklist)).status_code == 302
+    assert host_client.post(edit, editor_data(checklist, name="Renamed")).status_code == 302
+    checklist.refresh_from_db()
+    assert checklist.name == "Renamed"
+    assert checklist.current_version() == old
+    # A slot change is content: the version moves on and the recorded one keeps its slots.
     host_client.post(edit, editor_data(checklist, slot_remove=["bottom"]))
     record.refresh_from_db()
     assert [s["key"] for s in record.checklist_version.photo_slots] == ["top", "front", "bottom"]
@@ -194,12 +176,6 @@ def test_a_slot_change_moves_the_version_on_and_the_old_one_keeps_its_slots(
     host_client.post(edit, editor_data(checklist, team_photo=False))
     checklist.refresh_from_db()
     assert checklist.current_version().number == now.number + 1  # the team photo is content too
-
-
-def test_only_a_rename_of_the_checklist_keeps_the_slots_version(host_client, edit, checklist):
-    version = checklist.current_version()
-    host_client.post(edit, editor_data(checklist, name="Renamed"))
-    assert checklist.current_version() == version
 
 
 def test_a_slot_added_again_after_removing_it_gets_its_old_key_back(host_client, edit, checklist):

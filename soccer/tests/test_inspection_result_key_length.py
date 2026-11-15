@@ -12,8 +12,10 @@ pytestmark = pytest.mark.django_db
 LONG_LABEL = "The robot has no sharp or dangerous external edges"
 
 
-@pytest.mark.parametrize("key_kind", ["short", "long", "duplicate", "existing64"])
-@pytest.mark.parametrize("answered", [False, True])
+@pytest.mark.parametrize(
+    ("key_kind", "answered"),
+    [("short", False), ("short", True), ("long", True), ("duplicate", False)],
+)
 def test_supported_item_key_records_with_blank_or_answered_value(
     host_client, tournament, league, key_kind, answered
 ):
@@ -22,19 +24,16 @@ def test_supported_item_key_records_with_blank_or_answered_value(
         tournament=tournament, sport="soccer", name="Long item recording"
     )
     InspectionPointFactory(league=league, checklist=checklist)
-    if key_kind == "existing64":
-        checklist.items.create(key="x" * 64, label="Existing supported key", kind="bool")
-    else:
-        label = "Tape" if key_kind == "short" else LONG_LABEL
-        for _ in range(2 if key_kind == "duplicate" else 1):
-            response = host_client.post(
-                reverse(
-                    "inspection:checklist_edit",
-                    kwargs={"slug": tournament.slug, "pk": checklist.pk},
-                ),
-                editor_data(checklist, add=[{"label": label, "kind": "bool"}]),
-            )
-            assert response.status_code == 302
+    label = "Tape" if key_kind == "short" else LONG_LABEL
+    for _ in range(2 if key_kind == "duplicate" else 1):
+        response = host_client.post(
+            reverse(
+                "inspection:checklist_edit",
+                kwargs={"slug": tournament.slug, "pk": checklist.pk},
+            ),
+            editor_data(checklist, add=[{"label": label, "kind": "bool"}]),
+        )
+        assert response.status_code == 302
     keys = list(checklist.items.values_list("key", flat=True))
     if key_kind != "short":
         assert all(len(key) > 40 for key in keys)

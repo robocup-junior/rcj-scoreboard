@@ -68,10 +68,8 @@ def test_one_block_per_league_with_the_drawn_table(host_page, world):
     expect(se.locator("tbody tr").nth(1).locator("td").nth(1)).to_have_text("before each match")
     expect(block(page, "RSIM")).to_contain_text("No inspection points.")
     expect(block(page, "RSIM").locator('input[name^="robots__"]')).to_have_count(0)
-    # Universal: Rescue has the same add button; no per-league profile page or registry link.
+    # Universal: Rescue has the same add button.
     expect(block(page, "RSIM").locator("summary")).to_have_text("+ Add inspection point")
-    expect(page.get_by_text("Inspection profile")).to_have_count(0)
-    expect(page.get_by_text("Module registry")).to_have_count(0)
 
 
 def test_the_when_wordings_and_the_checklist_groups(host_page, world):
@@ -210,13 +208,6 @@ def test_remove_a_point_with_records_says_it_switches_off(host_page, world):
     expect(block(page, "SIR")).to_contain_text("No inspection points.")
     assert InspectionPoint.objects.get(pk=world.point.pk).active is False
     assert Inspection.objects.filter(point=world.point).count() == 14
-
-
-def test_the_setup_has_no_save_button_and_no_manage_checklists(host_page, world):
-    page = host_page
-    open_page(page, world)
-    expect(page.get_by_role("button", name="Save")).to_have_count(0)
-    expect(page.get_by_text("Manage checklists")).to_have_count(0)
 
 
 def test_robots_per_team_is_checked_and_saved_on_change(host_page, world):

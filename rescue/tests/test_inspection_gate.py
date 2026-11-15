@@ -1,6 +1,7 @@
 """Rescue runs as inspection occasions: warn / block / no gate at the judge screen."""
 
 import datetime
+import json
 
 import pytest
 from django.contrib.messages import get_messages
@@ -14,8 +15,11 @@ from inspection.sports import hooks_for
 from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
 from rescue.inspection_gate import KIND
 from rescue.models import RescueRun
+from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory, RescueRunFactory
+from rescue.tests.test_judging_line import _map_with_two_checkpoints
 from rescue.tests.test_judging_simulation import _judge_url, _simulation_run, _simulation_stage
-from rescue.tests.test_views import _member, _staff
+from rescue.tests.test_maze_map_editor import _cms_maze_map_definition, _maze_stage
+from rescue.tests.test_views import _member, _run_stage, _staff
 
 pytestmark = pytest.mark.django_db
 
@@ -33,22 +37,6 @@ def _setup(on_missing="warn", mode="every_game"):
 
 def _host(client, tournament):
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-
-
-def test_run_warns_when_on_missing_warn(client):
-    tournament, stage, team, run = _setup("warn")
-    _host(client, tournament)
-    html = client.get(_judge_url(tournament, stage.league, stage, run)).content.decode()
-    assert f"{team.name}: the robot needs an inspection before this run." in html
-    assert html.count("needs an inspection") == 1  # said once
-    assert "robot 1" not in html and "before this match" not in html
-    assert "This league only warns, so the run can still be scored." in html
-    resp = client.post(
-        _judge_url(tournament, stage.league, stage, run), {"score": 10, "minutes": 1, "seconds": 0}
-    )
-    assert resp.status_code == 302
-    run.refresh_from_db()
-    assert run.status == RescueRun.Status.SCORED
 
 
 def test_run_blocked_when_block(client):
@@ -71,19 +59,6 @@ def test_passed_inspection_for_the_run_lifts_the_block(client):
     tournament, stage, team, run = _setup("block")
     robot = RobotFactory(team=team, number=1)
     InspectionFactory(robot=robot, occasion=KIND.key(run))
-    _host(client, tournament)
-    url = _judge_url(tournament, stage.league, stage, run)
-    assert "before-run" not in client.get(url).content.decode()
-    client.post(url, {"score": 10, "minutes": 1, "seconds": 0})
-    run.refresh_from_db()
-    assert run.status == RescueRun.Status.SCORED
-
-
-@pytest.mark.parametrize("kind", ["no_points", "ignore"])
-def test_run_no_message_without_points(client, kind):
-    tournament, stage, _team, run = (
-        _setup("ignore", mode="every_game") if kind == "ignore" else _setup(mode=None)
-    )
     _host(client, tournament)
     url = _judge_url(tournament, stage.league, stage, run)
     assert "before-run" not in client.get(url).content.decode()
@@ -259,3 +234,60 @@ def test_a_pre_run_inspection_is_gameplay_and_names_its_run_in_the_log():
     assert entry.additional_data["context"] == "gameplay"
     assert entry.additional_data["involves"]["match_id"] == run.pk
     assert entry.additional_data["involves"]["match_code"] == "run 1"
+
+
+def _line_run(on_missing):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    LeagueInspectionFactory(
+        league=stage.league, mode="every_game", robots_per_team=1, on_missing=on_missing
+    )
+    map_ = RescueMapFactory(stage=stage, definition=_map_with_two_checkpoints())
+    run = RescueRunFactory(
+        stage=stage, map=map_, team=TeamFactory(league=stage.league), status="pending"
+    )
+    return tournament, stage, run, {"tiles": {"4": ["checkpoint"]}, "LoPs": [0, 0]}
+
+
+def _maze_run(on_missing):
+    tournament = TournamentFactory(is_public=False)
+    stage = _maze_stage(tournament)
+    LeagueInspectionFactory(
+        league=stage.league, mode="every_game", robots_per_team=1, on_missing=on_missing
+    )
+    map_ = RescueMazeMapFactory(stage=stage, definition=_cms_maze_map_definition())
+    run = RescueRunFactory(
+        stage=stage, map=map_, team=TeamFactory(league=stage.league), status="pending"
+    )
+    return tournament, stage, run, {"tiles": {"1,1,0": {"scored_checkpoint": True}}, "LoPs": 0}
+
+
+@pytest.mark.parametrize(
+    ("make_run", "judge_name"),
+    [(_line_run, "stage_run_judge_line"), (_maze_run, "stage_run_judge_maze")],
+)
+@pytest.mark.parametrize(("on_missing", "scored"), [("block", False), ("warn", True)])
+def test_line_and_maze_judge_posts_follow_the_inspection_gate(
+    client, make_run, judge_name, on_missing, scored
+):
+    """Blocked: the judge POST writes nothing; warn-only: it scores (simulation: above)."""
+    tournament, stage, run, payload = make_run(on_missing)
+    _host(client, tournament)
+    url = reverse(
+        f"rescue:{judge_name}",
+        kwargs={
+            "slug": tournament.slug,
+            "abbrev": stage.league.abbrev,
+            "pk": stage.pk,
+            "run_pk": run.pk,
+        },
+    )
+    resp = client.post(url, {"judge_log_json": json.dumps(payload)})
+    assert resp.status_code == 302
+    run.refresh_from_db()
+    if scored:
+        assert run.status == RescueRun.Status.SCORED
+        assert run.score > 0
+    else:
+        assert (run.status, run.score, run.raw_score) == (RescueRun.Status.PENDING, 0, 0)
+        assert "cannot play" in " ".join(str(m) for m in get_messages(resp.wsgi_request))

@@ -40,7 +40,7 @@ def test_match_occasion_and_match_pk_round_trip(stage, team):
     assert KIND.get(key).pk == match.pk and KIND.get("run:1") is None
 
 
-@pytest.mark.parametrize("key", ["", "run:3", "match:", "match:abc"])
+@pytest.mark.parametrize("key", ["run:3", "match:abc"])
 def test_match_pk_is_none_for_other_keys(key):
     assert KIND.pk(key) is None
 

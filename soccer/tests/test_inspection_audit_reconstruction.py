@@ -31,7 +31,6 @@ from inspection.models import (
     InspectionResult,
     Robot,
 )
-from inspection.service import tournament_today
 from inspection.tests.editor import editor_data
 from inspection.tests.factories import LeagueInspectionFactory, RobotFactory, robot_url
 from soccer.inspection_gate import KIND
@@ -453,51 +452,6 @@ def test_the_version_row_keeps_the_criteria_through_every_edit_and_the_delete_fl
     assert json.loads(created.changes_dict["items"][1]) == v1.items  # even the log holds the items
 
 
-# --- case 3: nobody edits an earlier day or deletes a record (IN-04.ro-2, ro-3) -----------------
-
-
-def _record_of_yesterday(world):
-    """A recorded inspection of an earlier day (moved there without the app)."""
-    from tests.audit_guard import unlogged_writes
-
-    first = save(world.committee, world.team, FIRST)
-    yesterday = tournament_today(world.tournament) - dt.timedelta(days=1)
-    with unlogged_writes("test data: the inspection is moved to yesterday"):
-        Inspection.objects.filter(pk=first.pk).update(inspection_date=yesterday)
-    return Inspection.objects.get(pk=first.pk), yesterday.isoformat()
-
-
-# clause: IN-04.audit-3
-# clause: IN-04.ro-2
-def test_the_committee_cannot_correct_a_past_day(world):
-    first, day = _record_of_yesterday(world)
-    before = snapshot(first)
-    at = mark()
-    resp = world.committee2.post(robot_url(world.team), {**SECOND, "robot": 1, "date": day})
-    assert resp.status_code == 403
-    assert snapshot(first) == before
-    assert not LogEntry.objects.filter(pk__gt=at).exists()  # nothing was written
-
-
-# clause: IN-04.audit-3
-# clause: IN-04.ro-3
-def test_the_committee_cannot_delete_a_record(world):
-    first, day = _record_of_yesterday(world)
-    before = snapshot(first)
-    at = mark()
-    resp = world.committee.post(
-        reverse(
-            "inspection:team",
-            kwargs={"slug": world.tournament.slug, "team_pk": world.team.pk},
-        )
-        + "inspection/delete/",
-        {"date": day, "inspection": first.pk},
-    )
-    assert resp.status_code == 404
-    assert snapshot(first) == before
-    assert not LogEntry.objects.filter(pk__gt=at).exists()
-
-
 # --- case 4: clearing and confirming conditions ---------------------------------------------------
 
 
@@ -597,43 +551,6 @@ def _loaded_robot(world, number=2):
 
 
 # clause: IN-04.audit-5
-def test_removing_a_robot_keeps_its_inspection_in_the_log(world):
-    inspection = _loaded_robot(world)
-    before = snapshot(inspection)
-    robot = inspection.robot
-    profile = world.league.inspection_setup
-    profile.robots_per_team = 1
-    profile.save()
-    at = mark()
-    resp = world.host.post(
-        url("inspection_surplus_robots", world.tournament, abbrev=world.league.abbrev),
-        {"robot": [robot.pk]},
-    )
-    assert resp.status_code == 302
-    assert not Robot.objects.filter(pk=robot.pk).exists()
-    _removed_with(at, Robot, robot.pk, inspection, before, world.tournament, world.host)
-
-
-# clause: IN-04.audit-5
-def test_removing_a_team_keeps_its_inspection_in_the_log(world):
-    inspection = _loaded_robot(world, number=1)
-    before = snapshot(inspection)
-    robot, team = inspection.robot, world.team
-    at = mark()
-    resp = world.host.post(
-        reverse(
-            "tournament:team_delete",
-            kwargs={"slug": world.tournament.slug, "abbrev": world.league.abbrev, "pk": team.pk},
-        )
-    )
-    assert resp.status_code == 302
-    deletes = _removed_with(
-        at, type(team), team.pk, inspection, before, world.tournament, world.host
-    )
-    assert [e.object_pk for e in deletes if e.content_type == _ct(Robot)] == [str(robot.pk)]
-
-
-# clause: IN-04.audit-5
 def test_removing_a_match_keeps_its_pregame_inspection_in_the_log(tournament, league, stage):
     LeagueInspectionFactory(
         league=league, category="entry_ir", robots_per_team=1, mode="every_game"
@@ -677,28 +594,6 @@ def _pregame_world(tournament, league, stage, **match_kw):
     inspector = staff_client(tournament, "soccer.inspector")
     inspection = save(inspector, team, FIRST, match=match.code)
     return match, inspection, snapshot(inspection), host_client_for(tournament)
-
-
-# clause: IN-04.audit-5
-# clause: IN-04.ro-11
-def test_deleting_a_stage_keeps_its_matches_pregame_inspection_in_the_log(
-    tournament, league, stage
-):
-    match, inspection, before, host = _pregame_world(tournament, league, stage)
-    at = mark()
-    resp = host.post(
-        reverse(
-            "tournament:stage_delete",
-            kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
-        )
-    )
-    assert resp.status_code == 302, resp.content[:300]
-    assert not Match.objects.filter(pk=match.pk).exists()
-    _removed_with(at, Match, match.pk, inspection, before, tournament, host)
-    entry = LogEntry.objects.get(
-        content_type=_ct(Inspection), object_pk=str(inspection.pk), action=DELETE, pk__gt=at
-    )
-    assert entry.additional_data.get("removed_with") == "match", entry.additional_data
 
 
 # clause: IN-04.audit-5

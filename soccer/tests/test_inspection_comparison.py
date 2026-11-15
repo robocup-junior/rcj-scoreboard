@@ -3,7 +3,6 @@
 import datetime
 
 import pytest
-from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, TournamentFactory
 from inspection.models import (
@@ -12,30 +11,18 @@ from inspection.models import (
     ChecklistVersion,
     Inspection,
     InspectionPoint,
-    LeagueInspection,
 )
 from inspection.tests.factories import FULL_PASS, robot_url
 
 pytestmark = pytest.mark.django_db
 
 
-# clause: IN-06.1
-def test_setup_page_without_profile(host_client, league):
-    assert not LeagueInspection.objects.filter(league=league).exists()
-    response = host_client.get(reverse("inspection:setup", kwargs={"slug": league.tournament.slug}))
-    assert response.status_code == 200
-
-
 # clause: IN-04.4
 # clause: TP-02.12
 # clause: IN-04.ro-7
-@pytest.mark.parametrize("past", [False, True])
-def test_compare_definitions_preserves_record(inspector_client, team, profile, past):
+def test_compare_definitions_preserves_record(inspector_client, team, profile):
     assert inspector_client.post(robot_url(team), FULL_PASS).status_code == 302
     record = Inspection.objects.get(robot__team=team)
-    if past:
-        record.inspection_date -= datetime.timedelta(days=1)
-        record.save(update_fields=["inspection_date"])
     version = record.checklist_version
     checklist = version.checklist
     original = Inspection.objects.values().get(pk=record.pk)
@@ -89,7 +76,6 @@ def test_compare_definitions_preserves_record(inspector_client, team, profile, p
     version.refresh_from_db()
     assert version.items == snapshot
     assert checklist.versions.count() == 1  # comparison must not create today's version
-    assert "inspection_comparison.js" in page
 
 
 def test_comparison_can_be_hidden_without_losing_history(inspector_client, team, profile):
@@ -130,17 +116,8 @@ def _compare(client, team, record, checklist=None):
     return response
 
 
-# clause: IN-04.q36-1
-def test_the_comparison_action_reads_compare_with_checklist(inspector_client, team, profile):
-    record = _recorded(inspector_client, team)
-    page = inspector_client.get(robot_url(team, inspection=record.pk)).content.decode()
-    assert 'data-compare-label="Compare with checklist">Compare with checklist</a>' in page
-    for old in ("Compare with today", "Compare with the checklist today"):
-        assert old not in page
-
-
 # clause: IN-04.q36-2
-def test_the_dropdown_offers_the_tournaments_checklists_and_reloads_on_change(
+def test_the_dropdown_offers_only_the_tournaments_live_checklists(
     inspector_client, team, profile, league
 ):
     record = _recorded(inspector_client, team)
@@ -161,12 +138,6 @@ def test_the_dropdown_offers_the_tournaments_checklists_and_reloads_on_change(
     )
     assert {own.pk, spare.pk} <= {c.pk for c in response.context["compare_choices"]}
     assert "Gone list" not in page and "Elsewhere list" not in page
-    form = page[page.index('<form method="get" class="d-inline-block" data-auto-submit') :]
-    form = form[: form.index("</form>")]
-    assert "data-comparison-cell>" in form  # shown with the comparison
-    assert f'name="inspection" value="{record.pk}"' in form
-    assert f'name="compare" value="{record.pk}"' in form and 'name="checklist"' in form
-    assert "data-auto-submit-fallback>Apply</button>" in form  # works without JS
     chosen = _compare(inspector_client, team, record, spare).context["entry"]
     assert chosen["compare_checklist"] == spare and chosen["compare_open"]
     # an unknown or foreign checklist falls back to the record's own

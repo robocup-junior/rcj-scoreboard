@@ -1,9 +1,11 @@
 """Deleting a tournament removes its photo files; team photos reach the activity log."""
 
 import os
+import pathlib
 
 import pytest
 from auditlog.models import LogEntry
+from django.core.files.base import ContentFile
 
 from core.tests.factories import TeamFactory, TournamentFactory
 from inspection.models import Photo
@@ -25,7 +27,8 @@ def test_deleting_tournament_removes_photo_files(media_root, django_capture_on_c
     team_photo = PhotoFactory(robot=None, team=TeamFactory(league=robot.team.league))
     other = PhotoFactory()  # another tournament: untouched
     for photo in (robot_photo, team_photo):
-        photo.thumbnail.save("t.png", photo.image.file, save=True)
+        # Read it through pathlib: ``photo.image.file`` would leave the stored file open.
+        photo.thumbnail.save("t.png", ContentFile(pathlib.Path(photo.image.path).read_bytes()))
     files = [
         p for photo in (robot_photo, team_photo) for p in (photo.image.path, photo.thumbnail.path)
     ]

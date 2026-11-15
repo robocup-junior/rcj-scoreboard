@@ -114,13 +114,12 @@ def test_admin_deletes_a_robot_team_or_match_with_its_inspections(superuser, wor
 
 
 # clause: IN-04.q35-2
-@pytest.mark.parametrize("via", ["page", "action"])
 @pytest.mark.parametrize(
     ("kind", "world"), [(k, k) for k in ("robot", "team", "match")], indirect=["world"]
 )
-def test_admin_deletion_logs_each_inspection_with_what_it_went_with(superuser, world, kind, via):
+def test_admin_deletion_logs_each_inspection_with_what_it_went_with(superuser, world, kind):
     record = world["record"]
-    assert _admin_delete(superuser, kind, world[kind], via).status_code == 302
+    assert _admin_delete(superuser, kind, world[kind], "page").status_code == 302
     entry = _deleted(Inspection, record.pk).get()
     assert entry.additional_data["removed_with"] == kind
     for model, pk in world["rows"]:

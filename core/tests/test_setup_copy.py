@@ -499,3 +499,54 @@ def test_copy_setup_copies_checklists_points_settings_not_results(source, tmp_pa
                 Photo: {"tournament": target},
             }[model]
         ).exists()
+
+
+def test_leagues_sharing_a_checklist_share_its_copy_with_slots_and_library_link():
+    from inspection.checklists import add_item, seed_checklist
+    from inspection.models import ChecklistTemplate, InspectionPoint
+    from inspection.tests.factories import InspectionPointFactory
+
+    source = TournamentFactory(
+        slug="shared-source", start_date=D(2025, 7, 1), end_date=D(2025, 7, 1)
+    )
+    one = LeagueFactory(tournament=source, abbrev="ONE", name="League One", order=1)
+    two = LeagueFactory(tournament=source, abbrev="TWO", name="League Two", order=2)
+    shared = seed_checklist(source, "infrared", "Shared rules")
+    shared.photo_slots = [{"key": "top", "label": "Top", "required": True}]
+    shared.team_photo = True
+    shared.save(update_fields=["photo_slots", "team_photo"])
+    add_item(shared, label="Extra tape check", kind="bool")
+    shared.current_version()
+    add_item(shared, label="Second extra check", kind="bool")
+    source_versions = list(shared.versions.order_by("number").values_list("number", "content_hash"))
+    assert len(source_versions) == 1
+    for league in (one, two):
+        LeagueInspectionFactory(league=league, mode=None)
+    InspectionPointFactory(league=one, checklist=shared, name="Check-in", order=0)
+    InspectionPointFactory(league=one, checklist=shared, name="Repairs", order=1)
+    InspectionPointFactory(league=two, checklist=shared, name="Check-in", order=0)
+    source_content = shared.content()
+
+    target = _target()
+    report = copy_setup(source, target)
+
+    (copy,) = ChecklistTemplate.objects.filter(tournament=target)  # one shared checklist: one copy
+    assert report.counts["checklists"] == 1 and report.counts["inspection points"] == 3
+    copied_points = InspectionPoint.objects.filter(league__tournament=target)
+    assert copied_points.count() == 3
+    assert {point.checklist_id for point in copied_points} == {copy.pk}
+    assert copy.pk != shared.pk
+    assert copy.photo_slots == [{"key": "top", "label": "Top", "required": True}]
+    assert copy.team_photo is True
+    assert copy.template_key == shared.template_key == "infrared"
+    assert copy.source_id == shared.source_id
+    assert copy.content() == source_content
+    # The copy starts a version history of its own; the source's is untouched.
+    assert copy.versions.count() == 0
+    assert copy.current_version().number == 1
+    assert list(shared.versions.order_by("number").values_list("number", "content_hash")) == (
+        source_versions
+    )
+    shared.refresh_from_db()
+    assert shared.tournament == source and shared.content() == source_content
+    assert InspectionPoint.objects.filter(league__tournament=source, checklist=shared).count() == 3

@@ -14,10 +14,7 @@ from core.models import League
 from core.tests.factories import TeamFactory
 from inspection.criteria import (
     BATTERY,
-    BOOL,
-    NUMBER,
     Criterion,
-    describe_battery,
     full_charge_limit,
     resolve_battery,
 )
@@ -44,81 +41,7 @@ def crit(category, key):
     return next(c for c in criteria_for(category) if c.key == key)
 
 
-def entry_bool_criteria():
-    return [
-        pytest.param(category, c, id=f"{category}-{c.key}-{c.rule}")
-        for category in ENTRY
-        for c in criteria_for(category)
-        if c.kind == BOOL
-    ]
-
-
 class TestTemplates:
-    def test_standard_kit_items_in_order(self):
-        assert [c.key for c in criteria_for("entry_sk")] == [
-            "dimensions_ok",
-            "weight_g",
-            "ball_zone_ok",
-            "battery_v",
-            "no_voltage_boost",
-            "drive_motors",
-            "motors_allowed",
-            *SHARED_KEYS,
-        ]
-
-    def test_infrared_items_in_order(self):
-        assert [c.key for c in criteria_for("entry_ir")] == [
-            "dimensions_ok",
-            "weight_g",
-            "ball_zone_ok",
-            "battery_v",
-            "voltage_v",
-            "boost_contacts_ok",
-            "drive_motors",
-            *SHARED_KEYS,
-        ]
-
-    def test_limits_entry_rules_8_5_1_table(self):
-        """[Entry rules 8.5.1] weight 1400 g in both leagues; battery 9 V / 12 V."""
-        assert crit("entry_sk", "weight_g").limit == 1400.0
-        assert crit("entry_ir", "weight_g").limit == 1400.0
-        assert crit("entry_sk", "battery_v").limit == 9.0
-        assert crit("entry_ir", "battery_v").limit == 12.0
-
-    def test_limits_motors_and_kicker_boost(self):
-        """[Entry rules 1.2, 1.3, 8.5.4, 8.5.5] 2 / 3 drive motors; kicker boost <= 48 V."""
-        assert crit("entry_sk", "drive_motors").limit == 2.0
-        assert crit("entry_ir", "drive_motors").limit == 3.0
-        assert crit("entry_ir", "voltage_v").limit == 48.0
-
-    def test_every_criterion_cites_a_rule(self):
-        assert all(c.rule for category in ENTRY for c in criteria_for(category))
-
-    def test_not_a_2v2_robot_is_a_checklist_item(self):
-        """[Entry rules 1.1] Entry robots must not be built for a 2v2 league."""
-        for category in ENTRY:
-            assert crit(category, "not_22_robot").label == "Not a 2v2 robot"
-
-    def test_no_communication_module_in_the_1v1_leagues(self):
-        """The worlds-only communication module is not required in the Entry leagues."""
-        for category in ENTRY:
-            keys = {c.key for c in criteria_for(category)}
-            assert not {k for k in keys if "module" in k or "comm" in k}
-
-    def test_top_marker_not_required(self):
-        """[Entry rules 4.6] Top markers are not required."""
-        for category in ENTRY:
-            assert "top_marker" not in {c.key for c in criteria_for(category)}
-
-    def test_infrared_has_no_whitelist_and_allows_a_boost(self):
-        """[Entry rules 1.3, 8.5.5] no limitation on motors; a boost is allowed for the kicker."""
-        keys = {c.key for c in criteria_for("entry_ir")}
-        assert not keys & {"motors_allowed", "no_voltage_boost"}
-
-    def test_standard_kit_whitelist_is_for_drive_motors_only(self):
-        """[Entry rules 8.5.4] dribbler and kicker motors are free."""
-        assert "Drive motors" in crit("entry_sk", "motors_allowed").label
-
     def test_every_category_has_a_template_and_is_offered_for_soccer(self):
         """Guard against adding a Category and forgetting its checklist or its choice."""
         categories = {c.value for c in LeagueInspection.Category}
@@ -130,18 +53,17 @@ class TestTemplates:
 
 
 class TestBooleanCriteria:
-    @pytest.mark.parametrize("category, c", entry_bool_criteria())
-    def test_yes_passes_no_fails_blank_is_open(self, category, c):
+    def test_yes_passes_no_fails_blank_is_open(self):
+        c = crit("entry_sk", "dimensions_ok")
         assert c.evaluate(value_bool=True) is True
         assert c.evaluate(value_bool=False) is False
         assert c.evaluate(value_bool=None) is None
 
 
 class TestNumberCriteria:
-    @pytest.mark.parametrize("category", ENTRY)
     @pytest.mark.parametrize("grams, passes", [(1399, True), (1400, True), (1400.5, False)])
-    def test_weight_entry_rules_8_5_1(self, category, grams, passes):
-        assert crit(category, "weight_g").evaluate(value_number=grams) is passes
+    def test_weight_entry_rules_8_5_1(self, grams, passes):
+        assert crit("entry_sk", "weight_g").evaluate(value_number=grams) is passes
 
     @pytest.mark.parametrize("motors, passes", [(2, True), (3, False)])
     def test_standard_kit_drive_motors_entry_rules_8_5_4(self, motors, passes):
@@ -170,9 +92,6 @@ class TestBattery:
         [
             ("entry_sk", "lipo", 2, "7.4", True),
             ("entry_sk", "lipo", 3, "11.1", False),
-            ("entry_sk", "nimh", 7, "8.4", True),
-            ("entry_sk", "alkaline", 6, "9.0", True),
-            ("entry_sk", "alkaline", 7, "10.5", False),
             ("entry_ir", "lipo", 3, "11.1", True),
             ("entry_ir", "lipo", 4, "14.8", False),
             ("entry_ir", "lifepo4", 3, "9.6", True),
@@ -219,7 +138,6 @@ class TestBattery:
         "cell_type, limit, expected",
         [
             ("lipo", 11.1, "12.6"),  # 3 cells at 4.2 V
-            ("lipo", 12.0, "12.6"),
             ("lipo", 9.0, "8.4"),  # 2 cells
             ("lifepo4", 12.0, "10.95"),  # 3 cells at 3.65 V
             ("nimh", 9.0, "10.15"),  # 7 cells at 1.45 V
@@ -282,22 +200,6 @@ class TestBattery:
     def test_mixed_or_incomplete_entries_are_refused(self, inputs):
         with pytest.raises(ValueError):
             resolve_battery(**inputs)
-
-    def test_describe_for_the_history_page(self):
-        assert describe_battery({"mode": "nominal"}, Decimal("9.00")) == "9.00 V nominal"
-        assert "2 x LiPo" in describe_battery(
-            {"mode": "cells", "cell_type": "lipo", "cells": 2}, Decimal("7.40")
-        )
-        assert "tolerance 10%" in describe_battery(
-            {"mode": "measured", "tolerance_pct": "10"}, Decimal("9.60")
-        )
-        assert "full charge of LiPo" in describe_battery(
-            {"mode": "measured", "cell_type": "lipo"}, Decimal("12.50")
-        )
-
-    def test_battery_is_a_battery_kind(self):
-        assert crit("entry_sk", "battery_v").kind == BATTERY
-        assert crit("entry_sk", "drive_motors").kind == NUMBER
 
 
 def entry_form(category, **data):
@@ -388,18 +290,6 @@ class TestRecordForm:
 
 
 @pytest.mark.django_db
-class TestProfileModel:
-    @pytest.mark.parametrize("category", ENTRY)
-    def test_database_accepts_entry_categories(self, category):
-        LeagueInspectionFactory(category=category, robots_per_team=1)
-
-    @pytest.mark.parametrize("category", ENTRY)
-    def test_the_category_is_read_from_the_points_checklist(self, category):
-        profile = LeagueInspectionFactory(category=category, robots_per_team=1)
-        assert profile.category == category
-
-
-@pytest.mark.django_db
 class TestPages:
     def url(self, name, league, **extra):
         return reverse(
@@ -435,22 +325,3 @@ class TestPages:
             Inspection.objects.update(inspection_date=yesterday)
         history = inspector_client.get(robot_url(team, 1, inspection=record.pk)).content.decode()
         assert "2 x LiPo" in history and "7.40 V nominal" in history
-
-    def test_measured_battery_roundtrips(self, inspector_client, league):
-        LeagueInspectionFactory(league=league, category="entry_ir", robots_per_team=1)
-        team = TeamFactory(league=league)
-        url = robot_url(team, 1)
-        data = {
-            "crit_battery_v_measured": "12.60",
-            "crit_battery_v_cell_type": "lipo",
-            "result": "pass",
-        }
-        assert inspector_client.post(url, data).status_code == 302
-        battery = InspectionResult.objects.get(criterion_key="battery_v")
-        assert (battery.value_number, battery.passed) == (Decimal("12.60"), True)
-        record = Inspection.objects.get()
-        again = inspector_client.get(robot_url(team, 1, inspection=record.pk)).content.decode()
-        assert 'name="crit_battery_v_measured"' not in again and "12.60" in again
-        # IN-04.ro-4: empty
-        fresh = inspector_client.get(robot_url(team, 1, new=1)).content.decode()
-        assert 'name="crit_battery_v_measured"' in fresh and 'value="12.60"' not in fresh

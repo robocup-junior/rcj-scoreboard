@@ -84,21 +84,11 @@ class TestUploadAndServe:
             assert max(thumb.size) <= ROBOT_PHOTO_THUMB_EDGE
         assert "thumbs/" in photo.thumbnail.name
 
-    def test_message_says_robot_or_team_photo_saved(self, inspector_client, team):
-        page = _post(inspector_client, team, follow=True).content.decode()
-        assert "Robot photo saved." in page
-        page = _post(inspector_client, team, robot=None, follow=True).content.decode()
-        assert "Team photo saved." in page
-
     def test_team_photo_belongs_to_the_team_not_a_robot(self, inspector_client, team):
         assert _post(inspector_client, team, robot=None).status_code == 302
         photo = Photo.objects.get()
         assert photo.team == team and photo.robot is None
         assert not team.robots.exists()
-
-    def test_reduced_copy_is_mentioned(self, inspector_client, team):
-        resp = _post(inspector_client, team, reduced="1", follow=True)
-        assert "a reduced copy: the original was over 20 MB" in resp.content.decode()
 
     def test_fetch_upload_answers_json(self, inspector_client, team):
         resp = inspector_client.post(
@@ -240,7 +230,7 @@ class TestUploadAndServe:
         assert not Photo.objects.exists()
 
 
-class TestThumbnailCleanupAndBackfill:
+class TestThumbnailCleanup:
     def test_deleting_a_photo_removes_both_files(
         self, inspector_client, team, django_capture_on_commit_callbacks
     ):
@@ -278,10 +268,3 @@ class TestStorageCleanup:
         with django_capture_on_commit_callbacks(execute=True):
             inspector_client.post(_url(team, "photo_delete", photo_pk=photo.pk))
         assert not Photo.objects.exists() and not stored.exists()
-
-
-def test_photo_forms_offer_a_camera_field_and_a_plain_file_field(inspector_client, team):
-    page = inspector_client.get(robot_url(team)).content.decode()
-    # The team photo block and the robot's: each form has a camera field and a plain file field.
-    assert page.count('capture="environment"') == 2
-    assert page.count("data-photo-input") == 4

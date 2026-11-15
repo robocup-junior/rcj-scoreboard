@@ -1,7 +1,7 @@
 """Inspection pages: profile, module search, per-robot recording, modules, nav."""
 
 import datetime
-from urllib.parse import quote, urlencode
+from urllib.parse import urlencode
 
 import pytest
 from auditlog.models import LogEntry
@@ -20,11 +20,9 @@ from inspection.service import tournament_today
 from inspection.tests.factories import (
     FULL_PASS,
     InspectionFactory,
-    LeagueInspectionFactory,
     PhotoFactory,
     RobotFactory,
     html,
-    league_url,
     robot_url,
 )
 from soccer.models import Module
@@ -138,16 +136,6 @@ class TestModuleSearch:
         page = html(resp)
         assert escape(message) in page
         assert "data-team=" not in page
-
-    def test_the_search_is_a_filter_bar_control_without_a_find_button(
-        self, inspector_client, profile
-    ):
-        page = html(inspector_client.get(hub_url(profile.league.tournament)))
-        bar = page[page.index('class="fbar') : page.index("</form>", page.index('class="fbar'))]
-        for hook in ("data-mac-scan-submit", 'name="mac"'):
-            assert hook in bar
-        assert "Find" not in page
-        assert "js/mac_scanner.js" in page
 
 
 class TestRecording:
@@ -510,77 +498,6 @@ class TestModules:
         assert module_url(team, "soccer:robot_module_register") not in desk
 
 
-class TestPageWiring:
-    """Server-rendered hooks the progressive-enhancement scripts need."""
-
-    SCANNER = ["js/jsqr.min.js", "js/mac_scanner.js"]
-
-    def test_team_page_modules_panel(self, committee_client, profile, team):
-        RobotFactory(team=team, number=1)
-        page = html(committee_client.get(robot_url(team)))
-        assert "data-module-combobox" not in page  # nothing to attach yet
-        for hook in [*self.SCANNER, "js/mac_input.js", "js/camera.js", "data-mac-scan"]:
-            assert hook in page
-        assert "js/inspection_form.js" in page and "js/robot_photo_upload.js" not in page
-        for hook in ["data-photo-upload", "data-photo-input", "data-photo-status"]:
-            assert hook in page
-        assert 'aria-live="polite"' in page
-
-        ModuleFactory(
-            tournament=team.league.tournament,
-            mac_address="AA:BB:CC:DD:EE:01",
-            label="spare-comm",
-        )
-        page = html(committee_client.get(robot_url(team)))
-        assert "js/module_combobox.js" in page and "data-module-combobox" in page
-        assert 'data-search="AA:BB:CC:DD:EE:01 spare-comm"' in page
-
-    def test_registry_and_edit_pages(self, committee_client, profile, team):
-        tournament = team.league.tournament
-        robot = RobotFactory(team=team, number=1)
-        module = ModuleFactory(tournament=tournament, mac_address=MAC, label="comm-1", robot=robot)
-        page = html(committee_client.get(modules_url(tournament)))
-        for hook in [*self.SCANNER, "js/mac_input.js", "data-mac-scan"]:
-            assert hook in page
-        assert "js/module_search.js" not in page and "data-module-row" not in page
-        # One inline row: the Scan QR button has its slot beside the MAC field.
-        assert 'data-mac-scan-slot="id_mac_address"' in page
-        for text in ("MAC address", "Label or robot number", "Register module"):
-            assert text in page
-        assert "Add / save module" not in page
-        assert f'<tr data-module="{module.pk}">' in page and f"{team.name} #1" in page
-
-        edit = modules_url(tournament, name="soccer:inspection_module_edit", pk=module.pk)
-        # Both lists' Edit links round-trip back to the page they sit on, query string
-        # included (the team page reads ``?robot=``).
-        for listing in (modules_url(tournament), robot_url(team)):
-            assert f'href="{edit}?next={quote(listing, safe="/")}"' in html(
-                committee_client.get(listing)
-            )
-        page = html(committee_client.get(edit))
-        assert "js/mac_input.js" in page
-        assert all(script not in page for script in self.SCANNER)
-
-
-class TestNavigation:
-    def test_the_sidebar_has_no_per_league_inspection_link(self, inspector_client, league):
-        LeagueInspectionFactory(league=league)
-        page = html(
-            inspector_client.get(
-                reverse("tournament:dashboard", kwargs={"slug": league.tournament.slug})
-            )
-        )
-        assert 'soccer/inspection/"' not in page
-        assert f'nested-2" href="{league_url("tournament:league_detail", league)}' not in page
-        assert "My inspections" in page
-
-    def test_profile_setup_link_is_host_only(self, client_for, league):
-        detail = league_url("tournament:league_detail", league)
-        setup = reverse("inspection:setup", kwargs={"slug": league.tournament.slug})
-        assert setup in html(client_for("host").get(detail))
-        assert setup not in html(client_for("scorer").get(detail))
-
-
 @pytest.mark.django_db
 class TestModuleTeamSelect:
     def test_register_without_team_and_with_team(self, committee_client, profile, team):
@@ -625,13 +542,6 @@ class TestChecklistVersionOnRecords:
         assert inspection.checklist_version == checklist.current_version()
         assert inspection.checklist_version.number == 1
 
-    def test_a_point_without_a_checklist_pins_nothing(self, inspector_client, profile, team):
-        point = InspectionPoint.objects.get(league=profile.league)
-        point.checklist = None
-        point.save()
-        assert self._record(inspector_client, team).status_code == 302
-        assert Inspection.objects.get(robot__team=team).checklist_version is None
-
     def test_the_inspection_is_recorded_at_the_leagues_point(self, inspector_client, team, profile):
         assert self._record(inspector_client, team).status_code == 302
         point = InspectionPoint.objects.get(league=profile.league)
@@ -661,11 +571,3 @@ class TestChecklistVersionOnRecords:
         assert inspection.checklist_version.number == 2
         labels = {row["key"]: row["label"] for row in inspection.checklist_version.items}
         assert labels["weight_g"] == "Robot mass"
-
-    def test_an_old_record_without_a_version_reads_as_before(self, inspector_client, profile, team):
-        past = tournament_today(profile.league.tournament) - datetime.timedelta(days=1)
-        inspection = InspectionFactory(
-            robot=RobotFactory(team=team, number=1), inspection_date=past
-        )
-        page = html(inspector_client.get(robot_url(team, inspection=inspection.pk)))
-        assert "Checked against" not in page

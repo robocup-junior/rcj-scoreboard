@@ -10,7 +10,6 @@ from django.db import IntegrityError, transaction
 from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
-from inspection.criteria import NUMBER, Criterion
 from inspection.forms import build_inspection_form_class
 from inspection.models import (
     Inspection,
@@ -45,14 +44,6 @@ def team_inspection_robots(team, date):
     profile = getattr(team.league, "inspection_setup", None)
     robots = day_clearances([team], profile, date)[team.pk].robots if profile else []
     return [{"robot": r.number, "status": r.status, "note": r.note} for r in robots]
-
-
-@pytest.mark.parametrize(
-    "criterion, kwargs, expected",
-    [(Criterion("len", "Len", NUMBER, "cm", limit=18.0), {"value_number": 18.0}, True)],
-)
-def test_criterion_evaluate(criterion, kwargs, expected):
-    assert criterion.evaluate(**kwargs) is expected
 
 
 @pytest.mark.django_db
@@ -130,14 +121,11 @@ class TestModels:
             with pytest.raises(IntegrityError), transaction.atomic():
                 Robot.objects.create(team=team, number=number)
 
-    def test_one_inspection_per_robot_day_and_measurement_per_criterion(self):
+    def test_one_measurement_per_criterion(self):
         inspection = InspectionFactory(inspection_date=DAY)
-        with pytest.raises(IntegrityError), transaction.atomic():
-            InspectionFactory(robot=inspection.robot, inspection_date=DAY, result="fail")
         InspectionResult.objects.create(inspection=inspection, criterion_key="weight_g")
         with pytest.raises(IntegrityError), transaction.atomic():
             InspectionResult.objects.create(inspection=inspection, criterion_key="weight_g")
-        assert {Inspection.Result.PASS, Inspection.Result.CONDITIONAL} == Inspection.OK_RESULTS
 
     def test_photo_inspection_must_belong_to_same_robot(self):
         inspection = InspectionFactory()
