@@ -424,8 +424,6 @@ def test_the_day_rolls_over_at_the_tournaments_own_midnight(soccer_inspector, so
         assert soccer_inspector.post(page_url(team), save).status_code == 302
         evening = Inspection.objects.get()
         assert evening.inspection_date == evening_day
-        record = soccer_inspector.get(page_url(team, 1, inspection=evening.pk))
-        assert record.context["can_start_new"] is True
 
     with mock.patch("inspection.service.timezone.now", return_value=after):
         # The evening's photo is not a photo of the new day.
@@ -435,8 +433,6 @@ def test_the_day_rolls_over_at_the_tournaments_own_midnight(soccer_inspector, so
         stale = {**save, "date": evening_day.isoformat()}
         assert soccer_inspector.post(page_url(team), stale).status_code == 403
         assert soccer_inspector.post(page_url(team), save).status_code == 302
-        record = soccer_inspector.get(page_url(team, 1, inspection=evening.pk))
-        assert record.context["can_start_new"] is False
     assert sorted(Inspection.objects.values_list("inspection_date", flat=True)) == [
         evening_day,
         next_day,

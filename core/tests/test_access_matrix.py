@@ -442,14 +442,12 @@ CAPABILITIES = {
     "soccer:stage_ripple": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:stage_publish": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "tournament:calendar_move_column": CapabilityRule(Cap.SCHEDULE_VIEW, None),
-    "soccer:inspection_modules": CapabilityRule(
-        Cap.INSPECTION_RECORD, SOCCER, post=Cap.SOCCER_MODULES_MANAGE
-    ),
+    "soccer:modules": CapabilityRule(Cap.INSPECTION_RECORD, SOCCER, post=Cap.SOCCER_MODULES_MANAGE),
     "tournament:setup_modules": CapabilityRule(
         Cap.INSPECTION_RECORD, SOCCER, post=Cap.SOCCER_MODULES_MANAGE
     ),
-    "soccer:inspection_module_edit": CapabilityRule(Cap.SOCCER_MODULES_MANAGE, SOCCER),
-    "soccer:inspection_module_delete": CapabilityRule(Cap.SOCCER_MODULES_MANAGE, SOCCER),
+    "soccer:module_edit": CapabilityRule(Cap.SOCCER_MODULES_MANAGE, SOCCER),
+    "soccer:module_delete": CapabilityRule(Cap.SOCCER_MODULES_MANAGE, SOCCER),
     "soccer:volunteers": CapabilityRule(Cap.VOLUNTEERS_MANAGE, SOCCER),
     "rescue:volunteers": CapabilityRule(Cap.VOLUNTEERS_MANAGE, RESCUE),
     "rescue:rounds": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),

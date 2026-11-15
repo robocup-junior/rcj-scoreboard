@@ -1697,21 +1697,29 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .photo-empty { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 110px; border: 1px dashed var(--line); border-radius: 6px; font-size: 13px; }
 .photo-list-flush { padding: 8px 0 14px; }
 /* The team inspection page and form (templates/inspection/team*.html): one column, big targets. */
-.insp-photos { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.insp-photos { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
 .insp-photo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; }
-.insp-photo-newest { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; width: 100%; }
-.insp-photo-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.insp-photo-newest { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; width: 100%; }
+.insp-photo-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 4px; }
 .insp-camera { min-height: 44px; display: inline-flex; align-items: center; }
 .insp-photos [hidden] { display: none !important; } /* .btn sets display, which beats the attribute */
-.insp-open { border: 1px solid var(--warn); border-radius: 8px; padding: 10px 12px; margin: 0 0 12px; background: rgb(255 200 80 / 10%); }
-.insp-occasions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 12px; }
-.insp-sub { font-size: 14px; margin: 14px 0 6px; }
+.insp-open { border: 1px solid var(--warn); border-radius: 8px; padding: 12px 14px; margin: 0 0 16px; background: rgb(255 200 80 / 10%); }
+.insp-occasions { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; margin: 0 0 16px; }
+.insp-sub { font-size: 14px; margin: 0 0 10px; }
 .insp-robots > .card-block { margin: 0 0 20px; min-width: 0; }
 .insp-robots-multi { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 0 20px; align-items: start; }
 .insp-robots-multi .photo-thumb { max-height: 140px; }
-.insp-points { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; }
-.insp-points li { display: flex; gap: 6px; align-items: center; }
+.insp-points { list-style: none; margin: 0 0 16px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.insp-points li { display: flex; gap: 8px; align-items: center; }
 .insp-photo-head { display: flex; gap: 8px; align-items: center; }
+/* The team page's blocks (status, photo slots, rename, history, modules) are one stack with one gap. */
+.insp-robots .panel-body > * { margin-top: 0; margin-bottom: 0; }
+.insp-robots .panel-body > * + * { margin-top: 20px; }
+.insp-robots .panel-body > .insp-sub + *, .insp-robots .panel-body > .photo-upload-row + .photo-upload-row { margin-top: 10px; }
+.insp-robots .panel-body > .just-saved + * { margin-top: 12px; }
+.insp-robots .panel-head { gap: 8px 12px; padding-top: 12px; padding-bottom: 12px; }
+.insp-robots .table td { padding: 8px; vertical-align: middle; }
+.insp-robots .insp-open .photo-upload-row { margin-top: 4px; }
 .insp-form-page { display: flex; flex-direction: column; gap: 14px; max-width: 640px; }
 .insp-form { display: flex; flex-direction: column; gap: 12px; }
 .insp-item { border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: var(--surface); }

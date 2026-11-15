@@ -48,7 +48,7 @@ def module_url(team, name, number=1, league=None, **extra):
     return reverse(name, kwargs={**kwargs, **extra})
 
 
-def modules_url(tournament, name="soccer:inspection_modules", **extra):
+def modules_url(tournament, name="soccer:modules", **extra):
     return reverse(name, kwargs={"slug": tournament.slug, **extra})
 
 
@@ -434,7 +434,7 @@ class TestModules:
         robot = RobotFactory(team=team, number=1)
         module = ModuleFactory(tournament=tournament, mac_address=MAC, robot=robot)
         ModuleFactory(tournament=tournament, mac_address="AA:AA:AA:AA:AA:AA")
-        url = modules_url(tournament, name="soccer:inspection_module_edit", pk=module.pk)
+        url = modules_url(tournament, name="soccer:module_edit", pk=module.pk)
 
         resp = committee_client.post(url, {"mac_address": "aa:aa:aa:aa:aa:aa", "label": ""})
         assert resp.status_code == 400
@@ -451,7 +451,7 @@ class TestModules:
 
     def test_delete_module(self, committee_client, tournament):
         module = ModuleFactory(tournament=tournament)
-        url = modules_url(tournament, name="soccer:inspection_module_delete", pk=module.pk)
+        url = modules_url(tournament, name="soccer:module_delete", pk=module.pk)
         assert committee_client.post(url).status_code == 302
         assert not Module.objects.exists()
 

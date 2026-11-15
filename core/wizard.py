@@ -24,7 +24,6 @@ from dataclasses import dataclass
 
 from django.urls import reverse
 
-from inspection.sports import tab_prefixes
 
 DONE = "done"
 SKIPPED = "skipped"
@@ -42,9 +41,6 @@ class Step:
     needs: tuple[str, ...] = ()
     #: The sidebar item whose page the step is, for the pill's tooltip.
     side: str = ""
-    #: The key of the inspection hub tab (``inspection.sports.ExtraTab``) whose pages are also
-    #: "on the step": a sport's own pages, read from its hooks when asked.
-    tab: str = ""
 
     @property
     def url_name(self) -> str:
@@ -157,8 +153,7 @@ STEPS: tuple[Step, ...] = (
         "modules",
         "Soccer communication modules",
         "Which communication module (by MAC address) belongs to which robot and team.",
-        pages=("setup_modules",),
-        tab="modules",
+        pages=("setup_modules", "soccer:modules", "soccer:module_edit"),
         needs=("leagues",),
         side="Leagues",
     ),
@@ -429,9 +424,6 @@ def step_for_page(view_name: str | None, kwargs: dict | None = None) -> str | No
     name = full.removeprefix("tournament:")
     for step in STEPS:
         if name in step.pages or full in step.pages:
-            return step.key
-        # The pages of a sport's hub tab (soccer's modules registry and its edit page).
-        if step.tab and full.startswith(tab_prefixes(step.tab)):
             return step.key
     return None
 

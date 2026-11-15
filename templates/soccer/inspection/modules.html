@@ -1,15 +1,14 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load form_extras nav_extras static ui %}
 {% comment %}
-  The Modules tab of the inspection hub: a "Register a module" card (the committee), the saved
-  filter bar and the table of modules, like the other tabs (docs/DESIGN.md, Template library tab).
+  Soccer's Modules tool: a "Register a module" card (the committee), the saved filter bar and the
+  table of modules (docs/DESIGN.md, Template library tab).
 {% endcomment %}
 
-{% block page_title %}Modules · Inspection · {% endblock %}
-{% block tournament_heading %}Inspection{% endblock %}
+{% block page_title %}Modules · {% endblock %}
+{% block tournament_heading %}Modules{% endblock %}
 
 {% block tournament_content %}
-{% page_tabs tabs label="Inspection" %}
 {% include "_error_summary.html" %}
 {% if "soccer.modules.manage" in caps %}
 {% card title="Register a module" %}
@@ -56,8 +55,8 @@
           <td>{% if module.robot %}{{ module.robot.team.name }} #{{ module.robot.number }}{% else %}<span class="muted">unassigned</span>{% endif %}</td>
           {% if "soccer.modules.manage" in caps %}
           <td class="d-flex flex-wrap gap-2 align-items-center">
-            <a class="btn btn-sm btn-outline-secondary" href="{% url_back_here 'soccer:inspection_module_edit' slug=tournament.slug pk=module.pk %}">Edit</a>
-            <form method="post" class="d-inline" action="{% url 'soccer:inspection_module_delete' slug=tournament.slug pk=module.pk %}" data-confirm="Delete module {{ module.mac_address }}?{% if module.robot %} {{ module.robot.team.name }} #{{ module.robot.number }} loses this module.{% endif %}" data-confirm-label="Delete the module" data-confirm-danger>{% csrf_token %}
+            <a class="btn btn-sm btn-outline-secondary" href="{% url_back_here 'soccer:module_edit' slug=tournament.slug pk=module.pk %}">Edit</a>
+            <form method="post" class="d-inline" action="{% url 'soccer:module_delete' slug=tournament.slug pk=module.pk %}" data-confirm="Delete module {{ module.mac_address }}?{% if module.robot %} {{ module.robot.team.name }} #{{ module.robot.number }} loses this module.{% endif %}" data-confirm-label="Delete the module" data-confirm-danger>{% csrf_token %}
               <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
             </form>
           </td>

@@ -325,7 +325,6 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
             inspection, self.tournament, self.profile.category, self.request.GET
         )
         entry["label"] = self.entry_label(inspection)
-        today = tournament_today(self.tournament)
         context = self.common_context(
             robot=robot,
             words=self.robot_words(robot),
@@ -334,12 +333,6 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
             back_url=team_url(self.tournament.slug, self.team, robot.number),
             record_url=team_url(
                 self.tournament.slug, self.team, robot.number, inspection=inspection.pk
-            ),
-            # A match that was played takes no new inspection: its record shows no button.
-            can_start_new=not self.tournament.is_archived
-            and inspection.inspection_date == today
-            and not (
-                inspection.occasion and occasion_error(robot, self.profile, inspection.occasion)
             ),
         )
         return render(self.request, "inspection/team_record.html", context)

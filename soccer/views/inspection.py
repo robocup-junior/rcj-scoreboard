@@ -24,11 +24,10 @@ from core.saved_filters import (
     resolve_filters,
     sport_key,
 )
-from inspection.hub import tab_bar
 from inspection.models import (
     Robot,
 )
-from inspection.nav import team_url
+from inspection.nav import MODULES_LIST, team_url
 from inspection.service import (
     robots_per_team,
 )
@@ -37,8 +36,7 @@ from soccer.models import Module
 from soccer.module_forms import ModuleForm
 from soccer.modules import MAC_PATTERN, normalize_mac
 
-# The Modules tab's saved filter (one per sport, ``?sport=``) and its Assigned choices.
-MODULES_LIST = "inspection_modules"
+# The Assigned choices of the registry's filter bar.
 ASSIGNED = {"yes": "To a robot", "no": "Not assigned"}
 
 
@@ -193,7 +191,7 @@ class _ModuleFormView(CapabilityRequiredMixin, View):
     module = None
 
     def get_success_url(self):
-        return self.url("soccer:inspection_modules")
+        return self.url("soccer:modules")
 
     def success_message(self, module):
         return "Module saved."
@@ -222,23 +220,17 @@ class _ModuleFormView(CapabilityRequiredMixin, View):
 
 
 class ModuleRegistryView(_ModuleFormView):
-    """The registry, the Modules tab of the inspection hub: inspectors read it, the committee
-    registers and edits."""
+    """The module registry, soccer's Modules tool: inspectors read it, the committee registers
+    and edits."""
 
     template_name = "soccer/inspection/modules.html"
     required_caps = {"GET": Cap.INSPECTION_RECORD, "POST": Cap.SOCCER_MODULES_MANAGE}
 
     def filter_spec(self):
         return FilterSpec(
-            key=sport_key(MODULES_LIST, self.sport),
+            key=sport_key(MODULES_LIST, Sport.SOCCER),
             fields={"q": clean_text, "assigned": lambda raw: raw if raw in ASSIGNED else None},
-            carry=("sport",),
         )
-
-    @cached_property
-    def sport(self):
-        sport = self.request.GET.get("sport", "")
-        return sport if sport in League.Type.values else ""
 
     @staticmethod
     def narrow(modules, values):
@@ -265,10 +257,8 @@ class ModuleRegistryView(_ModuleFormView):
         spec = self.filter_spec()
         state = resolve_filters(self.request, self.tournament, spec)
         modules = self.narrow(everything, state.values).select_related("robot__team", "team")
-        tabs = tab_bar(self.request, self.tournament, self.staff, self.sport, "modules")
         return super().get_context_data(
             modules=modules,
-            tabs=tabs,
             assigned_choices=list(ASSIGNED.items()),
             **filter_bar_context(
                 spec,
@@ -297,7 +287,7 @@ class ModuleEditView(FormPageMixin, _ModuleFormView):
         return f"Edit module {self.module.mac_address}"
 
     def get_success_url(self):
-        return safe_next_url(self.request) or self.url("soccer:inspection_modules")
+        return safe_next_url(self.request) or self.url("soccer:modules")
 
     def success_message(self, module):
         return f"Module {module.mac_address} updated."
@@ -313,4 +303,4 @@ class ModuleDeleteView(CapabilityRequiredMixin, View):
     def post(self, request, *args, **kwargs):
         get_object_or_404(Module, pk=self.kwargs["pk"], tournament=self.tournament).delete()
         messages.success(request, "Module deleted.")
-        return redirect(self.url("soccer:inspection_modules"))
+        return redirect(self.url("soccer:modules"))

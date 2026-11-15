@@ -50,11 +50,19 @@ def test_every_tab_renders_for_each_sport(host_client, tournament, soccer, rescu
     assert tab_labels(response)[:3] == ["Inspections", "Checklists", "Setup"]
 
 
-def test_modules_tab_is_soccer_only(host_client, tournament, soccer, rescue):
-    soccer_tabs = tab_labels(host_client.get(url("inspection:hub", tournament, "soccer")))
-    rescue_tabs = tab_labels(host_client.get(url("inspection:hub", tournament, "rescue")))
-    assert soccer_tabs[-1] == "Modules"
-    assert "Modules" not in rescue_tabs
+def test_modules_are_no_hub_tab(host_client, tournament, soccer, rescue):
+    for sport in ("soccer", "rescue"):
+        assert "Modules" not in tab_labels(
+            host_client.get(url("inspection:hub", tournament, sport))
+        )
+
+
+def test_modules_are_a_soccer_tool_with_their_own_page(host_client, tournament, soccer):
+    page = host_client.get(url("soccer:modules", tournament))
+    assert page.status_code == 200
+    assert "tabs" not in page.context
+    assert "<h1>Modules</h1>" in page.content.decode()
+    assert 'href="{}"'.format(url("soccer:modules", tournament)) in sidebar(page)
 
 
 def test_an_inspector_reaches_the_hub_and_modules(client_for, tournament, soccer, rescue):
@@ -63,13 +71,13 @@ def test_an_inspector_reaches_the_hub_and_modules(client_for, tournament, soccer
     assert client.get(url("inspection:checklists", tournament)).status_code == 403
     hub = client.get(url("inspection:hub", tournament, "soccer"))
     assert hub.status_code == 200
-    assert tab_labels(hub) == ["Inspections", "Modules"]
-    response = client.get(url("soccer:inspection_modules", tournament))
+    assert tab_labels(hub) == ["Inspections"]
+    response = client.get(url("soccer:modules", tournament))
     assert response.status_code == 200
-    assert tab_labels(response) == ["Inspections", "Modules"]
-    # A Rescue inspector has no Modules tab.
+    assert 'href="{}"'.format(url("soccer:modules", tournament)) in sidebar(response)
     rescue_hub = client_for("rescue.inspector").get(url("inspection:hub", tournament))
     assert tab_labels(rescue_hub) == ["Inspections"]
+    assert client_for("rescue.inspector").get(url("soccer:modules", tournament)).status_code == 403
 
 
 def test_setup_lists_only_the_sports_leagues(host_client, tournament, soccer, rescue):
@@ -270,7 +278,7 @@ def test_my_inspections_opens_the_inspections_tab_on_due_today(client_for, tourn
     response = client.get(target)
     assert response.status_code == 200
     assert response.context["state"].values["due"] == "1"
-    assert tab_labels(response) == ["Inspections", "Modules"]
+    assert tab_labels(response) == ["Inspections"]
 
 
 def test_committee_keeps_the_inspection_entry(client_for, tournament, soccer):

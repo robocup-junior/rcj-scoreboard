@@ -65,7 +65,8 @@ def test_a_recorded_inspection_is_shown_read_only_to_everyone(anyone, team, prof
     page = html(anyone.get(record_url(team, inspection)))
     assert "looks fine" in page
     assert 'id="insp-form"' not in page and 'name="result"' not in page
-    assert ">New inspection</a>" in page
+    assert ">New inspection</a>" not in page
+    assert page.rindex("Back to team") > page.rindex("looks fine")
 
 
 # clause: IN-04.ro-1
@@ -127,7 +128,6 @@ def test_a_new_inspection_for_the_same_match(inspector, team, stage):
     record = Inspection.objects.get()
     shown = html(inspector.get(record_url(team, record)))
     assert 'id="insp-form"' not in shown
-    assert f"new=1&amp;occasion={quote(key)}" in shown
     fresh = html(inspector.get(robot_url(team, new=1, occasion=key)))
     assert 'id="insp-form"' in fresh and f'name="occasion" value="{key}"' in fresh
     assert inspector.post(robot_url(team), {**body, "result": "fail"}).status_code == 302
@@ -149,21 +149,6 @@ def test_a_match_record_of_an_earlier_day_is_shown_read_only(inspector, tourname
     shown = html(inspector.get(record_url(team, record)))
     assert 'id="insp-form"' not in shown
     assert "checked the evening before" in shown and f"Before match {match.label}" in shown
-
-
-# clause: IN-04.ro-7
-def test_compare_on_a_match_record_keeps_new_inspection_on_that_match(
-    inspector, tournament, team, stage
-):
-    match = _every_game_match(team, stage)
-    assert (
-        inspector.post(robot_url(team), {**FULL_PASS, "occasion": KIND.key(match)}).status_code
-        == 302
-    )
-    record = Inspection.objects.get(occasion=KIND.key(match))
-    page = html(inspector.get(record_url(team, record, compare=record.pk)))
-    assert f"new=1&amp;occasion={quote(KIND.key(match))}" in page
-    assert 'href="' + robot_url(team, new=1).replace("&", "&amp;") + '"' not in page
 
 
 def test_an_identical_new_inspection_is_still_in_the_audit_log(inspector, team, league):

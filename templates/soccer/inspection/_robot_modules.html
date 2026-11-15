@@ -14,7 +14,7 @@
             <td class="text-end">
               <span class="row-actions">
                 {% if "soccer.modules.manage" in caps %}
-                  <a class="btn btn-sm btn-outline-secondary" href="{% url_back_here 'soccer:inspection_module_edit' slug=tournament.slug pk=module.pk %}">Edit</a>
+                  <a class="btn btn-sm btn-outline-secondary" href="{% url_back_here 'soccer:module_edit' slug=tournament.slug pk=module.pk %}">Edit</a>
                 {% endif %}
                 {% if can_write %}
                   <form method="post" action="{% url 'soccer:robot_module_detach' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number module_pk=module.pk %}">

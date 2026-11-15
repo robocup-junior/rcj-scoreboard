@@ -267,31 +267,6 @@ class TestHistoryAndCorrections:
         extra.refresh_from_db()
         assert extra.notes == "the extra one"
 
-    # clause: IN-04.q39
-    def test_a_played_matchs_record_offers_no_new_inspection(self, inspector_client, stage, team):
-        first, _second = two_matches(stage, team)
-        today = tournament_today(stage.league.tournament)
-        record = InspectionFactory(
-            robot=team.robots.get(), occasion=KIND.key(first), inspection_date=today
-        )
-        url = robot_url(team, inspection=record.pk)
-        assert "new=1" in inspector_client.get(url).content.decode()
-        self.play(first)
-        assert "new=1" not in inspector_client.get(url).content.decode()
-
-    def test_new_inspection_on_a_match_record_keeps_that_match(self, inspector_client, stage, team):
-        first, second = two_matches(stage, team)
-        robot = team.robots.get()
-        today = tournament_today(stage.league.tournament)
-        InspectionFactory(robot=robot, occasion=KIND.key(first), inspection_date=today)
-        record = InspectionFactory(robot=robot, occasion=KIND.key(second), inspection_date=today)
-        for query in ({}, {"compare": record.pk}):
-            page = inspector_client.get(
-                robot_url(team, inspection=record.pk, **query)
-            ).content.decode()
-            assert ">New inspection</a>" in page
-            assert f"&amp;occasion={quote(KIND.key(second))}" in page
-
     def test_after_the_committee_clears_a_conditional_the_panel_offers_inspect_now(
         self, host_client, stage, team
     ):

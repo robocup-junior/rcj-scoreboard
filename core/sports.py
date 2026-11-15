@@ -15,6 +15,7 @@ from django.urls import reverse
 from core.models import League, Stage
 from core.roles import Cap
 from core.saved_filters import sport_key
+from inspection.nav import MODULES_LIST
 from inspection.sports import view_prefixes
 
 # The Cabinet's team folders: one filter per sport (``sport_key``).
@@ -150,7 +151,7 @@ SPORTS: tuple[Sport, ...] = (
         League.Type.SOCCER,
         "○",
         "soccer:landing",
-        frozenset({"soccer", "referees", "results", "inspection", "award"}),
+        frozenset({"soccer", "referees", "results", "inspection", "award", "modules"}),
         (
             Tool(
                 "Enter results",
@@ -174,6 +175,15 @@ SPORTS: tuple[Sport, ...] = (
                 "tournament:referee_list",
                 ("tournament:referee_",),
                 filter_key="referees",
+            ),
+            Tool(
+                "Modules",
+                "📡",
+                "The communication modules (MAC address, team, robot) of the soccer robots.",
+                "soccer:modules",
+                ("soccer:module",),
+                Cap.INSPECTION_RECORD,
+                filter_key=sport_key(MODULES_LIST, League.Type.SOCCER),
             ),
             Tool(
                 "Award ranking",
