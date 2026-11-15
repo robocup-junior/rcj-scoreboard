@@ -86,7 +86,7 @@ class Migration(migrations.Migration):
                 ('clear_note', models.TextField(blank=True)),
                 ('created_at', models.DateTimeField(auto_now_add=True)),
                 ('updated_at', models.DateTimeField(auto_now=True)),
-                ('checklist_version', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name='inspections', to='inspection.checklistversion')),
+                ('checklist_version', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.RESTRICT, related_name='inspections', to='inspection.checklistversion')),
                 ('cleared_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to=settings.AUTH_USER_MODEL)),
                 ('inspected_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to=settings.AUTH_USER_MODEL)),
             ],
@@ -119,7 +119,7 @@ class Migration(migrations.Migration):
                 ('moment', models.CharField(choices=[('once', 'once'), ('daily', 'every tournament day'), ('before_each', 'before each match')], max_length=12)),
                 ('order', models.PositiveSmallIntegerField(default=0)),
                 ('active', models.BooleanField(default=True)),
-                ('checklist', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name='points', to='inspection.checklisttemplate')),
+                ('checklist', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.RESTRICT, related_name='points', to='inspection.checklisttemplate')),
                 ('league', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='inspection_points', to='core.league')),
             ],
             options={
@@ -129,7 +129,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='inspection',
             name='point',
-            field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to='inspection.inspectionpoint'),
+            field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.RESTRICT, related_name='+', to='inspection.inspectionpoint'),
         ),
         migrations.CreateModel(
             name='InspectionResult',

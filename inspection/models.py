@@ -375,7 +375,9 @@ class InspectionPoint(models.Model):
     moment = models.CharField(max_length=12, choices=Moment.choices)
     checklist = models.ForeignKey(
         ChecklistTemplate,
-        on_delete=models.PROTECT,
+        # RESTRICT, not PROTECT: deleting a checklist directly is refused, but the tournament
+        # delete (which cascades to the checklist and to this point) goes through.
+        on_delete=models.RESTRICT,
         null=True,
         blank=True,
         related_name="points",
@@ -455,14 +457,17 @@ class Inspection(models.Model):
     inspected_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
-    # The inspection point it was recorded at; a deleted point leaves the record in place.
+    # The inspection point it was recorded at. A point with records is switched off, never
+    # deleted (``remove_point``); RESTRICT keeps it so, while deleting the league or tournament
+    # takes the point and its records together. SET_NULL would rewrite every record the same
+    # delete is about to remove.
     point = models.ForeignKey(
-        InspectionPoint, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+        InspectionPoint, on_delete=models.RESTRICT, null=True, blank=True, related_name="+"
     )
     # The checklist as it was when recorded: a later edit never changes this record.
     checklist_version = models.ForeignKey(
         ChecklistVersion,
-        on_delete=models.PROTECT,
+        on_delete=models.RESTRICT,
         null=True,
         blank=True,
         related_name="inspections",
