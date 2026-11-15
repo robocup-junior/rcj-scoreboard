@@ -6,7 +6,7 @@ from functools import cached_property
 
 from django.contrib import messages
 from django.db import IntegrityError, transaction
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.generic import TemplateView, View
@@ -17,6 +17,13 @@ from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
 from core.models import League, Team
 from core.nav import safe_next_url
 from core.roles import Cap, Sport
+from core.saved_filters import (
+    FilterSpec,
+    clean_text,
+    filter_bar_context,
+    resolve_filters,
+    sport_key,
+)
 from inspection.hub import tab_bar
 from inspection.models import (
     Robot,
@@ -28,6 +35,10 @@ from inspection.service import (
 from soccer.models import Module
 from soccer.module_forms import ModuleForm
 from soccer.modules import MAC_PATTERN, normalize_mac
+
+# The Modules tab's saved filter (one per sport, ``?sport=``) and its Assigned choices.
+MODULES_LIST = "inspection_modules"
+ASSIGNED = {"yes": "To a robot", "no": "Not assigned"}
 
 
 def _form_error_text(form):
@@ -227,19 +238,59 @@ class ModuleRegistryView(_ModuleFormView):
     template_name = "soccer/inspection/modules.html"
     required_caps = {"GET": Cap.INSPECTION_RECORD, "POST": Cap.SOCCER_MODULES_MANAGE}
 
-    def get_context_data(self, **kwargs):
-        modules = Module.objects.filter(tournament=self.tournament).select_related(
-            "robot__team", "team"
+    def filter_spec(self):
+        return FilterSpec(
+            key=sport_key(MODULES_LIST, self.sport),
+            fields={"q": clean_text, "assigned": lambda raw: raw if raw in ASSIGNED else None},
+            carry=("sport",),
         )
+
+    @cached_property
+    def sport(self):
         sport = self.request.GET.get("sport", "")
-        tabs = tab_bar(
-            self.request,
-            self.tournament,
-            self.staff,
-            sport if sport in League.Type.values else "",
-            "modules",
+        return sport if sport in League.Type.values else ""
+
+    @staticmethod
+    def narrow(modules, values):
+        """``modules`` that match the search (MAC, label, team, robot) and the Assigned choice."""
+        if text := values.get("q"):
+            match = (
+                Q(mac_address__icontains=text)
+                | Q(label__icontains=text)
+                | Q(team__name__icontains=text)
+                | Q(robot__team__name__icontains=text)
+            )
+            number = text.lstrip("#")
+            if number.isdigit():
+                match |= Q(robot__number=int(number))
+            modules = modules.filter(match)
+        if values.get("assigned") == "yes":
+            modules = modules.filter(robot__isnull=False)
+        elif values.get("assigned") == "no":
+            modules = modules.filter(robot__isnull=True)
+        return modules
+
+    def get_context_data(self, **kwargs):
+        everything = Module.objects.filter(tournament=self.tournament)
+        spec = self.filter_spec()
+        state = resolve_filters(self.request, self.tournament, spec)
+        modules = self.narrow(everything, state.values).select_related("robot__team", "team")
+        tabs = tab_bar(self.request, self.tournament, self.staff, self.sport, "modules")
+        return super().get_context_data(
+            modules=modules,
+            tabs=tabs,
+            assigned_choices=list(ASSIGNED.items()),
+            **filter_bar_context(
+                spec,
+                state,
+                shown=len(modules),
+                total=everything.count(),
+                noun="module",
+                q_label="Search",
+                choices=(("assigned", "Assigned", ASSIGNED),),
+            ),
+            **kwargs,
         )
-        return super().get_context_data(modules=modules, tabs=tabs, **kwargs)
 
 
 class ModuleEditView(FormPageMixin, _ModuleFormView):

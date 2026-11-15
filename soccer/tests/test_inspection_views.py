@@ -525,6 +525,36 @@ class TestModules:
         assert committee_client.post(url).status_code == 302
         assert not Module.objects.exists()
 
+    def test_the_registry_search_and_assigned_filter(self, committee_client, profile, team):
+        tournament = team.league.tournament
+        robot = RobotFactory(team=team, number=1)
+        on_robot = ModuleFactory(
+            tournament=tournament, mac_address=MAC, label="comm-1", robot=robot
+        )
+        spare = ModuleFactory(tournament=tournament, mac_address="AA:AA:AA:AA:AA:AA", label="spare")
+        url = modules_url(tournament)
+
+        def shown(**query):
+            page = html(committee_client.get(url, query))
+            return {m for m in (on_robot, spare) if f'data-module="{m.pk}"' in page}, page
+
+        assert shown()[0] == {on_robot, spare}
+        assert shown(q="a1:b2")[0] == {on_robot}
+        assert shown(q="SPARE")[0] == {spare}
+        assert shown(q=team.name)[0] == {on_robot}
+        assert shown(q="#1")[0] == {on_robot}
+        assert shown(assigned="yes")[0] == {on_robot}
+        assert shown(assigned="no")[0] == {spare}
+        found, page = shown(q="nothing like it")
+        assert not found and "No modules match." in page
+
+    def test_delete_asks_first_and_names_the_robot(self, committee_client, profile, team):
+        robot = RobotFactory(team=team, number=1)
+        module = ModuleFactory(tournament=team.league.tournament, mac_address=MAC, robot=robot)
+        page = html(committee_client.get(modules_url(team.league.tournament)))
+        assert f'data-confirm="Delete module {MAC}? {team.name} #1 loses this module."' in page
+        assert "data-confirm-danger" in page and module.pk
+
     def test_inspectors_read_the_registry_but_do_not_register_or_edit(
         self, inspector_client, profile, team, tournament
     ):
@@ -568,10 +598,15 @@ class TestPageWiring:
         robot = RobotFactory(team=team, number=1)
         module = ModuleFactory(tournament=tournament, mac_address=MAC, label="comm-1", robot=robot)
         page = html(committee_client.get(modules_url(tournament)))
-        for hook in [*self.SCANNER, "js/mac_input.js", "data-mac-scan", "js/module_search.js"]:
+        for hook in [*self.SCANNER, "js/mac_input.js", "data-mac-scan"]:
             assert hook in page
-        assert 'id="module-search-input"' in page and "data-module-row" in page
-        assert f'data-search="{MAC} comm-1 {team.name} #1"' in page
+        assert "js/module_search.js" not in page and "data-module-row" not in page
+        # One inline row: the Scan QR button has its slot beside the MAC field.
+        assert 'data-mac-scan-slot="id_mac_address"' in page
+        for text in ("MAC address", "Label or robot number", "Register module"):
+            assert text in page
+        assert "Add / save module" not in page
+        assert f'<tr data-module="{module.pk}">' in page and f"{team.name} #1" in page
 
         edit = modules_url(tournament, name="soccer:inspection_module_edit", pk=module.pk)
         # Both lists' Edit links round-trip back to the page they sit on, query string

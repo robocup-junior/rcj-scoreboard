@@ -93,10 +93,11 @@ ALLOWED_TEXT: dict[str, str] = {
     "route:tournament:activity.match": f"{_D} D-7: a match code typed in",
     "tpl:templates/mail/outgoing.html:q": f"{_D} D-9: searches mail text (subject, any address)",
     "route:tournament:mail_outgoing.q": f"{_D} D-9: searches mail text",
-    "tpl:templates/soccer/inspection/modules.html:module-search-input": (
-        f"{_D} D-11: looks up MAC addresses and labels (identifiers typed or scanned)"
+    "tpl:templates/soccer/inspection/_module_filter_controls.html:q": (
+        "MAC, label, team and robot search in the Modules filter bar (user OK 2026-11-15), "
+        "like the other text searches"
     ),
-    "route:soccer:inspection_modules.module-search-input": f"{_D} D-11: MAC address and label lookup",
+    "route:soccer:inspection_modules.q": "MAC, label, team and robot search in the Modules filter bar (user OK 2026-11-15)",
     "tpl:templates/staff/roles.html:staff-known-accounts": (
         f"{_D} D-8 b: the invite takes a new address (anyone); the datalist only suggests known accounts"
     ),
@@ -140,7 +141,6 @@ ALLOWED_ROW_TICKS.update(
 )
 
 ALLOWED_JS: dict[str, str] = {
-    "js:module_search.js": f"{_D} D-11: the module registry's MAC/label filter (ALLOWED_TEXT)",
     "js:rescue_map_editor.js": "the map editor's tile palette search, not an entity",
     "js:portal_form.js": "team portal form: only the team-vote search filter (see the portal/document.html "
     "entry); conversion pending: PickList only supports multiple choices, a team vote is single-choice (user OK 2026-11-13; to do: #539)",
@@ -172,6 +172,7 @@ NOT_ENTITY: dict[str, str] = {
             "documents/_type_list.html:audience": f"{_D} For is Everyone plus the sports, a short list (user OK 2026-11-13)",
             "inspection/_checklist_filter_controls.html:sport": f"{_D} Sport is the sports with inspection, a short list (user OK 2026-11-14)",
             "inspection/_inspections_filter_controls.html:status": f"{_D} Status is passed / conditional / failed / missing, a short list (user OK 2026-11-15)",
+            "soccer/inspection/_module_filter_controls.html:assigned": f"{_D} Assigned is to a robot / not assigned, a short list (user OK 2026-11-15)",
             "inspection/_checklist_list.html:league_type": f"{_D} For is the sports with inspection, a short list (user OK 2026-11-14)",
             "activity/_filter_controls.html:what": f"{_D} What is a short list of kinds",
             "calendar/page.html:stage": f"{_D} C-18: a stage, not an entity of the list (the page goes with W3-A15)",

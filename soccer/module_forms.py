@@ -39,7 +39,9 @@ class ModuleForm(forms.ModelForm):
         team = self.fields["team"]
         team.required = False
         team.empty_label = "No team"
-        team.label = "Team (optional)"
+        team.label = "Team"
+        self.fields["label"].label = "Label or robot number"
+        self.fields["mac_address"].label = "MAC address"
         teams = Team.objects.select_related("league").order_by("league__name", "name")
         team.queryset = (
             teams.filter(league__tournament=self.tournament) if self.tournament else teams.none()
