@@ -55,7 +55,7 @@ def test_committee_changes_only_its_own_sports_live_checklist(client, own_sport)
 
 
 @pytest.mark.parametrize("caller_sport", ["soccer", "rescue"])
-def test_foreign_type_remains_a_reusable_source_for_only_the_callers_own_points(
+def test_foreign_type_stays_readable_and_copyable_but_is_no_source_for_any_point(
     client, caller_sport
 ):
     tournament = TournamentFactory()
@@ -89,7 +89,7 @@ def test_foreign_type_remains_a_reusable_source_for_only_the_callers_own_points(
     data = {"action": "assign", "assign_checklist": source.pk, "target": "existing"}
     assert client.post(settings, {**data, "existing": own_point.pk}).status_code == 302
     own_point.refresh_from_db()
-    assert own_point.checklist_id == source.pk
+    assert own_point.checklist_id == old.pk  # another sport's checklist is refused (ruling 28)
     assert client.post(settings, {**data, "existing": other_point.pk}).status_code == 400
     other_point.refresh_from_db()
     assert other_point.checklist_id == old.pk

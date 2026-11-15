@@ -1,13 +1,10 @@
+{% load ui %}
 {% comment %}The gate on one occasion (a match, a run): per robot that is not cleared, why, the open
 inspection conditions to confirm and the committee's Clear. Context: ``gate`` from
 ``OccasionKind.panel``.{% endcomment %}
 {% if gate.rows %}
-  <div class="panel mb-3" id="{{ gate.id }}">
-    <div class="panel-head">
-      <div class="panel-title">{{ gate.title }}</div>
-      {% for row in gate.rows %}{% if row.pill_text %}<span class="pill {{ row.pill_class }}">{{ row.pill_text }}</span>{% endif %}{% endfor %}
-    </div>
-    <div class="panel-body">
+  {% card title=gate.title id=gate.id %}
+    {% card_pills %}{% for row in gate.rows %}{% if row.pill_text %}<span class="pill {{ row.pill_class }}">{{ row.pill_text }}</span>{% endif %}{% endfor %}{% endcard_pills %}
       {% for row in gate.rows %}
         {% if row.intro %}
           <h3 class="h6">{{ row.block.team.name }}</h3>
@@ -51,6 +48,5 @@ inspection conditions to confirm and the committee's Clear. Context: ``gate`` fr
           {% endwith %}
         {% endfor %}
       {% endfor %}
-    </div>
-  </div>
+  {% endcard %}
 {% endif %}

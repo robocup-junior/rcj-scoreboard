@@ -21,7 +21,7 @@ from core.models import tournament_tz
 from inspection.models import Inspection, LeagueInspection
 from inspection.rules import Request, occasion_clearances
 from inspection.service import confirm_conditions_of, day_bounds, tournament_today
-from inspection.sports import Occasion
+from inspection.sports import DEFAULTS, Occasion, SportDefaults
 
 
 class OccasionKind:
@@ -48,6 +48,8 @@ class OccasionKind:
     has_scan = False  # whether the sport reads module QR codes (``scan``)
 
     # --- the sport writes these ------------------------------------------------------------
+
+    defaults: SportDefaults = DEFAULTS  # what a league of the sport starts with
 
     team_fields: tuple  # the row's team columns ("home_team", "away_team" / "team")
 

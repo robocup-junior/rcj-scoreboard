@@ -14,8 +14,6 @@ BATTERY = "battery"
 # The kinds that are recorded; a notice is only shown.
 RECORDED_KINDS = (NUMBER, BOOL, BATTERY, CHOICE)
 
-RULES = "RoboCupJunior Soccer Rules 2026 / Soccer Entry Rules 2026"
-
 
 @dataclass(frozen=True)
 class Criterion:

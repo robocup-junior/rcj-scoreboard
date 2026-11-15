@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static %}
+{% load static ui %}
 {% comment %}
   The inspection form (inspection.team_views.TeamView, ?robot=N&new=1), one column for a phone:
   the photos on top, a big Pass / Fail per yes-no item, numbers with the limit shown (red when
@@ -17,9 +17,8 @@
 
 {% block tournament_content %}
 <div class="insp-form-page">
-  <section class="panel card-block insp-photo-card" aria-labelledby="insp-photos-title">
-    <div class="panel-head"><div class="card-heading"><div class="panel-title" id="insp-photos-title">Photos</div></div></div>
-    <div class="card-body panel-body insp-photo-grid">
+  {% card title="Photos" id="insp-photos" %}
+    <div class="insp-photo-grid">
       {% for block in slot_blocks %}
         {% include "inspection/_team_photos.html" with photos=block.photos robot=robot label=block.slot.label slot=block.slot required=block.slot.required missing=block.missing can_write=True %}
       {% endfor %}
@@ -28,7 +27,7 @@
         {% include "inspection/_team_photos.html" with photos=team_photos robot=None label="Team photo" slot=None required=False missing=False can_write=True %}
       {% endif %}
     </div>
-  </section>
+  {% endcard %}
 
   <form id="insp-form" method="post" novalidate class="insp-form" data-inspection-form
         action="{% url 'inspection:team' slug=tournament.slug team_pk=team.pk %}">

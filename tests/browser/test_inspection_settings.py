@@ -51,7 +51,7 @@ def open_page(page, smoke):
 
 
 def block(page, abbrev):
-    return page.locator(f'section[data-league="{abbrev}"]')
+    return page.locator(f"section#insp-{abbrev}")
 
 
 def test_one_block_per_league_with_the_drawn_table(host_page, world):
@@ -241,4 +241,4 @@ def test_the_wizard_step_is_this_page(host_page, world):
     page = host_page
     open_page(page, world)
     expect(page.locator("[data-wizard-bar]")).to_be_visible()
-    expect(page.locator("section[data-league]")).to_have_count(4)
+    expect(page.locator('section[id^="insp-"]')).to_have_count(4)

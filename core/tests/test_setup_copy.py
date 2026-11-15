@@ -470,7 +470,7 @@ def test_copy_setup_copies_checklists_points_settings_not_results(source, tmp_pa
         league=rescue, name="Retired", moment="once", checklist=line, active=False
     )
     robot = Robot.objects.create(team=TeamFactory(league=sir), number=1)
-    InspectionFactory(robot=robot)
+    InspectionFactory(robot=robot, point=InspectionPoint.objects.get(league=sir))
     PhotoFactory(robot=robot)
 
     target = _target()

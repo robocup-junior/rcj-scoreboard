@@ -14,6 +14,7 @@ from django.urls import reverse
 from core.models import tournament_tz
 from inspection.occasions import OccasionKind
 from inspection.service import day_bounds, robots_per_team, tournament_today
+from inspection.sports import SportDefaults
 from rescue.models import RescueRun
 
 #: A run in these statuses can still be played (and so be gated).
@@ -80,6 +81,8 @@ class RescueOccasions(OccasionKind):
     panel_id = "before-run"
     panel_title = "Before the run"
     other_link_label = "Open the team inspection page"
+    # A rescue league: one robot, fixed; a missing inspection only warns.
+    defaults = SportDefaults(1, "warn", robots_fixed=True)
 
     team_fields = ("team",)
 

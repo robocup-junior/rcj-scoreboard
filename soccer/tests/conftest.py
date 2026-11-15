@@ -4,7 +4,6 @@ import pytest
 from django.utils import timezone
 
 from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory, UserFactory
-from inspection.tests.factories import LeagueInspectionFactory, staff_client
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 
@@ -53,33 +52,3 @@ def advanceable(tournament, league):
         return target
 
     return make
-
-
-# --- inspection fixtures (soccer inspection tests and the inspection app's soccer cases) -------
-
-
-@pytest.fixture
-def profile(league):
-    """A soccer league inspected at one Infrared checklist, one robot per team."""
-    return LeagueInspectionFactory(league=league, category="infrared", robots_per_team=1)
-
-
-@pytest.fixture
-def team(league):
-    return TeamFactory(league=league)
-
-
-@pytest.fixture
-def media_root(settings, tmp_path):
-    settings.MEDIA_ROOT = tmp_path
-    return tmp_path
-
-
-@pytest.fixture
-def inspector_client(client, tournament):
-    return staff_client(client, tournament, "soccer.inspector")
-
-
-@pytest.fixture
-def committee_client(client, tournament):
-    return staff_client(client, tournament, "soccer.committee")

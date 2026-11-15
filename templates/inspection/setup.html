@@ -34,10 +34,9 @@
 {% if blocks %}
 {% for block in blocks %}
   {% with league=block.league %}
-  <section class="panel mb-3" aria-labelledby="insp-{{ league.abbrev }}" id="insp-{{ league.abbrev }}-block" data-league="{{ league.abbrev }}">
-    <div class="panel-head">
-      <div class="panel-title" id="insp-{{ league.abbrev }}">{{ league.abbrev }} {{ league.name }}</div>
+  {% card title=league.abbrev subtitle=league.name id=block.anchor %}
       {% if block.profile %}
+      {% card_actions %}
       <form method="post" class="d-flex flex-wrap gap-3 align-items-center" data-auto-submit data-robots-form="{{ league.abbrev }}" novalidate>
         {% csrf_token %}
         <input type="hidden" name="action" value="save_robots">
@@ -53,9 +52,8 @@
         <noscript><button type="submit" class="btn btn-outline-secondary btn-sm">Save</button></noscript>
         {% if block.surplus_url %}<a class="btn btn-sm btn-outline-secondary" href="{{ block.surplus_url }}">Surplus robots</a>{% endif %}
       </form>
+      {% endcard_actions %}
       {% endif %}
-    </div>
-    <div class="p-3">
       {% if not block.inspectable %}
         <p class="mb-0 text-muted">This kind of league has no inspection.</p>
       {% else %}
@@ -148,8 +146,7 @@
         </details>
         {% endwith %}
       {% endif %}
-    </div>
-  </section>
+  {% endcard %}
   {% endwith %}
 {% endfor %}
 {% else %}

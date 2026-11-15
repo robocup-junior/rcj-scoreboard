@@ -82,6 +82,7 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
             blocks.append(
                 {
                     "league": league,
+                    "anchor": f"insp-{league.abbrev}",
                     "surplus_url": self._surplus_url(league, profile),
                     "default_checklist": points.default_checklist(self.tournament, league),
                     "inspectable": points.is_inspectable(league),

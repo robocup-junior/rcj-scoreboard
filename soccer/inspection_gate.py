@@ -15,6 +15,7 @@ from inspection.models import InspectionPoint, LeagueInspection, Robot
 from inspection.occasions import OccasionKind
 from inspection.rules import Need
 from inspection.service import day_bounds, robots_per_team, tournament_today
+from inspection.sports import SportDefaults
 from soccer.models import Match
 
 
@@ -100,6 +101,7 @@ class SoccerOccasions(OccasionKind):
         "js/module_combobox.js",
     )
     has_scan = True
+    defaults = SportDefaults(2, "block")  # a soccer league: two robots, a missing one blocks
 
     team_fields = ("home_team", "away_team")
 
@@ -176,7 +178,7 @@ class SoccerOccasions(OccasionKind):
 
     def robot_line(self, block, robot):
         verb = "is not cleared" if block.on_missing == "warn" else "may not play"
-        return f"Robot {robot.number} {verb}", f"({robot.reasons})", "muted"
+        return f"Robot {robot.number} {verb}", f"({robot.reasons_for(self.noun)})", "muted"
 
     def inspect_label(self, robot) -> str:
         return f"Inspect robot {robot.number} now"

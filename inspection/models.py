@@ -3,6 +3,7 @@ photos. Sports plug in through ``inspection.sports`` (occasions = matches / runs
 
 import hashlib
 import json
+from functools import cached_property
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -91,29 +92,22 @@ class LeagueInspection(models.Model):
     def __str__(self):
         return f"Inspection setup for {self.league.name}"
 
-    _UNSET = object()
-    _mode_override = _UNSET
-
-    @property
+    @cached_property
     def mode(self):
         """How the league's inspection points add up for the rules: ``every_game`` when a
         point is "before each match", else ``daily`` when one is "every tournament day", else
         ``once``; ``None`` when no point is active (the league is not inspected).
 
-        Reads the points on every access; the rules read it once per call.
+        Read from the points once per instance (instances live for a request, so the first read
+        is the answer; read a fresh instance after the points change). Callers that judge
+        points use them directly (``inspection.rules``).
         """
-        if self._mode_override is not self._UNSET:
-            return self._mode_override
         moments = set(
             InspectionPoint.objects.filter(league_id=self.league_id, active=True).values_list(
                 "moment", flat=True
             )
         )
         return self.mode_of_moments(moments)
-
-    @mode.setter
-    def mode(self, value):
-        self._mode_override = value
 
     def get_mode_display(self):
         mode = self.mode

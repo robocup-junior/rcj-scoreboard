@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from inspection.service import robots_per_team
-from inspection.sports import hooks_for, occasion_starts
+from inspection.sports import NEUTRAL_NOUN, hooks_for, occasion_starts
 
 
 class Need(StrEnum):
@@ -71,13 +71,9 @@ class RobotClearance:
     def can_play(self) -> bool:
         return not self.needs
 
-    def reasons_for(self, noun: str = "match") -> str:
-        """The needs in words; ``noun`` names the occasion ("match", "run")."""
+    def reasons_for(self, noun: str) -> str:
+        """The needs in words; ``noun`` names the occasion (the sport's: "match", "run")."""
         return ", ".join(NEED_TEXT[need].format(noun=noun) for need in self.needs)
-
-    @property
-    def reasons(self) -> str:
-        return self.reasons_for()
 
 
 @dataclass(frozen=True)
@@ -89,7 +85,7 @@ class TeamClearance:
     side: str = ""
     occasion: str = ""
     on_missing: str = "block"  # the league's LeagueInspection.OnMissing
-    occasion_noun: str = "match"  # what the sport calls an occasion (InspectionHooks.occasion_noun)
+    occasion_noun: str = NEUTRAL_NOUN  # what the sport calls an occasion (``OccasionKind.noun``)
     single_robot: bool = False  # one robot per team, sport opted in: "the robot", not "robot 1"
 
     def robot_name(self, robot) -> str:
@@ -272,7 +268,7 @@ def occasion_clearances(requests) -> dict:
             req.side,
             req.occasion,
             req.profile.on_missing,
-            hooks.noun if hooks else "match",
+            hooks.noun if hooks else NEUTRAL_NOUN,
             robots_per_team(req.profile) == 1 and bool(hooks and hooks.names_single_robot),
         )
     return out

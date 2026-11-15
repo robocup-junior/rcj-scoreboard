@@ -10,7 +10,6 @@ SITE_CHECKLISTS_LIST = "inspection_site_checklists"
 
 # The Inspections tab's filter (one per sport).
 INSPECTIONS_LIST = "inspection_inspections"
-MODULES_LIST = "inspection_modules"  # soccer's module registry (its saved filter)
 
 # The sports the hub offers. OnStage has no robots to inspect.
 HUB_SPORTS = (League.Type.SOCCER, League.Type.RESCUE)

@@ -1,9 +1,12 @@
-"""Communication-module helpers: MAC normalisation."""
+"""Communication-module helpers: MAC normalisation, and the registry's saved-filter list key."""
 
 import re
 
 _MAC_SEPARATOR_RE = re.compile(r"[:\-.\s]")
 MAC_PATTERN = r"^([0-9A-F]{2}:){5}[0-9A-F]{2}$"
+
+# core.saved_filters list key of the module registry's filter bar (one filter, soccer's).
+MODULES_LIST = "inspection_modules"
 
 
 def normalize_mac(raw: str) -> str:

@@ -15,8 +15,8 @@ from django.urls import reverse
 from core.models import League, Stage
 from core.roles import Cap
 from core.saved_filters import sport_key
-from inspection.nav import MODULES_LIST
 from inspection.sports import view_prefixes
+from soccer.modules import MODULES_LIST
 
 # The Cabinet's team folders: one filter per sport (``sport_key``).
 CABINET_LIST = "cabinet"

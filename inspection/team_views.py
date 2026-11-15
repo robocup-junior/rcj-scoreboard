@@ -18,6 +18,7 @@ from django.db.models import Q
 from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.utils.formats import date_format
 from django.views.generic import TemplateView, View
 
 from core.archive_views import TournamentLockedPostMixin
@@ -388,6 +389,7 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
             inspection, self.tournament, self.profile.category, self.request.GET
         )
         entry["label"] = self.entry_label(inspection)
+        entry["title"] = f"{entry['label']} · {date_format(inspection.inspection_date, 'j M Y')}"
         context = self.common_context(
             robot=robot,
             words=self.robot_words(robot),

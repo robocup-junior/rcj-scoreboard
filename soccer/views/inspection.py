@@ -27,14 +27,14 @@ from core.saved_filters import (
 from inspection.models import (
     Robot,
 )
-from inspection.nav import MODULES_LIST, team_url
+from inspection.nav import team_url
 from inspection.service import (
     robots_per_team,
 )
 from inspection.team_views import form_error_text, scoped_robot
 from soccer.models import Module
 from soccer.module_forms import ModuleForm
-from soccer.modules import MAC_PATTERN, normalize_mac
+from soccer.modules import MAC_PATTERN, MODULES_LIST, normalize_mac
 
 # The Assigned choices of the registry's filter bar.
 ASSIGNED = {"yes": "To a robot", "no": "Not assigned"}

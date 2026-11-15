@@ -33,15 +33,17 @@ class SportDefaults(NamedTuple):
     robots_fixed: bool = False  # the sport fields exactly this many robots: not a setting
 
 
-SPORT_DEFAULTS: dict[str, SportDefaults] = {
-    "soccer": SportDefaults(2, "block"),
-    "rescue": SportDefaults(1, "warn", robots_fixed=True),
-}
+#: What a sport without hooks starts with; a sport sets its own as ``OccasionKind.defaults``.
+DEFAULTS = SportDefaults(2, "block")
+
+#: What the rules call an occasion of a sport without hooks (a sport's is ``OccasionKind.noun``).
+NEUTRAL_NOUN = "occasion"
 
 
 def defaults_for(sport: str) -> SportDefaults:
-    """What a new league of ``sport`` starts with (soccer's for an unknown sport)."""
-    return SPORT_DEFAULTS.get(sport, SPORT_DEFAULTS["soccer"])
+    """What a new league of ``sport`` starts with (``OccasionKind.defaults``)."""
+    hooks = hooks_for(sport)
+    return hooks.defaults if hooks is not None else DEFAULTS
 
 
 def view_prefixes(sport: str | None = None) -> tuple[str, ...]:
