@@ -378,3 +378,20 @@ def test_run_edit_refuses_scoring_a_blocked_team_assigned_in_the_same_post(clien
     assert resp.status_code == 302
     run.refresh_from_db()
     assert run.team_id == team.pk
+
+
+def test_run_edit_cancels_a_blocked_run(client):
+    """A no-show is cancelled without an inspection; its result still cannot change."""
+    tournament, stage, _team, run = _setup("block")
+    _host(client, tournament)
+    resp, url = _edit(client, tournament, stage, run, _edit_data(run, status="cancelled", score=5))
+    assert resp.status_code == 400
+    run.refresh_from_db()
+    assert run.status == RescueRun.Status.PENDING
+    html = client.get(url).content.decode()
+    status_select = html.split('name="status"')[1].split("</select>")[0]
+    assert 'value="cancelled"' in status_select and 'value="scored"' not in status_select
+    resp, _ = _edit(client, tournament, stage, run, _edit_data(run, status="cancelled"))
+    assert resp.status_code == 302
+    run.refresh_from_db()
+    assert (run.status, run.score) == (RescueRun.Status.CANCELLED, 0)

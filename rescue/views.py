@@ -1107,20 +1107,30 @@ class RescueRunOverviewView(CapabilityRequiredMixin, StageScopedMixin, TemplateV
 _PLAY_FIELDS = ("status", "score", "time_seconds", "adjustment")
 
 
-def _lock_play_fields(form) -> None:
-    """Disable the status and result fields while inspection blocks the run (a schedule-only
-    edit stays possible). A disabled field ignores what is posted and keeps the run's value, so
-    a browser that omits the disabled controls still saves the rest."""
-    for name in _PLAY_FIELDS:
+def _lock_play_fields(form, *, status_open=True) -> None:
+    """Disable the result fields while inspection blocks the run (a schedule-only edit stays
+    possible) and narrow the status to the run's own or Cancelled: a no-show needs no
+    inspection. A disabled field ignores what is posted and keeps the run's value, so a browser
+    that omits the disabled controls still saves the rest; a request without a status keeps the
+    run's (``status_open=False``)."""
+    for name in _PLAY_FIELDS[1:]:
         form.fields[name].disabled = True
+    status = form.fields["status"]
+    if not status_open:
+        status.disabled = True
+        return
+    keep = (form.initial.get("status"), RescueRun.Status.CANCELLED)
+    status.choices = [(value, label) for value, label in status.choices if value in keep]
 
 
 def _posts_play_change(form, data) -> bool:
     """Whether ``data`` carries a changed status or result (asked before the fields are
     disabled: a disabled field never reports a change): a form opened before inspection blocked
-    the run, or a hand-made request."""
+    the run, or a hand-made request. Cancelling is not playing."""
     return any(
-        name in data and form.fields[name].has_changed(form.initial.get(name), data[name])
+        name in data
+        and not (name == "status" and data[name] == RescueRun.Status.CANCELLED)
+        and form.fields[name].has_changed(form.initial.get(name), data[name])
         for name in _PLAY_FIELDS
     )
 
@@ -1199,7 +1209,7 @@ class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
                     return render(
                         request, self.template_name, self._context(stage, run, locked), status=400
                     )
-                _lock_play_fields(form)
+                _lock_play_fields(form, status_open="status" in request.POST)
             if form.is_valid():
                 form.save()
                 messages.success(request, "Run updated.")
