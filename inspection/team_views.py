@@ -33,7 +33,7 @@ from inspection.nav import HUB_SPORTS, team_url
 from inspection.photo_slots import league_plan, missing_required
 from inspection.photos import ROBOT_PHOTO_MAX_BYTES
 from inspection.record import record_entry
-from inspection.rules import Need, day_clearances
+from inspection.rules import Need, attach_occasion_starts, day_clearances
 from inspection.service import (
     clear_if_all_met,
     clear_open_conditional,
@@ -241,6 +241,7 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
                 "-inspection_date", "-pk"
             )
         )
+        attach_occasion_starts(history, {self.league.league_type})
         blocks, other = slot_blocks(robot, self.plan.slots)
         points = []
         for point in self.point_list:

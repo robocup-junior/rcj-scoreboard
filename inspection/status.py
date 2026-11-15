@@ -1,17 +1,19 @@
 """What the hub's Inspections tab shows: one row per team of a league with inspection points,
 the status of each point, the team's next occasion and whether something is due today.
 
-A point's status for a robot reads its inspections (an occasion's record counts for "before
-each" points, any other for the rest, as in ``inspection.rules``). Per moment:
+A point's status for a robot is ``inspection.rules.judge``, the gate's own rule, asked in the
+mode of the point's moment over the robot's inspections of the point's kind (an occasion's
+record counts for "before each" points, any other for the rest). Per moment:
 
 - ``once``: the robot's latest inspection counts for the rest of the event.
 - ``daily``: only an inspection of the day counts.
 - ``before_each``: only the inspection recorded for the team's next occasion counts (or, with no
   occasion to come, the latest one).
 
-An open Conditional is never passed, whatever came before: it carries over until cleared or
-replaced by a newer inspection. A team's status is its worst robot's. The sport's occasions come
-from ``inspection.sports`` hooks; a sport without hooks has none.
+An open Conditional on the latest inspection that counts is never passed, whatever came before:
+it carries over until cleared or replaced by a newer inspection. A team's status is its worst
+robot's. The sport's occasions come from ``inspection.sports`` hooks; a sport without hooks
+has none.
 """
 
 from __future__ import annotations
@@ -24,7 +26,7 @@ from django.utils import timezone
 from core.models import League, tournament_tz
 from inspection.models import Inspection, InspectionPoint, LeagueInspection, Robot
 from inspection.nav import team_url
-from inspection.rules import worst_status
+from inspection.rules import attach_occasion_starts, judge, latest_counting, worst_status
 from inspection.service import robots_per_team
 from inspection.sports import Occasion, hooks_for
 
@@ -104,27 +106,31 @@ def _belongs(inspection, point) -> bool:
     return bool(inspection.occasion) == (point.moment == InspectionPoint.Moment.BEFORE_EACH)
 
 
-def _grade(inspection) -> str:
-    if inspection is None:
-        return "missing"
-    if inspection.result == Inspection.Result.FAIL:
-        return "failed"
-    return "conditional" if inspection.is_open_conditional else "ok"
+_MODES = {
+    InspectionPoint.Moment.ONCE: LeagueInspection.Mode.ONCE,
+    InspectionPoint.Moment.DAILY: LeagueInspection.Mode.DAILY,
+    InspectionPoint.Moment.BEFORE_EACH: LeagueInspection.Mode.EVERY_GAME,
+}
 
 
 def point_status(point, history, day, occasion) -> str:
-    """The status of ``point`` for a robot whose inspections (newest first) are ``history``."""
+    """The status of ``point`` for a robot whose inspections (newest first, with
+    ``occasion_start`` attached) are ``history``: ``inspection.rules.judge`` asked in the mode
+    of the point's moment, over the inspections of the point's kind. "Before each" asks for
+    the team's next ``occasion``; with none to come, the latest inspection counts as for
+    "once". An open Conditional on the latest inspection that counts blocks every point."""
+    key = occasion.key if occasion else ""
+    start = occasion.starts_at if occasion else None
     mine = [i for i in history if _belongs(i, point)]
-    if mine and mine[0].is_open_conditional:
-        return "conditional"
-    moment = point.moment
-    if moment == InspectionPoint.Moment.ONCE:
-        return _grade(mine[0] if mine else None)
-    if moment == InspectionPoint.Moment.DAILY:
-        return _grade(next((i for i in mine if i.inspection_date == day), None))
-    if occasion is None:
-        return _grade(mine[0] if mine else None)
-    return _grade(next((i for i in mine if i.occasion == occasion.key), None))
+    mode, recorded = _MODES[point.moment], None
+    if point.moment == InspectionPoint.Moment.BEFORE_EACH:
+        if occasion is None:
+            mode = LeagueInspection.Mode.ONCE
+        else:
+            recorded = next((i for i in mine if i.occasion == key), None)
+    blocking = latest_counting(history, day, key, start)
+    status = judge(mode, mine, day, key, start, recorded, blocking).status
+    return "missing" if status == "pregame" else status
 
 
 def _is_due(point, status, day, occasion, tz) -> bool:
@@ -158,9 +164,13 @@ def rows(tournament, leagues, *, day=None, now=None) -> list[Row]:
         teams = list(league.teams.order_by("name"))
         robots = {(r.team_id, r.number): r for r in Robot.objects.filter(team__in=teams)}
         history = {}
-        for inspection in Inspection.objects.filter(
-            robot__team__in=teams, inspection_date__lte=day
-        ).order_by("robot_id", "-inspection_date", "-pk"):
+        inspections = list(
+            Inspection.objects.filter(robot__team__in=teams, inspection_date__lte=day).order_by(
+                "robot_id", "-inspection_date", "-pk"
+            )
+        )
+        attach_occasion_starts(inspections, {league.league_type})
+        for inspection in inspections:
             history.setdefault(inspection.robot_id, []).append(inspection)
         hooks = hooks_for(league.league_type)
         count = robots_per_team(setup)

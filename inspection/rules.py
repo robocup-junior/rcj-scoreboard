@@ -216,14 +216,9 @@ def occasion_clearances(requests) -> dict:
                 open_ids.append(inspection.pk)
     # When each occasion a record was made for starts (one lookup per sport, only if there are
     # such records).
-    tied = {i.occasion for rows in by_robot.values() for i in rows if i.occasion}
-    starts = {}
-    if tied:
-        for sport in {r.sport for r in profiled if r.sport}:
-            starts.update(occasion_starts(sport, tied))
-    for rows in by_robot.values():
-        for i in rows:
-            i.occasion_start = starts.get(i.occasion)
+    attach_occasion_starts(
+        (i for rows in by_robot.values() for i in rows), {r.sport for r in profiled if r.sport}
+    )
     conditions = {}
     if open_ids:
         for condition in (
@@ -263,41 +258,77 @@ def occasion_clearances(requests) -> dict:
     return out
 
 
-def _counts_for(inspection, req) -> bool:
-    """Whether ``inspection`` can carry over to the occasion of ``req``.
+def _counts_for(inspection, occasion: str, occasion_start) -> bool:
+    """Whether ``inspection`` can carry over to ``occasion`` (its key; ``""``: none), which
+    starts at ``occasion_start``.
 
     A record made for an occasion later than this one (registered ahead of time) must not block
     an earlier one, even on the same day; one for this or an earlier occasion does.
     """
-    if not inspection.occasion or not req.occasion or inspection.occasion == req.occasion:
+    if not inspection.occasion or not occasion or inspection.occasion == occasion:
         return True
     start = inspection.occasion_start
-    if start is None or req.occasion_start is None:
+    if start is None or occasion_start is None:
         return False
-    return start <= req.occasion_start
+    return start <= occasion_start
 
 
-def _robot_clearance(req, number, robots, by_robot, conditions, pregame) -> RobotClearance:
-    from inspection.models import Inspection, LeagueInspection
+def attach_occasion_starts(inspections, sports) -> None:
+    """Set ``occasion_start`` on each of ``inspections``: when the occasion it was made for
+    starts (None: no occasion or unscheduled). One lookup per sport, only if any is tied."""
+    inspections = list(inspections)
+    tied = {i.occasion for i in inspections if i.occasion}
+    starts = {}
+    if tied:
+        for sport in sports:
+            starts.update(occasion_starts(sport, tied))
+    for inspection in inspections:
+        inspection.occasion_start = starts.get(inspection.occasion)
 
-    mode = req.mode
-    Mode = LeagueInspection.Mode
-    robot = robots.get(number)
-    history = by_robot.get(robot.pk, []) if robot else []
-    latest = next(
-        (i for i in history if i.inspection_date <= req.date and _counts_for(i, req)),
+
+def latest_counting(history, date, occasion: str = "", occasion_start=None):
+    """The newest of ``history`` (newest first, with ``occasion_start`` attached) made on or
+    before ``date`` that counts for ``occasion``: what the rules start from."""
+    return next(
+        (
+            i
+            for i in history
+            if i.inspection_date <= date and _counts_for(i, occasion, occasion_start)
+        ),
         None,
     )
+
+
+@dataclass(frozen=True)
+class Judgment:
+    needs: tuple
+    status: str  # "ok" | "conditional" | "failed" | "missing" | "pregame"
+    latest: object | None  # the record the rules start from
+    counted: object | None  # the record that counts (for an occasion: the one made for it)
+    pregame_inspected: bool | None  # None outside every_game
+
+
+def judge(
+    mode, history, date, occasion="", occasion_start=None, recorded=None, blocking=None
+) -> Judgment:
+    """The one rule: what a robot with the inspections ``history`` (newest first) still needs
+    under ``mode`` on ``date`` (for ``occasion``, the key of the occasion it starts at
+    ``occasion_start``). ``recorded`` is the inspection made for that very occasion, which
+    every-game mode asks for. An open Conditional on ``blocking`` (default: the latest that
+    counts) blocks in every mode: it carries over until cleared or replaced. The gate and the
+    hub's per-point status both ask here."""
+    from inspection.models import Inspection, LeagueInspection
+
+    Mode = LeagueInspection.Mode
+    latest = latest_counting(history, date, occasion, occasion_start)
+    blocker = latest if blocking is None else blocking
     needs = []
-    open_conditions = ()
     pregame_inspected = None
     counted = latest
 
-    if latest is not None and latest.is_open_conditional:
+    if blocker is not None and blocker.is_open_conditional:
         needs.append(Need.CONDITIONS)
-        open_conditions = tuple(conditions.get(latest.pk, ()))
     elif mode == Mode.EVERY_GAME:
-        recorded = pregame.get((robot.pk, req.occasion)) if robot and req.occasion else None
         pregame_inspected = recorded is not None
         counted = recorded
         if recorded is None:
@@ -307,11 +338,11 @@ def _robot_clearance(req, number, robots, by_robot, conditions, pregame) -> Robo
     elif latest is None:
         needs.append(Need.INSPECTION if mode == Mode.ONCE else Need.INSPECTION_TODAY)
     elif latest.result == Inspection.Result.FAIL:
-        if mode == Mode.ONCE or latest.inspection_date == req.date:
+        if mode == Mode.ONCE or latest.inspection_date == date:
             needs.append(Need.FAILED)
         else:
             needs.append(Need.INSPECTION_TODAY)
-    elif mode == Mode.DAILY and latest.inspection_date < req.date:
+    elif mode == Mode.DAILY and latest.inspection_date < date:
         needs.append(Need.INSPECTION_TODAY)
 
     if Need.CONDITIONS in needs:
@@ -324,16 +355,25 @@ def _robot_clearance(req, number, robots, by_robot, conditions, pregame) -> Robo
         status = "pregame"
     else:
         status = "ok"
-    shown = counted if counted is not None else latest
+    return Judgment(tuple(needs), status, latest, counted, pregame_inspected)
+
+
+def _robot_clearance(req, number, robots, by_robot, conditions, pregame) -> RobotClearance:
+    robot = robots.get(number)
+    history = by_robot.get(robot.pk, []) if robot else []
+    recorded = pregame.get((robot.pk, req.occasion)) if robot and req.occasion else None
+    j = judge(req.mode, history, req.date, req.occasion, req.occasion_start, recorded)
+    open_conditions = tuple(conditions.get(j.latest.pk, ())) if Need.CONDITIONS in j.needs else ()
+    shown = j.counted if j.counted is not None else j.latest
     return RobotClearance(
         number=number,
         robot_id=robot.pk if robot else None,
         name=robot.name if robot else "",
         inspection=shown,
         open_conditions=open_conditions,
-        pregame_inspected=pregame_inspected,
-        needs=tuple(needs),
-        status=status,
+        pregame_inspected=j.pregame_inspected,
+        needs=j.needs,
+        status=j.status,
         note=(shown.notes or "") if shown and shown.inspection_date == req.date else "",
     )
 
