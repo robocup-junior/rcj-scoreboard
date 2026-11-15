@@ -165,6 +165,16 @@ ITEM_COPY_FIELDS = (
 )
 
 
+def copy_row_fields(source: ChecklistTemplate) -> dict:
+    """The checklist-level columns a copy carries: the rulebook template, the team photo and
+    the robot photo slots."""
+    return {
+        "template_key": source.template_key,
+        "team_photo": source.team_photo,
+        "photo_slots": [dict(slot) for slot in source.photo_slots],
+    }
+
+
 @transaction.atomic
 def create_checklist(tournament, *, name, sport, copy_of=None):
     """A new checklist: as a copy of ``copy_of`` or blank (a library template is copied with
@@ -172,13 +182,13 @@ def create_checklist(tournament, *, name, sport, copy_of=None):
     page shows."""
     sport = copy_of.sport if copy_of is not None else sport
     name = _free_name(tournament, name, sport)
-    template_key = ""
+    row_fields = {}
     if copy_of is not None:
-        sport, template_key = copy_of.sport, copy_of.template_key
+        sport, row_fields = copy_of.sport, copy_row_fields(copy_of)
     elif sport not in League.Type.values:
         raise ValueError("Choose what the league plays.")
     checklist = ChecklistTemplate.objects.create(
-        tournament=tournament, name=name, sport=sport, template_key=template_key
+        tournament=tournament, name=name, sport=sport, **row_fields
     )
     if copy_of is not None:
         for item in copy_of.items.all():

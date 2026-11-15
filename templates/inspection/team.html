@@ -1,32 +1,40 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load ui static %}
 {% comment %}
-  The team inspection page (inspection.team_views.TeamView): the team photo, then one card per robot
-  with its status, open conditions, photo, history (read-only) and New inspection. A league with
-  one robot shows "the robot" and no picker. A sport's own panel per robot is its hook's HTML.
+  The team inspection page (inspection.team_views.TeamView): the team photo (when the checklists ask
+  for one), then one card per robot with its status per point, open conditions, photos by slot,
+  history (read-only) and New inspection. A league with several robots shows them side by side;
+  choosing one opens its form. One robot is "the robot". A sport's own panel per robot is its
+  hook's HTML.
 {% endcomment %}
 {% block page_title %}{{ team.name }} · Inspection · {% endblock %}
 {% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">{{ team.name }}</span>{% endblock %}
 {% block tournament_heading %}<span class="lg-code">{{ league.abbrev }}</span> {{ team.name }}{% endblock %}
 
-{% block tournament_actions %}
-  {% if focused and not single %}<a class="btn btn-sm btn-outline-secondary" href="{{ all_url }}">All robots</a>{% endif %}
-{% endblock %}
-
 {% block tournament_content %}
+{% if team_photos %}
 {% card title="Team" %}
-  {% include "inspection/_team_photos.html" with photos=team_photos label="Team photo" robot=None %}
+  {% include "inspection/_team_photos.html" with photos=team_photos label="Team photo" robot=None slot=None required=False missing=False %}
 {% endcard %}
+{% endif %}
 
+<div class="insp-robots{% if not single %} insp-robots-multi{% endif %}">
 {% for s in sections %}
-  <span id="robot-{{ s.robot.number }}"></span>
-  {% card title=s.heading %}
+  {% card title=s.heading id=s.anchor %}
     {% card_pills %}<span class="pill {% if s.status == 'ok' %}ok{% elif s.status == 'failed' %}danger{% elif s.status == 'missing' %}mute{% else %}warn{% endif %}" data-robot-status="{{ s.status }}">{{ s.status_text }}</span>{% endcard_pills %}
     {% if can_write %}
       {% card_actions %}<a class="btn btn-sm btn-primary" href="{{ s.new_url }}">New inspection</a>{% endcard_actions %}
     {% endif %}
 
     {% if saved and saved == s.robot.number|stringformat:"s" %}<p class="just-saved muted">Saved.</p>{% endif %}
+
+    {% if s.points %}
+      <ul class="insp-points" aria-label="Status per inspection point">
+        {% for p in s.points %}
+          <li data-point-status="{{ p.status }}"><span>{{ p.point.name }}</span> <span class="pill {% if p.status == 'ok' %}ok{% elif p.status == 'failed' %}danger{% elif p.status == 'missing' %}mute{% else %}warn{% endif %}">{{ p.text }}</span></li>
+        {% endfor %}
+      </ul>
+    {% endif %}
 
     {% if s.open_block %}
       <div class="insp-open" id="open-conditions-{{ s.robot.number }}">
@@ -60,7 +68,10 @@
       </div>
     {% endif %}
 
-    {% include "inspection/_team_photos.html" with photos=s.photos robot=s.robot label=s.photo_label %}
+    {% for block in s.slot_blocks %}
+      {% include "inspection/_team_photos.html" with photos=block.photos robot=s.robot label=block.slot.label slot=block.slot required=block.slot.required missing=False %}
+    {% endfor %}
+    {% include "inspection/_team_photos.html" with photos=s.other_photos robot=s.robot label=s.other_label slot=None required=False missing=False %}
 
     {% if can_write and not single %}
       <form method="post" class="photo-upload-row" action="{% url 'inspection:robot_rename' slug=tournament.slug team_pk=team.pk %}">
@@ -95,6 +106,7 @@
     {{ s.extras }}
   {% endcard %}
 {% endfor %}
+</div>
 {% for src in scripts %}<script src="{% static src %}" defer></script>{% endfor %}
 <script src="{% static 'js/inspection_form.js' %}" defer></script>
 {% endblock %}

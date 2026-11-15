@@ -4,7 +4,24 @@
    "name": "Soccer Vision",
    "sport": "soccer",
    "template_key": "vision",
-   "requires_robot_photo": false,
+   "team_photo": true,
+   "photo_slots": [
+    {
+     "key": "top",
+     "label": "Top",
+     "required": true
+    },
+    {
+     "key": "front",
+     "label": "Front",
+     "required": true
+    },
+    {
+     "key": "bottom",
+     "label": "Bottom",
+     "required": true
+    }
+   ],
    "items": [
     {
      "key": "dimensions_ok",
@@ -112,7 +129,24 @@
    "name": "Soccer Infrared",
    "sport": "soccer",
    "template_key": "infrared",
-   "requires_robot_photo": false,
+   "team_photo": true,
+   "photo_slots": [
+    {
+     "key": "top",
+     "label": "Top",
+     "required": true
+    },
+    {
+     "key": "front",
+     "label": "Front",
+     "required": true
+    },
+    {
+     "key": "bottom",
+     "label": "Bottom",
+     "required": true
+    }
+   ],
    "items": [
     {
      "key": "dimensions_ok",
@@ -244,7 +278,24 @@
    "name": "Soccer Entry Standard Kit",
    "sport": "soccer",
    "template_key": "entry_sk",
-   "requires_robot_photo": false,
+   "team_photo": true,
+   "photo_slots": [
+    {
+     "key": "top",
+     "label": "Top",
+     "required": true
+    },
+    {
+     "key": "front",
+     "label": "Front",
+     "required": true
+    },
+    {
+     "key": "bottom",
+     "label": "Bottom",
+     "required": true
+    }
+   ],
    "items": [
     {
      "key": "dimensions_ok",
@@ -448,7 +499,24 @@
    "name": "Soccer Entry Infrared",
    "sport": "soccer",
    "template_key": "entry_ir",
-   "requires_robot_photo": false,
+   "team_photo": true,
+   "photo_slots": [
+    {
+     "key": "top",
+     "label": "Top",
+     "required": true
+    },
+    {
+     "key": "front",
+     "label": "Front",
+     "required": true
+    },
+    {
+     "key": "bottom",
+     "label": "Bottom",
+     "required": true
+    }
+   ],
    "items": [
     {
      "key": "dimensions_ok",
@@ -652,7 +720,14 @@
    "name": "Rescue Line",
    "sport": "rescue",
    "template_key": "rescue_line",
-   "requires_robot_photo": false,
+   "team_photo": true,
+   "photo_slots": [
+    {
+     "key": "robot",
+     "label": "Robot",
+     "required": true
+    }
+   ],
    "items": [
     {
      "key": "size_cm",
@@ -732,7 +807,14 @@
    "name": "Rescue Maze",
    "sport": "rescue",
    "template_key": "rescue_maze",
-   "requires_robot_photo": false,
+   "team_photo": true,
+   "photo_slots": [
+    {
+     "key": "robot",
+     "label": "Robot",
+     "required": true
+    }
+   ],
    "items": [
     {
      "key": "size_cm",
@@ -812,7 +894,8 @@
    "name": "Rescue Simulation",
    "sport": "rescue",
    "template_key": "rescue_simulation",
-   "requires_robot_photo": false,
+   "team_photo": true,
+   "photo_slots": [],
    "items": [
     {
      "key": "official_version",

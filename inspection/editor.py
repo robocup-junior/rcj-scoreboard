@@ -1,15 +1,17 @@
-"""The checklist editor: one form (name and every item row) saved at once.
+"""The checklist editor: one form (name, photo slots and every item row) saved at once.
 
-The page is a formset of item rows. Adding, reordering and removing rows happen in the browser
-(``static/js/checklist_editor.js``); nothing reaches the server until Save. A save changes only
-what changed, so the checklist's version (``ChecklistTemplate.current_version``) moves on only
-when the content did, and inspections already recorded keep the version they were made against.
+The page is two formsets, the robot photo slots and the item rows. Adding, reordering and
+removing rows happen in the browser (``static/js/checklist_editor.js``); nothing reaches the
+server until Save. A save changes only what changed, so the checklist's version
+(``ChecklistTemplate.current_version``) moves on only when the content did, and inspections
+already recorded keep the version they were made against.
 """
 
 from django import forms
 from django.db import transaction
 from django.forms import formset_factory
 
+from inspection import photo_slots as slots_lib
 from inspection.checklists import ADDABLE_KINDS, _free_name, add_item, parse_limit, update_item
 from inspection.models import ChecklistItem
 
@@ -76,6 +78,39 @@ class ItemForm(forms.Form):
 ItemFormSet = formset_factory(ItemForm, extra=0, can_delete=True, can_delete_extra=True)
 
 
+class SlotForm(forms.Form):
+    """One robot photo slot. A saved row (``key`` set) keeps its key when it is renamed, so the
+    photos taken for it stay; a new row gets its key from the name on Save."""
+
+    key = forms.CharField(required=False, widget=forms.HiddenInput)
+    position = forms.IntegerField(required=False, widget=forms.HiddenInput)
+    label = forms.CharField(
+        max_length=slots_lib.LABEL_MAX,
+        required=False,
+        widget=forms.TextInput(attrs={**CONTROL, "aria-label": "Photo name"}),
+    )
+    required = forms.BooleanField(
+        required=False, widget=forms.CheckboxInput(attrs={"aria-label": "Required"})
+    )
+
+    def has_changed(self):
+        # Moving a row changes its position only; a new row nobody typed in is no row.
+        if not self["key"].value():
+            return bool((self["label"].value() or "").strip())
+        return bool(set(self.changed_data) - {"position"})
+
+    def clean_label(self):
+        label = slots_lib.clean_label(self.cleaned_data.get("label"))
+        if not label:
+            raise forms.ValidationError("Enter the name of the photo.")
+        if slots_lib.label_key(label) == slots_lib.OTHER:
+            raise forms.ValidationError("Other photos is always there; choose another name.")
+        return label
+
+
+SlotFormSet = formset_factory(SlotForm, extra=0, can_delete=True, can_delete_extra=True)
+
+
 class ChecklistEditor:
     """The editor of one checklist: its name and rows, unbound or from a POST."""
 
@@ -98,10 +133,22 @@ class ChecklistEditor:
         self.formset = ItemFormSet(data, initial=initial, prefix="items")
         self.name = (data.get("name", "") if data is not None else checklist.name).strip()
         # An unticked box posts nothing, so a POST without it means off.
-        self.requires_photo = (
-            data.get("requires_robot_photo") == "on"
-            if data is not None
-            else checklist.requires_robot_photo
+        self.team_photo = (
+            data.get("team_photo") == "on" if data is not None else checklist.team_photo
+        )
+        self.slot_keys = {slot["key"] for slot in checklist.photo_slots}
+        self.slot_formset = SlotFormSet(
+            data,
+            initial=[
+                {
+                    "key": slot["key"],
+                    "position": index,
+                    "label": slot["label"],
+                    "required": slot["required"],
+                }
+                for index, slot in enumerate(checklist.photo_slots)
+            ],
+            prefix="slots",
         )
         self.name_error = ""
         for form in self.formset.forms:
@@ -125,6 +172,8 @@ class ChecklistEditor:
                 self.name = _free_name(self.checklist.tournament, self.name)
             except ValueError as exc:
                 self.name_error = str(exc)
+        valid = self.slot_formset.is_valid() and valid
+        valid = self._check_slots() and valid
         self.stale = False
         for form in self.formset.forms:
             pk = self._pk(form)
@@ -140,9 +189,13 @@ class ChecklistEditor:
         if self.name != checklist.name:
             checklist.name = self.name
             changed.append("name")
-        if self.requires_photo != checklist.requires_robot_photo:
-            checklist.requires_robot_photo = self.requires_photo
-            changed.append("requires_robot_photo")
+        if self.team_photo != checklist.team_photo:
+            checklist.team_photo = self.team_photo
+            changed.append("team_photo")
+        slots = self._slot_list()
+        if slots != checklist.photo_slots:
+            checklist.photo_slots = slots
+            changed.append("photo_slots")
         if changed:
             checklist.save(update_fields=changed)
         order = []
@@ -193,3 +246,47 @@ class ChecklistEditor:
     def _position(form) -> int:
         raw = form["position"].value()
         return int(raw) if str(raw or "").lstrip("-").isdigit() else 10**6
+
+    def _kept_slot_rows(self):
+        """The slot rows that stay, in the order wanted: ``(posted key, cleaned data)``. A key
+        the checklist does not have (a stale page, a tampered post) makes a new slot."""
+        forms = sorted(
+            enumerate(self.slot_formset.forms),
+            key=lambda pair: (self._position(pair[1]), pair[0]),
+        )
+        rows, used = [], set()
+        for _, form in forms:
+            data = getattr(form, "cleaned_data", None)
+            if not data or "label" not in data or self._removed(form):
+                continue
+            key = data.get("key") or ""
+            if key not in self.slot_keys or key in used:
+                key = ""
+            used.add(key)
+            rows.append((key, data))
+        return rows
+
+    def _check_slots(self) -> bool:
+        """No two photos of one checklist share a name."""
+        seen, valid = set(), True
+        for form in self.slot_formset.forms:
+            data = getattr(form, "cleaned_data", None)
+            if not data or "label" not in data or self._removed(form):
+                continue
+            name = data["label"].lower()
+            if name in seen:
+                form.add_error("label", "Another photo has this name.")
+                valid = False
+            seen.add(name)
+        return valid
+
+    def _slot_list(self) -> list[dict]:
+        rows = self._kept_slot_rows()
+        taken = {key for key, _ in rows if key}
+        slots = []
+        for key, data in rows:
+            if not key:
+                key = slots_lib.new_key(data["label"], taken)
+                taken.add(key)
+            slots.append({"key": key, "label": data["label"], "required": data["required"]})
+        return slots

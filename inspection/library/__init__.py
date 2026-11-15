@@ -25,6 +25,8 @@ ITEM_FIELDS = (
     "choices",
     "passing",
 )
+#: The checklist-level columns the bundled file sets (besides name and sport).
+ROW_FIELDS = ("template_key", "team_photo", "photo_slots")
 
 
 def bundled() -> list[dict]:
@@ -45,18 +47,17 @@ def import_bundled() -> tuple[int, int]:
             row = ChecklistTemplate.objects.create(
                 sport=entry["sport"],
                 name=entry["name"],
-                template_key=entry["template_key"],
-                requires_robot_photo=entry["requires_robot_photo"],
+                **{name: entry[name] for name in ROW_FIELDS},
             )
             added += 1
-        elif (row.template_key, row.requires_robot_photo) != (
-            entry["template_key"],
-            entry["requires_robot_photo"],
-        ):
-            row.template_key = entry["template_key"]
-            row.requires_robot_photo = entry["requires_robot_photo"]
-            row.save(update_fields=["template_key", "requires_robot_photo"])
-            changed_row = True
+        else:
+            wanted = {name: entry[name] for name in ROW_FIELDS}
+            changed = [name for name, value in wanted.items() if getattr(row, name) != value]
+            if changed:
+                for name in changed:
+                    setattr(row, name, wanted[name])
+                row.save(update_fields=changed)
+                changed_row = True
         existing = {item.key: item for item in row.items.all()}
         for position, data in enumerate(entry["items"]):
             fields = {name: data[name] for name in ITEM_FIELDS}

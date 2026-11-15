@@ -137,3 +137,106 @@ def test_an_untouched_save_updates_no_item_rows(host_client, edit, checklist, mo
 
     monkeypatch.setattr("inspection.editor.update_item", refuse)
     assert host_client.post(edit, editor_data(checklist)).status_code == 302
+
+
+def slots(checklist):
+    return [(s["key"], s["label"], s["required"]) for s in checklist.photo_slots]
+
+
+def test_the_library_slots_show_as_rows_and_the_team_photo_as_a_box(host_client, edit, checklist):
+    page = host_client.get(edit).content.decode()
+    assert page.count("<tr data-slot-row>") == 3 + 1  # three rows and the template for new ones
+    assert 'name="slots-0-label"' in page and "slots-TOTAL_FORMS" in page
+    assert 'name="team_photo" checked' in page
+    assert "Add robot photo" in page
+
+
+def test_one_save_adds_renames_reorders_and_removes_photo_slots(host_client, edit, checklist):
+    assert slots(checklist) == [
+        ("top", "Top", True),
+        ("front", "Front", True),
+        ("bottom", "Bottom", True),
+    ]
+    response = host_client.post(
+        edit,
+        editor_data(
+            checklist,
+            slot_edits={"front": {"label": "Front view", "required": False}},
+            slot_remove=["bottom"],
+            slot_add=[{"label": "Left side", "required": True}],
+            slot_order=["front", "top", "bottom"],
+            team_photo=False,
+        ),
+    )
+    assert response.status_code == 302
+    checklist.refresh_from_db()
+    # A renamed slot keeps its key (its photos stay); a new one gets a key from its name.
+    assert slots(checklist) == [
+        ("front", "Front view", False),
+        ("top", "Top", True),
+        ("left-side", "Left side", True),
+    ]
+    assert checklist.team_photo is False
+
+
+def test_a_slot_change_moves_the_version_on_and_the_old_one_keeps_its_slots(
+    host_client, edit, checklist
+):
+    old = checklist.current_version()
+    record = InspectionFactory(checklist_version=old)
+    host_client.post(edit, editor_data(checklist, slot_remove=["bottom"]))
+    record.refresh_from_db()
+    assert [s["key"] for s in record.checklist_version.photo_slots] == ["top", "front", "bottom"]
+    checklist.refresh_from_db()
+    now = checklist.current_version()
+    assert now.number == old.number + 1
+    assert [s["key"] for s in now.photo_slots] == ["top", "front"]
+    host_client.post(edit, editor_data(checklist, team_photo=False))
+    checklist.refresh_from_db()
+    assert checklist.current_version().number == now.number + 1  # the team photo is content too
+
+
+def test_only_a_rename_of_the_checklist_keeps_the_slots_version(host_client, edit, checklist):
+    version = checklist.current_version()
+    host_client.post(edit, editor_data(checklist, name="Renamed"))
+    assert checklist.current_version() == version
+
+
+def test_a_slot_added_again_after_removing_it_gets_its_old_key_back(host_client, edit, checklist):
+    host_client.post(edit, editor_data(checklist, slot_remove=["top"], slot_add=[{"label": "Top"}]))
+    checklist.refresh_from_db()
+    assert slots(checklist) == [
+        ("front", "Front", True),
+        ("bottom", "Bottom", True),
+        ("top", "Top", False),
+    ]
+
+
+def test_two_slots_cannot_share_a_name_and_other_is_reserved(host_client, edit, checklist):
+    data = editor_data(checklist, slot_add=[{"label": "top"}])
+    response = host_client.post(edit, data)
+    assert (
+        response.status_code == 400 and "Another photo has this name." in response.content.decode()
+    )
+    response = host_client.post(edit, editor_data(checklist, slot_add=[{"label": "Other"}]))
+    assert response.status_code == 400 and "choose another name" in response.content.decode()
+    data = editor_data(checklist, slot_edits={"top": {"label": ""}})
+    response = host_client.post(edit, data)
+    assert (
+        response.status_code == 400 and "Enter the name of the photo." in response.content.decode()
+    )
+    checklist.refresh_from_db()
+    assert slots(checklist)[0] == ("top", "Top", True)
+
+
+def test_a_slot_key_the_checklist_does_not_have_makes_a_new_slot(host_client, edit, checklist):
+    data = editor_data(checklist)
+    data["slots-0-key"] = "someone-elses"
+    host_client.post(edit, data)
+    checklist.refresh_from_db()
+    assert [s["key"] for s in checklist.photo_slots] == ["top", "front", "bottom"]
+    data["slots-0-key"] = "front"  # twice: the second use is a new slot
+    data["slots-0-label"] = "Top"
+    host_client.post(edit, data)
+    checklist.refresh_from_db()
+    assert [s["key"] for s in checklist.photo_slots] == ["front", "front-2", "bottom"]

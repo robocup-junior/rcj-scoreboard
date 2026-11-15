@@ -8,7 +8,7 @@ the row, and editing either side never touches the other. "Update from the libra
 
 from django.db import transaction
 
-from inspection.checklists import ITEM_COPY_FIELDS, copy_name
+from inspection.checklists import ITEM_COPY_FIELDS, copy_name, copy_row_fields
 from inspection.models import ChecklistItem, ChecklistTemplate
 
 
@@ -28,8 +28,7 @@ def copy_one(site, tournament, name: str) -> ChecklistTemplate:
         source=site,
         name=name,
         sport=site.sport,
-        template_key=site.template_key,
-        requires_robot_photo=site.requires_robot_photo,
+        **copy_row_fields(site),
     )
     # One row at a time, so each item reaches the audit log.
     for item in site.items.all():
@@ -61,9 +60,9 @@ def update_from_library(copy: ChecklistTemplate) -> None:
     site = copy.source
     if site is None:
         raise ValueError("This checklist was not copied from the library.")
-    copy.requires_robot_photo = site.requires_robot_photo
-    copy.template_key = site.template_key
-    copy.save(update_fields=["requires_robot_photo", "template_key"])
+    for name, value in copy_row_fields(site).items():
+        setattr(copy, name, value)
+    copy.save(update_fields=list(copy_row_fields(site)))
     existing = {item.key: item for item in copy.items.all()}
     wanted = set()
     for source_item in site.items.all():

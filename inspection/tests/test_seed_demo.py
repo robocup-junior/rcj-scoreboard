@@ -60,3 +60,18 @@ def test_seeds_statuses_and_rerun_adds_nothing(capsys):
     assert "passed" in capsys.readouterr().out
     call_command("seed_inspection_demo", slug=tournament.slug, force=True)
     assert counts(tournament) == first
+
+
+def test_seeded_photos_fill_the_slots_of_the_checklist():
+    tournament, soccer, rescue = seeded_tournament()
+    call_command("seed_inspection_demo", slug=tournament.slug, force=True)
+    robot_photos = Photo.objects.filter(robot__isnull=False)
+    assert set(robot_photos.filter(robot__team__league=soccer).values_list("slot", flat=True)) == {
+        "top",
+        "front",
+        "bottom",
+    }
+    assert set(robot_photos.filter(robot__team__league=rescue).values_list("slot", flat=True)) == {
+        "robot"
+    }
+    assert Photo.objects.filter(team__league=soccer).count() == 1  # the checklist wants one

@@ -1,11 +1,15 @@
 {% comment %}
   One photo block of the team page and the form: the newest photo of a robot (``robot``) or, without
   one, of the team, the older ones behind it, and the camera button. Expects ``photos``
-  (``team_views.photo_context``), ``label``, ``can_write``; inspection_form.js uploads in place
-  and the plain Upload button is the fallback without it.
+  (``team_views.photo_context``), ``label``, ``can_write``; ``slot`` (a checklist photo slot) files
+  the upload under it and ``required`` / ``missing`` (the form: nothing of today yet) flag it.
+  inspection_form.js uploads in place and the plain Upload button is the fallback without it.
 {% endcomment %}
-<div class="insp-photos" data-photo-block>
-  <div class="insp-photo-head"><strong>{{ label }}</strong></div>
+<div class="insp-photos" data-photo-block data-label="{{ label }}"{% if slot %} data-slot="{{ slot.key }}"{% endif %}>
+  <div class="insp-photo-head">
+    <strong>{{ label }}</strong>
+    {% if required %}<span class="pill {% if missing %}warn{% else %}mute{% endif %}" data-slot-flag{% if missing %} data-slot-missing{% endif %}>Required</span>{% endif %}
+  </div>
   <div class="insp-photo-newest" data-photo-newest>
     {% if photos.newest %}
       {% url 'inspection:photo_image' slug=tournament.slug team_pk=team.pk photo_pk=photos.newest.pk as full %}
@@ -45,6 +49,7 @@
           action="{% url 'inspection:photo_upload' slug=tournament.slug team_pk=team.pk %}">
       {% csrf_token %}
       {% if robot %}<input type="hidden" name="robot" value="{{ robot.number }}">{% endif %}
+      {% if slot %}<input type="hidden" name="slot" value="{{ slot.key }}">{% endif %}
       <label class="btn btn-outline-primary insp-camera">Take photo
         <input type="file" name="image" accept="image/*" capture="environment" data-photo-input hidden>
       </label>

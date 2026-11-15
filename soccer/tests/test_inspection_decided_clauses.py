@@ -13,6 +13,7 @@ from inspection.tests.factories import (
     InspectionPointFactory,
     LeagueInspectionFactory,
     criteria_for,
+    plain_checklist,
 )
 from soccer.tests.test_inspection_views import FULL_PASS, robot_url
 
@@ -83,7 +84,7 @@ def test_the_editor_renames_a_checklist(host_client, tournament):
 # clause: INS-13.5
 def test_the_list_shows_item_count_and_version_information(host_client, tournament, league):
     LeagueInspectionFactory(league=league, mode=None, robots_per_team=1)
-    c = seed_checklist(tournament, "infrared", "Counted")
+    c = plain_checklist(tournament, "infrared", "Counted")
     InspectionPointFactory(league=league, checklist=c)
     page = host_client.get(u("inspection_checklists", tournament)).content.decode()
     row = page.split(f'data-checklist="{c.pk}"')[1].split("</tr>")[0]

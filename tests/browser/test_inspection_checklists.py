@@ -59,12 +59,37 @@ def test_remove_hides_the_row_and_cancel_keeps_it(host_page, smoke):
     assert checklist.items.count() == count - 1
 
 
+def test_photo_slot_rows_add_move_and_remove_with_the_one_save(host_page, smoke):
+    page = host_page
+    checklist = seed_checklist(smoke.tournament, "infrared", "Editable")
+    assert [s["label"] for s in checklist.photo_slots] == ["Top", "Front", "Bottom"]
+    page.goto(f"/t/{smoke.tournament.slug}/inspection/checklists/{checklist.pk}/?sport=soccer")
+    rows = page.locator("[data-slot-row]:visible")
+    expect(rows).to_have_count(3)
+    rows.nth(2).get_by_role("button", name="Move photo up").click()
+    rows.first.get_by_role("button", name="Remove photo").click()
+    expect(rows).to_have_count(2)
+    page.get_by_role("button", name="Add robot photo").click()
+    rows.last.locator('input[name$="-label"]').fill("Left side")
+    page.get_by_label("Team photo").uncheck()
+    page.get_by_role("button", name="Save").click()
+    checklist.refresh_from_db()
+    assert [(s["key"], s["label"]) for s in checklist.photo_slots] == [
+        ("bottom", "Bottom"),
+        ("front", "Front"),
+        ("left-side", "Left side"),
+    ]
+    assert checklist.team_photo is False
+
+
 def test_versions_v1_then_v2_and_old_record_keeps_v1(host_page, smoke):
     from core.tests.factories import TeamFactory
 
     page = host_page
     LeagueInspection.objects.create(league=smoke.league, robots_per_team=1)
     c = seed_checklist(smoke.tournament, "rescue_line", "Rescue checklist")
+    c.photo_slots = []  # the version test is not about photos
+    c.save(update_fields=["photo_slots"])
     InspectionPointFactory(league=smoke.league, checklist=c)
     team = TeamFactory(league=smoke.league)
     base = f"/t/{smoke.tournament.slug}/inspection/teams/{{}}/?robot=1&new=1"

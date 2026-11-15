@@ -9,7 +9,11 @@ from inspection.checklists import seed_checklist
 from inspection.library import import_bundled
 from inspection.models import ChecklistTemplate, Inspection, InspectionPoint
 from inspection.tests.editor import editor_data
-from inspection.tests.factories import InspectionPointFactory, LeagueInspectionFactory
+from inspection.tests.factories import (
+    InspectionPointFactory,
+    LeagueInspectionFactory,
+    plain_checklist,
+)
 from soccer.tests.test_inspection_views import FULL_PASS, robot_url
 
 pytestmark = pytest.mark.django_db
@@ -165,7 +169,7 @@ def test_delete_last_checklist_via_no_inspections_logs_points_and_deletion(
 # clause: INS-17.4
 def test_delete_with_no_inspections_keeps_recorded_inspections(host_client, tournament, league):
     LeagueInspectionFactory(league=league, mode=None, robots_per_team=1)
-    c = seed_checklist(tournament, "infrared", "Recorded")
+    c = plain_checklist(tournament, "infrared", "Recorded")
     point = InspectionPointFactory(league=league, checklist=c)
     host_client.post(robot_url(TeamFactory(league=league)), FULL_PASS)
     record = Inspection.objects.get()
@@ -242,7 +246,7 @@ def test_assign_popover_existing_new_and_red_box(host_client, tournament, league
 
 def test_versions_follow_edits_and_old_records_keep_theirs(host_client, tournament, league):
     LeagueInspectionFactory(league=league, mode=None, robots_per_team=1)
-    c = seed_checklist(tournament, "infrared", "SIR checklist")
+    c = plain_checklist(tournament, "infrared", "SIR checklist")
     InspectionPointFactory(league=league, checklist=c)
     team = TeamFactory(league=league)
     host_client.post(robot_url(team), FULL_PASS)
@@ -281,7 +285,7 @@ def test_delete_message_no_inspections_counts_a_league_with_recorded_inspections
 ):
     # Its point is switched off, not deleted, and the league still switches.
     LeagueInspectionFactory(league=league, mode=None, robots_per_team=1)
-    c = seed_checklist(tournament, "infrared", "Recorded2")
+    c = plain_checklist(tournament, "infrared", "Recorded2")
     InspectionPointFactory(league=league, checklist=c)
     InspectionPointFactory(league=LeagueFactory(tournament=tournament), checklist=c)
     host_client.post(robot_url(TeamFactory(league=league)), FULL_PASS)
@@ -313,7 +317,7 @@ def test_delete_page_records_sentence_agrees_with_count(
     host_client, tournament, league, count, expected
 ):
     LeagueInspectionFactory(league=league, mode=None, robots_per_team=1)
-    c = seed_checklist(tournament, "infrared", "Agree3")
+    c = plain_checklist(tournament, "infrared", "Agree3")
     InspectionPointFactory(league=league, checklist=c)
     for _ in range(count):
         host_client.post(robot_url(TeamFactory(league=league)), FULL_PASS)

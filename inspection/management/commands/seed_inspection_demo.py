@@ -2,7 +2,8 @@
 
 For each soccer and rescue league: the RCJ checklist copied from the site library, a "Check-in"
 point (rescue also "Before each run" when the league has runs), robots per team and recorded
-inspections (about half passed, a few failed, one conditional) plus a few photos. The rest stays
+inspections (about half passed, a few failed, one conditional) plus photos (one per photo slot of
+the checklist for the first inspected teams, and a team photo when it asks for one). The rest stays
 uninspected so "Due today" has rows. Rows are looked up before they are made, so a second run
 adds nothing.
 """
@@ -30,6 +31,7 @@ from inspection.models import (
     LeagueInspection,
     Photo,
 )
+from inspection.photo_slots import league_plan
 from inspection.service import mint_robots, sync_conditions, tournament_today
 
 DEMO_MARKER = {"seed_inspection_demo": True}
@@ -164,19 +166,23 @@ class Command(BaseCommand):
     # -- photos ----------------------------------------------------------------------
 
     def _photos(self, league, teams):
-        """Two robot photos (first two inspected teams) and one team photo, once per league."""
+        """A photo of every slot of the checklist for the robots of the first two inspected teams
+        and, when the checklist asks for one, a team photo, once per league."""
         if Photo.objects.filter(tournament=league.tournament, team__league=league).exists():
             return
         if Photo.objects.filter(
             tournament=league.tournament, robot__team__league=league, caption=PHOTO_CAPTION
         ).exists():
             return
+        plan = league_plan(league)
         inspected = [t for t in teams if Inspection.objects.filter(robot__team=t).exists()]
         for team in inspected[:2]:
-            robot = team.robots.first()
-            self._photo(team, robot, f"{team.name} robot {robot.number}", "top")
-        if inspected:
-            self._photo(inspected[-1], None, f"{inspected[-1].name} team", "other")
+            for robot in team.robots.order_by("number"):
+                for slot in plan.slots:
+                    label = f"{team.name} robot {robot.number} {slot['label'].lower()}"
+                    self._photo(team, robot, label, slot["key"])
+        if inspected and plan.team_photo:
+            self._photo(inspected[-1], None, f"{inspected[-1].name} team", Photo.SLOT_OTHER)
 
     def _photo(self, team, robot, label, slot):
         image = Image.new("RGB", (640, 480), COLOURS[(team.pk + (robot.pk if robot else 0)) % 4])

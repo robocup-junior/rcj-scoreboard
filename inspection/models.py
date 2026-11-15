@@ -204,8 +204,11 @@ class ChecklistTemplate(models.Model):
     template_key = models.CharField(
         max_length=32, blank=True, choices=LeagueInspection.Category.choices
     )
-    #: Inspectors must attach at least one robot photo.
-    requires_robot_photo = models.BooleanField(default=False)
+    #: Whether inspectors photograph the team.
+    team_photo = models.BooleanField(default=False)
+    #: The robot photo slots, in order: ``[{"key", "label", "required"}]``. The key is stable
+    #: (photos point at it), the label is the user's. "Other photos" is always there besides.
+    photo_slots = models.JSONField(default=list, blank=True)
     #: Deleted from the lists; kept for the versions the records point at.
     archived = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -232,11 +235,20 @@ class ChecklistTemplate(models.Model):
         return [item for item in self.items.all() if item.active]
 
     def content(self) -> list[dict]:
-        """The whole item list as it is now (what a version stores and the hash covers)."""
+        """The whole item list as it is now."""
         return [item.as_dict() for item in self.items.all()]
 
     def content_hash(self) -> str:
-        blob = json.dumps(self.content(), sort_keys=True, separators=(",", ":"))
+        """Hash of what a version stores: the items, the photo slots and the team photo."""
+        blob = json.dumps(
+            {
+                "items": self.content(),
+                "photo_slots": self.photo_slots,
+                "team_photo": self.team_photo,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        )
         return hashlib.sha256(blob.encode()).hexdigest()
 
     def current_version(self) -> ChecklistVersion:
@@ -250,6 +262,8 @@ class ChecklistTemplate(models.Model):
             checklist=self,
             number=(latest.number + 1) if latest else 1,
             items=self.content(),
+            photo_slots=self.photo_slots,
+            team_photo=self.team_photo,
             content_hash=digest,
         )
 
@@ -337,8 +351,9 @@ class ChecklistItem(models.Model):
 
 
 class ChecklistVersion(models.Model):
-    """The checklist's content as it was when an inspection was saved. Immutable: it is written
-    once, when the content differs from the latest version's, and never edited."""
+    """The checklist's content as it was when an inspection was saved: its items and its photo
+    slots. Immutable: it is written once, when the content differs from the latest version's,
+    and never edited."""
 
     checklist = models.ForeignKey(
         ChecklistTemplate, on_delete=models.CASCADE, related_name="versions"
@@ -346,6 +361,9 @@ class ChecklistVersion(models.Model):
     number = models.PositiveIntegerField()
     created_at = models.DateTimeField(auto_now_add=True)
     items = models.JSONField()
+    #: The robot photo slots then: ``[{"key", "label", "required"}]`` in order.
+    photo_slots = models.JSONField(default=list, blank=True)
+    team_photo = models.BooleanField(default=False)
     content_hash = models.CharField(max_length=64)
 
     class Meta:
@@ -654,20 +672,13 @@ def photo_thumb_path(instance, filename):
 
 
 class Photo(models.Model):
-    """A photo of a robot or, with ``team`` set instead, of the team (exactly one is set)."""
+    """A photo of a robot or, with ``team`` set instead, of the team (exactly one is set).
 
-    SLOT_TOP = "top"
-    SLOT_FRONT = "front"
-    SLOT_BOTTOM = "bottom"
+    ``slot`` is the key of a photo slot of the checklist (``inspection.photo_slots``) the photo
+    belongs to, or ``other``: the free extra photos of a robot. A new photo adds; the newest of
+    a slot is the one shown."""
+
     SLOT_OTHER = "other"
-    SLOT_CHOICES = [
-        (SLOT_TOP, "Top"),
-        (SLOT_FRONT, "Front"),
-        (SLOT_BOTTOM, "Bottom"),
-        (SLOT_OTHER, "Other"),
-    ]
-    #: Slots that hold one photo per robot per day; "other" holds any number.
-    STANDARD_SLOTS = (SLOT_TOP, SLOT_FRONT, SLOT_BOTTOM)
 
     robot = models.ForeignKey(
         Robot, on_delete=models.CASCADE, null=True, blank=True, related_name="photos"
@@ -682,7 +693,7 @@ class Photo(models.Model):
     # The original upload, stored unchanged; ``thumbnail`` is what the pages display.
     image = models.ImageField(upload_to=photo_path)
     thumbnail = models.ImageField(upload_to=photo_thumb_path, blank=True)
-    slot = models.CharField(max_length=8, choices=SLOT_CHOICES, default=SLOT_OTHER)
+    slot = models.CharField(max_length=64, default=SLOT_OTHER)
     # The tournament-local day the photo belongs to (defaults to today on first save).
     photo_date = models.DateField()
     caption = models.CharField(max_length=200, blank=True)
@@ -697,11 +708,6 @@ class Photo(models.Model):
     class Meta:
         ordering = ["robot", "team", "-created_at"]
         constraints = [
-            models.UniqueConstraint(
-                fields=["robot", "photo_date", "slot"],
-                condition=~models.Q(slot="other"),
-                name="inspection_photo_slot_day_uniq",
-            ),
             models.CheckConstraint(
                 condition=(
                     models.Q(robot__isnull=False, team__isnull=True)

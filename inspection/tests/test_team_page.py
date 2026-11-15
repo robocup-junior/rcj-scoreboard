@@ -59,10 +59,21 @@ def rescue(tournament):
     return league
 
 
-def require_photo(league):
+def ask_photos(league, slots=None, *, team_photo=True):
+    """The league's checklist asks for these robot photo slots (Top required, Front not) and, by
+    default, a team photo."""
     checklist = ChecklistTemplate.objects.get(tournament=league.tournament)
-    checklist.requires_robot_photo = True
+    checklist.photo_slots = (
+        [
+            {"key": "top", "label": "Top", "required": True},
+            {"key": "front", "label": "Front", "required": False},
+        ]
+        if slots is None
+        else slots
+    )
+    checklist.team_photo = team_photo
     checklist.save()
+    return checklist
 
 
 def grant(client, tournament, role):
@@ -87,10 +98,12 @@ def png(name="robot.png"):
     return SimpleUploadedFile(name, buffer.getvalue(), content_type="image/png")
 
 
-def upload(client, team, robot=None, name="robot.png"):
+def upload(client, team, robot=None, name="robot.png", slot=None):
     data = {"image": png(name)}
     if robot:
         data["robot"] = robot
+    if slot:
+        data["slot"] = slot
     url = reverse(
         "inspection:photo_upload", kwargs={"slug": team.league.tournament.slug, "team_pk": team.pk}
     )
@@ -119,12 +132,30 @@ def test_rescue_single_robot_has_no_picker(client, tournament, rescue):
     assert "the robot" in form and "Robot 1" not in form
 
 
-def test_soccer_team_lists_every_robot(soccer_inspector, soccer):
+def test_soccer_team_opens_with_every_robot_side_by_side_and_no_picker(soccer_inspector, soccer):
     team = TeamFactory(league=soccer)
+    for url in (page_url(team), page_url(team, 2)):  # a robot in the URL does not narrow it
+        page = soccer_inspector.get(url).content.decode()
+        assert "Robot 1" in page and "Robot 2" in page and "Rename" in page
+        assert "All robots" not in page
+        assert "insp-robots-multi" in page
+        assert "?robot=1&amp;new=1" in page and "?robot=2&amp;new=1" in page
+    # Choosing a robot opens its form.
+    assert soccer_inspector.get(page_url(team, 2, new=1)).status_code == 200
+
+
+def test_each_robot_card_shows_the_status_of_every_point(soccer_inspector, soccer):
+    team = TeamFactory(league=soccer)
+    InspectionPointFactory(league=soccer, name="Check-in", moment="once", checklist=None)
+    InspectionFactory(
+        robot=RobotFactory(team=team, number=1), inspection_date=tournament_today(soccer.tournament)
+    )
     page = soccer_inspector.get(page_url(team)).content.decode()
-    assert "Robot 1" in page and "Robot 2" in page and "Rename" in page
-    narrowed = soccer_inspector.get(page_url(team, 2)).content.decode()
-    assert "Robot 2" in narrowed and "Robot 1" not in narrowed
+    robot_one, robot_two = page.split('id="robot-2"')[0], page.split('id="robot-2"')[1]
+    for card in (robot_one, robot_two):
+        assert "Each morning" in card and "Check-in" in card
+    assert robot_one.count('data-point-status="ok"') == 2  # a pass today counts for both points
+    assert robot_two.count('data-point-status="missing"') == 2
 
 
 def test_robot_outside_the_setup_is_404(soccer_inspector, soccer):
@@ -169,59 +200,139 @@ def test_the_form_has_the_mobile_controls(soccer_inspector, soccer):
     assert "js/inspection_form.js" in page and "insp-bar" in page
 
 
-def test_required_robot_photo_blocks_save(soccer_inspector, soccer):
+def test_a_required_slot_blocks_save(soccer_inspector, soccer):
     team = TeamFactory(league=soccer)
-    require_photo(soccer)
+    ask_photos(soccer)
     response = soccer_inspector.post(page_url(team), {"robot": 1, **FULL_PASS})
     assert response.status_code == 400
-    assert "photo of the robot" in response.content.decode()
+    assert "Add the required photos first: Top." in response.content.decode()
     assert not Inspection.objects.exists()
-    # A photo of the team does not count, nor one of another robot.
+    # A photo of the team does not count, nor one of another robot, another slot or "other".
     upload(soccer_inspector, team)
-    upload(soccer_inspector, team, 2)
-    assert soccer_inspector.post(page_url(team), {"robot": 1, **FULL_PASS}).status_code == 400
+    upload(soccer_inspector, team, 2, slot="top")
+    upload(soccer_inspector, team, 1, slot="front")
     upload(soccer_inspector, team, 1)
+    assert soccer_inspector.post(page_url(team), {"robot": 1, **FULL_PASS}).status_code == 400
+    upload(soccer_inspector, team, 1, slot="top")
     assert soccer_inspector.post(page_url(team), {"robot": 1, **FULL_PASS}).status_code == 302
     assert Inspection.objects.count() == 1
 
 
+def test_a_slot_that_is_not_required_does_not_block(soccer_inspector, soccer):
+    team = TeamFactory(league=soccer)
+    ask_photos(soccer, [{"key": "top", "label": "Top", "required": False}])
+    assert soccer_inspector.post(page_url(team), {"robot": 1, **FULL_PASS}).status_code == 302
+
+
 def test_a_required_photo_must_be_of_that_day(soccer_inspector, soccer):
     team = TeamFactory(league=soccer)
-    require_photo(soccer)
-    PhotoFactory(robot=RobotFactory(team=team, number=1), photo_date=datetime.date(2000, 1, 1))
+    ask_photos(soccer)
+    PhotoFactory(
+        robot=RobotFactory(team=team, number=1), slot="top", photo_date=datetime.date(2000, 1, 1)
+    )
     assert soccer_inspector.post(page_url(team), {"robot": 1, **FULL_PASS}).status_code == 400
 
 
-def test_checklist_editor_sets_requires_robot_photo(host_client, soccer):
-    checklist = ChecklistTemplate.objects.get(tournament=soccer.tournament)
-    url = reverse(
-        "inspection:checklist_edit",
-        kwargs={"slug": soccer.tournament.slug, "pk": checklist.pk},
-    )
-    page = host_client.get(url).content.decode()
+def test_the_form_flags_a_required_slot_until_it_has_a_photo_of_today(soccer_inspector, soccer):
+    team = TeamFactory(league=soccer)
+    ask_photos(soccer)
+    page = soccer_inspector.get(page_url(team, 1, new=1)).content.decode()
+    assert page.count("data-slot-missing") == 1  # Top is required, Front is not
+    assert 'name="slot" value="top"' in page and 'name="slot" value="front"' in page
+    assert "Other photos" in page and "Team photo" in page
+    upload(soccer_inspector, team, 1, slot="top")
     assert (
-        'name="requires_robot_photo"' in page
-        and "checked" not in page.split("requires-robot")[1][:80]
+        "data-slot-missing" not in soccer_inspector.get(page_url(team, 1, new=1)).content.decode()
     )
-    body = {
-        "name": checklist.name,
-        "requires_robot_photo": "on",
-        "items-TOTAL_FORMS": "0",
-        "items-INITIAL_FORMS": "0",
-        "items-MIN_NUM_FORMS": "0",
-        "items-MAX_NUM_FORMS": "1000",
-    }
-    assert host_client.post(url, body).status_code == 302
-    checklist.refresh_from_db()
-    assert checklist.requires_robot_photo is True
-    body.pop("requires_robot_photo")
-    assert host_client.post(url, body).status_code == 302
-    checklist.refresh_from_db()
-    assert checklist.requires_robot_photo is False
+
+
+def test_the_team_photo_shows_only_when_a_checklist_asks_for_it(soccer_inspector, soccer):
+    team = TeamFactory(league=soccer)
+    ask_photos(soccer, team_photo=False)
+    assert "Team photo" not in soccer_inspector.get(page_url(team)).content.decode()
+    assert "Team photo" not in soccer_inspector.get(page_url(team, 1, new=1)).content.decode()
+    ask_photos(soccer, team_photo=True)
+    assert "Team photo" in soccer_inspector.get(page_url(team)).content.decode()
+    assert "Team photo" in soccer_inspector.get(page_url(team, 1, new=1)).content.decode()
+
+
+def test_without_slots_the_robot_has_the_one_photo_block(soccer_inspector, soccer):
+    team = TeamFactory(league=soccer)
+    page = soccer_inspector.get(page_url(team)).content.decode()
+    assert "Photo of robot 1" in page and "Other photos" not in page
+    assert 'name="slot"' not in page
+
+
+def test_each_robot_card_has_a_block_per_slot_and_the_other_photos(soccer_inspector, soccer):
+    team = TeamFactory(league=soccer)
+    ask_photos(soccer)
+    top = PhotoFactory(robot=RobotFactory(team=team, number=2), slot="top")
+    page = soccer_inspector.get(page_url(team)).content.decode()
+    assert page.count('data-slot="top"') == 2 and page.count('data-slot="front"') == 2
+    assert page.count("<strong>Other photos</strong>") == 2
+    robot_two = page.split('id="robot-2"')[1]
+    assert f"/photos/{top.pk}/image/" in robot_two
+    assert f"/photos/{top.pk}/image/" not in page.split('id="robot-2"')[0]
+
+
+def test_a_slot_the_checklist_dropped_keeps_its_photos_under_other_photos(soccer_inspector, soccer):
+    team = TeamFactory(league=soccer)
+    ask_photos(soccer, [])
+    old = PhotoFactory(robot=RobotFactory(team=team, number=1), slot="top")
+    page = soccer_inspector.get(page_url(team)).content.decode()
+    assert f"/photos/{old.pk}/image/" in page
+
+
+def test_an_upload_names_a_slot_the_checklists_ask_for(soccer_inspector, soccer):
+    team = TeamFactory(league=soccer)
+    ask_photos(soccer)
+    assert upload(soccer_inspector, team, 1, slot="top").status_code == 302
+    assert Photo.objects.get().slot == "top"
+    url = reverse(
+        "inspection:photo_upload", kwargs={"slug": soccer.tournament.slug, "team_pk": team.pk}
+    )
+    bad = soccer_inspector.post(
+        url,
+        {"image": png(), "robot": 1, "slot": "nope"},
+        headers={"X-Requested-With": "fetch"},
+    )
+    assert bad.status_code == 400 and bad.json()["ok"] is False
+    assert Photo.objects.count() == 1
+    # The team photo has no slots, whatever is posted.
+    soccer_inspector.post(url, {"image": png(), "slot": "top"})
+    assert Photo.objects.get(team=team).slot == "other"
+
+
+def test_a_new_photo_of_a_slot_adds_and_the_newest_shows(soccer_inspector, soccer):
+    team = TeamFactory(league=soccer)
+    ask_photos(soccer)
+    upload(soccer_inspector, team, 1, slot="top")
+    upload(soccer_inspector, team, 1, slot="top")
+    assert Photo.objects.filter(slot="top").count() == 2
+
+
+def test_a_recorded_inspection_keeps_the_photo_slots_it_was_checked_against(
+    soccer_inspector, soccer, host_client
+):
+    team = TeamFactory(league=soccer)
+    checklist = ask_photos(soccer)
+    upload(soccer_inspector, team, 1, slot="top")
+    assert soccer_inspector.post(page_url(team), {"robot": 1, **FULL_PASS}).status_code == 302
+    recorded = Inspection.objects.get().checklist_version
+    assert [s["key"] for s in recorded.photo_slots] == ["top", "front"]
+    assert recorded.team_photo is True
+    ask_photos(soccer, [], team_photo=False)
+    upload(soccer_inspector, team, 2)
+    assert soccer_inspector.post(page_url(team), {"robot": 2, **FULL_PASS}).status_code == 302
+    recorded.refresh_from_db()
+    assert [s["key"] for s in recorded.photo_slots] == ["top", "front"]
+    newer = checklist.versions.order_by("-number").first()
+    assert newer.number == recorded.number + 1 and newer.photo_slots == []
 
 
 def test_team_photo_newest_shown(soccer_inspector, soccer):
     team = TeamFactory(league=soccer)
+    ask_photos(soccer, [])  # the checklist wants a team photo
     old = PhotoFactory(robot=None, team=team)
     new = PhotoFactory(robot=None, team=team)
     old.created_at = "2026-01-01T10:00:00Z"

@@ -91,7 +91,7 @@ def test_a_copy_points_at_its_library_row(tournament):
         tournament=tournament, name="Line", sport="rescue", source=library
     )
     assert list(library.copies.all()) == [copy]
-    assert copy.requires_robot_photo is False
+    assert copy.photo_slots == [] and copy.team_photo is False
 
 
 def test_a_league_setup_blocks_by_default_and_is_inspected_only_with_a_point(league):

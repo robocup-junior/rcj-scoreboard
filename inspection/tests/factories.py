@@ -9,6 +9,17 @@ from inspection.library import bundled
 from inspection.models import ChecklistItem, Inspection
 
 
+def plain_checklist(tournament, category: str, name: str):
+    """``seed_checklist`` without the library's photo slots and team photo, for tests that save
+    inspections without adding photos."""
+    from inspection.checklists import seed_checklist
+
+    checklist = seed_checklist(tournament, category, name)
+    checklist.photo_slots, checklist.team_photo = [], False
+    checklist.save(update_fields=["photo_slots", "team_photo"])
+    return checklist
+
+
 def criteria_for(category: str) -> tuple:
     """The checks the bundled library has for the rulebook ``category`` (empty when it has no
     template, like OnStage)."""
@@ -30,7 +41,8 @@ class LeagueInspectionFactory(factory.django.DjangoModelFactory):
 
     ``mode`` (default once a day: most tests describe that rule) and ``category`` (default
     Infrared) are not fields any more: they pick the point's moment and the rulebook template its
-    own checklist ("<League> checklist") is copied from.
+    own checklist ("<League> checklist") is copied from. That checklist asks for no photos unless
+    ``photos=True`` (the library's slots would block every save that does not add them).
     """
 
     class Meta:
@@ -46,6 +58,7 @@ class LeagueInspectionFactory(factory.django.DjangoModelFactory):
         *args,
         mode="daily",
         category="infrared",
+        photos=False,
         **kwargs,
     ):
         from inspection.checklists import seed_league_checklist
@@ -63,6 +76,9 @@ class LeagueInspectionFactory(factory.django.DjangoModelFactory):
         checklist = ChecklistTemplate.objects.filter(
             tournament=league.tournament, name=f"{league.name} checklist"
         ).first() or seed_league_checklist(league, str(category))
+        if not photos and (checklist.photo_slots or checklist.team_photo):
+            checklist.photo_slots, checklist.team_photo = [], False
+            checklist.save(update_fields=["photo_slots", "team_photo"])
         InspectionPoint.objects.create(league=league, name=name, moment=moment, checklist=checklist)
         return setup
 

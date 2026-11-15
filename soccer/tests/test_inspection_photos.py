@@ -13,7 +13,7 @@ from PIL import Image
 from core.models import StaffGrant
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
 from inspection.forms import PhotoForm
-from inspection.models import Photo
+from inspection.models import ChecklistTemplate, Photo
 from inspection.nav import team_url
 from inspection.photos import ROBOT_PHOTO_THUMB_EDGE
 from inspection.service import tournament_today
@@ -32,6 +32,9 @@ def media_root(settings, tmp_path):
 @pytest.fixture
 def team(league):
     LeagueInspectionFactory(league=league, robots_per_team=1)
+    checklist = ChecklistTemplate.objects.get(tournament=league.tournament)
+    checklist.team_photo = True
+    checklist.save()
     return TeamFactory(league=league)
 
 
@@ -130,7 +133,7 @@ class TestUploadAndServe:
     ):
         with django_capture_on_commit_callbacks(execute=True):
             _post(inspector_client, team)
-            _post(inspector_client, team, slot="top")  # a slot is ignored
+            _post(inspector_client, team)
             _post(inspector_client, team, robot=None)
             _post(inspector_client, team, robot=None)
         assert Photo.objects.filter(robot__isnull=False).count() == 2

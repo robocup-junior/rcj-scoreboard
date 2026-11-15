@@ -1709,6 +1709,12 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .insp-open { border: 1px solid var(--warn); border-radius: 8px; padding: 10px 12px; margin: 0 0 12px; background: rgb(255 200 80 / 10%); }
 .insp-occasions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 12px; }
 .insp-sub { font-size: 14px; margin: 14px 0 6px; }
+.insp-robots > .card-block { margin: 0 0 20px; min-width: 0; }
+.insp-robots-multi { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 0 20px; align-items: start; }
+.insp-robots-multi .photo-thumb { max-height: 140px; }
+.insp-points { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.insp-points li { display: flex; gap: 6px; align-items: center; }
+.insp-photo-head { display: flex; gap: 8px; align-items: center; }
 .insp-form-page { display: flex; flex-direction: column; gap: 14px; max-width: 640px; }
 .insp-form { display: flex; flex-direction: column; gap: 12px; }
 .insp-item { border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: var(--surface); }

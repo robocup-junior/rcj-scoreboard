@@ -24,7 +24,8 @@ class Migration(migrations.Migration):
                 ('name', models.CharField(max_length=100)),
                 ('sport', models.CharField(choices=[('soccer', 'Soccer'), ('rescue', 'Rescue'), ('onstage', 'OnStage')], max_length=16)),
                 ('template_key', models.CharField(blank=True, choices=[('vision', 'Soccer Vision'), ('infrared', 'Soccer Infrared'), ('entry_sk', 'Soccer Entry Standard Kit'), ('entry_ir', 'Soccer Entry Infrared'), ('rescue_line', 'Rescue Line'), ('rescue_maze', 'Rescue Maze'), ('rescue_simulation', 'Rescue Simulation'), ('onstage', 'OnStage')], max_length=32)),
-                ('requires_robot_photo', models.BooleanField(default=False)),
+                ('team_photo', models.BooleanField(default=False)),
+                ('photo_slots', models.JSONField(blank=True, default=list)),
                 ('archived', models.BooleanField(default=False)),
                 ('created_at', models.DateTimeField(auto_now_add=True)),
                 ('source', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='copies', to='inspection.checklisttemplate')),
@@ -63,6 +64,8 @@ class Migration(migrations.Migration):
                 ('number', models.PositiveIntegerField()),
                 ('created_at', models.DateTimeField(auto_now_add=True)),
                 ('items', models.JSONField()),
+                ('photo_slots', models.JSONField(blank=True, default=list)),
+                ('team_photo', models.BooleanField(default=False)),
                 ('content_hash', models.CharField(max_length=64)),
                 ('checklist', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='versions', to='inspection.checklisttemplate')),
             ],
@@ -173,7 +176,7 @@ class Migration(migrations.Migration):
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
                 ('image', models.ImageField(upload_to=inspection.models.photo_path)),
                 ('thumbnail', models.ImageField(blank=True, upload_to=inspection.models.photo_thumb_path)),
-                ('slot', models.CharField(choices=[('top', 'Top'), ('front', 'Front'), ('bottom', 'Bottom'), ('other', 'Other')], default='other', max_length=8)),
+                ('slot', models.CharField(default='other', max_length=64)),
                 ('photo_date', models.DateField()),
                 ('caption', models.CharField(blank=True, max_length=200)),
                 ('created_at', models.DateTimeField(auto_now_add=True)),
@@ -239,10 +242,6 @@ class Migration(migrations.Migration):
         migrations.AddConstraint(
             model_name='robot',
             constraint=models.CheckConstraint(condition=models.Q(('number__gte', 1)), name='inspection_robot_number_gte_1'),
-        ),
-        migrations.AddConstraint(
-            model_name='photo',
-            constraint=models.UniqueConstraint(condition=models.Q(('slot', 'other'), _negated=True), fields=('robot', 'photo_date', 'slot'), name='inspection_photo_slot_day_uniq'),
         ),
         migrations.AddConstraint(
             model_name='photo',

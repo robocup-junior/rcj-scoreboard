@@ -1,15 +1,19 @@
-/* The checklist editor (templates/inspection/_checklist_editor.html): rows are added, moved and
-   removed in the browser; the form posts once, on Save. Position is each row's place in the table.
-   Remove hides a saved row at once and ticks its hidden DELETE box, so Save deletes it and Cancel
-   keeps it; a row that was only just added is dropped. The logic takes its elements as
-   arguments so that inspection/tests/checklist_editor.cjs can run it against fakes. */
+/* The checklist editor (templates/inspection/_checklist_editor.html): the photo slots and the item
+   rows are added, moved and removed in the browser; the form posts once, on Save. Position is each
+   row's place in its table. Remove hides a saved row at once and ticks its hidden DELETE box, so
+   Save deletes it and Cancel keeps it; a row that was only just added is dropped. One editor
+   handles one list (rowAttr marks its rows, addAttr its Add button); the page runs one for the
+   slots and one for the items. The logic takes its elements as arguments so that
+   inspection/tests/checklist_editor.cjs can run it against fakes. */
 (function (root) {
   function createEditor(deps) {
     var body = deps.body;
     var total = deps.total;
+    var rowAttr = deps.rowAttr || "data-item-row";
+    var addAttr = deps.addAttr || "data-add-item";
 
     function rows() {
-      return Array.prototype.slice.call(body.querySelectorAll("[data-item-row]"));
+      return Array.prototype.slice.call(body.querySelectorAll("[" + rowAttr + "]"));
     }
     function field(row, name) {
       return row.querySelector('input[name$="-' + name + '"]');
@@ -27,9 +31,16 @@
       return next;
     }
 
+    /** Whether the button belongs to this list: its Add button or a button inside one of its rows. */
+    function owns(button) {
+      if (button.hasAttribute(addAttr)) return true;
+      var row = button.closest("[" + rowAttr + "]");
+      return Boolean(row) && body.contains(row);
+    }
+
     function click(button) {
-      var row = button.closest("[data-item-row]");
-      if (button.hasAttribute("data-add-item")) {
+      var row = button.closest("[" + rowAttr + "]");
+      if (button.hasAttribute(addAttr)) {
         var index = parseInt(total.value, 10);
         var fresh = deps.makeRow(index);
         body.appendChild(fresh);
@@ -57,7 +68,7 @@
       renumber();
     }
 
-    return {click: click, submit: renumber, start: start};
+    return {click: click, owns: owns, submit: renumber, start: start};
   }
 
   if (typeof module !== "undefined" && module.exports) {
@@ -67,23 +78,39 @@
 
   var form = root.document && root.document.querySelector("[data-checklist-editor]");
   if (!form) return;
-  var template = root.document.getElementById("item-row-template");
-  var editor = createEditor({
-    body: form.querySelector("[data-item-rows]"),
-    total: form.querySelector('input[name="items-TOTAL_FORMS"]'),
-    makeRow: function (index) {
-      var holder = root.document.createElement("tbody");
-      holder.innerHTML = template.innerHTML.replace(/__prefix__/g, index);
-      return holder.querySelector("[data-item-row]");
-    },
-    focus: function (row) {
-      row.querySelector('input[name$="-label"]').focus();
-    },
-  });
+
+  function listEditor(rowsSelector, totalName, templateId, rowAttr, addAttr) {
+    var body = form.querySelector(rowsSelector);
+    var template = root.document.getElementById(templateId);
+    return createEditor({
+      body: body,
+      total: form.querySelector('input[name="' + totalName + '"]'),
+      rowAttr: rowAttr,
+      addAttr: addAttr,
+      makeRow: function (index) {
+        var holder = root.document.createElement("tbody");
+        holder.innerHTML = template.innerHTML.replace(/__prefix__/g, index);
+        return holder.querySelector("[" + rowAttr + "]");
+      },
+      focus: function (row) {
+        row.querySelector('input[name$="-label"]').focus();
+      },
+    });
+  }
+
+  var editors = [
+    listEditor("[data-slot-rows]", "slots-TOTAL_FORMS", "slot-row-template", "data-slot-row", "data-add-slot"),
+    listEditor("[data-item-rows]", "items-TOTAL_FORMS", "item-row-template", "data-item-row", "data-add-item"),
+  ];
   form.addEventListener("click", function (event) {
     var button = event.target.closest("button");
-    if (button && form.contains(button)) editor.click(button);
+    if (!button || !form.contains(button)) return;
+    editors.forEach(function (editor) {
+      if (editor.owns(button)) editor.click(button);
+    });
   });
-  form.addEventListener("submit", editor.submit);
-  editor.start();
+  form.addEventListener("submit", function () {
+    editors.forEach(function (editor) { editor.submit(); });
+  });
+  editors.forEach(function (editor) { editor.start(); });
 })(typeof window !== "undefined" ? window : this);

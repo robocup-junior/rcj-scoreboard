@@ -222,12 +222,14 @@
       if (!response.ok || !data || !data.ok) {
         throw new Error((data && data.error) || "Could not upload the photo. If your session ended, sign in again.");
       }
-      addPhoto(block, data, block.querySelector(".insp-photo-head").textContent);
+      addPhoto(block, data, block.getAttribute("data-label") || "");
       changes.photoAdded();
       status.textContent = data.reduced ? "Photo added (a reduced copy)." : "Photo added.";
-      var required = doc.querySelector("[data-photo-required]");
-      if (required && photoForm.querySelector('input[name="robot"]')) {
-        required.textContent = "A photo of the robot is added.";
+      var missing = block.querySelector("[data-slot-missing]");
+      if (missing) { // a required slot now has its photo of today
+        missing.removeAttribute("data-slot-missing");
+        missing.classList.remove("warn");
+        missing.classList.add("mute");
       }
     } catch (error) {
       status.textContent = error.message;

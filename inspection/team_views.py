@@ -1,10 +1,11 @@
 """The team inspection page, for every sport: the team's robots, the team photo and robot photos,
 the history of recorded inspections (read-only once recorded) and the form for a new inspection.
 
-``/t/<slug>/inspection/teams/<team_pk>/`` lists the robots; ``?robot=N`` narrows it to one,
-``?robot=N&new=1`` opens the form (``&occasion=<key>`` for one match or run) and
-``?robot=N&inspection=<pk>`` a recorded inspection. Soccer-only parts (modules) come from the
-sport's hooks. A caller sees only the teams of the sports where they hold ``inspection.record``.
+``/t/<slug>/inspection/teams/<team_pk>/`` shows all the team's robots side by side (status per
+point, slot photos, New inspection); choosing one opens its form: ``?robot=N&new=1``
+(``&occasion=<key>`` for one match or run). ``?robot=N&inspection=<pk>`` is a recorded
+inspection. Soccer-only parts (modules) come from the sport's hooks. A caller sees only the
+teams of the sports where they hold ``inspection.record``.
 """
 
 import datetime
@@ -13,7 +14,7 @@ from functools import cached_property
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
-from django.db import IntegrityError, transaction
+from django.db import transaction
 from django.db.models import Q
 from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -25,10 +26,11 @@ from core.mixins import CapabilityRequiredMixin
 from core.models import Team, tournament_tz
 from core.nav import safe_next_url
 from core.roles import Cap
-from inspection.checklists import checklist_for, point_for_recording
+from inspection.checklists import checklist_for, point_for_recording, points_for
 from inspection.forms import PhotoForm, build_inspection_form_class
 from inspection.models import Inspection, InspectionResult, Photo, Robot
 from inspection.nav import HUB_SPORTS, team_url
+from inspection.photo_slots import league_plan, missing_required
 from inspection.photos import ROBOT_PHOTO_MAX_BYTES
 from inspection.record import record_entry
 from inspection.rules import Need, day_clearances
@@ -47,6 +49,7 @@ from inspection.sports import (
     occasion_label,
     robot_extras,
 )
+from inspection.status import point_status
 
 STATUS_WORDS = {
     "ok": "Passed",
@@ -70,10 +73,31 @@ def _wants_json(request) -> bool:
     return request.headers.get("X-Requested-With") == "fetch"
 
 
-def photo_context(photos) -> dict:
-    """``photos`` newest first: the one shown, the older ones behind it."""
+def photo_context(photos, day=None) -> dict:
+    """``photos`` newest first: the one shown, the older ones behind it. With ``day``, only a
+    photo of that day is shown; anything earlier stays behind it."""
     photos = list(photos)
-    return {"newest": photos[0] if photos else None, "older": photos[1:], "count": len(photos)}
+    newest = photos[0] if photos and (day is None or photos[0].photo_date == day) else None
+    return {"newest": newest, "older": photos[1:] if newest else photos, "count": len(photos)}
+
+
+def slot_blocks(robot, slots, day=None):
+    """The robot's photos by slot: one block per slot of ``slots`` (with ``missing`` set for a
+    required slot that has no photo of ``day``) and the rest (the "Other photos", also the
+    photos of a slot the checklist no longer has)."""
+    photos = list(robot.photos.order_by("-created_at", "-pk"))
+    keys = {slot["key"] for slot in slots}
+    blocks = []
+    for slot in slots:
+        shown = photo_context([p for p in photos if p.slot == slot["key"]], day)
+        blocks.append(
+            {
+                "slot": slot,
+                "photos": shown,
+                "missing": slot["required"] and day is not None and shown["newest"] is None,
+            }
+        )
+    return blocks, photo_context([p for p in photos if p.slot not in keys])
 
 
 class _TeamMixin(CapabilityRequiredMixin):
@@ -113,6 +137,11 @@ class _TeamMixin(CapabilityRequiredMixin):
     @cached_property
     def single(self) -> bool:
         return robots_per_team(self.profile) == 1
+
+    @cached_property
+    def plan(self):
+        """What the league's checklists ask to be photographed."""
+        return league_plan(self.league)
 
     def posted_robot(self) -> Robot:
         """The robot a POST is about: ``robot`` in the form, else in the URL."""
@@ -158,7 +187,7 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
     def get(self, request, *args, **kwargs):
         raw = request.GET.get("robot")
         if raw is None:
-            return self.overview(None)
+            return self.overview()
         robot = self.robot_for(raw)
         if request.GET.get("inspection"):
             return self.record_page(robot, _pk(request.GET["inspection"]))
@@ -172,9 +201,9 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
                     messages.error(request, error)
                     return self.record_page(robot, recorded.pk)
                 messages.error(request, error)
-                return self.overview(robot)
+                return self.overview()
             return self.form_page(self.form_class(key)(), robot, key)
-        return self.overview(robot)
+        return self.overview()
 
     def form_class(self, key):
         return build_inspection_form_class(
@@ -199,33 +228,55 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
             if occasion.key not in done and not occasion_error(robot, self.profile, occasion.key)
         ]
 
+    @cached_property
+    def point_list(self):
+        return points_for(self.league)
+
+    @cached_property
+    def next_occasion(self):
+        hooks = hooks_for(self.league.league_type)
+        if hooks is None or not hooks.has_before_each:
+            return None
+        return hooks.next_occasion(self.team, timezone.now())
+
     def section(self, request, robot, clearance, today):
         history = list(
             robot.inspections.select_related("point", "inspected_by").order_by(
                 "-inspection_date", "-pk"
             )
         )
+        blocks, other = slot_blocks(robot, self.plan.slots)
+        points = []
+        for point in self.point_list:
+            status = point_status(point, history, today, self.next_occasion)
+            points.append({"point": point, "status": status, "text": STATUS_WORDS[status]})
         return {
             "robot": robot,
+            "anchor": f"robot-{robot.number}",
             "words": self.robot_words(robot),
             "heading": "The robot"
             if self.single
             else f"Robot {robot.number}" + (f" · {robot.name}" if robot.name else ""),
-            "photo_label": "Photo of the robot"
-            if self.single
-            else f"Photo of robot {robot.number}",
             "status": clearance.robots[robot.number - 1].status,
             "status_text": STATUS_WORDS[clearance.robots[robot.number - 1].status],
+            "points": points,
             "open_block": self.open_conditional(robot),
             "history": [
                 {"inspection": i, "label": self.entry_label(i), "today": i.inspection_date == today}
                 for i in history
             ],
-            "photos": photo_context(robot.photos.order_by("-created_at", "-pk")),
+            "slot_blocks": blocks,
+            "other_photos": other,
+            "other_label": "Other photos"
+            if self.plan.slots
+            else ("Photo of the robot" if self.single else f"Photo of robot {robot.number}"),
             "occasions": self.occasions(robot, today),
             "extras": robot_extras(request, robot),
             "new_url": team_url(self.tournament.slug, self.team, robot.number, new=1),
         }
+
+    def team_photos(self):
+        return photo_context(self.team.inspection_photos.order_by("-created_at", "-pk"))
 
     def common_context(self, **kwargs):
         today = tournament_today(self.tournament)
@@ -233,7 +284,6 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
             single=self.single,
             can_clear=self.holds(Cap.INSPECTION_OVERRIDE),
             can_write=not self.tournament.is_archived,
-            team_photos=photo_context(self.team.inspection_photos.order_by("-created_at", "-pk")),
             photo_max_bytes=ROBOT_PHOTO_MAX_BYTES,
             photo_max_mb=ROBOT_PHOTO_MAX_BYTES // (1024 * 1024),
             today=today,
@@ -241,7 +291,7 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
             **kwargs,
         )
 
-    def overview(self, only):
+    def overview(self):
         if not self.tournament.is_archived:
             mint_robots([self.team], self.profile)
         robots = list(
@@ -249,14 +299,11 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
                 team=self.team, number__lte=robots_per_team(self.profile)
             ).order_by("number")
         )
-        if only is not None:
-            robots = [only]
         today = tournament_today(self.tournament)
         sections = [self.section(self.request, robot, self.clearance, today) for robot in robots]
         context = self.common_context(
             sections=sections,
-            focused=only,
-            all_url=team_url(self.tournament.slug, self.team),
+            team_photos=self.team_photos() if self.plan.team_photo else None,
             saved=self.request.GET.get("saved", ""),
         )
         return render(self.request, self.template_name, context)
@@ -294,16 +341,18 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
     def form_page(self, form, robot, key, status=200):
         day = tournament_today(self.tournament)
         checklist = checklist_for(self.league, key or None)
-        photos_today = robot.photos.filter(photo_date=day).order_by("-created_at", "-pk")
+        slots = checklist.photo_slots if checklist else []
+        blocks, other = slot_blocks(robot, slots, day)
         context = self.common_context(
             form=form,
             robot=robot,
             words=self.robot_words(robot),
             occasion=key,
             occasion_words=occasion_label(self.league.league_type, key) if key else "",
-            requires_photo=bool(checklist and checklist.requires_robot_photo),
-            photos=photo_context(robot.photos.order_by("-created_at", "-pk")),
-            photos_today=photos_today.count(),
+            slot_blocks=blocks,
+            other_photos=other,
+            other_label="Other photos" if slots else f"Photos of {self.robot_words(robot)}",
+            team_photos=self.team_photos() if checklist and checklist.team_photo else None,
             back_url=team_url(self.tournament.slug, self.team, robot.number),
         )
         return render(self.request, "inspection/team_form.html", context, status=status)
@@ -330,14 +379,9 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
         valid = form.is_valid()
         if error:
             form.add_error(None, error)
-        if (
-            valid
-            and not error
-            and checklist is not None
-            and checklist.requires_robot_photo
-            and not robot.photos.filter(photo_date=day).exists()
-        ):
-            form.add_error(None, "Add a photo of the robot first: this checklist requires one.")
+        missing = missing_required(robot, checklist, day) if valid and not error else []
+        if missing:
+            form.add_error(None, f"Add the required photos first: {', '.join(missing)}.")
         if error or form.errors:
             return self.form_page(form, robot, key, status=400)
         result = form.cleaned_data["result"]
@@ -479,16 +523,15 @@ class PhotoUploadView(_TeamMixin, View):
         photo.uploaded_by = request.user
         photo.photo_date = today
         if robot is not None:
+            if photo.slot != Photo.SLOT_OTHER and photo.slot not in self.plan.keys:
+                return self.fail("that photo is not asked for on this team's checklists.", robot)
             photo.robot = robot
             photo.inspection = robot.inspections.filter(inspection_date=today).first()
         else:
+            photo.slot = Photo.SLOT_OTHER  # the team photo has no slots
             photo.team = self.team
         photo.thumbnail.save(form.thumbnail.name, form.thumbnail, save=False)
-        try:
-            with transaction.atomic():
-                photo.save()
-        except IntegrityError:  # two uploads to one slot raced
-            return self.fail("please try again.", robot)
+        photo.save()
         reduced = (
             f" (a reduced copy: the original was over {ROBOT_PHOTO_MAX_BYTES // (1024 * 1024)} MB)"
             if request.POST.get("reduced")

@@ -246,3 +246,71 @@ def test_a_library_name_is_free_per_sport(admin_client):
     )
     assert site_rows().filter(name="Shared").count() == 2
     assert "already has" not in response.content.decode()
+
+
+SOCCER_SLOTS = [
+    {"key": "top", "label": "Top", "required": True},
+    {"key": "front", "label": "Front", "required": True},
+    {"key": "bottom", "label": "Bottom", "required": True},
+]
+ROBOT_SLOT = [{"key": "robot", "label": "Robot", "required": True}]
+
+
+def test_soccer_templates_ask_top_front_bottom_and_a_team_photo():
+    import_bundled()
+    rows = site_rows().filter(sport="soccer")
+    assert rows.count() == 4
+    for row in rows:
+        assert row.photo_slots == SOCCER_SLOTS and row.team_photo is True, row.name
+
+
+def test_rescue_templates_ask_a_robot_photo_and_a_team_photo():
+    import_bundled()
+    for name in ("Rescue Line", "Rescue Maze"):
+        row = site_rows().get(name=name)
+        assert row.photo_slots == ROBOT_SLOT and row.team_photo is True, name
+
+
+def test_the_simulation_template_has_no_robot_photo():
+    import_bundled()
+    row = site_rows().get(name="Rescue Simulation")
+    assert row.photo_slots == [] and row.team_photo is True
+
+
+def test_reloading_restores_edited_slots_and_leaves_copies_alone(tournament):
+    import_bundled()
+    row = site_rows().get(name="Soccer Vision")
+    [copy] = copy_to_tournament([row], tournament)
+    assert copy.photo_slots == SOCCER_SLOTS and copy.team_photo is True
+    row.photo_slots = [{"key": "side", "label": "Side", "required": False}]
+    row.team_photo = False
+    row.save()
+    assert import_bundled() == (0, 1)
+    row.refresh_from_db()
+    assert row.photo_slots == SOCCER_SLOTS and row.team_photo is True
+    copy.refresh_from_db()
+    assert copy.photo_slots == SOCCER_SLOTS
+
+
+def test_a_copy_and_an_update_carry_the_slots(tournament):
+    import_bundled()
+    row = site_rows().get(name="Rescue Line")
+    [copy] = copy_to_tournament([row], tournament)
+    assert copy.photo_slots == ROBOT_SLOT and copy.team_photo is True
+    row.photo_slots = [*ROBOT_SLOT, {"key": "side", "label": "Side", "required": False}]
+    row.team_photo = False
+    row.save()
+    update_from_library(copy)
+    copy.refresh_from_db()
+    assert [s["key"] for s in copy.photo_slots] == ["robot", "side"] and copy.team_photo is False
+
+
+def test_copying_a_tournament_checklist_carries_the_slots(host_client, tournament):
+    import_bundled()
+    [original] = copy_to_tournament([site_rows().get(name="Soccer Vision")], tournament)
+    host_client.post(
+        reverse("inspection:checklists", kwargs={"slug": tournament.slug}),
+        {"action": "copy_checklist", "checklist": original.pk},
+    )
+    clone = ChecklistTemplate.objects.get(tournament=tournament, name="Soccer Vision (copy)")
+    assert clone.photo_slots == SOCCER_SLOTS and clone.team_photo is True

@@ -20,15 +20,17 @@
   <section class="panel card-block insp-photo-card" aria-labelledby="insp-photos-title">
     <div class="panel-head"><div class="card-heading"><div class="panel-title" id="insp-photos-title">Photos</div></div></div>
     <div class="card-body panel-body insp-photo-grid">
-      {% include "inspection/_team_photos.html" with photos=photos robot=robot label="Robot photo" can_write=True %}
-      {% include "inspection/_team_photos.html" with photos=team_photos robot=None label="Team photo" can_write=True %}
+      {% for block in slot_blocks %}
+        {% include "inspection/_team_photos.html" with photos=block.photos robot=robot label=block.slot.label slot=block.slot required=block.slot.required missing=block.missing can_write=True %}
+      {% endfor %}
+      {% include "inspection/_team_photos.html" with photos=other_photos robot=robot label=other_label slot=None required=False missing=False can_write=True %}
+      {% if team_photos %}
+        {% include "inspection/_team_photos.html" with photos=team_photos robot=None label="Team photo" slot=None required=False missing=False can_write=True %}
+      {% endif %}
     </div>
-    {% if requires_photo %}
-      <p class="panel-body muted" data-photo-required>A photo of the robot is required to save this inspection{% if photos_today %} (taken today: {{ photos_today }}){% endif %}.</p>
-    {% endif %}
   </section>
 
-  <form id="insp-form" method="post" novalidate class="insp-form" data-inspection-form data-photos-today="{{ photos_today }}"
+  <form id="insp-form" method="post" novalidate class="insp-form" data-inspection-form
         action="{% url 'inspection:team' slug=tournament.slug team_pk=team.pk %}">
     {% csrf_token %}
     <input type="hidden" name="robot" value="{{ robot.number }}">

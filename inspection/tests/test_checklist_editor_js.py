@@ -39,3 +39,21 @@ def test_up_and_down_swap_the_rows_and_their_positions(seen):
 
 def test_moving_skips_a_removed_row(seen):
     assert seen["skipsHidden"] == ["item 1", "item 2", "item 0"]
+
+
+def test_the_photo_slot_list_adds_moves_and_removes_like_the_items(seen):
+    assert seen["slotAdd"] == {"rows": 4, "total": "4", "position": 3}
+    assert seen["slotMove"] == {
+        "labels": ["item 0", "item 2", "item 1", "item 3"],
+        "positions": [0, 1, 2, 3],
+    }
+    assert seen["slotRemove"] == {"hidden": True, "delete": True, "total": "4"}
+
+
+def test_each_list_handles_only_its_own_buttons(seen):
+    assert seen["owns"] == {
+        "addSlot": True,
+        "addItem": False,
+        "slotRowButton": True,
+        "itemRowButton": False,
+    }
