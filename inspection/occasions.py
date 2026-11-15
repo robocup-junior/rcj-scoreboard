@@ -209,23 +209,27 @@ class OccasionKind:
             )
         return occasion_clearances(requests)
 
-    def blocks(self, objs, *, today=None) -> dict:
+    def blocks(self, objs, *, today=None, clearances=None) -> dict:
         """``{obj.pk: [TeamClearance, ...]}``: for each still playable row the teams with a robot
         that may not play (``TeamClearance.blocked`` says whether the whole team cannot).
 
         A row that was played, forfeited or cancelled is over, and a forfeit or withdrawal is
-        never blocked.
+        never blocked. ``clearances``: the rows' ``clearances()`` when the caller already has
+        them, so the resolver does not run twice.
         """
         out = {}
         playable = [obj for obj in objs if self.is_open(obj)]
-        for (obj_id, _side), clearance in self.clearances(playable, today=today).items():
-            if clearance.cant_play:
+        if clearances is None:
+            clearances = self.clearances(playable, today=today)
+        open_ids = {obj.pk for obj in playable}
+        for (obj_id, _side), clearance in clearances.items():
+            if obj_id in open_ids and clearance.cant_play:
                 out.setdefault(obj_id, []).append(clearance)
         return out
 
-    def block(self, obj) -> list:
+    def block(self, obj, *, clearances=None) -> list:
         """The ``TeamClearance``s of one row with robots that may not play (``[]``: all may)."""
-        return self.blocks([obj]).get(obj.pk, [])
+        return self.blocks([obj], clearances=clearances).get(obj.pk, [])
 
     def confirm_conditions(self, obj, condition_ids, *, user, via) -> int:
         """Mark the row's open conditions in ``condition_ids`` as met; the count newly

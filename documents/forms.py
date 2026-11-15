@@ -386,7 +386,7 @@ class DocumentFileUploadForm(forms.Form):
 
     Byte caps are class attributes, not a nested dict, so a test can shrink
     one type's cap via monkeypatch without fabricating an oversized upload
-    -- mirrors ``inspection.forms.PhotoForm.MAX_IMAGE_BYTES``.
+    -- mirrors ``inspection.photos.ROBOT_PHOTO_MAX_BYTES``.
     """
 
     MAX_PICTURE_BYTES = 5 * 1024 * 1024

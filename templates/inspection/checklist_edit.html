@@ -1,4 +1,4 @@
-{% extends "tournament/_base_tournament.html" %}
-{% block page_title %}{{ checklist.name }} · {% endblock %}
+{% extends library|yesno:"documents/_site_frame.html,tournament/_base_tournament.html" %}
+{% block page_title %}{{ checklist.name }} · {% if library %}Checklist templates · {% endif %}{% endblock %}
 {% block tournament_heading %}{{ checklist.name }}{% endblock %}
 {% block tournament_content %}{% include "inspection/_checklist_editor.html" %}{% endblock %}

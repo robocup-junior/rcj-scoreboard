@@ -91,7 +91,7 @@ class LibraryView(SiteAdminRequiredMixin, TemplateView):
 
 
 class LibraryEditView(SiteAdminRequiredMixin, TemplateView):
-    template_name = "inspection/library_edit.html"
+    template_name = "inspection/checklist_edit.html"
     http_method_names = ["get", "post", "head", "options"]
 
     def checklist(self):

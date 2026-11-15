@@ -12,17 +12,10 @@ from inspection.criteria import (
     resolve_battery,
 )
 from inspection.models import Inspection, Photo
-from inspection.photos import (
-    ROBOT_PHOTO_MAX_BYTES,
-    make_thumbnail,
-    strip_metadata,
-    validate_original,
-)
+from inspection.photos import make_thumbnail, strip_metadata, validate_original
 
 
 class PhotoForm(forms.ModelForm):
-    MAX_IMAGE_BYTES = ROBOT_PHOTO_MAX_BYTES
-
     class Meta:
         model = Photo
         fields = ["image", "caption", "slot"]
@@ -37,10 +30,6 @@ class PhotoForm(forms.ModelForm):
 
     def clean_image(self):
         image = self.cleaned_data["image"]
-        if image.size > self.MAX_IMAGE_BYTES:
-            raise forms.ValidationError(
-                f"Photo is too large (maximum {self.MAX_IMAGE_BYTES // (1024 * 1024)} MB)."
-            )
         validate_original(image)
         try:
             # GPS, camera and owner metadata are dropped before anything is stored; the

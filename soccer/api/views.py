@@ -218,9 +218,9 @@ def _checklist_payload(inspection):
     return {"name": version.checklist.name, "version": version.number}
 
 
-def _block_payload(match):
+def _block_payload(match, clearances=None):
     """The pre-kick-off block as the app reads it (``blocked`` only when no robot can play)."""
-    blocks = KIND.block(match)
+    blocks = KIND.block(match, clearances=clearances)
     payload = {
         "home_inspection_conditions": [],
         "away_inspection_conditions": [],
@@ -274,7 +274,7 @@ def _match_payload(match):
         payload[f"{side}_can_play"] = not clearance.blocked if clearance else True
     payload["inspection_mode"] = mode
     payload["inspection_notices"] = notices_for_league(match.stage.league)
-    payload.update(_block_payload(match))
+    payload.update(_block_payload(match, clearances))
     payload.update(
         field=match.field.short_name if match.field_id else None,
         # Deprecated alias of ``field``: soccer-referee-app still reads ``venue``.

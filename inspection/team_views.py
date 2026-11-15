@@ -61,8 +61,20 @@ STATUS_WORDS = {
 }
 
 
-def _form_error_text(form):
+def form_error_text(form):
     return "; ".join(e for errors in form.errors.values() for e in errors)
+
+
+def scoped_robot(tournament, team, profile, raw) -> Robot:
+    """Robot ``raw`` of ``team`` within the profile's robots per team; anything else 404s.
+    An archived tournament is read-only: a GET must not insert rows either."""
+    number = parse_pk(raw)
+    if number is None or not 1 <= number <= robots_per_team(profile):
+        raise Http404("No such robot in this league's inspection setup.")
+    if tournament.is_archived:
+        return get_object_or_404(Robot, team=team, number=number)
+    robot, _ = Robot.objects.get_or_create(team=team, number=number)
+    return robot
 
 
 def _wants_json(request) -> bool:
@@ -144,15 +156,7 @@ class _TeamMixin(CapabilityRequiredMixin):
         return self.robot_for(self.request.POST.get("robot") or self.request.GET.get("robot"))
 
     def robot_for(self, raw) -> Robot:
-        """Robot ``raw`` of the team within the league's robots per team; anything else 404s.
-        An archived tournament is read-only: a GET must not insert rows either."""
-        number = parse_pk(raw)
-        if number is None or not 1 <= number <= robots_per_team(self.profile):
-            raise Http404("No such robot in this league's inspection setup.")
-        if self.tournament.is_archived:
-            return get_object_or_404(Robot, team=self.team, number=number)
-        robot, _ = Robot.objects.get_or_create(team=self.team, number=number)
-        return robot
+        return scoped_robot(self.tournament, self.team, self.profile, raw)
 
     @cached_property
     def clearance(self):
@@ -514,7 +518,7 @@ class PhotoUploadView(_TeamMixin, View):
         robot = self.posted_robot() if has_robot else None
         form = PhotoForm(request.POST, request.FILES)
         if not form.is_valid():
-            return self.fail(_form_error_text(form), robot)
+            return self.fail(form_error_text(form), robot)
         photo = form.save(commit=False)
         today = tournament_today(self.tournament)
         photo.uploaded_by = request.user

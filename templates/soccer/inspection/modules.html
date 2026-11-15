@@ -75,7 +75,5 @@
 {% endcard %}
 
 <script src="{% static 'js/mac_input.js' %}" defer></script>
-<script src="{% static 'js/camera.js' %}" defer></script>
-<script src="{% static 'js/jsqr.min.js' %}" defer></script>
-<script src="{% static 'js/mac_scanner.js' %}" defer></script>
+{% include "inspection/_scan_scripts.html" %}
 {% endblock %}

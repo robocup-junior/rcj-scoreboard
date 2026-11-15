@@ -12,7 +12,7 @@ from PIL import Image
 
 from core.models import StaffGrant
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
-from inspection.forms import PhotoForm
+from inspection import photos
 from inspection.models import ChecklistTemplate, Photo
 from inspection.nav import team_url
 from inspection.photos import ROBOT_PHOTO_THUMB_EDGE
@@ -198,7 +198,7 @@ class TestUploadAndServe:
         upload = _upload(noise, compress_level=0)
         assert upload.size > settings.FILE_UPLOAD_MAX_MEMORY_SIZE
         assert upload.size > settings.DATA_UPLOAD_MAX_MEMORY_SIZE
-        assert upload.size < PhotoForm.MAX_IMAGE_BYTES
+        assert upload.size < photos.ROBOT_PHOTO_MAX_BYTES
         resp = _post(inspector_client, team, upload)
         assert resp.status_code == 302
         assert Photo.objects.filter(robot=team.robots.get(number=1)).exists()
@@ -210,7 +210,7 @@ class TestUploadAndServe:
         assert not Photo.objects.exists()
 
     def test_oversize_upload_is_rejected(self, inspector_client, team, monkeypatch):
-        monkeypatch.setattr(PhotoForm, "MAX_IMAGE_BYTES", 10)
+        monkeypatch.setattr(photos, "ROBOT_PHOTO_MAX_BYTES", 10)
         resp = _post(inspector_client, team, follow=True)
         assert "too large" in resp.content.decode()
         assert not Photo.objects.exists()

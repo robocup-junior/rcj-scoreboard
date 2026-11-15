@@ -32,6 +32,7 @@ from inspection.nav import team_url
 from inspection.service import (
     robots_per_team,
 )
+from inspection.team_views import form_error_text, scoped_robot
 from soccer.models import Module
 from soccer.module_forms import ModuleForm
 from soccer.modules import MAC_PATTERN, normalize_mac
@@ -39,10 +40,6 @@ from soccer.modules import MAC_PATTERN, normalize_mac
 # The Modules tab's saved filter (one per sport, ``?sport=``) and its Assigned choices.
 MODULES_LIST = "inspection_modules"
 ASSIGNED = {"yes": "To a robot", "no": "Not assigned"}
-
-
-def _form_error_text(form):
-    return "; ".join(e for errors in form.errors.values() for e in errors)
 
 
 class InspectionSurplusRobotsView(
@@ -125,15 +122,8 @@ class _RobotScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
 
     @cached_property
     def robot(self):
-        # Mint only numbers the profile fields: a stray row would count as uninspected forever.
-        number = self.kwargs["number"]
-        if not 1 <= number <= robots_per_team(self.profile):
-            raise Http404("No such robot in this league's inspection profile.")
         team = get_object_or_404(Team, pk=self.kwargs["team_pk"], league=self.league)
-        if self.tournament.is_archived:  # read-only: a GET must not insert rows either
-            return get_object_or_404(Robot, team=team, number=number)
-        robot, _ = Robot.objects.get_or_create(team=team, number=number)
-        return robot
+        return scoped_robot(self.tournament, team, self.profile, self.kwargs["number"])
 
     def redirect_to_robot(self):
         """Back to the robot's team page."""
@@ -159,7 +149,7 @@ class RobotModuleRegisterView(_RobotScopedMixin, View):
     def post(self, request, *args, **kwargs):
         form = ModuleForm(request.POST, tournament=self.tournament)
         if not form.is_valid():
-            messages.error(request, f"Could not register module: {_form_error_text(form)}")
+            messages.error(request, f"Could not register module: {form_error_text(form)}")
             return self.redirect_to_robot()
         module = form.save(commit=False)
         module.tournament = self.tournament
