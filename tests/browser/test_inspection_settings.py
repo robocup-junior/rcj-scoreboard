@@ -181,11 +181,11 @@ def test_remove_a_point_without_records_asks_then_removes_at_once(host_page, wor
     page = host_page
     open_page(page, world)
     row = block(page, "SE").locator("tbody tr").first
-    row.get_by_role("button", name="Remove inspection point").click()
+    row.get_by_role("button", name="Remove").click()
     expect(confirm_dialog(page)).to_contain_text("Remove inspection point Check-in from SE?")
     confirm_dialog(page).get_by_role("button", name="Cancel").click()
     assert InspectionPoint.objects.filter(league=world.se, name="Check-in").exists()
-    row.get_by_role("button", name="Remove inspection point").click()
+    row.get_by_role("button", name="Remove").click()
     confirm_dialog(page).get_by_role("button", name="Remove inspection point").click()
     expect(block(page, "SE").locator("tbody tr")).to_have_count(1)
     assert not InspectionPoint.objects.filter(league=world.se, name="Check-in").exists()
@@ -195,14 +195,14 @@ def test_remove_a_point_with_records_says_the_records_stay(host_page, world):
     page = host_page
     open_page(page, world)
     row = block(page, "SIR").locator("tbody tr").first
-    row.get_by_role("button", name="Remove inspection point").click()
+    row.get_by_role("button", name="Remove").click()
     expect(confirm_dialog(page)).to_contain_text(
         "Remove inspection point Check-in from SIR? Its 14 recorded inspections stay as recorded "
         "and stay visible on the teams' pages."
     )
     confirm_dialog(page).get_by_role("button", name="Cancel").click()
     assert InspectionPoint.objects.get(pk=world.point.pk).active
-    row.get_by_role("button", name="Remove inspection point").click()
+    row.get_by_role("button", name="Remove").click()
     confirm_dialog(page).get_by_role("button", name="Remove inspection point").click()
     expect(block(page, "SIR").locator("tbody tr")).to_have_count(0)
     expect(block(page, "SIR")).to_contain_text("No inspection points.")
