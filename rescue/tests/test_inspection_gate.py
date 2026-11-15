@@ -291,3 +291,39 @@ def test_line_and_maze_judge_posts_follow_the_inspection_gate(
     else:
         assert (run.status, run.score, run.raw_score) == (RescueRun.Status.PENDING, 0, 0)
         assert "cannot play" in " ".join(str(m) for m in get_messages(resp.wsgi_request))
+
+
+def test_run_edit_saves_a_schedule_only_form_when_blocked(client):
+    """A browser omits the disabled status/result controls; the rest still saves."""
+    tournament, stage, _team, run = _setup("block")
+    _host(client, tournament)
+    data = _edit_data(run, comment="moved")
+    for name in ("status", "score", "time_seconds", "adjustment"):
+        del data[name]
+    resp, _ = _edit(client, tournament, stage, run, data)
+    assert resp.status_code == 302
+    run.refresh_from_db()
+    assert run.comment == "moved"
+    assert (run.score, run.status) == (0, RescueRun.Status.PENDING)
+
+
+def test_run_overview_does_not_query_per_run(client):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    tournament, stage, _team, _run = _setup("block")
+    _host(client, tournament)
+    url = reverse(
+        "rescue:stage_runs",
+        kwargs={"slug": tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
+    )
+
+    def count():
+        with CaptureQueriesContext(connection) as queries:
+            assert client.get(url).status_code == 200
+        return len(queries)
+
+    few = count()
+    for _ in range(6):
+        _simulation_run(stage, team=TeamFactory(league=stage.league))
+    assert count() == few
