@@ -437,3 +437,59 @@ def test_the_day_rolls_over_at_the_tournaments_own_midnight(soccer_inspector, so
         evening_day,
         next_day,
     ]
+
+
+@pytest.fixture
+def before_each(tournament):
+    """A soccer league inspected only before each match, with a match two hours away."""
+    from core.tests.factories import StageFactory
+    from soccer.tests.factories import MatchFactory
+
+    league = LeagueFactory(tournament=tournament, abbrev="BE", name="Before each")
+    LeagueInspectionFactory(league=league, mode="every_game", robots_per_team=1)
+    stage = StageFactory(league=league, name="Round 1", stage_type="round_robin")
+    match = MatchFactory(stage=stage, scheduled_start=timezone.now() + datetime.timedelta(hours=2))
+    return match
+
+
+def test_a_before_each_league_records_new_inspections_for_the_next_match(
+    soccer_inspector, before_each
+):
+    from soccer.inspection_gate import KIND
+
+    match, team = before_each, before_each.home_team
+    key = f"match:{match.pk}"
+    new = f"?robot=1&amp;new=1&amp;occasion=match%3A{match.pk}"
+    page = soccer_inspector.get(page_url(team)).content.decode()
+    assert new in page  # the New inspection button names the occasion
+    assert 'data-robot-status="missing"' in page
+
+    # Without an occasion nothing is recorded: the form is the next match's, a POST is refused.
+    response = soccer_inspector.get(page_url(team, 1, new=1))
+    assert response.status_code == 302 and response["Location"].endswith(
+        f"occasion=match%3A{match.pk}"
+    )
+    response = soccer_inspector.post(page_url(team), {"robot": 1, **FULL_PASS})
+    assert response.status_code == 302 and not Inspection.objects.exists()
+
+    response = soccer_inspector.post(page_url(team), {"robot": 1, "occasion": key, **FULL_PASS})
+    assert response.status_code == 302
+    assert Inspection.objects.get().occasion == key
+    blocked_sides = {block.side for block in KIND.block(match) if block.blocked}
+    assert blocked_sides == {"away"}  # the home team is cleared for that match, the away not
+    page = soccer_inspector.get(response["Location"]).content.decode()
+    assert 'data-robot-status="ok"' in page and "Passed" in page
+    assert "Inspect before the next match" not in page
+
+
+def test_a_before_each_league_with_no_next_match_offers_no_new_inspection(
+    soccer_inspector, before_each
+):
+    team = before_each.home_team
+    before_each.status = before_each.Status.CANCELLED
+    before_each.save()
+    page = soccer_inspector.get(page_url(team)).content.decode()
+    assert "New inspection" not in page
+    response = soccer_inspector.get(page_url(team, 1, new=1), follow=True)
+    assert response.status_code == 200 and not Inspection.objects.exists()
+    assert "no upcoming match" in response.content.decode().lower()

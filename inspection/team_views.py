@@ -28,12 +28,12 @@ from core.nav import safe_next_url
 from core.roles import Cap
 from inspection.checklists import checklist_for, point_for_recording, points_for
 from inspection.forms import PhotoForm, build_inspection_form_class
-from inspection.models import Inspection, InspectionResult, Photo, Robot
+from inspection.models import Inspection, InspectionPoint, InspectionResult, Photo, Robot
 from inspection.nav import HUB_SPORTS, team_url
 from inspection.photo_slots import league_plan, missing_required, plan_of
 from inspection.photos import ROBOT_PHOTO_MAX_BYTES
 from inspection.record import record_entry
-from inspection.rules import Need, attach_occasion_starts, day_clearances
+from inspection.rules import Need, attach_occasion_starts, day_clearances, worst_status
 from inspection.service import (
     clear_if_all_met,
     clear_open_conditional,
@@ -193,6 +193,8 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
             return self.record_page(robot, parse_pk(request.GET["inspection"]))
         if request.GET.get("new"):
             key = request.GET.get("occasion", "")
+            if not key and not self.standing_point:
+                return self.occasion_redirect(robot)
             error = occasion_error(robot, self.profile, key) if key else None
             if error:
                 # A match that can no longer be inspected keeps showing its record.
@@ -239,6 +241,33 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
             return None
         return hooks.next_occasion(self.team, timezone.now())
 
+    @cached_property
+    def standing_point(self) -> bool:
+        """Whether the league has a point that is not "before each": a generic inspection is
+        recorded at it. Without one an inspection is only counted for an occasion."""
+        return not self.point_list or any(
+            p.moment != InspectionPoint.Moment.BEFORE_EACH for p in self.point_list
+        )
+
+    def occasion_redirect(self, robot):
+        """A league that inspects only before each match or run has no inspection without an
+        occasion: go to the next one, or say there is none."""
+        if self.next_occasion is None:
+            messages.error(self.request, "There is no upcoming match or run to inspect for.")
+            return self.redirect_to_team(robot)
+        return self.redirect_to_team(robot, new=1, occasion=self.next_occasion.key)
+
+    def new_url(self, robot):
+        """Where New inspection goes: the form, for the next occasion when the league inspects
+        only before each. ``None`` when there is nothing to record."""
+        if self.standing_point:
+            return team_url(self.tournament.slug, self.team, robot.number, new=1)
+        if self.next_occasion is None:
+            return None
+        return team_url(
+            self.tournament.slug, self.team, robot.number, new=1, occasion=self.next_occasion.key
+        )
+
     def section(self, request, robot, clearance, today):
         history = list(
             robot.inspections.select_related("point", "inspected_by", "checklist_version").order_by(
@@ -253,6 +282,13 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
         for point in self.point_list:
             status = point_status(point, history, today, self.next_occasion)
             points.append({"point": point, "status": status, "text": STATUS_WORDS[status]})
+        # The worst of its points, as the hub shows it: "Inspect before the next match" is the
+        # gate's word for a robot whose next occasion is not inspected yet, not a status.
+        status = (
+            worst_status(p["status"] for p in points)
+            if points
+            else clearance.robots[robot.number - 1].status
+        )
         return {
             "robot": robot,
             "anchor": f"robot-{robot.number}",
@@ -260,8 +296,8 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
             "heading": "The robot"
             if self.single
             else f"Robot {robot.number}" + (f" · {robot.name}" if robot.name else ""),
-            "status": clearance.robots[robot.number - 1].status,
-            "status_text": STATUS_WORDS[clearance.robots[robot.number - 1].status],
+            "status": status,
+            "status_text": STATUS_WORDS[status],
             "points": points,
             "open_block": self.open_conditional(robot),
             "history": [
@@ -276,7 +312,8 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
             else ("Photo of the robot" if self.single else f"Photo of robot {robot.number}"),
             "occasions": self.occasions(robot, today),
             "extras": robot_extras(request, robot),
-            "new_url": team_url(self.tournament.slug, self.team, robot.number, new=1),
+            "new_url": self.new_url(robot),
+            "occasion_url": team_url(self.tournament.slug, self.team, robot.number, new=1),
         }
 
     def team_photos(self):
@@ -371,6 +408,8 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
     def locked_post(self, request, *args, **kwargs):
         robot = self.posted_robot()
         key = request.POST.get("occasion", "")
+        if not key and not self.standing_point:
+            return self.occasion_redirect(robot)
         error = occasion_error(robot, self.profile, key) if key else None
         checklist = checklist_for(self.league, key or None)
         form = self.form_class(key)(request.POST)

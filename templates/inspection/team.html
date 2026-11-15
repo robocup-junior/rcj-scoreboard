@@ -22,7 +22,7 @@
 {% for s in sections %}
   {% card title=s.heading id=s.anchor %}
     {% card_pills %}<span class="pill {% if s.status == 'ok' %}ok{% elif s.status == 'failed' %}danger{% elif s.status == 'missing' %}mute{% else %}warn{% endif %}" data-robot-status="{{ s.status }}">{{ s.status_text }}</span>{% endcard_pills %}
-    {% if can_write %}
+    {% if can_write and s.new_url %}
       {% card_actions %}<a class="btn btn-sm btn-primary" href="{{ s.new_url }}">New inspection</a>{% endcard_actions %}
     {% endif %}
 
@@ -63,7 +63,7 @@
       <div class="insp-occasions">
         <span class="muted">Before today's</span>
         {% for occasion in s.occasions %}
-          <a class="btn btn-sm btn-outline-primary" href="{{ s.new_url }}&amp;occasion={{ occasion.key|urlencode }}">{{ occasion.label }}</a>
+          <a class="btn btn-sm btn-outline-primary" href="{{ s.occasion_url }}&amp;occasion={{ occasion.key|urlencode }}">{{ occasion.label }}</a>
         {% endfor %}
       </div>
     {% endif %}
