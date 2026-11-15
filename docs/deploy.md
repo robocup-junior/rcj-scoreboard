@@ -108,25 +108,11 @@ House style matches `rcj-slot-manager`.
      ```
 
      Robot photos are stored as the originals (JPEG/PNG/WebP, up to 20 MB
-     each, EXIF kept) with a 480 px thumbnail beside them; the pages show
-     the thumbnails. Files above `FILE_UPLOAD_MAX_MEMORY_SIZE` (set
-     explicitly since #407) are spooled to a temp file by Django, which is
-     fine. Plan the `MEDIA_ROOT` volume and its backups for 3-12 MB per
-     photo. Thumbnails for photos uploaded before the thumbnail feature
-     are made automatically on each start (`backfill_robot_photo_thumbnails`
-     in `scripts/start-web.sh`, backgrounded); no manual step is needed.
-
-     Robot photo originals uploaded before EXIF/GPS stripping existed are
-     cleaned once, in the background, by `python manage.py
-     strip_robot_photo_metadata` from `scripts/start-web.sh`. It reads every
-     original, so it is guarded by a marker file on the media volume,
-     `$MEDIA_ROOT/.photo-metadata-stripped-v1`. The marker is written only
-     after the run succeeded (no failed photos); while it exists the step is
-     skipped. A failure is logged (`WARNING: maintenance step
-     strip_robot_photo_metadata failed`) and never blocks startup; with no
-     marker it is retried on the next start. The command is idempotent. To
-     run it again, delete the marker, or run it by hand (`--dry-run` first to
-     count).
+     each, EXIF/GPS stripped on upload) with a 480 px thumbnail beside them;
+     the pages show the thumbnails. Files above `FILE_UPLOAD_MAX_MEMORY_SIZE`
+     (set explicitly since #407) are spooled to a temp file by Django, which
+     is fine. Plan the `MEDIA_ROOT` volume and its backups for 3-12 MB per
+     photo.
 
      After a deploy that raises the Activity tag version (`TAG_VERSION` in
      `core/activity_tags.py`; #399), run
@@ -156,11 +142,7 @@ House style matches `rcj-slot-manager`.
   `collectstatic` happen at build time, off the startup critical path)
   and recreates the containers.
 - `scripts/start-web.sh` waits for Postgres, runs
-  `manage.py migrate --noinput` and `createcachetable`, starts
-  `backfill_robot_photo_thumbnails` and then, once, `strip_robot_photo_metadata --once`
-  (skipped when `$MEDIA_ROOT/.photo-metadata-stripped-v1` exists) in one
-  background job (a failure is logged as a `WARNING` and never stops startup),
-  then execs gunicorn.
+  `manage.py migrate --noinput` and `createcachetable`, then execs gunicorn.
   Other one-off commands are not run on start; see the manual list below.
 - Health: Docker probes `/healthz/` (200 = DB reachable, 503
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for

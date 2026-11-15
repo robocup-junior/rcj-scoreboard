@@ -462,16 +462,10 @@ COMMANDS = {
         "refused: DEBUG-only command rejects archived demo tournaments before rebuilding them "
         "(core/management/commands/seed_onboarding_demo.py)"
     ),
-    "backfill_robot_photo_thumbnails": (
-        "allowed: only adds derived thumbnails, originals untouched (test below)"
-    ),
     "catigoal_replay_export": "allowed: writes a JSON file, no database rows",
     "replay_catigoal": (
         "refused: only creates a new tournament; --reset of an archived replay raises "
         "CommandError (soccer/tests/test_replay_catigoal.py)"
-    ),
-    "strip_robot_photo_metadata": (
-        "allowed: sanitises stored originals losslessly, no DB rows change (test below)"
     ),
     "send_due_notifications": (
         "allowed: reads archive state itself: it plans nothing for an archived tournament and "
@@ -512,42 +506,6 @@ def test_schedule_template_repair_skips_an_archived_tournament_unless_forced(tou
     assert tournament.slug in out.getvalue()
     call_command("audit_schedule_templates", repair=True, force=True, stdout=io.StringIO())
     assert ScheduleTemplate.objects.filter(tournament=tournament).exists()
-
-
-def test_thumbnail_backfill_reaches_an_archived_tournament(tournament, settings, tmp_path):
-    from inspection.models import Photo
-    from inspection.tests.factories import PhotoFactory
-
-    settings.MEDIA_ROOT = tmp_path
-    photo = PhotoFactory(robot__team__league__tournament=tournament)
-    _archive(tournament)
-    call_command("backfill_robot_photo_thumbnails", stdout=io.StringIO())
-    assert Photo.objects.get(pk=photo.pk).thumbnail
-
-
-def test_photo_metadata_strip_reaches_an_archived_tournament(tournament, settings, tmp_path):
-    from PIL import Image
-
-    from inspection.tests.factories import PhotoFactory
-
-    settings.MEDIA_ROOT = tmp_path
-    photo = PhotoFactory(robot__team__league__tournament=tournament)
-    with Image.open(photo.image.path) as im:
-        im.save(photo.image.path, "PNG", pnginfo=_text_info())
-    _archive(tournament)
-    out = io.StringIO()
-    call_command("strip_robot_photo_metadata", stdout=out)
-    assert "Stripped 1" in out.getvalue()
-    with Image.open(photo.image.path) as im:
-        assert not im.text
-
-
-def _text_info():
-    from PIL.PngImagePlugin import PngInfo
-
-    info = PngInfo()
-    info.add_text("Comment", "secret")
-    return info
 
 
 # -- deliberately not locked (open product decisions, see #213) ----------------------
