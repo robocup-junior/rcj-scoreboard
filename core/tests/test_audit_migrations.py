@@ -37,9 +37,6 @@ PRE_STACK = frozenset(
 
 #: Stack data migrations that write no summary entry, each with its reason.
 EXEMPT_DATA_MIGRATIONS = {
-    "inspection/migrations/0002_photo_tournament.py": (
-        "derived data: fills each photo's tournament from its robot or team"
-    ),
     "soccer/migrations/0068_delete_inspectioncustomitem.py": (
         "only reads the table to refuse the drop; changes no data (NB-57)"
     ),
