@@ -19,7 +19,7 @@ from django.views.generic import View
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
 from core.roles import Cap
 from inspection.rules import block_message
-from rescue.inspection_gate import inspection_context, run_block
+from rescue.inspection_gate import KIND
 from rescue.models import RescueRun
 from rescue.run_writes import LOCKED_JUDGE_RUN_STATUSES, JudgeRunLocked, lock_run_for_judging
 from rescue.views import _require_rescue_stage
@@ -73,7 +73,7 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
         try:
             with transaction.atomic():
                 run = lock_run_for_judging(stage, self.kwargs["run_pk"])
-                blocks = [b for b in run_block(run) if b.blocked]
+                blocks = [b for b in KIND.block(run) if b.blocked]
                 if blocks:
                     messages.error(request, f"Inspection: {block_message(blocks)}")
                     return self._judge_redirect(stage, run)
@@ -115,6 +115,6 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
             "stage": stage,
             "run": run,
             "locked": run.status in LOCKED_JUDGE_RUN_STATUSES,
-            **inspection_context(self.staff, stage.league, run),
+            **KIND.panel(run, self.staff.caps(stage.league), next_url=self.request.path),
             **extra,
         }

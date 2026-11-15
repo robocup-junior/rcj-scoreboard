@@ -1,159 +1,23 @@
 """Soccer's side of inspection: matches as occasions, and the gate on a match (#403).
 
-``inspection.rules`` knows robots, days and occasion keys; here a soccer match becomes the
+``inspection.occasions`` holds what every sport shares; here a soccer match becomes the
 occasion ``match:<pk>``, and the clearances are asked per match and side. Used by the match page,
 Enter results, the referee API and the inspection desk's per-match views.
 """
 
 from __future__ import annotations
 
-import datetime
-
-from django.db.models import F, Q
+from django.db.models import Q
 from django.urls import reverse
-from django.utils import timezone
 
 from core.models import tournament_tz
 from core.roles import Cap
 from inspection.models import LeagueInspection, Robot
-from inspection.rules import Need, Request, occasion_clearances
-from inspection.service import (
-    confirm_conditions_of,
-    day_bounds,
-    robots_per_team,
-    tournament_today,
-)
-from inspection.sports import ExtraTab, Occasion
+from inspection.occasions import OccasionKind
+from inspection.rules import Need
+from inspection.service import day_bounds, robots_per_team, tournament_today
+from inspection.sports import ExtraTab
 from soccer.models import Match
-
-SPORT = "soccer"
-_PREFIX = "match:"
-
-
-def match_occasion(match) -> str:
-    """The occasion key a full inspection before ``match`` is recorded under."""
-    return f"{_PREFIX}{match.pk}"
-
-
-def match_key(match) -> str | None:
-    """``match_occasion`` of ``match``, or None without a match (a plain, daily inspection)."""
-    return None if match is None else match_occasion(match)
-
-
-def matches_by_occasion(keys) -> dict:
-    """``{occasion key: Match}`` for the match occasions among ``keys`` (one query), each with
-    its teams and tournament loaded."""
-    by_pk = {pk: key for key in keys if (pk := match_pk(key)) is not None}
-    if not by_pk:
-        return {}
-    matches = Match.objects.filter(pk__in=by_pk).select_related(
-        "home_team", "away_team", "stage__league__tournament"
-    )
-    return {by_pk[match.pk]: match for match in matches}
-
-
-def match_pk(key: str) -> int | None:
-    """The match a ``match_occasion`` key names; None for any other key."""
-    if not key.startswith(_PREFIX):
-        return None
-    try:
-        return int(key[len(_PREFIX) :])
-    except ValueError:
-        return None
-
-
-def match_date(match, today: datetime.date) -> datetime.date:
-    """The match's local date, or ``today`` when it has no start time."""
-    if match.scheduled_start is None:
-        return today
-    return match.scheduled_start.astimezone(tournament_tz(match.stage.league.tournament)).date()
-
-
-def match_clearances(matches, *, today=None, profile=None) -> dict:
-    """``{(match_id, side): TeamClearance}`` for the scheduled-with-teams matches.
-
-    The date is the match's local date (today when unscheduled). Byes and sides whose team is
-    not known yet (pairing pending) are skipped. Matches need ``stage__league__tournament``,
-    ``home_team`` and ``away_team`` loaded. ``profile`` (unsaved is fine) replaces the saved
-    setup of their league, for asking what another mode would require.
-    """
-    matches = [m for m in matches if not m.is_bye]
-    if not matches:
-        return {}
-    league_ids = {m.stage.league_id for m in matches}
-    if profile is not None:
-        profiles = {league_id: profile for league_id in league_ids}
-    else:
-        profiles = {
-            p.league_id: p for p in LeagueInspection.objects.filter(league_id__in=league_ids)
-        }
-    todays = {}
-    requests = []
-    for match in matches:
-        tournament = match.stage.league.tournament
-        if tournament.pk not in todays:
-            todays[tournament.pk] = today or tournament_today(tournament)
-        date = match_date(match, todays[tournament.pk])
-        for side in ("home", "away"):
-            team = getattr(match, f"{side}_team") if getattr(match, f"{side}_team_id") else None
-            if team is None:
-                continue
-            requests.append(
-                Request(
-                    (match.pk, side),
-                    team,
-                    profiles.get(match.stage.league_id),
-                    date,
-                    side,
-                    match_occasion(match),
-                    match.scheduled_start,
-                    SPORT,
-                )
-            )
-    return occasion_clearances(requests)
-
-
-def match_blocks(matches, *, today=None) -> dict:
-    """``{match_id: [TeamClearance, ...]}``: for each scheduled match the teams with a robot
-    that may not play (``TeamClearance.blocked`` says whether the whole team cannot).
-
-    Only scheduled matches are gated: a match that was played or forfeited is over, and a
-    forfeit or withdrawal is never blocked.
-    """
-    scheduled = [m for m in matches if m.status == Match.Status.SCHEDULED]
-    out = {}
-    for (match_id, _side), clearance in match_clearances(scheduled, today=today).items():
-        if clearance.cant_play:
-            out.setdefault(match_id, []).append(clearance)
-    return out
-
-
-def match_block(match) -> list:
-    """The ``TeamClearance``s of one match with robots that may not play (``[]``: all may)."""
-    return match_blocks([match]).get(match.pk, [])
-
-
-def confirm_conditions(match, condition_ids, *, user, via) -> int:
-    """Mark the match's open conditions in ``condition_ids`` as met; the count newly confirmed.
-
-    Only conditions of this match's two teams (their robots' open Conditionals) can be
-    confirmed; other ids are ignored. An inspection whose conditions are now all met is
-    cleared. The caller holds ``lock_tournament``, so a concurrent clear or inspection is seen.
-    """
-    return confirm_conditions_of(
-        match_block(match), condition_ids, match_occasion(match), user=user, via=via
-    )
-
-
-def upcoming_matches(team) -> list:
-    """The team's matches that can still be played, soonest first (byes and cancelled ones out)."""
-    return list(
-        Match.objects.filter(
-            Q(home_team=team) | Q(away_team=team), status=Match.Status.SCHEDULED, is_bye=False
-        )
-        .select_related("stage__league__tournament", "field")
-        .order_by(F("scheduled_start").asc(nulls_last=True), "stage__order", "sequence", "pk")
-    )
 
 
 def pregame_match_error(robot, profile, match, *, correcting=False) -> str | None:
@@ -173,12 +37,6 @@ def pregame_match_error(robot, profile, match, *, correcting=False) -> str | Non
     if match.stage.league_id != robot.team.league_id or robot.number > robots_per_team(profile):
         return "This robot does not play that match."
     return None
-
-
-def pregame_warning_text(count: int) -> str:
-    noun = "match" if count == 1 else "matches"
-    verb = "needs" if count == 1 else "will need"
-    return f"{count} {noun} today {verb} a pre-game inspection."
 
 
 def pregame_matches_today(league, *, today=None) -> int:
@@ -207,7 +65,7 @@ def pregame_matches_today(league, *, today=None) -> int:
     profile = LeagueInspection.objects.filter(league=league).first()
     profile = profile or LeagueInspection(league=league)
     profile.mode = LeagueInspection.Mode.EVERY_GAME
-    clearances = match_clearances(matches, today=today, profile=profile)
+    clearances = KIND.clearances(matches, today=today, profile=profile)
     count = 0
     for match in matches:
         for side in ("home", "away"):
@@ -218,11 +76,21 @@ def pregame_matches_today(league, *, today=None) -> int:
     return count
 
 
-class SoccerHooks:
+class SoccerOccasions(OccasionKind):
     """Soccer's occasions: the matches of a team (``match:<pk>``)."""
 
-    has_before_each = True
-    occasion_noun = "match"
+    sport = "soccer"
+    model = Match
+    noun = "match"
+    noun_plural = "matches"
+    start_field = "scheduled_start"
+    open_statuses = (Match.Status.SCHEDULED,)
+    cancelled_status = Match.Status.CANCELLED
+    order_tail = ("stage__order", "sequence", "pk")
+    select = ("stage__league__tournament", "field")
+    panel_id = "before-kickoff"
+    panel_title = "Before kick-off"
+    other_link_label = ""
     # The module registry is soccer's own page, shown as a tab of the inspection hub.
     extra_tabs = (
         ExtraTab("modules", "Modules", "soccer:inspection_modules", Cap.INSPECTION_RECORD),
@@ -235,21 +103,93 @@ class SoccerHooks:
         "js/mac_scanner.js",
         "js/module_combobox.js",
     )
+    has_scan = True
 
-    @staticmethod
-    def before_each_warning(league) -> str | None:
+    def team_q(self, team):
+        return Q(home_team=team) | Q(away_team=team)
+
+    def queryset(self):
+        return Match.objects.filter(is_bye=False)
+
+    def entries(self, match):
+        """Both sides whose team is known; a bye, or a pairing still pending, asks nothing."""
+        if match.is_bye:
+            return
+        for side in ("home", "away"):
+            team = getattr(match, f"{side}_team") if getattr(match, f"{side}_team_id") else None
+            if team is not None:
+                yield (match.pk, side), team, side
+
+    def label(self, match) -> str:
+        return f"match {match.label}"
+
+    def code(self, match) -> str:
+        return match.code
+
+    def is_next(self, match, now) -> bool:
+        return match.scheduled_start is not None and match.scheduled_start >= now
+
+    def error(self, robot, setup, match, *, correcting=False) -> str | None:
+        return pregame_match_error(robot, setup, match, correcting=correcting)
+
+    def before_each_warning(self, league) -> str | None:
         count = pregame_matches_today(league)
-        return pregame_warning_text(count) if count else None
+        return self.warning_text(count) if count else None
 
-    @staticmethod
-    def surplus_robots_url(league) -> str:
+    def surplus_robots_url(self, league) -> str:
         return reverse(
             "soccer:inspection_surplus_robots",
             kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
         )
 
-    @staticmethod
-    def robot_extras(request, robot) -> str:
+    def confirm_url(self, match) -> str:
+        return reverse(
+            "soccer:match_inspection_confirm",
+            kwargs={"slug": match.stage.league.tournament.slug, "number": match.number},
+        )
+
+    def can_confirm(self, caps) -> bool:
+        return True  # the match page's referee confirms; the view has already let them in
+
+    def clear_next(self, match) -> str:
+        return reverse(
+            "soccer:match_edit",
+            kwargs={"slug": match.stage.league.tournament.slug, "number": match.number},
+        )
+
+    def block_pill(self, block):
+        if block.blocked:
+            return "danger", f"{block.team.name} cannot play"
+        if block.warns:
+            return "warn", f"{block.team.name} not inspected"
+        return "", ""
+
+    def block_intro(self, block) -> str:
+        if block.blocked:
+            return (
+                "Every robot of this team is missing its inspection or has open conditions, so "
+                "the team cannot play until that is sorted out. A team that cannot meet them "
+                "forfeits."
+            )
+        if not block.can_play:
+            return "No robot of this team is cleared. This league only warns, so the team may still play."
+        if block.warns:
+            return (
+                "The robots below are not cleared. This league only warns, so they may still play."
+            )
+        return "Only the robots below must stay out of the match until that is sorted out."
+
+    def robot_line(self, block, robot):
+        verb = "is not cleared" if block.on_missing == "warn" else "may not play"
+        return f"Robot {robot.number} {verb}", f"({robot.reasons})", "muted"
+
+    def inspect_label(self, robot) -> str:
+        return f"Inspect robot {robot.number} now"
+
+    def clear_prompt(self, robot) -> str:
+        return f"Committee: why clear robot {robot.number}?"
+
+    def robot_extras(self, request, robot) -> str:
         """The robot's modules on the team page: attach, detach and (committee) register."""
         from django.template.loader import render_to_string
 
@@ -276,8 +216,7 @@ class SoccerHooks:
             request=request,
         )
 
-    @staticmethod
-    def scan(tournament, raw, staff) -> tuple[Robot | None, str]:
+    def scan(self, tournament, raw, staff) -> tuple[Robot | None, str]:
         """``(robot, "")`` for a module code (scanned or typed), or ``(None, why not)``."""
         from soccer.views.inspection import scanned_robot
 
@@ -288,55 +227,13 @@ class SoccerHooks:
             return None, "You do not inspect robots in that league."
         return found, ""
 
-    @staticmethod
-    def _occasion(match) -> Occasion:
-        start = match.scheduled_start
-        label = f"match {match.label}"
-        if start is not None:
-            tz = tournament_tz(match.stage.league.tournament)
-            label += f" at {start.astimezone(tz):%H:%M}"
-        return Occasion(match_occasion(match), label, start)
 
-    def next_occasion(self, team, now: datetime.datetime | None = None) -> Occasion | None:
-        now = now or timezone.now()
-        for match in upcoming_matches(team):
-            if match.scheduled_start is not None and match.scheduled_start >= now:
-                return self._occasion(match)
-        return None
+KIND = SoccerOccasions()
 
-    def occasions_today(self, team, day: datetime.date) -> list[Occasion]:
-        tz = tournament_tz(team.league.tournament)
-        start, end = day_bounds(day, tz)
-        matches = (
-            Match.objects.filter(
-                Q(home_team=team) | Q(away_team=team),
-                scheduled_start__gte=start,
-                scheduled_start__lt=end,
-                is_bye=False,
-            )
-            .exclude(status=Match.Status.CANCELLED)
-            .select_related("stage__league__tournament")
-            .order_by("scheduled_start", "pk")
-        )
-        return [self._occasion(match) for match in matches]
-
-    def occasion_label(self, key: str) -> str:
-        pk = match_pk(key)
-        match = Match.objects.filter(pk=pk).first() if pk is not None else None
-        return f"match {match.label}" if match is not None else ""
-
-    def occasion_error(self, robot, setup, key: str, *, correcting: bool = False) -> str | None:
-        pk = match_pk(key)
-        match = (
-            Match.objects.select_related("stage").filter(pk=pk).first() if pk is not None else None
-        )
-        if match is None:
-            return "That match does not exist."
-        return pregame_match_error(robot, setup, match, correcting=correcting)
-
-    def occasion_starts(self, keys) -> dict[str, datetime.datetime | None]:
-        pks = {pk: key for key in keys if (pk := match_pk(key)) is not None}
-        return {
-            pks[pk]: start
-            for pk, start in Match.objects.filter(pk__in=pks).values_list("pk", "scheduled_start")
-        }
+# The sport's own names for the shared gate, as the match page, Enter results, the referee API
+# and the tests spell them.
+match_occasion = KIND.key
+match_pk = KIND.pk
+match_clearances = KIND.clearances
+match_blocks = KIND.blocks
+match_block = KIND.block

@@ -38,6 +38,7 @@ from core.models import League, Stage, tournament_tz
 from core.nav import safe_next_url
 from core.roles import Cap, Sport
 from core.scopes import tournaments_editable_by
+from inspection.gate_views import confirm_conditions_post
 from inspection.rules import block_message
 from rescue.constants import (
     RESCUE_APP_LABEL,
@@ -61,13 +62,7 @@ from rescue.forms import (
     normalize_line_map_definition,
     normalize_maze_map_definition,
 )
-from rescue.inspection_gate import (
-    OPEN_STATUSES,
-    confirm_conditions,
-    inspection_context,
-    run_block,
-    run_blocks,
-)
+from rescue.inspection_gate import KIND
 from rescue.map_render import compose_scoresheet_page, render_line_map_png, render_maze_map_png
 from rescue.models import (
     MAP_STAGE_TYPES,
@@ -1056,7 +1051,7 @@ class RescueRunOverviewView(CapabilityRequiredMixin, StageScopedMixin, TemplateV
 
         paginator = Paginator(runs, self.paginate_by)
         page = paginator.get_page(self.request.GET.get("page"))
-        blocks = run_blocks(page.object_list)
+        blocks = KIND.blocks(page.object_list)
         for run in page.object_list:
             clearance = blocks.get(run.pk, [None])[0]
             run.inspection_pill = (
@@ -1153,7 +1148,7 @@ class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
         """The unbound form; its status and result fields are disabled while inspection blocks
         the run (a schedule-only edit stays possible)."""
         form = RescueRunForm(instance=run, stage=stage)
-        if any(b.blocked for b in run_block(run)):
+        if any(b.blocked for b in KIND.block(run)):
             for name in _PLAY_FIELDS:
                 form.fields[name].disabled = True
         return form
@@ -1174,7 +1169,7 @@ class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
                     request, self.template_name, self._context(stage, run, form), status=409
                 )
             # Asked before the form: validating it writes the posted status onto ``run``.
-            blocks = [b for b in run_block(run) if b.blocked]
+            blocks = [b for b in KIND.block(run) if b.blocked]
             form = RescueRunForm(request.POST, instance=run, stage=stage)
             if form.is_valid():
                 if blocks and _plays_run(form):
@@ -1198,7 +1193,7 @@ class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
             "run": run,
             "form": form,
             "run_version": run_version(run),
-            **inspection_context(self.staff, stage.league, run),
+            **KIND.panel(run, self.staff.caps(stage.league), next_url=self.request.path),
         }
 
 
@@ -1215,15 +1210,7 @@ class RescueRunInspectionConfirmView(
         if Cap.INSPECTION_RECORD not in caps and Cap.INSPECTION_OVERRIDE not in caps:
             raise PermissionDenied
         run = get_object_or_404(RescueRun, pk=self.kwargs["run_pk"], stage=stage)
-        ids = [pk for pk in request.POST.getlist("condition") if pk.isdecimal()]
-        if run.status not in OPEN_STATUSES:
-            messages.error(request, "Conditions can only be confirmed before the run is played.")
-        elif not ids:
-            messages.error(request, "Tick the conditions that have been met.")
-        else:
-            confirmed = confirm_conditions(run, ids, user=request.user, via="web")
-            noun = "condition" if confirmed == 1 else "conditions"
-            messages.success(request, f"Confirmed {confirmed} {noun}.")
+        confirm_conditions_post(request, KIND, run)
         return redirect(
             safe_next_url(request)
             or reverse(

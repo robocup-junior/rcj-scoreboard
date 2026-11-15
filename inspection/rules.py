@@ -243,6 +243,7 @@ def occasion_clearances(requests) -> dict:
         if req.profile is None:
             out[req.key] = TeamClearance(req.team, None, req.date, (), req.side, req.occasion)
             continue
+        hooks = hooks_for(req.sport)
         out[req.key] = TeamClearance(
             req.team,
             req.mode,
@@ -256,9 +257,8 @@ def occasion_clearances(requests) -> dict:
             req.side,
             req.occasion,
             req.profile.on_missing,
-            getattr(hooks_for(req.sport), "occasion_noun", "match"),
-            robots_per_team(req.profile) == 1
-            and getattr(hooks_for(req.sport), "names_single_robot", False),
+            hooks.noun if hooks else "match",
+            robots_per_team(req.profile) == 1 and bool(hooks and hooks.names_single_robot),
         )
     return out
 

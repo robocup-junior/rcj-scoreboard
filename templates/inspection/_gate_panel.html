@@ -1,0 +1,56 @@
+{% comment %}The gate on one occasion (a match, a run): per robot that is not cleared, why, the open
+inspection conditions to confirm and the committee's Clear. Context: ``gate`` from
+``OccasionKind.panel``.{% endcomment %}
+{% if gate.rows %}
+  <div class="panel mb-3" id="{{ gate.id }}">
+    <div class="panel-head">
+      <div class="panel-title">{{ gate.title }}</div>
+      {% for row in gate.rows %}{% if row.pill_text %}<span class="pill {{ row.pill_class }}">{{ row.pill_text }}</span>{% endif %}{% endfor %}
+    </div>
+    <div class="panel-body">
+      {% for row in gate.rows %}
+        {% if row.intro %}
+          <h3 class="h6">{{ row.block.team.name }}</h3>
+          <p class="muted">{{ row.intro }}</p>
+        {% endif %}
+        {% for item in row.robots %}
+          {% with robot=item.robot %}
+          <form method="post" class="mb-3" action="{{ gate.confirm_url }}">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ gate.next_url }}">
+            <p class="mb-2">
+              <strong>{{ item.headline }}</strong>
+              <span class="{{ item.tail_class }}">{{ item.tail }}</span>
+              {% if item.inspect_now %}
+                <a class="btn btn-sm btn-outline-primary ms-2" href="{% url 'inspection:team' slug=tournament.slug team_pk=row.block.team.pk %}?robot={{ robot.number }}&amp;new=1&amp;occasion={{ gate.occasion }}">{{ item.inspect_label }}</a>
+              {% elif gate.can_inspect and gate.other_link_label %}
+                <a class="btn btn-sm btn-outline-primary ms-2" href="{% url 'inspection:team' slug=tournament.slug team_pk=row.block.team.pk %}">{{ gate.other_link_label }}</a>
+              {% endif %}
+            </p>
+            {% for condition in robot.open_conditions %}
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" name="condition" value="{{ condition.pk }}"
+                       id="cond-{{ condition.pk }}"{% if condition.met_at %} checked disabled{% endif %}>
+                <label class="form-check-label" for="cond-{{ condition.pk }}">{{ condition.text }}{% if condition.met_at %} <span class="pill ok" data-met>{{ condition.met_text }}</span>{% endif %}</label>
+              </div>
+            {% endfor %}
+            {% if robot.open_conditions and gate.can_confirm %}<button type="submit" class="btn btn-sm btn-primary mt-2">Confirm ticked conditions</button>{% endif %}
+          </form>
+          {% if gate.can_clear and robot.open_conditions %}
+            <form method="post" class="photo-upload-row mb-3"
+                  action="{% url 'inspection:robot_clear' slug=tournament.slug team_pk=row.block.team.pk %}">
+              {% csrf_token %}
+              <input type="hidden" name="robot" value="{{ robot.number }}">
+              <input type="hidden" name="inspection" value="{{ robot.inspection.pk }}">
+              <input type="hidden" name="next" value="{{ gate.clear_next }}">
+              <input type="text" name="clear_note" class="form-control" required maxlength="500"
+                     placeholder="{{ item.clear_prompt }}" aria-label="{{ item.clear_prompt }}">
+              <button type="submit" class="btn btn-sm btn-outline-primary">Clear</button>
+            </form>
+          {% endif %}
+          {% endwith %}
+        {% endfor %}
+      {% endfor %}
+    </div>
+  </div>
+{% endif %}

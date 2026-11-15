@@ -7,13 +7,13 @@ import pytest
 from core.tests.factories import TeamFactory
 from inspection.models import Inspection
 from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
-from soccer.inspection_gate import SoccerHooks, match_key, match_occasion, match_pk
+from soccer.inspection_gate import KIND, match_occasion, match_pk
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db
 
-HOOKS = SoccerHooks()
+HOOKS = KIND
 
 
 @pytest.fixture
@@ -37,7 +37,7 @@ def test_match_occasion_and_match_pk_round_trip(stage, team):
     key = match_occasion(match)
     assert key == f"match:{match.pk}"
     assert match_pk(key) == match.pk
-    assert match_key(match) == key and match_key(None) is None
+    assert KIND.get(key).pk == match.pk and KIND.get("run:1") is None
 
 
 @pytest.mark.parametrize("key", ["", "run:3", "match:", "match:abc"])

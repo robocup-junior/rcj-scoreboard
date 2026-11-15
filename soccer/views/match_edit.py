@@ -25,6 +25,7 @@ from core.audit import log_change
 from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin
 from core.models import League
 from core.roles import Cap, Sport
+from inspection.gate_views import confirm_conditions_post
 from inspection.notices import notices_for_league
 from inspection.rules import block_message
 from soccer import publishing
@@ -44,7 +45,7 @@ from soccer.assignments import (
     set_pinned,
 )
 from soccer.forms import MatchResultForm
-from soccer.inspection_gate import confirm_conditions, match_block
+from soccer.inspection_gate import KIND
 from soccer.models import Match, MatchCapabilityToken, MatchReferee, Referee
 from soccer.permissions import can_edit_match
 from soccer.scoring import result_warnings, unconfirmed
@@ -190,12 +191,10 @@ class MatchEditView(MatchEditAccessMixin, View):
                 revoked_at__isnull=True, expires_at__gt=timezone.now()
             ).exists()
         )
-        context["inspection_blocks"] = match_block(match)
+        context.update(KIND.panel(match, context["caps"], next_url=self.edit_url(match)))
         context["inspection_notices"] = (
             notices_for_league(match.stage.league) if match.status == Match.Status.SCHEDULED else []
         )
-        context["can_inspect"] = Cap.INSPECTION_RECORD in context["caps"]
-        context["can_clear_conditions"] = Cap.INSPECTION_OVERRIDE in context["caps"]
         context["revocable_app_tokens_text"] = SimpleLazyObject(
             lambda: _revocable_tokens_text(match)
         )
@@ -318,7 +317,7 @@ class MatchEditView(MatchEditAccessMixin, View):
             )
             return render(request, "soccer/match_edit.html", context)
         # Informational only: scores are never refused for an inspection (forfeits stay possible).
-        blocks = match_block(match) if completing else []
+        blocks = KIND.block(match) if completing else []
         if device_time_raw is None:
             device_time_raw = request.POST.get("device_submitted_at")
         payload = self._build_payload(
@@ -709,13 +708,5 @@ class MatchInspectionConfirmView(TournamentLockedPostMixin, MatchEditAccessMixin
 
     def locked_post(self, request, *args, **kwargs):
         match = self.get_match()
-        ids = [pk for pk in request.POST.getlist("condition") if re.fullmatch("[0-9]+", pk)]
-        if match.status != Match.Status.SCHEDULED:
-            messages.error(request, "Conditions can only be confirmed before the match is played.")
-        elif not ids:
-            messages.error(request, "Tick the conditions that have been met.")
-        else:
-            confirmed = confirm_conditions(match, ids, user=request.user, via="web")
-            noun = "condition" if confirmed == 1 else "conditions"
-            messages.success(request, f"Confirmed {confirmed} {noun}.")
+        confirm_conditions_post(request, KIND, match)
         return redirect(self.edit_url(match))

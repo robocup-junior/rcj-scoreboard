@@ -270,21 +270,21 @@ TAGS: dict[str, Tags] = {
         leagues=("robot__team__league_id", "team__league_id"),
         teams=("robot__team_id", "team_id"),
         contextual=True,
-        write_context="soccer.activity_context:photo_context",
+        write_context="inspection.activity_context:photo_context",
     ),
     "inspection.Inspection": Tags(
         GAMEPLAY,
         leagues=("robot__team__league_id",),
         teams=("robot__team_id",),
         contextual=True,
-        write_context="soccer.activity_context:inspection_context",
+        write_context="inspection.activity_context:inspection_context",
     ),
     "inspection.InspectionResult": Tags(
         GAMEPLAY,
         leagues=("inspection__robot__team__league_id",),
         teams=("inspection__robot__team_id",),
         contextual=True,
-        write_context="soccer.activity_context:result_context",
+        write_context="inspection.activity_context:result_context",
     ),
     # A module is setup, but one assigned or replaced during a game also involves the match.
     "soccer.Module": Tags(
@@ -301,7 +301,7 @@ TAGS: dict[str, Tags] = {
         leagues=("inspection__robot__team__league_id",),
         teams=("inspection__robot__team_id",),
         contextual=True,
-        write_context="soccer.activity_context:condition_context",
+        write_context="inspection.activity_context:condition_context",
     ),
     "inspection.InspectionPoint": Tags(SETUP, leagues=("league_id",)),
     "inspection.ChecklistTemplate": _none(

@@ -11,5 +11,5 @@ class RescueConfig(AppConfig):
             inspection_gate,
         )
 
-        register("rescue", inspection_gate.RescueHooks())
-        inspection_gate.connect_signals()
+        register("rescue", inspection_gate.KIND)
+        inspection_gate.KIND.connect_signals()

@@ -47,6 +47,7 @@ from inspection.sports import (
     hooks_for,
     occasion_error,
     occasion_label,
+    page_scripts,
     robot_extras,
 )
 from inspection.status import point_status
@@ -282,7 +283,7 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
             photo_max_bytes=ROBOT_PHOTO_MAX_BYTES,
             photo_max_mb=ROBOT_PHOTO_MAX_BYTES // (1024 * 1024),
             today=today,
-            scripts=getattr(hooks_for(self.league.league_type), "page_scripts", ()),
+            scripts=page_scripts(self.league.league_type),
             **kwargs,
         )
 

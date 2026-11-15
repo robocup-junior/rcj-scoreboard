@@ -19,7 +19,7 @@ from core.ratelimit import client_ip
 from inspection.notices import notices_for_league
 from inspection.rules import block_message
 from inspection.service import robots_per_team
-from soccer.inspection_gate import confirm_conditions, match_block, match_clearances
+from soccer.inspection_gate import KIND, match_block, match_clearances
 from soccer.models import Match, MatchCapabilityToken, Module, ResultSubmission
 from soccer.scheduling import effective_match_timing
 from soccer.scoring import result_warnings
@@ -337,7 +337,7 @@ class MatchConditionsAPIView(View):
                 match.refresh_from_db()
                 if match.status != Match.Status.SCHEDULED:
                     return _json(409, ok=False, reason="terminal")
-                confirmed = confirm_conditions(match, ids, user=token.created_by, via="app")
+                confirmed = KIND.confirm_conditions(match, ids, user=token.created_by, via="app")
         except TournamentArchived:
             return _json(423, ok=False, reason="archived")
         return _json(200, ok=True, confirmed=confirmed, **_block_payload(match))

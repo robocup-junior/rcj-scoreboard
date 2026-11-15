@@ -12,12 +12,14 @@ from core.tests.factories import TeamFactory, TournamentFactory
 from inspection.models import Inspection, InspectionCondition
 from inspection.sports import hooks_for
 from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
-from rescue.inspection_gate import run_occasion
+from rescue.inspection_gate import KIND
 from rescue.models import RescueRun
 from rescue.tests.test_judging_simulation import _judge_url, _simulation_run, _simulation_stage
 from rescue.tests.test_views import _member, _staff
 
 pytestmark = pytest.mark.django_db
+
+run_occasion = KIND.key
 
 
 def _setup(on_missing="warn", mode="every_game"):
@@ -243,3 +245,19 @@ def test_deleting_a_run_marks_its_inspections_removed_with_run():
         content_type__model="inspection", object_pk=str(pk), action=LogEntry.Action.DELETE
     ).get()
     assert entry.additional_data["removed_with"] == "run"
+
+
+def test_a_pre_run_inspection_is_gameplay_and_names_its_run_in_the_log():
+    from auditlog.models import LogEntry
+
+    _tournament, _stage, team, run = _setup()
+    robot = RobotFactory(team=team, number=1)
+    inspection = InspectionFactory(robot=robot, occasion=run_occasion(run))
+    entry = LogEntry.objects.filter(
+        content_type__model="inspection",
+        object_pk=str(inspection.pk),
+        action=LogEntry.Action.CREATE,
+    ).get()
+    assert entry.additional_data["context"] == "gameplay"
+    assert entry.additional_data["involves"]["match_id"] == run.pk
+    assert entry.additional_data["involves"]["match_code"] == "run 1"
