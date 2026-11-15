@@ -13,11 +13,6 @@ tournament_urls = [
         checklist_views.ChecklistEditView.as_view(),
         name="checklist_edit",
     ),
-    path(
-        "inspection/checklists/<int:pk>/delete/",
-        checklist_views.ChecklistDeleteView.as_view(),
-        name="checklist_delete",
-    ),
     path("inspection/setup/", setup_views.InspectionSetupView.as_view(), name="setup"),
     # The team page: robots, photos, history and the form, for every sport.
     path("inspection/teams/<int:team_pk>/", team_views.TeamView.as_view(), name="team"),

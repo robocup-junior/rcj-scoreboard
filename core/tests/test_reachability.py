@@ -217,10 +217,6 @@ UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
         ("onstage.committee-private", "onstage.committee-public"),
         "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
     ),
-    "inspection:checklist_delete": (
-        ("onstage.committee-private", "onstage.committee-public"),
-        "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
-    ),
     "inspection:setup": (
         ("onstage.committee-private", "onstage.committee-public"),
         "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",

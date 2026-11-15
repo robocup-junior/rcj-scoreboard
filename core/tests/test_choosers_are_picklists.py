@@ -155,7 +155,6 @@ NOT_ENTITY: dict[str, str] = {
     "tpl:templates/field/type_delete.html:move_to": "W3-FU-6 FU6-ADDED-RECORDS, tentatively accepted 2026-11-10",
     "tpl:templates/inspection/setup.html:checklist": "W3-FU-6 FU6-ADDED-RECORDS, tentatively accepted 2026-11-10",
     "tpl:templates/inspection/setup.html:existing": "W3-FU-6 FU6-ADDED-RECORDS, tentatively accepted 2026-11-10",
-    "tpl:templates/inspection/checklist_delete.html:replacement": "W3-FU-6 FU6-ADDED-RECORDS, tentatively accepted 2026-11-10",
     "tpl:templates/inspection/team_record.html:checklist": "IN-04 Q36: the user chose a dropdown of the checklists to compare with, 2026-11-14 (the texts name leagues, not the values)",
     "tpl:templates/team/contact_kind_delete.html:move_to": "W3-FU-6 FU6-ADDED-RECORDS, tentatively accepted 2026-11-10",
     "tpl:templates/inspection/setup.html:moment": "W3-FU-6 FU6-ADDED-SETTINGS, tentatively accepted 2026-11-10",

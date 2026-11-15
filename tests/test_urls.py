@@ -73,7 +73,6 @@ EXPECTED_GATES = {
         "inspection:hub",
         "inspection:checklists",
         "inspection:checklist_edit",
-        "inspection:checklist_delete",
     },
     "CapabilityRequiredMixin(LEAGUE_CONFIGURE)": {
         "tournament:todo_dismiss",

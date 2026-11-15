@@ -49,18 +49,9 @@ def test_committee_changes_only_its_own_sports_live_checklist(
             "inspection:checklist_edit", kwargs={"slug": tournament.slug, "pk": checklist.pk}
         )
         posted = editor_data(checklist, edits={item.key: {"label": "Changed by this committee"}})
-        replacement = None
     else:
-        replacement = seed_checklist(
-            tournament,
-            "vision" if target_sport == "soccer" else "rescue_line",
-            f"{target_sport} replacement",
-        )
-        url = reverse(
-            "inspection:checklist_delete",
-            kwargs={"slug": tournament.slug, "pk": checklist.pk},
-        )
-        posted = {"replacement": replacement.pk}
+        url = reverse("inspection:checklists", kwargs={"slug": tournament.slug})
+        posted = {"action": "delete", "checklist": checklist.pk}
     response = client.post(url, posted)
     checklist.refresh_from_db()
     point.refresh_from_db()
@@ -70,8 +61,8 @@ def test_committee_changes_only_its_own_sports_live_checklist(
         if operation == "edit":
             assert item.label == "Changed by this committee" and not checklist.archived
             assert point.checklist_id == checklist.pk
-        else:
-            assert checklist.archived and point.checklist_id == replacement.pk
+        else:  # a checklist that a league uses is not deleted: it is changed on the Setup tab
+            assert not checklist.archived and point.checklist_id == checklist.pk
     else:
         assert response.status_code in (403, 404), (
             f"opposite-sport POST returned {response.status_code}; label changed={item.label != label_before}; "
@@ -137,15 +128,15 @@ def test_shared_mutation_needs_every_attached_league_including_inactive(
     version = checklist.current_version()
     item = checklist.items.first()
     before = item.label
-    replacement = seed_checklist(tournament, "vision", "Replacement")
     client.force_login(make_caller(role, tournament))
-    name = "checklist_edit" if operation == "edit" else "checklist_delete"
-    path = reverse(f"inspection:{name}", kwargs={"slug": tournament.slug, "pk": checklist.pk})
-    data = (
-        editor_data(checklist, edits={item.key: {"label": "Changed"}})
-        if operation == "edit"
-        else {"replacement": replacement.pk}
-    )
+    if operation == "edit":
+        path = reverse(
+            "inspection:checklist_edit", kwargs={"slug": tournament.slug, "pk": checklist.pk}
+        )
+        data = editor_data(checklist, edits={item.key: {"label": "Changed"}})
+    else:
+        path = reverse("inspection:checklists", kwargs={"slug": tournament.slug})
+        data = {"action": "delete", "checklist": checklist.pk}
     response = client.post(path, data)
     item.refresh_from_db()
     checklist.refresh_from_db()
@@ -155,11 +146,9 @@ def test_shared_mutation_needs_every_attached_league_including_inactive(
         assert response.status_code == 302
         if operation == "edit":
             assert item.label == "Changed" and not checklist.archived
-        else:
-            assert (
-                checklist.archived
-                and own_point.checklist_id == other_point.checklist_id == replacement.pk
-            )
+        else:  # an active point uses it: refused, whatever the inactive one says
+            assert not checklist.archived
+            assert own_point.checklist_id == other_point.checklist_id == checklist.pk
     else:
         assert response.status_code in (403, 404)
         assert item.label == before and not checklist.archived
@@ -181,13 +170,14 @@ def test_an_unused_checklist_needs_the_capability_in_its_own_sport(
     item = add_item(checklist, label="Unused item", kind="bool")
     version = checklist.current_version()
     client.force_login(make_caller(role, tournament))
-    name = "checklist_edit" if operation == "edit" else "checklist_delete"
-    path = reverse(f"inspection:{name}", kwargs={"slug": tournament.slug, "pk": checklist.pk})
-    data = (
-        editor_data(checklist, edits={item.key: {"label": "Editable unused"}})
-        if operation == "edit"
-        else {}
-    )
+    if operation == "edit":
+        path = reverse(
+            "inspection:checklist_edit", kwargs={"slug": tournament.slug, "pk": checklist.pk}
+        )
+        data = editor_data(checklist, edits={item.key: {"label": "Editable unused"}})
+    else:
+        path = reverse("inspection:checklists", kwargs={"slug": tournament.slug})
+        data = {"action": "delete", "checklist": checklist.pk}
     response = client.post(path, data)
     item.refresh_from_db()
     checklist.refresh_from_db()

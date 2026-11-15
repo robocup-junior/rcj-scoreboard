@@ -1,9 +1,11 @@
 """Browser checks for the hub's Checklists tab and the checklist editor (W3-C2)."""
 
+import re
+
 from playwright.sync_api import expect
 
 from inspection.checklists import seed_checklist
-from inspection.models import ChecklistTemplate, Inspection, InspectionPoint, LeagueInspection
+from inspection.models import ChecklistTemplate, Inspection, LeagueInspection
 from inspection.tests.factories import InspectionPointFactory
 
 
@@ -110,19 +112,25 @@ def test_versions_v1_then_v2_and_old_record_keeps_v1(host_page, smoke):
     assert sorted(Inspection.objects.values_list("checklist_version__number", flat=True)) == [1, 2]
 
 
-def test_delete_with_replacement(host_page, smoke):
+def test_an_in_use_checklist_points_to_the_setup_tab(host_page, smoke):
     page = host_page
     old = seed_checklist(smoke.tournament, "infrared", "Old")
-    seed_checklist(smoke.tournament, "vision", "New")
     LeagueInspection.objects.create(league=smoke.league)
-    point = InspectionPointFactory(league=smoke.league, checklist=old)
+    InspectionPointFactory(league=smoke.league, checklist=old)
     _list(page, smoke)
-    # In use: the list's Delete is off; the way out is the page of the leagues that use it.
-    expect(_row(page, old).get_by_role("button", name="Delete")).to_be_disabled()
-    _row(page, old).get_by_role("link", name="Switch leagues and delete").click()
-    expect(page.locator("[data-delete-dialog]")).to_contain_text('Delete "Old"?')
-    page.select_option('select[name="replacement"]', label="New")
-    page.get_by_role("button", name="Delete and switch 1 league").click()
-    point.refresh_from_db()
-    assert point.checklist.name == "New"
-    assert InspectionPoint.objects.count() == 1
+    row = _row(page, old)
+    expect(row.get_by_role("button", name="Delete")).to_be_disabled()
+    expect(row).to_contain_text("change it on the Setup tab")
+    row.get_by_role("link", name="Setup tab").click()
+    expect(page).to_have_url(re.compile(r"/inspection/setup/\?sport=soccer"))
+
+
+def test_an_unused_checklist_is_deleted_after_the_dialog(host_page, smoke):
+    page = host_page
+    unused = seed_checklist(smoke.tournament, "infrared", "Spare")
+    _list(page, smoke)
+    _row(page, unused).get_by_role("button", name="Delete").click()
+    page.locator(".rcj-dialog").get_by_role("button", name="Delete the checklist").click()
+    expect(_row(page, unused)).to_have_count(0)
+    unused.refresh_from_db()
+    assert unused.archived

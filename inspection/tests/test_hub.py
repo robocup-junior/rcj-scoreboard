@@ -238,8 +238,9 @@ def test_a_rescue_committee_cannot_reach_the_soccer_checklists(
     assert committee.get(url("inspection:checklist_edit", tournament, pk=rescue_list.pk)).context[
         "can_change"
     ]
-    delete = url("inspection:checklist_delete", tournament, pk=soccer_list.pk)
-    assert committee.post(delete, {}).status_code == 403
+    listing = url("inspection:checklists", tournament)
+    refused = committee.post(listing, {"action": "delete", "checklist": soccer_list.pk})
+    assert refused.status_code == 403
 
 
 def test_a_rescue_committee_cannot_create_or_copy_a_soccer_checklist(

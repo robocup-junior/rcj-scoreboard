@@ -418,10 +418,20 @@ def test_the_version_row_keeps_the_criteria_through_every_edit_and_the_delete_fl
     save(world.inspector2, world.team, SECOND)
     assert ChecklistVersion.objects.filter(checklist=world.checklist).count() >= 2
 
-    # Deleted through the delete flow (INS-17): "No inspections" for the leagues that used it.
+    # Deleted from the Checklists tab once no point uses it: the Setup tab switched the point off.
     resp = world.host.post(
-        url("inspection_checklist_delete", world.tournament, pk=world.checklist.pk),
-        {"replacement": "none"},
+        reverse("inspection:setup", kwargs={"slug": world.tournament.slug}),
+        {
+            "action": "remove_point",
+            "league": world.league.abbrev,
+            "point": InspectionPoint.objects.get(league=world.league).pk,
+            "confirm": "1",
+        },
+    )
+    assert resp.status_code == 302, resp.content[:300]
+    resp = world.host.post(
+        url("inspection_checklists", world.tournament),
+        {"action": "delete", "checklist": world.checklist.pk},
     )
     assert resp.status_code == 302, resp.content[:300]
     world.checklist.refresh_from_db()

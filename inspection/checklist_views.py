@@ -10,7 +10,6 @@ from django.core.exceptions import PermissionDenied
 from django.db.models import Count, Max
 from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect
-from django.template.defaultfilters import pluralize
 from django.urls import reverse
 from django.views.generic import TemplateView
 
@@ -28,7 +27,7 @@ from core.saved_filters import (
 from inspection import checklists as lists
 from inspection.editor import ChecklistEditor
 from inspection.hub import InspectionScopeMixin, InspectionTabMixin
-from inspection.models import ChecklistTemplate, Inspection, InspectionPoint
+from inspection.models import ChecklistTemplate, InspectionPoint
 from inspection.nav import CHECKLISTS_LIST, HUB_SPORTS
 from inspection.templates_lib import copy_to_tournament, library_rows, update_from_library
 
@@ -107,12 +106,10 @@ class ChecklistListView(_Base, InspectionTabMixin):
     def in_use(self, checklist):
         """What stops ``checklist`` from being deleted ("" when nothing does)."""
         users = lists.used_by(checklist)
-        if users:
-            named = f" ({', '.join(users)})" if len(users) <= MAX_LEAGUES_NAMED else ""
-            return f"In use by {len(users)} league{'s' if len(users) != 1 else ''}{named}"
-        if InspectionPoint.objects.filter(checklist=checklist).exists():
-            return "Used by switched-off points"
-        return ""
+        if not users:
+            return ""
+        named = f" ({', '.join(users)})" if len(users) <= MAX_LEAGUES_NAMED else ""
+        return f"In use by {len(users)} league{'s' if len(users) != 1 else ''}{named}"
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -250,7 +247,7 @@ class ChecklistListView(_Base, InspectionTabMixin):
         if used:
             messages.error(request, f"{checklist.name} cannot be deleted: {used}.")
         else:
-            lists.archive_checklist(checklist, None, no_inspections=False)
+            lists.archive_checklist(checklist)
             messages.success(request, f"Deleted {checklist.name}.")
         return redirect(self.list_url())
 
@@ -270,11 +267,6 @@ class ChecklistEditView(_Base):
             users=lists.used_by(checklist),
             update_source=checklist.source,
             cancel_url=self.list_url(),
-            delete_url=reverse(
-                "inspection:checklist_delete",
-                kwargs={"slug": self.tournament.slug, "pk": checklist.pk},
-            )
-            + self.sport_query(),
         )
         return ctx
 
@@ -293,66 +285,4 @@ class ChecklistEditView(_Base):
             return self.render_to_response(context, status=400)
         editor.save()
         messages.success(request, f"Saved {editor.name}.")
-        return redirect(self.list_url())
-
-
-class ChecklistDeleteView(_Base):
-    """Delete a checklist that leagues use: they switch to another checklist or to none."""
-
-    template_name = "inspection/checklist_delete.html"
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        checklist = self.checklist()
-        ctx["can_change"] = lists.can_change(checklist, self.staff)
-        point_rows = list(
-            InspectionPoint.objects.filter(checklist=checklist, active=True).select_related(
-                "league"
-            )
-        )
-        records = Inspection.objects.filter(checklist_version__checklist=checklist).count()
-        users = lists.used_by(checklist)
-        ctx.update(
-            checklist=checklist,
-            users=users,
-            disabled_points=[
-                {"name": point.name, "league": point.league.abbrev} for point in point_rows
-            ],
-            show_league=len(users) > 1,
-            records=records,
-            others=ChecklistTemplate.objects.filter(tournament=self.tournament, archived=False)
-            .exclude(pk=checklist.pk)
-            .order_by("sport", "name"),
-            in_use=bool(point_rows) or InspectionPoint.objects.filter(checklist=checklist).exists(),
-            error=kwargs.get("error", ""),
-        )
-        return ctx
-
-    def locked_post(self, request, *args, **kwargs):
-        checklist = self.checklist()
-        self.require_change(checklist)
-        replacement = None
-        raw = request.POST.get("replacement", "")
-        no_inspections = raw == "none"
-        if raw and not no_inspections:
-            replacement = get_object_or_404(
-                ChecklistTemplate,
-                pk=int(raw) if raw.isdigit() else 0,
-                tournament=self.tournament,
-                archived=False,
-            )
-        try:
-            switched = lists.archive_checklist(
-                checklist, replacement, no_inspections=no_inspections
-            )
-        except ValueError as exc:
-            return self.render_to_response(self.get_context_data(error=str(exc)), status=400)
-        text = f"Deleted {checklist.name}."
-        if switched and no_inspections:
-            verb = "has" if switched == 1 else "have"
-            text += f" {switched} league{pluralize(switched)} now {verb} No inspections."
-        elif switched:
-            verb = "uses" if switched == 1 else "use"
-            text += f" {switched} league{pluralize(switched)} now {verb} {replacement}."
-        messages.success(request, text)
         return redirect(self.list_url())

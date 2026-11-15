@@ -413,7 +413,6 @@ CAPABILITIES = {
     "soccer:dashboard_jump_to_match": CapabilityRule(Cap.RESULTS_ENTER, SOCCER),
     "inspection:checklists": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
     "inspection:checklist_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
-    "inspection:checklist_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
     # The team page and its photos are shared by both sports; the capability is read in the team's league.
     "inspection:team": CapabilityRule(Cap.INSPECTION_RECORD, "league"),
     "inspection:robot_clear": CapabilityRule(Cap.INSPECTION_OVERRIDE, "league"),
@@ -604,7 +603,6 @@ NEEDS_HUB_SPORT = frozenset(
     {
         "inspection:checklists",
         "inspection:checklist_edit",
-        "inspection:checklist_delete",
         "inspection:setup",
     }
 )
@@ -628,7 +626,6 @@ OBJECT_SPORT_403: dict[str, tuple[Cap, str | None]] = {
 # open, changing one does not.
 OBJECT_SPORT_403_ON_POST: dict[str, tuple[Cap, str | None]] = {
     "inspection:checklist_edit": (Cap.LEAGUE_CONFIGURE, None),
-    "inspection:checklist_delete": (Cap.LEAGUE_CONFIGURE, None),
 }
 
 # Views whose URL carries a credential (a key or a signed-in team) instead of a role: no

@@ -21,11 +21,6 @@
         <button type="button" class="btn btn-outline-secondary" data-open-dialog="update-from-library">Update from the library</button>
       </div>
       {% endif %}
-      {% if delete_url %}
-      <div>
-        <a class="btn btn-outline-danger" href="{{ delete_url }}">Delete the checklist</a>
-      </div>
-      {% endif %}
     </div>
     {% if update_source and can_change %}<p class="muted mt-3 mb-0">Update from the library replaces the items and the photos with the current ones of {{ update_source.name }}.</p>{% endif %}
 

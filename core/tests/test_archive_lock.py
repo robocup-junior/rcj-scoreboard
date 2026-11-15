@@ -185,7 +185,6 @@ LOCKED = frozenset(
         "documents:tournament_type_update",
         "inspection:checklists",
         "inspection:checklist_edit",
-        "inspection:checklist_delete",
         "tournament:field_detail",
         "tournament:field_detail_all",
         "tournament:edit",

@@ -72,8 +72,7 @@
             </form>
             {% if row.in_use %}
               <span title="{{ row.in_use }}"><button type="button" class="btn btn-sm btn-outline-danger" disabled aria-label="Delete {{ c.name }} ({{ row.in_use }})">Delete</button></span>
-              <span class="muted small">{{ row.in_use }}</span>
-              {% if row.users %}<a class="small" href="{% url 'inspection:checklist_delete' slug=tournament.slug pk=c.pk %}{% if sport %}?sport={{ sport }}{% endif %}">Switch leagues and delete</a>{% endif %}
+              <span class="muted small">{{ row.in_use }} &middot; change it on the <a href="{% url 'inspection:setup' slug=tournament.slug %}{% if sport %}?sport={{ sport }}{% endif %}">Setup tab</a></span>
             {% elif row.can_change %}
               <form method="post" class="d-inline" data-confirm="Delete {{ c.name }}? Recorded inspections keep the version they were made against." data-confirm-label="Delete the checklist" data-confirm-danger>{% csrf_token %}
                 <input type="hidden" name="action" value="delete">
@@ -81,7 +80,7 @@
                 <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
               </form>
             {% else %}
-              <a class="btn btn-sm btn-outline-danger" href="{% url 'inspection:checklist_delete' slug=tournament.slug pk=c.pk %}{% if sport %}?sport={{ sport }}{% endif %}">Delete</a>
+              <span title="You do not configure every league that uses it"><button type="button" class="btn btn-sm btn-outline-danger" disabled aria-label="Delete {{ c.name }} (you may not change it)">Delete</button></span>
             {% endif %}
             {% endif %}
           </td>
