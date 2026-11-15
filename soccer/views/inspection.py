@@ -108,18 +108,14 @@ def scanned_robot(tournament, raw):
 
 class _RobotScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
     """Resolve the URL's robot within this league's profile; anything foreign 404s. Modules are
-    soccer's: another sport's league 404s, whoever the caller is."""
+    soccer's: another sport's league 404s for whoever passes the capability gate."""
 
     required_caps = Cap.INSPECTION_RECORD
 
-    @cached_property
-    def league(self) -> League:
-        return get_object_or_404(
-            League,
-            tournament=self.tournament,
-            abbrev=self.kwargs.get("abbrev", "").upper(),
-            league_type=League.Type.SOCCER,
-        )
+    def post(self, request, *args, **kwargs):
+        if self.league.league_type != League.Type.SOCCER:
+            raise Http404("Modules are for soccer leagues.")
+        return self.write(request, *args, **kwargs)
 
     @cached_property
     def profile(self):
@@ -154,7 +150,7 @@ class RobotModuleRegisterView(_RobotScopedMixin, View):
 
     required_caps = Cap.SOCCER_MODULES_MANAGE
 
-    def post(self, request, *args, **kwargs):
+    def write(self, request, *args, **kwargs):
         form = ModuleForm(request.POST, tournament=self.tournament)
         if not form.is_valid():
             messages.error(request, f"Could not register module: {form_error_text(form)}")
@@ -170,7 +166,7 @@ class RobotModuleRegisterView(_RobotScopedMixin, View):
 
 
 class RobotModuleAttachView(_RobotScopedMixin, View):
-    def post(self, request, *args, **kwargs):
+    def write(self, request, *args, **kwargs):
         module = get_object_or_404(
             Module, pk=request.POST.get("module_pk"), tournament=self.tournament, robot__isnull=True
         )
@@ -181,7 +177,7 @@ class RobotModuleAttachView(_RobotScopedMixin, View):
 
 
 class RobotModuleDetachView(_RobotScopedMixin, View):
-    def post(self, request, *args, **kwargs):
+    def write(self, request, *args, **kwargs):
         module = get_object_or_404(Module, pk=self.kwargs["module_pk"], robot=self.robot)
         module.robot = None
         module.save()

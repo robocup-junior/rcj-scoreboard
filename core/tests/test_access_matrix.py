@@ -1522,8 +1522,7 @@ def test_tournament_routes_by_caller(kind, public, settings, tmp_path):
 _WRONG_ABBREV_HANDLER_STATUS = {
     "soccer:league_next_matches": {"GET": 200},  # an empty public display
     "soccer:league_standings": {"GET": 200},  # an empty public league page
-    # Invalid forms redirect before resolving the robot; valid bodies are tested below.
-    "soccer:robot_module_register": {"POST": 302},
+    # robot_module_register is a soccer-only route: a rescue league's abbreviation is a 404.
 }
 
 
