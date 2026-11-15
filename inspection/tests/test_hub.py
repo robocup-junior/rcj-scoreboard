@@ -230,13 +230,16 @@ def test_a_rescue_committee_cannot_reach_the_soccer_checklists(
     assert committee.get(url("inspection:checklists", tournament, "soccer")).status_code == 403
     mine = committee.get(url("inspection:checklists", tournament))
     assert [r["checklist"].name for r in mine.context["checklists"]] == ["Maze"]
-    for target, status in ((soccer_list, 403), (rescue_list, 200)):
-        edit = url("inspection:checklist_edit", tournament, pk=target.pk)
-        assert committee.get(edit).status_code == status
-    assert (
-        committee.get(url("inspection:checklist_delete", tournament, pk=soccer_list.pk)).status_code
-        == 403
-    )
+    soccer_edit = url("inspection:checklist_edit", tournament, pk=soccer_list.pk)
+    # Reading another sport's checklist stays open (to copy or assign it); changing it does not.
+    page = committee.get(soccer_edit)
+    assert page.status_code == 200 and page.context["can_change"] is False
+    assert committee.post(soccer_edit, {}).status_code == 403
+    assert committee.get(url("inspection:checklist_edit", tournament, pk=rescue_list.pk)).context[
+        "can_change"
+    ]
+    delete = url("inspection:checklist_delete", tournament, pk=soccer_list.pk)
+    assert committee.post(delete, {}).status_code == 403
 
 
 def test_a_rescue_committee_cannot_create_or_copy_a_soccer_checklist(
