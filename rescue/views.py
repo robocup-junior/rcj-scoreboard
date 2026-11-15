@@ -1106,30 +1106,35 @@ class RescueRunOverviewView(CapabilityRequiredMixin, StageScopedMixin, TemplateV
 
 _PLAY_FIELDS = ("status", "score", "time_seconds", "adjustment")
 
+#: Statuses a blocked run may still take: not played (Pending, Ready) or Cancelled. A no-show
+#: needs no inspection, and a cancelled run can be put back on the schedule.
+_SCHEDULE_STATUSES = (*RescueRun.UNPLAYED_STATUSES, RescueRun.Status.CANCELLED)
+
 
 def _lock_play_fields(form, *, status_open=True) -> None:
     """Disable the result fields while inspection blocks the run (a schedule-only edit stays
-    possible) and narrow the status to the run's own or Cancelled: a no-show needs no
-    inspection. A disabled field ignores what is posted and keeps the run's value, so a browser
-    that omits the disabled controls still saves the rest; a request without a status keeps the
-    run's (``status_open=False``)."""
+    possible) and narrow the status to the run's own or a ``_SCHEDULE_STATUSES`` one. A disabled
+    field ignores what is posted and keeps the run's value, so a browser that omits the disabled
+    controls still saves the rest; a request without a status keeps the run's
+    (``status_open=False``)."""
     for name in _PLAY_FIELDS[1:]:
         form.fields[name].disabled = True
     status = form.fields["status"]
     if not status_open:
         status.disabled = True
         return
-    keep = (form.initial.get("status"), RescueRun.Status.CANCELLED)
+    keep = (form.initial.get("status"), *_SCHEDULE_STATUSES)
     status.choices = [(value, label) for value, label in status.choices if value in keep]
 
 
 def _posts_play_change(form, data) -> bool:
     """Whether ``data`` carries a changed status or result (asked before the fields are
     disabled: a disabled field never reports a change): a form opened before inspection blocked
-    the run, or a hand-made request. Cancelling is not playing."""
+    the run, or a hand-made request. A move to a ``_SCHEDULE_STATUSES`` status is not
+    playing."""
     return any(
         name in data
-        and not (name == "status" and data[name] == RescueRun.Status.CANCELLED)
+        and not (name == "status" and data[name] in _SCHEDULE_STATUSES)
         and form.fields[name].has_changed(form.initial.get(name), data[name])
         for name in _PLAY_FIELDS
     )

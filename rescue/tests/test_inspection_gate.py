@@ -448,3 +448,18 @@ def test_run_edit_moves_a_blocked_run_to_a_cleared_team_from_the_locked_form(cli
     assert resp.status_code == 302
     run.refresh_from_db()
     assert (run.team_id, run.score, run.status) == (cleared.pk, 0, RescueRun.Status.PENDING)
+
+
+def test_run_edit_reopens_a_cancelled_run_while_blocked(client):
+    """Back to Pending is a schedule edit; a result still needs the inspection."""
+    tournament, stage, _team, run = _setup("block")
+    _host(client, tournament)
+    _edit(client, tournament, stage, run, _edit_data(run, status="cancelled"))
+    run.refresh_from_db()
+    resp, url = _edit(client, tournament, stage, run, _edit_data(run, status="pending"))
+    assert resp.status_code == 302
+    run.refresh_from_db()
+    assert run.status == RescueRun.Status.PENDING
+    html = client.get(url).content.decode()
+    status_select = html.split('name="status"')[1].split("</select>")[0]
+    assert 'value="ready"' in status_select and 'value="scored"' not in status_select
