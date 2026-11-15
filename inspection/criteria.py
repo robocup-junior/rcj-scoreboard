@@ -11,6 +11,8 @@ CHOICE = "choice"
 # A battery voltage that can be entered three ways (see ``resolve_battery``). Stored like a
 # NUMBER (``value_number`` in volts); the way it was entered goes in ``inputs``.
 BATTERY = "battery"
+# The kinds that are recorded; a notice is only shown.
+RECORDED_KINDS = (NUMBER, BOOL, BATTERY, CHOICE)
 
 RULES = "RoboCupJunior Soccer Rules 2026 / Soccer Entry Rules 2026"
 
@@ -34,6 +36,22 @@ class Criterion:
     # CHOICE only: ``((value, label), ...)`` and the values that pass.
     choices: tuple = ()
     passing: frozenset = frozenset()
+
+    @classmethod
+    def from_row(cls, row) -> Criterion:
+        """The criterion of a stored item (``ChecklistItem.as_dict()``, a version's row)."""
+        return cls(
+            key=row["key"],
+            label=row["label"],
+            kind=row["kind"],
+            unit=row["unit"],
+            limit=row["limit"],
+            expected=row["expected"],
+            rule=row["rule"],
+            measured_allowance=row["measured_allowance"],
+            choices=tuple(tuple(pair) for pair in row["choices"]),
+            passing=frozenset(row["passing"]),
+        )
 
     @property
     def is_numeric(self):

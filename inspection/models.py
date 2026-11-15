@@ -268,6 +268,23 @@ class ChecklistTemplate(models.Model):
         )
 
 
+#: The ``ChecklistItem`` columns: what a version stores of an item and what a copy carries.
+ITEM_FIELDS = (
+    "key",
+    "label",
+    "kind",
+    "unit",
+    "limit",
+    "expected",
+    "rule",
+    "choices",
+    "passing",
+    "measured_allowance",
+    "position",
+    "active",
+)
+
+
 class ChecklistItem(models.Model):
     """One line of a checklist. Seeded keys equal the ``criterion_key`` of recorded results, so
     existing records still match."""
@@ -309,45 +326,14 @@ class ChecklistItem(models.Model):
         return self.label
 
     def as_dict(self) -> dict:
-        return {
-            "key": self.key,
-            "label": self.label,
-            "kind": self.kind,
-            "unit": self.unit,
-            "limit": self.limit,
-            "expected": self.expected,
-            "rule": self.rule,
-            "choices": self.choices,
-            "passing": self.passing,
-            "measured_allowance": self.measured_allowance,
-            "position": self.position,
-            "active": self.active,
-        }
+        return {field: getattr(self, field) for field in ITEM_FIELDS}
 
     def criterion(self):
         """This item as the ``Criterion`` the recording form and the evaluation use; ``None``
         for a notice (never recorded)."""
-        from inspection.criteria import Criterion
+        from inspection.criteria import RECORDED_KINDS, Criterion
 
-        if self.kind not in (
-            self.Kind.NUMBER,
-            self.Kind.BOOL,
-            self.Kind.BATTERY,
-            self.Kind.CHOICE,
-        ):
-            return None
-        return Criterion(
-            key=self.key,
-            label=self.label,
-            kind=self.kind,
-            unit=self.unit,
-            limit=self.limit,
-            expected=self.expected,
-            rule=self.rule,
-            measured_allowance=self.measured_allowance,
-            choices=tuple(tuple(pair) for pair in self.choices),
-            passing=frozenset(self.passing),
-        )
+        return Criterion.from_row(self.as_dict()) if self.kind in RECORDED_KINDS else None
 
 
 class ChecklistVersion(models.Model):
@@ -386,24 +372,12 @@ class ChecklistVersion(models.Model):
         """The version's checks as ``Criterion`` objects, in order (notices left out). Items
         switched off in this version are left out unless their key is in ``include`` (a recorded
         answer still shows what was asked)."""
-        from inspection.criteria import Criterion
+        from inspection.criteria import RECORDED_KINDS, Criterion
 
         return [
-            Criterion(
-                key=row["key"],
-                label=row["label"],
-                kind=row["kind"],
-                unit=row["unit"],
-                limit=row["limit"],
-                expected=row["expected"],
-                rule=row["rule"],
-                measured_allowance=row["measured_allowance"],
-                choices=tuple(tuple(pair) for pair in row["choices"]),
-                passing=frozenset(row["passing"]),
-            )
+            Criterion.from_row(row)
             for row in self.items
-            if (row["active"] or row["key"] in include)
-            and row["kind"] in ("number", "bool", "battery", "choice")
+            if (row["active"] or row["key"] in include) and row["kind"] in RECORDED_KINDS
         ]
 
 

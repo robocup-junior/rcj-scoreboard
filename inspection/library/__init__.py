@@ -10,21 +10,16 @@ from pathlib import Path
 
 from django.db import transaction
 
+from inspection.models import ITEM_FIELDS as MODEL_ITEM_FIELDS
 from inspection.models import ChecklistItem, ChecklistTemplate
 
 BUNDLED = Path(__file__).with_name("rcj-templates.json")
 
-ITEM_FIELDS = (
-    "label",
-    "kind",
-    "unit",
-    "limit",
-    "expected",
-    "rule",
-    "measured_allowance",
-    "choices",
-    "passing",
+#: What the bundled file sets of an item (its key and position come from the file's order).
+ITEM_FIELDS = tuple(
+    field for field in MODEL_ITEM_FIELDS if field not in ("key", "position", "active")
 )
+
 #: The checklist-level columns the bundled file sets (besides name and sport).
 ROW_FIELDS = ("template_key", "team_photo", "photo_slots")
 

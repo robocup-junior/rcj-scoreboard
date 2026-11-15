@@ -129,6 +129,17 @@ def checklist_for(league: League, occasion: str | None = None) -> ChecklistTempl
 # -- managing checklists (W3-C2) ---------------------------------------------------------------
 
 
+def _name_taken(tournament, name: str, sport: str | None = None) -> bool:
+    """Whether a live checklist of ``tournament`` (or, for the library, of ``sport``) has
+    ``name``."""
+    taken = ChecklistTemplate.objects.filter(
+        tournament=tournament, name__iexact=name, archived=False
+    )
+    if tournament is None and sport:
+        taken = taken.filter(sport=sport)
+    return taken.exists()
+
+
 def _free_name(tournament, name: str, sport: str | None = None) -> str:
     """``name`` tidied, or ``ValueError`` when it is empty, too long or taken: in the tournament,
     or, for a library row (``tournament`` empty), in its sport (the database's rule)."""
@@ -137,32 +148,10 @@ def _free_name(tournament, name: str, sport: str | None = None) -> str:
         raise ValueError("Give the checklist a name.")
     if len(name) > ChecklistTemplate._meta.get_field("name").max_length:
         raise ValueError("That name is too long.")
-    taken = ChecklistTemplate.objects.filter(
-        tournament=tournament, name__iexact=name, archived=False
-    )
-    if tournament is None and sport:
-        taken = taken.filter(sport=sport)
-    if taken.exists():
+    if _name_taken(tournament, name, sport):
         owner = "The tournament" if tournament is not None else "The library"
         raise ValueError(f"{owner} already has a checklist called {name}.")
     return name
-
-
-#: The ``ChecklistItem`` columns a copy of an item carries.
-ITEM_COPY_FIELDS = (
-    "key",
-    "label",
-    "kind",
-    "unit",
-    "limit",
-    "expected",
-    "rule",
-    "choices",
-    "passing",
-    "measured_allowance",
-    "position",
-    "active",
-)
 
 
 def copy_row_fields(source: ChecklistTemplate) -> dict:
@@ -176,36 +165,42 @@ def copy_row_fields(source: ChecklistTemplate) -> dict:
 
 
 @transaction.atomic
+def copy_checklist(source, tournament, name, *, link=None, archived=False) -> ChecklistTemplate:
+    """A copy of ``source`` in ``tournament`` called ``name`` (the caller made sure it is free),
+    with its items; ``link`` is the library row it counts as copied from. One row at a time, so
+    each reaches the audit log."""
+    copy = ChecklistTemplate.objects.create(
+        tournament=tournament,
+        source=link,
+        name=name,
+        sport=source.sport,
+        archived=archived,
+        **copy_row_fields(source),
+    )
+    for item in source.items.all():
+        ChecklistItem.objects.create(checklist=copy, **item.as_dict())
+    return copy
+
+
+@transaction.atomic
 def create_checklist(tournament, *, name, sport, copy_of=None):
     """A new checklist: as a copy of ``copy_of`` or blank (a library template is copied with
     ``inspection.templates_lib.copy_to_tournament``). Raises ``ValueError`` with the text the
     page shows."""
     sport = copy_of.sport if copy_of is not None else sport
     name = _free_name(tournament, name, sport)
-    row_fields = {}
     if copy_of is not None:
-        sport, row_fields = copy_of.sport, copy_row_fields(copy_of)
-    elif sport not in League.Type.values:
+        return copy_checklist(copy_of, tournament, name)
+    if sport not in League.Type.values:
         raise ValueError("Choose what the league plays.")
-    checklist = ChecklistTemplate.objects.create(
-        tournament=tournament, name=name, sport=sport, **row_fields
-    )
-    if copy_of is not None:
-        for item in copy_of.items.all():
-            ChecklistItem.objects.create(
-                checklist=checklist,
-                **{field: getattr(item, field) for field in ITEM_COPY_FIELDS},
-            )
-    return checklist
+    return ChecklistTemplate.objects.create(tournament=tournament, name=name, sport=sport)
 
 
 def copy_name(tournament, original: ChecklistTemplate) -> str:
     """ "<name without ' checklist'> (copy)", numbered when that is taken."""
     base = original.name.removesuffix(" checklist")
     name, n = f"{base} (copy)", 2
-    while ChecklistTemplate.objects.filter(
-        tournament=tournament, name__iexact=name, archived=False
-    ).exists():
+    while _name_taken(tournament, name):
         name, n = f"{base} (copy {n})", n + 1
     return name
 

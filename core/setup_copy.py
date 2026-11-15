@@ -27,8 +27,8 @@ from core import audience
 from core.mail_models import MailTemplate
 from core.models import Field, FieldType, League, Stage, TeamEvent
 from core.team_event_models import VENUE_KINDS
+from inspection.checklists import copy_checklist
 from inspection.models import (
-    ChecklistItem,
     ChecklistTemplate,
     InspectionPoint,
     LeagueInspection,
@@ -357,13 +357,13 @@ def _copy_inspection(source, target, leagues, report) -> None:
         if point.checklist_id:
             if point.checklist_id not in copies:
                 original = point.checklist
-                copy = ChecklistTemplate.objects.create(
-                    **_values(original, skip={"tournament"}, tournament_id=target.pk)
+                copy = copy_checklist(
+                    original,
+                    target,
+                    original.name,
+                    link=original.source,
+                    archived=original.archived,
                 )
-                for item in original.items.all():
-                    ChecklistItem.objects.create(
-                        **_values(item, skip={"checklist"}, checklist_id=copy.pk)
-                    )
                 copies[point.checklist_id] = copy
                 report.add("checklists")
             checklist = copies[point.checklist_id]

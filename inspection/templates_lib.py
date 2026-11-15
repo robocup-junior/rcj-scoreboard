@@ -8,8 +8,8 @@ the row, and editing either side never touches the other. "Update from the libra
 
 from django.db import transaction
 
-from inspection.checklists import ITEM_COPY_FIELDS, copy_name, copy_row_fields
-from inspection.models import ChecklistItem, ChecklistTemplate
+from inspection.checklists import _free_name, copy_checklist, copy_name, copy_row_fields
+from inspection.models import ITEM_FIELDS, ChecklistItem, ChecklistTemplate
 
 
 def library_rows():
@@ -19,23 +19,10 @@ def library_rows():
     )
 
 
-@transaction.atomic
 def copy_one(site, tournament, name: str) -> ChecklistTemplate:
     """A copy of the library row ``site`` in ``tournament`` called ``name`` (the caller made sure
     it is free), linked to its source."""
-    copy = ChecklistTemplate.objects.create(
-        tournament=tournament,
-        source=site,
-        name=name,
-        sport=site.sport,
-        **copy_row_fields(site),
-    )
-    # One row at a time, so each item reaches the audit log.
-    for item in site.items.all():
-        ChecklistItem.objects.create(
-            checklist=copy, **{field: getattr(item, field) for field in ITEM_COPY_FIELDS}
-        )
-    return copy
+    return copy_checklist(site, tournament, name, link=site)
 
 
 @transaction.atomic
@@ -44,10 +31,10 @@ def copy_to_tournament(site_rows, tournament) -> list[ChecklistTemplate]:
     the tournament already has gets " (copy)" added (numbered when that is taken too)."""
     copies = []
     for site in site_rows:
-        taken = ChecklistTemplate.objects.filter(
-            tournament=tournament, name__iexact=site.name, archived=False
-        ).exists()
-        name = copy_name(tournament, site) if taken else site.name
+        try:
+            name = _free_name(tournament, site.name)
+        except ValueError:
+            name = copy_name(tournament, site)
         copies.append(copy_one(site, tournament, name))
     return copies
 
@@ -67,12 +54,12 @@ def update_from_library(copy: ChecklistTemplate) -> None:
     wanted = set()
     for source_item in site.items.all():
         wanted.add(source_item.key)
-        fields = {name: getattr(source_item, name) for name in ITEM_COPY_FIELDS}
+        fields = source_item.as_dict()
         item = existing.get(source_item.key)
         if item is None:
             ChecklistItem.objects.create(checklist=copy, **fields)
             continue
-        changed = [name for name, value in fields.items() if getattr(item, name) != value]
+        changed = [name for name in ITEM_FIELDS if getattr(item, name) != fields[name]]
         for name in changed:
             setattr(item, name, fields[name])
         if changed:
