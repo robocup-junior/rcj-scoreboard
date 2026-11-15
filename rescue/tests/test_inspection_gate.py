@@ -358,3 +358,23 @@ def test_the_inspections_tab_queries_do_not_grow_with_the_teams_rescue():
     many, rows = queries()
     assert len({r.team.pk for r in rows}) == 11
     assert many == few
+
+
+def test_run_edit_refuses_scoring_a_blocked_team_assigned_in_the_same_post(client):
+    """The gate asks about the team the form saves, not only the run's current team."""
+    tournament, stage, team, run = _setup("block")
+    run.team = None
+    run.save()
+    _host(client, tournament)
+    resp, _ = _edit(
+        client, tournament, stage, run, _edit_data(run, team=team.pk, score=50, status="scored")
+    )
+    assert resp.status_code == 400
+    assert "cannot play" in resp.content.decode()
+    run.refresh_from_db()
+    assert (run.team_id, run.score, run.status) == (None, 0, RescueRun.Status.PENDING)
+    # Assigning the team alone is a schedule edit and still saves.
+    resp, _ = _edit(client, tournament, stage, run, _edit_data(run, team=team.pk))
+    assert resp.status_code == 302
+    run.refresh_from_db()
+    assert run.team_id == team.pk

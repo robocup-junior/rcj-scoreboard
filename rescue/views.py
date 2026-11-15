@@ -1125,6 +1125,22 @@ def _posts_play_change(form, data) -> bool:
     )
 
 
+def _run_as_posted(run, stage, data):
+    """``run`` with the team ``data`` assigns, as an unsaved copy, so the gate asks about the
+    team the form would save: a team assigned in the same POST as a score is gated too. The run
+    itself when the team stays or the posted one is not a team of the league (the form refuses
+    that)."""
+    posted = data.get("team", "")
+    if posted == str(run.team_id or "") or not posted.isdigit():
+        return run
+    team = stage.league.teams.filter(pk=posted).first()
+    if team is None:
+        return run
+    return RescueRun(
+        pk=run.pk, stage=stage, team=team, status=run.status, start_time=run.start_time
+    )
+
+
 class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
     """Edit one run's schedule/status/score fields from the run overview.
 
@@ -1173,7 +1189,7 @@ class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
                 )
             # Asked before the form is validated: validating it writes the posted status onto
             # ``run``.
-            blocks = [b for b in KIND.block(run) if b.blocked]
+            blocks = [b for b in KIND.block(_run_as_posted(run, stage, request.POST)) if b.blocked]
             form = RescueRunForm(request.POST, instance=run, stage=stage)
             if blocks:
                 if _posts_play_change(form, request.POST):
