@@ -11,7 +11,6 @@ from __future__ import annotations
 import datetime
 
 from django.db.models import F
-from django.utils import timezone
 
 from core.models import tournament_tz
 from inspection.models import LeagueInspection
@@ -118,15 +117,20 @@ def upcoming_runs(team) -> list:
     )
 
 
-def run_number(run) -> int:
-    """The 1-based place of ``run`` among its team's runs of the stage, by start time."""
-    ids = list(
-        RescueRun.objects.filter(stage_id=run.stage_id, team_id=run.team_id)
-        .exclude(status=RescueRun.Status.CANCELLED)
+def run_label(run) -> str:
+    """ "run 2" (its place among the team's runs of the stage, by start time); "Line run 2"
+    with the stage's name when the team has runs in more than one stage."""
+    mine = RescueRun.objects.filter(team_id=run.team_id).exclude(status=RescueRun.Status.CANCELLED)
+    in_stage = list(
+        mine.filter(stage_id=run.stage_id)
         .order_by(F("start_time").asc(nulls_last=True), "pk")
         .values_list("pk", flat=True)
     )
-    return ids.index(run.pk) + 1 if run.pk in ids else len(ids) + 1
+    number = in_stage.index(run.pk) + 1 if run.pk in in_stage else len(in_stage) + 1
+    label = f"run {number}"
+    if mine.exclude(stage_id=run.stage_id).exists():
+        label = f"{run.stage.name} {label}"
+    return label
 
 
 def run_error(robot, setup, run, *, correcting=False) -> str | None:
@@ -148,6 +152,8 @@ class RescueHooks:
     """Rescue's occasions: the runs of a team (``run:<pk>``)."""
 
     has_before_each = True
+    occasion_noun = "run"
+    names_single_robot = True
     extra_tabs = ()
 
     @staticmethod
@@ -173,18 +179,15 @@ class RescueHooks:
 
     @staticmethod
     def _occasion(run) -> Occasion:
-        label = f"run {run_number(run)}"
+        label = run_label(run)
         if run.start_time is not None:
             tz = tournament_tz(run.stage.league.tournament)
             label += f" at {run.start_time.astimezone(tz):%H:%M}"
         return Occasion(run_occasion(run), label, run.start_time)
 
     def next_occasion(self, team, now: datetime.datetime | None = None) -> Occasion | None:
-        now = now or timezone.now()
-        for run in upcoming_runs(team):
-            if run.start_time is not None and run.start_time >= now:
-                return self._occasion(run)
-        return None
+        """The team's first run still to play, even one running late or without a time."""
+        return next((self._occasion(run) for run in upcoming_runs(team)), None)
 
     def occasions_today(self, team, day: datetime.date) -> list[Occasion]:
         start, end = day_bounds(day, tournament_tz(team.league.tournament))
@@ -199,7 +202,7 @@ class RescueHooks:
     def occasion_label(self, key: str) -> str:
         pk = run_pk(key)
         run = RescueRun.objects.filter(pk=pk).first() if pk is not None else None
-        return f"run {run_number(run)}" if run is not None else ""
+        return run_label(run) if run is not None else ""
 
     def occasion_error(self, robot, setup, key: str, *, correcting: bool = False) -> str | None:
         pk = run_pk(key)
@@ -227,6 +230,9 @@ def _run_takes_its_inspections(sender, instance, **kwargs):
 def connect_signals() -> None:
     from django.db.models.signals import pre_delete
 
+    from inspection.removal import register_occasion_kind
+
+    register_occasion_kind("run", RescueRun, run_pk)
     pre_delete.connect(
         _run_takes_its_inspections,
         sender=RescueRun,

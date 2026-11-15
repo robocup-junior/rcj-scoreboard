@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from inspection.service import robots_per_team
-from inspection.sports import occasion_starts
+from inspection.sports import hooks_for, occasion_starts
 
 
 class Need(StrEnum):
@@ -43,7 +43,7 @@ NEED_TEXT = {
     Need.INSPECTION_TODAY: "not inspected today",
     Need.FAILED: "failed its inspection",
     Need.CONDITIONS: "has open conditions",
-    Need.PREGAME_INSPECTION: "needs an inspection before this match",
+    Need.PREGAME_INSPECTION: "needs an inspection before this {noun}",
 }
 
 # Worst first, for the team rollup.
@@ -71,9 +71,13 @@ class RobotClearance:
     def can_play(self) -> bool:
         return not self.needs
 
+    def reasons_for(self, noun: str = "match") -> str:
+        """The needs in words; ``noun`` names the occasion ("match", "run")."""
+        return ", ".join(NEED_TEXT[need].format(noun=noun) for need in self.needs)
+
     @property
     def reasons(self) -> str:
-        return ", ".join(NEED_TEXT[need] for need in self.needs)
+        return self.reasons_for()
 
 
 @dataclass(frozen=True)
@@ -85,6 +89,11 @@ class TeamClearance:
     side: str = ""
     occasion: str = ""
     on_missing: str = "block"  # the league's LeagueInspection.OnMissing
+    occasion_noun: str = "match"  # what the sport calls an occasion (InspectionHooks.occasion_noun)
+    single_robot: bool = False  # one robot per team, sport opted in: "the robot", not "robot 1"
+
+    def robot_name(self, robot) -> str:
+        return "the robot" if self.single_robot else f"robot {robot.number}"
 
     @property
     def can_play(self) -> bool:
@@ -119,20 +128,23 @@ class TeamClearance:
         if self.warns:
             if any(Need.CONDITIONS in robot.needs for robot in self.cant_play):
                 return "Confirm conditions"
-            robots = ", ".join(f"robot {robot.number}" for robot in self.cant_play)
-            return f"Inspection due: {robots}"
+            return f"Inspection due: {self._robots()}"
         if self.can_play:
             return f"Robot {self.cant_play[0].number} blocked"
         if any(Need.CONDITIONS in robot.needs for robot in self.cant_play):
             return "Blocked: confirm conditions"
-        robots = ", ".join(f"robot {robot.number}" for robot in self.cant_play)
-        return f"Inspection due: {robots}"
+        return f"Inspection due: {self._robots()}"
+
+    def _robots(self) -> str:
+        return ", ".join(self.robot_name(robot) for robot in self.cant_play)
 
     @property
     def message(self) -> str:
         if not self.cant_play:
             return ""
-        parts = "; ".join(f"robot {r.number} {r.reasons}" for r in self.cant_play)
+        parts = "; ".join(
+            f"{self.robot_name(r)} {r.reasons_for(self.occasion_noun)}" for r in self.cant_play
+        )
         if self.blocked:
             return f"{self.team.name} cannot play: {parts}."
         if self.warns or not self.can_play:
@@ -244,6 +256,9 @@ def occasion_clearances(requests) -> dict:
             req.side,
             req.occasion,
             req.profile.on_missing,
+            getattr(hooks_for(req.sport), "occasion_noun", "match"),
+            robots_per_team(req.profile) == 1
+            and getattr(hooks_for(req.sport), "names_single_robot", False),
         )
     return out
 

@@ -38,6 +38,7 @@ from core.models import League, Stage, tournament_tz
 from core.nav import safe_next_url
 from core.roles import Cap, Sport
 from core.scopes import tournaments_editable_by
+from inspection.rules import block_message
 from rescue.constants import (
     RESCUE_APP_LABEL,
     RESCUE_STAGE_TYPE_LABELS,
@@ -64,6 +65,7 @@ from rescue.inspection_gate import (
     OPEN_STATUSES,
     confirm_conditions,
     inspection_context,
+    run_block,
     run_blocks,
 )
 from rescue.map_render import compose_scoresheet_page, render_line_map_png, render_maze_map_png
@@ -1105,6 +1107,18 @@ class RescueRunOverviewView(CapabilityRequiredMixin, StageScopedMixin, TemplateV
         )
 
 
+_PLAY_FIELDS = ("status", "score", "time_seconds", "adjustment")
+
+
+def _plays_run(form) -> bool:
+    """Whether the submitted run form starts, scores or changes the result of the run."""
+    status = form.cleaned_data["status"]
+    unplayed = (RescueRun.Status.PENDING, RescueRun.Status.READY, RescueRun.Status.CANCELLED)
+    return status not in unplayed or bool(
+        set(form.changed_data) & {"score", "time_seconds", "adjustment"}
+    )
+
+
 class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
     """Edit one run's schedule/status/score fields from the run overview.
 
@@ -1131,8 +1145,18 @@ class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
     def get(self, request, *args, **kwargs):
         stage = _require_run_stage(_require_rescue_stage(self.stage))
         run = self._get_run(stage)
-        form = RescueRunForm(instance=run, stage=stage)
+        form = self._locked_form(stage, run)
         return render(request, self.template_name, self._context(stage, run, form))
+
+    @staticmethod
+    def _locked_form(stage, run):
+        """The unbound form; its status and result fields are disabled while inspection blocks
+        the run (a schedule-only edit stays possible)."""
+        form = RescueRunForm(instance=run, stage=stage)
+        if any(b.blocked for b in run_block(run)):
+            for name in _PLAY_FIELDS:
+                form.fields[name].disabled = True
+        return form
 
     def post(self, request, *args, **kwargs):
         stage = _require_run_stage(_require_rescue_stage(self.stage))
@@ -1149,8 +1173,18 @@ class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
                 return render(
                     request, self.template_name, self._context(stage, run, form), status=409
                 )
+            # Asked before the form: validating it writes the posted status onto ``run``.
+            blocks = [b for b in run_block(run) if b.blocked]
             form = RescueRunForm(request.POST, instance=run, stage=stage)
             if form.is_valid():
+                if blocks and _plays_run(form):
+                    messages.error(request, f"Inspection: {block_message(blocks)}")
+                    return render(
+                        request,
+                        self.template_name,
+                        self._context(stage, run, self._locked_form(stage, run)),
+                        status=400,
+                    )
                 form.save()
                 messages.success(request, "Run updated.")
                 return self._runs_redirect(stage)

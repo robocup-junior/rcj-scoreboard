@@ -73,6 +73,8 @@ def scan(sport: str, tournament, raw: str, staff) -> tuple[str | None, str]:
 
 class InspectionHooks(Protocol):
     has_before_each: bool  # whether the sport has occasions at all
+    names_single_robot: bool  # optional: with one robot per team messages say "the robot"
+    occasion_noun: str  # what the sport calls an occasion in messages ("match", "run")
     extra_tabs: tuple[ExtraTab, ...]  # hub tabs the sport's own pages provide; () when none
 
     def next_occasion(self, team, now: datetime.datetime) -> Occasion | None:

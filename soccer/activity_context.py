@@ -8,18 +8,16 @@ referee API's, wins over what is derived here.
 """
 
 import datetime
-from contextvars import ContextVar
 
 from django.core.exceptions import ObjectDoesNotExist
-from django.core.signals import request_finished
 from django.db.models import Q
-from django.db.models.signals import post_delete, pre_delete
+from django.db.models.signals import pre_delete
 from django.dispatch import receiver
 from django.utils import timezone
 
 from core.activity_tags import GAMEPLAY, SETUP
-from core.models import Team
-from inspection.models import Inspection, Robot
+from inspection.models import Inspection
+from inspection.removal import register_occasion_kind, removed_with
 from soccer.inspection_gate import match_occasion, match_pk
 from soccer.models import Match
 from soccer.scheduling import effective_match_duration
@@ -38,64 +36,7 @@ def _day_context(tournament, date: datetime.date | None, match=None) -> dict:
     return {"context": GAMEPLAY if on_a_day else SETUP}
 
 
-# Robots, teams and matches being deleted right now, so that the entry of an inspection removed
-# with one of them can say which (statement 10 of the read-only inspection build). Django sends
-# every pre_delete of a deletion before any post_delete, but deletes a nullable-FK child such as
-# an inspection's match after its parent, so the parent's own post_delete is too early to
-# forget it: the set is dropped when every instance of the deletion has had its post_delete.
-_REMOVING: ContextVar[dict | None] = ContextVar("inspection_removing", default=None)
-_REMOVAL_KINDS = {Team: "team", Robot: "robot", Match: "match"}
-
-
-def _removal_begin(sender, instance, **kwargs):
-    pending = _REMOVING.get()
-    if pending is None:
-        pending = {"open": 0}
-        _REMOVING.set(pending)
-    pending["open"] += 1
-    if sender is Inspection:  # the parents are all still there now; they may not be later
-        instance._removal_team_id = instance.robot.team_id
-    elif sender in _REMOVAL_KINDS:
-        pending.setdefault(_REMOVAL_KINDS[sender], set()).add(instance.pk)
-
-
-def _removal_end(sender, instance, **kwargs):
-    pending = _REMOVING.get()
-    if pending is not None:
-        pending["open"] -= 1
-        if pending["open"] <= 0:
-            _REMOVING.set(None)
-
-
-# Connected per sender, never for every model: a receiver without a sender makes Django load whole
-# rows of each cascaded model (no fast delete, no deferred columns), which breaks the deletes a
-# migration test makes through historical models at an older point of the schema.
-for _sender in (*_REMOVAL_KINDS, Inspection):
-    pre_delete.connect(
-        _removal_begin, sender=_sender, dispatch_uid=f"soccer_removal_begin_{_sender.__name__}"
-    )
-    post_delete.connect(
-        _removal_end, sender=_sender, dispatch_uid=f"soccer_removal_end_{_sender.__name__}"
-    )
-
-
-@receiver(request_finished, dispatch_uid="soccer_removal_reset")
-def _removal_reset(sender, **kwargs):
-    _REMOVING.set(None)  # a deletion that failed half-way must not label a later one
-
-
-def removed_with(inspection) -> str | None:
-    """What an inspection that is being deleted goes with: its team, robot or match."""
-    pending = _REMOVING.get()
-    if not pending:
-        return None
-    if getattr(inspection, "_removal_team_id", None) in pending.get("team", ()):
-        return "team"
-    if inspection.robot_id in pending.get("robot", ()):
-        return "robot"
-    if match_pk(inspection.occasion) in pending.get("match", ()):
-        return "match"
-    return None
+register_occasion_kind("match", Match, match_pk)
 
 
 def _occasion_match(inspection):

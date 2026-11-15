@@ -243,6 +243,7 @@ class SoccerHooks:
     """Soccer's occasions: the matches of a team (``match:<pk>``)."""
 
     has_before_each = True
+    occasion_noun = "match"
     # The module registry is soccer's own page, shown as a tab of the inspection hub.
     extra_tabs = (
         ExtraTab("modules", "Modules", "soccer:inspection_modules", Cap.INSPECTION_RECORD),

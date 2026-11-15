@@ -39,7 +39,10 @@ def test_run_warns_when_on_missing_warn(client):
     tournament, stage, team, run = _setup("warn")
     _host(client, tournament)
     html = client.get(_judge_url(tournament, stage.league, stage, run)).content.decode()
-    assert f"{team.name}: the robot is not inspected" in html
+    assert f"{team.name}: the robot needs an inspection before this run." in html
+    assert html.count("needs an inspection") == 1  # said once
+    assert "robot 1" not in html and "before this match" not in html
+    assert "This league only warns, so the run can still be scored." in html
     resp = client.post(
         _judge_url(tournament, stage.league, stage, run), {"score": 10, "minutes": 1, "seconds": 0}
     )
@@ -53,13 +56,15 @@ def test_run_blocked_when_block(client):
     _host(client, tournament)
     url = _judge_url(tournament, stage.league, stage, run)
     html = client.get(url).content.decode()
-    assert "cannot be judged" in html
+    assert "Cannot be judged" in html
     assert 'name="score"' not in html
     resp = client.post(url, {"score": 10, "minutes": 1, "seconds": 0})
     assert resp.status_code == 302
     run.refresh_from_db()
     assert run.status == RescueRun.Status.PENDING
-    assert "cannot play" in " ".join(str(m) for m in get_messages(resp.wsgi_request))
+    assert "cannot play: the robot needs an inspection before this run" in " ".join(
+        str(m) for m in get_messages(resp.wsgi_request)
+    )
 
 
 def test_passed_inspection_for_the_run_lifts_the_block(client):
@@ -90,7 +95,7 @@ def test_run_no_message_without_points(client, kind):
 def test_rescue_next_occasion_is_next_run():
     _tournament, stage, team, _run = _setup()
     now = timezone.now()
-    _simulation_run(stage, team=team, start_time=now - datetime.timedelta(hours=1))
+    _simulation_run(stage, team=team, start_time=now - datetime.timedelta(hours=1), status="scored")
     soon = _simulation_run(stage, team=team, start_time=now + datetime.timedelta(hours=1))
     _simulation_run(stage, team=team, start_time=now + datetime.timedelta(hours=2))
     _simulation_run(
@@ -139,3 +144,102 @@ def _confirm_url(tournament, stage, run):
             "run_pk": run.pk,
         },
     )
+
+
+def _edit(client, tournament, stage, run, data):
+    url = reverse(
+        "rescue:stage_run_edit",
+        kwargs={
+            "slug": tournament.slug,
+            "abbrev": stage.league.abbrev,
+            "pk": stage.pk,
+            "run_pk": run.pk,
+        },
+    )
+    return client.post(url, data), url
+
+
+def _edit_data(run, **over):
+    from rescue.run_writes import run_version
+
+    data = {
+        "field": run.field_id,
+        "team": run.team_id,
+        "status": run.status,
+        "score": run.score,
+        "time_seconds": run.time_seconds,
+        "adjustment": run.adjustment,
+        "comment": "",
+        "normalization_group": "",
+        "start_time": "",
+        "version": run_version(run),
+    }
+    data.update(over)
+    return data
+
+
+def test_run_edit_refuses_scoring_when_blocked_but_allows_schedule(client):
+    tournament, stage, _team, run = _setup("block")
+    _host(client, tournament)
+    resp, url = _edit(client, tournament, stage, run, _edit_data(run, score=50, status="scored"))
+    assert resp.status_code == 400
+    assert "cannot play" in resp.content.decode()
+    run.refresh_from_db()
+    assert (run.score, run.status) == (0, RescueRun.Status.PENDING)
+    html = client.get(url).content.decode()
+    assert 'name="score"' in html and "disabled" in html.split('name="score"')[1].split(">")[0]
+    resp, _ = _edit(client, tournament, stage, run, _edit_data(run, comment="moved"))
+    assert resp.status_code == 302
+    run.refresh_from_db()
+    assert run.comment == "moved"
+
+
+def test_run_edit_scores_when_only_warning(client):
+    tournament, stage, _team, run = _setup("warn")
+    _host(client, tournament)
+    resp, _ = _edit(client, tournament, stage, run, _edit_data(run, score=50, status="scored"))
+    assert resp.status_code == 302
+    run.refresh_from_db()
+    assert run.status == RescueRun.Status.SCORED
+
+
+def test_a_late_or_running_run_is_still_the_next_occasion():
+    _tournament, stage, team, _run = _setup()
+    RescueRun.objects.filter(team=team).delete()
+    now = timezone.now()
+    late = _simulation_run(
+        stage, team=team, start_time=now - datetime.timedelta(minutes=20), status="pending"
+    )
+    _simulation_run(stage, team=team, start_time=now + datetime.timedelta(hours=1))
+    assert hooks_for("rescue").next_occasion(team, now).key == run_occasion(late)
+    late.status = "running"
+    late.save()
+    assert hooks_for("rescue").next_occasion(team, now).key == run_occasion(late)
+
+
+def test_run_label_names_the_stage_only_when_the_team_runs_in_several():
+    from core.tests.factories import StageFactory
+    from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_SIMULATION
+    from rescue.inspection_gate import run_label
+
+    _tournament, stage, team, run = _setup()
+    assert run_label(run) == "run 1"
+    other = StageFactory(
+        league=stage.league, league_app=RESCUE_APP_LABEL, stage_type=RESCUE_STAGE_TYPE_SIMULATION
+    )
+    _simulation_run(other, team=team)
+    assert run_label(run) == f"{stage.name} run 1"
+
+
+def test_deleting_a_run_marks_its_inspections_removed_with_run():
+    from auditlog.models import LogEntry
+
+    _tournament, _stage, team, run = _setup()
+    robot = RobotFactory(team=team, number=1)
+    inspection = InspectionFactory(robot=robot, occasion=run_occasion(run))
+    pk = inspection.pk
+    run.delete()
+    entry = LogEntry.objects.filter(
+        content_type__model="inspection", object_pk=str(pk), action=LogEntry.Action.DELETE
+    ).get()
+    assert entry.additional_data["removed_with"] == "run"
