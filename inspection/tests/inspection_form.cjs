@@ -30,6 +30,7 @@ out.itemPass = {
   batteryNominal: form.itemPass({kind: 'battery', limit: 12, nominal: '11.1'}),
   batteryCells: form.itemPass({kind: 'battery', limit: 12, cellType: 'lipo', cells: '3'}),
   batteryTooManyCells: form.itemPass({kind: 'battery', limit: 12, cellType: 'lipo', cells: '4'}),
+  batteryCellsAtLimit: form.itemPass({kind: 'battery', limit: 11.1, cellType: 'lipo', cells: '3'}),
   batteryMeasuredFull: form.itemPass({kind: 'battery', limit: 11.1, cellType: 'lipo', measured: '12.6'}),
   batteryMeasuredOver: form.itemPass({kind: 'battery', limit: 11.1, cellType: 'lipo', measured: '12.7'}),
   batteryTolerance: form.itemPass({kind: 'battery', limit: 10, tolerance: '5', measured: '10.4'}),

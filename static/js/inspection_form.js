@@ -45,7 +45,7 @@
       var packs = Math.floor(limit / cell[0] + 1e-9); // 11.1 / 3.7 is 3 cells, not 2.99...
       return measured <= (packs ? cell[1] * packs : limit);
     }
-    if (cells !== null && cell) return cells * cell[0] <= limit;
+    if (cells !== null && cell) return cells * cell[0] <= limit + 1e-9; // 3 x 3.7 is 11.100000000000001
     if (nominal !== null) return nominal <= limit;
     return null;
   }

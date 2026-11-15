@@ -39,6 +39,7 @@ def test_a_battery_passes_by_nominal_cells_or_measured_voltage(seen):
     assert got["batteryNominal"] is True
     assert got["batteryCells"] is True  # 3 x 3.7 V = 11.1 V
     assert got["batteryTooManyCells"] is False  # 4 x 3.7 V = 14.8 V is over 12 V
+    assert got["batteryCellsAtLimit"] is True  # 3 x 3.7 V is 11.1 V, as the server counts it
     assert got["batteryMeasuredFull"] is True  # 3 cells at full charge: 12.6 V
     assert got["batteryMeasuredOver"] is False
     assert got["batteryTolerance"] is True
