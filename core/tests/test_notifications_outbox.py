@@ -13,7 +13,7 @@ from django.utils import timezone
 
 from core.models import NotificationOptIn, NotificationSettings, NotifierStatus, OutboundEmail, Team
 from core.notifications import outbox
-from core.notifications.passes import PLANNERS, run_pass
+from core.notifications.passes import PLANNERS, Planner, run_pass
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 
 pytestmark = pytest.mark.django_db
@@ -279,12 +279,13 @@ def test_a_failing_planner_is_recorded_and_the_outbox_still_drains(tourney):
     def planner(now):
         raise RuntimeError("planner broke")
 
-    PLANNERS.append(planner)
+    entry = Planner(planner, preview=lambda now: ([], ""))
+    PLANNERS.append(entry)
     try:
         queue(tourney)
         result = run_pass()
     finally:
-        PLANNERS.remove(planner)
+        PLANNERS.remove(entry)
     assert "planner broke" in result.error
     assert "planner broke" in NotifierStatus.get().last_error
     assert len(mail.outbox) == 1
@@ -303,11 +304,12 @@ def test_check_fails_while_the_last_pass_had_a_planner_error(tourney):
     def planner(now):
         raise RuntimeError("planner broke")
 
-    PLANNERS.append(planner)
+    entry = Planner(planner, preview=lambda now: ([], ""))
+    PLANNERS.append(entry)
     try:
         run_pass()
     finally:
-        PLANNERS.remove(planner)
+        PLANNERS.remove(entry)
     with pytest.raises(SystemExit):
         call_command("send_due_notifications", "--check")
     run_pass()  # healthy pass: the check is green again

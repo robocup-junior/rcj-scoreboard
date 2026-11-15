@@ -736,4 +736,4 @@ def plan_all(now=None) -> int:
     return queued
 
 
-register_planner(plan_all)
+register_planner(plan_all, preview=preview_all)
