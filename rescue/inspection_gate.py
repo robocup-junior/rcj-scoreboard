@@ -8,7 +8,7 @@ screens and the run overview/edit pages. A league whose inspection setup has no 
 
 from __future__ import annotations
 
-from django.db.models import F, Q
+from django.db.models import F
 from django.urls import reverse
 
 from core.models import tournament_tz
@@ -20,20 +20,34 @@ from rescue.models import RescueRun
 OPEN_STATUSES = (RescueRun.Status.PENDING, RescueRun.Status.READY, RescueRun.Status.RUNNING)
 
 
-def run_label(run) -> str:
-    """ "run 2" (its place among the team's runs of the stage, by start time); "Line run 2"
-    with the stage's name when the team has runs in more than one stage."""
-    mine = RescueRun.objects.filter(team_id=run.team_id).exclude(status=RescueRun.Status.CANCELLED)
-    in_stage = list(
-        mine.filter(stage_id=run.stage_id)
+def run_labels(runs) -> dict[int, str]:
+    """``{run pk: "run 2"}``: a run's place among its team's runs of the stage, by start time;
+    "Line run 2" with the stage's name when the team has runs in more than one stage. Two
+    queries however many runs are asked for."""
+    runs = list(runs)
+    mine: dict[int, dict[int, list[int]]] = {}
+    for team_id, stage_id, pk in (
+        RescueRun.objects.filter(team_id__in={run.team_id for run in runs})
+        .exclude(status=RescueRun.Status.CANCELLED)
         .order_by(F("start_time").asc(nulls_last=True), "pk")
-        .values_list("pk", flat=True)
-    )
-    number = in_stage.index(run.pk) + 1 if run.pk in in_stage else len(in_stage) + 1
-    label = f"run {number}"
-    if mine.exclude(stage_id=run.stage_id).exists():
-        label = f"{run.stage.name} {label}"
-    return label
+        .values_list("team_id", "stage_id", "pk")
+    ):
+        mine.setdefault(team_id, {}).setdefault(stage_id, []).append(pk)
+    out = {}
+    for run in runs:
+        stages = mine.get(run.team_id, {})
+        in_stage = stages.get(run.stage_id, [])
+        number = in_stage.index(run.pk) + 1 if run.pk in in_stage else len(in_stage) + 1
+        label = f"run {number}"
+        if any(stage_id != run.stage_id for stage_id in stages):
+            label = f"{run.stage.name} {label}"
+        out[run.pk] = label
+    return out
+
+
+def run_label(run) -> str:
+    """ "run 2" (see ``run_labels``)."""
+    return run_labels([run])[run.pk]
 
 
 def run_error(robot, setup, run, *, correcting=False) -> str | None:
@@ -67,8 +81,7 @@ class RescueOccasions(OccasionKind):
     panel_title = "Before the run"
     other_link_label = "Open the team inspection page"
 
-    def team_q(self, team):
-        return Q(team=team)
+    team_fields = ("team",)
 
     def entries(self, run):
         if run.team_id:
@@ -76,6 +89,9 @@ class RescueOccasions(OccasionKind):
 
     def label(self, run) -> str:
         return run_label(run)
+
+    def labels(self, runs) -> dict[int, str]:
+        return run_labels(runs)
 
     def code(self, run) -> str:
         return run_label(run)

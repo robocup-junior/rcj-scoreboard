@@ -327,3 +327,34 @@ def test_run_overview_does_not_query_per_run(client):
     for _ in range(6):
         _simulation_run(stage, team=TeamFactory(league=stage.league))
     assert count() == few
+
+
+def test_the_inspections_tab_queries_do_not_grow_with_the_teams_rescue():
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    from inspection import status
+    from inspection.models import InspectionPoint
+
+    tournament, stage, _team, _run = _setup(mode="once")
+    league = stage.league
+    InspectionPoint.objects.create(league=league, name="Before each run", moment="before_each")
+    now = timezone.now()
+
+    def add_teams(count):
+        for _ in range(count):
+            team = TeamFactory(league=league)
+            _simulation_run(stage, team=team, status=RescueRun.Status.PENDING)
+
+    def queries():
+        with CaptureQueriesContext(connection) as ctx:
+            rows = status.rows(tournament, [league], now=now)
+        return len(ctx), rows
+
+    add_teams(2)
+    few, rows = queries()
+    assert len({r.team.pk for r in rows}) == 3
+    add_teams(8)
+    many, rows = queries()
+    assert len({r.team.pk for r in rows}) == 11
+    assert many == few

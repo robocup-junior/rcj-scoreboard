@@ -7,7 +7,6 @@ Enter results, the referee API and the inspection desk's per-match views.
 
 from __future__ import annotations
 
-from django.db.models import Q
 from django.urls import reverse
 
 from core.models import tournament_tz
@@ -102,8 +101,7 @@ class SoccerOccasions(OccasionKind):
     )
     has_scan = True
 
-    def team_q(self, team):
-        return Q(home_team=team) | Q(away_team=team)
+    team_fields = ("home_team", "away_team")
 
     def queryset(self):
         return Match.objects.filter(is_bye=False)

@@ -21,9 +21,10 @@ from __future__ import annotations
 import datetime
 from dataclasses import dataclass, field
 
+from django.db.models import Count
 from django.utils import timezone
 
-from core.models import League, tournament_tz
+from core.models import League, Team, tournament_tz
 from inspection.models import Inspection, InspectionPoint, LeagueInspection, Robot
 from inspection.nav import team_url
 from inspection.rules import attach_occasion_starts, judge_point, latest_counting, worst_status
@@ -118,17 +119,23 @@ def _is_due(point, status, day, occasion, tz) -> bool:
     return start is not None and start.astimezone(tz).date() == day
 
 
-def _occasion(team, hooks, day, today, now):
+def _occasions(teams, hooks, day, today, now) -> dict:
+    """``{team id: Occasion}``: the next one still to come (today) or the first of ``day``, for
+    all ``teams`` of a league at once."""
     if hooks is None or not hooks.has_before_each:
-        return None
+        return {}
     if day == today:
-        return hooks.next_occasion(team, now)
-    return next(iter(hooks.occasions_today(team, day)), None)
+        return hooks.next_occasions(teams, now)
+    return hooks.first_occasions_on(teams, day)
 
 
-def rows(tournament, leagues, *, day=None, now=None) -> list[Row]:
-    """One ``Row`` per team of ``leagues`` (those with active points; others are skipped), for
-    ``day`` (today by default), ordered by league then team name."""
+def rows(tournament, leagues, *, day=None, now=None, q="", team_ids=None) -> list[Row]:
+    """One ``Row`` per team and point of ``leagues`` (those with active points; others are
+    skipped), for ``day`` (today by default), ordered by league, team name, then point.
+
+    ``q`` (part of a team's name) and ``team_ids`` narrow the teams before anything else is
+    read, so the cost follows the rows shown: a constant number of queries per league, however
+    many teams it has. Filters on a row's status are ``select``'s."""
     now = now or timezone.now()
     tz = tournament_tz(tournament)
     today = now.astimezone(tz).date()
@@ -139,7 +146,14 @@ def rows(tournament, leagues, *, day=None, now=None) -> list[Row]:
         points = list(
             InspectionPoint.objects.filter(league=league, active=True).order_by("order", "pk")
         )
-        teams = list(league.teams.order_by("name"))
+        found = league.teams.order_by("name")
+        if q:
+            found = found.filter(name__icontains=q)
+        if team_ids is not None:
+            found = found.filter(pk__in=team_ids)
+        teams = list(found)
+        if not teams:
+            continue
         robots = {(r.team_id, r.number): r for r in Robot.objects.filter(team__in=teams)}
         history = {}
         inspections = list(
@@ -150,10 +164,10 @@ def rows(tournament, leagues, *, day=None, now=None) -> list[Row]:
         attach_occasion_starts(inspections, {league.league_type})
         for inspection in inspections:
             history.setdefault(inspection.robot_id, []).append(inspection)
-        hooks = hooks_for(league.league_type)
+        occasions = _occasions(teams, hooks_for(league.league_type), day, today, now)
         count = robots_per_team(setup)
         for team in teams:
-            occasion = _occasion(team, hooks, day, today, now)
+            occasion = occasions.get(team.pk)
             statuses = {p.pk: [] for p in points}
             for number in range(1, count + 1):
                 robot = robots.get((team.pk, number))
@@ -173,15 +187,32 @@ def rows(tournament, leagues, *, day=None, now=None) -> list[Row]:
     return out
 
 
-def select(all_rows, *, q="", leagues=None, status="", due=False) -> list[Row]:
-    """``all_rows`` narrowed by team name, leagues, status or "due"; due rows are sorted by next
-    occasion then team name, the rest keep their order."""
+def row_count(leagues) -> int:
+    """How many rows ``rows`` makes for ``leagues`` without any filter: teams times active
+    points per league, from two grouped counts."""
+    leagues = inspected_leagues(leagues)
+    points = dict(
+        InspectionPoint.objects.filter(league__in=leagues, active=True)
+        .values("league")
+        .annotate(n=Count("pk"))
+        .values_list("league", "n")
+    )
+    teams = dict(
+        Team.objects.filter(league__in=leagues)
+        .values("league")
+        .annotate(n=Count("pk"))
+        .values_list("league", "n")
+    )
+    return sum(n * teams.get(league_id, 0) for league_id, n in points.items())
+
+
+def select(all_rows, *, status="", due=False) -> list[Row]:
+    """``all_rows`` narrowed by status or "due"; due rows are sorted by next occasion then team
+    name, the rest keep their order."""
     out = [
         row
         for row in all_rows
-        if (not q or q.lower() in row.team.name.lower())
-        and (not leagues or row.league in leagues)
-        and (not status or row.status == ("ok" if status == "passed" else status))
+        if (not status or row.status == ("ok" if status == "passed" else status))
         and (not due or row.due)
     ]
     return sorted(out, key=lambda row: row.sort_key) if due else out

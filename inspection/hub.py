@@ -30,7 +30,7 @@ from inspection.nav import (
     sports_holding,
 )
 from inspection.sports import can_scan, scan
-from inspection.status import STATUSES, inspected_leagues, rows, select
+from inspection.status import STATUSES, inspected_leagues, row_count, rows, select
 
 # The days the page can work with: the day's bounds, in any timezone, must not leave datetime's
 # range (``?day=9999-12-31`` overflowed there).
@@ -194,18 +194,22 @@ class HubView(InspectionTabMixin, TemplateView):
             state.values = values
         due = values.get("due") == "1"
         day = datetime.date.fromisoformat(values["day"]) if "day" in values and not due else None
-        every_row = rows(self.tournament, leagues, day=day)
+        chosen = values.get("league")
+        scan_error, team_ids = "", None
+        if values.get("mac") and self.scan_sports():
+            team_pk, scan_error = self.scanned_team(values["mac"])
+            team_ids = {team_pk} if team_pk else set()
         shown = select(
-            every_row,
-            q=values.get("q", ""),
-            leagues=values.get("league"),
+            rows(
+                self.tournament,
+                [league for league in leagues if not chosen or league in chosen],
+                day=day,
+                q=values.get("q", ""),
+                team_ids=team_ids,
+            ),
             status=values.get("status", ""),
             due=due,
         )
-        scan_error = ""
-        if values.get("mac") and self.scan_sports():
-            team_pk, scan_error = self.scanned_team(values["mac"])
-            shown = [row for row in shown if row.team.pk == team_pk]
         texts = {
             "status": dict(STATUSES),
             "due": {"1": "Due today"},
@@ -225,7 +229,7 @@ class HubView(InspectionTabMixin, TemplateView):
                 spec,
                 state,
                 shown=len(shown),
-                total=len(every_row),
+                total=row_count(leagues),
                 noun="row",
                 q_label="Team",
                 choices=(

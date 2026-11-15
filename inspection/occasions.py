@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import datetime
 
-from django.db.models import F
+from django.db.models import F, Q
 from django.db.models.signals import pre_delete
 
 from core.ids import parse_pk
@@ -49,9 +49,18 @@ class OccasionKind:
 
     # --- the sport writes these ------------------------------------------------------------
 
-    def team_q(self, team):
-        """A ``Q`` for the rows ``team`` takes part in."""
-        raise NotImplementedError
+    team_fields: tuple  # the row's team columns ("home_team", "away_team" / "team")
+
+    def team_q(self, team_ids):
+        """A ``Q`` for the rows any of ``team_ids`` takes part in."""
+        q = Q()
+        for name in self.team_fields:
+            q |= Q(**{f"{name}__in": team_ids})
+        return q
+
+    def team_ids(self, obj) -> list[int]:
+        """The ids of the teams ``obj`` puts in front of the gate."""
+        return [tid for name in self.team_fields if (tid := getattr(obj, f"{name}_id")) is not None]
 
     def queryset(self):
         """The rows that can be occasions at all (soccer: no byes)."""
@@ -65,6 +74,11 @@ class OccasionKind:
     def label(self, obj) -> str:
         """The words for ``obj`` ("match 14", "run 2")."""
         raise NotImplementedError
+
+    def labels(self, objs) -> dict[int, str]:
+        """``{obj.pk: label}`` for many rows; a sport whose label needs queries overrides this
+        to ask once for all of them."""
+        return {obj.pk: self.label(obj) for obj in objs}
 
     def code(self, obj) -> str:
         """The short code the activity log shows for ``obj``."""
@@ -299,44 +313,87 @@ class OccasionKind:
 
     # --- the occasions of a team -----------------------------------------------------------
 
-    def upcoming(self, team) -> list:
-        """The team's rows that can still be played, soonest first."""
-        return list(
+    def _upcoming_rows(self, team_ids):
+        """The rows of any of ``team_ids`` that can still be played, soonest first."""
+        return (
             self.queryset()
-            .filter(self.team_q(team), status__in=self.open_statuses)
+            .filter(self.team_q(team_ids), status__in=self.open_statuses)
             .select_related(*self.select)
             .order_by(F(self.start_field).asc(nulls_last=True), *self.order_tail)
         )
 
-    def _occasion(self, obj) -> Occasion:
-        label = self.label(obj)
-        start = self.start(obj)
-        if start is not None:
-            tz = tournament_tz(obj.stage.league.tournament)
-            label += f" at {start.astimezone(tz):%H:%M}"
-        return Occasion(self.key(obj), label, start)
+    def _built(self, rows) -> dict[int, Occasion]:
+        """``{row pk: Occasion}``, the labels of all ``rows`` asked for in one go."""
+        rows = list(rows)
+        labels = self.labels(rows)
+        out = {}
+        for obj in rows:
+            label = labels[obj.pk]
+            start = self.start(obj)
+            if start is not None:
+                tz = tournament_tz(obj.stage.league.tournament)
+                label += f" at {start.astimezone(tz):%H:%M}"
+            out[obj.pk] = Occasion(self.key(obj), label, start)
+        return out
+
+    def _occasions_of(self, first) -> dict[int, Occasion]:
+        """``{team id: Occasion}`` for ``{team id: row}``."""
+        built = self._built(first.values())
+        return {team_id: built[obj.pk] for team_id, obj in first.items()}
+
+    def _first_per_team(self, rows, team_ids) -> dict:
+        """``{team id: first of rows}`` (in the order given) for the teams of ``team_ids``."""
+        first: dict = {}
+        for obj in rows:
+            for team_id in self.team_ids(obj):
+                if team_id in team_ids:
+                    first.setdefault(team_id, obj)
+        return first
+
+    def next_occasions(self, teams, now: datetime.datetime | None = None) -> dict[int, Occasion]:
+        """``{team id: its soonest occasion still to come}`` for ``teams``, in one query for
+        the rows (and one for the labels, where a sport needs it). Teams with none are absent."""
+        from django.utils import timezone
+
+        team_ids = {team.pk for team in teams}
+        if not team_ids:
+            return {}
+        now = now or timezone.now()
+        rows = (o for o in self._upcoming_rows(team_ids) if self.is_next(o, now))
+        return self._occasions_of(self._first_per_team(rows, team_ids))
 
     def next_occasion(self, team, now: datetime.datetime | None = None) -> Occasion | None:
         """The team's soonest occasion still to come."""
-        from django.utils import timezone
+        return self.next_occasions([team], now).get(team.pk)
 
-        now = now or timezone.now()
-        return next((self._occasion(o) for o in self.upcoming(team) if self.is_next(o, now)), None)
-
-    def occasions_today(self, team, day: datetime.date) -> list[Occasion]:
-        """The team's occasions on the tournament-local ``day``, in time order."""
-        start, end = day_bounds(day, tournament_tz(team.league.tournament))
-        rows = (
+    def _rows_on(self, team_ids, day: datetime.date, tournament):
+        start, end = day_bounds(day, tournament_tz(tournament))
+        return (
             self.queryset()
             .filter(
-                self.team_q(team),
+                self.team_q(team_ids),
                 **{f"{self.start_field}__gte": start, f"{self.start_field}__lt": end},
             )
             .exclude(status=self.cancelled_status)
             .select_related(*self.select)
             .order_by(self.start_field, "pk")
         )
-        return [self._occasion(obj) for obj in rows]
+
+    def first_occasions_on(self, teams, day: datetime.date) -> dict[int, Occasion]:
+        """``{team id: its first occasion on the tournament-local day}`` for ``teams`` (all of
+        one tournament), batched like ``next_occasions``."""
+        teams = list(teams)
+        if not teams:
+            return {}
+        team_ids = {team.pk for team in teams}
+        rows = self._rows_on(team_ids, day, teams[0].league.tournament)
+        return self._occasions_of(self._first_per_team(rows, team_ids))
+
+    def occasions_today(self, team, day: datetime.date) -> list[Occasion]:
+        """The team's occasions on the tournament-local ``day``, in time order."""
+        rows = list(self._rows_on({team.pk}, day, team.league.tournament))
+        built = self._built(rows)
+        return [built[obj.pk] for obj in rows]
 
     def occasion_label(self, key: str) -> str:
         """The words for one occasion key ("match 14"); ``""`` when it is gone."""
