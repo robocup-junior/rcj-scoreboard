@@ -14,7 +14,7 @@ from django.views.generic import TemplateView, View
 from core.archive_views import TournamentLockedPostMixin
 from core.crud import FormPageMixin
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
-from core.models import Team
+from core.models import League, Team
 from core.nav import safe_next_url
 from core.roles import Cap, Sport
 from core.saved_filters import (
@@ -107,9 +107,19 @@ def scanned_robot(tournament, raw):
 
 
 class _RobotScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
-    """Resolve the URL's robot within this league's profile; anything foreign 404s."""
+    """Resolve the URL's robot within this league's profile; anything foreign 404s. Modules are
+    soccer's: another sport's league 404s, whoever the caller is."""
 
     required_caps = Cap.INSPECTION_RECORD
+
+    @cached_property
+    def league(self) -> League:
+        return get_object_or_404(
+            League,
+            tournament=self.tournament,
+            abbrev=self.kwargs.get("abbrev", "").upper(),
+            league_type=League.Type.SOCCER,
+        )
 
     @cached_property
     def profile(self):

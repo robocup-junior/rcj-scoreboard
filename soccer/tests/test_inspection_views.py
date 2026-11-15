@@ -429,6 +429,26 @@ class TestModules:
         assert spare.robot is None
         assert Module.objects.filter(tournament=tournament).count() == 2
 
+    def test_module_routes_of_a_rescue_league_are_404(self, client, tournament):
+        from inspection.tests.factories import LeagueInspectionFactory, staff_client
+
+        league = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
+        LeagueInspectionFactory(league=league, category="rescue_line", robots_per_team=1)
+        team = TeamFactory(league=league)
+        robot = RobotFactory(team=team, number=1)
+        spare = ModuleFactory(tournament=tournament)
+        staff_client(client, tournament, "rescue.inspector")
+
+        attach = module_url(team, "soccer:robot_module_attach")
+        assert client.post(attach, {"module_pk": spare.pk}).status_code == 404
+        register = module_url(team, "soccer:robot_module_register")
+        assert client.post(register, {"mac_address": MAC}).status_code == 404
+        detach = module_url(team, "soccer:robot_module_detach", module_pk=spare.pk)
+        assert client.post(detach).status_code == 404
+        spare.refresh_from_db()
+        assert spare.robot is None and robot.modules.count() == 0
+        assert Module.objects.filter(tournament=tournament).count() == 1
+
     def test_edit_module(self, committee_client, profile, team):
         tournament = team.league.tournament
         robot = RobotFactory(team=team, number=1)
