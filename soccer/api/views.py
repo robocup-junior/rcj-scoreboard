@@ -19,7 +19,7 @@ from core.ratelimit import client_ip
 from inspection.notices import notices_for_league
 from inspection.rules import block_message
 from inspection.service import robots_per_team
-from soccer.inspection_gate import KIND, match_block, match_clearances
+from soccer.inspection_gate import KIND
 from soccer.models import Match, MatchCapabilityToken, Module, ResultSubmission
 from soccer.scheduling import effective_match_timing
 from soccer.scoring import result_warnings
@@ -220,7 +220,7 @@ def _checklist_payload(inspection):
 
 def _block_payload(match):
     """The pre-kick-off block as the app reads it (``blocked`` only when no robot can play)."""
-    blocks = match_block(match)
+    blocks = KIND.block(match)
     payload = {
         "home_inspection_conditions": [],
         "away_inspection_conditions": [],
@@ -239,7 +239,7 @@ def _block_payload(match):
 def _match_payload(match):
     tournament = match.stage.league.tournament
     timing = effective_match_timing(match)
-    clearances = match_clearances([match])
+    clearances = KIND.clearances([match])
     payload = {"match_code": match.code, "match_number": match.number}
     mode = None
     # Every per-side key is always present; an unresolved placeholder side is empty/"missing".
@@ -394,7 +394,7 @@ class MatchResultAPIView(View):
 
         match = token.match
         # Informational only: the app may still send a score for a blocked robot's team.
-        warning = block_message(match_block(match))
+        warning = block_message(KIND.block(match))
         payload = completion_payload(
             match,
             sub.home,

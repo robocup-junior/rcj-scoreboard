@@ -8,7 +8,7 @@ from django.utils import timezone
 from core.tests.factories import TeamFactory, UserFactory
 from inspection.models import Inspection, InspectionCondition
 from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
-from soccer.inspection_gate import match_occasion
+from soccer.inspection_gate import KIND
 from soccer.tests.factories import MatchFactory
 from soccer.tests.test_inspection_views import html, robot_url
 
@@ -33,7 +33,7 @@ def test_a_met_condition_names_who_how_and_which_match(host_client, league, stag
         met_at=timezone.now(),
         met_by=user,
         met_via="app",
-        met_occasion=match_occasion(match),
+        met_occasion=KIND.key(match),
     )
     InspectionCondition.objects.create(inspection=inspection, text="Fix", position=1)
     page = html(host_client.get(robot_url(team)))

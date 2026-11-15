@@ -35,7 +35,7 @@ from inspection.nav import team_url
 from inspection.service import tournament_today
 from inspection.tests.editor import editor_data
 from inspection.tests.factories import LeagueInspectionFactory, RobotFactory
-from soccer.inspection_gate import match_occasion
+from soccer.inspection_gate import KIND
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory
 from tests.helpers import make_caller
@@ -119,7 +119,7 @@ def world(tournament, league, stage):
 
 def save(client, team, data, number=1, **extra):
     if extra.get("match"):
-        extra["occasion"] = match_occasion(Match.objects.get(code=extra.pop("match")))
+        extra["occasion"] = KIND.key(Match.objects.get(code=extra.pop("match")))
     resp = client.post(robot_url(team, number), {**data, "robot": number, **extra})
     assert resp.status_code == 302, resp.content[:300]
     robot = Robot.objects.get(team=team, number=number)
@@ -563,7 +563,7 @@ def test_a_condition_confirmed_at_the_match_is_logged_with_who_when_where_and_be
     assert entry.actor_id == world.host.user.pk
     assert changes["met_by"][1] == str(world.host.user.pk)
     assert abs((_when(changes["met_at"][1]) - entry.timestamp).total_seconds()) < 3
-    assert changes["met_occasion"][1] == match_occasion(match)  # where it was confirmed
+    assert changes["met_occasion"][1] == KIND.key(match)  # where it was confirmed
     assert changes["met_via"][1] == "web"
     assert _when(changes["met_at"][0]) is None
     cleared = LogEntry.objects.get(
@@ -653,7 +653,7 @@ def test_removing_a_match_keeps_its_pregame_inspection_in_the_log(tournament, le
     inspector = staff_client(tournament, "soccer.inspector")
     inspection = save(inspector, team, FIRST, match=match.code)
     before = snapshot(inspection)
-    assert before["occasion"] == match_occasion(match)
+    assert before["occasion"] == KIND.key(match)
     host = host_client_for(tournament)
     at = mark()
     resp = host.post(

@@ -7,7 +7,7 @@ import pytest
 from core.tests.factories import TeamFactory
 from inspection.models import Inspection
 from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
-from soccer.inspection_gate import KIND, match_occasion, match_pk
+from soccer.inspection_gate import KIND
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory
 
@@ -34,15 +34,15 @@ def at(hours):
 
 def test_match_occasion_and_match_pk_round_trip(stage, team):
     match = MatchFactory(stage=stage, home_team=team)
-    key = match_occasion(match)
+    key = KIND.key(match)
     assert key == f"match:{match.pk}"
-    assert match_pk(key) == match.pk
+    assert KIND.pk(key) == match.pk
     assert KIND.get(key).pk == match.pk and KIND.get("run:1") is None
 
 
 @pytest.mark.parametrize("key", ["", "run:3", "match:", "match:abc"])
 def test_match_pk_is_none_for_other_keys(key):
-    assert match_pk(key) is None
+    assert KIND.pk(key) is None
 
 
 class TestNextOccasion:
@@ -51,7 +51,7 @@ class TestNextOccasion:
         soon = MatchFactory(stage=stage, home_team=team, scheduled_start=at(1))
         MatchFactory(stage=stage, away_team=team, scheduled_start=at(3))
         occasion = HOOKS.next_occasion(team)
-        assert occasion.key == match_occasion(soon)
+        assert occasion.key == KIND.key(soon)
         assert occasion.starts_at == soon.scheduled_start
         assert occasion.label.startswith(f"match {soon.label}")
 
@@ -60,14 +60,14 @@ class TestNextOccasion:
             stage=stage, home_team=team, away_team=None, is_bye=True, scheduled_start=at(1)
         )
         real = MatchFactory(stage=stage, away_team=team, scheduled_start=at(2))
-        assert HOOKS.next_occasion(team).key == match_occasion(real)
+        assert HOOKS.next_occasion(team).key == KIND.key(real)
 
     def test_skips_a_played_match(self, stage, team):
         done = MatchFactory(stage=stage, home_team=team, scheduled_start=at(1))
         done.status = Match.Status.CANCELLED
         done.save()
         real = MatchFactory(stage=stage, home_team=team, scheduled_start=at(2))
-        assert HOOKS.next_occasion(team).key == match_occasion(real)
+        assert HOOKS.next_occasion(team).key == KIND.key(real)
 
     def test_none_without_a_future_scheduled_match(self, stage, team):
         MatchFactory(stage=stage, home_team=team, scheduled_start=at(-3))
@@ -100,13 +100,13 @@ def test_occasions_today_lists_the_teams_matches_of_the_day_in_time_order(stage,
     cancelled.status = Match.Status.CANCELLED
     cancelled.save()
     keys = [o.key for o in HOOKS.occasions_today(team, day)]
-    assert keys == [match_occasion(early), match_occasion(late)]
+    assert keys == [KIND.key(early), KIND.key(late)]
     assert HOOKS.occasions_today(team, day)[0].label.endswith("at 09:00")
 
 
 def test_occasion_label(stage, team):
     match = MatchFactory(stage=stage, home_team=team)
-    assert HOOKS.occasion_label(match_occasion(match)) == f"match {match.label}"
+    assert HOOKS.occasion_label(KIND.key(match)) == f"match {match.label}"
     assert HOOKS.occasion_label("match:999999") == ""
     assert HOOKS.occasion_label("run:1") == ""
 
@@ -117,7 +117,7 @@ class TestOccasionError:
 
     def test_is_fine_for_an_upcoming_match_of_the_team(self, stage, team, setup):
         match = MatchFactory(stage=stage, home_team=team, scheduled_start=at(1))
-        assert HOOKS.occasion_error(self.robot(team), setup, match_occasion(match)) is None
+        assert HOOKS.occasion_error(self.robot(team), setup, KIND.key(match)) is None
 
     def test_unknown_match(self, team, setup):
         error = HOOKS.occasion_error(self.robot(team), setup, "match:999999")
@@ -126,7 +126,7 @@ class TestOccasionError:
 
     def test_wrong_team(self, stage, team, setup):
         match = MatchFactory(stage=stage, home_team=TeamFactory(league=stage.league))
-        error = HOOKS.occasion_error(self.robot(team), setup, match_occasion(match))
+        error = HOOKS.occasion_error(self.robot(team), setup, KIND.key(match))
         assert error == f"Match {match.code} is not a match of this team."
 
     def test_league_not_inspecting_before_every_match(self, stage, team, setup):
@@ -135,14 +135,14 @@ class TestOccasionError:
         point.moment = "daily"
         point.save()
         setup = type(setup).objects.get(pk=setup.pk)
-        error = HOOKS.occasion_error(self.robot(team), setup, match_occasion(match))
+        error = HOOKS.occasion_error(self.robot(team), setup, KIND.key(match))
         assert error == "This league does not inspect before every match."
 
     def test_a_played_match_only_when_correcting(self, stage, team, setup):
         match = MatchFactory(stage=stage, home_team=team, scheduled_start=at(-1))
         match.status = Match.Status.CANCELLED
         match.save()
-        key = match_occasion(match)
+        key = KIND.key(match)
         assert "not an upcoming match" in HOOKS.occasion_error(self.robot(team), setup, key)
         assert HOOKS.occasion_error(self.robot(team), setup, key, correcting=True) is None
 
@@ -150,18 +150,16 @@ class TestOccasionError:
 def test_occasion_starts(stage, team):
     timed = MatchFactory(stage=stage, home_team=team, scheduled_start=at(1))
     untimed = MatchFactory(stage=stage, home_team=team, scheduled_start=None)
-    starts = HOOKS.occasion_starts(
-        [match_occasion(timed), match_occasion(untimed), "match:999999", "x"]
-    )
-    assert starts == {match_occasion(timed): timed.scheduled_start, match_occasion(untimed): None}
+    starts = HOOKS.occasion_starts([KIND.key(timed), KIND.key(untimed), "match:999999", "x"])
+    assert starts == {KIND.key(timed): timed.scheduled_start, KIND.key(untimed): None}
 
 
 def test_deleting_a_match_deletes_its_occasion_inspections_only(stage, team):
     robot = team.robots.get()
     doomed = MatchFactory(stage=stage, home_team=team, scheduled_start=at(1))
     kept = MatchFactory(stage=stage, home_team=team, scheduled_start=at(2))
-    InspectionFactory(robot=robot, occasion=match_occasion(doomed))
-    other = InspectionFactory(robot=robot, occasion=match_occasion(kept))
+    InspectionFactory(robot=robot, occasion=KIND.key(doomed))
+    other = InspectionFactory(robot=robot, occasion=KIND.key(kept))
     plain = InspectionFactory(robot=robot, occasion="")
     doomed.delete()
     assert set(Inspection.objects.values_list("pk", flat=True)) == {other.pk, plain.pk}

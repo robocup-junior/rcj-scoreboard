@@ -20,7 +20,7 @@ from inspection.tests.factories import (
     LeagueInspectionFactory,
     RobotFactory,
 )
-from soccer.inspection_gate import match_occasion
+from soccer.inspection_gate import KIND
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory
 
@@ -49,7 +49,7 @@ def _world(league, stage, with_match):
             scheduled_start=dt.datetime.now(dt.UTC) + dt.timedelta(hours=1),
         )
     record = InspectionFactory(
-        robot=robot, occasion=match_occasion(match) if match else "", result="conditional"
+        robot=robot, occasion=KIND.key(match) if match else "", result="conditional"
     )
     measurement = InspectionResult.objects.create(
         inspection=record, criterion_key="weight_g", value_number=1200, passed=True

@@ -10,7 +10,7 @@ from core.models import tournament_tz
 from core.tests.factories import TeamFactory
 from inspection.service import clear_open_conditional, tournament_today
 from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
-from soccer.inspection_gate import match_occasion
+from soccer.inspection_gate import KIND
 from soccer.tests.factories import MatchFactory
 from soccer.tests.test_inspection_views import robot_url
 
@@ -64,7 +64,7 @@ def records(tournament, league, stage):
             scheduled_start=dt.datetime.combine(day, dt.time(hour), tournament_tz(tournament)),
         )
         inspection = InspectionFactory(
-            robot=robot, inspection_date=day, result="conditional", occasion=match_occasion(match)
+            robot=robot, inspection_date=day, result="conditional", occasion=KIND.key(match)
         )
         inspection.conditions.create(text=f"Conditions for {hour}:00", position=0)
         matches.append(match)

@@ -6,7 +6,7 @@ from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, 
 from inspection import points
 from inspection.models import LeagueInspection
 from inspection.tests.factories import ChecklistTemplateFactory, LeagueInspectionFactory
-from soccer.inspection_gate import match_block, match_blocks
+from soccer.inspection_gate import KIND
 from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db
@@ -23,17 +23,17 @@ def match(stage):
 
 def test_league_without_points_has_no_gate(match):
     LeagueInspectionFactory(league=match.stage.league, mode=None)
-    assert match_blocks([match]) == {}
+    assert KIND.blocks([match]) == {}
 
 
 def test_on_missing_ignore_has_no_gate(match):
     LeagueInspectionFactory(league=match.stage.league, mode="every_game", on_missing="ignore")
-    assert match_block(match) == []
+    assert KIND.block(match) == []
 
 
 def test_on_missing_block_blocks(match):
     LeagueInspectionFactory(league=match.stage.league, mode="every_game", robots_per_team=1)
-    home, away = match_block(match)
+    home, away = KIND.block(match)
     assert home.blocked and away.blocked
 
 
@@ -41,7 +41,7 @@ def test_on_missing_warn_does_not_block(match):
     LeagueInspectionFactory(
         league=match.stage.league, mode="every_game", robots_per_team=1, on_missing="warn"
     )
-    blocks = match_block(match)
+    blocks = KIND.block(match)
     assert blocks and not any(block.blocked for block in blocks)
     assert all(block.warns and "cannot play" not in block.message for block in blocks)
     assert all("blocked" not in block.label.lower() for block in blocks)

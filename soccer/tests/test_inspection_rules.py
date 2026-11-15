@@ -11,7 +11,7 @@ from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, Tourn
 from inspection.models import Inspection
 from inspection.rules import Need, day_clearances
 from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
-from soccer.inspection_gate import match_block, match_clearances, match_occasion
+from soccer.inspection_gate import KIND
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory
 
@@ -53,7 +53,7 @@ def robot(match, number=1, side="home"):
 
 
 def home(match):
-    return match_clearances([match])[(match.pk, "home")]
+    return KIND.clearances([match])[(match.pk, "home")]
 
 
 def needs(match, number=1):
@@ -118,7 +118,7 @@ class TestEveryGame:
         b = make_match(stage, DAY1, hour=11)
         b.home_team = a.home_team
         b.save()
-        InspectionFactory(robot=robot(a), inspection_date=DAY1, occasion=match_occasion(a))
+        InspectionFactory(robot=robot(a), inspection_date=DAY1, occasion=KIND.key(a))
         assert needs(a) == () and home(a).robots[0].pregame_inspected is True
         assert needs(b) == (Need.PREGAME_INSPECTION,)
 
@@ -130,10 +130,8 @@ class TestEveryGame:
         b = make_match(stage, DAY1, hour=11)
         b.home_team = a.home_team
         b.save()
-        InspectionFactory(robot=robot(a), inspection_date=DAY1, occasion=match_occasion(a))
-        InspectionFactory(
-            robot=robot(a), inspection_date=DAY1, occasion=match_occasion(b), result=COND
-        )
+        InspectionFactory(robot=robot(a), inspection_date=DAY1, occasion=KIND.key(a))
+        InspectionFactory(robot=robot(a), inspection_date=DAY1, occasion=KIND.key(b), result=COND)
         assert needs(a) == ()
         assert needs(b) == (Need.CONDITIONS,)
 
@@ -144,7 +142,7 @@ class TestEveryGame:
         b.home_team = a.home_team
         b.save()
         for match in (a, b):
-            InspectionFactory(robot=robot(a), inspection_date=DAY1, occasion=match_occasion(match))
+            InspectionFactory(robot=robot(a), inspection_date=DAY1, occasion=KIND.key(match))
         stage.delete()  # two games of one robot on one day must not collide as plain records
         assert not Inspection.objects.exists()
 
@@ -166,7 +164,7 @@ class TestEveryGame:
         InspectionFactory(
             robot=robot(match),
             inspection_date=DAY1,
-            occasion=match_occasion(match),
+            occasion=KIND.key(match),
             result="fail",
         )
         assert needs(match) == (Need.FAILED,)
@@ -201,14 +199,14 @@ class TestRobotsAndTeams:
         assert clearance.can_play and not clearance.blocked
         assert [r.number for r in clearance.cant_play] == [1]
         assert "robot 1" in clearance.message and "may not play" in clearance.message
-        blocks = {c.side: c for c in match_block(match)}
+        blocks = {c.side: c for c in KIND.block(match)}
         assert set(blocks) == {"home", "away"}
         assert not blocks["home"].blocked and blocks["away"].blocked
 
     def test_both_blocked_blocks_the_team(self, stage):
         setup_profile(stage, "daily")
         match = make_match(stage, DAY1)
-        blocks = match_block(match)
+        blocks = KIND.block(match)
         assert {c.side for c in blocks} == {"home", "away"}
         assert all("cannot play" in c.message for c in blocks)
 
@@ -234,10 +232,10 @@ class TestEdges:
         match = make_match(stage, DAY1)
         match.home_team = None
         match.save()
-        keys = match_clearances([match])
+        keys = KIND.clearances([match])
         assert set(keys) == {(match.pk, "away")}
         bye = MatchFactory(stage=stage, is_bye=True, away_team=None)
-        assert match_clearances([bye]) == {}
+        assert KIND.clearances([bye]) == {}
 
     def test_unscheduled_match_uses_today(self, stage):
         setup_profile(stage, "daily")
@@ -259,7 +257,7 @@ class TestEdges:
         setup_profile(stage, "daily")
         match = make_match(stage, DAY1)
         match.status = Match.Status.FORFEITED
-        assert match_block(match) == []
+        assert KIND.block(match) == []
 
     def test_query_count_is_constant_in_the_number_of_matches(self, stage):
         setup_profile(stage, "every_game")
@@ -272,7 +270,7 @@ class TestEdges:
                 )
             )
             with CaptureQueriesContext(connection) as ctx:
-                match_clearances(matches)
+                KIND.clearances(matches)
             return len(ctx)
 
         assert count(2) == count(8)

@@ -15,7 +15,7 @@ from inspection.models import Inspection, LeagueInspection
 from inspection.nav import team_url
 from inspection.service import tournament_today
 from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
-from soccer.inspection_gate import match_block, match_occasion
+from soccer.inspection_gate import KIND
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory
 from soccer.tests.referee_api_helpers import mint_scorer_token
@@ -55,7 +55,7 @@ def conditional(team, number=1, texts=("Tape the handle",), day=None):
 class TestBlock:
     def test_one_blocked_robot_does_not_block_the_team(self, setup):
         conditional(setup.home_team, 1)
-        (block,) = match_block(setup)
+        (block,) = KIND.block(setup)
         assert [r.number for r in block.cant_play] == [1]
         assert not block.blocked
         assert "robot 1" in block.message and "may not play" in block.message
@@ -63,37 +63,37 @@ class TestBlock:
     def test_every_robot_blocked_blocks_the_team(self, setup):
         conditional(setup.home_team, 1)
         conditional(setup.home_team, 2)
-        (block,) = match_block(setup)
+        (block,) = KIND.block(setup)
         assert block.blocked and "cannot play" in block.message
 
     def test_open_condition_carries_over_to_a_later_day(self, setup):
         yesterday = tournament_today(setup.stage.league.tournament) - dt.timedelta(days=1)
         conditional(setup.home_team, 1, day=yesterday)
-        assert match_block(setup)
+        assert KIND.block(setup)
 
     def test_a_newer_inspection_supersedes_it(self, setup):
         yesterday = tournament_today(setup.stage.league.tournament) - dt.timedelta(days=1)
         conditional(setup.home_team, 1, day=yesterday)
         InspectionFactory(robot=setup.home_team.robots.get(number=1))  # a newer Pass today
-        assert match_block(setup) == []
+        assert KIND.block(setup) == []
 
     def test_cleared_does_not_block(self, setup):
         inspection, _ = conditional(setup.home_team)
         inspection.cleared_at = dt.datetime.now(dt.UTC)
         inspection.cleared_how = "committee"
         inspection.save()
-        assert match_block(setup) == []
+        assert KIND.block(setup) == []
 
     def test_robots_above_the_profile_and_other_teams_are_ignored(self, setup):
         extra = RobotFactory(team=setup.home_team, number=3)
         InspectionFactory(robot=extra, result=COND).conditions.create(text="x")
-        assert match_block(setup) == []
+        assert KIND.block(setup) == []
 
     @pytest.mark.parametrize("status", [Match.Status.COMPLETED, Match.Status.FORFEITED])
     def test_a_match_that_is_not_scheduled_has_no_block(self, setup, status):
         conditional(setup.home_team)
         setup.status = status
-        assert match_block(setup) == []
+        assert KIND.block(setup) == []
 
 
 class TestPayloadAndApi:
@@ -135,7 +135,7 @@ class TestPayloadAndApi:
         a.refresh_from_db()
         assert (a.met_via, a.met_occasion, a.met_by_id) == (
             "app",
-            match_occasion(setup),
+            KIND.key(setup),
             token.created_by_id,
         )
         resp = self.post_conditions(client, raw, [a.pk, b.pk])
@@ -225,7 +225,7 @@ class TestMatchPage:
         )
         assert resp.status_code == 302
         a.refresh_from_db()
-        assert (a.met_via, a.met_occasion) == ("web", match_occasion(setup))
+        assert (a.met_via, a.met_occasion) == ("web", KIND.key(setup))
         inspection.refresh_from_db()
         assert inspection.is_open_conditional
         scorer_client.post(

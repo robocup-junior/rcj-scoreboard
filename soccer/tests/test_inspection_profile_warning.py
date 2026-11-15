@@ -13,7 +13,7 @@ from inspection.tests.factories import (
     LeagueInspectionFactory,
     RobotFactory,
 )
-from soccer.inspection_gate import match_occasion
+from soccer.inspection_gate import KIND
 from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db
@@ -87,8 +87,8 @@ def test_matches_already_inspected_or_not_today_are_not_counted(host_client, lea
     inspected, _other = _matches(stage, 2)
     for team in (inspected.home_team, inspected.away_team):
         robot = RobotFactory(team=team, number=1)
-        InspectionFactory(robot=robot, occasion=match_occasion(inspected))
-    assert Inspection.objects.filter(occasion=match_occasion(inspected)).count() == 2
+        InspectionFactory(robot=robot, occasion=KIND.key(inspected))
+    assert Inspection.objects.filter(occasion=KIND.key(inspected)).count() == 2
     MatchFactory(
         stage=stage,
         home_team=TeamFactory(league=league),

@@ -28,7 +28,7 @@ from inspection.service import (
     day_bounds,
     tournament_today,
 )
-from soccer.inspection_gate import match_block, match_clearances
+from soccer.inspection_gate import KIND
 from soccer.match_numbers import find_match
 from soccer.models import Match
 from soccer.scoring import result_text, result_warnings, unconfirmed
@@ -79,7 +79,7 @@ def annotate_entry_rows(tournament, rows, tz):
         local = m.scheduled_start.astimezone(tz) if m.scheduled_start else None
         m.time_label = local.strftime("%H:%M") if local else "Unscheduled"
     submittable = [m for m in rows if m.is_submittable]
-    clearances = match_clearances(submittable, today=today)
+    clearances = KIND.clearances(submittable, today=today)
     # The pre-kick-off gate, per robot: the marker links to the match page's panel.
     for m in rows:
         m.home_block = m.away_block = None
@@ -309,7 +309,7 @@ class MatchResultJSONView(MatchMixin, CapabilityRequiredMixin, View):
 
         # Informational only: a score is never refused for an inspection (a team that cannot
         # meet its conditions forfeits instead).
-        blocks = match_block(match)
+        blocks = KIND.block(match)
         payload = completion_payload(
             match,
             home,

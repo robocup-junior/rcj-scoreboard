@@ -229,11 +229,3 @@ class SoccerOccasions(OccasionKind):
 
 
 KIND = SoccerOccasions()
-
-# The sport's own names for the shared gate, as the match page, Enter results, the referee API
-# and the tests spell them.
-match_occasion = KIND.key
-match_pk = KIND.pk
-match_clearances = KIND.clearances
-match_blocks = KIND.blocks
-match_block = KIND.block

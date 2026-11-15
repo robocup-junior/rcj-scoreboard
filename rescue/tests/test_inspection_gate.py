@@ -19,8 +19,6 @@ from rescue.tests.test_views import _member, _staff
 
 pytestmark = pytest.mark.django_db
 
-run_occasion = KIND.key
-
 
 def _setup(on_missing="warn", mode="every_game"):
     tournament = TournamentFactory(is_public=False)
@@ -72,7 +70,7 @@ def test_run_blocked_when_block(client):
 def test_passed_inspection_for_the_run_lifts_the_block(client):
     tournament, stage, team, run = _setup("block")
     robot = RobotFactory(team=team, number=1)
-    InspectionFactory(robot=robot, occasion=run_occasion(run))
+    InspectionFactory(robot=robot, occasion=KIND.key(run))
     _host(client, tournament)
     url = _judge_url(tournament, stage.league, stage, run)
     assert "before-run" not in client.get(url).content.decode()
@@ -104,14 +102,14 @@ def test_rescue_next_occasion_is_next_run():
         stage, team=team, start_time=now + datetime.timedelta(minutes=5), status="scored"
     )
     occasion = hooks_for("rescue").next_occasion(team, now)
-    assert occasion.key == run_occasion(soon)
+    assert occasion.key == KIND.key(soon)
     assert occasion.label.startswith("run ") and " at " in occasion.label
 
 
 def test_deleting_a_run_deletes_its_inspections():
     _tournament, _stage, team, run = _setup()
     robot = RobotFactory(team=team, number=1)
-    InspectionFactory(robot=robot, occasion=run_occasion(run))
+    InspectionFactory(robot=robot, occasion=KIND.key(run))
     keep = InspectionFactory(robot=robot, occasion="")
     run.delete()
     assert list(Inspection.objects.all()) == [keep]
@@ -131,7 +129,7 @@ def test_condition_met_at_a_run(client):
     resp = client.post(_confirm_url(tournament, stage, run), {"condition": condition.pk})
     assert resp.status_code == 302
     condition.refresh_from_db()
-    assert condition.met_occasion == run_occasion(run)
+    assert condition.met_occasion == KIND.key(run)
     inspection.refresh_from_db()
     assert inspection.cleared_at is not None
 
@@ -213,10 +211,10 @@ def test_a_late_or_running_run_is_still_the_next_occasion():
         stage, team=team, start_time=now - datetime.timedelta(minutes=20), status="pending"
     )
     _simulation_run(stage, team=team, start_time=now + datetime.timedelta(hours=1))
-    assert hooks_for("rescue").next_occasion(team, now).key == run_occasion(late)
+    assert hooks_for("rescue").next_occasion(team, now).key == KIND.key(late)
     late.status = "running"
     late.save()
-    assert hooks_for("rescue").next_occasion(team, now).key == run_occasion(late)
+    assert hooks_for("rescue").next_occasion(team, now).key == KIND.key(late)
 
 
 def test_run_label_names_the_stage_only_when_the_team_runs_in_several():
@@ -238,7 +236,7 @@ def test_deleting_a_run_marks_its_inspections_removed_with_run():
 
     _tournament, _stage, team, run = _setup()
     robot = RobotFactory(team=team, number=1)
-    inspection = InspectionFactory(robot=robot, occasion=run_occasion(run))
+    inspection = InspectionFactory(robot=robot, occasion=KIND.key(run))
     pk = inspection.pk
     run.delete()
     entry = LogEntry.objects.filter(
@@ -252,7 +250,7 @@ def test_a_pre_run_inspection_is_gameplay_and_names_its_run_in_the_log():
 
     _tournament, _stage, team, run = _setup()
     robot = RobotFactory(team=team, number=1)
-    inspection = InspectionFactory(robot=robot, occasion=run_occasion(run))
+    inspection = InspectionFactory(robot=robot, occasion=KIND.key(run))
     entry = LogEntry.objects.filter(
         content_type__model="inspection",
         object_pk=str(inspection.pk),

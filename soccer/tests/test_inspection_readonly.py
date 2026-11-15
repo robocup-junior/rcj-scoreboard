@@ -22,7 +22,7 @@ from inspection.tests.factories import (
     LeagueInspectionFactory,
     RobotFactory,
 )
-from soccer.inspection_gate import match_clearances, match_occasion
+from soccer.inspection_gate import KIND
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory
 from soccer.tests.test_inspection_views import FULL_PASS, robot_url
@@ -134,7 +134,7 @@ def _every_game_match(team, stage):
 # clause: IN-04.ro-4
 def test_a_new_inspection_for_the_same_match(inspector, team, stage):
     match = _every_game_match(team, stage)
-    key = match_occasion(match)
+    key = KIND.key(match)
     body = {**FULL_PASS, "occasion": key}
     assert inspector.post(robot_url(team), body).status_code == 302
     record = Inspection.objects.get()
@@ -155,7 +155,7 @@ def test_a_match_record_of_an_earlier_day_is_shown_read_only(inspector, tourname
     yesterday = tournament_today(tournament) - dt.timedelta(days=1)
     record = InspectionFactory(
         robot=RobotFactory(team=team, number=1),
-        occasion=match_occasion(match),
+        occasion=KIND.key(match),
         inspection_date=yesterday,
         notes="checked the evening before",
     )
@@ -170,14 +170,12 @@ def test_compare_on_a_match_record_keeps_new_inspection_on_that_match(
 ):
     match = _every_game_match(team, stage)
     assert (
-        inspector.post(
-            robot_url(team), {**FULL_PASS, "occasion": match_occasion(match)}
-        ).status_code
+        inspector.post(robot_url(team), {**FULL_PASS, "occasion": KIND.key(match)}).status_code
         == 302
     )
-    record = Inspection.objects.get(occasion=match_occasion(match))
+    record = Inspection.objects.get(occasion=KIND.key(match))
     page = html(inspector.get(record_url(team, record, compare=record.pk)))
-    assert f"new=1&amp;occasion={quote(match_occasion(match))}" in page
+    assert f"new=1&amp;occasion={quote(KIND.key(match))}" in page
     assert 'href="' + robot_url(team, new=1).replace("&", "&amp;") + '"' not in page
 
 
@@ -203,7 +201,7 @@ def test_only_the_current_record_counts(inspector, team, stage, profile):
         match_obj = Match.objects.select_related(
             "stage__league__tournament", "home_team", "away_team"
         ).get(pk=match.pk)
-        return [str(n) for n in match_clearances([match_obj])[(match.pk, "home")].robots[0].needs]
+        return [str(n) for n in KIND.clearances([match_obj])[(match.pk, "home")].robots[0].needs]
 
     assert inspector.post(robot_url(team), FAIL_BODY).status_code == 302
     assert "failed" in needs()
@@ -255,7 +253,7 @@ def test_a_condition_confirmed_at_the_match_keeps_result_and_answers(
     assert resp.status_code == 302
     condition.refresh_from_db()
     record.refresh_from_db()
-    assert condition.met_at is not None and condition.met_occasion == match_occasion(match)
+    assert condition.met_at is not None and condition.met_occasion == KIND.key(match)
     assert record.result == "conditional"
     assert list(record.results.order_by("criterion_key").values()) == answers
 
@@ -388,7 +386,7 @@ def test_the_read_only_page_shows_a_condition_met_at_a_match(anyone, team, profi
         inspection=inspection,
         text="Tape the handle",
         met_at=dt.datetime.now(dt.UTC),
-        met_occasion=match_occasion(match),
+        met_occasion=KIND.key(match),
         met_via="web",
     )
     page = html(anyone.get(record_url(team, inspection)))

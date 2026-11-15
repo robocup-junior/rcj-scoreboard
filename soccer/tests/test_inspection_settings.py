@@ -467,18 +467,16 @@ class TestRecordingUsesThePoints:
     def test_a_match_is_recorded_at_the_before_each_match_point(
         self, host_client, league, entry, infrared, stage
     ):
-        from soccer.inspection_gate import match_occasion
+        from soccer.inspection_gate import KIND
         from soccer.tests.factories import MatchFactory
 
         add(host_client, league, entry, name="In", moment="once")
         add(host_client, league, infrared, name="Match", moment="before_each")
         team = TeamFactory(league=league)
         match = MatchFactory(stage=stage, home_team=team, away_team=TeamFactory(league=league))
-        key = match_occasion(match)
+        key = KIND.key(match)
         page = host_client.get(robot_url(team, new=1, occasion=key)).content.decode()
         assert "Weight" in page  # the infrared checklist, not the entry one
         host_client.post(robot_url(team), {**FULL_PASS, "occasion": key})
         point = InspectionPoint.objects.get(league=league, name="Match")
-        assert (
-            Inspection.objects.get(robot__team=team, occasion=match_occasion(match)).point == point
-        )
+        assert Inspection.objects.get(robot__team=team, occasion=KIND.key(match)).point == point
