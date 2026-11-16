@@ -61,8 +61,7 @@ class LeagueInspectionFactory(factory.django.DjangoModelFactory):
         photos=False,
         **kwargs,
     ):
-        from inspection.checklists import seed_league_checklist
-        from inspection.models import ChecklistTemplate, InspectionPoint
+        from inspection.models import InspectionPoint
 
         setup = super()._create(model_class, *args, **kwargs)
         if mode is None:
@@ -73,12 +72,7 @@ class LeagueInspectionFactory(factory.django.DjangoModelFactory):
             "every_game": ("before_each", "Before each match"),
         }[str(mode)]
         league = setup.league
-        checklist = ChecklistTemplate.objects.filter(
-            tournament=league.tournament, name=f"{league.name} checklist"
-        ).first() or seed_league_checklist(league, str(category))
-        if not photos and (checklist.photo_slots or checklist.team_photo):
-            checklist.photo_slots, checklist.team_photo = [], False
-            checklist.save(update_fields=["photo_slots", "team_photo"])
+        checklist = league_checklist(league, category, photos)
         InspectionPoint.objects.create(league=league, name=name, moment=moment, checklist=checklist)
         return setup
 
@@ -100,6 +94,22 @@ class ChecklistTemplateFactory(factory.django.DjangoModelFactory):
     sport = "soccer"
 
 
+def league_checklist(league, category="infrared", photos=False):
+    """The league's own checklist ("<League> checklist"), copied from the rulebook template
+    ``category`` on first use. It asks for no photos unless ``photos`` (the library's slots would
+    block every save that does not add them)."""
+    from inspection.checklists import seed_league_checklist
+    from inspection.models import ChecklistTemplate
+
+    checklist = ChecklistTemplate.objects.filter(
+        tournament=league.tournament, name=f"{league.name} checklist"
+    ).first() or seed_league_checklist(league, str(category))
+    if not photos and (checklist.photo_slots or checklist.team_photo):
+        checklist.photo_slots, checklist.team_photo = [], False
+        checklist.save(update_fields=["photo_slots", "team_photo"])
+    return checklist
+
+
 class InspectionPointFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = "inspection.InspectionPoint"
@@ -107,6 +117,7 @@ class InspectionPointFactory(factory.django.DjangoModelFactory):
     league = factory.SubFactory(LeagueFactory)
     name = "Check-in"
     moment = "once"
+    checklist = factory.LazyAttribute(lambda o: league_checklist(o.league))
 
 
 def point_of(robot, occasion: str = ""):
@@ -120,7 +131,9 @@ def point_of(robot, occasion: str = ""):
         if (point.moment == "before_each") == wanted_before:
             return point
     moment, name = ("before_each", "Before each") if wanted_before else ("once", "Check-in")
-    return InspectionPoint.objects.create(league=league, name=name, moment=moment)
+    return InspectionPoint.objects.create(
+        league=league, name=name, moment=moment, checklist=league_checklist(league)
+    )
 
 
 class InspectionFactory(factory.django.DjangoModelFactory):

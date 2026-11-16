@@ -372,8 +372,6 @@ class InspectionPoint(models.Model):
         # RESTRICT, not PROTECT: deleting a checklist directly is refused, but the tournament
         # delete (which cascades to the checklist and to this point) goes through.
         on_delete=models.RESTRICT,
-        null=True,
-        blank=True,
         related_name="points",
     )
     order = models.PositiveSmallIntegerField(default=0)

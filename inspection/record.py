@@ -90,7 +90,7 @@ def record_entry(inspection, tournament, category, query):
     the comparison state (``query`` is the request's GET)."""
     entry = {"inspection": inspection, "version": None, "notices": []}
     version = inspection.checklist_version
-    if version is None:  # recorded before checklists were pinned: the rulebook template
+    if version is None:  # no pinned version (the column is nullable): the rulebook template
         entry["crit_rows"] = _crit_rows(inspection, rulebook_criteria(category))
         return entry, []
     recorded = {r.criterion_key for r in inspection.results.all()}

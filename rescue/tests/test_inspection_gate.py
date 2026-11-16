@@ -335,11 +335,11 @@ def test_the_inspections_tab_queries_do_not_grow_with_the_teams_rescue():
     from django.test.utils import CaptureQueriesContext
 
     from inspection import status
-    from inspection.models import InspectionPoint
+    from inspection.tests.factories import InspectionPointFactory
 
     tournament, stage, _team, _run = _setup(mode="once")
     league = stage.league
-    InspectionPoint.objects.create(league=league, name="Before each run", moment="before_each")
+    InspectionPointFactory(league=league, name="Before each run", moment="before_each")
     now = timezone.now()
 
     def add_teams(count):

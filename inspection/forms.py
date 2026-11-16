@@ -138,8 +138,9 @@ def build_inspection_form_class(category: str, checklist=None):
 
     With ``checklist`` (the ``ChecklistTemplate`` the league's point uses), its active items
     are the criteria, its notices are kept on ``form.notices`` (shown to the inspector, never
-    recorded) and its switched-off items on ``form.switched_off``. Without one the rulebook
-    template of ``category`` is read.
+    recorded) and its switched-off items on ``form.switched_off``. Without one (an occasion of
+    a league with no "before each" point has no point to read it from) the rulebook template
+    of ``category`` is read.
     """
     if checklist is not None:
         items = list(checklist.items.all())

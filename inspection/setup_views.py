@@ -69,12 +69,8 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
                     {
                         "point": point,
                         "records": recorded.get(point.pk, 0),
-                        "checklist_label": points.checklist_label(point.checklist)
-                        if point.checklist
-                        else "",
-                        "edit_url": self._edit_url(point.checklist_id)
-                        if point.checklist_id
-                        else "",
+                        "checklist_label": points.checklist_label(point.checklist),
+                        "edit_url": self._edit_url(point.checklist_id),
                         "shared_with": shared if len(shared) > 1 else [],
                     }
                 )

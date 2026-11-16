@@ -10,6 +10,7 @@ from inspection import status
 from inspection.models import Inspection, InspectionPoint
 from inspection.tests.factories import (
     InspectionFactory,
+    InspectionPointFactory,
     LeagueInspectionFactory,
     RobotFactory,
 )
@@ -39,8 +40,8 @@ def names(rows):
 def test_due_today_lists_once_never_passed_daily_not_done_and_next_occasion(tournament, stage):
     league = stage.league
     LeagueInspectionFactory(league=league, mode="once", robots_per_team=1)
-    morning = InspectionPoint.objects.create(league=league, name="Morning", moment="daily")
-    pre = InspectionPoint.objects.create(league=league, name="Pre-match", moment="before_each")
+    morning = InspectionPointFactory(league=league, name="Morning", moment="daily")
+    pre = InspectionPointFactory(league=league, name="Pre-match", moment="before_each")
     once = InspectionPoint.objects.get(league=league, moment="once")
     match = MatchFactory(stage=stage, scheduled_start=NOW + datetime.timedelta(hours=2))
     done = match.home_team
@@ -175,7 +176,7 @@ def _queries(tournament, league):
 def test_the_queries_do_not_grow_with_the_teams_soccer(tournament, stage):
     league = stage.league
     LeagueInspectionFactory(league=league, mode="once", robots_per_team=1)
-    InspectionPoint.objects.create(league=league, name="Pre-match", moment="before_each")
+    InspectionPointFactory(league=league, name="Pre-match", moment="before_each")
 
     def add_teams(count):
         for number in range(count):

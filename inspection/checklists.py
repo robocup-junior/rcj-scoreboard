@@ -120,11 +120,9 @@ def point_for_recording(league: League, occasion: str | None = None) -> Inspecti
 
 def checklist_for(league: League, occasion: str | None = None) -> ChecklistTemplate | None:
     """The checklist inspectors work through for ``league`` (for ``occasion`` when given): the
-    checklist of ``point_for_recording``. ``None`` when the league has no point or the point
-    has no checklist (the recording then reads the rulebook template of the league's
-    category)."""
+    checklist of ``point_for_recording``. ``None`` when the league has no point."""
     point = point_for_recording(league, occasion)
-    return point.checklist if point is not None and point.checklist_id else None
+    return point.checklist if point is not None else None
 
 
 # -- managing checklists (W3-C2) ---------------------------------------------------------------

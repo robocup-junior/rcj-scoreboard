@@ -78,11 +78,6 @@ class TestChecklistFor:
         InspectionPointFactory(league=league, checklist=chosen)
         assert checklist_for(league) == chosen
 
-    def test_a_point_without_a_checklist_has_none(self, league):
-        InspectionPointFactory(league=league, checklist=None)
-        seed_checklist(league.tournament, "infrared")
-        assert checklist_for(league) is None
-
     def test_the_per_match_points_checklist_serves_a_match(self, league):
         a = seed_checklist(league.tournament, "vision", "A")
         b = seed_checklist(league.tournament, "infrared", "B")

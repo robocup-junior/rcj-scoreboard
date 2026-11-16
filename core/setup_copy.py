@@ -353,26 +353,23 @@ def _copy_inspection(source, target, leagues, report) -> None:
     for point in InspectionPoint.objects.filter(league__in=list(leagues), active=True).order_by(
         "league_id", "order", "pk"
     ):
-        checklist = None
-        if point.checklist_id:
-            if point.checklist_id not in copies:
-                original = point.checklist
-                copy = copy_checklist(
-                    original,
-                    target,
-                    original.name,
-                    link=original.source,
-                    archived=original.archived,
-                )
-                copies[point.checklist_id] = copy
-                report.add("checklists")
-            checklist = copies[point.checklist_id]
+        if point.checklist_id not in copies:
+            original = point.checklist
+            copy = copy_checklist(
+                original,
+                target,
+                original.name,
+                link=original.source,
+                archived=original.archived,
+            )
+            copies[point.checklist_id] = copy
+            report.add("checklists")
         InspectionPoint.objects.create(
             **_values(
                 point,
                 skip={"league", "checklist"},
                 league_id=leagues[point.league_id].pk,
-                checklist_id=checklist.pk if checklist else None,
+                checklist_id=copies[point.checklist_id].pk,
             )
         )
         report.add("inspection points")

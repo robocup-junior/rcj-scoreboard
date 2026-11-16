@@ -119,7 +119,7 @@ class Migration(migrations.Migration):
                 ('moment', models.CharField(choices=[('once', 'once'), ('daily', 'every tournament day'), ('before_each', 'before each match')], max_length=12)),
                 ('order', models.PositiveSmallIntegerField(default=0)),
                 ('active', models.BooleanField(default=True)),
-                ('checklist', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.RESTRICT, related_name='points', to='inspection.checklisttemplate')),
+                ('checklist', models.ForeignKey(on_delete=django.db.models.deletion.RESTRICT, related_name='points', to='inspection.checklisttemplate')),
                 ('league', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='inspection_points', to='core.league')),
             ],
             options={

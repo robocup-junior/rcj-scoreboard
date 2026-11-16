@@ -14,7 +14,9 @@ from inspection.models import (
     Photo,
 )
 from inspection.tests.factories import (
+    ChecklistTemplateFactory,
     InspectionFactory,
+    InspectionPointFactory,
     LeagueInspectionFactory,
     PhotoFactory,
     RobotFactory,
@@ -98,7 +100,7 @@ def test_a_league_setup_blocks_by_default_and_is_inspected_only_with_a_point(lea
     setup = LeagueInspectionFactory(league=league, mode=None)
     assert setup.on_missing == LeagueInspection.OnMissing.BLOCK
     assert setup.mode is None
-    InspectionPoint.objects.create(league=league, name="Entry", moment="before_each")
+    InspectionPointFactory(league=league, name="Entry", moment="before_each")
     assert LeagueInspection.objects.get(pk=setup.pk).mode == "every_game"
 
 
@@ -130,7 +132,7 @@ def test_a_checklist_or_point_in_use_cannot_be_deleted_directly(league):
     InspectionFactory(point=point, checklist_version=checklist.current_version())
     with pytest.raises(RestrictedError):
         point.delete()
-    point.checklist = None
+    point.checklist = ChecklistTemplateFactory(tournament=league.tournament)
     point.save()
     with pytest.raises(RestrictedError):
         checklist.delete()  # the recorded version still holds it

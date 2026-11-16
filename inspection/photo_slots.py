@@ -51,8 +51,6 @@ def league_plan(league) -> PhotoPlan:
     slots, seen, team = [], set(), False
     for point in points_for(league):
         checklist = point.checklist
-        if checklist is None:
-            continue
         team = team or checklist.team_photo
         for slot in checklist.photo_slots:
             if slot["key"] not in seen:

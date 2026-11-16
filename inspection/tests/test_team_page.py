@@ -133,7 +133,7 @@ def test_soccer_team_opens_with_every_robot_side_by_side_and_no_picker(soccer_in
 
 def test_each_robot_card_shows_the_status_of_every_point(soccer_inspector, soccer):
     team = TeamFactory(league=soccer)
-    check_in = InspectionPointFactory(league=soccer, name="Check-in", moment="once", checklist=None)
+    check_in = InspectionPointFactory(league=soccer, name="Check-in", moment="once")
     InspectionFactory(
         robot=RobotFactory(team=team, number=1),
         point=check_in,
