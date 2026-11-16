@@ -9,7 +9,7 @@ from datetime import datetime
 
 from auditlog.models import LogEntry
 from django.contrib import messages
-from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Max, ProtectedError
@@ -1111,59 +1111,42 @@ _PLAY_FIELDS = ("status", "score", "time_seconds", "adjustment")
 _SCHEDULE_STATUSES = (*RescueRun.UNPLAYED_STATUSES, RescueRun.Status.CANCELLED)
 
 
-def _lock_play_fields(form, *, status_open=True) -> None:
+def _lock_play_fields(form) -> None:
     """Disable the result fields while inspection blocks the run (a schedule-only edit stays
     possible) and narrow the status to the run's own or a ``_SCHEDULE_STATUSES`` one. A disabled
     field ignores what is posted and keeps the run's value, so a browser that omits the disabled
-    controls still saves the rest; a request without a status keeps the run's
-    (``status_open=False``)."""
+    controls still saves the rest."""
     for name in _PLAY_FIELDS[1:]:
         form.fields[name].disabled = True
-    status = form.fields["status"]
-    if not status_open:
-        status.disabled = True
-        return
     keep = (form.initial.get("status"), *_SCHEDULE_STATUSES)
+    status = form.fields["status"]
     status.choices = [(value, label) for value, label in status.choices if value in keep]
 
 
-def _posts_play_change(form, data) -> bool:
-    """Whether ``data`` carries a changed status or result (asked before the fields are
-    disabled: a disabled field never reports a change): a form opened before inspection blocked
-    the run, or a hand-made request. A move to a ``_SCHEDULE_STATUSES`` status is not
-    playing."""
+def _posts_play_change(form) -> bool:
+    """Whether the validated ``form`` carries a changed status or result: a form opened before
+    inspection blocked the run, or a hand-made request (a disabled field never reports a
+    change). A move to a ``_SCHEDULE_STATUSES`` status is not playing."""
     return any(
-        name in data
-        and not (name == "status" and data[name] in _SCHEDULE_STATUSES)
-        and form.fields[name].has_changed(form.initial.get(name), data[name])
+        name in form.changed_data
+        and not (name == "status" and form.data[name] in _SCHEDULE_STATUSES)
         for name in _PLAY_FIELDS
     )
 
 
-def _posted(form, name, default):
-    """``name`` as ``form`` will save it: the posted value cleaned (a missing one cleans to
-    empty, as in the form); ``default`` when it does not clean (the form reports that itself)."""
-    try:
-        return form.fields[name].clean(form[name].data)
-    except ValidationError:
-        return default
-
-
-def _run_as_posted(run, form):
-    """An unsaved copy of ``run`` as ``form`` would save it, for the gate: the posted team and
-    start time, so a team or a day changed in the same POST as a score is gated too. A cancelled
-    run the POST reopens is asked about as pending (cancelling skips the gate, playing again does
-    not); a played run keeps its status, so correcting a result stays possible."""
-    status = run.status
-    if status == RescueRun.Status.CANCELLED and form.data.get("status", status) != status:
-        status = RescueRun.Status.PENDING
-    return RescueRun(
-        pk=run.pk,
-        stage=run.stage,
-        team=_posted(form, "team", run.team),
-        start_time=_posted(form, "start_time", run.start_time),
-        status=status,
-    )
+def _run_as_posted(form, saved_status):
+    """The run as the validated ``form`` would save it, for the gate: the posted team and start
+    time, so a team or a day changed in the same POST as a score is gated too, at the run's
+    ``saved_status``. A cancelled run the POST reopens is asked about as pending (cancelling
+    skips the gate, playing again does not); a played run keeps its status, so correcting a
+    result stays possible, and moving it to another team is not gated either."""
+    run = copy.copy(form.instance)
+    run.status = saved_status
+    if saved_status == RescueRun.Status.CANCELLED and form.data.get("status", saved_status) != (
+        saved_status
+    ):
+        run.status = RescueRun.Status.PENDING
+    return run
 
 
 class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
@@ -1212,25 +1195,23 @@ class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
                 return render(
                     request, self.template_name, self._context(stage, run, form), status=409
                 )
-            # Asked before the form is validated: validating it writes the posted status onto
-            # ``run``.
             form = RescueRunForm(request.POST, instance=run, stage=stage)
-            blocks = [b for b in KIND.block(_run_as_posted(run, form)) if b.blocked]
-            if blocks:
-                if _posts_play_change(form, request.POST):
-                    messages.error(request, f"Inspection: {block_message(blocks)}")
-                    locked = RescueRunForm(instance=run, stage=stage)
-                    _lock_play_fields(locked)
-                    return render(
-                        request, self.template_name, self._context(stage, run, locked), status=400
-                    )
-                _lock_play_fields(form, status_open="status" in request.POST)
-            else:
-                # A form rendered locked (the saved team was blocked) omits its disabled result
-                # fields: an edit that clears the run keeps the run's values for them.
-                for name in _PLAY_FIELDS:
-                    if name not in request.POST:
-                        form.fields[name].disabled = True
+            saved_status = run.status  # validating writes the posted status onto ``run``
+            # A form rendered locked (the run's team was blocked) omits its disabled result
+            # fields: an edit keeps the run's values for them.
+            for name in _PLAY_FIELDS:
+                if name not in request.POST:
+                    form.fields[name].disabled = True
+            form.is_valid()
+            blocks = [b for b in KIND.block(_run_as_posted(form, saved_status)) if b.blocked]
+            if blocks and _posts_play_change(form):
+                messages.error(request, f"Inspection: {block_message(blocks)}")
+                run.refresh_from_db()  # back to what validating overwrote
+                locked = RescueRunForm(instance=run, stage=stage)
+                _lock_play_fields(locked)
+                return render(
+                    request, self.template_name, self._context(stage, run, locked), status=400
+                )
             if form.is_valid():
                 form.save()
                 messages.success(request, "Run updated.")
