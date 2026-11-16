@@ -98,11 +98,11 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
         return [slug for slug in REGIONS if slug in used]
 
     def inspection_applies(self, league) -> bool:
-        """The inspection filter is for inspectors, on one soccer league with an inspection profile."""
+        """The inspection filter is for inspectors, on one league with active inspection points."""
         return (
             league is not None
-            and league.league_type == League.Type.SOCCER
             and hasattr(league, "inspection_setup")
+            and league.inspection_setup.mode is not None
             and Cap.INSPECTION_RECORD in self.staff.caps(league)
         )
 
