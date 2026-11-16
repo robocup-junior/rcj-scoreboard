@@ -523,3 +523,31 @@ def test_a_required_slot_added_after_a_record_can_be_filled_on_the_same_day(
     assert side.inspection_id == recorded.pk  # the same-day record, re-recorded
     recorded.refresh_from_db()
     assert [s["key"] for s in recorded.checklist_version.photo_slots] == ["side"]
+
+
+def test_a_photo_for_a_pre_match_inspection_joins_that_inspection(soccer_inspector, before_each):
+    """A robot with an earlier pre-match record today: a photo taken on the next match's form
+    is that inspection's, not the earlier record's."""
+    match, team = before_each, before_each.home_team
+    key = f"match:{match.pk}"
+    robot = RobotFactory(team=team, number=1)
+    earlier = InspectionFactory(
+        robot=robot, occasion="match:0", inspection_date=tournament_today(team.league.tournament)
+    )
+    url = reverse(
+        "inspection:photo_upload", kwargs={"slug": team.league.tournament.slug, "team_pk": team.pk}
+    )
+    assert (
+        'name="occasion"'
+        in soccer_inspector.get(page_url(team, 1, new=1, occasion=key))
+        .content.decode()
+        .split("data-photo-upload")[1]
+        .split("</form>")[0]
+    )
+    soccer_inspector.post(url, {"image": png(), "robot": 1, "occasion": key})
+    photo = Photo.objects.get()
+    assert photo.inspection is None
+    response = soccer_inspector.post(page_url(team), {"robot": 1, "occasion": key, **FULL_PASS})
+    assert response.status_code == 302
+    photo.refresh_from_db()
+    assert photo.inspection == Inspection.objects.get(occasion=key) != earlier

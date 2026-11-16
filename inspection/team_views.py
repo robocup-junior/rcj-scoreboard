@@ -591,12 +591,15 @@ class PhotoUploadView(_TeamMixin, View):
         if robot is not None:
             # A photo joins today's inspection when that inspection asked for its slot (its
             # version). A slot only the checklists as they are now ask for is for a new
-            # inspection: the photo waits unlinked, and saving that inspection adopts it.
-            recorded = (
-                robot.inspections.select_related("checklist_version")
-                .filter(inspection_date=today)
-                .first()
-            )
+            # inspection: the photo waits unlinked, and saving that inspection adopts it. A
+            # photo from a match's or run's form (``occasion``) is that occasion's: it joins
+            # only that occasion's record, never an earlier occasion's of the same day.
+            inspections = robot.inspections.select_related("checklist_version")
+            occasion = request.POST.get("occasion", "")
+            if occasion:
+                recorded = inspections.filter(occasion=occasion).first()
+            else:
+                recorded = inspections.filter(inspection_date=today).order_by("-pk").first()
             asked = plan_of(recorded, self.plan).keys
             is_other = photo.slot == Photo.SLOT_OTHER
             if not is_other and photo.slot not in asked and photo.slot not in self.plan.keys:
