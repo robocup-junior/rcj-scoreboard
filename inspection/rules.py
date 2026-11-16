@@ -441,6 +441,11 @@ def _robot_clearance(req, number, robots, by_robot, conditions, pregame) -> Robo
     history = by_robot.get(robot.pk, []) if robot else []
     recorded = pregame.get((robot.pk, req.occasion)) if robot and req.occasion else None
     blocking = latest_counting(history, req.date, req.occasion, req.occasion_start)
+    if recorded is not None and _newer(recorded, blocking):
+        # The occasion's own record, made after the occasion's day (a run left over from
+        # yesterday, inspected today), is newer than the history up to ``req.date`` holds: it
+        # replaces an older open Conditional for every point, as on the occasion's day.
+        blocking = recorded
     judgments = [
         judge_point(
             point,
