@@ -527,3 +527,15 @@ def test_a_pass_recorded_after_the_runs_day_replaces_an_older_open_conditional()
     InspectionCondition.objects.create(inspection=old, text="Tape the battery")
     InspectionFactory(robot=robot, occasion=KIND.key(run), inspection_date=today)
     assert KIND.block(run) == []
+
+
+def test_a_newer_plain_pass_replaces_the_runs_older_open_conditional():
+    """Whichever is newer decides: a plain Pass recorded after the run's Conditional replaces
+    it, as a newer inspection replaces any open Conditional."""
+    _tournament, _stage, team, run = _setup("block")
+    robot = RobotFactory(team=team, number=1)
+    conditional = InspectionFactory(robot=robot, occasion=KIND.key(run), result="conditional")
+    InspectionCondition.objects.create(inspection=conditional, text="Tape the battery")
+    assert KIND.block(run)[0].robots[0].needs == ("conditions",)
+    InspectionFactory(robot=robot, inspection_date=conditional.inspection_date)  # newer pk
+    assert all("conditions" not in r.needs for b in KIND.block(run) for r in b.robots)

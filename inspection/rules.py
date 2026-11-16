@@ -317,6 +317,13 @@ def latest_counting(history, date, occasion: str = "", occasion_start=None):
     )
 
 
+def _newer(inspection, other) -> bool:
+    """Whether ``inspection`` was recorded after ``other`` (None: nothing to compare with)."""
+    if other is None:
+        return True
+    return (inspection.inspection_date, inspection.pk) > (other.inspection_date, other.pk)
+
+
 @dataclass(frozen=True)
 class Judgment:
     needs: tuple
@@ -341,14 +348,10 @@ def judge(
     Mode = LeagueInspection.Mode
     latest = latest_counting(history, date, occasion, occasion_start)
     blocker = latest if blocking is None else blocking
-    if (
-        mode == Mode.EVERY_GAME
-        and recorded is not None
-        and (recorded.is_open_conditional or recorded.inspection_date > date)
-    ):
-        # The occasion's own record when it is an open Conditional, or when it was made after
-        # the occasion's day (a run left over from yesterday, inspected today): newer than
-        # anything in the history up to ``date``, so it replaces an older open Conditional.
+    if mode == Mode.EVERY_GAME and recorded is not None and _newer(recorded, blocker):
+        # The occasion's own record when it is the newer one, even one made after the
+        # occasion's day (a run left over from yesterday, inspected today), which the history
+        # up to ``date`` does not hold. A newer record replaces an older open Conditional.
         blocker = recorded
     needs = []
     pregame_inspected = None
