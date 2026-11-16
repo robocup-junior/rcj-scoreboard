@@ -52,6 +52,14 @@ OCCASION_CASES = {
     "pass for a later one, cond for it": [(PASS, "today", "B"), (COND, "today", "A")],
     "pass earlier": [(PASS, "before", None)],
     "cond earlier": [(COND, "before", None)],
+    # An older open Conditional and a newer record for the asked occasion, in both orders of
+    # recording (the date, not the order of saving, decides which is newer).
+    "older cond, then pass for it": [(COND, "before", None), (PASS, "today", "A")],
+    "pass for it, then older cond": [(PASS, "today", "A"), (COND, "before", None)],
+    "older cond, then fail for it": [(COND, "before", None), (FAIL, "today", "A")],
+    "fail for it, then older cond": [(FAIL, "today", "A"), (COND, "before", None)],
+    "older cond, then cond for it": [(COND, "before", None), (COND, "today", "A")],
+    "cond for it, then older cond": [(COND, "today", "A"), (COND, "before", None)],
 }
 
 
