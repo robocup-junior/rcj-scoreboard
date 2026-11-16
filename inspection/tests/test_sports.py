@@ -6,8 +6,6 @@ from inspection import sports
 
 
 class _Hooks:
-    has_before_each = False
-
     def occasion_label(self, key):
         return f"run {key}"
 

@@ -223,7 +223,7 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
     def occasions(self, robot, today):
         """The occasions of today the robot can still be inspected for and has no record of."""
         hooks = hooks_for(self.league.league_type)
-        if hooks is None or not hooks.has_before_each:
+        if hooks is None:
             return []
         done = set(robot.inspections.exclude(occasion="").values_list("occasion", flat=True))
         return [
@@ -239,7 +239,7 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
     @cached_property
     def next_occasion(self):
         hooks = hooks_for(self.league.league_type)
-        if hooks is None or not hooks.has_before_each:
+        if hooks is None:
             return None
         return hooks.next_occasion(self.team, timezone.now())
 

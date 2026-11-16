@@ -122,7 +122,7 @@ def _is_due(point, status, day, occasion, tz) -> bool:
 def _occasions(teams, hooks, day, today, now) -> dict:
     """``{team id: Occasion}``: the next one still to come (today) or the first of ``day``, for
     all ``teams`` of a league at once."""
-    if hooks is None or not hooks.has_before_each:
+    if hooks is None:
         return {}
     if day == today:
         return hooks.next_occasions(teams, now)

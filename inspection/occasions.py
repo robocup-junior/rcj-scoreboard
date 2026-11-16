@@ -41,7 +41,6 @@ class OccasionKind:
     panel_id: str  # the gate panel's DOM id
     panel_title: str
 
-    has_before_each = True  # whether the sport has occasions at all
     names_single_robot = False  # with one robot per team messages say "the robot"
     view_prefixes: tuple = ()  # view-name prefixes of the sport's other inspection pages
     page_scripts: tuple = ()  # static scripts the sport's robot panel needs
