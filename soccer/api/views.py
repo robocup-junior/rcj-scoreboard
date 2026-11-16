@@ -261,7 +261,9 @@ def _match_payload(match):
                     "robot": r.number,
                     "status": r.status,
                     "note": r.note,
-                    "can_play": r.can_play,
+                    # Follows the league's missing-inspection setting like ``{side}_can_play``;
+                    # ``status`` still says whether the robot is cleared.
+                    "can_play": r.can_play or clearance.on_missing != "block",
                     "needs": [str(need) for need in r.needs],
                     "pregame_inspected": r.pregame_inspected,
                     "checklist": _checklist_payload(r.inspection),

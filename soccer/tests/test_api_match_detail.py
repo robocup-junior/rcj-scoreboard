@@ -10,7 +10,7 @@ from core.tests.factories import (
     TeamFactory,
     TournamentFactory,
 )
-from inspection.models import Inspection
+from inspection.models import Inspection, LeagueInspection
 from inspection.service import tournament_today
 from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
 from soccer.models import Match
@@ -247,3 +247,21 @@ def test_field_short_name_is_also_sent_as_legacy_venue_key(stage, get_detail):
     match.save(update_fields=["field"])
     body = get_detail(match)
     assert body["field"] == body["venue"] == "F3"
+
+
+@pytest.mark.parametrize(
+    "on_missing, expected",
+    [("block", False), ("warn", True), ("ignore", True)],
+)
+def test_robot_can_play_follows_the_missing_inspection_setting(
+    stage, get_detail, on_missing, expected
+):
+    match = _inspected_match(stage, [None], [PASS])
+    setup = LeagueInspection.objects.get(league=stage.league)
+    setup.on_missing = on_missing
+    setup.save()
+    body = get_detail(match)
+    (robot,) = body["home_inspection_robots"]
+    assert robot["can_play"] is expected
+    assert robot["status"] == "missing"
+    assert body["home_can_play"] is expected
