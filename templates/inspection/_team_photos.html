@@ -50,7 +50,7 @@
       {% csrf_token %}
       {% if robot %}<input type="hidden" name="robot" value="{{ robot.number }}">{% endif %}
       {% if slot %}<input type="hidden" name="slot" value="{{ slot.key }}">{% endif %}
-      {% if robot and occasion %}<input type="hidden" name="occasion" value="{{ occasion }}">{% endif %}
+      {% if robot and occasion %}<input type="hidden" name="occasion" value="{{ occasion }}">{% elif robot and point %}<input type="hidden" name="point" value="{{ point.pk }}">{% endif %}
       <label class="btn btn-outline-primary insp-camera">Take photo
         <input type="file" name="image" accept="image/*" capture="environment" data-photo-input hidden>
       </label>

@@ -138,3 +138,35 @@ def test_the_gate_blocks_only_for_the_missing_point(tournament, world):
     assert needs() == ((), True)
     Inspection.objects.filter(point=once).delete()
     assert needs() == ((Need.INSPECTION,), False)
+
+
+def test_a_photo_taken_for_a_point_joins_that_points_inspection(world, client, settings, tmp_path):
+    """With one point recorded today, a photo taken on another point's form is that point's,
+    not the recorded one's."""
+    import io
+
+    from django.core.files.uploadedfile import SimpleUploadedFile
+    from django.urls import reverse
+    from PIL import Image
+
+    from inspection.models import Photo
+
+    settings.MEDIA_ROOT = tmp_path
+    league, team, _robot, once, daily = world
+    inspector = staff_client(client, league.tournament, "soccer.inspector")
+    assert _post(inspector, team, once, "weight_ok").status_code == 302
+    form = inspector.get(team_url(league.tournament.slug, team, 1, new=1, point=daily.pk))
+    upload_form = form.content.decode().split("data-photo-upload")[1].split("</form>")[0]
+    assert f'name="point" value="{daily.pk}"' in upload_form
+    buffer = io.BytesIO()
+    Image.new("RGB", (40, 30), "navy").save(buffer, format="PNG")
+    image = SimpleUploadedFile("robot.png", buffer.getvalue(), content_type="image/png")
+    url = reverse(
+        "inspection:photo_upload", kwargs={"slug": league.tournament.slug, "team_pk": team.pk}
+    )
+    inspector.post(url, {"image": image, "robot": 1, "point": daily.pk})
+    photo = Photo.objects.get()
+    assert photo.inspection is None
+    assert _post(inspector, team, daily, "battery_ok").status_code == 302
+    photo.refresh_from_db()
+    assert photo.inspection == Inspection.objects.get(point=daily)
