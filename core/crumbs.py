@@ -70,6 +70,11 @@ def trail(match, section, path, league) -> list[Crumb]:
         if in_stage and (stage := _stage_crumb(slug, league, match.kwargs.get("pk"))):
             crumbs.append(stage)
     # The page itself is the last crumb: shown, not linked.
-    if crumbs and (view_name in DOCUMENTS_TAB_VIEWS or urlsplit(crumbs[-1].url or "").path == path):
+    on_tool_page = tool is not None and tool.tab_pages and league is None
+    if crumbs and (
+        view_name in DOCUMENTS_TAB_VIEWS
+        or on_tool_page
+        or urlsplit(crumbs[-1].url or "").path == path
+    ):
         crumbs[-1] = Crumb(crumbs[-1].label, None)
     return crumbs

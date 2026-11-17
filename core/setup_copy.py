@@ -204,7 +204,10 @@ def _copy_rescue(source, target, leagues, report) -> None:
             twin = copy.stages.filter(name=ranking.stage.name).first()
             if twin is not None and not hasattr(twin, "rescue_ranking_config"):
                 RescueRankingConfig.objects.create(
-                    stage=twin, mode=ranking.mode, best_n=ranking.best_n, disclose=ranking.disclose
+                    stage=twin,
+                    count_mode=ranking.count_mode,
+                    best_n=ranking.best_n,
+                    disclose=ranking.disclose,
                 )
     for model, what in ((RescueRound, "rescue rounds"), (RescueField, "rescue fields")):
         for row in model.objects.filter(tournament=source):

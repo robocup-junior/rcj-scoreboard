@@ -16,6 +16,8 @@ from core.saved_filters import sport_key
 
 # The Cabinet's team folders: one filter per sport (``sport_key``).
 CABINET_LIST = "cabinet"
+# The Ranking pages: one filter per sport.
+RANKING_LIST = "ranking"
 
 
 @dataclass(frozen=True)
@@ -28,6 +30,7 @@ class Tool:
     cap: Cap | None = None  # None: everyone who can see the tournament
     filter_key: str | None = None  # core.saved_filters list key: the sidebar dots a saved filter
     query: str = ""  # appended to the link, for a page several sports share ("?sport=soccer")
+    tab_pages: bool = False  # the tool is one page with tabs: the topbar trail ends at the tool
 
     def url(self, slug: str) -> str:
         return reverse(self.url_name, kwargs={"slug": slug}) + self.query
@@ -102,6 +105,20 @@ def _volunteers(sport: str) -> Tool:
     )
 
 
+def _ranking(sport: str) -> Tool:
+    """The sport's Ranking page (Overall, runs or matches, documents), per league."""
+    return Tool(
+        "Ranking",
+        "🏆",
+        "Each league's Overall ranking and how it is made up.",
+        f"{sport}:ranking_overall",
+        (f"{sport}:ranking_",),
+        Cap.LEAGUE_CONFIGURE,
+        filter_key=sport_key(RANKING_LIST, sport),
+        tab_pages=True,
+    )
+
+
 # Rescue, OnStage, Soccer: the order the sidebar, pickers and filters list the sports in.
 SPORTS: tuple[Sport, ...] = (
     Sport(
@@ -127,6 +144,7 @@ SPORTS: tuple[Sport, ...] = (
                 Cap.LEAGUE_CONFIGURE,
             ),
             _inspection(),
+            _ranking(League.Type.RESCUE),
             *_document_tools(League.Type.RESCUE),
             _volunteers(League.Type.RESCUE),
         ),
@@ -161,14 +179,7 @@ SPORTS: tuple[Sport, ...] = (
                 ("tournament:referee_",),
                 filter_key="referees",
             ),
-            Tool(
-                "Award ranking",
-                "🏆",
-                "Each league's award ranking and the interview, sportsmanship and community scores.",
-                "soccer:award_landing",
-                ("soccer:award_",),
-                Cap.DOCS_REVIEW,
-            ),
+            _ranking(League.Type.SOCCER),
             _inspection(),
             Tool(
                 "Soccer communication modules",

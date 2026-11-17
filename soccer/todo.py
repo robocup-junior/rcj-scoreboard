@@ -412,7 +412,7 @@ def _overall_results_items(league, stages, ctx, data) -> list[TodoItem]:
                 else "Review the award ranking and the entered scores, then publish. "
                 "Internal until you do."
             ),
-            url=reverse("soccer:award_ranking", kwargs=kw),
+            url=reverse("soccer:ranking_overall", kwargs={"slug": ctx.tournament.slug}),
             cap=Cap.DOCS_CONFIGURE,
             required=True,
             due=None,

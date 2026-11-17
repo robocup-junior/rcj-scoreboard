@@ -777,6 +777,32 @@ class DocumentSettings(models.Model):
         return f"Document settings of {self.tournament}"
 
 
+class RankingSettings(models.Model):
+    """One league's ranking settings, set on the sport's Ranking page: how its documents count
+    (``documents_mode``, ``normalize_to_best``; the weight of each document is
+    ``Document.ranking_weight``) and the parts of its Overall ranking (``overall``)."""
+
+    class DocumentsMode(models.TextChoices):
+        WEIGHTED = "weighted", "Weighted"
+        SUM = "sum", "Sum of points"
+
+    league = models.OneToOneField(
+        "core.League", on_delete=models.CASCADE, related_name="ranking_settings"
+    )
+    documents_mode = models.CharField(
+        max_length=10, choices=DocumentsMode.choices, default=DocumentsMode.WEIGHTED
+    )
+    #: Weighted mode: count each document against the league's best team, not its rubric maximum.
+    normalize_to_best = models.BooleanField(default=False)
+    #: The Overall parts as the sport defines them (Rescue: the percent of each run stage, key
+    #: ``stage:<pk>``, and of ``documents``; Soccer: the maximum points of ``documents``,
+    #: ``interview``, ``sportsmanship`` and ``community``). A missing key is the sport's default.
+    overall = models.JSONField(default=dict, blank=True)
+
+    def __str__(self):
+        return f"Ranking settings of {self.league}"
+
+
 def sync_reviewer_rows(tournament, *, revoked=None) -> None:
     """Keep a ``Reviewer`` row in every league of the sport for each reviewer grant.
 
@@ -1028,6 +1054,7 @@ for _model, _path in (
     # (DocumentType) is not.
     (CabinetFile, "tournament"),
     (DocumentSettings, "tournament"),
+    (RankingSettings, "league__tournament"),
 ):
     audit_register(_model, tournament=_path)
 # The per-question revision stamps change on every autosave; the answers themselves are logged.

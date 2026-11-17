@@ -1,0 +1,53 @@
+{% extends "ranking/base.html" %}
+{% load ui %}{# The Runs tab of the Rescue Ranking page: per run stage how the runs count. #}
+
+{% block ranking_title %}Runs{% endblock %}
+
+{% block ranking_content %}
+{% for card in cards %}
+{% with pk=card.league.pk|stringformat:"s" %}
+{% card title=card.league.abbrev subtitle=card.league.name id="rank-runs-"|add:pk collapsible=True remember=True %}
+  {% if forloop.first %}<p class="card-intro">How many of a team's best runs count in a stage, and how: <strong>sum</strong> adds their scores; <strong>mean</strong> averages them after scoring each against the best run of its normalization group.</p>{% endif %}
+  {% for item in card.stages %}
+  <h3 class="h6 mt-3">{{ item.stage.name }}</h3>
+  <form method="post" class="rank-settings mb-2" data-rank-form aria-label="Run counting of {{ item.stage.name }}">{% csrf_token %}
+    <input type="hidden" name="action" value="save_runs">
+    <input type="hidden" name="league" value="{{ card.league.pk }}">
+    <input type="hidden" name="stage" value="{{ item.stage.pk }}">
+    <fieldset class="border-0 p-0 m-0"{% if tournament.is_archived %} disabled{% endif %}>
+      <div class="d-flex flex-wrap gap-3 align-items-end">
+        <div><label class="form-label" for="{{ item.form.count_mode.id_for_label }}">Runs count as</label>{{ item.form.count_mode }}</div>
+        <div><label class="form-label" for="{{ item.form.best_n.id_for_label }}">Best N runs</label>{{ item.form.best_n }}</div>
+        {% if not tournament.is_archived %}<noscript><button type="submit" class="btn btn-sm btn-outline-secondary">Save</button></noscript>{% endif %}
+      </div>
+    </fieldset>
+  </form>
+  {% if item.rows %}
+  <div class="table-responsive">
+    <table class="table table-sm" data-sortable id="rank-runs-{{ item.stage.pk }}" aria-label="Standings of {{ item.stage.name }}">
+      <thead><tr>
+        <th scope="col" class="text-end">#</th><th scope="col" data-sort-type="text">Team</th>
+        <th scope="col" class="text-end">{% if item.mean %}Mean (0&ndash;1){% else %}Sum{% endif %}</th><th scope="col" class="text-end">Runs counted</th>
+      </tr></thead>
+      <tbody>
+      {% for row in item.rows %}
+        <tr>
+          <td class="text-end" data-sort-value="{{ row.rank }}">{{ row.rank }}</td>
+          <th scope="row">{{ row.team.name }}</th>
+          <td class="text-end" data-sort-value="{{ row.final_score|floatformat:'4u' }}">{{ row.final_score|floatformat:2 }}</td>
+          <td class="text-end">{% for game in row.games %}{% if game.used %}<span class="pill mute">{{ game.effective_score|floatformat:1 }}</span> {% endif %}{% endfor %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    {% card_empty "No runs with an assigned team yet." %}
+  {% endif %}
+  {% empty %}
+    {% card_empty "This league has no run stage." %}
+  {% endfor %}
+{% endcard %}
+{% endwith %}
+{% endfor %}
+{% endblock %}

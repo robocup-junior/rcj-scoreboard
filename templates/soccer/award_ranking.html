@@ -9,34 +9,19 @@
 {% block tournament_heading %}<span class="lg-code">{{ league.abbrev }}</span> Award ranking{% endblock %}
 
 {% block tournament_actions %}
-  {% if can_enter_scores %}<a class="btn" href="{% url 'soccer:award_scores' slug=tournament.slug abbrev=league.abbrev %}">Enter interview, sportsmanship and community scores</a>{% endif %}
+  {% if can_configure %}<a class="btn" href="{% url 'soccer:ranking_overall' slug=tournament.slug %}">Open the Ranking page</a>{% endif %}
 {% endblock %}
 
 {% block tournament_content %}
 {% if not ranking.scoring.disclosed %}<p class="muted"><span class="pill mute">Awards internal</span> Only staff can see this page until an organizer publishes the awards. Review the scores first: they can still be edited.</p>{% endif %}
-{% if can_configure and not tournament.is_archived %}
-  <form method="post" action="{% url 'soccer:award_ranking_publish' slug=tournament.slug abbrev=league.abbrev %}" class="mb-3" data-awards-publish
-        {% if not ranking.scoring.disclosed %}data-confirm-label="Publish the awards" data-confirm="Publish the awards? The award ranking becomes visible to everyone for every league of {{ tournament.name }}. You can make it internal again."{% endif %}>
-    {% csrf_token %}
-    {% if ranking.scoring.disclosed %}
-      <span class="pill ok">Awards published</span>
-      <button type="submit" class="btn btn-sm" name="action" value="unpublish">Make internal again</button>
-    {% else %}
-      <button type="submit" class="btn btn-primary" name="action" value="publish">Publish awards</button>
-    {% endif %}
-  </form>
-{% endif %}
 {% if not ranking.has_gameplay %}<p class="muted">No stage is finished yet, so no gameplay points are counted.</p>{% endif %}
 <div class="table-responsive">
   <table class="table award-ranking">
     <thead>
       <tr>
-        <th scope="col">#</th><th scope="col">Team</th><th scope="col">Gameplay</th>
-        {% for config in ranking.document_columns %}<th scope="col">{{ config.name }}</th>{% endfor %}
+        <th scope="col">#</th><th scope="col">Team</th><th scope="col">Gameplay</th><th scope="col">Documents</th>
         {% for criterion in ranking.criteria %}<th scope="col">{{ criterion|capfirst }}</th>{% endfor %}
         <th scope="col">Total</th>
-        {% for config in ranking.review_only_columns %}<th scope="col" class="muted">{{ config.name }} (review only)</th>{% endfor %}
-        {% for config in ranking.unscored_columns %}<th scope="col" class="muted">{{ config.name }} (unscored)</th>{% endfor %}
       </tr>
     </thead>
     <tbody>
@@ -45,33 +30,11 @@
           <td data-label="Rank">{{ row.rank }}</td>
           <td data-label="Team">{{ row.team.name }}</td>
           <td data-label="Gameplay">{{ row.gameplay|floatformat:"-2" }}{% if row.place %} <span class="muted">(place {{ row.place }})</span>{% endif %}
-            {% if row.gameplay_reason %}<span class="pill warn" data-gameplay-overridden>overridden</span><div class="small text-muted">Computed {{ row.computed_gameplay|floatformat:"-2" }}. Reason: {{ row.gameplay_reason }}</div>{% endif %}
-            {% if can_configure and not tournament.is_archived %}
-              <details><summary class="small">{% if row.gameplay_reason %}Change or reset{% else %}Override{% endif %}</summary>
-                <form method="post" action="{% url 'soccer:award_ranking_gameplay_override' slug=tournament.slug abbrev=league.abbrev %}" class="d-flex flex-wrap gap-1">
-                  {% csrf_token %}<input type="hidden" name="team" value="{{ row.team.pk }}">
-                  <input type="number" step="any" min="0" name="points" aria-label="Gameplay points for {{ row.team.name }}" value="{{ row.gameplay|floatformat:'-2' }}" required>
-                  <input type="text" name="reason" maxlength="200" placeholder="Reason (required)" aria-label="Reason" value="{{ row.gameplay_reason }}" required>
-                  <button class="btn btn-sm" type="submit" name="action" value="set">Override</button>
-                  {% if row.gameplay_reason %}<button class="btn btn-sm" type="submit" name="action" value="reset" formnovalidate>Reset to computed</button>{% endif %}
-                </form></details>
-            {% endif %}</td>
-          {% for config, value, is_percent in row.cells %}<td data-label="{{ config.name }}">{{ value|floatformat:"-2" }}{% if is_percent %}%{% endif %}</td>{% endfor %}
+            {% if row.gameplay_reason %}<span class="pill warn" data-gameplay-overridden>overridden</span><div class="small text-muted">Computed {{ row.computed_gameplay|floatformat:"-2" }}. Reason: {{ row.gameplay_reason }}</div>{% endif %}</td>
+          <td data-label="Documents">{{ row.document_points|floatformat:"-2" }}</td>
           {% for criterion in ranking.criteria %}<td data-label="{{ criterion|capfirst }}">{% for key, value in row.hand_entered.items %}{% if key == criterion %}{{ value|floatformat:"-2" }}{% endif %}{% endfor %}</td>{% endfor %}
           <td data-label="Total"><strong>{{ row.total|floatformat:"-2" }}</strong>
-            {% if row.overridden %}<span class="pill warn" data-overridden>overridden</span><div class="small text-muted">Computed {{ row.computed_total|floatformat:"-2" }}. Reason: {{ row.override_reason }}</div>{% endif %}
-            {% if can_configure and not tournament.is_archived %}
-              <details><summary class="small">{% if row.overridden %}Change or reset{% else %}Override{% endif %}</summary>
-                <form method="post" action="{% url 'soccer:award_ranking_override' slug=tournament.slug abbrev=league.abbrev %}" class="d-flex flex-wrap gap-1">
-                  {% csrf_token %}<input type="hidden" name="team" value="{{ row.team.pk }}">
-                  <input type="number" step="any" min="0" name="total" aria-label="Total for {{ row.team.name }}" value="{{ row.total|floatformat:'-2' }}" required>
-                  <input type="text" name="reason" maxlength="200" placeholder="Reason (required)" aria-label="Reason" value="{{ row.override_reason }}" required>
-                  <button class="btn btn-sm" type="submit" name="action" value="set">Override</button>
-                  {% if row.overridden %}<button class="btn btn-sm" type="submit" name="action" value="reset" formnovalidate>Reset to computed</button>{% endif %}
-                </form></details>
-            {% endif %}</td>
-          {% for config in ranking.review_only_columns %}<td class="muted" data-label="{{ config.name }}">{% for kind, value in row.review_only.items %}{% if kind == config.pk %}{{ value|floatformat:"-2" }}{% endif %}{% endfor %}</td>{% endfor %}
-          {% for config in ranking.unscored_columns %}<td class="muted" data-label="{{ config.name }}">{% for kind, reviewed in row.unscored.items %}{% if kind == config.pk %}{% if reviewed %}Reviewed{% else %}Not reviewed{% endif %}{% endif %}{% endfor %}</td>{% endfor %}
+            {% if row.overridden %}<span class="pill warn" data-overridden>overridden</span><div class="small text-muted">Computed {{ row.computed_total|floatformat:"-2" }}. Reason: {{ row.override_reason }}</div>{% endif %}</td>
         </tr>
       {% empty %}
         <tr><td colspan="{{ column_count }}" class="muted">This league has no teams.</td></tr>
@@ -79,22 +42,5 @@
     </tbody>
   </table>
 </div>
-<p class="muted">The total is the plain sum of the criteria. Ties go to the better gameplay place.</p>
-
-{% if can_configure and not tournament.is_archived %}
-<form method="post" action="{% url 'soccer:award_ranking_settings' slug=tournament.slug abbrev=league.abbrev %}" class="panel mt-3">
-  {% csrf_token %}
-  <div class="panel-head"><div class="panel-title">Gameplay points (Table 1) and score maxima</div></div>
-  <div class="panel-body">
-    <label class="d-block">Points of the first places, in order <input type="text" name="top_points" value="{{ top_points_text }}"></label>
-    <label class="d-block">Later places score this number minus the place <input type="number" step="any" name="base" value="{{ ranking.scoring.base|floatformat:'-2' }}"></label>
-    <div class="d-block">Highest score of each hand-entered criterion:
-      <label>Interview <input type="number" step="any" min="0" name="max_interview" value="{{ ranking.scoring.maxima.interview|floatformat:'-2' }}"></label>
-      <label>Sportsmanship <input type="number" step="any" min="0" name="max_sportsmanship" value="{{ ranking.scoring.maxima.sportsmanship|floatformat:'-2' }}"></label>
-      <label>Community <input type="number" step="any" min="0" name="max_community" value="{{ ranking.scoring.maxima.community|floatformat:'-2' }}"></label>
-    </div>
-    <button type="submit" class="btn btn-primary mt-2">Save</button>
-  </div>
-</form>
-{% endif %}
+<p class="muted">The total is the plain sum of the parts. Ties go to the better gameplay place.</p>
 {% endblock %}

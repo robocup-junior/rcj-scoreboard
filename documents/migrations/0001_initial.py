@@ -45,6 +45,16 @@ class Migration(migrations.Migration):
             ],
         ),
         migrations.CreateModel(
+            name='RankingSettings',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('documents_mode', models.CharField(choices=[('weighted', 'Weighted'), ('sum', 'Sum of points')], default='weighted', max_length=10)),
+                ('normalize_to_best', models.BooleanField(default=False)),
+                ('overall', models.JSONField(blank=True, default=dict)),
+                ('league', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, related_name='ranking_settings', to='core.league')),
+            ],
+        ),
+        migrations.CreateModel(
             name='DocumentType',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
