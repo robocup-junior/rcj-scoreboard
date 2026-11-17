@@ -50,8 +50,6 @@ class SoccerData:
     next_rounds: dict = field(default_factory=dict)
     #: ``{league_id: published}`` of the final ranking (D-V4-14).
     final_ranking_state: dict = field(default_factory=dict)
-    #: ``{league_id: disclosed}`` of the award ranking (D-V4-14).
-    awards_published: dict = field(default_factory=dict)
     #: Referee conflicts of interest standing after a change (D-V1-14).
     referee_conflicts: list = field(default_factory=list)
     #: ``(stage entry, [open matches])`` of each withdrawn team that still has open matches.
@@ -145,7 +143,7 @@ def load(ctx: TodoContext) -> SoccerData:
         .values_list("referees_per_match", flat=True)
         .first()
     )
-    from soccer.overall_results import awards_published, final_ranking_published
+    from soccer.overall_results import final_ranking_published
     from soccer.place_overrides import leagues_with_unpublished_change
 
     soccer_stages = {
@@ -166,7 +164,6 @@ def load(ctx: TodoContext) -> SoccerData:
             league.pk: final_ranking_published(league) and league.pk not in changed_places
             for league in leagues
         },
-        awards_published={league.pk: awards_published(ctx.tournament) for league in leagues},
         double_booked=team_overlaps(ctx.tournament),
         referee_conflicts=open_conflicts(tournament_id=ctx.tournament.pk),
         withdrawn_open=_withdrawn_with_open_matches(stages),
@@ -363,7 +360,7 @@ def _publish_next_round_items(league, stages, ctx, data) -> list[TodoItem]:
 
 
 def _overall_results_items(league, stages, ctx, data) -> list[TodoItem]:
-    """D-V4-14: the final ranking and the awards stay internal until a host publishes them."""
+    """D-V4-14: the final ranking stays internal until a host publishes it."""
     if not stages:
         return []
     last = stages[-1]
@@ -372,7 +369,6 @@ def _overall_results_items(league, stages, ctx, data) -> list[TodoItem]:
     index = len(stages) - 1
     kw = {"slug": ctx.tournament.slug, "abbrev": league.abbrev}
     published = data.final_ranking_state.get(league.pk, False)
-    awards = data.awards_published.get(league.pk, False)
     return [
         ctx.item(
             key=f"league:{league.pk}:publish_final_ranking",
@@ -396,27 +392,6 @@ def _overall_results_items(league, stages, ctx, data) -> list[TodoItem]:
             required=True,
             due=None,
             done=published,
-            ready=complete,
-            waits_for=f"{last.name} is over",
-        ),
-        ctx.item(
-            key=f"league:{league.pk}:publish_awards",
-            league=league,
-            stage=last,
-            phase=PHASE_STAGES + index * PHASE_STAGE_STEP + 9,
-            step="publish_awards",
-            title="Publish the awards",
-            hint=(
-                "Published: the award ranking is visible to everyone."
-                if awards
-                else "Review the award ranking and the entered scores, then publish. "
-                "Internal until you do."
-            ),
-            url=reverse("soccer:ranking_overall", kwargs={"slug": ctx.tournament.slug}),
-            cap=Cap.DOCS_CONFIGURE,
-            required=True,
-            due=None,
-            done=awards,
             ready=complete,
             waits_for=f"{last.name} is over",
         ),

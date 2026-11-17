@@ -154,7 +154,7 @@ SPORTS: tuple[Sport, ...] = (
         League.Type.SOCCER,
         "○",
         "soccer:landing",
-        frozenset({"soccer", "referees", "results", "inspection", "award"}),
+        frozenset({"soccer", "referees", "results", "inspection"}),
         (
             Tool(
                 "Enter results",

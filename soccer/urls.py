@@ -142,7 +142,6 @@ league_patterns = [
     path(
         "stages/<int:pk>/standings/", standings.StageStandingsView.as_view(), name="stage_standings"
     ),
-    path("award-ranking/", award_ranking.AwardRankingView.as_view(), name="award_ranking"),
     path(
         "stages/<int:pk>/standings/override/",
         overall_results.PlaceOverrideView.as_view(),
@@ -167,11 +166,6 @@ league_patterns = [
         "award-ranking/override/",
         award_ranking.AwardOverrideView.as_view(),
         name="award_ranking_override",
-    ),
-    path(
-        "award-ranking/publish/",
-        overall_results.AwardsPublishView.as_view(),
-        name="award_ranking_publish",
     ),
     path("stages/<int:pk>/progress/", progress.StageProgressView.as_view(), name="stage_progress"),
     path("stages/<int:pk>/publish/", publish.StagePublishView.as_view(), name="stage_publish"),

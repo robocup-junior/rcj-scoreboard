@@ -1,8 +1,7 @@
-"""The published award ranking (#402) and the hand overrides of its totals.
+"""The hand overrides of the award totals and of the gameplay points (D-V4-14).
 
-The committee's Ranking page (``soccer.ranking_page``) is where the ranking is made: its settings,
-the hand-entered scores, the overrides and the publishing. This page is what the public sees
-once the awards are published (D-V4-14); before that only staff who may see undisclosed rankings.
+The committee's Ranking page (``soccer.ranking_page``) is where the ranking is made and shown; the
+award ranking is staff only and has no page of its own.
 """
 
 from decimal import Decimal, InvalidOperation
@@ -10,44 +9,13 @@ from decimal import Decimal, InvalidOperation
 from django.contrib import messages
 from django.http import Http404
 from django.shortcuts import redirect
-from django.views.generic import TemplateView, View
+from django.views.generic import View
 
 from core.archive import locks_tournament
 from core.audit import audit_context
-from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
+from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
 from core.models import League
 from core.roles import Cap
-from soccer.award_ranking import award_ranking, scoring_for
-
-
-class AwardRankingView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
-    """League x award parts: public once disclosed, before that for staff who may see
-    undisclosed rankings."""
-
-    template_name = "soccer/award_ranking.html"
-
-    def get_context_data(self, **kwargs):
-        if self.league.league_type != League.Type.SOCCER:
-            raise Http404
-        ctx = super().get_context_data(**kwargs)
-        caps = self.staff.caps(self.league)
-        # Refuse before computing: an undisclosed ranking is the full work for a 404 (V4-12).
-        if (
-            not scoring_for(self.tournament)["disclosed"]
-            and Cap.RANKING_VIEW_UNDISCLOSED not in caps
-        ):
-            raise Http404
-        ranking = award_ranking(self.league)
-        ctx.update(
-            {
-                "ranking": ranking,
-                # rank, team, gameplay, documents, the criteria and the total
-                "column_count": 4 + len(ranking.criteria),
-                "can_configure": Cap.LEAGUE_CONFIGURE in caps,
-            }
-        )
-        return ctx
-
 
 #: The largest value a ranking point setting may take (a typo guard, far above any real use).
 MAX_POINTS = 1000

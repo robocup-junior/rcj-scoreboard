@@ -32,13 +32,12 @@ DEFAULT_MAXIMA = {**AwardScore.MAXIMUM, "documents": 13}
 
 
 def scoring_for(tournament) -> dict:
-    """The tournament's Table 1 conversion and disclosure, with the published defaults."""
+    """The tournament's Table 1 conversion, with the published defaults."""
     stored = tournament.award_scoring or {}
     top = stored.get("top_points")
     return {
         "top_points": [Decimal(str(p)) for p in (top if top else DEFAULT_TOP_POINTS)],
         "base": Decimal(str(stored.get("base", DEFAULT_BASE))),
-        "disclosed": bool(stored.get("disclosed", False)),
     }
 
 

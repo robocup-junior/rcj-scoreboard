@@ -4,22 +4,6 @@
 {% block ranking_title %}Overall{% endblock %}
 
 {% block ranking_content %}
-{% if cards and not tournament.is_archived %}
-  <form method="post" action="{% url 'soccer:award_ranking_publish' slug=tournament.slug abbrev=cards.0.league.abbrev %}" class="mb-3 d-flex flex-wrap gap-2 align-items-center" data-awards-publish
-        {% if not disclosed %}data-confirm-label="Publish the awards" data-confirm="Publish the awards? The award ranking becomes visible to everyone for every league of {{ tournament.name }}. You can make it internal again."{% endif %}>
-    {% csrf_token %}
-    <input type="hidden" name="next" value="{{ request.get_full_path }}">
-    {% if disclosed %}
-      <span class="pill ok">Awards published</span>
-      <button type="submit" class="btn btn-sm" name="action" value="unpublish">Make internal again</button>
-    {% else %}
-      <span class="pill mute">Awards internal</span>
-      <span class="muted">Nothing is public until you publish; the scores can still be edited.</span>
-      <button type="submit" class="btn btn-primary btn-sm" name="action" value="publish">Publish awards</button>
-    {% endif %}
-  </form>
-{% endif %}
-
 {% for card in cards %}
 {% with pk=card.league.pk|stringformat:"s" ranking=card.ranking %}
 {% card title=card.league.abbrev subtitle=card.league.name id="rank-overall-"|add:pk collapsible=True remember=True %}
@@ -47,7 +31,7 @@
   <form method="post" id="rank-scores-{{ pk }}" data-rank-form aria-label="Scores of {{ card.league.abbrev }}">{% csrf_token %}
     <input type="hidden" name="action" value="save_scores">
     <input type="hidden" name="league" value="{{ card.league.pk }}">
-    {% if not tournament.is_archived %}<noscript><button type="submit" class="btn btn-sm btn-outline-secondary mb-2">Save the scores</button></noscript>{% endif %}
+    {% if not tournament.is_archived %}<noscript><button type="submit" class="btn btn-sm btn-outline-secondary mb-2">Save</button></noscript>{% endif %}
   </form>
   <div class="table-responsive">
     <table class="table table-sm award-ranking" id="rank-overall-{{ card.league.abbrev|slugify }}" aria-label="Overall ranking of {{ card.league.abbrev }}">

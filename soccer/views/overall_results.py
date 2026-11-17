@@ -56,29 +56,6 @@ class FinalRankingPublishView(_PublishView):
         return self._back()
 
 
-class AwardsPublishView(_PublishView):
-    required_caps = Cap.DOCS_CONFIGURE
-
-    def _default_back(self):
-        return self.url("soccer:award_ranking")
-
-    @locks_tournament
-    def post(self, request, *args, **kwargs):
-        if self.league.league_type != League.Type.SOCCER:
-            raise Http404
-        publish = self._wants_published()
-        if overall_results.set_awards_published(self.tournament, publish):
-            messages.success(
-                request,
-                "The award ranking is now public (every league of this tournament)."
-                if publish
-                else "The award ranking is internal again.",
-            )
-        else:
-            messages.info(request, "Nothing changed: it was already like that.")
-        return self._back()
-
-
 class PlaceOverrideView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, View):
     """Set or reset a team's shown place in a stage's table, with a required reason."""
 
