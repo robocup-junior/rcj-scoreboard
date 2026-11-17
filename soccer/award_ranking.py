@@ -121,7 +121,7 @@ class AwardRow:
     hand_entered: dict = field(default_factory=dict)  # criterion -> Decimal (0 when not entered)
     hand_saved: dict = field(default_factory=dict)  # criterion -> Decimal, None when not entered
     total: Decimal = Decimal(0)
-    rank: int = 0
+    rank: int | None = None
     #: What is missing ("no gameplay place", "no scored document"): that part counts 0.
     incomplete: list = field(default_factory=list)
     #: D-V4-14: the computed total, kept when an organizer overrode it by hand.
@@ -202,12 +202,25 @@ def award_ranking(league: League) -> AwardRanking:
         if override is not None:
             row.total, row.override_reason = override["total"], override["reason"]
         rows.append(row)
-    # Highest total first; a tie goes to the better gameplay place (no place: last).
+
+    # Highest total first; a tie goes to the better gameplay place (no place: last). A team that
+    # is incomplete or has a total of 0 gets no rank (``None``) and is listed after the ranked.
+    def ranked(row):
+        return not row.incomplete and row.total > 0
+
     rows.sort(
-        key=lambda r: (-r.total, r.place if r.place is not None else float("inf"), r.team.name)
+        key=lambda r: (
+            not ranked(r),
+            -r.total,
+            (r.place if r.place is not None else float("inf")) if ranked(r) else 0,
+            r.team.name,
+        )
     )
     rank, previous = 0, None
     for index, row in enumerate(rows, start=1):
+        if not ranked(row):
+            row.rank = None
+            continue
         key = (row.total, row.place)
         if key != previous:
             rank, previous = index, key

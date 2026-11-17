@@ -337,3 +337,21 @@ def test_the_empty_ranking_row_spans_every_column(client, host, league):
     head = html.split("<thead>")[1].split("</thead>")[0]
     columns = len(re.findall(r"<th\b", head))
     assert f'colspan="{columns}"' in html
+
+
+def test_incomplete_and_zero_teams_get_no_rank_and_sit_last(league, monkeypatch):
+    ranked = TeamFactory(league=league, name="Ranked")
+    TeamFactory(league=league, name="Aaa NoPlace")
+    zero = TeamFactory(league=league, name="Zero")
+    monkeypatch.setattr(ar, "gameplay_places", lambda lg: {ranked.pk: 1, zero.pk: 40})
+    # NoPlace is incomplete (no gameplay place) but has points; Zero is complete with 0 points.
+    AwardScore.objects.create(
+        team=TeamFactory(league=league, name="Bbb"), criterion="interview", points=3
+    )
+    rows = ar.award_ranking(league).rows
+    assert [(r.team.name, r.rank) for r in rows] == [
+        ("Ranked", 1),
+        ("Bbb", None),
+        ("Aaa NoPlace", None),
+        ("Zero", None),
+    ]

@@ -46,7 +46,7 @@
         {% for item in card.rows %}
         {% with row=item.row %}
         <tr>
-          <td class="text-end" data-label="Rank">{{ row.rank }}</td>
+          <td class="text-end" data-label="Rank">{{ row.rank|default_if_none:"&mdash;" }}</td>
           <th scope="row" data-label="Team">{{ row.team.name }}</th>
           <td class="text-end" data-label="Gameplay">{{ row.gameplay|floatformat:"-2" }}{% if row.place %} <span class="muted">(place {{ row.place }})</span>{% endif %}{% if row.gameplay_reason %} <span class="pill warn" data-gameplay-overridden>overridden</span>{% endif %}</td>
           <td class="text-end" data-label="Documents">{{ row.document_points|floatformat:"-2" }}</td>
@@ -81,6 +81,7 @@
       </tbody>
     </table>
   </div>
+  <p class="muted small mb-0" data-tie-rule>Ties: better gameplay place. A team that is incomplete or has a total of 0 has no rank.</p>
 {% endcard %}
 {% endwith %}
 {% endfor %}

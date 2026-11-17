@@ -84,17 +84,20 @@ def compute_ranking(stage, *, config=None):
 
     effective = {run.pk: effective_score(run) for run in runs}
 
-    normalized_score = {}
-    if normalized:
-        group_max = {}
-        for run in runs:
-            group = run.normalization_group
-            group_max[group] = max(group_max.get(group, Decimal(0)), effective[run.pk])
-        for run in runs:
-            max_in_group = group_max[run.normalization_group]
-            normalized_score[run.pk] = (
-                (effective[run.pk] / max_in_group) if max_in_group else Decimal(0)
-            )
+    # Every run's share of its group's best run (0 to 1): the score of the mean mode and the
+    # run part of the Overall tie-break, whatever the stage counts.
+    group_max = {}
+    for run in runs:
+        group = run.normalization_group
+        group_max[group] = max(group_max.get(group, Decimal(0)), effective[run.pk])
+    normalized_score = {
+        run.pk: (
+            effective[run.pk] / group_max[run.normalization_group]
+            if group_max[run.normalization_group]
+            else Decimal(0)
+        )
+        for run in runs
+    }
 
     by_team = {}
     for run in runs:
