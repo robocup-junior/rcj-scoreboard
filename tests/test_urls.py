@@ -115,6 +115,14 @@ EXPECTED_GATES = {
         "rescue:fields",
         "rescue:round_delete",
         "rescue:rounds",
+        "rescue:ranking_overall",
+        "rescue:ranking_runs",
+        "rescue:ranking_documents",
+    },
+    "CapabilityRequiredMixin(LEAGUE_CONFIGURE; sport=soccer)": {
+        "soccer:ranking_overall",
+        "soccer:ranking_matches",
+        "soccer:ranking_documents",
     },
     "CapabilityRequiredMixin(REFEREES_MANAGE; sport=soccer)": {
         "tournament:calendar_referees_paint",
@@ -133,15 +141,7 @@ EXPECTED_GATES = {
         "tournament:referee_plan_settings",
     },
     "CapabilityRequiredMixin(DOCS_CONFIGURE; sport=soccer)": {},
-    "CapabilityRequiredMixin(DOCS_REVIEW; sport=soccer)": {
-        "soccer:award_landing",
-    },
-    "CapabilityRequiredMixin(DOCS_REVIEW)": {
-        "soccer:award_scores",
-    },
     "CapabilityRequiredMixin(DOCS_CONFIGURE)": {
-        "soccer:award_ranking_settings",
-        "soccer:award_ranking_publish",
         "soccer:award_ranking_override",
         "soccer:award_ranking_gameplay_override",
         "documents:hub",
@@ -431,7 +431,6 @@ EXPECTED_GATES = {
         "rescue:stage_ranking_print",
         "soccer:league_next_matches",
         "soccer:league_standings",
-        "soccer:award_ranking",
         "soccer:next_matches",
         "soccer:schedule",
         "soccer:stage_standings",

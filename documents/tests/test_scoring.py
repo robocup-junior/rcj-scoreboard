@@ -8,12 +8,12 @@ from django.utils import timezone
 
 from core.tests.factories import TeamFactory
 from documents.models import MINIMUM_REVIEWER
+from documents.ranking import documents_part
 from documents.scoring import (
     compute_document_scores,
     counting_documents,
     document_max_points,
     effective_weights,
-    league_document_score,
     weight_problems,
 )
 from documents.tests.factories import (
@@ -27,6 +27,11 @@ from documents.tests.factories import (
 )
 
 pytestmark = pytest.mark.django_db
+
+
+def league_document_score(league):
+    """``{team pk: 0 to 100}`` of the league's documents in the default (weighted) mode."""
+    return {pk: team.value for pk, team in documents_part(league).teams.items()}
 
 
 def _scored_document(league, name, weight, scores_by_team, *, counts=True, **fields):
@@ -92,11 +97,13 @@ def test_weights_that_miss_100_are_a_problem_but_totals_still_come(league, teams
     assert league_document_score(league)[team.pk] == Decimal(70)
 
 
-def test_several_counting_documents_each_need_a_weight(league, teams):
+def test_documents_without_a_weight_share_the_ranking_equally(league, teams):
     best, _team = teams
-    _scored_document(league, "A", Decimal("100"), {best: 10})
-    _scored_document(league, "B", None, {best: 10})
-    assert "B has no weight." in weight_problems(league)
+    a = _scored_document(league, "A", Decimal("100"), {best: 10})
+    b = _scored_document(league, "B", None, {best: 10})
+    # One document has no weight, so the weights are not used: equal shares, nothing to fix.
+    assert effective_weights(league) == {a.pk: Decimal(50), b.pk: Decimal(50)}
+    assert weight_problems(league) == []
 
 
 def test_a_team_without_reviews_scores_zero_and_is_not_reviewed(league, teams):
@@ -159,4 +166,3 @@ def test_a_review_by_someone_without_a_reviewer_row_does_not_count(league):
         submitted_at=timezone.now(),
     )
     assert compute_document_scores(document)[team.pk]["reviewed"] is False
-

@@ -33,15 +33,11 @@ from documents.scoring import effective_weights, weights_text
 
 class RankingPageMixin(CapabilityRequiredMixin):
     required_caps = Cap.LEAGUE_CONFIGURE
-    #: ``League.Type`` value of the sport; ``capability_sport`` is the same.
+    #: ``League.Type`` value of the sport; the page sets ``capability_sport`` to the same.
     sport = ""
     #: ``(key, label, url name)`` of the sport's tabs.
     tabs = ()
     active_tab = "overall"
-
-    @property
-    def capability_sport(self):
-        return self.sport
 
     @cached_property
     def leagues(self) -> list:

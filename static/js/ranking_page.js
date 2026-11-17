@@ -5,7 +5,7 @@
 //   until then a pill says so and nothing is sent.
 // - Numbers save 500 ms after the last keystroke and at once on change (blur, Enter); selects and
 //   checkboxes save at once.
-// - [data-weighted-only] parts of a form show only while its mode select is on "weighted".
+// - [data-weighted-only] parts of a form show only while its mode choice is on "weighted".
 // - After a save the page is refreshed in place through the filter bar, so the tables show the
 //   new numbers.
 // Bound on the page's own root, so the listeners go with the page when tab_swap.js swaps it out;
@@ -46,7 +46,7 @@
   }
 
   function toggleWeighted(form) {
-    var mode = form.querySelector("select[name=mode]");
+    var mode = form.querySelector("input[name=mode]:checked");
     if (!mode) { return; }
     form.querySelectorAll("[data-weighted-only]").forEach(function (part) {
       part.hidden = mode.value !== "weighted";
@@ -116,8 +116,8 @@
   }
 
   function formOf(event) {
-    var target = event.target;
-    return target && target.closest ? target.closest("form[data-rank-form]") : null;
+    var form = event.target && event.target.form;
+    return form && form.matches("form[data-rank-form]") ? form : null;
   }
 
   root.querySelectorAll("form[data-rank-form]").forEach(function (form) {

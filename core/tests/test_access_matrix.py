@@ -465,13 +465,15 @@ CAPABILITIES = {
     "documents:review_clear_conflict": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "documents:reset": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "documents:teams": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
-    "soccer:award_ranking_settings": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
-    "soccer:award_ranking_publish": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "soccer:award_ranking_override": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "soccer:award_ranking_gameplay_override": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "soccer:final_ranking_publish": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
-    "soccer:award_scores": CapabilityRule(Cap.DOCS_REVIEW, "league"),
-    "soccer:award_landing": CapabilityRule(Cap.DOCS_REVIEW, SOCCER),
+    "soccer:ranking_overall": CapabilityRule(Cap.LEAGUE_CONFIGURE, SOCCER),
+    "soccer:ranking_matches": CapabilityRule(Cap.LEAGUE_CONFIGURE, SOCCER),
+    "soccer:ranking_documents": CapabilityRule(Cap.LEAGUE_CONFIGURE, SOCCER),
+    "rescue:ranking_overall": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
+    "rescue:ranking_runs": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
+    "rescue:ranking_documents": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:field_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:stage_create": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_maps": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
@@ -515,7 +517,6 @@ PUBLIC = frozenset(
         "soccer:schedule",
         "soccer:league_standings",
         "soccer:stage_standings",
-        "soccer:award_ranking",
         "rescue:landing",
         "soccer:landing",
         "rescue:league",
@@ -549,6 +550,12 @@ EMPTY_POST_404 = frozenset(
         "documents:reviewers",  # action
         "documents:hub",  # action
         "rescue:stage_schedule",  # action
+        "soccer:ranking_overall",  # action
+        "soccer:ranking_matches",  # action
+        "soccer:ranking_documents",  # action
+        "rescue:ranking_overall",  # action
+        "rescue:ranking_runs",  # action
+        "rescue:ranking_documents",  # action
     }
 )
 
@@ -966,8 +973,6 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
     simulation = rescue_stage(RESCUE_STAGE_TYPE_SIMULATION)
     challenge = rescue_stage(RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE)
     RescueRankingConfig.objects.create(stage=line, disclose=disclose_rankings)
-    tournament.award_scoring = {"disclosed": disclose_rankings}
-    tournament.save(update_fields=["award_scoring"])
     line_map = RescueMapFactory(stage=line, is_finished=True)
     maze_map = RescueMazeMapFactory(stage=maze, is_finished=True)
     rl_team = TeamFactory(league=rl)
@@ -1625,10 +1630,9 @@ def test_an_undisclosed_ranking_is_staff_only(kind, settings, tmp_path):
         if route.name not in (
             "rescue:stage_ranking",
             "rescue:stage_ranking_print",
-            "soccer:award_ranking",
         ):
             continue
-        sport = SOCCER if route.name == "soccer:award_ranking" else RESCUE
+        sport = RESCUE
         sees = Cap.RANKING_VIEW_UNDISCLOSED in caller.caps(sport) and not caller.anonymous
         url = url_for(route, route_kwargs(route, world, sport))
         got = observed_outcome(send(client, "get", url))

@@ -14,13 +14,11 @@
     <input type="hidden" name="league" value="{{ card.league.pk }}">
     <fieldset class="border-0 p-0 m-0"{% if tournament.is_archived %} disabled{% endif %}>
       <div class="d-flex flex-wrap gap-3 align-items-end">
-        <div>
-          <label class="form-label" for="rank-mode-{{ pk }}">Documents count as</label>
-          <select class="form-select form-select-sm" id="rank-mode-{{ pk }}" name="mode">
-            <option value="weighted"{% if part.weighted %} selected{% endif %}>Weighted</option>
-            <option value="sum"{% if not part.weighted %} selected{% endif %}>Sum of points</option>
-          </select>
-        </div>
+        <fieldset class="border-0 p-0 m-0">
+          <legend class="form-label fs-6 mb-1">Documents count as</legend>
+          <label class="me-3"><input type="radio" name="mode" value="weighted"{% if part.weighted %} checked{% endif %}> Weighted</label>
+          <label><input type="radio" name="mode" value="sum"{% if not part.weighted %} checked{% endif %}> Sum of points</label>
+        </fieldset>
         <div data-weighted-only{% if not part.weighted %} hidden{% endif %}>
           <label class="d-flex align-items-center gap-1 mb-0"><input type="checkbox" name="normalize"{% if part.normalize %} checked{% endif %}> Normalize to the best team</label>
         </div>

@@ -17,6 +17,7 @@ from django.views.generic import TemplateView
 from core.archive import lock_tournament
 from core.audit import audit_context
 from core.models import League
+from core.roles import Sport
 from documents.conflicts import conflict_reasons
 from documents.ranking import POINTS_LIMIT, parse_amount, settings_of
 from documents.ranking_page import DocumentsTabMixin, RankingPageMixin
@@ -54,6 +55,7 @@ def parse_points(raw: str, maximum: Decimal | None) -> Decimal | None:
 
 class _SoccerRanking(RankingPageMixin, TemplateView):
     sport = League.Type.SOCCER
+    capability_sport = Sport.SOCCER
     tabs = TABS
 
 
@@ -94,7 +96,6 @@ class OverallView(_SoccerRanking):
             maxima = [(c.value, c.label, ranking.maxima[c.value]) for c in AwardScore.Criterion]
             cards.append({"league": league, "ranking": ranking, "rows": rows, "maxima": maxima})
         ctx["cards"] = cards
-        ctx["disclosed"] = scoring_for(self.tournament)["disclosed"]
         return ctx
 
     def act(self, request, action, league):

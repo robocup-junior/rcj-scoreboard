@@ -10,6 +10,7 @@ from django.http import Http404
 from django.views.generic import TemplateView
 
 from core.models import League
+from core.roles import Sport
 from documents.ranking_page import DocumentsTabMixin, RankingPageMixin
 from rescue.forms import RescueRankingConfigForm
 from rescue.models import RUN_STAGE_TYPES, RescueRankingConfig
@@ -25,6 +26,7 @@ TABS = (
 
 class _RescueRanking(RankingPageMixin, TemplateView):
     sport = League.Type.RESCUE
+    capability_sport = Sport.RESCUE
     tabs = TABS
 
 

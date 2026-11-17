@@ -250,9 +250,7 @@ def test_a_rescue_league_is_provisioned_and_keeps_its_ranking_settings():
 
     provision_rescue_league(league, "line")
     main = league.stages.get(name="Main competition")
-    RescueRankingConfig.objects.create(
-        stage=main, mode="SUM_OF_BEST_N_GAMES", best_n=7, disclose=True
-    )
+    RescueRankingConfig.objects.create(stage=main, count_mode="mean", best_n=7, disclose=True)
     target = TournamentFactory(start_date=D(2026, 8, 10), end_date=D(2026, 8, 11))
     copy_setup(src, target)
     copy = target.leagues.get()
@@ -263,6 +261,48 @@ def test_a_rescue_league_is_provisioned_and_keeps_its_ranking_settings():
     ]
     ranking = copy.stages.get(name="Main competition").rescue_ranking_config
     assert (ranking.best_n, ranking.disclose) == (7, True)
+    assert ranking.count_mode == "mean"
+
+
+def test_the_ranking_settings_of_every_league_are_copied_with_their_stage_weights():
+    from documents.models import RankingSettings
+    from rescue.league_provisioning import provision_rescue_league
+
+    src = TournamentFactory(start_date=D(2025, 7, 1), end_date=D(2025, 7, 2))
+    rescue = LeagueFactory(tournament=src, league_type="rescue", abbrev="LINE", name="Rescue Line")
+    provision_rescue_league(rescue, "line")
+    main = rescue.stages.get(name="Main competition")
+    challenge = rescue.stages.get(name="Technical Challenge")
+    RankingSettings.objects.create(
+        league=rescue,
+        documents_mode="sum",
+        normalize_to_best=True,
+        overall={f"stage:{main.pk}": "50", f"stage:{challenge.pk}": "30", "documents": "20"},
+    )
+    soccer = LeagueFactory(tournament=src, league_type="soccer", abbrev="SOC", name="Soccer")
+    RankingSettings.objects.create(league=soccer, overall={"documents": "9", "interview": "4"})
+    src.award_scoring = {"top_points": [10, 8], "base": 20, "overrides": {"1": {"total": 3}}}
+    src.save(update_fields=["award_scoring"])
+    target = TournamentFactory(start_date=D(2026, 8, 10), end_date=D(2026, 8, 11))
+    copy_setup(src, target)
+    copy = target.leagues.get(abbrev="LINE")
+    settings = RankingSettings.objects.get(league=copy)
+    assert (settings.documents_mode, settings.normalize_to_best) == ("sum", True)
+    new_main = copy.stages.get(name="Main competition")
+    new_challenge = copy.stages.get(name="Technical Challenge")
+    # The stage weights follow the stages to their copies.
+    assert settings.overall == {
+        f"stage:{new_main.pk}": "50",
+        f"stage:{new_challenge.pk}": "30",
+        "documents": "20",
+    }
+    assert RankingSettings.objects.get(league__tournament=target, league__abbrev="SOC").overall == {
+        "documents": "9",
+        "interview": "4",
+    }
+    target.refresh_from_db()
+    # Table 1 is a setting; a hand override belongs to a team and stays behind.
+    assert target.award_scoring == {"top_points": [10, 8], "base": 20}
 
 
 def test_the_saved_mail_texts_are_copied_but_other_templates_are_not(source):
@@ -376,7 +416,7 @@ def test_a_rescue_tournament_made_from_the_catalog_is_copied_whole():
     src = TournamentFactory(start_date=D(2025, 7, 1), end_date=D(2025, 7, 2))
     maze, line = create_catalog_leagues(src, [BY_KEY["rescue_maze_entry"], BY_KEY["rescue_line"]])
     RescueRankingConfig.objects.create(
-        stage=maze.stages.get(name="Main competition"), mode="SUM_OF_BEST_N_GAMES", best_n=3
+        stage=maze.stages.get(name="Main competition"), count_mode="mean", best_n=3
     )
     RescueRoundFactory(tournament=src, name="Round 1")
     RescueFieldFactory(tournament=src, name="Arena A")
