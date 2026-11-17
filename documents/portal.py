@@ -1,5 +1,6 @@
 """The team portal: where a signed-in team contact (or staff, via View as team) opens a team's
 Overview, Documents, Files and Schedule tabs.
+Overview, Submissions, Handouts and Schedule tabs.
 
 There is no private link: ``/t/<slug>/team/<team_pk>/`` needs a visitor who is a registered
 contact of that team (``core.team_contacts.linked_teams``), or staff who may view as team. An

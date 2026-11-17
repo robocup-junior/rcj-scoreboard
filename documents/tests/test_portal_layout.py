@@ -1,4 +1,5 @@
 """The team portal's layout: tabs, Overview, Documents, Files (New is per person), Schedule, and
+"""The team portal's layout: tabs, Overview, Submissions, Handouts (New is per person), Schedule, and
 View as team without the staff sidebar."""
 
 from datetime import timedelta
