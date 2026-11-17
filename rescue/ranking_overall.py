@@ -55,7 +55,10 @@ class OverallRow:
     total: Decimal = Decimal(0)
     #: What is missing, for a part that has a weight ("no runs in Main competition").
     incomplete: list[str] = field(default_factory=list)
-    rank: int = 0
+    rank: int | None = None
+    #: Tie-breakers: the mean of the counted runs' normalized scores (0 to 1), their total time.
+    run_part: Decimal = Decimal(0)
+    run_time: int = 0
 
 
 @dataclass
@@ -203,13 +206,50 @@ def compute_overall(league, parts=None) -> Overall:
             if not present and applies:
                 row.incomplete.append(_missing(part))
         rows.append(row)
-    rows.sort(key=lambda r: (-r.total, r.team.name.lower()))
-    rank, previous = 0, None
-    for index, row in enumerate(rows, start=1):
-        if row.total != previous:
-            rank, previous = index, row.total
-        row.rank = rank
+    _rank(rows, run_tiebreaks(parts))
     return Overall(parts, rows, docs)
+
+
+def run_tiebreaks(parts) -> dict[int, tuple[Decimal, int]]:
+    """``{team id: (run part, run time)}`` over the run stages: the mean of the normalized scores
+    of the counted runs (0 to 1) and their total time in seconds, the rules' tie-breakers."""
+    sums: dict[int, list] = {}
+    for part in parts:
+        if part.kind != RUN:
+            continue
+        config = RescueRankingConfig.objects.filter(stage=part.stage).first()
+        for row in compute_ranking(part.stage, config=config)[0]:
+            counted = [g.normalized_score for g in row.games if g.used]
+            entry = sums.setdefault(row.team.pk, [Decimal(0), 0, 0])
+            entry[0] += sum(counted, Decimal(0))
+            entry[1] += len(counted)
+            entry[2] += row.total_time_seconds
+    return {
+        pk: (total / count if count else Decimal(0), seconds)
+        for pk, (total, count, seconds) in sums.items()
+    }
+
+
+def _rank(rows, tiebreaks) -> None:
+    """Order ``rows`` and set ``rank`` and the tie-breakers. A team that is incomplete or has a
+    total of 0 gets no rank (``None``) and is listed after the ranked teams, by total then name.
+    Ranked teams are ordered by total, then the higher run part, then the shorter run time; they
+    share a rank only on a full tie."""
+    for row in rows:
+        row.run_part, row.run_time = tiebreaks.get(row.team.pk, (Decimal(0), 0))
+    ranked = [r for r in rows if not r.incomplete and r.total > 0]
+    unranked = [r for r in rows if r.incomplete or r.total <= 0]
+    ranked.sort(key=lambda r: (-r.total, -r.run_part, r.run_time, r.team.name.lower()))
+    unranked.sort(key=lambda r: (-r.total, r.team.name.lower()))
+    rank, previous = 0, None
+    for index, row in enumerate(ranked, start=1):
+        key = (row.total, row.run_part, row.run_time)
+        if key != previous:
+            rank, previous = index, key
+        row.rank = rank
+    for row in unranked:
+        row.rank = None
+    rows[:] = ranked + unranked
 
 
 def _missing(part) -> str:

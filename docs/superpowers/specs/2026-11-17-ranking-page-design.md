@@ -24,3 +24,4 @@ Part of the documents port (#536). Decided with the user on 2026-11-17.
 12. A team with no runs or no scored documents gets 0 for that part and is marked **incomplete**.
 13. Clean slate: nothing in production; settings live in new fields/tables in the initial migrations; existing tournaments start from the defaults.
 14. **No public award page** (decided 2026-11-17): the public soccer award page, its Publish switch and the "Publish the awards" to-do are gone. The ranking is staff only; the final ranking of a league is still published by hand from the standings.
+15. **Overall ranks:** a team that is incomplete or has a total of 0 gets no rank (shown "—", listed after the ranked teams by total, then name). Ranked teams share a rank only on a full tie after the tie-breakers: Rescue, per the rules, the higher run part (mean of the normalized scores of the counted Main competition runs), then the shorter total time of those runs; soccer, the better gameplay place.

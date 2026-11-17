@@ -36,7 +36,7 @@
       <tbody>
       {% for row in overall.rows %}
         <tr>
-          <td class="text-end" data-sort-value="{{ row.rank }}">{{ row.rank }}</td>
+          <td class="text-end" data-sort-value="{{ row.rank|default_if_none:'' }}">{{ row.rank|default_if_none:"&mdash;" }}</td>
           <th scope="row">{{ row.team.name }}</th>
           {% for part_key, value in row.values.items %}<td class="text-end" data-sort-value="{{ value|floatformat:'4u' }}">{{ value|floatformat:2 }}</td>{% endfor %}
           <td class="text-end" data-sort-value="{{ row.total|floatformat:'4u' }}"><strong>{{ row.total|floatformat:2 }}</strong>{% if row.incomplete %} <span class="pill warn" title="{{ row.incomplete|join:', '|capfirst }}">incomplete</span>{% endif %}</td>
@@ -45,6 +45,7 @@
       </tbody>
     </table>
   </div>
+  <p class="muted small mb-0" data-tie-rule>Ties: higher run score, then less run time. A team that is incomplete or has a total of 0 has no rank.</p>
   {% else %}
     {% card_empty "This league has no teams." %}
   {% endif %}

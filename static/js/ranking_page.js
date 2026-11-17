@@ -58,6 +58,12 @@
     if (bar && bar.requestSubmit) { bar.requestSubmit(); }
   }
 
+  // The Documents form in "Sum of points" mode has no weights, so no "Weights: 100%" message.
+  function sumMode(form) {
+    var mode = form.querySelector("input[name=mode]:checked");
+    return !!mode && mode.value === "sum";
+  }
+
   function serialize(form) {
     return Array.from(new FormData(form).entries())
       .map(function (pair) { return pair[0] + "=" + pair[1]; })
@@ -83,7 +89,7 @@
     var body = new FormData(form);
     var key = serialize(form);
     if (key === sent.get(form)) {
-      if (inputs.length) { show(form, "Weights: " + total / 100 + "% \u2713", true); }
+      if (inputs.length && !sumMode(form)) { show(form, "Weights: " + total / 100 + "% \u2713", true); }
       return;
     }
     var seq = (latest.get(form) || 0) + 1;
@@ -104,7 +110,7 @@
         if (latest.get(form) !== seq) { return; }
         if (result.ok) {
           sent.set(form, key);
-          show(form, result.data.text, true);
+          if (!sumMode(form)) { show(form, result.data.text, true); }
           toast(result.data.message || "Saved", "success");
           refresh();
         } else {

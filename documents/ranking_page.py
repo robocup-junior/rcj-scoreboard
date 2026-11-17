@@ -97,6 +97,8 @@ class RankingPageMixin(CapabilityRequiredMixin):
     @staticmethod
     def documents_text(league) -> str:
         """The confirmation next to the weights: ``Weights: 100% ✓``."""
+        if not documents_part(league).weighted:
+            return "Saved"
         weights = effective_weights(league)
         return weights_text(sum(weights.values(), Decimal(0))) if weights else "Saved"
 

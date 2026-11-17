@@ -203,3 +203,86 @@ def test_an_archived_tournament_reads_but_refuses_every_save(client, world):
     assert client.post(_url(tournament, "rescue:ranking_documents"), docs).status_code == 423
     assert not RankingSettings.objects.exists()
     assert not RescueRankingConfig.objects.exists()
+
+
+def _main_only(league, main):
+    RankingSettings.objects.create(
+        league=league, overall={f"stage:{main.pk}": "100", "documents": "0"}
+    )
+
+
+def test_incomplete_and_zero_teams_get_no_rank_and_sit_last(world):
+    _t, league, main, challenge, _a, _b = world
+    # Main and the challenge weigh 50 each: X has no challenge score (incomplete, total 50),
+    # Z is complete with a low total of 15, Y has the best of both.
+    x, y, z = (TeamFactory(league=league, name=n) for n in "XYZ")
+    _run(main, x, 100)
+    _run(main, y, 100)
+    _run(main, z, 20)
+    RescueTechnicalChallengeScore.objects.create(stage=challenge, team=y, score=10)
+    RescueTechnicalChallengeScore.objects.create(stage=challenge, team=z, score=1)
+    RankingSettings.objects.create(
+        league=league,
+        overall={f"stage:{main.pk}": "50", f"stage:{challenge.pk}": "50", "documents": "0"},
+    )
+    rows = compute_overall(league).rows
+    assert [(r.team.name, r.rank) for r in rows] == [
+        ("Y", 1),
+        ("Z", 2),
+        ("X", None),
+        ("A", None),
+        ("B", None),
+    ]
+    assert rows[2].total == 50 and rows[3].total == 0
+
+
+def test_a_complete_team_with_a_total_of_zero_gets_no_rank(world):
+    _t, league, main, _challenge, a, b = world
+    _main_only(league, main)
+    _run(main, a, 100)
+    _run(main, b, 0)
+    assert [(r.team.name, r.rank) for r in compute_overall(league).rows] == [("A", 1), ("B", None)]
+
+
+def test_a_tie_goes_to_the_higher_run_part_then_the_shorter_run_time(world):
+    _t, league, main, _challenge, a, b = world
+    c = TeamFactory(league=league, name="C")
+    _main_only(league, main)
+    # The stage sums its runs (the default): every team totals 100. Run part: the mean share of
+    # each run's best in its group; A 1.0 in g1, B 0.5 and 0.5 in g2, C 1.0 in g2.
+    RescueRunFactory(
+        stage=main,
+        team=a,
+        score=100,
+        time_seconds=50,
+        normalization_group="g1",
+        status=RescueRun.Status.SCORED,
+    )
+    for _ in range(2):
+        RescueRunFactory(
+            stage=main,
+            team=b,
+            score=50,
+            time_seconds=10,
+            normalization_group="g2",
+            status=RescueRun.Status.SCORED,
+        )
+    RescueRunFactory(
+        stage=main,
+        team=c,
+        score=100,
+        time_seconds=20,
+        normalization_group="g2",
+        status=RescueRun.Status.SCORED,
+    )
+    rows = compute_overall(league).rows
+    assert [r.total for r in rows] == [100, 100, 100]
+    assert [(r.team.name, r.rank) for r in rows] == [("C", 1), ("A", 2), ("B", 3)]
+
+
+def test_teams_tied_on_everything_share_a_rank(world):
+    _t, league, main, _challenge, a, b = world
+    _main_only(league, main)
+    _run(main, a, 100)
+    _run(main, b, 100)
+    assert [r.rank for r in compute_overall(league).rows] == [1, 1]
