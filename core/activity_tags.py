@@ -330,6 +330,7 @@ TAGS: dict[str, Tags] = {
     ),
     "documents.CabinetFile": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),
     "documents.DocumentSettings": _none(SETUP, "a tournament-wide setting"),
+    "documents.RankingSettings": Tags(SETUP, leagues=("league_id",)),
 }
 
 

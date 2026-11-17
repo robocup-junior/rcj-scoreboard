@@ -136,7 +136,6 @@ STEPS: tuple[Step, ...] = (
             "documents:settings",
             "documents:reviewers",
             "documents:submissions",
-            "documents:ranking",
         ),
         needs=("leagues",),
         side="Documents",

@@ -13,6 +13,7 @@ from rescue import (
     judging_line,
     judging_maze,
     judging_simulation,
+    ranking_page,
     technical_challenge,
     views,
 )
@@ -21,6 +22,11 @@ app_name = "rescue"
 
 urlpatterns = [
     path("rescue/", SportOverviewView.as_view(sport=League.Type.RESCUE), name="landing"),
+    path("rescue/ranking/", ranking_page.OverallView.as_view(), name="ranking_overall"),
+    path("rescue/ranking/runs/", ranking_page.RunsView.as_view(), name="ranking_runs"),
+    path(
+        "rescue/ranking/documents/", ranking_page.DocumentsView.as_view(), name="ranking_documents"
+    ),
     path("rescue/rounds/", views.RescueRoundListView.as_view(), name="rounds"),
     path(
         "rescue/volunteers/",

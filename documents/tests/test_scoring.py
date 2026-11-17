@@ -8,12 +8,12 @@ from django.utils import timezone
 
 from core.tests.factories import TeamFactory
 from documents.models import MINIMUM_REVIEWER
+from documents.ranking import documents_part
 from documents.scoring import (
     compute_document_scores,
     counting_documents,
     document_max_points,
     effective_weights,
-    league_document_score,
     weight_problems,
 )
 from documents.tests.factories import (
@@ -27,6 +27,11 @@ from documents.tests.factories import (
 )
 
 pytestmark = pytest.mark.django_db
+
+
+def league_document_score(league):
+    """``{team pk: 0 to 100}`` of the league's documents in the default (weighted) mode."""
+    return {pk: team.value for pk, team in documents_part(league).teams.items()}
 
 
 def _scored_document(league, name, weight, scores_by_team, *, counts=True, **fields):
@@ -92,27 +97,27 @@ def test_weights_that_miss_100_are_a_problem_but_totals_still_come(league, teams
     assert league_document_score(league)[team.pk] == Decimal(70)
 
 
-def test_several_counting_documents_each_need_a_weight(league, teams):
+def test_documents_without_a_weight_share_the_ranking_equally(league, teams):
     best, _team = teams
-    _scored_document(league, "A", Decimal("100"), {best: 10})
-    _scored_document(league, "B", None, {best: 10})
-    assert "B has no weight." in weight_problems(league)
+    a = _scored_document(league, "A", Decimal("100"), {best: 10})
+    b = _scored_document(league, "B", None, {best: 10})
+    # One document has no weight, so the weights are not used: equal shares, nothing to fix.
+    assert effective_weights(league) == {a.pk: Decimal(50), b.pk: Decimal(50)}
+    assert weight_problems(league) == []
 
 
 def test_a_team_without_reviews_scores_zero_and_is_not_reviewed(league, teams):
     best, team = teams
     document = _scored_document(league, "A", None, {best: 10})
     entries = compute_document_scores(document)
-    assert entries[team.pk] == {"score": Decimal(0), "reviewed": False}
+    assert entries[team.pk] == {"score": Decimal(0), "reviewed": False, "max_points": Decimal(10)}
     assert entries[best.pk]["reviewed"] is True
     assert league_document_score(league)[team.pk] == Decimal(0)
 
 
 def test_five_reviewers_trim_the_highest_and_lowest(league):
     team = TeamFactory(league=league)
-    document = DocumentFactory(
-        league=league, name="A", requirement="required", score_mode="absolute"
-    )
+    document = DocumentFactory(league=league, name="A", requirement="required")
     block = ReviewBlockFactory(document=document, weight=1)
     question = ReviewQuestionFactory(review_block=block, scale_least=0, scale_most=10)
     submission = SubmissionFactory(team=team, document=document, submitted_at=timezone.now())
@@ -135,9 +140,7 @@ def test_five_reviewers_trim_the_highest_and_lowest(league):
 
 def test_below_five_reviewers_the_plain_average_counts(league):
     team = TeamFactory(league=league)
-    document = DocumentFactory(
-        league=league, name="A", requirement="required", score_mode="absolute"
-    )
+    document = DocumentFactory(league=league, name="A", requirement="required")
     block = ReviewBlockFactory(document=document, weight=1)
     question = ReviewQuestionFactory(review_block=block, scale_least=0, scale_most=10)
     submission = SubmissionFactory(team=team, document=document, submitted_at=timezone.now())
@@ -163,55 +166,3 @@ def test_a_review_by_someone_without_a_reviewer_row_does_not_count(league):
         submitted_at=timezone.now(),
     )
     assert compute_document_scores(document)[team.pk]["reviewed"] is False
-
-
-def _multi_block_document(league, weights, ratings_by_team, penalties=None):
-    """A normalized document with one 0-10 question per block; ``ratings_by_team`` maps a team
-    to its rating per block."""
-    document = DocumentFactory(league=league, requirement="required", counts_toward_ranking=True)
-    reviewer = ReviewerFactory(league=league)
-    questions = []
-    for weight in weights:
-        block = ReviewBlockFactory(document=document, weight=weight)
-        questions.append(ReviewQuestionFactory(review_block=block, scale_least=0, scale_most=10))
-        ReviewAssignmentFactory(review_block=block, reviewer=reviewer)
-    for team, ratings in ratings_by_team.items():
-        submission = SubmissionFactory(
-            team=team,
-            document=document,
-            submitted_at=timezone.now(),
-            penalty_percent=(penalties or {}).get(team, 0),
-        )
-        ReviewFactory(
-            submission=submission,
-            reviewer=reviewer.user,
-            scores={str(q.id): r for q, r in zip(questions, ratings, strict=True)},
-            submitted_at=timezone.now(),
-        )
-    return document
-
-
-def test_a_normalized_score_is_a_weighted_average_never_over_100(league, teams):
-    best, team = teams
-    document = _multi_block_document(league, [1, 1, 1], {best: (10, 10, 10), team: (5, 5, 10)})
-    scores = compute_document_scores(document)
-    assert scores[best.pk]["score"] == Decimal(1)
-    assert scores[team.pk]["score"] < 1
-    assert league_document_score(league)[best.pk] == Decimal(100)
-
-
-def test_block_weights_make_a_weighted_average(league, teams):
-    best, team = teams
-    document = _multi_block_document(league, [2, 1], {best: (10, 10), team: (5, 10)})
-    # (2 * 0.5 + 1 * 1) / 3
-    assert compute_document_scores(document)[team.pk]["score"] == Decimal(2) / Decimal(3)
-
-
-def test_a_penalty_still_lowers_a_normalized_score(league, teams):
-    best, team = teams
-    document = _multi_block_document(
-        league, [1, 1], {best: (10, 10), team: (10, 10)}, penalties={team: 50}
-    )
-    scores = compute_document_scores(document)
-    assert scores[best.pk]["score"] == Decimal(1)
-    assert scores[team.pk]["score"] == Decimal("0.5")

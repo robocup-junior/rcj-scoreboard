@@ -1,6 +1,0 @@
-{# The filters of Documents -> Ranking, inside templates/_saved_filter_bar.html. #}
-<div>{% include "_league_filter.html" with filter_id="rank-league" %}</div>
-<div>
-  <label for="rank-q">Team</label>
-  <input class="form-control form-control-sm{% if q %} set{% endif %}" id="rank-q" type="search" name="q" value="{{ q }}" placeholder="Search by name" autocomplete="off">
-</div>

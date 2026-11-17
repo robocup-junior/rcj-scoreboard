@@ -58,10 +58,6 @@ ALLOWED: dict[tuple[str, tuple[str, ...]], str] = {
     (r"Rewrite links", ("core/views/outgoing_mails.py",)): (
         "the confirmation of the backlogged action; RUL-26 removed its button, the view stays"
     ),
-    (r"Only staff can see this page", ("templates/soccer/award_ranking.html",)): (
-        "shown only while the awards are internal, when only staff with ranking.view_undisclosed "
-        "can open the page"
-    ),
 }
 
 USER_ATTRS = {

@@ -27,7 +27,6 @@ _VOLUNTEERS = Section("volunteers", "Volunteers", "tournament:volunteer_list")
 _VOLUNTEER_REQUEST = Section("volunteer_request", "Volunteer", None)
 _RESCUE = Section("rescue", "Rescue", "rescue:landing")
 _SOCCER = Section("soccer", "Soccer", "soccer:landing")
-_AWARD = Section("award", "Award ranking", "soccer:award_landing")
 _DOCUMENTS = Section("documents", "Documents", "documents:hub")
 _CABINET = Section("cabinet", "Cabinet", "cabinet:browse")
 _STAFF = Section("staff", "Volunteer Accounts", "tournament:staff_roles")
@@ -79,7 +78,8 @@ _PREFIXES: tuple[tuple[str, Section], ...] = (
     ("tournament:ical_", _CALENDAR),
     ("rescue:", _RESCUE),
     ("tournament:field_", _FIELDS),
-    ("soccer:award_", _AWARD),
+    ("soccer:award_", _SOCCER),
+    ("soccer:ranking_", _SOCCER),
     ("soccer:stage_", _LEAGUES),
     ("soccer:league_", _LEAGUES),
     ("soccer:advance_", _LEAGUES),

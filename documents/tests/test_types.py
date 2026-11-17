@@ -86,7 +86,6 @@ def test_copy_from_library_creates_editable_tournament_copies(client, tournament
         "max_file_mb": 5,
         "requirement": "required",
         "counts_toward_ranking": "on",
-        "score_mode": "absolute",
         "late_policy": "accept_late",
         "late_penalty_percent": 0,
         "deadline_zone": "",
@@ -207,7 +206,6 @@ def test_a_committee_cannot_file_a_type_under_another_sport(client, tournament):
         "name": "Rescue form",
         "hand_in": "form",
         "requirement": "optional",
-        "score_mode": "absolute",
         "late_policy": "accept_late",
         "late_penalty_percent": 0,
         "audience": "soccer",
@@ -245,7 +243,6 @@ def _edit_data(copy, **extra):
         "formats": "pdf",
         "max_file_mb": 5,
         "requirement": "required",
-        "score_mode": "absolute",
         "late_policy": "accept_late",
         "late_penalty_percent": 0,
         "deadline_zone": "",
@@ -366,14 +363,14 @@ def test_the_for_select_lists_everyone_then_the_sports_in_sidebar_order(client, 
     assert client.post(edit, _edit_data(mine, audience="chess")).status_code == 400
 
 
-def test_a_template_saves_score_mode_and_max_length(client, tournament):
+def test_a_template_saves_max_length(client, tournament):
     login_host(client, tournament)
     mine = DocumentType.objects.create(tournament=tournament, name="A form")
     edit = _edit_url(tournament, mine)
-    data = _edit_data(mine, score_mode="normalized", max_length=500)
+    data = _edit_data(mine, max_length=500)
     assert client.post(edit, data).status_code == 302
     mine.refresh_from_db()
-    assert mine.score_mode == "normalized" and mine.max_length == 500
+    assert mine.max_length == 500
 
 
 def test_max_length_is_copied_from_a_template_to_its_document(tournament, league):

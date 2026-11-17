@@ -5,7 +5,7 @@ from decimal import Decimal
 import pytest
 from django.urls import reverse
 
-from core.models import StaffGrant, TournamentMembership
+from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from soccer import award_ranking as ar
 from soccer.models import AwardScore
@@ -67,52 +67,6 @@ def test_gameplay_places_come_from_the_last_complete_stage_derived_from_results(
     assert ar.gameplay_places(league) == {teams[0].pk: 1, teams[1].pk: 2}
 
 
-def test_the_page_is_hidden_until_disclosed(client, league):
-    url = reverse("soccer:award_ranking", kwargs={"slug": league.tournament.slug, "abbrev": "SOC"})
-    league.tournament.is_public = True
-    league.tournament.save()
-    assert client.get(url).status_code == 404
-    host = UserFactory()
-    TournamentMembership.objects.create(user=host, tournament=league.tournament, role="host")
-    client.force_login(host)
-    assert client.get(url).status_code == 200
-    settings_url = reverse(
-        "soccer:award_ranking_settings",
-        kwargs={"slug": league.tournament.slug, "abbrev": "SOC"},
-    )
-    response = client.post(settings_url, {"top_points": "10, 8", "base": "20", "disclosed": "on"})
-    assert response.status_code == 302
-    league.tournament.refresh_from_db()
-    # Saving points never publishes (D-V4-14): publishing is its own action.
-    assert league.tournament.award_scoring == {
-        "top_points": [10.0, 8.0],
-        "base": 20.0,
-        "disclosed": False,
-        "maxima": {"interview": 5.0, "sportsmanship": 3.0, "community": 5.0},
-    }
-    client.logout()
-    assert client.get(url).status_code == 404
-    client.force_login(host)
-    publish_url = reverse(
-        "soccer:award_ranking_publish", kwargs={"slug": league.tournament.slug, "abbrev": "SOC"}
-    )
-    assert client.post(publish_url, {"action": "publish"}).status_code == 302
-    league.tournament.refresh_from_db()
-    assert league.tournament.award_scoring["disclosed"] is True
-    client.logout()
-    assert client.get(url).status_code == 200
-
-
-def test_settings_need_the_documents_capability(client, league):
-    person = UserFactory()
-    StaffGrant.objects.create(user=person, tournament=league.tournament, role="soccer.reviewer")
-    client.force_login(person)
-    url = reverse(
-        "soccer:award_ranking_settings", kwargs={"slug": league.tournament.slug, "abbrev": "SOC"}
-    )
-    assert client.post(url, {"base": "5"}).status_code == 403
-
-
 def test_query_count_is_fixed_per_league(league):
     from django.db import connection
     from django.test.utils import CaptureQueriesContext
@@ -141,7 +95,8 @@ def test_organizer_override_needs_a_reason_shows_and_resets(client, league):
     league.tournament.refresh_from_db()
     assert "overrides" not in league.tournament.award_scoring  # a reason is required
     client.post(url, {"team": team.pk, "total": "42", "reason": "Jury recount", "action": "set"})
-    page = client.get(reverse("soccer:award_ranking", kwargs=kw)).content.decode()
+    page = client.get(reverse("soccer:ranking_overall", kwargs={"slug": kw["slug"]}))
+    page = page.content.decode()
     assert "overridden" in page and "Jury recount" in page and "42" in page
     assert ar.award_ranking(league).rows[0].computed_total is not None
     assert any(
@@ -150,7 +105,8 @@ def test_organizer_override_needs_a_reason_shows_and_resets(client, league):
     )
     # saving the points keeps it
     client.post(
-        reverse("soccer:award_ranking_settings", kwargs=kw), {"top_points": "10", "base": "20"}
+        reverse("soccer:ranking_matches", kwargs={"slug": kw["slug"]}),
+        {"action": "save_table1", "top_points": "10", "base": "20"},
     )
     league.tournament.refresh_from_db()
     assert str(team.pk) in league.tournament.award_scoring["overrides"]
@@ -196,6 +152,9 @@ def test_a_final_without_the_tick_after_semis_gives_places_one_to_four(league):
 
 
 def test_the_total_adds_the_documents_that_count_and_lists_the_others(league, monkeypatch):
+    from documents.models import RankingSettings
+
+    RankingSettings.objects.create(league=league, documents_mode="sum")
     from django.utils import timezone
 
     from documents.tests.factories import (
@@ -223,7 +182,6 @@ def test_the_total_adds_the_documents_that_count_and_lists_the_others(league, mo
             name=name,
             requirement="required",
             counts_toward_ranking=counts,
-            score_mode="absolute",
             scoring={"unscored": unscored},
         )
         block = ReviewBlockFactory(document=document)
@@ -253,7 +211,6 @@ def _scored_document(league, name="Poster", **fields):
         name=name,
         requirement="required",
         counts_toward_ranking=True,
-        score_mode="absolute",
         **fields,
     )
     question = ReviewQuestionFactory(
@@ -292,6 +249,9 @@ def _review(team, document, question, level, *, reviewer, submitted=True, penalt
 
 
 def test_the_total_is_a_plain_sum_with_the_hand_entered_scores(league, monkeypatch):
+    from documents.models import RankingSettings
+
+    RankingSettings.objects.create(league=league, documents_mode="sum")
     from documents.tests.factories import ReviewerFactory
 
     team = TeamFactory(league=league, name="A")
@@ -308,29 +268,6 @@ def test_the_total_is_a_plain_sum_with_the_hand_entered_scores(league, monkeypat
     assert [row.team.name for row in ranking.rows] == ["A", "B"]
 
 
-def test_the_total_multiplies_each_document_by_its_weight_and_shows_normalized_as_percent(
-    league, monkeypatch
-):
-    from documents.tests.factories import ReviewerFactory
-
-    team = TeamFactory(league=league, name="A")
-    monkeypatch.setattr(ar, "gameplay_places", lambda lg: {team.pk: 28})
-    document, question = _scored_document(league, ranking_weight=Decimal(50))
-    unweighted, other_question = _scored_document(league, name="Journal")
-    reviewer = ReviewerFactory(league=league).user
-    _review(team, document, question, 4, reviewer=reviewer)
-    _review(team, unweighted, other_question, 2, reviewer=reviewer)
-    [row] = ar.award_ranking(league).rows
-    assert row.documents == {document.pk: Decimal("4.00"), unweighted.pk: Decimal("2.00")}
-    assert row.total == Decimal("4.00")  # 4 x 50% + 2 x 100%
-    document.score_mode = "normalized"
-    document.save()
-    [row] = ar.award_ranking(league).rows
-    [(config, shown, is_percent), _second] = row.cells
-    assert (config.pk, shown, is_percent) == (document.pk, Decimal(100), True)  # best team: 1.0
-    assert row.total == Decimal("2.50")  # 1 x 50% + 2
-
-
 @pytest.fixture
 def host(client, league):
     user = UserFactory()
@@ -339,17 +276,12 @@ def host(client, league):
     return user
 
 
-def _settings_url(league):
-    return reverse(
-        "soccer:award_ranking_settings",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
-    )
+def _table1_url(league):
+    return reverse("soccer:ranking_matches", kwargs={"slug": league.tournament.slug})
 
 
-def _ranking_url(league):
-    return reverse(
-        "soccer:award_ranking", kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev}
-    )
+def _overall_url(league):
+    return reverse("soccer:ranking_overall", kwargs={"slug": league.tournament.slug})
 
 
 @pytest.mark.parametrize(
@@ -365,26 +297,22 @@ def _ranking_url(league):
 )
 def test_non_finite_or_huge_ranking_points_are_refused(client, host, league, post):
     before = dict(league.tournament.award_scoring or {})
-    response = client.post(_settings_url(league), post)
+    response = client.post(_table1_url(league), {"action": "save_table1", **post})
     assert response.status_code == 302
     league.tournament.refresh_from_db()
     assert (league.tournament.award_scoring or {}) == before
 
 
-@pytest.mark.parametrize("criterion", ["interview", "sportsmanship", "community"])
+@pytest.mark.parametrize("criterion", ["interview", "sportsmanship", "community", "documents"])
 @pytest.mark.parametrize("maximum", ["1000", "1000.01", "5000"])
-def test_criterion_maximum_obeys_the_same_point_limit(client, host, league, criterion, maximum):
-    before = dict(league.tournament.award_scoring or {})
+def test_a_maximum_obeys_the_same_point_limit(client, host, league, criterion, maximum):
+    before = ar.maxima_for(league)[criterion]
     response = client.post(
-        _settings_url(league),
-        {"top_points": "10", "base": "10", f"max_{criterion}": maximum},
+        _overall_url(league),
+        {"action": "save_maxima", "league": league.pk, f"max_{criterion}": maximum},
     )
     assert response.status_code == 302
-    league.tournament.refresh_from_db()
-    if maximum == "1000":
-        assert league.tournament.award_scoring["maxima"][criterion] == 1000
-    else:
-        assert (league.tournament.award_scoring or {}) == before
+    assert ar.maxima_for(league)[criterion] == (1000 if maximum == "1000" else before)
 
 
 def test_a_late_archive_refuses_the_ranking_settings(client, host, league, monkeypatch):
@@ -394,27 +322,18 @@ def test_a_late_archive_refuses_the_ranking_settings(client, host, league, monke
         raise TournamentArchived(league.tournament)
 
     monkeypatch.setattr("core.archive.lock_tournament", refuse)
-    response = client.post(_settings_url(league), {"top_points": "10, 8", "base": "20"})
+    response = client.post(
+        _table1_url(league), {"action": "save_table1", "top_points": "10, 8", "base": "20"}
+    )
     assert response.status_code == 423
     league.tournament.refresh_from_db()
     assert not league.tournament.award_scoring
 
 
-def test_an_undisclosed_ranking_is_refused_before_it_is_computed(client, league, monkeypatch):
-    league.tournament.is_public = True
-    league.tournament.save()
-
-    def boom(*args, **kwargs):
-        raise AssertionError("the ranking was computed for a 404")
-
-    monkeypatch.setattr("soccer.views.award_ranking.award_ranking", boom)
-    assert client.get(_ranking_url(league)).status_code == 404
-
-
 def test_the_empty_ranking_row_spans_every_column(client, host, league):
     import re
 
-    html = client.get(_ranking_url(league)).content.decode()
+    html = client.get(_overall_url(league)).content.decode()
     head = html.split("<thead>")[1].split("</thead>")[0]
     columns = len(re.findall(r"<th\b", head))
     assert f'colspan="{columns}"' in html

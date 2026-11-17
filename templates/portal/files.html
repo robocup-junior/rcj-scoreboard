@@ -1,9 +1,9 @@
 {% extends "portal/base.html" %}
 {% load ui %}
 
-{% block portal_title %}Files · {% endblock %}
+{% block portal_title %}Handouts · {% endblock %}
 {% block portal_content %}
-{% card title="Files" count=files|length flush=True %}
+{% card title="Handouts" count=files|length flush=True %}
   <p class="card-intro">Handouts and files from the organizers, for everyone, your sport, your league or just your team.</p>
   {% if files %}
     <ul class="team-file-list">
@@ -16,7 +16,7 @@
       {% endfor %}
     </ul>
   {% else %}
-    {% card_empty "No files yet." %}
+    {% card_empty "No handouts yet." %}
   {% endif %}
 {% endcard %}
 {% endblock %}

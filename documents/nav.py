@@ -4,7 +4,6 @@
 STATUS_LIST = "documents_status"
 STATUS_REVIEWERS_LIST = "documents_status_reviewers"
 REVIEWERS_LIST = "documents_reviewers"
-RANKING_LIST = "documents_ranking"
 ANSWERS_LIST = "documents_answers"
 # The Templates tab (one filter for the tournament's templates and the library under them) and
 # the site library (no tournament).
@@ -17,7 +16,6 @@ DOCUMENTS_TABS = (
     ("items", "Documents", "documents:hub"),
     ("submissions", "Status", "documents:submissions"),
     ("reviewers", "Reviewers", "documents:reviewers"),
-    ("ranking", "Ranking", "documents:ranking"),
     ("answers", "Answers", "documents:answers"),
     ("types", "Templates", "documents:tournament_types"),
 )

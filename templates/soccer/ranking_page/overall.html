@@ -1,0 +1,87 @@
+{% extends "ranking/base.html" %}
+{% load ui %}{# The Overall tab of the Soccer Ranking page: the award total in points, and where the hand-entered scores are entered. #}
+
+{% block ranking_title %}Overall{% endblock %}
+
+{% block ranking_content %}
+{% for card in cards %}
+{% with pk=card.league.pk|stringformat:"s" ranking=card.ranking %}
+{% card title=card.league.abbrev subtitle=card.league.name id="rank-overall-"|add:pk collapsible=True remember=True %}
+  {% if forloop.first %}<p class="card-intro">The award total in points: gameplay (Table 1) + documents + the interview, sportsmanship and community scores entered here. Ties go to the better gameplay place. A team with no gameplay place or no scored document counts 0 for it and is marked incomplete.</p>{% endif %}
+  {% if not ranking.has_gameplay %}<p class="muted">No stage is finished yet, so no gameplay points are counted.</p>{% endif %}
+  <form method="post" id="rank-max-form-{{ pk }}" class="rank-settings mb-3" data-rank-form aria-label="Highest scores of {{ card.league.abbrev }}">{% csrf_token %}
+    <input type="hidden" name="action" value="save_maxima">
+    <input type="hidden" name="league" value="{{ card.league.pk }}">
+    <fieldset class="border-0 p-0 m-0"{% if tournament.is_archived %} disabled{% endif %}>
+      <div class="d-flex flex-wrap gap-3 align-items-end">
+        <div>
+          <label class="form-label" for="rank-max-{{ pk }}-documents">Documents (up to)</label>
+          <input class="form-control form-control-sm doc-weight" id="rank-max-{{ pk }}-documents" type="number" step="0.01" min="0.01" max="1000" name="max_documents" value="{{ ranking.maxima.documents|floatformat:'-2u' }}">
+        </div>
+        {% for key, label, maximum in card.maxima %}
+        <div>
+          <label class="form-label" for="rank-max-{{ pk }}-{{ key }}">{{ label }} (up to)</label>
+          <input class="form-control form-control-sm doc-weight" id="rank-max-{{ pk }}-{{ key }}" type="number" step="0.01" min="0.01" max="1000" name="max_{{ key }}" value="{{ maximum|floatformat:'-2u' }}">
+        </div>
+        {% endfor %}
+        {% if not tournament.is_archived %}<noscript><button type="submit" class="btn btn-sm btn-outline-secondary">Save</button></noscript>{% endif %}
+      </div>
+    </fieldset>
+  </form>
+  <form method="post" id="rank-scores-{{ pk }}" data-rank-form aria-label="Scores of {{ card.league.abbrev }}">{% csrf_token %}
+    <input type="hidden" name="action" value="save_scores">
+    <input type="hidden" name="league" value="{{ card.league.pk }}">
+    {% if not tournament.is_archived %}<noscript><button type="submit" class="btn btn-sm btn-outline-secondary mb-2">Save</button></noscript>{% endif %}
+  </form>
+  <div class="table-responsive">
+    <table class="table table-sm award-ranking" id="rank-overall-{{ card.league.abbrev|slugify }}" aria-label="Overall ranking of {{ card.league.abbrev }}">
+      <thead>
+        <tr>
+          <th scope="col" class="text-end">#</th><th scope="col">Team</th><th scope="col" class="text-end">Gameplay</th><th scope="col" class="text-end">Documents</th>
+          {% for key, label, maximum in card.maxima %}<th scope="col" class="text-end">{{ label }} <span class="muted">/ {{ maximum|floatformat:"-2" }}</span></th>{% endfor %}
+          <th scope="col" class="text-end">Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in card.rows %}
+        {% with row=item.row %}
+        <tr>
+          <td class="text-end" data-label="Rank">{{ row.rank }}</td>
+          <th scope="row" data-label="Team">{{ row.team.name }}</th>
+          <td class="text-end" data-label="Gameplay">{{ row.gameplay|floatformat:"-2" }}{% if row.place %} <span class="muted">(place {{ row.place }})</span>{% endif %}{% if row.gameplay_reason %} <span class="pill warn" data-gameplay-overridden>overridden</span>{% endif %}</td>
+          <td class="text-end" data-label="Documents">{{ row.document_points|floatformat:"-2" }}</td>
+          {% for cell in item.cells %}
+          <td class="text-end" data-label="{{ cell.key|capfirst }}">
+            {% if item.blocked %}<span class="muted" title="Conflict of interest: {{ item.conflict|join:'; ' }}">{{ cell.saved|default:"&mdash;" }}</span>
+            {% else %}
+              <input type="hidden" name="orig_{{ row.team.pk }}_{{ cell.key }}" value="{{ cell.saved }}" form="rank-scores-{{ pk }}">
+              <input class="form-control form-control-sm d-inline-block doc-weight" type="number" step="0.01" min="0" max="{{ cell.maximum|floatformat:'-2u' }}" name="{{ cell.name }}" value="{{ cell.saved }}" form="rank-scores-{{ pk }}"{% if tournament.is_archived %} disabled{% endif %} aria-label="{{ cell.key|capfirst }} score of {{ row.team.name }}">
+            {% endif %}
+          </td>
+          {% endfor %}
+          <td class="text-end" data-label="Total"><strong>{{ row.total|floatformat:"-2" }}</strong>
+            {% if row.incomplete %}<span class="pill warn" title="{{ row.incomplete|join:', '|capfirst }}">incomplete</span>{% endif %}
+            {% if row.overridden %}<span class="pill warn" data-overridden>overridden</span><div class="small text-muted">Computed {{ row.computed_total|floatformat:"-2" }}. Reason: {{ row.override_reason }}</div>{% endif %}
+            {% if not tournament.is_archived %}
+              <details><summary class="small">{% if row.overridden %}Change or reset{% else %}Override{% endif %}</summary>
+                <form method="post" action="{% url 'soccer:award_ranking_override' slug=tournament.slug abbrev=card.league.abbrev %}" class="d-flex flex-wrap gap-1">
+                  {% csrf_token %}<input type="hidden" name="team" value="{{ row.team.pk }}"><input type="hidden" name="next" value="{{ request.get_full_path }}">
+                  <input type="number" step="any" min="0" name="total" aria-label="Total for {{ row.team.name }}" value="{{ row.total|floatformat:'-2u' }}" required>
+                  <input type="text" name="reason" maxlength="200" placeholder="Reason (required)" aria-label="Reason" value="{{ row.override_reason }}" required>
+                  <button class="btn btn-sm" type="submit" name="action" value="set">Override</button>
+                  {% if row.overridden %}<button class="btn btn-sm" type="submit" name="action" value="reset" formnovalidate>Reset to computed</button>{% endif %}
+                </form></details>
+            {% endif %}
+          </td>
+        </tr>
+        {% endwith %}
+        {% empty %}
+        <tr><td colspan="{{ card.maxima|length|add:5 }}" class="muted">This league has no teams.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endcard %}
+{% endwith %}
+{% endfor %}
+{% endblock %}

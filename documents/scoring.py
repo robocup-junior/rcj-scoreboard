@@ -1,12 +1,10 @@
 """Document scores: what a league's reviewed documents give each team.
 
-A document's score comes from its submitted reviews (``compute_document_scores``); a league's
-document score is the weighted sum of its counting documents' normalized scores
-(``league_document_score``). Each counting document (``counts_toward_ranking``, on, scored)
-has a ``ranking_weight`` in percent and the weights of a league add up to 100. A league with
-exactly one counting document needs no weight: it is 100. How much the document score is worth
-in the league's ranking is the sport's own setting (Rescue: its 20% of the stage ranking,
-Soccer: "documents are worth N points").
+A document's score is its rubric points (``compute_document_scores``): the submitted reviews
+of the currently authorized reviewers, trimmed and penalty-adjusted. How the counting
+documents (``counts_toward_ranking``, on, scored) turn into a team's ranking part is the
+league's setting on the sport's Ranking page (``documents.ranking``): each document has a
+``ranking_weight`` in percent, together 100, equal when not set.
 """
 
 from collections import defaultdict
@@ -34,17 +32,16 @@ def counting_documents(league, documents=None) -> list[Document]:
 
 
 def _weights_of(counting) -> dict[int, Decimal]:
-    if len(counting) == 1:
-        return {counting[0].pk: Decimal(100)}
-    return {
-        d.pk: d.ranking_weight if d.ranking_weight is not None else Decimal(0) for d in counting
-    }
+    """The set weights; equal shares while any counting document has none."""
+    if counting and all(d.ranking_weight is not None for d in counting):
+        return {d.pk: d.ranking_weight for d in counting}
+    return {d.pk: Decimal(100) / len(counting) for d in counting}
 
 
 def effective_weights(league, counting=None) -> dict[int, Decimal]:
-    """``{document pk: weight in percent}`` of the league's counting documents: a lone one is
-    100, a missing weight counts 0. ``counting``: ``counting_documents(league)`` when the caller
-    already has it."""
+    """``{document pk: weight in percent}`` of the league's counting documents: the weights
+    set on the Ranking page, equal shares until then. ``counting``:
+    ``counting_documents(league)`` when the caller already has it."""
     return _weights_of(counting_documents(league) if counting is None else counting)
 
 
@@ -61,43 +58,14 @@ def check_weights(total) -> str:
 
 
 def weight_problems(league, counting=None) -> list[str]:
-    """What is wrong with the weights of ``league`` (empty: nothing). Several counting documents
-    each need a weight and the weights add up to 100. ``counting``: as for ``effective_weights``."""
+    """What is wrong with the weights of ``league`` (empty: nothing): they must add up to 100.
+    ``counting``: as for ``effective_weights``."""
     if counting is None:
         counting = counting_documents(league)
     if not counting:
         return []
-    problems = []
-    if len(counting) > 1:
-        problems += [f"{d.name} has no weight." for d in counting if d.ranking_weight is None]
-    if message := check_weights(sum(_weights_of(counting).values(), Decimal(0))):
-        problems.append(message)
-    return problems
-
-
-def normalized_percent(document: Document, entry: dict) -> Decimal:
-    """One team's score of ``document`` on a 0-100 scale. Normalized documents score 0-1 against
-    the league's best (1 is 100%); absolute ones are a share of their maximum points."""
-    if document.score_mode == Document.ScoreMode.ABSOLUTE:
-        maximum = entry["max_points"]
-        return entry["score"] / maximum * 100 if maximum else Decimal(0)
-    return entry["score"] * 100
-
-
-def league_document_score(league, documents=None, scores=None) -> dict[int, Decimal]:
-    """``{team_id: 0-100}``: sum of weight/100 x normalized score over the counting documents. A
-    team without a score for a document gets 0 for it. ``documents`` (``counting_documents``)
-    and ``scores`` (``{document pk: compute_document_scores(document)}``) when the caller
-    already has them."""
-    if documents is None:
-        documents = counting_documents(league)
-    weights = effective_weights(league, documents)
-    total = {pk: Decimal(0) for pk in league.teams.values_list("pk", flat=True)}
-    for document in documents:
-        entries = scores[document.pk] if scores else compute_document_scores(document)
-        for team_id, entry in entries.items():
-            total[team_id] += weights[document.pk] / 100 * normalized_percent(document, entry)
-    return total
+    message = check_weights(sum(_weights_of(counting).values(), Decimal(0)))
+    return [message] if message else []
 
 
 def _submitted_reviews(document):
@@ -129,68 +97,6 @@ def _question_ratings(reviews, question):
     return [
         Decimal(str(review.scores[qid])) for review in reviews if is_scored(review.scores.get(qid))
     ]
-
-
-def compute_document_scores(document):
-    """Compute every team's score for one document in one pass: submitted reviews of
-    currently authorized reviewers only, an Olympic-trimmed mean per question from
-    ``MINIMUM_REVIEWER`` reviewers on (a plain average below), summed per block,
-    penalty-adjusted (``Submission.penalty_percent``), normalized against the league's
-    per-block maximum, and averaged by block weight (a weighted average, 0..1).
-
-    League-wide by necessity: the per-block normalization divides by the MAX raw score across
-    the whole league, so one team's score cannot be computed in isolation.
-
-    ``score_mode="absolute"`` scores each team on its own, see :func:`_compute_absolute_scores`.
-
-    Returns ``{team_id: {"score": Decimal, "reviewed": bool}}`` (absolute mode adds
-    ``"max_points"``) with an entry for every team of the league; ``reviewed`` is whether the
-    team has a submitted review."""
-    if document.score_mode == Document.ScoreMode.ABSOLUTE:
-        return _compute_absolute_scores(document)
-    teams = list(document.league.teams.all())
-    reviewed = _submitted_reviews(document)
-
-    def entry(team_id, score):
-        return {"score": score, "reviewed": bool(reviewed.get(team_id, (None, []))[1])}
-
-    zero_result = {team.id: entry(team.id, Decimal(0)) for team in teams}
-    blocks = []
-    for block in document.review_blocks.prefetch_related("questions"):
-        questions = list(block.questions.all())
-        if block.weight != 0 and questions:
-            blocks.append((block, questions))
-    if not teams or not blocks:
-        return zero_result
-
-    raw_by_team = {}
-    for team in teams:
-        submission, reviews = reviewed.get(team.id, (None, []))
-        multiplier = penalty_multiplier(submission)
-        raw_by_team[team.id] = {
-            block.id: sum(
-                (_question_average(_question_ratings(reviews, q)) for q in questions),
-                Decimal(0),
-            )
-            * multiplier
-            for block, questions in blocks
-        }
-
-    max_by_block = {
-        block.id: max((raw_by_team[t.id][block.id] for t in teams), default=Decimal(0))
-        for block, _questions in blocks
-    }
-    total_weight = sum((block.weight for block, _questions in blocks), Decimal(0))
-    result = {}
-    for team in teams:
-        total = Decimal(0)
-        for block, _questions in blocks:
-            max_score = max_by_block[block.id]
-            normalized = (raw_by_team[team.id][block.id] / max_score) if max_score else Decimal(0)
-            total += normalized * block.weight
-        average = total / total_weight
-        result[team.id] = entry(team.id, min(max(average, Decimal(0)), Decimal(1)))
-    return result
 
 
 def _question_average(ratings):
@@ -266,7 +172,7 @@ def document_max_points(document) -> Decimal:
     return sum((question_top(q) for q in _rubric_questions(document)), Decimal(0))
 
 
-def _compute_absolute_scores(document):
+def compute_document_scores(document):
     """Absolute points, with no comparison between teams.
 
     Per question the reviewers' level points are averaged (trimmed from five reviewers on).

@@ -14,29 +14,17 @@
 {% block tournament_content %}
 {% if "league.configure" in caps %}
 <div class="panel">
-  <div class="panel-head"><div class="panel-title">Ranking settings</div></div>
+  <div class="panel-head"><div class="panel-title">Disclosure</div></div>
   <form method="post" class="panel-body d-flex gap-3 align-items-end flex-wrap">
     {% csrf_token %}
-    <div>
-      <label class="form-label">Mode</label>
-      {{ config_form.mode }}
-    </div>
-    <div>
-      <label class="form-label">Best N games</label>
-      {{ config_form.best_n }}
-    </div>
     <label class="d-flex align-items-center gap-1" style="margin-bottom: 0;">
       {{ config_form.disclose }} Disclose publicly
     </label>
     <button type="submit" class="btn btn-primary">Save</button>
   </form>
   <p class="muted" style="padding: 0 16px 16px;">
-    "Mean of normalized best N games" scales each run's score against the
-    highest score in its normalization group before averaging the best N.
-    "+ document review" blends in the document review score (80/20); "Games
-    + document review + technical challenge" additionally blends in each
-    team's Technical Challenge score (60/20/20) -- enter it from a
-    Technical challenge stage in this league.
+    How runs count (best N, sum or normalized mean) and the weight of this stage in the
+    league's Overall ranking are set on the <a href="{% url 'rescue:ranking_runs' slug=tournament.slug %}?sport=rescue">Ranking page</a>.
   </p>
 </div>
 {% endif %}

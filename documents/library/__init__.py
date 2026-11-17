@@ -32,7 +32,6 @@ FIELDS = {
     "requirement": str,
     "counts_toward_ranking": bool,
     "unscored": bool,
-    "score_mode": str,
     "late_policy": str,
     "late_penalty_percent": int,
     "deadline_zone": str,

@@ -299,42 +299,25 @@ class RescueRun(models.Model):
 
 
 class RescueRankingConfig(models.Model):
-    """Per-stage ranking settings (source: CMS ``competition.leagues[]``
-    ``num``/``mode``/``disclose`` -- league-level config there, moved to
-    stage-level here since scoreboard's Rescue maps/runs are already
-    stage-scoped per Decision D3).
-
-    All four source ranking modes are offered. ``GAMES_DOCUMENT_CHALLENGE``
-    blends in a Technical Challenge score (source:
-    ``getTechnicalChallengeScore``, ``rescue.technical_challenge.
-    compute_league_technical_challenge_scores``) alongside the document review
-    score. See ``rescue/ranking.py``.
+    """Per-stage run counting, set on the Ranking page's Runs tab: how many of a team's best
+    runs count (``best_n``) and whether they are added up or averaged after normalizing per
+    normalization group (``count_mode``). The stage's weight in the league's Overall ranking is
+    in ``documents.RankingSettings``. ``disclose`` makes the stage's standings public.
     """
 
-    class Mode(models.TextChoices):
-        SUM_OF_BEST_N_GAMES = "SUM_OF_BEST_N_GAMES", "Sum of best N games"
-        MEAN_OF_NORMALIZED_BEST_N_GAMES = (
-            "MEAN_OF_NORMALIZED_BEST_N_GAMES",
-            "Mean of normalized best N games",
-        )
-        MEAN_OF_NORMALIZED_BEST_N_GAMES_NORMALIZED_DOCUMENT = (
-            "MEAN_OF_NORMALIZED_BEST_N_GAMES_NORMALIZED_DOCUMENT",
-            "Mean of normalized best N games + document review (80/20)",
-        )
-        GAMES_DOCUMENT_CHALLENGE = (
-            "GAMES_DOCUMENT_CHALLENGE",
-            "Games + document review + technical challenge (60/20/20)",
-        )
+    class Counting(models.TextChoices):
+        SUM = "sum", "Sum of the best runs"
+        MEAN = "mean", "Mean of the best runs, normalized per group"
 
     stage = models.OneToOneField(
         "core.Stage", on_delete=models.CASCADE, related_name="rescue_ranking_config"
     )
-    mode = models.CharField(max_length=60, choices=Mode.choices, default=Mode.SUM_OF_BEST_N_GAMES)
+    count_mode = models.CharField(max_length=8, choices=Counting.choices, default=Counting.SUM)
     best_n = models.PositiveSmallIntegerField(default=20, validators=[MinValueValidator(1)])
     disclose = models.BooleanField(default=False)
 
     def __str__(self):
-        return f"{self.stage}: {self.mode} (best {self.best_n})"
+        return f"{self.stage}: {self.count_mode} (best {self.best_n})"
 
     def clean(self):
         super().clean()

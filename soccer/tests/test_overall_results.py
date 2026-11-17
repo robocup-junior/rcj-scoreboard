@@ -93,18 +93,15 @@ def _items(league):
     return {i.step: i for i in league_todo(league, ctx=ctx)}
 
 
-def test_todo_items_remind_to_publish_final_ranking_and_awards(public_tournament, league):
+def test_todo_items_remind_to_publish_the_final_ranking_only(public_tournament, league):
     stage = _finished_stage(public_tournament, league)
     steps = _items(league)
     assert steps["publish_final_ranking"].done is False
     assert steps["publish_final_ranking"].ready is True
-    assert steps["publish_awards"].done is False
+    assert "publish_awards" not in steps  # the awards are staff only: nothing to publish
     league.final_ranking_published_at = timezone.now()
     league.save(update_fields=["final_ranking_published_at"])
-    public_tournament.award_scoring = {"disclosed": True}
-    public_tournament.save(update_fields=["award_scoring"])
-    steps = _items(league)
-    assert steps["publish_final_ranking"].done and steps["publish_awards"].done
+    assert _items(league)["publish_final_ranking"].done
     assert stage.league_id == league.pk
 
 

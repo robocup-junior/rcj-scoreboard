@@ -220,7 +220,6 @@ def test_a_blank_document_and_a_blank_template_start_the_same(tournament, league
         "max_length",
         "late_policy",
         "late_penalty_percent",
-        "score_mode",
         "counts_toward_ranking",
         "deadline_zone",
         "blocks",
@@ -229,7 +228,7 @@ def test_a_blank_document_and_a_blank_template_start_the_same(tournament, league
     assert {f: getattr(document, f) for f in shared} == {f: getattr(template, f) for f in shared}
     assert document.file_formats == template.formats == []
     assert document.is_unscored and template.unscored
-    assert (document.late_policy, document.score_mode) == ("accept_late", "absolute")
+    assert document.late_policy == "accept_late"
 
 
 def test_the_document_and_template_editors_share_their_fields(client, tournament, league):
@@ -252,7 +251,7 @@ def test_the_document_and_template_editors_share_their_fields(client, tournament
             tmpl[name].label,
             tmpl[name].field.__class__,
         )
-    assert "score_mode" in shared and "max_length" in shared
+    assert "max_length" in shared
     # The deadline is the document's, For and Year the template's.
     assert "default_deadline" in doc.fields and "default_deadline" not in tmpl.fields
     assert "audience" in tmpl.fields and "audience" not in doc.fields

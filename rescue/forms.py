@@ -719,14 +719,21 @@ SCHEDULE_MODE_CHOICES = [
 
 
 class RescueRankingConfigForm(forms.ModelForm):
-    """Host-editable per-stage ranking mode/best-N/disclose settings
-    (source: CMS ``competition.leagues[].mode/num/disclose``, moved to
-    stage scope -- see ``rescue.models.RescueRankingConfig``)."""
+    """How a stage counts a team's runs (best N, sum or normalized mean): the Ranking page's
+    Runs tab. See ``rescue.models.RescueRankingConfig``."""
 
     class Meta:
         model = RescueRankingConfig
-        fields = ["mode", "best_n", "disclose"]
+        fields = ["count_mode", "best_n"]
         widgets = {"best_n": forms.NumberInput(attrs={"min": 1})}
+
+
+class RescueDiscloseForm(forms.ModelForm):
+    """Whether a stage's standings are public (the stage's Ranking page)."""
+
+    class Meta:
+        model = RescueRankingConfig
+        fields = ["disclose"]
 
 
 class RescueScheduleGeneratorForm(forms.Form):

@@ -6,7 +6,8 @@ import re
 import pytest
 
 # Fails tests whose bulk writes to audited models go unlogged; see the module docstring.
-pytest_plugins = ["tests.audit_guard", "inspection.tests.fixtures"]
+# ci_shard splits the run into CI_SHARD="<index>/<count>" parts for parallel CI jobs.
+pytest_plugins = ["tests.audit_guard", "tests.ci_shard", "inspection.tests.fixtures"]
 
 
 def pytest_configure():

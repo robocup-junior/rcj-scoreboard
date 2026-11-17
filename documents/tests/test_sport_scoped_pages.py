@@ -71,7 +71,6 @@ TABS = [
     ("documents:submissions", {"q": "x"}),
     ("documents:submissions", {"r_q": "x"}),
     ("documents:reviewers", {"league": "{soccer}"}),
-    ("documents:ranking", {"q": "x"}),
     ("documents:answers", {"q": "x"}),
     ("documents:tournament_types", {"q": "x"}),
 ]

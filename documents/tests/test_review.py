@@ -474,13 +474,13 @@ def test_document_score_averages_reviewers_trimming_min_and_max_at_the_minimum(s
     _submit_review(_document_for(other), question, 3, league=league)
 
     result = _league_scores(league)
-    # Both average 6 ((1+5+6+7+10 - 1 - 10) / 3, not the plain mean 5.8); the other team's 3 is half.
+    # Both average 6 ((1+5+6+7+10 - 1 - 10) / 3, not the plain mean 5.8); the other team's is 3.
     assert len(scores) <= MINIMUM_REVIEWER
-    assert result[team.id]["score"] == Decimal(1)
-    assert result[other.id]["score"] == Decimal("0.5")
+    assert result[team.id]["score"] == Decimal("6.00")
+    assert result[other.id]["score"] == Decimal("3.00")
 
 
-def test_document_score_normalizes_against_league_max_raw_score():
+def test_document_score_is_absolute_points_with_no_comparison_between_teams():
     league, _block, question = _score_setup()
     team_a = TeamFactory(league=league)
     team_b = TeamFactory(league=league)
@@ -489,8 +489,9 @@ def test_document_score_normalizes_against_league_max_raw_score():
 
     scores = _league_scores(league)
     result_a, result_b = scores[team_a.id], scores[team_b.id]
-    assert result_a["score"] == Decimal(1)
-    assert result_b["score"] == Decimal("0.5")
+    assert result_a["score"] == Decimal("10.00")
+    assert result_b["score"] == Decimal("5.00")
+    assert result_a["max_points"] == result_b["max_points"] == Decimal(10)
 
 
 def test_document_score_ignores_review_from_reviewer_since_revoked():
@@ -514,16 +515,6 @@ def test_document_score_ignores_draft_review_without_submitted_at():
     assert result["score"] == Decimal(0)
 
 
-def test_document_score_zero_weight_block_contributes_nothing():
-    league, _block, question = _score_setup(weight=0)
-    team = TeamFactory(league=league)
-    document = _document_for(team)
-    _submit_review(document, question, 10, league=league)
-
-    result = _league_scores(league)[team.id]
-    assert result["score"] == Decimal(0)
-
-
 def test_document_score_team_without_any_document_gets_zero_result_not_a_crash():
     league, _block, question = _score_setup()
     team_with_doc = TeamFactory(league=league)
@@ -534,7 +525,7 @@ def test_document_score_team_without_any_document_gets_zero_result_not_a_crash()
     assert result["score"] == Decimal(0)
 
     # the team that does have a document is unaffected by its neighbor.
-    assert _league_scores(league)[team_with_doc.id]["score"] == Decimal(1)
+    assert _league_scores(league)[team_with_doc.id]["score"] == Decimal("10.00")
 
 
 def test_document_score_applies_penalty_percent_multiplier():
@@ -545,9 +536,9 @@ def test_document_score_applies_penalty_percent_multiplier():
     _submit_review(_document_for(other), question, 10, league=league)
 
     scores = _league_scores(league)
-    # 10 * (100 - 20) / 100 == 8 against the other team's 10
-    assert scores[team.id]["score"] == Decimal("0.8")
-    assert scores[other.id]["score"] == Decimal(1)
+    # 10 * (100 - 20) / 100 == 8, the other team keeps its 10 points
+    assert scores[team.id]["score"] == Decimal("8.00")
+    assert scores[other.id]["score"] == Decimal("10.00")
 
 
 def test_document_scores_for_league_returns_zero_row_per_team_with_no_blocks():
@@ -556,4 +547,6 @@ def test_document_scores_for_league_returns_zero_row_per_team_with_no_blocks():
     league = LeagueFactory()
     team = TeamFactory(league=league)
     DocumentFactory(league=league)
-    assert _league_scores(league) == {team.id: {"score": Decimal(0), "reviewed": False}}
+    assert _league_scores(league) == {
+        team.id: {"score": Decimal(0), "reviewed": False, "max_points": Decimal(0)}
+    }

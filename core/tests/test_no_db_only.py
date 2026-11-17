@@ -73,7 +73,8 @@ WRITERS: dict[str, str] = {
     "core.TeamEvent": "tournament:team_event_create",
     "core.PendingToast": "tournament:volunteer_request_decide",  # tells the requester the outcome
     "core.UserPreference": "tournament:referee_list",  # list filters are saved by core.saved_filters._save
-    "soccer.AwardScore": "soccer:award_scores",
+    "soccer.AwardScore": "soccer:ranking_overall",
+    "documents.RankingSettings": "rescue:ranking_overall",
     "soccer.SoccerStageConfig": "tournament:stage_create",
     "inspection.LeagueInspection": "inspection:setup",  # robots per team
     "inspection.InspectionPoint": "inspection:setup",

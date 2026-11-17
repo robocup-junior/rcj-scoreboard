@@ -103,7 +103,7 @@ def test_defaults_follow_the_decisions(league):
         Decimal("7.69"),
     ]
     for config in configs.values():
-        assert config.late_policy == "accept_late" and config.score_mode == "absolute"
+        assert config.late_policy == "accept_late"
     tdp = configs["tdp"]
     questions = [q for b in tdp.review_blocks.all() for q in b.questions.all()]
     assert len(questions) == 6
@@ -172,7 +172,6 @@ def test_any_document_can_be_switched_off_including_video(client, host, league):
         "formats": "",
         "late_policy": "closed",
         "late_penalty_percent": "0",
-        "score_mode": config.score_mode,
         "blocks_json": json.dumps(config.blocks),
         "blocks_editor": "json",
         "ranking_points": "1",
@@ -195,7 +194,6 @@ def test_changing_the_hand_in_swaps_the_questions(client, host, league):
         "formats": "",
         "late_policy": "accept_late",
         "late_penalty_percent": "10",
-        "score_mode": config.score_mode,
         "blocks_json": json.dumps(config.blocks),
         "blocks_editor": "json",
         "counts_toward_ranking": "on",
@@ -278,7 +276,6 @@ def test_saving_an_item_keeps_one_row_and_renames_it(client, host, tournament, l
         "formats": "",
         "late_policy": "accept_late",
         "late_penalty_percent": "0",
-        "score_mode": config.score_mode,
         "blocks_json": json.dumps(config.blocks),
         "blocks_editor": "json",
         "counts_toward_ranking": "on",
@@ -299,13 +296,13 @@ def _form_data(client, url):
     return {k: ("" if v is None else v) for k, v in data.items()} | {"blocks_editor": "json"}
 
 
-def test_the_score_mode_and_max_length_are_edited_on_a_document(client, host, league):
+def test_max_length_is_edited_on_a_document(client, host, league):
     config, _ = seed_item(league, "poster")
     url = _config_url(league, "poster")
-    data = _form_data(client, url) | {"score_mode": "normalized", "max_length": "300"}
+    data = _form_data(client, url) | {"max_length": "300"}
     assert client.post(url, data).status_code == 302
     config.refresh_from_db()
-    assert config.score_mode == "normalized" and config.max_length == 300
+    assert config.max_length == 300
 
 
 def test_an_unknown_file_format_is_refused_on_a_document(client, host, league):

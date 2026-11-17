@@ -20,6 +20,8 @@ from soccer.modules import MODULES_LIST
 
 # The Cabinet's team folders: one filter per sport (``sport_key``).
 CABINET_LIST = "cabinet"
+# The Ranking pages: one filter per sport.
+RANKING_LIST = "ranking"
 
 
 @dataclass(frozen=True)
@@ -34,6 +36,7 @@ class Tool:
     query: str = ""  # appended to the link, for a page several sports share ("?sport=soccer")
     #: More view-name prefixes, read when asked: what a sport registers after this table is built.
     more_prefixes: Callable[[], tuple[str, ...]] | None = None
+    tab_pages: bool = False  # the tool is one page with tabs: the topbar trail ends at the tool
 
     def url(self, slug: str) -> str:
         return reverse(self.url_name, kwargs={"slug": slug}) + self.query
@@ -113,6 +116,20 @@ def _volunteers(sport: str) -> Tool:
     )
 
 
+def _ranking(sport: str) -> Tool:
+    """The sport's Ranking page (Overall, runs or matches, documents), per league."""
+    return Tool(
+        "Ranking",
+        "🏆",
+        "Each league's Overall ranking and how it is made up.",
+        f"{sport}:ranking_overall",
+        (f"{sport}:ranking_",),
+        Cap.LEAGUE_CONFIGURE,
+        filter_key=sport_key(RANKING_LIST, sport),
+        tab_pages=True,
+    )
+
+
 # Rescue, OnStage, Soccer: the order the sidebar, pickers and filters list the sports in.
 SPORTS: tuple[Sport, ...] = (
     Sport(
@@ -138,6 +155,7 @@ SPORTS: tuple[Sport, ...] = (
                 Cap.LEAGUE_CONFIGURE,
             ),
             _inspection(League.Type.RESCUE),
+            _ranking(League.Type.RESCUE),
             *_document_tools(League.Type.RESCUE),
             _volunteers(League.Type.RESCUE),
         ),
@@ -147,7 +165,7 @@ SPORTS: tuple[Sport, ...] = (
         League.Type.SOCCER,
         "○",
         "soccer:landing",
-        frozenset({"soccer", "referees", "results", "inspection", "award", "modules"}),
+        frozenset({"soccer", "referees", "results", "inspection", "modules"}),
         (
             Tool(
                 "Enter results",
@@ -181,14 +199,7 @@ SPORTS: tuple[Sport, ...] = (
                 Cap.INSPECTION_RECORD,
                 filter_key=sport_key(MODULES_LIST, League.Type.SOCCER),
             ),
-            Tool(
-                "Award ranking",
-                "🏆",
-                "Each league's award ranking and the interview, sportsmanship and community scores.",
-                "soccer:award_landing",
-                ("soccer:award_",),
-                Cap.DOCS_REVIEW,
-            ),
+            _ranking(League.Type.SOCCER),
             _inspection(League.Type.SOCCER),
             *_document_tools(League.Type.SOCCER),
             _volunteers(League.Type.SOCCER),

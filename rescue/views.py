@@ -48,13 +48,13 @@ from rescue.constants import (
 )
 from rescue.forms import (
     RescueCsvImportForm,
+    RescueDiscloseForm,
     RescueFieldForm,
     RescueMapCreateForm,
     RescueMapEditorForm,
     RescueMapImportForm,
     RescueMazeMapEditorForm,
     RescueMazeMapImportForm,
-    RescueRankingConfigForm,
     RescueRoundForm,
     RescueRunForm,
     RescueScheduleGeneratorForm,
@@ -1282,7 +1282,7 @@ def _ranking_context(staff, tournament, stage):
         "stage": stage,
         "rows": rows,
         "mode": mode,
-        "mode_label": RescueRankingConfig.Mode(mode).label,
+        "mode_label": RescueRankingConfig.Counting(mode).label,
         "best_n": best_n,
         "disclose": disclose,
     }
@@ -1301,7 +1301,7 @@ class RescueRankingView(PublicOrMemberMixin, StageScopedMixin, TemplateView):
         caps = self.staff.caps(stage.league)
         ctx["caps"] = caps
         ctx["config_form"] = (
-            RescueRankingConfigForm(instance=config) if Cap.LEAGUE_CONFIGURE in caps else None
+            RescueDiscloseForm(instance=config) if Cap.LEAGUE_CONFIGURE in caps else None
         )
         return render(request, self.template_name, ctx)
 
@@ -1315,12 +1315,12 @@ class RescueRankingView(PublicOrMemberMixin, StageScopedMixin, TemplateView):
     def post(self, request, *args, **kwargs):
         stage = _require_run_stage(_require_rescue_stage(self.stage))
         config, _created = RescueRankingConfig.objects.get_or_create(stage=stage)
-        form = RescueRankingConfigForm(request.POST, instance=config)
+        form = RescueDiscloseForm(request.POST, instance=config)
         if form.is_valid():
             form.save()
-            messages.success(request, "Ranking settings saved.")
+            messages.success(request, "Disclosure saved.")
         else:
-            messages.error(request, "Could not save ranking settings.")
+            messages.error(request, "Could not save the disclosure.")
         return redirect(
             "rescue:stage_ranking",
             slug=self.tournament.slug,

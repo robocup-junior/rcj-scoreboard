@@ -342,8 +342,9 @@ class Document(models.Model):
     league has as many as its host sets up, none by default. ``blocks`` is the question tree;
     see ``validate_blocks_shape`` for its required shape.
 
-    A new document starts like a new template: it accepts late hand-ins (marked late), scores in
-    absolute points and does not count toward a ranking."""
+    A new document starts like a new template: it accepts late hand-ins (marked late) and does
+    not count toward a ranking. It gives its rubric points; how they count is set on the
+    sport's Ranking page."""
 
     class Requirement(models.TextChoices):
         REQUIRED = "required", "Required"
@@ -358,10 +359,6 @@ class Document(models.Model):
     class LatePolicy(models.TextChoices):
         CLOSED = "closed", "Closed at the deadline"
         ACCEPT_LATE = "accept_late", "Accept late, marked late"
-
-    class ScoreMode(models.TextChoices):
-        NORMALIZED = "normalized", "Normalized against the league's best"
-        ABSOLUTE = "absolute", "Absolute points"
 
     tournament = models.ForeignKey(
         "core.Tournament", on_delete=models.CASCADE, related_name="documents"
@@ -407,9 +404,6 @@ class Document(models.Model):
         default=0, validators=[MaxValueValidator(100)]
     )
     counts_toward_ranking = models.BooleanField(default=False)
-    score_mode = models.CharField(
-        max_length=10, choices=ScoreMode.choices, default=ScoreMode.ABSOLUTE
-    )
     #: Per-tournament scoring settings (the unscored flag, rubric level values). The maximum
     #: points are the rubric's sum, never stored.
     scoring = models.JSONField(default=dict, blank=True)
@@ -507,9 +501,6 @@ class DocumentType(models.Model):
     rubric = models.JSONField(default=list, blank=True)
     #: The unscored flag and level values of ``absolute`` scoring; the maximum is the rubric sum.
     scoring = models.JSONField(default=dict, blank=True)
-    score_mode = models.CharField(
-        max_length=10, choices=Document.ScoreMode.choices, default=Document.ScoreMode.ABSOLUTE
-    )
     late_policy = models.CharField(
         max_length=12, choices=Document.LatePolicy.choices, default=Document.LatePolicy.ACCEPT_LATE
     )
@@ -786,6 +777,32 @@ class DocumentSettings(models.Model):
         return f"Document settings of {self.tournament}"
 
 
+class RankingSettings(models.Model):
+    """One league's ranking settings, set on the sport's Ranking page: how its documents count
+    (``documents_mode``, ``normalize_to_best``; the weight of each document is
+    ``Document.ranking_weight``) and the parts of its Overall ranking (``overall``)."""
+
+    class DocumentsMode(models.TextChoices):
+        WEIGHTED = "weighted", "Weighted"
+        SUM = "sum", "Sum of points"
+
+    league = models.OneToOneField(
+        "core.League", on_delete=models.CASCADE, related_name="ranking_settings"
+    )
+    documents_mode = models.CharField(
+        max_length=10, choices=DocumentsMode.choices, default=DocumentsMode.WEIGHTED
+    )
+    #: Weighted mode: count each document against the league's best team, not its rubric maximum.
+    normalize_to_best = models.BooleanField(default=False)
+    #: The Overall parts as the sport defines them (Rescue: the percent of each run stage, key
+    #: ``stage:<pk>``, and of ``documents``; Soccer: the maximum points of ``documents``,
+    #: ``interview``, ``sportsmanship`` and ``community``). A missing key is the sport's default.
+    overall = models.JSONField(default=dict, blank=True)
+
+    def __str__(self):
+        return f"Ranking settings of {self.league}"
+
+
 def sync_reviewer_rows(tournament, *, revoked=None) -> None:
     """Keep a ``Reviewer`` row in every league of the sport for each reviewer grant.
 
@@ -1037,6 +1054,7 @@ for _model, _path in (
     # (DocumentType) is not.
     (CabinetFile, "tournament"),
     (DocumentSettings, "tournament"),
+    (RankingSettings, "league__tournament"),
 ):
     audit_register(_model, tournament=_path)
 # The per-question revision stamps change on every autosave; the answers themselves are logged.

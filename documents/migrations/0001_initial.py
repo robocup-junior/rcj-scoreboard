@@ -45,6 +45,16 @@ class Migration(migrations.Migration):
             ],
         ),
         migrations.CreateModel(
+            name='RankingSettings',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('documents_mode', models.CharField(choices=[('weighted', 'Weighted'), ('sum', 'Sum of points')], default='weighted', max_length=10)),
+                ('normalize_to_best', models.BooleanField(default=False)),
+                ('overall', models.JSONField(blank=True, default=dict)),
+                ('league', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, related_name='ranking_settings', to='core.league')),
+            ],
+        ),
+        migrations.CreateModel(
             name='DocumentType',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -61,7 +71,6 @@ class Migration(migrations.Migration):
                 ('audience', models.CharField(blank=True, choices=[('', 'Everyone'), ('soccer', 'Soccer'), ('rescue', 'Rescue'), ('onstage', 'OnStage')], default='', max_length=16, verbose_name='For')),
                 ('rubric', models.JSONField(blank=True, default=list)),
                 ('scoring', models.JSONField(blank=True, default=dict)),
-                ('score_mode', models.CharField(choices=[('normalized', "Normalized against the league's best"), ('absolute', 'Absolute points')], default='absolute', max_length=10)),
                 ('late_policy', models.CharField(choices=[('closed', 'Closed at the deadline'), ('accept_late', 'Accept late, marked late')], default='accept_late', max_length=12)),
                 ('late_penalty_percent', models.PositiveSmallIntegerField(default=0, validators=[django.core.validators.MaxValueValidator(100)])),
                 ('deadline_zone', models.CharField(blank=True, default='', max_length=64)),
@@ -89,7 +98,6 @@ class Migration(migrations.Migration):
                 ('late_policy', models.CharField(choices=[('closed', 'Closed at the deadline'), ('accept_late', 'Accept late, marked late')], default='accept_late', max_length=12)),
                 ('late_penalty_percent', models.PositiveSmallIntegerField(default=0, validators=[django.core.validators.MaxValueValidator(100)])),
                 ('counts_toward_ranking', models.BooleanField(default=False)),
-                ('score_mode', models.CharField(choices=[('normalized', "Normalized against the league's best"), ('absolute', 'Absolute points')], default='absolute', max_length=10)),
                 ('scoring', models.JSONField(blank=True, default=dict)),
                 ('order', models.PositiveIntegerField(default=0)),
                 ('max_length', models.PositiveIntegerField(blank=True, null=True)),

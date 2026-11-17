@@ -87,7 +87,6 @@ def _deadline_post(config, zone, local="2027-03-29T23:59"):
         "formats": "",
         "late_policy": "accept_late",
         "late_penalty_percent": "0",
-        "score_mode": config.score_mode,
         "blocks_json": json.dumps(config.blocks),
         "blocks_editor": "json",
         "scoring_max_points": "7",

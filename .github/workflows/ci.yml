@@ -60,7 +60,11 @@ jobs:
             core.info(`No push run with tree ${tree} passed lint-and-test; running the suite.`);
             core.setOutput('tested', 'false');
 
-  lint-and-test:
+  # The gate is split so its parts run side by side: ruff on its own (fails in about a
+  # minute), and the non-sweep tests in three shards (CI_SHARD, tests/ci_shard.py).
+  # `lint-and-test` below only collects their results, so branch protection, tested-tree
+  # and the jobs that wait for the gate keep their check name.
+  lint:
     needs: tested-tree
     # A PR from a branch in this repo is already tested by the push run of the same commit;
     # the pull_request run is only needed for PRs from forks (no push event here).
@@ -71,6 +75,34 @@ jobs:
       && (github.event_name == 'push'
           || github.event.pull_request.head.repo.full_name != github.repository)
     runs-on: [self-hosted, linux, x64, portainer, docker]
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.14"
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: ruff check
+        run: uv run ruff check .
+
+      - name: ruff format --check
+        run: uv run ruff format --check .
+
+  tests:
+    needs: tested-tree
+    if: >-
+      !cancelled()
+      && needs.tested-tree.outputs.tested != 'true'
+      && (github.event_name == 'push'
+          || github.event.pull_request.head.repo.full_name != github.repository)
+    runs-on: [self-hosted, linux, x64, portainer, docker]
+    strategy:
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v6
 
@@ -91,7 +123,7 @@ jobs:
       # this persistent runner.
       - name: Start Postgres
         run: |
-          NAME="rcj-ci-pg-${{ github.run_id }}-${{ github.run_attempt }}"
+          NAME="rcj-ci-pg-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}"
           echo "PG_CONTAINER=$NAME" >> "$GITHUB_ENV"
           docker rm -f -v "$NAME" 2>/dev/null || true
           # First network the runner's own container is attached to.
@@ -126,16 +158,16 @@ jobs:
       - name: Install dependencies
         run: uv sync --frozen
 
-      - name: ruff check
-        run: uv run ruff check .
-
-      - name: ruff format --check
-        run: uv run ruff format --check .
-
       # DATABASE_URL is exported to $GITHUB_ENV by "Start Postgres".
       # The `sweep` tests (route sweeps, migration tests) run in the `sweeps` job below.
-      - name: pytest
-        run: uv run pytest -v -n auto -m "not sweep"
+      # The three shards share the runner host's CPUs, so each takes a third of them.
+      - name: pytest (shard ${{ matrix.shard }} of 3)
+        env:
+          CI_SHARD: ${{ matrix.shard }}/3
+        run: |
+          WORKERS=$(( $(nproc) / 3 ))
+          [ "$WORKERS" -ge 1 ] || WORKERS=1
+          uv run pytest -v -n "$WORKERS" -m "not sweep"
 
       - name: Stop Postgres
         if: always()
@@ -150,6 +182,20 @@ jobs:
           df -h / /tmp
           df -i / /tmp
           docker system df
+
+  lint-and-test:
+    needs: [tested-tree, lint, tests]
+    if: >-
+      !cancelled()
+      && needs.tested-tree.outputs.tested != 'true'
+      && (github.event_name == 'push'
+          || github.event.pull_request.head.repo.full_name != github.repository)
+    runs-on: [self-hosted, linux, x64, portainer, docker]
+    steps:
+      - name: Lint and every test shard passed
+        run: |
+          echo "lint: ${{ needs.lint.result }}, tests: ${{ needs.tests.result }}"
+          test "${{ needs.lint.result }}" = success && test "${{ needs.tests.result }}" = success
 
   # The exhaustive archive-lock and access-matrix sweeps plus the migration tests (marked
   # `sweep` by conftest.py): about half the suite's CPU time, so they run here, off the
