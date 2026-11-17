@@ -237,7 +237,6 @@ def test_compute_ranking_normalized_document_mode_blends_games_and_document_scor
         name="Document Submission",
         requirement="required",
         counts_toward_ranking=True,
-        score_mode="absolute",
     )
     block = ReviewBlockFactory(document=document)
     question = ReviewQuestionFactory(review_block=block, scale_least=0, scale_most=10)

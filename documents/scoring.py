@@ -75,13 +75,10 @@ def weight_problems(league, counting=None) -> list[str]:
     return problems
 
 
-def normalized_percent(document: Document, entry: dict) -> Decimal:
-    """One team's score of ``document`` on a 0-100 scale. Normalized documents score 0-1 against
-    the league's best (1 is 100%); absolute ones are a share of their maximum points."""
-    if document.score_mode == Document.ScoreMode.ABSOLUTE:
-        maximum = entry["max_points"]
-        return entry["score"] / maximum * 100 if maximum else Decimal(0)
-    return entry["score"] * 100
+def normalized_percent(entry: dict) -> Decimal:
+    """One team's score of a document on a 0-100 scale: its share of the rubric maximum."""
+    maximum = entry["max_points"]
+    return entry["score"] / maximum * 100 if maximum else Decimal(0)
 
 
 def league_document_score(league, documents=None, scores=None) -> dict[int, Decimal]:
@@ -96,7 +93,7 @@ def league_document_score(league, documents=None, scores=None) -> dict[int, Deci
     for document in documents:
         entries = scores[document.pk] if scores else compute_document_scores(document)
         for team_id, entry in entries.items():
-            total[team_id] += weights[document.pk] / 100 * normalized_percent(document, entry)
+            total[team_id] += weights[document.pk] / 100 * normalized_percent(entry)
     return total
 
 
@@ -129,68 +126,6 @@ def _question_ratings(reviews, question):
     return [
         Decimal(str(review.scores[qid])) for review in reviews if is_scored(review.scores.get(qid))
     ]
-
-
-def compute_document_scores(document):
-    """Compute every team's score for one document in one pass: submitted reviews of
-    currently authorized reviewers only, an Olympic-trimmed mean per question from
-    ``MINIMUM_REVIEWER`` reviewers on (a plain average below), summed per block,
-    penalty-adjusted (``Submission.penalty_percent``), normalized against the league's
-    per-block maximum, and averaged by block weight (a weighted average, 0..1).
-
-    League-wide by necessity: the per-block normalization divides by the MAX raw score across
-    the whole league, so one team's score cannot be computed in isolation.
-
-    ``score_mode="absolute"`` scores each team on its own, see :func:`_compute_absolute_scores`.
-
-    Returns ``{team_id: {"score": Decimal, "reviewed": bool}}`` (absolute mode adds
-    ``"max_points"``) with an entry for every team of the league; ``reviewed`` is whether the
-    team has a submitted review."""
-    if document.score_mode == Document.ScoreMode.ABSOLUTE:
-        return _compute_absolute_scores(document)
-    teams = list(document.league.teams.all())
-    reviewed = _submitted_reviews(document)
-
-    def entry(team_id, score):
-        return {"score": score, "reviewed": bool(reviewed.get(team_id, (None, []))[1])}
-
-    zero_result = {team.id: entry(team.id, Decimal(0)) for team in teams}
-    blocks = []
-    for block in document.review_blocks.prefetch_related("questions"):
-        questions = list(block.questions.all())
-        if block.weight != 0 and questions:
-            blocks.append((block, questions))
-    if not teams or not blocks:
-        return zero_result
-
-    raw_by_team = {}
-    for team in teams:
-        submission, reviews = reviewed.get(team.id, (None, []))
-        multiplier = penalty_multiplier(submission)
-        raw_by_team[team.id] = {
-            block.id: sum(
-                (_question_average(_question_ratings(reviews, q)) for q in questions),
-                Decimal(0),
-            )
-            * multiplier
-            for block, questions in blocks
-        }
-
-    max_by_block = {
-        block.id: max((raw_by_team[t.id][block.id] for t in teams), default=Decimal(0))
-        for block, _questions in blocks
-    }
-    total_weight = sum((block.weight for block, _questions in blocks), Decimal(0))
-    result = {}
-    for team in teams:
-        total = Decimal(0)
-        for block, _questions in blocks:
-            max_score = max_by_block[block.id]
-            normalized = (raw_by_team[team.id][block.id] / max_score) if max_score else Decimal(0)
-            total += normalized * block.weight
-        average = total / total_weight
-        result[team.id] = entry(team.id, min(max(average, Decimal(0)), Decimal(1)))
-    return result
 
 
 def _question_average(ratings):
@@ -266,7 +201,7 @@ def document_max_points(document) -> Decimal:
     return sum((question_top(q) for q in _rubric_questions(document)), Decimal(0))
 
 
-def _compute_absolute_scores(document):
+def compute_document_scores(document):
     """Absolute points, with no comparison between teams.
 
     Per question the reviewers' level points are averaged (trimmed from five reviewers on).

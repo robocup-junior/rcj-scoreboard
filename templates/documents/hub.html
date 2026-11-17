@@ -47,7 +47,7 @@
         <table class="table">
           <thead><tr>
             <th scope="col">{% if not tournament.is_archived %}<input type="checkbox" data-select-rows="items" aria-label="Tick every document of {{ row.league.abbrev }}">{% endif %}</th>
-            <th scope="col">Document</th><th scope="col">Requirement</th><th scope="col">Hand-in</th><th scope="col">Deadline</th><th scope="col">Points</th><th scope="col">Weight</th><th scope="col">Template</th><th scope="col">Handed in</th><th scope="col"></th></tr></thead>
+            <th scope="col">Document</th><th scope="col">Requirement</th><th scope="col">Hand-in</th><th scope="col">Deadline</th><th scope="col">Points</th><th scope="col">Template</th><th scope="col">Handed in</th><th scope="col"></th></tr></thead>
           <tbody>
           {% for cell in row.cells %}
             <tr>
@@ -83,11 +83,6 @@
                 {% elif cell.config.requirement == 'off' %}<div class="muted">Off: no deadline needed</div>{% endif %}
               </td>
               <td data-label="Points" class="muted">{% if cell.config.requirement == 'off' %}&mdash;{% elif cell.config.is_unscored %}Unscored (reviewed only){% elif cell.config.counts_toward_ranking %}{% if cell.max_points is not None %}{{ cell.max_points|floatformat:"-2" }} pts{% else %}Counts{% endif %}{% else %}Review only{% endif %}</td>
-              <td data-label="Weight">
-                {% if cell.weight is None %}<span class="muted">&mdash;</span>
-                {% elif cell.weight_input and not tournament.is_archived %}<input class="form-control form-control-sm doc-weight" type="number" step="0.01" min="0" max="100" name="weight_{{ cell.config.pk }}" value="{{ cell.weight|floatformat:'-2' }}" form="weights-{{ row.league.pk }}" aria-label="Weight of {{ cell.config.name }} in percent"> %
-                {% else %}{{ cell.weight|floatformat:"-2" }}%{% endif %}
-              </td>
               <td data-label="Template">
                 {% if cell.custom %}<span class="muted">custom</span>
                 {% elif cell.changed %}<span class="pill warn">Custom (from {{ cell.config.type.name }})</span>{% if not tournament.is_archived %} <a href="{% url 'documents:reset' slug=tournament.slug abbrev=row.league.abbrev pk=cell.config.pk %}">Update from template</a>{% endif %}
@@ -106,15 +101,6 @@
           </tbody>
         </table>
       </div>
-      {% endif %}
-      {% if row.weights %}
-      <form method="post" id="weights-{{ row.league.pk }}" class="d-flex flex-wrap gap-2 align-items-center mb-2" aria-label="Weights of {{ row.league.abbrev }}" data-weights-form>{% csrf_token %}
-        <input type="hidden" name="action" value="save_weights">
-        <input type="hidden" name="league" value="{{ row.league.pk }}">
-        <span class="pill {% if row.weights.ok %}ok{% else %}warn{% endif %}" data-weights-sum role="status">{{ row.weights.text }}</span>
-        {% if row.weights.count > 1 and not tournament.is_archived %}<noscript><button type="submit" class="btn btn-sm btn-outline-secondary">Save</button></noscript>
-        <span class="muted">The weights of the documents that count toward the ranking add up to 100%. They save as you type.</span>{% endif %}
-      </form>
       {% endif %}
       {% if row.mail and can_mail and not tournament.is_archived %}
       <p class="mb-2">

@@ -122,7 +122,6 @@ _ORDER_AFTER_DEADLINE = (
     "late_penalty_percent",
     "unscored",
     "counts_toward_ranking",
-    "score_mode",
     "max_length",
 )
 
@@ -162,7 +161,6 @@ class _SettingsForm(forms.ModelForm):
             "late_policy",
             "late_penalty_percent",
             "counts_toward_ranking",
-            "score_mode",
             "max_length",
         )
 

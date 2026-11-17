@@ -81,7 +81,6 @@ def _fields_of(type: DocumentType) -> dict:
         "late_policy": type.late_policy,
         "late_penalty_percent": type.late_penalty_percent,
         "counts_toward_ranking": type.counts_toward_ranking and not type.unscored,
-        "score_mode": type.score_mode,
         "scoring": {**deepcopy(type.scoring), **({"unscored": True} if type.unscored else {})},
         "blocks": deepcopy(type.blocks),
     }
@@ -161,7 +160,6 @@ TYPE_FIELDS = (
     "max_file_mb",
     "max_length",
     "counts_toward_ranking",
-    "score_mode",
     "scoring",
     "late_policy",
     "late_penalty_percent",
@@ -263,7 +261,7 @@ def type_differences(document: Document, type_values: dict | None = None) -> lis
 
 
 #: The parts of a document the template governs: the settings (and the name), the team-facing
-#: blocks, and the rubric. The scoring settings (score mode, counting toward the ranking, the
+#: blocks, and the rubric. The scoring settings (counting toward the ranking, the
 #: scoring dict) belong to the settings; the rubric's level values travel with the rubric.
 PARTS = ("general", "blocks", "rubric")
 

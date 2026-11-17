@@ -172,7 +172,6 @@ def test_saving_the_builder_keeps_the_options_and_the_import_meta(client, tourna
             "formats": "",
             "late_policy": "accept_late",
             "late_penalty_percent": "0",
-            "score_mode": config.score_mode,
             "blocks_json": json.dumps(blocks),
             "blocks_editor": "visual",
             "scoring_max_points": "0",

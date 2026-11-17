@@ -149,8 +149,6 @@ def _weight(config) -> Decimal:
 
 def _shown(config, value) -> tuple[Decimal, bool]:
     """``(number, is_percent)`` as the sheet shows a document's score."""
-    if config.score_mode == Document.ScoreMode.NORMALIZED:
-        return value * 100, True
     return value, False
 
 

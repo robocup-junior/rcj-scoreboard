@@ -1,14 +1,12 @@
 """The Documents hub and the document settings pages.
 
 One hub for every sport: a card per league, a row per document, with the host's setup of each
-document (requirement, hand-in mode, deadline, late rule, rubric, ranking weight). A league has the documents its host adds; nothing is added by itself.
+document (requirement, hand-in mode, deadline, late rule, rubric). A league has the documents its host adds; nothing is added by itself.
 """
-
-from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
 from django.db.models import Count
-from django.http import Http404, JsonResponse
+from django.http import Http404
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -39,14 +37,7 @@ from documents.forms import name_taken
 from documents.models import Document, Reviewer, Submission
 from documents.nav import DOCUMENTS_TABS
 from documents.scope import leagues_for
-from documents.scoring import (
-    check_weights,
-    counting_documents,
-    document_max_points,
-    effective_weights,
-    weight_problems,
-    weights_text,
-)
+from documents.scoring import document_max_points
 from documents.tabs import settings_path
 from documents.types import add_document, templates_for_league, type_differences
 
@@ -105,8 +96,8 @@ class DocumentsTabMixin(CapabilityRequiredMixin):
 
 
 class DocumentsHubView(DocumentsTabMixin, TemplateView):
-    """The Documents tab: one card per league with its documents as rows, its prompts, its
-    weights and its message strip, and the deadline bar that sets one deadline on the ticked rows.
+    """The Documents tab: one card per league with its documents as rows, its prompts and its
+    message strip, and the deadline bar that sets one deadline on the ticked rows.
     ``?sport=`` narrows it to one sport's leagues."""
 
     template_name = "documents/hub.html"
@@ -143,7 +134,7 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
 
         type_values = {}
 
-        def cell_of(config, weights):
+        def cell_of(config):
             scored_no_rubric = (
                 config.is_on
                 and config.counts_toward_ranking
@@ -162,28 +153,21 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
                 "no_deadline": config.is_on and not config.default_deadline,
                 "rubric_missing": scored_no_rubric,
                 "max_points": document_max_points(config) or None,
-                "weight": weights.get(config.pk),
-                "weight_input": len(weights) > 1,
             }
 
         needs = todo.load_for(lg.pk for lg in leagues)
         rows = []
         for league in leagues:
             configs = configs_by_league.get(league.pk, [])
-            counting = counting_documents(league, configs)
-            weights = effective_weights(league, counting)
-            problems = weight_problems(league, counting)
-            cells = [cell_of(c, weights) for c in configs]
+            cells = [cell_of(c) for c in configs]
             on = [c for c in configs if c.is_on]
             if cells:
                 prompts = [
                     f["title"]
                     for f in todo.findings(league, needs[league.pk], self.tournament.slug)
                 ]
-                prompts.extend(problems)
             else:
                 prompts = ["No documents yet"]
-            total = sum(weights.values(), Decimal(0))
             rows.append(
                 {
                     "league": league,
@@ -196,13 +180,6 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
                     "item_count": len(on),
                     "reviewer_count": reviewers.get(league.pk, 0),
                     "handed_in": sum(cell["handed_in"] for cell in cells),
-                    "weights": {
-                        "count": len(weights),
-                        "ok": not problems,
-                        "text": weights_text(total) if not problems else " ".join(problems),
-                    }
-                    if weights
-                    else None,
                 }
             )
         own_zone = tournament_tz(self.tournament).key
@@ -236,8 +213,6 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
             return self._set_deadline(request)
         if action == "bulk_deadline":
             return self._bulk_deadline(request)
-        if action == "save_weights":
-            return self._save_weights(request)
         raise Http404
 
     def _scoped_items(self):
@@ -358,55 +333,6 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
         messages.success(
             request, f"Set the deadline on {changed} document{'s' if changed != 1 else ''}."
         )
-        return self._back()
-
-    @staticmethod
-    def _parsed_weights(documents, post):
-        """``(weights by pk, total, error)`` of the posted weight fields; an error means none is
-        to be saved."""
-        weights = {}
-        for config in documents:
-            raw = (post.get(f"weight_{config.pk}") or "").strip().replace(",", ".")
-            try:
-                value = Decimal(raw)
-            except InvalidOperation:
-                value = None
-            if value is None or not value.is_finite() or not 0 <= value <= 100:
-                return None, None, f"Give {config.name} a weight between 0 and 100%."
-            weights[config.pk] = value.quantize(Decimal("0.01"))
-        total = sum(weights.values(), Decimal(0))
-        if documents and (error := check_weights(total)):
-            return None, total, error
-        return weights, total, None
-
-    def _save_weights(self, request):
-        """One league's weights, all at once: refused unless they add up to 100%. The hub's
-        script posts them as you type and asks for JSON (``Accept``); a plain form post
-        redirects back with a message."""
-        league = next(
-            (
-                lg
-                for lg in self.leagues(all_sports=True)
-                if str(lg.pk) == request.POST.get("league")
-            ),
-            None,
-        )
-        if league is None:
-            raise Http404
-        documents = counting_documents(league)
-        weights, total, error = self._parsed_weights(documents, request.POST)
-        wants_json = "application/json" in request.headers.get("Accept", "")
-        if error:
-            if wants_json:
-                return JsonResponse({"error": error}, status=400)
-            messages.error(request, f"{error} Nothing was saved.")
-            return self._back()
-        for config in documents:
-            config.ranking_weight = weights[config.pk]
-            config.save(update_fields=["ranking_weight"])
-        if wants_json:
-            return JsonResponse({"message": "Weights saved", "text": weights_text(total)})
-        messages.success(request, f"Saved the weights of {league.abbrev}.")
         return self._back()
 
     def _add_item(self, request):

@@ -66,19 +66,18 @@ def _sections(page):
     ]
 
 
-def test_the_tab_follows_ranking_and_is_linked_from_the_other_tabs(
+def test_the_tab_follows_reviewers_and_is_linked_from_the_other_tabs(
     client, tournament, host, soccer
 ):
-    ranking = client.get(reverse("documents:ranking", kwargs={"slug": tournament.slug}))
-    assert [t["label"] for t in ranking.context["tabs"]] == [
+    reviewers = client.get(reverse("documents:reviewers", kwargs={"slug": tournament.slug}))
+    assert [t["label"] for t in reviewers.context["tabs"]] == [
         "Documents",
         "Status",
         "Reviewers",
-        "Ranking",
         "Answers",
         "Templates",
     ]
-    assert _url(tournament) in ranking.content.decode()
+    assert _url(tournament) in reviewers.content.decode()
 
 
 def test_the_votes_are_counted_and_the_whys_listed(client, tournament, host, soccer, award):

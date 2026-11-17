@@ -189,10 +189,6 @@ UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
         ("onstage.committee-private", "onstage.committee-public"),
         "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
     ),
-    "documents:ranking": (
-        ("onstage.committee-private", "onstage.committee-public"),
-        "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
-    ),
     "documents:answers": (
         ("onstage.committee-private", "onstage.committee-public"),
         "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",

@@ -1,5 +1,5 @@
 """Browser flow of the documents app: add a document from a template, hand it in as the team via
-View as team, then see it on the status page, the Open view and the Ranking tab."""
+View as team, then see it on the status page and the Open view."""
 
 import json
 import re
@@ -12,7 +12,7 @@ from documents.tests.factories import SITE_TYPE_NAMES, seed_standard, tournament
 from tests.browser.conftest import assert_no_console_errors
 
 
-def test_add_from_template_hand_in_as_team_review_page_and_ranking(host_page, smoke):
+def test_add_from_template_hand_in_as_team_and_review_page(host_page, smoke):
     page, slug = host_page, smoke.tournament.slug
     team = TeamFactory(league=smoke.league, name="Wolves")
     template = tournament_type(smoke.tournament, "video")
@@ -49,10 +49,6 @@ def test_add_from_template_hand_in_as_team_review_page_and_ranking(host_page, sm
     expect(page.get_by_text("Wolves").first).to_be_visible()
     page.goto(f"/t/{slug}/leagues/SMK/documents/{document.pk}/team/{team.pk}/")
     expect(page.get_by_text("Wolves").first).to_be_visible()
-
-    # 4. The Ranking tab loads for the league.
-    page.goto(f"/t/{slug}/documents/ranking/")
-    expect(page.get_by_text("Smoke League").first).to_be_visible()
     assert_no_console_errors(page)
 
 

@@ -51,7 +51,6 @@ def _editor(tournament, league, **fields):
         "formats": "",
         "late_policy": "accept_late",
         "late_penalty_percent": "0",
-        "score_mode": config.score_mode,
         "blocks_json": json.dumps(config.blocks),
         "blocks_editor": "json",
         "scoring_max_points": "0",

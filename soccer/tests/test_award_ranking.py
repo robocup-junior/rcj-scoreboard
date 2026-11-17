@@ -223,7 +223,6 @@ def test_the_total_adds_the_documents_that_count_and_lists_the_others(league, mo
             name=name,
             requirement="required",
             counts_toward_ranking=counts,
-            score_mode="absolute",
             scoring={"unscored": unscored},
         )
         block = ReviewBlockFactory(document=document)
@@ -253,7 +252,6 @@ def _scored_document(league, name="Poster", **fields):
         name=name,
         requirement="required",
         counts_toward_ranking=True,
-        score_mode="absolute",
         **fields,
     )
     question = ReviewQuestionFactory(
@@ -306,29 +304,6 @@ def test_the_total_is_a_plain_sum_with_the_hand_entered_scores(league, monkeypat
     assert by_name["A"].total == 9 + 5 + 3 + 2 + 5
     assert by_name["B"].total == 23  # place 5: 28 - 5
     assert [row.team.name for row in ranking.rows] == ["A", "B"]
-
-
-def test_the_total_multiplies_each_document_by_its_weight_and_shows_normalized_as_percent(
-    league, monkeypatch
-):
-    from documents.tests.factories import ReviewerFactory
-
-    team = TeamFactory(league=league, name="A")
-    monkeypatch.setattr(ar, "gameplay_places", lambda lg: {team.pk: 28})
-    document, question = _scored_document(league, ranking_weight=Decimal(50))
-    unweighted, other_question = _scored_document(league, name="Journal")
-    reviewer = ReviewerFactory(league=league).user
-    _review(team, document, question, 4, reviewer=reviewer)
-    _review(team, unweighted, other_question, 2, reviewer=reviewer)
-    [row] = ar.award_ranking(league).rows
-    assert row.documents == {document.pk: Decimal("4.00"), unweighted.pk: Decimal("2.00")}
-    assert row.total == Decimal("4.00")  # 4 x 50% + 2 x 100%
-    document.score_mode = "normalized"
-    document.save()
-    [row] = ar.award_ranking(league).rows
-    [(config, shown, is_percent), _second] = row.cells
-    assert (config.pk, shown, is_percent) == (document.pk, Decimal(100), True)  # best team: 1.0
-    assert row.total == Decimal("2.50")  # 1 x 50% + 2
 
 
 @pytest.fixture
