@@ -78,9 +78,7 @@ def trail(match, section, path, league) -> list[Crumb]:
     # The page itself is the last crumb: shown, not linked.
     on_tool_page = tool is not None and tool.tab_pages and league is None
     if crumbs and (
-        is_tab_view(view_name)
-        or on_tool_page
-        or urlsplit(crumbs[-1].url or "").path == path
+        is_tab_view(view_name) or on_tool_page or urlsplit(crumbs[-1].url or "").path == path
     ):
         crumbs[-1] = Crumb(crumbs[-1].label, None)
     return crumbs

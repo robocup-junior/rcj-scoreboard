@@ -24,10 +24,10 @@ from core.saved_filters import (
     resolve_filters,
     sport_key,
 )
+from core.scopes import leagues_for
 from core.sports import RANKING_LIST
 from core.ui import tab_items
 from documents.ranking import documents_part, save_documents_settings, settings_of
-from documents.scope import leagues_for
 from documents.scoring import effective_weights, weights_text
 
 
