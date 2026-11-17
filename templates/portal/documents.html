@@ -1,9 +1,9 @@
 {% extends "portal/base.html" %}
 {% load ui document_tags %}
 
-{% block portal_title %}Documents · {% endblock %}
+{% block portal_title %}Submissions · {% endblock %}
 {% block portal_content %}
-{% card title="Documents" count=rows|length flush=True %}
+{% card title="Submissions" count=rows|length flush=True %}
   {% if rows %}
     <div class="team-task-list team-task-grid">
       {% for row in rows %}
@@ -17,7 +17,7 @@
       {% endfor %}
     </div>
   {% else %}
-    {% card_empty "No documents are open yet. The organizers will add them here when they are ready." %}
+    {% card_empty "Nothing to submit yet. The organizers will add it here when it is ready." %}
   {% endif %}
 {% endcard %}
 {% endblock %}

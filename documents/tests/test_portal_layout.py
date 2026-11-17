@@ -1,4 +1,3 @@
-"""The team portal's layout: tabs, Overview, Documents, Files (New is per person), Schedule, and
 """The team portal's layout: tabs, Overview, Submissions, Handouts (New is per person), Schedule, and
 View as team without the staff sidebar."""
 
@@ -56,7 +55,8 @@ def test_every_tab_shows_the_four_tabs_in_order(client, team):
     for name in ("home", "documents", "files", "schedule"):
         html = _html(client, team, name)
         positions = [
-            html.index(f">{label}</a>") for label in ("Overview", "Documents", "Files", "Schedule")
+            html.index(f">{label}</a>")
+            for label in ("Overview", "Submissions", "Handouts", "Schedule")
         ]
         assert positions == sorted(positions), name
 

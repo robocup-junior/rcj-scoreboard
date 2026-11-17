@@ -1,5 +1,4 @@
 """The team portal: where a signed-in team contact (or staff, via View as team) opens a team's
-Overview, Documents, Files and Schedule tabs.
 Overview, Submissions, Handouts and Schedule tabs.
 
 There is no private link: ``/t/<slug>/team/<team_pk>/`` needs a visitor who is a registered
@@ -38,8 +37,8 @@ _VIEW_AS_TEAM_CAPS = (Cap.TEAM_RESOURCES, Cap.DOCS_CONFIGURE)
 #: The portal's tabs, in order: (key, label, url name).
 PORTAL_TABS = (
     ("overview", "Overview", "portal:home"),
-    ("documents", "Documents", "portal:documents"),
-    ("files", "Files", "portal:files"),
+    ("documents", "Submissions", "portal:documents"),
+    ("files", "Handouts", "portal:files"),
     ("schedule", "Schedule", "portal:schedule"),
 )
 #: How many upcoming events the Overview shows.
@@ -74,7 +73,7 @@ def mark_files_seen(user, team, at):
 
 def files_for_visitor(team, user):
     """The Cabinet files ``team`` can see, newest first, each with ``is_new``: added since
-    ``user`` last opened this team's Files (None = never: all new). Per person and per team, so
+    ``user`` last opened this team's Handouts (None = never: all new). Per person and per team, so
     a second contact, or the same contact's other team, keeps its own mark."""
     from documents.cabinet import team_cabinet_files
 
@@ -88,7 +87,7 @@ def files_for_visitor(team, user):
     return files
 
 
-#: Status key -> (label, pill class, action) of a Documents row. A document that can no longer
+#: Status key -> (label, pill class, action) of a Submissions row. A document that can no longer
 #: be edited reads "View" instead of its action.
 _STATUS_ROWS = {
     "missing": ("Missing", "mute", "Start"),
@@ -319,7 +318,7 @@ class TeamPortalHomeView(TeamPortalMixin, View):
 
 
 class TeamPortalDocumentsView(TeamPortalMixin, View):
-    """Documents: every document that is on for the team, with its status."""
+    """Submissions: every document that is on for the team, with its status."""
 
     portal_tab = "documents"
     template_name = "portal/documents.html"
