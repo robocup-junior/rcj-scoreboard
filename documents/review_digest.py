@@ -84,7 +84,9 @@ def _line(when, team, document, day, tz) -> str:
     return f"{team} · {document} · {shown}"
 
 
-def _plan_tournament(tournament, now) -> int:
+def _digests(tournament, now) -> list[OutboundEmail]:
+    """The digests due for ``tournament`` at ``now``, unsaved: one per reviewer with a change
+    since their last digest that they have not looked at."""
     tz = tournament_tz(tournament)
     day = digest_day(now, tz)
     until = _window_end(day, tz)
@@ -106,35 +108,42 @@ def _plan_tournament(tournament, now) -> int:
         if reviewed is not None and reviewed != newest_version.get(submission_id):
             newest[reviewer_id] = max(when, newest.get(reviewer_id, when))
     due = [uid for uid, when in newest.items() if last.get(uid) is None or when > last[uid]]
-    queued = 0
+    digests = []
     for user in User.objects.filter(pk__in=due, is_active=True).exclude(email="").order_by("pk"):
         changed = _changed_in_window(user, tournament, last.get(user.pk), until)
         if not changed:
             continue
         lines = [_line(when, team, document, day, tz) for when, team, document in changed]
         plural = "s" if len(lines) != 1 else ""
+        digests.append(
+            OutboundEmail(
+                tournament=tournament,
+                to_email=user.email,
+                kind=OutboundEmail.Kind.REVIEW_DIGEST,
+                types=[OutboundEmail.Kind.REVIEW_DIGEST],
+                subject=f"{len(lines)} document{plural} you review changed: {tournament.name}"[
+                    :255
+                ],
+                payload={
+                    "heading": f"Newer versions handed in up to {day:%a %d %b} 23:59",
+                    "lines": lines,
+                    "link_path": reverse("documents:my_reviews", kwargs={"slug": tournament.slug}),
+                    "link_label": "Open My reviews",
+                    "why": "you review documents in this tournament",
+                },
+                send_after=now,
+                dedupe_key=_key(tournament, user.pk, day),
+            )
+        )
+    return digests
+
+
+def _plan_tournament(tournament, now) -> int:
+    queued = 0
+    for digest in _digests(tournament, now):
         try:
             with transaction.atomic():
-                OutboundEmail.objects.create(
-                    tournament=tournament,
-                    to_email=user.email,
-                    kind=OutboundEmail.Kind.REVIEW_DIGEST,
-                    types=[OutboundEmail.Kind.REVIEW_DIGEST],
-                    subject=f"{len(lines)} document{plural} you review changed: {tournament.name}"[
-                        :255
-                    ],
-                    payload={
-                        "heading": f"Newer versions handed in up to {day:%a %d %b} 23:59",
-                        "lines": lines,
-                        "link_path": reverse(
-                            "documents:my_reviews", kwargs={"slug": tournament.slug}
-                        ),
-                        "link_label": "Open My reviews",
-                        "why": "you review documents in this tournament",
-                    },
-                    send_after=now,
-                    dedupe_key=_key(tournament, user.pk, day),
-                )
+                digest.save()
         except IntegrityError:  # a racing pass planned it first
             continue
         queued += 1
@@ -161,7 +170,25 @@ def plan_review_digest(now=None) -> int:
     return queued
 
 
+def preview_review_digest(now=None) -> tuple[list[OutboundEmail], str]:
+    """The dry run's view of :func:`plan_review_digest`: the digests it would queue now,
+    unsaved, without the ones already queued; writes nothing."""
+    from core.notifications.planner import _fresh_deliveries
+
+    now = now or timezone.now()
+    wanted: list[OutboundEmail] = []
+    failed: list[str] = []
+    for tournament in Tournament.objects.filter(is_archived=False):
+        try:
+            wanted.extend(_digests(tournament, now))
+        except Exception:
+            logger.exception("Previewing the review digest for %s failed", tournament.slug)
+            failed.append(tournament.slug)
+    error = "review digest failed for: " + ", ".join(failed) if failed else ""
+    return _fresh_deliveries(wanted), error
+
+
 def register() -> None:
     from core.notifications.passes import register_planner
 
-    register_planner(plan_review_digest)
+    register_planner(plan_review_digest, preview=preview_review_digest)

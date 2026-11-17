@@ -14,7 +14,7 @@ from core.models import NotificationSettings, OutboundEmail
 from core.notifications.passes import PLANNERS, run_pass
 from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
 from documents.models import ReviewBlock
-from documents.review_digest import digest_day, plan_review_digest
+from documents.review_digest import digest_day, plan_review_digest, preview_review_digest
 from documents.tests.factories import (
     DocumentFactory,
     ReviewAssignmentFactory,
@@ -126,6 +126,21 @@ def test_digest_one_email_per_reviewer_listing_team_document_time_and_link(world
     assert "Sat 14 Mar" in row.payload["heading"]
     assert row.subject
     assert rows[other.email].payload["lines"] == ["Charlie · TDP · 20:00"]
+
+
+def test_dry_run_preview_lists_the_digests_without_queueing_and_skips_queued_ones(world):
+    busy = world.reviewer()
+    world.changed(busy, "Alpha", "TDP", at(DAY, 14, 5))
+
+    rows, error = preview_review_digest(NOW)
+
+    assert error == ""
+    assert [(r.to_email, r.payload["lines"]) for r in rows] == [
+        (busy.email, ["Alpha · TDP · 14:05"])
+    ]
+    assert not world.digests().exists()
+    assert plan_review_digest(NOW) == 1
+    assert preview_review_digest(NOW) == ([], "")
 
 
 def test_digest_is_in_the_tournament_zone_not_utc(world):
@@ -296,8 +311,10 @@ def test_other_tournaments_do_not_leak_into_the_digest(world):
     }
 
 
-def test_the_digest_is_a_registered_planner():
-    assert plan_review_digest in PLANNERS
+def test_the_digest_is_a_registered_planner_with_a_preview():
+    assert any(
+        p.plan is plan_review_digest and p.preview is preview_review_digest for p in PLANNERS
+    )
 
 
 @pytest.mark.parametrize("switch", [None, False, True])
