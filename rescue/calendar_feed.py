@@ -17,6 +17,46 @@ from rescue.models import RescueRun
 class RescueFeed:
     key = "run"
 
+    @staticmethod
+    def ical(request):
+        """The feed's runs (``core.ical.providers``). A league or whole-tournament feed carries
+        the placed runs of its rescue leagues as the public sees them (no draft stage, no
+        cancelled run), with the team and the field; a referee feed the runs the referee's
+        account judges. A team's runs come with its schedule (``core.ical.team``)."""
+        from core.ical.export import ExportItem
+        from core.models import Stage
+
+        if request.scope in ("event", "league"):
+            runs = RescueRun.objects.filter(
+                stage__league__in=[lg for lg in request.leagues if lg.league_type == "rescue"]
+            ).exclude(stage__status=Stage.Status.DRAFT)
+            word = "Rescue run"
+        elif request.scope == "referee" and request.referee and request.referee.user_id:
+            runs = RescueRun.objects.filter(
+                stage__league__tournament=request.tournament,
+                people__user_id=request.referee.user_id,
+            ).distinct()
+            word = "Judge"
+        else:
+            return []
+        runs = (
+            runs.filter(start_time__isnull=False)
+            .exclude(status=RescueRun.Status.CANCELLED)
+            .select_related("stage__league", "team", "field", "map", "round")
+        )
+        return [
+            ExportItem(
+                key=f"run-{run.pk}",
+                summary=f"{word}: {run.team.name if run.team_id else 'Rescue run'} "
+                f"({run.stage.league.abbrev})",
+                starts_at=run.start_time,
+                ends_at=run.start_time + run.length,
+                location=run.field.name,
+                categories=(run.stage.league.abbrev, "Run"),
+            )
+            for run in runs
+        ]
+
     def items(self, ctx: FeedContext) -> list[dict]:
         leagues = [lg for lg in ctx.visible_leagues if lg.league_type == "rescue"]
         if not leagues:

@@ -12,6 +12,8 @@ from __future__ import annotations
 import datetime
 import zoneinfo
 
+from django.http import Http404
+
 from core.api_replies import (
     BadRequest,
     accepted_keys,
@@ -23,16 +25,19 @@ from core.api_replies import (
 )
 from core.calendar_feed import Mover, register_mover
 from core.concurrency import check_token
+from core.mixins import archived_response
 from core.models import Field
-from soccer import calendar_moves
+from core.roles import Cap
+from soccer import calendar_moves, publishing
 from soccer import warnings as registry
+from soccer.models import Match
 from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, change_schedule
 
 
 def move(api, request, body):
     """Move one match to a table and start (``schedule.edit`` in its league)."""
-    match = api.match(body.get("match"))
-    if not api.may_move(match):
+    match = _match(api, body.get("match"))
+    if not _may_move(api, match):
         return json_reply({"error": "You may not move this match."}, 403)
     start = api.local_time(body.get("start"))
     table = Field.objects.filter(
@@ -82,8 +87,8 @@ def move(api, request, body):
 def unplace(api, request, body):
     """Take one match off the calendar: dropping it back on the fixtures box. A match of another
     stage than the one the page works on is faded there, so it asks first."""
-    match = api.match(body.get("match"))
-    if not api.may_move(match):
+    match = _match(api, body.get("match"))
+    if not _may_move(api, match):
         return json_reply({"error": "You may not move this match."}, 403)
     version = body.get("version")
     if not isinstance(version, int):
@@ -144,10 +149,10 @@ def shift(api, request, body, minutes):
     for row in rows:
         if not isinstance(row, dict) or type(row.get("version")) is not int:
             raise BadRequest("Send each match with its version.")
-        match = api.match(row.get("id"))
+        match = _match(api, row.get("id"))
         if match.pk in selection:
             raise BadRequest("Each match only once.")
-        if not api.may_move(match):
+        if not _may_move(api, match):
             return json_reply({"error": f"You may not move {match.code}."}, 403)
         check_token(match, row["version"])
         selection[match.pk] = row["version"]
@@ -252,4 +257,244 @@ def _ask_shift(result, minutes, tz_name, published=0):
     )
 
 
-register_mover("match", Mover(move=move, unplace=unplace, shift=shift))
+def _match(api, raw) -> Match:
+    if not str(raw).isdigit():
+        raise BadRequest("Name a match.")
+    match = (
+        Match.objects.filter(pk=int(raw), stage__league__tournament=api.tournament, is_bye=False)
+        .select_related(
+            "stage__league__tournament__schedule_template",
+            "stage__league__schedule_overrides",
+            "stage_round",
+            "home_team",
+            "away_team",
+            "field",
+        )
+        .prefetch_related("match_referees__referee")
+        .first()
+    )
+    if match is None:
+        raise Http404
+    return match
+
+
+def _may_move(api, match) -> bool:
+    return Cap.SCHEDULE_EDIT in api.staff.caps(match.stage.league) and match.is_reschedulable
+
+
+def marks(api, request, days, minutes_from, minutes_to):
+    """Amber, red and swap marks for the match being dragged."""
+    match = _match(api, request.GET.get("id", ""))
+    if not _may_move(api, match) or match.stage.league.league_type != "soccer":
+        return json_reply({"error": "You may not move this match."}, 403)
+    return json_reply(
+        calendar_moves.move_marks(
+            match,
+            days,
+            movable_other=lambda other: _may_move(api, other),
+            minutes_from=minutes_from,
+            minutes_to=minutes_to,
+        )
+    )
+
+
+def swap(api, request, body):
+    """Swap the slots of two matches in one audited operation. It always asks first."""
+    a, b = _match(api, body.get("a")), _match(api, body.get("b"))
+    for match in (a, b):
+        if not _may_move(api, match):
+            return json_reply({"error": f"You may not move {match.code}."}, 403)
+    versions = body.get("versions")
+    if (
+        not isinstance(versions, dict)
+        or type(versions.get("a")) is not int
+        or type(versions.get("b")) is not int
+    ):
+        raise BadRequest("Name both matches' versions.")
+    check_token(a, versions["a"])
+    check_token(b, versions["b"])
+    confirm = read_confirm(body)
+    try:
+        calendar_moves.swap_match_slots_check(a, b)
+    except ScheduleChangeError as exc:
+        return refuse(exc.errors, stale=exc.stale)
+    changes = calendar_moves.swap_changes(a, b)
+    verdict = calendar_moves.evaluate(changes, confirmed_kinds=confirm["kinds"])
+    if verdict.refused:
+        return refuse(verdict.refused, stale=verdict.stale)
+    faded = bool(body.get("faded")) and not confirm["faded"]
+    if (
+        not confirm["swap"]
+        or (verdict.hard and not strong_confirmed(verdict, confirm))
+        or verdict.soft
+        or faded
+    ):
+        tz = zoneinfo.ZoneInfo(api.tournament.timezone)
+
+        def when(match):
+            return f"{match.scheduled_start.astimezone(tz):%H:%M}"
+
+        lines = [
+            f"{a.code} and {b.code} swap slots: {b.code} goes to {a.field} "
+            f"{when(a)}, {a.code} to {b.field} {when(b)}."
+        ]
+        if faded:
+            lines.append(
+                "One of these matches is not what you are working on here. "
+                "It is only shown faded as context."
+            )
+        return ask_confirm(
+            lines + verdict.hard + verdict.soft,
+            strong=bool(verdict.hard),
+            kinds=verdict.soft_kinds | confirm["kinds"],
+            faded=bool(body.get("faded")),
+            swap=True,
+            accepted=accepted_keys(verdict),
+        )
+    try:
+        calendar_moves.commit(
+            changes, verdict, actor=request.user, confirmed_kinds=confirm["kinds"], swap=(a, b)
+        )
+    except ScheduleChangeError as exc:
+        if exc.needs_confirm:
+            return ask_confirm(exc.errors, kinds=exc.confirm_kinds, swap=True)
+        return refuse(exc.errors, stale=exc.stale)
+    return json_reply({"ok": True, "message": f"Swapped {a.code} and {b.code}."})
+
+
+def _int(raw):
+    return int(raw) if str(raw).isdigit() else None
+
+
+def _swap_row(row) -> dict:
+    return {"id": row.match.pk, "code": row.match.code, "messages": row.messages}
+
+
+def move_column(api, request, body):
+    """Move matches to another table, the regular gesture (P-C12; CAL-13 b, CAL-14 b, K-7).
+
+    ``{target, matches: [ids]}`` (select them and drag them to another column) or
+    ``{target, source, since}`` (a table is out from ``since`` on: every match left on it moves),
+    with ``move_hours`` (the table's hours from ``since`` on go to the target too; the older
+    ``availability`` still works), ``confirm`` (match ids whose warnings were accepted) and
+    ``preview`` (judge and roll back). Anyone who may change a league's schedule moves its
+    matches; the fields capability grants the move for that table's matches; the tables'
+    playing times follow only for someone who may change them."""
+    from core.views.calendar import may_write_field
+    from core.visibility import Visibility
+    from soccer.table_swap import TableSwapError, remaining_matches, run_move, run_swap
+
+    tournament, staff = api.tournament, api.staff
+    soccer_fields = tournament.fields.filter(group=Field.Group.SOCCER)
+    target = soccer_fields.filter(pk=_int(body.get("target"))).first()
+    if target is None:
+        raise BadRequest("Choose the field to move to.")
+    confirm = [int(i) for i in body.get("confirm", []) if str(i).isdigit()]
+    apply = not body.get("preview")
+    source_pk = None
+
+    def allowed(match):
+        caps = staff.caps(match.stage.league)
+        if Cap.SCHEDULE_EDIT in caps:
+            return True
+        return Cap.TOURNAMENT_FIELDS_MANAGE in caps and match.field_id == source_pk
+
+    try:
+        if body.get("matches"):
+            ids = [int(i) for i in body["matches"] if str(i).isdigit()]
+            matches = list(
+                Match.objects.filter(pk__in=ids, stage__league__tournament=tournament)
+                .select_related("stage__league", "field")
+                .order_by("scheduled_start", "pk")
+            )
+            if apply:
+                api.check_items(body, match=[m for m in matches if allowed(m)])
+            plan = run_move(
+                tournament,
+                matches,
+                target,
+                confirm_pks=confirm,
+                actor=request.user,
+                apply=apply,
+                allowed=allowed,
+            )
+        else:
+            source = soccer_fields.filter(pk=_int(body.get("source"))).first()
+            if source is None:
+                raise BadRequest("Choose the field that is out.")
+            source_pk = source.pk
+            since = api.local_time(body.get("since"))
+            if apply:
+                # Exactly what moves (the move leaves cancelled, forfeited and played
+                # matches), and only what this caller's calendar carries a token for:
+                # internal matches of leagues the caller cannot edit are not in the dataset.
+                shown = []
+                for m in remaining_matches(tournament, source, since):
+                    caps = staff.caps(m.stage.league)
+                    hidden = m.visibility == Visibility.INTERNAL and Cap.SCHEDULE_EDIT not in caps
+                    if allowed(m) and Cap.SCHEDULE_VIEW in caps and not hidden:
+                        shown.append(m)
+                api.check_items(body, match=shown)
+            plan = run_swap(
+                tournament,
+                source,
+                target,
+                since,
+                mode="move" if body.get("move_hours") else body.get("availability", "none"),
+                confirm_pks=confirm,
+                actor=request.user,
+                apply=apply,
+                allowed=allowed,
+                may_change_availability=may_write_field(staff, source, tournament)
+                and may_write_field(staff, target, tournament),
+            )
+    except TableSwapError as exc:
+        if "archived" in str(exc).lower():
+            return archived_response(request, tournament)
+        raise BadRequest(str(exc)) from exc
+    return json_reply(
+        {
+            "ok": True,
+            "applied": apply,
+            "target": target.name,
+            "availability": plan.availability,
+            "moved": [_swap_row(r) for r in plan.of("moved")],
+            "confirm": [_swap_row(r) for r in plan.of("confirm")],
+            "refused": [_swap_row(r) for r in plan.of("refused")],
+        }
+    )
+
+
+def publish_rows(api, ids) -> list:
+    """The matches of ``ids`` the caller may publish (``schedule.edit`` in their league)."""
+    rows = Match.objects.filter(pk__in=ids, stage__league__tournament=api.tournament)
+    return [
+        m
+        for m in rows.select_related("stage__league")
+        if Cap.SCHEDULE_EDIT in api.staff.caps(m.stage.league)
+    ]
+
+
+def publish(api, rows, verb, actor):
+    result = publishing.set_visibility(api.tournament, [m.pk for m in rows], verb, actor=actor)
+    return result.changed, result.skipped, result.changed_ids
+
+
+def placeholders(api, rows, hide, actor) -> int:
+    return publishing.set_hide_placeholders(api.tournament, [m.pk for m in rows], hide, actor=actor)
+
+
+register_mover(
+    "match",
+    Mover(
+        move=move,
+        unplace=unplace,
+        shift=shift,
+        marks=marks,
+        swap=swap,
+        move_column=move_column,
+        publish_rows=publish_rows,
+        publish=publish,
+        placeholders=placeholders,
+    ),
+)

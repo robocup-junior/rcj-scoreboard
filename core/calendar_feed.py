@@ -134,11 +134,27 @@ def providers() -> list[Provider]:
 class Mover:
     """The calendar writes of one kind of placed item (``"match"``, ``"run"``): each takes the
     ``core.views.calendar_api`` view, the request and the JSON body (``shift`` also the minutes)
-    and answers its ``JsonResponse``. The move, unplace and shift endpoints pick one by ``kind``."""
+    and answers its ``JsonResponse``. The move, unplace and shift endpoints pick one by ``kind``.
+
+    Optional hooks (``None``: the kind does not offer it):
+
+    - ``marks(api, request, days, minutes_from, minutes_to)``: the drag marks of one item;
+    - ``swap(api, request, body)``: swap two items' slots;
+    - ``move_column(api, request, body)``: move items to another location (a location is out);
+    - ``publish_rows(api, ids)``: the rows of ``ids`` the caller may publish (their tokens are
+      checked), ``publish(api, rows, verb, actor)`` -> ``(changed, skipped, changed_ids)`` and
+      ``placeholders(api, rows, hide, actor)`` -> number changed.
+    """
 
     move: Any
     unplace: Any
     shift: Any
+    marks: Any = None
+    swap: Any = None
+    move_column: Any = None
+    publish_rows: Any = None
+    publish: Any = None
+    placeholders: Any = None
 
 
 _movers: dict[str, Mover] = {}

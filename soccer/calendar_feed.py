@@ -58,6 +58,13 @@ class SoccerFeed:
     #: whatever its sport: calendar items snap to the selected league's grid.
     grid_league_types = tuple(League.Type.values)
 
+    @staticmethod
+    def ical(request):
+        """The feed's matches (``core.ical.providers``)."""
+        from soccer.ical import export_items
+
+        return export_items(request)
+
     def grid(self, league, opens) -> dict:
         anchors = {}
         for day, starts in opens.items():
