@@ -252,7 +252,7 @@
   /* A calendar item sits in the column of a location it holds, or is a band across the columns
      of its scope; one with neither among the shown columns waits in the Calendar items lane. */
   function inLane(e, ids) {
-    if ((e.held || []).some((t) => ids.has(t))) return false;
+    if (cardsIn(e).some((t) => ids.has(t))) return false;
     return !(hasBand(e) && !e.cancelled && (e.tables || []).some((t) => ids.has(t)));
   }
   const EMPTY_W = 56; // a column with nothing on the shown days: narrow, so the busy ones get the room
@@ -341,7 +341,9 @@
   }
   /* An event is drawn as a band across the tables of the leagues in its scope (P-C4): a team's
      event more lightly, an info-only one not at all, and one that holds a table has its own block. */
-  const hasBand = (e) => !e.info && !(e.held || []).length && (e.tables || []).length > 0;
+  /* A venue-wide item (lunch, blocked, soft, info) stays a band even when it names a location. */
+  const cardsIn = (e) => (e.venue ? [] : (e.held || []));
+  const hasBand = (e) => !e.info && !cardsIn(e).length && (e.tables || []).length > 0;
   function bandRuns(e, cols) { // runs of neighbouring columns the event covers
     const runs = []; let cur = null;
     for (const c of cols) {
@@ -537,9 +539,11 @@
       return best && best.w >= 40 ? best : null;
     }
     for (const { e, seg } of events) { // a band across the columns of the item's scope (lunch, a ceremony)
-      if (!hasBand(e) || e.cancelled || (e.held || []).some((t) => ids.has(t))) continue; // a cancelled item blocks nothing
+      if (!hasBand(e) || e.cancelled || cardsIn(e).some((t) => ids.has(t))) continue; // a cancelled item blocks nothing
       const big = e.kind === 'lunch' || e.scope.kind === 'competition', teamOnly = ['team', 'group'].includes(e.scope.kind);
       const words = [e.name, e.scope.kind === 'competition' ? 'everyone' : scopeText(e.scope)];
+      const where = (e.locations || []).map((t) => (TBL[t] || {}).name).filter(Boolean);
+      if (where.length) words.push(where.join(', '));
       if (hasLabel(e, 'avoid')) words.push('Avoid'); else if (hasLabel(e, 'try')) words.push('Try to avoid');
       for (const run of bandRuns(e, cols)) {
         body.append(wireEvent(h('div', { class: 'cal2-band ' + (big ? 'big' : 'hatch') + (teamOnly ? ' light' : '') + evClass(e),
@@ -555,7 +559,7 @@
       }
     }
     for (const { e, seg } of events) { // an item holding locations: a card in each of their columns
-      for (const t of (e.held || [])) {
+      for (const t of cardsIn(e)) {
         const c = colOf(t);
         if (!c || c.col) continue;
         const box = 'left:' + (c.x + 1) + 'px;width:' + (c.w - 2) + 'px;top:' + Y(seg.start) + 'px;height:' + ((seg.end - seg.start) * PXM - 1) + 'px';
@@ -640,16 +644,18 @@
       const s = Math.min(...g.ms.map((m) => m.start)), e = Math.max(...g.ms.map((m) => m.start + m.dur));
       const ix = g.ms.map((m) => cols.findIndex((c) => c.id === m.table));
       const a = cols[Math.min(...ix)], z = cols[Math.max(...ix)];
-      const editable = g.ms.every((m) => m.edit);
+      // A block of runs zooms in but never drags: runs move one at a time (or as a selection).
+      const runs = g.ms.some((m) => m.kind === 'run'), word = runs ? ' runs' : ' matches';
+      const editable = !runs && g.ms.every((m) => m.edit);
       const grey = g.ms.every((m) => matchState(m) === 'grey');
       const el = h('div', { class: 'cal2-gb' + (grey ? ' dim' : '') + (g.ms.every((m) => S.sel.has(realKey(m))) ? ' sel' : ''), role: 'button', tabindex: '0',
         draggable: editable ? 'true' : null, 'data-block': gk, 'data-key': 'block:' + gk,
-        'aria-label': g.name + ': ' + g.ms.length + ' matches, ' + hhmm(s) + ' to ' + hhmm(e) + '. Enter zooms in.',
-        title: g.name + ': ' + g.ms.length + ' matches, ' + hhmm(s) + '-' + hhmm(e) + '. Click to zoom in; drag to move the whole round (you see a preview first).',
+        'aria-label': g.name + ': ' + g.ms.length + word + ', ' + hhmm(s) + ' to ' + hhmm(e) + '. Enter zooms in.',
+        title: g.name + ': ' + g.ms.length + word + ', ' + hhmm(s) + '-' + hhmm(e) + (runs ? '. Click to zoom in. A round of runs does not move as a block: drag the runs themselves.' : '. Click to zoom in; drag to move the whole round (you see a preview first).'),
         style: '--lh:' + (LG[g.league] ? LG[g.league].hue : 0) + ';left:' + (a.x + 1) + 'px;width:' + (z.x + z.w - a.x - 2) + 'px;top:' + Y(s) + 'px;height:' + ((e - s) * PXM - 1) + 'px' },
-      h('b', {}, g.name), h('div', {}, g.ms.length + ' matches · ' + hhmm(s) + '-' + hhmm(e)),
+      h('b', {}, g.name), h('div', {}, g.ms.length + word + ' · ' + hhmm(s) + '-' + hhmm(e)),
       h('div', {}, TBL[a.id].name + (a === z ? '' : ' - ' + TBL[z.id].name)));
-      const zoom = () => { S.sel.clear(); g.ms.forEach((m) => S.sel.add(realKey(m))); setLevel('every'); toast('Zoomed in: ' + g.ms.length + ' matches of ' + g.name + ' selected', 'ok'); };
+      const zoom = () => { S.sel.clear(); g.ms.forEach((m) => S.sel.add(realKey(m))); setLevel('every'); toast('Zoomed in: ' + g.ms.length + word + ' of ' + g.name + ' selected', 'ok'); };
       el.addEventListener('click', zoom);
       el.addEventListener('keydown', (x) => { if (x.key === 'Enter') { x.preventDefault(); zoom(); } });
       if (editable) {
@@ -952,9 +958,11 @@
     const m = d.obj, g = gridFor(LG[m.league], day);
     const raw = D.from + (y - (d.grab || 0)) / PXM;
     const start = clamp(snap(raw, g), D.from, D.to - m.dur);
-    const table = TBL[col.id], takes = (!table.leagues.length || table.leagues.includes(m.league)) && (m.kind !== 'run' || table.group === 'rescue');
+    // A match goes on a soccer field, a run on a rescue field: any other column refuses.
+    const table = TBL[col.id], own = table.group === (m.kind === 'run' ? 'rescue' : 'soccer');
+    const takes = own && (!table.leagues.length || table.leagues.includes(m.league));
     const mark = d.idx ? d.idx.get(col.id + '|' + day + '|' + start) : null;
-    return { day, col, start, end: start + m.dur, mark, takes };
+    return { day, col, start, end: start + m.dur, mark, takes, own };
   }
   /* The placed match under the pointer: dropping on it means "swap with it", whatever the grid
    * snapping says (a slightly off drop must not turn into a clash with the match it covers). */
@@ -1008,10 +1016,10 @@
       ghost.style.cssText = 'left:' + oc.x + 'px;width:' + oc.w + 'px;top:' + Y(o.start) + 'px;height:' + o.dur * PXM + 'px;pointer-events:none';
     } else {
       const mk = t.mark;
-      if (mk) {
+      if (mk && t.own) {
         cls = mk.level === 'red' ? 'bad' : mk.level === 'swap' ? 'swap' : 'warn';
         text += ' ' + TBL[t.col.id].name + ' ' + (mk.level === 'red' ? 'NEEDS CONFIRMATION: ' : mk.level === 'swap' ? '' : 'WARN: ') + mk.reasons[0] + (mk.reasons.length > 1 ? ' (+' + (mk.reasons.length - 1) + ')' : '');
-      } else if (t.takes === false) { cls = 'bad'; text += ' ' + TBL[t.col.id].name + (d.obj.kind === 'run' ? ' REFUSED: not a field of this league' : ' NEEDS CONFIRMATION: does not serve this league'); }
+      } else if (t.takes === false) { cls = 'bad'; text += ' ' + TBL[t.col.id].name + (d.obj.kind === 'run' || !t.own ? ' REFUSED: not a field of this league' : ' NEEDS CONFIRMATION: does not serve this league'); }
       else text += ' ' + TBL[t.col.id].name + (d.marks ? ' OK' : d.obj.kind === 'run' ? '' : ' (checking...)');
       ghost.style.cssText = 'left:' + t.col.x + 'px;width:' + t.col.w + 'px;top:' + Y(t.start) + 'px;height:' + d.obj.dur * PXM + 'px';
     }
@@ -1167,7 +1175,7 @@
   async function offerMove(from) { // after closing hours: "Move the 6 matches from 14:00 on -> pick a table" or leave them (they show a warning)
     for (const [id, info] of Object.entries(from || {})) {
       const src = TBL[+id]; if (!src) continue;
-      const others = D.tables.filter((t) => t.id !== +id).map((t) => [t.id, t.name]);
+      const others = D.tables.filter((t) => t.id !== +id && t.group === src.group).map((t) => [t.id, t.name]);
       if (!others.length) continue;
       const a = await ask([info.count + ' match' + (info.count === 1 ? '' : 'es') + ' on ' + src.name + ' no longer fit its hours, from ' + info.since.slice(11) + ' on.', 'Leave them and they show a warning.'],
         { title: 'Move the ' + info.count + ' match' + (info.count === 1 ? '' : 'es') + '?', button: 'Move them to the field below', strong: false, select: { label: 'Field', options: others } });
@@ -1183,7 +1191,7 @@
     const j = await sendHours(fd);
     if (!j) return;
     let msg = j.message;
-    if (j.stranded) msg += ' · ' + j.stranded + ' match' + (j.stranded === 1 ? '' : 'es') + ' now sit outside the Hours of their field; they stay where they are';
+    if (j.stranded) msg += ' · ' + j.stranded + (j.stranded === 1 ? ' match or run' : ' matches or runs') + ' now sit outside the Hours of their field; they stay where they are';
     if (skipped.length) msg += ' · not changed (not yours): ' + skipped.map((t) => t.name).join(', ');
     toast(msg, 'ok', () => undoHours(j.undo));
     if (j.stranded_from && Object.keys(j.stranded_from).length) await offerMove(j.stranded_from);

@@ -155,7 +155,7 @@ def test_a_moved_event_is_one_batched_change_and_a_revert_sends_nothing(world):
     plan(world, at(9, 30))
     plan(world, at(9, 41))
     (notice,) = deliveries("change")
-    assert "place changed from Room B to Room C" in notice.payload["lines"][0]
+    assert "location changed from Room B to Room C" in notice.payload["lines"][0]
 
 
 def test_cancelling_gives_one_cancellation_line_and_no_reminder(world):
@@ -303,7 +303,9 @@ def test_staff_get_the_reminder_and_the_change_notice_like_teams_do(world):
     plan(world, at(13, 45))
     notices = {d.to_email: d for d in deliveries("change")}
     assert set(notices) == {"a@example.test", "ref@example.test"}
-    assert "place changed from Room B to Room C" in notices["ref@example.test"].payload["lines"][0]
+    assert (
+        "location changed from Room B to Room C" in notices["ref@example.test"].payload["lines"][0]
+    )
 
 
 def test_staff_without_an_opt_in_get_nothing(world):

@@ -114,6 +114,22 @@ def test_by_people_naming_a_referee_shows_only_that_referee(host_client, tournam
     assert [t["id"] for t in data["tables"]] == [f"referee:{world['rita'].pk}"]
 
 
+def test_a_referee_who_also_judges_has_one_column_with_both(host_client, tournament, world):
+    rita = world["rita"]
+    rita.user = UserFactory(first_name="Rita", last_name="Ref")
+    rita.save()
+    RunPerson.objects.create(run=world["run"], user=rita.user, role="rescue.judge")
+    data = host_client.get(_url("calendar_data", tournament) + "?by=people").json()
+    columns = _columns(data)
+    assert f"user:{rita.user_id}" not in columns
+    assert columns[f"referee:{rita.pk}"] == {
+        f"match:{world['match'].pk}",
+        f"run:{world['run'].pk}",
+    }
+    roles = next(t["roles"] for t in data["tables"] if t["id"] == f"referee:{rita.pk}")
+    assert roles == ["Referee", "Judge"]
+
+
 def test_by_team_shows_the_picked_teams_matches_runs_and_interviews(host_client, tournament, world):
     alpha, beta = world["alpha"].pk, world["beta"].pk
     url = _url("calendar_data", tournament) + f"?by=team&team={alpha}&team={beta}"

@@ -356,11 +356,23 @@ def build_data(
             "digest": digest(r),
             "roles": ["Referee"],
         }
+    # A referee with an account is one person: their seats as that account (a run's judge, an
+    # item's interviewer) go in the referee's column, so a double booking sits side by side.
+    alias = {f"user:{r.user_id}": f"referee:{r.pk}" for r in referees if r.user_id}
+    for key, rows in seats.items():
+        seats[key] = [
+            (role, people.Person(alias[p.key], p.name) if p.key in alias else p) for role, p in rows
+        ]
     named = only is not None or bool(q)
     others: dict[str, tuple] = {}
     for rows in seats.values():
         for role, person in rows:
-            if person.key in columns or person.key.startswith("referee:"):
+            if person.key in columns:
+                label = people.role_label(role, people.RUN_NEEDS)
+                if role != people.REFEREE and label not in columns[person.key]["roles"]:
+                    columns[person.key]["roles"].append(label)
+                continue
+            if person.key.startswith("referee:"):
                 continue
             if not named and person.key not in others:
                 others[person.key] = (_group(role), person.name, [])
@@ -379,8 +391,10 @@ def build_data(
     def seat(item, key) -> bool:
         """Copy ``item`` into the columns of its people (and Missing); False if it is in none."""
         shown = False
+        done = set()  # two seats of one person on one item: one copy
         for _role, person in seats.get(key, ()):
-            if person.key in columns:
+            if person.key in columns and person.key not in done:
+                done.add(person.key)
                 extra = {}
                 if person.key.startswith("referee:") and item["kind"] == "match":
                     extra["problem"] = _shift_problem(by_referee[int(person.key[8:])], item, tz)

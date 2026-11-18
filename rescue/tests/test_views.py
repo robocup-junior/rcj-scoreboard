@@ -1143,7 +1143,7 @@ def test_run_edit_rejects_form_opened_before_the_run_was_scored(client):
     assert (run.status, run.score) == (RescueRun.Status.SCORED, 120)
     # The re-rendered form carries the current values and version, so a
     # deliberate second save goes through.
-    assert resp.context["run_version"] == RescueRun.objects.get(pk=run.pk).updated_at.isoformat()
+    assert resp.context["run_version"] == str(RescueRun.objects.get(pk=run.pk).version)
     assert resp.context["form"]["score"].value() == 120
 
 
