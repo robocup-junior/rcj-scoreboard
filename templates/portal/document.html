@@ -44,6 +44,7 @@
         {% if config.late_policy == "accept_late" and past_deadline %}<p class="late-note">The deadline has passed. Your hand-in is still accepted and marked late{% if config.late_penalty_percent %}, with a {{ config.late_penalty_percent }}% penalty{% endif %}.</p>{% endif %}
       {% endif %}
       {% if document.late %}<p class="late-note"><span class="pill mute">Late</span> Your last submit was after the deadline.</p>{% endif %}
+      {% if config.max_length %}<p class="muted">Your written answers may have at most {{ config.max_length }} characters together.</p>{% endif %}
       {% endwith %}
       {% if description_html %}<div class="ql-snow"><div class="ql-editor item-description">{{ description_html }}</div></div>{% endif %}
     </div>
@@ -220,6 +221,7 @@
   <div class="portal-bar">
     <span class="portal-save" data-save-status role="status" aria-live="polite">{% if editable %}Changes are saved as you go.{% else %}Read-only.{% endif %}</span>
     <span class="portal-submitted muted" data-submitted-note></span>
+    {% if config.max_length %}<span class="portal-words portal-total{% if written_total > config.max_length %} is-out{% endif %}" data-total-count data-max="{{ config.max_length }}"><span data-chars>{{ written_total }}</span> of {{ config.max_length }} characters</span>{% endif %}
     <label class="form-check form-switch portal-share" title="Share this hand-in with the other teams of the tournament">
       <input class="form-check-input" type="checkbox" role="switch" data-share{% if document.public %} checked{% endif %}{% if tournament.is_archived %} disabled{% endif %}>
       <span class="form-check-label">Share with other teams</span>

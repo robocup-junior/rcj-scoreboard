@@ -20,7 +20,7 @@ from documents.portal import (
     answer_file_url,
     autosave_seconds,
 )
-from documents.submit import status_of
+from documents.submit import status_of, written_length
 
 #: "100-200 words", "100 to 200 words" (also with an en or em dash) in a question's title.
 _WORD_RANGE_RE = re.compile(r"(\d+)\s*(?:-|\u2013|\u2014|to)\s*(\d+)\s*words?", re.IGNORECASE)
@@ -170,6 +170,7 @@ class DocumentFormView(TeamPortalMixin, View):
                     and config.late_policy == Document.LatePolicy.CLOSED
                     and not self.staff_can(Cap.DOCS_CONFIGURE)
                 ),
+                written_total=written_length(config, document.answers),
                 description_html=render_item_description(config, self.team, self.tournament),
             ),
         )
