@@ -46,9 +46,7 @@ def copy_to_tournament(tournament, site_templates) -> list[InterviewTemplate]:
 @transaction.atomic
 def update_from_library(template: InterviewTemplate) -> None:
     """Replace every setting of the tournament copy with its library template's current state.
-    Interviews made from the copy are not touched."""
-    if template.source is None:
-        raise ValueError("This template was not copied from the library.")
+    Interviews made from the copy are not touched. The caller makes sure it has a source."""
     _take_from(template, template.source)
     template.save()
 
@@ -71,5 +69,5 @@ def add_interview(league, template) -> Interview:
 
 def rubric_payload(interview) -> list[dict]:
     """``interview``'s rubric rows as a rubric tree (the payload ``sync_interview_rubric``
-    takes): for a template made from an interview and for the setup copy."""
+    takes), for the setup copy."""
     return rubric_seed(interview.review_blocks.all())

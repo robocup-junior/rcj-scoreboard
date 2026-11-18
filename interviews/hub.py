@@ -25,9 +25,10 @@ from core.saved_filters import (
 from core.scopes import leagues_for
 from core.ui import tab_items
 from documents.rubric import points_line
+from documents.scoring import document_max_points
+from inspection.nav import HUB_SPORTS
 from interviews.models import Interview, InterviewAssignment, InterviewTemplate
-from interviews.nav import HUB_SPORTS, INTERVIEW_TABS, STATUS_LIST
-from interviews.scoring import interview_max_points
+from interviews.nav import INTERVIEW_TABS, STATUS_LIST
 from interviews.status import progress, team_rows
 from interviews.templates_lib import add_interview
 
@@ -137,7 +138,7 @@ class HubView(InterviewsTabMixin, TemplateView):
                 row["templates"] = list(templates_for(league))
             else:
                 done, expected = progress(interview)
-                maximum = interview_max_points(interview)
+                maximum = document_max_points(interview)
                 row.update(
                     done=done,
                     expected=expected,

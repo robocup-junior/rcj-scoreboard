@@ -2,8 +2,9 @@
 
 from decimal import Decimal
 
+from documents.scoring import document_max_points
 from interviews.models import Interview
-from interviews.scoring import compute_interview_scores, interview_max_points
+from interviews.scoring import compute_interview_scores
 
 HUNDRED = Decimal(100)
 
@@ -17,7 +18,7 @@ def interview_counts(league) -> bool:
     and its rubric can give points."""
     interview = interview_of(league)
     return bool(
-        interview and interview.counts_toward_ranking and interview_max_points(interview) > 0
+        interview and interview.counts_toward_ranking and document_max_points(interview) > 0
     )
 
 

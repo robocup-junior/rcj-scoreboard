@@ -5,8 +5,8 @@ from django import forms
 
 from core.models import League, Team, User
 from core.widgets import PickList
+from inspection.nav import HUB_SPORTS
 from interviews.models import SETTING_FIELDS, Interview, InterviewTemplate
-from interviews.nav import HUB_SPORTS
 
 LABELS = {
     "name": "Name",

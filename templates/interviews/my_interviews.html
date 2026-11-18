@@ -5,7 +5,8 @@
 
 {% block tournament_content %}
 {% for card in cards %}
-  {% card title=card.interview.name subtitle=card.interview.league.abbrev collapsible=True remember=True id="interview-"|add:card.interview.pk|stringformat:"s" flush=True %}
+  {% with pk=card.interview.pk|stringformat:"s" %}
+  {% card title=card.interview.name subtitle=card.interview.league.abbrev collapsible=True remember=True id="interview-"|add:pk flush=True %}
     {% card_pills %}<span class="pill {% if card.rows and card.done == card.rows|length %}ok{% else %}mute{% endif %}">{{ card.done }} of {{ card.rows|length }} done</span>{% endcard_pills %}
     {% if card.next_row %}{% card_actions %}<a class="btn btn-sm btn-primary" href="{{ card.next_row.url }}">Next to score</a>{% endcard_actions %}{% endif %}
     {% if card.rows %}
@@ -36,6 +37,7 @@
       {% card_empty "No team is left for you in this interview." %}
     {% endif %}
   {% endcard %}
+  {% endwith %}
 {% empty %}
   {% card title="Nothing to interview yet" %}
     {% card_empty "No teams are assigned to you in this tournament. Ask an organizer which teams you interview." %}

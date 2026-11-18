@@ -13,7 +13,7 @@ from django.urls import reverse
 from core.roles import Cap
 from documents.conflicts import conflict_reasons
 from documents.review_todo import IN_PROGRESS, NOT_STARTED, SUBMITTED, next_unfinished
-from documents.scoring import is_scored, question_top
+from documents.scoring import document_max_points, is_scored, question_top
 from inspection.nav import sports_holding
 from interviews.models import Interview, InterviewAssignment, InterviewQuestion, InterviewScore
 
@@ -58,7 +58,7 @@ def score_state(score, scored) -> str:
 
 def _card(user, interview) -> InterviewCard:
     questions = list(InterviewQuestion.objects.filter(review_block__interview=interview))
-    max_points = sum((question_top(q) for q in questions), Decimal(0))
+    max_points = document_max_points(interview)
     assignments = list(
         InterviewAssignment.objects.filter(interview=interview, interviewer=user)
         .select_related("team")
@@ -77,8 +77,12 @@ def _card(user, interview) -> InterviewCard:
             continue
         if conflicted.get(team.pk) and not assignment.conflict_confirmed:
             continue
-        given = [(score.scores if score else {}).get(str(q.pk)) for q in questions]
-        given = [value for value in given if is_scored(value)]
+        mine = score.scores if score else {}
+        given = [
+            min(Decimal(str(mine[str(q.pk)])), question_top(q))
+            for q in questions
+            if is_scored(mine.get(str(q.pk)))
+        ]
         rows.append(
             InterviewRow(
                 team=team,
@@ -86,7 +90,7 @@ def _card(user, interview) -> InterviewCard:
                 state=score_state(score, len(given)),
                 scored=len(given),
                 total=len(questions),
-                points=sum((Decimal(str(value)) for value in given), Decimal(0)),
+                points=sum(given, Decimal(0)),
                 url=score_url(interview, team),
             )
         )

@@ -792,9 +792,11 @@ EXCEPTIONS: dict[str, Rule] = {
     **{
         f"interviews:{name}": Rule(
             lambda c, w: _holds(c, Cap.INTERVIEW_SCORE, SOCCER),
-            "interviews.score in the interview's league, then assigned to the team (the world's "
-            "interview is soccer's; interviews/tests cover the assigned interviewer)",
+            "interviews.score in the interview's league (404 for anyone else), then assigned to "
+            "the team (the world's interview is soccer's; interviews/tests cover the assigned "
+            "interviewer)",
             assigned_only=True,
+            denied=Outcome.NOT_FOUND,
         )
         for name in ("score", "score_save", "score_submit", "score_conflict", "score_ask_reopen")
     },

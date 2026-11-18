@@ -149,7 +149,7 @@ class SubmissionRow:
 _NO_REVIEW = ReviewFacts({}, None, {})
 
 
-def _document_points(score_maps, question_tops) -> Decimal:
+def document_points(score_maps, question_tops) -> Decimal:
     """A hand-in's points before the late penalty, as ``documents.scoring`` gives them: per
     question the trimmed mean of the counted reviews' scores (``question_average``), at most
     the question's top (``question_tops``: ``{question id: top}``), summed."""
@@ -340,7 +340,7 @@ def submission_rows(tournament, leagues, *, with_reviewers=False) -> list[Submis
         for team in teams[config.league_id]:
             document = documents.get((config.pk, team.pk))
             counted = ratings.get(document.pk, []) if document else []
-            raw_points = _document_points(counted, question_tops[config.pk]) if counted else None
+            raw_points = document_points(counted, question_tops[config.pk]) if counted else None
             points = raw_points * penalty_multiplier(document) if counted else None
             progress, changed = None, False
             if document is not None:

@@ -23,10 +23,11 @@ from django.views.generic import TemplateView, View
 from core.archive import locks_tournament
 from core.context_processors import my_interviews_url
 from core.mixins import RoleRequiredMixin, TournamentScopedMixin
-from core.models import PendingToast, StaffGrant, Team, TournamentMembership, User
-from core.roles import ROLES, Cap
+from core.models import PendingToast, Team
+from core.roles import Cap
 from documents.conflicts import conflict_reasons
 from documents.review import ReviewRejected, missing_required, save_review_item
+from documents.review_mail import docs_managers
 from documents.review_todo import neighbours, next_unfinished
 from interviews.interviewer import interview_cards, interview_sports, rows_for, score_url
 from interviews.models import Interview, InterviewAssignment, InterviewBlock, InterviewScore
@@ -70,8 +71,8 @@ class MyInterviewsView(TournamentScopedMixin, TemplateView):
 
 
 class _ScoreMixin(RoleRequiredMixin):
-    """One team of one interview, for interviewers of its sport (403 for anyone else; 404 for
-    an interview or team not in this tournament)."""
+    """One team of one interview, for interviewers of its sport (404 for anyone else, as on the
+    organizer pages, and for an interview or team not in this tournament; 403 when not assigned)."""
 
     required_role = "interviewers"
 
@@ -88,7 +89,9 @@ class _ScoreMixin(RoleRequiredMixin):
         return get_object_or_404(Team, pk=self.kwargs["team_pk"], league=self.interview.league)
 
     def has_required_role(self, user, tournament) -> bool:
-        return Cap.INTERVIEW_SCORE in self.staff.caps(self.interview.league)
+        if Cap.INTERVIEW_SCORE not in self.staff.caps(self.interview.league):
+            raise Http404("This interview is not for your sport.")
+        return True
 
     def check_assigned(self, *, declared_ok=False) -> None:
         """403 unless the caller is assigned to the team, has not declared a conflict with it
@@ -264,23 +267,6 @@ class ScoreConflictView(_ScoreMixin, View):
         return redirect(_my_interviews_url(self.tournament))
 
 
-def _interview_managers(league):
-    """Active users who set up this league's interviews: the tournament's hosts and holders of
-    a role of the league's sport with ``Cap.INTERVIEWS_CONFIGURE``."""
-    roles = [
-        key
-        for key, role in ROLES.items()
-        if role.sport == league.league_type and Cap.INTERVIEWS_CONFIGURE in role.caps
-    ]
-    host_ids = TournamentMembership.objects.filter(
-        tournament=league.tournament, role=TournamentMembership.Role.HOST
-    ).values_list("user_id", flat=True)
-    grant_ids = StaffGrant.objects.filter(tournament=league.tournament, role__in=roles).values_list(
-        "user_id", flat=True
-    )
-    return User.objects.filter(is_active=True, pk__in=[*host_ids, *grant_ids])
-
-
 class ScoreAskReopenView(_ScoreMixin, View):
     """The interviewer asks the organizers to reopen their submitted score: an in-app notice to
     each organizer, once until it is reopened."""
@@ -308,7 +294,7 @@ class ScoreAskReopenView(_ScoreMixin, View):
             )
             PendingToast.objects.bulk_create(
                 PendingToast(recipient=user, level=PendingToast.Level.INFO, text=text)
-                for user in _interview_managers(self.interview.league)
+                for user in docs_managers(self.interview.league, Cap.INTERVIEWS_CONFIGURE)
             )
         messages.success(request, "Organizers were told.")
         return back

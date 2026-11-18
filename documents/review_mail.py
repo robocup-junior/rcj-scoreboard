@@ -38,13 +38,11 @@ def send_reopened(request, review, team, config, review_url) -> bool:
     return True
 
 
-def docs_managers(league):
-    """Active users who set up this league's documents: the tournament's hosts and holders of a
-    role of the league's sport with ``Cap.DOCS_CONFIGURE``."""
+def docs_managers(league, cap=Cap.DOCS_CONFIGURE):
+    """Active users who set up this league's documents (or, with another ``cap``, what that cap
+    covers): the tournament's hosts and holders of a role of the league's sport with ``cap``."""
     roles = [
-        key
-        for key, role in ROLES.items()
-        if role.sport == league.league_type and Cap.DOCS_CONFIGURE in role.caps
+        key for key, role in ROLES.items() if role.sport == league.league_type and cap in role.caps
     ]
     host_ids = TournamentMembership.objects.filter(
         tournament=league.tournament, role=TournamentMembership.Role.HOST

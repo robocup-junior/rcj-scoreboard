@@ -1,9 +1,6 @@
-"""Names the Interviews page shares: its sports, saved-filter list keys and tab bar."""
-
-from core.models import League
-
-# The sports with interviews. OnStage has no Ranking page to feed.
-HUB_SPORTS = (League.Type.SOCCER, League.Type.RESCUE)
+"""Names the Interviews page shares: its saved-filter list keys and tab bar. Its sports are the
+inspection hub's (``inspection.nav.HUB_SPORTS``): soccer and rescue.
+"""
 
 # core.saved_filters list keys of the tabs with a league filter (one filter per sport each).
 ASSIGNMENTS_LIST = "interviews_assignments"
