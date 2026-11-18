@@ -2,8 +2,9 @@
 
 import pytest
 
-from core.models import League, Team, TeamEvent
-from core.tests.factories import UserFactory
+from core.locations import room
+from core.models import Field, League, Team, TeamEvent
+from core.tests.factories import FieldFactory, UserFactory
 from soccer.catigoal.committer import commit_plan
 from soccer.catigoal.params import ImportParams
 from soccer.catigoal.plan import Action
@@ -74,19 +75,18 @@ def test_an_entry_without_a_start_is_reported_not_imported():
     assert any(w.kind == "event_no_time" for w in plan.warnings)
 
 
-def test_import_creates_team_less_or_linked_drafts_with_no_field_and_no_notice():
+def test_import_creates_team_less_or_linked_drafts_in_a_room_and_no_notice():
     result = run()
     events = TeamEvent.objects.all()
     assert result.created["events"] == len(interview_numbers()) == events.count()
-    assert all(e.is_draft for e in events) and not any(e.fields.all() for e in events)
+    assert all(e.is_draft for e in events)
     sample = events.get(external_ref__catigoal__number=216)
-    assert sample.place == "Interview" and sample.name == "Interview 1: > AIR <"
-    # The interview "league" is not a competitive league: no league, and no table was made.
+    assert sample.place_label == "Interview" and sample.name == "Interview 1: > AIR <"
+    # The interview "league" is not a competitive league: no league; its pitch is a room.
     assert not sample.leagues.exists()
     assert not League.objects.filter(name__icontains="interview").exists()
-    from core.models import Field
-
-    assert not Field.objects.filter(name__istartswith="interview").exists()
+    made = Field.objects.filter(name__istartswith="interview")
+    assert {f.group for f in made} == {Field.Group.ROOM}
     assert sample.ends_at - sample.starts_at == __import__("datetime").timedelta(minutes=40)
     assert Match.objects.exclude(external_ref={}).count() > 0
     assert Team.objects.exists()
@@ -107,21 +107,22 @@ def test_a_republished_entry_updates_an_unchanged_event_and_keeps_attached_teams
     event = TeamEvent.objects.get(external_ref__catigoal__number=216)
     team = Team.objects.exclude(name="AIR").first()
     event.teams.add(team)
+    pitch = FieldFactory(tournament=event.tournament, name="Room 9")  # an existing location
     result = run(edit_matches=republish(216, pitch="Room 9"))
     assert result.updated["events"] == 1
     event.refresh_from_db()
-    assert event.place == "Room 9"
+    assert list(event.fields.all()) == [pitch]
     assert {t.name for t in event.teams.all()} == {team.name, "AIR"}
 
 
 def test_a_hand_edited_event_is_never_overwritten_and_is_listed():
     run()
     event = TeamEvent.objects.get(external_ref__catigoal__number=216)
-    event.place = "Room Z"
+    event.fields.set([room(event.tournament, "Room Z")])
     event.save()
     result = run(edit_matches=republish(216, pitch="Room 9"))
     event.refresh_from_db()
-    assert event.place == "Room Z"
+    assert event.place_label == "Room Z"
     assert result.updated["events"] == 0
     assert any(w.kind == "event_hand_edited" for w in result.warnings)
 

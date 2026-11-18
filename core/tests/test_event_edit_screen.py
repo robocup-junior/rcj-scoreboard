@@ -41,7 +41,7 @@ def briefing(tournament):
             "kind": "briefing",
             "starts_at": start,
             "ends_at": start + datetime.timedelta(minutes=30),
-            "place": "Hall",
+            "new_room": "Hall",
             "audience": audience,
         },
         confirm=True,
@@ -55,7 +55,6 @@ def post(client, tournament, event, **extra):
         "kind": event.kind,
         "starts_at": local(tournament, 8, 15),
         "ends_at": local(tournament, 8, 45),
-        "place": event.place,
         "audience": aud.to_values(event.audience),
         "public_present": "1",
         "scheduling": event.scheduling,
@@ -146,7 +145,7 @@ def test_publish_the_change_opens_the_calendar_popup_with_that_event_preselected
             "kind": "other",
             "starts_at": briefing.starts_at,
             "ends_at": briefing.ends_at,
-            "place": "Room",
+            "new_room": "Room",
             "audience": briefing.audience,
         },
         confirm=True,
@@ -171,7 +170,7 @@ def test_discard_puts_the_published_values_back_with_an_audit_entry(
         name="Renamed",
         starts_at=local(tournament, 9, 0),
         ends_at=local(tournament, 9, 30),
-        place="Elsewhere",
+        new_room="Elsewhere",
     )
     changed = TeamEvent.objects.get(pk=briefing.pk)
     assert changed.name == "Renamed" and changed.publish_state == "changed"
@@ -181,7 +180,7 @@ def test_discard_puts_the_published_values_back_with_an_audit_entry(
     response = host_client.post(url("team_event_discard", tournament, pk=briefing.pk))
     assert response.status_code == 302
     back = TeamEvent.objects.get(pk=briefing.pk)
-    assert back.name == "Referee briefing" and back.place == "Hall"
+    assert back.name == "Referee briefing" and back.place_label == "Hall"
     assert back.starts_at == briefing.starts_at and back.ends_at == briefing.ends_at
     assert back.publish_state == "published"
     assert back.audience == briefing.audience
@@ -205,12 +204,12 @@ def test_the_discard_button_is_a_red_confirmation_naming_each_value(
         tournament,
         TeamEvent.objects.get(pk=briefing.pk),
         name="Renamed",
-        place="Elsewhere",
+        new_room="Elsewhere",
     )
     html = host_client.get(url("team_event_edit", tournament, pk=briefing.pk)).content.decode()
     assert "alert-danger" in html and "Replaces:" in html
-    assert "name “Renamed”" in html and "place Elsewhere" in html
-    assert "name “Referee briefing”" in html and "place Hall" in html
+    assert "name “Renamed”" in html and "location Elsewhere" in html
+    assert "name “Referee briefing”" in html and "location Hall" in html
 
 
 def test_an_edit_saves_through_the_one_write_path_and_drag_marks_ignore_the_event_itself(
@@ -252,7 +251,6 @@ def test_the_custom_grid_restart_is_on_this_screen(host_client, tournament):
             "kind": "blocked",
             "starts_at": start,
             "ends_at": start + datetime.timedelta(minutes=30),
-            "place": "",
             "scheduling": "avoid",
             "grid_after": "restart",
             "audience": aud.from_values([f"l:teams:{league.pk}"], tournament),
@@ -366,7 +364,6 @@ def test_the_edit_page_for_an_event_nobody_may_edit_is_refused(client_for, tourn
         name="All",
         starts_at=tz,
         ends_at=tz + datetime.timedelta(hours=1),
-        place="x",
     )
     assert (
         client_for("soccer.committee")

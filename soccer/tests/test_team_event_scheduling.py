@@ -36,7 +36,6 @@ def event(tournament, start, end, *, teams=(), leagues=(), field=None, name="Int
         name=name,
         starts_at=at(tournament, *start),
         ends_at=at(tournament, *end),
-        place="" if field else "Room B",
         **kwargs,
     )
     if field:

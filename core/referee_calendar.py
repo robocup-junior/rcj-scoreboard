@@ -379,7 +379,7 @@ def _block_event(day, block, index, per_url="") -> dict:
         "held": [-1],
         "table": -1,
         "tables": [],
-        "place": ", ".join(block["names"][:12]),
+        "where": ", ".join(block["names"][:12]),
         "teamCount": 0,
         "conflicts": 0,
         "edit": False,

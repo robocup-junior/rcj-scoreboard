@@ -23,7 +23,7 @@
   const mode = () => (checked('when')[0] || 'once');
   function body() {
     const b = { mode: mode(), name: field('name').value, kind: kindValue(), categories: checked('categories'), length: val('length'), instances: val('instances'),
-      tables: vals('tables'), place: field('place').value, audience: audienceValues(),
+      tables: vals('tables'), audience: audienceValues(),
       skip: [...skip], scheduling: checked('scheduling')[0] || '' };
     if (useDrag) { b.day = day0; b.start = start0; }
     if (edit && excludeEvent) b.exclude_event = +excludeEvent;
@@ -36,9 +36,9 @@
   }
   const cal = () => window.RCJCalendar;
   function show(items) {
-    const proposed = items.map((i, n) => ({ id: -(n + 1), name: i.name, day: i.day, start: i.s, end: i.e, tables: i.tables, level: i.level, reasons: i.reasons, place: i.place, team: i.team }));
+    const proposed = items.map((i, n) => ({ id: -(n + 1), name: i.name, day: i.day, start: i.s, end: i.e, tables: i.tables, level: i.level, reasons: i.reasons, team: i.team }));
     cal().setProposed(proposed);
-    out.value = JSON.stringify(items.map((i) => ({ start: i.start, end: i.end, tables: i.tables, place: i.place, team: i.team, name: i.name })));
+    out.value = JSON.stringify(items.map((i) => ({ start: i.start, end: i.end, tables: i.tables, team: i.team, name: i.name })));
     const w = $('[data-proposed-warnings]', document), ul = $('ul', w), bad = items.filter((i) => i.level !== 'ok');
     ul.replaceChildren();
     for (const i of bad) for (const r of i.reasons) { const li = document.createElement('li'); li.textContent = i.name + ': ' + r; ul.append(li); }
@@ -56,7 +56,7 @@
     return WEEKDAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + hhmm(i.s) + '–' + hhmm(i.e) + ' · drag or resize it on the calendar';
   }
   function fromCalendar() { // the user dragged or resized something
-    return cal().proposed().map((p) => ({ name: p.name, start: p.day + 'T' + hh(p.start), end: p.day + 'T' + hh(p.end), tables: p.tables, place: p.place || '', team: p.team || null }));
+    return cal().proposed().map((p) => ({ name: p.name, start: p.day + 'T' + hh(p.start), end: p.day + 'T' + hh(p.end), tables: p.tables, team: p.team || null }));
   }
   const hh = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
   async function place() {
@@ -92,7 +92,7 @@
     for (const el of $$('[data-when-field="instances"]')) el.hidden = m !== 'multiple';
     const teams = $('[data-slot-teams]'); if (teams) teams.hidden = m !== 'per_team';
   }
-  for (const n of ['name', 'length', 'instances', 'place']) if (field(n)) field(n).addEventListener('input', () => { syncMode(); schedule(); });
+  for (const n of ['name', 'length', 'instances']) if (field(n)) field(n).addEventListener('input', () => { syncMode(); schedule(); });
   form.addEventListener('change', (e) => { if (e.target && e.target.name === 'categories') { syncMode(); schedule(); } });
   for (const n of ['when', 'scheduling']) $$('[name="' + n + '"]').forEach((e) => e.addEventListener('change', () => { syncMode(); schedule(); }));
   form.addEventListener('change', (e) => {

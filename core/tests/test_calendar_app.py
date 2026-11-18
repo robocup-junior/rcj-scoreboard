@@ -39,7 +39,6 @@ def event(tournament, *, teams=(), leagues=(), disciplines="", hour=14, **fields
             "kind": "briefing",
             "starts_at": at(tournament, hour),
             "ends_at": at(tournament, hour, 30),
-            "place": "Hall",
             "published_at": timezone.now(),
             **fields,
         },
@@ -146,9 +145,7 @@ def test_disciplines_are_listed_rescue_onstage_soccer(host_client, w):
 
 
 def test_test_tables_and_blocked_ranges_are_in_the_data(host_client, w):
-    held = event(
-        w.t, name="Cabling", kind="blocked", grid_after="restart", field=w.f2, place="", hour=10
-    )
+    held = event(w.t, name="Cabling", kind="blocked", grid_after="restart", field=w.f2, hour=10)
     data = data_of(host_client.get(page(w.t)))
     table = next(t for t in data["tables"] if t["id"] == w.f2.pk)
     assert table["test"] is False and table["windows"]  # test flag arrives with step 5
@@ -426,7 +423,7 @@ def test_the_calendar_data_tells_the_page_which_tables_can_be_painted(host_clien
 
 
 def test_q6_viewers_see_published_events_only_and_editors_see_drafts(client_for, host_client, w):
-    event(w.t, name="Staff briefing", hour=15, place="Secret room", published_at=None)
+    event(w.t, name="Staff briefing", hour=15, published_at=None)
     event(w.t, name="Teams briefing", published_at=timezone.now(), hour=16)
     for role in ("host", "soccer.committee"):
         client = host_client if role == "host" else client_for(role)

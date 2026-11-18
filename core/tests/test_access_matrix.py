@@ -988,7 +988,6 @@ def _team_event(tournament, league, team):
         ends_at=datetime.datetime.combine(
             tournament.start_date, datetime.time(9, 15), tzinfo=datetime.UTC
         ),
-        place="Room B",
     )
     event.leagues.add(league)
     event.teams.add(team)

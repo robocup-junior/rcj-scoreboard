@@ -25,7 +25,7 @@ def test_referee_only_audience_does_not_add_custom_contacts(host_client, tournam
         {
             "name": "Referee briefing",
             "kind": "interview",
-            "place": "Interview room",
+            "new_room": "Interview room",
             "when": "per_team",
             "length": 10,
             "audience": ["s:referees:soccer"],
@@ -36,7 +36,6 @@ def test_referee_only_audience_does_not_add_custom_contacts(host_client, tournam
                         "end": f"{day}T10:10",
                         "tables": [],
                         "team": team.pk,
-                        "place": "Interview room",
                     }
                 ]
             ),

@@ -8,6 +8,7 @@ from django.urls import reverse
 
 from core import reminders
 from core import reminders_describe as rd
+from core.locations import room
 from core.models import ReminderRule, TeamEvent
 from core.notification_models import NotificationSettings
 from core.tests.factories import LeagueFactory, TeamFactory
@@ -37,8 +38,8 @@ def world(tournament):
         kind="lunch",
         starts_at=start,
         ends_at=start + datetime.timedelta(hours=1),
-        place="Hall",
     )
+    lunch.fields.set([room(tournament, "Hall")])
     return {"league": league, "matches": matches, "lunch": lunch}
 
 

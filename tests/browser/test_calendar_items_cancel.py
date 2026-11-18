@@ -7,6 +7,7 @@ import pytest
 from django.urls import reverse
 from playwright.sync_api import expect
 
+from core.locations import room
 from core.models import TeamEvent
 
 pytestmark = pytest.mark.ledger("GAP-team_event_cancel", "GAP-team_event_delete", "DW7-L58")
@@ -22,8 +23,8 @@ def item(smoke):
         name="Opening ceremony",
         starts_at=start,
         ends_at=start + datetime.timedelta(minutes=30),
-        place="Main hall",
     )
+    ev.fields.set([room(t, "Main hall")])
     ev.leagues.set([smoke.league])
     return ev
 
@@ -124,7 +125,7 @@ def test_a_stale_cancel_keeps_what_is_typed_and_updates_the_page_in_place(host_p
     name = page.locator('input[name="name"]')
     name.fill("My typed name")
     other = TeamEvent.objects.get(pk=item.pk)
-    other.place = "Somewhere else"
+    other.staff = "Changed elsewhere"
     other.save()
     page.evaluate("window.__noReload = true")
     page.get_by_role("link", name="Cancel the calendar item").click()

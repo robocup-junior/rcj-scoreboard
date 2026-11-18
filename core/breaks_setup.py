@@ -266,7 +266,6 @@ def _form_data(tournament, line: Line) -> dict:
     return {
         "name": line.name,
         "kind": line.kind,
-        "place": "",
         "staff": "",
         "audience": audience.from_scope(disciplines=(line.discipline,) if line.discipline else ()),
         "scheduling": scheduling,

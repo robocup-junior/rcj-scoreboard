@@ -41,7 +41,6 @@ def make(tournament, *, teams=(), leagues=(), disciplines="", **fields):
         "kind": "briefing",
         "starts_at": stamp(tournament, 10),
         "ends_at": stamp(tournament, 10, 15),
-        "place": "Hall",
         "published_at": timezone.now(),
     }
     event = TeamEvent.objects.create(
@@ -59,7 +58,6 @@ def payload(tournament, **extra):
             "kind": "briefing",
             "starts_at": f"{tournament.start_date.isoformat()}T10:00",
             "ends_at": f"{tournament.start_date.isoformat()}T10:15",
-            "place": "Hall",
             "field": "",
             "staff": "",
             "status": "scheduled",
@@ -175,7 +173,7 @@ def test_a_new_item_takes_its_categorys_scheduling_unless_one_is_chosen(
                 "kind": kind,
                 "starts_at": _at(tournament, "10:00"),
                 "ends_at": _at(tournament, "10:15"),
-                "place": "Hall",
+                "new_room": "Hall",
                 **extra,
             }
         ),
@@ -197,7 +195,7 @@ def test_the_audience_takes_only_the_tournaments_disciplines(
                 "kind": "briefing",
                 "starts_at": _at(tournament, "10:00"),
                 "ends_at": _at(tournament, "10:15"),
-                "place": "Hall",
+                "new_room": "Hall",
                 "audience": [value],
             }
         ),

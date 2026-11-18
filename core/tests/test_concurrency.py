@@ -8,6 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.concurrency import FORM_STALE, Stale, TokenFormMixin, check_token, token_for
+from core.locations import room
 from core.models import TeamEvent
 
 pytestmark = pytest.mark.django_db
@@ -15,13 +16,14 @@ pytestmark = pytest.mark.django_db
 
 def make_item(tournament):
     now = timezone.now()
-    return TeamEvent.objects.create(
+    item = TeamEvent.objects.create(
         tournament=tournament,
         name="Poster",
         starts_at=now,
         ends_at=now + datetime.timedelta(minutes=20),
-        place="Hall",
     )
+    item.fields.set([room(tournament, "Hall")])
+    return item
 
 
 def test_timestamp_token_and_missing_token(tournament):
@@ -118,7 +120,7 @@ def test_a_list_command_names_every_stale_item_and_writes_nothing(host_client, t
         url,
     )
     for item in (one, two):
-        item.place = "Elsewhere"
+        item.staff = "Elsewhere"
         item.save()
     r = host_client.post(url, json.dumps(sent), content_type="application/json")
     assert r.status_code == 409

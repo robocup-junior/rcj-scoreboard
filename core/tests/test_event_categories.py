@@ -27,7 +27,6 @@ def make_event(tournament, **fields):
         name=fields.pop("name", "E"),
         starts_at=start,
         ends_at=start + datetime.timedelta(minutes=15),
-        place="Room",
         **fields,
     )
 

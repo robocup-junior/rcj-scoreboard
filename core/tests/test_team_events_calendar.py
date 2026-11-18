@@ -7,6 +7,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
+from core.locations import room
 from core.models import TeamEvent
 from core.tests.factories import LeagueFactory, TeamFactory
 from soccer.tests.scheduling_helpers import at, open_field
@@ -32,11 +33,13 @@ def event(tournament, *, teams=(), leagues=(), hour=10, **fields):
         "name": "Interview",
         "starts_at": at(tournament, hour),
         "ends_at": at(tournament, hour, 15),
-        "place": "Room B",
         "staff": SECRET,
     }
+    where = fields.pop("room", "Room B")
     tables = [fields.pop("field")] if fields.get("field") else []
     fields.pop("field", None)
+    if not tables and where:
+        tables = [room(tournament, where)]
     row = TeamEvent.objects.create(tournament=tournament, **{**defaults, **fields})
     row.fields.set(tables)
     row.teams.set(teams)
@@ -60,7 +63,7 @@ def test_a_room_event_gets_a_rooms_lane_and_the_staff_note_stays_out(
 
 def test_an_event_holding_a_table_sits_in_the_tables_lane(host_client, tournament, league):
     table = open_field(tournament, name="Table 7")
-    event(tournament, leagues=[league], field=table, place="", name="Challenge")
+    event(tournament, leagues=[league], field=table, name="Challenge")
     html = host_client.get(day(tournament)).content.decode()
     assert "Table 7" in html and "Challenge" in html
 
@@ -119,7 +122,7 @@ def test_the_query_count_does_not_grow_with_events(host_client, tournament, leag
             leagues=[league],
             teams=[team],
             name=f"E{index}",
-            place=f"Room {index % 4}",
+            room=f"Room {index % 4}",
             starts_at=start,
             ends_at=start + datetime.timedelta(minutes=15),
         )
@@ -141,7 +144,7 @@ def test_a_mixed_league_and_sport_event_shows_in_each_leagues_view_and_counts_al
         leagues=[league, rescue],
         teams=[single],
         name="Joint recap",
-        place="Hall",
+        room="Hall",
         kind="recap",
     )
     edit = reverse("tournament:team_event_edit", kwargs={"slug": tournament.slug, "pk": row.pk})

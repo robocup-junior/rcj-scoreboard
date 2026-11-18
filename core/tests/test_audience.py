@@ -197,7 +197,7 @@ def test_an_events_audience_mirrors_its_scope_when_saved(tournament, world):
             "kind": "briefing",
             "starts_at": start,
             "ends_at": start + datetime.timedelta(minutes=30),
-            "place": "Hall",
+            "new_room": "Hall",
             "leagues": [world["se"]],
             "staff_referees": [world["anna"]],
             "teams": [],

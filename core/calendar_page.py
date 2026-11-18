@@ -23,6 +23,7 @@ from django.urls import reverse
 
 from core.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
 from core.event_categories import categories_of
+from core.models import Field
 from core.numbering import natural_name_key
 from core.roles import Cap
 from core.team_event_models import TeamEvent
@@ -150,7 +151,7 @@ class CalendarData:
             usable = [
                 f
                 for f in self._fields_raw
-                if f["group"] == league.league_type
+                if f["group"] == Field.group_for(league)
                 and (not f["leagues"] or league.pk in f["leagues"])
             ]
             anchors = {}
@@ -189,8 +190,6 @@ class CalendarData:
         return self._hours_cache
 
     def _load_fields(self):
-        from core.models import Field
-
         order = {group: index for index, group in enumerate(Field.Group.values)}
         fields = list(Field.for_items(self.tournament).prefetch_related("leagues"))
         fields.sort(key=lambda f: (order[f.group], natural_name_key(f)))
@@ -203,7 +202,6 @@ class CalendarData:
     def tables(self, holding=frozenset()):
         """The location columns the caller sees; ``holding`` (ids of locations a shown calendar
         item sits on) are always kept, so no item points at a missing column."""
-        from core.models import Field
         from core.views.calendar import may_write_field
 
         def paintable(field):
@@ -448,7 +446,6 @@ class CalendarData:
                     "cancelled": cancelled,
                     "table": min(event.field_ids) if event.field_ids else None,
                     "tables": band_tables,
-                    "place": event.place,
                     "teamCount": len(members.get(event.pk, ())),
                     "conflicts": conflicts.get(event.pk, 0),
                     "edit": editable,
@@ -633,8 +630,8 @@ def list_days(data: dict) -> list[dict]:
                     "time": f"{hhmm(seg['start'])}-{hhmm(seg['end'])}",
                     "title": event["name"],
                     "detail": event["kindLabel"],
-                    "where": event["place"]
-                    or (tables[event["table"]]["name"] if event["table"] in tables else ""),
+                    "where": event.get("where")  # the referee count blocks name their people
+                    or ", ".join(tables[t]["name"] for t in event["held"] if t in tables),
                     "scope": event["scope"],
                     "id": event["id"],
                     "item": f"event:{event['id']}",

@@ -2,7 +2,11 @@
 field, one linked only to OnStage leagues an "other" location; every other field stays soccer.
 The digit rule on names moves to ``Field.clean`` (soccer only)."""
 
+from collections import defaultdict
+
 from django.db import migrations, models
+
+from core.migration_audit import summary
 
 #: League type -> location group (``Field.LEAGUE_GROUPS``).
 GROUPS = {"soccer": "soccer", "rescue": "rescue", "onstage": "other"}
@@ -10,11 +14,21 @@ GROUPS = {"soccer": "soccer", "rescue": "rescue", "onstage": "other"}
 
 def set_groups(apps, schema_editor):
     Field = apps.get_model("core", "Field")
-    for field in Field.objects.prefetch_related("leagues"):
+    moved = defaultdict(list)
+    for field in Field.objects.prefetch_related("leagues").order_by("pk"):
         groups = {GROUPS[lg.league_type] for lg in field.leagues.all()}
         if len(groups) == 1 and groups != {"soccer"}:
             field.group = groups.pop()
             field.save(update_fields=["group"])
+            moved[field.tournament_id].append(f"{field.name}: {field.group}")
+    for tournament_id, lines in moved.items():
+        summary(
+            apps,
+            tournament_id=tournament_id,
+            changes={"location kind": ["soccer", "; ".join(lines)]},
+            note="Fields used only by rescue or OnStage leagues became locations of that kind.",
+            migration="core.0075_field_group",
+        )
 
 
 class Migration(migrations.Migration):

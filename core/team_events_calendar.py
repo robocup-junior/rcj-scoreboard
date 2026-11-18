@@ -2,8 +2,8 @@
 provider for ``core.calendar``.
 
 A venue-level event (blocked period, lunch, soft block, note) spans every column of its day.
-Any other event shows in the lane of the table it holds, or in a "Rooms" lane named by its
-free-text place; a week view shows one band per day. Draft events show dashed, cancelled ones
+Any other event shows in the lane of the first location it holds (fields under their group,
+rooms under "Rooms"), else in a "No location yet" lane; a week view shows one band per day. Draft events show dashed, cancelled ones
 struck through.
 
 Who sees what: an event for the whole competition shows to anyone on the page (as the old blocks did); any other
@@ -22,7 +22,7 @@ from urllib.parse import urlencode
 from django.urls import reverse
 
 from core.calendar import ALL_LANES, CalendarContext, CalItem, Lane, register
-from core.models import Team
+from core.models import Field, Team
 from core.team_event_models import TeamEvent
 from core.team_events import (
     audiences,
@@ -47,7 +47,7 @@ def _lane_for(event) -> str:
     held = event.held_fields
     if held:
         return f"field:{held[0].pk}"
-    return f"place:{(event.place or 'unplaced').strip().lower()}"
+    return "unplaced"
 
 
 class TeamEventCalendar:
@@ -99,10 +99,12 @@ class TeamEventCalendar:
             if key in seen:
                 continue
             seen.add(key)
-            if event.held_fields:
-                lanes.append(Lane(key, event.held_fields[0].name, "Soccer"))
+            held = event.held_fields
+            if held:
+                group = ROOMS if held[0].group == Field.Group.ROOM else held[0].get_group_display()
+                lanes.append(Lane(key, held[0].name, group))
             else:
-                lanes.append(Lane(key, event.place or "No location yet", ROOMS))
+                lanes.append(Lane(key, "No location yet", ROOMS))
         return lanes
 
     def _edit_url(self, ctx, event):

@@ -257,7 +257,11 @@ def _copy_tables(source, target, leagues, shift, report) -> dict:
         copy = Field.objects.create(tournament=target, **values)
         tables[table.pk] = copy
         copy.leagues.set([leagues[lg.pk] for lg in table.leagues.all() if lg.pk in leagues])
-        report.add("rescue fields" if table.group == Field.Group.RESCUE else "tables")
+        report.add(
+            {Field.Group.RESCUE: "rescue fields", Field.Group.ROOM: "rooms"}.get(
+                table.group, "tables"
+            )
+        )
         for window in table.availability.all():
             date = shift(window.date)
             if date is None:

@@ -2,9 +2,12 @@
 rescue group and its runs follow it. Every row is kept; the reverse rebuilds the old table."""
 
 import re
+from collections import defaultdict
 
 import django.db.models.deletion
 from django.db import migrations, models
+
+from core.migration_audit import summary
 
 SHORT = 20
 OLD_NAME = 80  # RescueField.name
@@ -25,6 +28,7 @@ def forward(apps, schema_editor):
     RescueField = apps.get_model("rescue", "RescueField")
     RescueRun = apps.get_model("rescue", "RescueRun")
     Field = apps.get_model("core", "Field")
+    made = defaultdict(list)
     for old in RescueField.objects.order_by("tournament_id", "name", "pk"):
         existing = Field.objects.filter(tournament_id=old.tournament_id)
         names = set(existing.values_list("name", flat=True))
@@ -38,6 +42,15 @@ def forward(apps, schema_editor):
             short_name=_free(old.name, shorts, SHORT),
         )
         RescueRun.objects.filter(field_id=old.pk).update(location=location)
+        made[old.tournament_id].append(location.name)
+    for tournament_id, names in made.items():
+        summary(
+            apps,
+            tournament_id=tournament_id,
+            changes={"rescue fields": ["", ", ".join(names)]},
+            note="Rescue fields became locations in the one location list; runs follow them.",
+            migration="rescue.0019_rescue_fields_become_locations",
+        )
 
 
 def backward(apps, schema_editor):

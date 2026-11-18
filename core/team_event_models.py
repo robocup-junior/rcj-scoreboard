@@ -1,6 +1,6 @@
 """Calendar events: one model for everything on the calendar that is not a game (#435, #388).
 
-An event has a time, a place, a kind (interview, briefing, lunch, blocked period, ...) and a
+An event has a time, locations (fields or rooms), a kind (interview, briefing, lunch, blocked period, ...) and a
 **scope**: who it is for. The scope is any combination of disciplines, leagues, single teams
 and groups of teams; nothing selected means the whole competition. It replaces the two old
 kinds of event (the day-level ``EventBlock`` and the team-bound ``TeamEvent``). The class keeps
@@ -158,17 +158,12 @@ class TeamEvent(models.Model):
     )
     starts_at = models.DateTimeField()
     ends_at = models.DateTimeField()
-    place = models.CharField(
-        max_length=120,
-        blank=True,
-        help_text="Free text, e.g. 'Room B'. Leave empty when the calendar item uses a field.",
-    )
     fields = models.ManyToManyField(
         Field,
         blank=True,
         related_name="team_events",
-        help_text="Fields the calendar item holds: each is busy for the calendar item's time. Calendar items rarely "
-        "span fields.",
+        help_text="Locations the calendar item holds (fields or rooms): each is busy for the "
+        "calendar item's time.",
     )
     # The scope. Any combination; all three empty means the whole competition.
     disciplines = models.CharField(
@@ -258,7 +253,6 @@ class TeamEvent(models.Model):
         "categories": "category",
         "start": "start",
         "end": "end",
-        "place": "place",
         "tables": "tables",
         "status": "status",
         "scope": "who it is for",
@@ -403,7 +397,6 @@ class TeamEvent(models.Model):
             "categories": list(self.categories or [self.kind]),
             "start": self.starts_at.astimezone(datetime.UTC).isoformat(),
             "end": self.ends_at.astimezone(datetime.UTC).isoformat(),
-            "place": self.place,
             "tables": sorted(self.field_ids),
             "status": self.status,
             "scope": scope,
@@ -439,9 +432,7 @@ class TeamEvent(models.Model):
 
     @property
     def place_label(self) -> str:
-        """Where it is: the free-text place, else the names of its tables."""
-        if self.place:
-            return self.place
+        """Where it is: the names of its locations."""
         return ", ".join(f.name for f in self.held_fields)
 
     # --- Scope -------------------------------------------------------------------------

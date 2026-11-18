@@ -45,7 +45,8 @@ class _EventFormBase(forms.Form):
         table_field = self.fields["tables"] if "tables" in self.fields else self.fields["field"]
         table_field.queryset = Field.objects.filter(tournament=tournament)
         if "tables" in self.fields:
-            table_field.label_from_instance = lambda f: f.name
+            table_field.queryset = Field.for_items(tournament)
+            table_field.label_from_instance = lambda f: f"{f.name} ({f.get_group_display()})"
         else:
             table_field.choices = [
                 ("", "No field"),
@@ -136,19 +137,19 @@ class _EventFields(_EventFormBase):
         help_text="Info only: nobody is busy, nothing warns. Try to avoid: matches are scheduled here "
         "only with a warning. Avoid: nothing is scheduled here.",
     )
-    place = forms.CharField(
-        max_length=120,
-        required=False,
-        label="Location",
-        help_text="Free text, e.g. Room B. Leave empty when the calendar item uses a field.",
-    )
     tables = forms.ModelMultipleChoiceField(
         queryset=Field.objects.none(),
         required=False,
-        label="Fields",
-        widget=PickList(noun="fields selected"),
-        help_text="Only when the calendar item holds fields that matches use: each is then busy. Calendar items "
-        "rarely span fields.",
+        label="Location",
+        widget=PickList(noun="locations selected"),
+        help_text="Fields and rooms the calendar item holds: each is busy for its time. Calendar "
+        "items rarely span fields.",
+    )
+    new_room = forms.CharField(
+        max_length=120,
+        required=False,
+        label="New room",
+        help_text="A room that is not in the list yet, e.g. Room B. It is added under Rooms.",
     )
     audience = AudienceField()
     grid_after = forms.ChoiceField(
@@ -240,6 +241,7 @@ class EditEventForm(_EventFields):
             self.add_error("custom_start", "The grid cannot restart before the block ends.")
         if kind in VENUE_KINDS:
             cleaned["tables"] = []
+            cleaned["new_room"] = ""
         if "reminders_present" in self.data:
             from core import reminders, reminders_describe
 
@@ -314,6 +316,7 @@ class AddEventsForm(_EventFields):
             self.add_error("instances", "How many instances?")
         if cleaned.get("kind") in VENUE_KINDS:
             cleaned["tables"] = []
+            cleaned["new_room"] = ""
         raw = cleaned.get("items_json") or ""
         try:
             parsed = json.loads(raw) if raw else []
@@ -339,7 +342,7 @@ class AddEventsForm(_EventFields):
             "name": c["name"],
             "kind": c["kind"],
             "categories": c["categories"],
-            "place": c.get("place", ""),
+            "new_room": c.get("new_room", ""),
             "staff": c.get("staff", ""),
             "audience": c["audience"],
         }

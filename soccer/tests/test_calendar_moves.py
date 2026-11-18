@@ -114,7 +114,6 @@ def test_an_event_for_a_team_of_the_match_marks_the_slot_amber(host_client, w, t
         kind="interview",
         starts_at=at(tournament, 10, 15),
         ends_at=at(tournament, 10, 40),
-        place="Room",
     )
     event.teams.set([w.teams["D"]])
     _data, found = marks(host_client, w, w.m)
@@ -169,7 +168,6 @@ def test_an_amber_slot_asks_then_saves_and_logs_the_confirmation(host_client, w,
         kind="interview",
         starts_at=at(tournament, 10, 15),
         ends_at=at(tournament, 10, 40),
-        place="Room",
     )
     event.teams.set([w.teams["D"]])
     url = api("calendar_move", tournament)
@@ -424,7 +422,6 @@ def test_v3_10_a_save_that_does_not_move_the_match_does_not_ask_about_its_event_
         kind="interview",
         starts_at=at(tournament, 9, 5),
         ends_at=at(tournament, 9, 20),
-        place="Room",
         published_at=timezone.now(),
     ).teams.set([w.teams["D"]])
     soft = TeamEvent.objects.create(
@@ -464,7 +461,6 @@ def interview(w, tournament):
         kind="interview",
         starts_at=at(tournament, 14),
         ends_at=at(tournament, 14, 30),
-        place="Room",
         published_at=timezone.now(),
     )
     event.teams.set([w.teams["D"]])

@@ -132,7 +132,6 @@ def test_saving_adds_every_item_as_a_draft_in_one_series(host_client, tournament
             "start": f"{day}T10:{10 * n:02d}",
             "end": f"{day}T10:{10 * n + 10:02d}",
             "tables": [],
-            "place": "Room B",
             "team": t.pk,
         }
         for n, t in enumerate(teams[:3])
@@ -166,18 +165,16 @@ def test_a_batch_with_warnings_asks_once_and_cancel_writes_none(tournament, leag
             "start": at(tournament, 10),
             "end": at(tournament, 10, 10),
             "tables": [],
-            "place": "R",
             "team": teams[0],
         },
         {
             "start": at(tournament, 10, 10),
             "end": at(tournament, 10, 20),
             "tables": [],
-            "place": "R",
             "team": teams[1],
         },
     ]
-    data = {"name": "Interview", "kind": "interview", "place": "R"}
+    data = {"name": "Interview", "kind": "interview"}
     with pytest.raises(TeamEventNeedsConfirmation) as asked:
         save_team_events(tournament, data, items)
     assert len(asked.value.warnings) == len(set(asked.value.warnings)) >= 2
@@ -209,9 +206,7 @@ def test_the_form_refuses_a_screen_without_placed_items(host_client, tournament,
 
 def test_several_tables_warn_and_the_batch_is_confirmed(tournament):
     t6, t7 = FieldFactory(tournament=tournament), FieldFactory(tournament=tournament)
-    items = [
-        {"start": at(tournament, 10), "end": at(tournament, 11), "tables": [t6, t7], "place": ""}
-    ]
+    items = [{"start": at(tournament, 10), "end": at(tournament, 11), "tables": [t6, t7]}]
     with pytest.raises(TeamEventNeedsConfirmation) as asked:
         save_team_events(tournament, {"name": "Challenge", "kind": "technical_challenge"}, items)
     assert any("rarely span fields" in w.text for w in asked.value.warnings)
@@ -234,7 +229,6 @@ def test_an_avoid_period_is_red_on_a_proposed_item(host_client, tournament, leag
         "start": f"{day}T10:15",
         "end": f"{day}T10:30",
         "tables": [],
-        "place": "R",
         "name": "Talk",
     }
     probed = post_json(

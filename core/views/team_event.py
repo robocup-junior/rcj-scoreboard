@@ -369,14 +369,12 @@ class TeamEventUpdateView(_EventObjectMixin, _ScreenMixin, _EventAccessMixin, Te
             "start": start.strftime("%Y-%m-%dT%H:%M"),
             "end": end.strftime("%Y-%m-%dT%H:%M"),
             "tables": [f.pk for f in event.held_fields],
-            "place": event.place,
             "team": None,
             "name": event.name,
         }
         return {
             "name": event.name,
             "categories": list(event.categories or [event.kind]),
-            "place": event.place,
             "tables": list(event.fields.all()),
             "audience": audience_module.effective(event),
             "scheduling": event.scheduling,

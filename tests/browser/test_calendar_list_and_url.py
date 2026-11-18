@@ -10,6 +10,7 @@ import pytest
 from django.urls import reverse
 from playwright.sync_api import expect
 
+from core.locations import room
 from core.models import TeamEvent
 from core.tests.factories import FieldFactory, LeagueFactory
 from soccer.models import Match
@@ -97,8 +98,8 @@ def two_days(smoke):
         name="Day two briefing",
         starts_at=at(t, 1, 8),
         ends_at=at(t, 1, 8, 30),
-        place="Main hall",
     )
+    briefing.fields.set([room(t, "Main hall")])
     briefing.leagues.set([smoke.league])
     return {0: [f"match:{first.pk}"], 1: [f"match:{second.pk}", f"event:{briefing.pk}"]}
 

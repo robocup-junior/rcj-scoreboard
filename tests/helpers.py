@@ -197,7 +197,7 @@ def as_edit_event(data: dict) -> dict:
         start, end = start.strftime("%Y-%m-%dT%H:%M"), end.strftime("%Y-%m-%dT%H:%M")
     tables = data.pop("tables", None) or ([data["field"]] if data.get("field") else [])
     data.pop("field", None)
-    item = {"start": start, "end": end, "tables": tables, "place": data.get("place", "")}
+    item = {"start": start, "end": end, "tables": tables}
     data["items_json"] = json.dumps([item]) if start else ""
     return data
 
@@ -214,7 +214,7 @@ def as_add_events(data: dict) -> dict:
     tables = data.pop("tables", None) or ([data["field"]] if data.get("field") else [])
     data.pop("field", None)
     data.pop("status", None)
-    item = {"start": start, "end": end, "tables": tables, "place": data.get("place", "")}
+    item = {"start": start, "end": end, "tables": tables}
     data.setdefault("when", "once")
     data.setdefault("length", 15)
     data["items_json"] = json.dumps([item]) if start else ""

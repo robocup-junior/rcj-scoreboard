@@ -971,7 +971,6 @@ _PLAIN = (
     "categories",
     "starts_at",
     "ends_at",
-    "place",
     "staff",
     "public",
     "status",
@@ -1005,7 +1004,9 @@ def save_team_event(
     """
     with transaction.atomic():
         lock_tournament(tournament.pk)
-        data = with_audience(tournament, data)
+        data = with_audience(tournament, {**data})
+        if location := _new_room(tournament, data):
+            data["fields"] = [*(f for f in data.get("fields", ()) if f != location), location]
         if event is not None:
             event = TeamEvent.objects.get(pk=event.pk, tournament=tournament)
         if errors := _check(tournament, data, event=event):
@@ -1019,6 +1020,16 @@ def save_team_event(
         if warnings and not confirm:
             raise TeamEventNeedsConfirmation(warnings)
         return _write_event(tournament, data, event, warnings)
+
+
+def _new_room(tournament, data: dict):
+    """Take ``new_room`` (a typed room name) out of ``data``: the location of that name, made a
+    room when there is none yet (``core.locations.room``), or ``None``. Called under the lock,
+    so a write that ends in a warning or an error leaves no room behind."""
+    from core.locations import room
+
+    name = (data.pop("new_room", "") or "").strip()
+    return room(tournament, name) if name else None
 
 
 def _write_event(tournament, data, event, warnings) -> TeamEvent:
@@ -1087,7 +1098,7 @@ def probe_items(tournament, form_data: dict, items: list[dict], exclude_pk=None)
     events, tables, people) with the transition time, plus the Avoid and Try to avoid periods.
 
     ``form_data`` is the shared form (name, kind, scope lists ...); an item is
-    ``{"start", "end", "tables": [Field], "place", "team": Team | None}``."""
+    ``{"start", "end", "tables": [Field], "team": Team | None}``."""
     transition = transition_of(tournament)
     form_data = with_audience(tournament, form_data)
     probes, band_items, scopes = [], [], {}
@@ -1139,7 +1150,12 @@ def save_team_events(
         raise TeamEventError(["There is nothing to add."])
     with transaction.atomic():
         lock_tournament(tournament.pk)
-        form_data = with_audience(tournament, form_data)
+        form_data = with_audience(tournament, {**form_data})
+        if location := _new_room(tournament, form_data):
+            items = [
+                {**item, "tables": [*(t for t in item["tables"] if t != location), location]}
+                for item in items
+            ]
         datas = []
         for item in items:
             data = {
@@ -1148,8 +1164,6 @@ def save_team_events(
                 "ends_at": item["end"],
                 "fields": list(item.get("tables", form_data.get("fields", []))),
             }
-            if item.get("place") is not None:
-                data["place"] = item["place"]
             if item.get("name"):
                 data["name"] = item["name"]
             elif item.get("team") is not None:
@@ -1243,8 +1257,6 @@ def change_lines(event: TeamEvent, tz) -> list[str]:
         lines.append(f"moved {old:{fmt}} -> {new:{fmt}}")
     if snap.get("end") != now["end"]:
         lines.append(f"now ends {local(now['end']):%H:%M}")
-    if snap.get("place") != now["place"]:
-        lines.append(f"place {snap.get('place') or 'none'} -> {now['place'] or 'none'}")
     if snap.get("tables") != now["tables"]:
         lines.append("fields changed")
     if snap.get("status") != now["status"]:
@@ -1292,7 +1304,6 @@ def restore_from_snapshot(event: TeamEvent, snapshot: dict) -> None:
         "categories": snapshot.get("categories", event.categories),
         "starts_at": parse_datetime(snapshot["start"]),
         "ends_at": parse_datetime(snapshot["end"]),
-        "place": snapshot.get("place", ""),
         "fields": list(Field.objects.filter(tournament=tournament, pk__in=table_ids)),
         "staff": event.staff,
         "public": snapshot.get("public", event.public),
@@ -1325,7 +1336,7 @@ def discard_texts(event: TeamEvent, tz) -> tuple[str, str]:
         return f"{parse_datetime(raw).astimezone(tz):%a %H:%M}"
 
     def tables(ids):
-        return ", ".join(table_names.get(i, str(i)) for i in ids) or "no field"
+        return ", ".join(table_names.get(i, str(i)) for i in ids) or "no location"
 
     def people(audience_json):
         if not audience_json:
@@ -1338,8 +1349,7 @@ def discard_texts(event: TeamEvent, tz) -> tuple[str, str]:
         ("categories", "category", lambda v: ", ".join(v or ())),
         ("start", "start", when),
         ("end", "end", when),
-        ("place", "place", lambda v: v or "none"),
-        ("tables", "tables", tables),
+        ("tables", "location", tables),
         ("status", "status", lambda v: v),
         ("public", "public", lambda v: "yes" if v else "no"),
     ]
@@ -1397,7 +1407,7 @@ def publish_events(
             for row in rows:
                 if not event_can_publish(row):
                     errors.append(f"{row.name}: a cancelled draft cannot be published.")
-                if not row.is_venue and not row.place and not row.field_ids:
+                if not row.is_venue and not row.field_ids:
                     errors.append(f"{row.name}: no location or field yet.")
         if errors:
             raise TeamEventError(errors)
@@ -1473,7 +1483,6 @@ def create_series(
     start,
     slot_minutes: int,
     gap_minutes: int = 0,
-    place: str = "",
     field=None,
     staff: str = "",
     staff_referees=(),
@@ -1514,7 +1523,6 @@ def create_series(
                 kind=kind,
                 starts_at=slot_start,
                 ends_at=slot_end,
-                place=place,
                 staff=staff,
                 series=series,
             )
@@ -1633,7 +1641,6 @@ def published_view(events) -> list[TeamEvent]:
         view.categories = list(snap.get("categories", event.categories))
         view.starts_at = parse_datetime(snap["start"]) if snap.get("start") else event.starts_at
         view.ends_at = parse_datetime(snap["end"]) if snap.get("end") else event.ends_at
-        view.place = snap.get("place", event.place)
         view.status = snap.get("status", event.status)
         view.public = bool(snap.get("public", event.public))
         if snap.get("audience"):
@@ -1760,12 +1767,13 @@ def public_events(tournament):
 # --- The CatiGoal import ---------------------------------------------------------------
 
 
-def import_fingerprint(name, starts_at, ends_at, place) -> str:
-    """What an import last wrote into an event; a different value now means a hand edit."""
+def import_fingerprint(name, starts_at, ends_at, where) -> str:
+    """What an import last wrote into an event; a different value now means a hand edit.
+    ``where`` is the names of its locations."""
     import hashlib
 
     utc = datetime.UTC
-    text = f"{name}|{starts_at.astimezone(utc).isoformat()}|{ends_at.astimezone(utc).isoformat()}|{place}"
+    text = f"{name}|{starts_at.astimezone(utc).isoformat()}|{ends_at.astimezone(utc).isoformat()}|{where}"
     return hashlib.sha1(text.encode(), usedforsecurity=False).hexdigest()[:16]
 
 
@@ -1776,10 +1784,14 @@ def write_imported_event(
     ``conflict`` (hand-edited since the last import, left alone) or ``unchanged``.
 
     The caller holds the tournament lock (the import's own transaction). New events are
-    internal drafts (kind interview); an update touches only name, time and place, never the audience or visibility,
-    so teams a host attached stay.
+    internal drafts (kind interview); an update touches only name, time and location, never the
+    audience or visibility, so teams a host attached stay. ``place`` names a location: an
+    existing one of that name, else a new room (``core.locations.room``).
     """
-    fingerprint = import_fingerprint(name, starts_at, ends_at, place)
+    from core.locations import room
+
+    location = room(tournament, place) if place.strip() else None
+    fingerprint = import_fingerprint(name, starts_at, ends_at, location.name if location else "")
     existing = next(
         (
             e
@@ -1795,18 +1807,18 @@ def write_imported_event(
             name=name,
             starts_at=starts_at,
             ends_at=ends_at,
-            place=place,
             external_ref=new_ref,
             # An imported entry that names no league and no team would otherwise be read as
             # an event for the whole competition: it stays a note until a host sets its scope.
             scheduling="" if (leagues or teams) else "info",
         )
+        event.fields.set([location] if location else [])
         event.leagues.set(leagues)
         event.teams.set(teams)
         return "created"
     old = existing.external_ref["catigoal"]
     current = import_fingerprint(
-        existing.name, existing.starts_at, existing.ends_at, existing.place
+        existing.name, existing.starts_at, existing.ends_at, existing.place_label
     )
     if old.get("fp") != current:
         return "conflict"
@@ -1815,14 +1827,10 @@ def write_imported_event(
             existing.external_ref = new_ref
             existing.save(update_fields=["external_ref", "updated_at"])
         return "unchanged"
-    existing.name, existing.starts_at, existing.ends_at, existing.place = (
-        name,
-        starts_at,
-        ends_at,
-        place,
-    )
+    existing.name, existing.starts_at, existing.ends_at = name, starts_at, ends_at
     existing.external_ref = new_ref
     existing.save()
+    existing.fields.set([location] if location else [])
     return "updated"
 
 

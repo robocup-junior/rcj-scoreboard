@@ -32,7 +32,6 @@ def event_data(event: TeamEvent, *, starts_at, ends_at) -> dict:
         "kind": event.kind,
         "starts_at": starts_at,
         "ends_at": ends_at,
-        "place": event.place,
         "fields": list(event.fields.all()),
         "staff": event.staff,
         "public": event.public,

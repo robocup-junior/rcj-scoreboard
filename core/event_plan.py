@@ -40,7 +40,6 @@ class Params:
     day: datetime.date | None = None
     start: datetime.time | None = None
     tables: tuple = ()
-    place: str = ""
     disciplines: tuple = ()
     leagues: tuple = ()
     teams: tuple = ()
@@ -97,7 +96,6 @@ def parse(tournament, body: dict) -> Params:
         day=day,
         start=start,
         tables=ints("tables"),
-        place=(body.get("place") or "").strip(),
         disciplines=tuple(d for d in body.get("disciplines", []) if isinstance(d, str)),
         leagues=ints("leagues"),
         teams=ints("teams"),
@@ -177,7 +175,7 @@ def _busy(tournament, team_ids, table_ids):
 
 
 def place(tournament, params: Params) -> list[dict]:
-    """The proposed items of the "When" choice, each ``{start, end, tables, place, team, name}``
+    """The proposed items of the "When" choice, each ``{start, end, tables, team, name}``
     with aware datetimes (``team`` a ``Team`` or ``None``; ``tables`` ``Field`` rows)."""
     tz = zoneinfo.ZoneInfo(tournament.timezone)
     days = _days(tournament)
@@ -199,7 +197,6 @@ def place(tournament, params: Params) -> list[dict]:
                 "start": s.start,
                 "end": s.end,
                 "tables": tables,
-                "place": params.place,
                 "team": None,
                 "name": params.name,
             }
@@ -215,7 +212,6 @@ def place(tournament, params: Params) -> list[dict]:
                 "start": s.start,
                 "end": s.end,
                 "tables": tables,
-                "place": params.place,
                 "team": None,
                 "name": f"{params.name} {s.index + 1}/{total}",
             }
@@ -223,7 +219,7 @@ def place(tournament, params: Params) -> list[dict]:
         ]
     teams = [t for t in scope_teams(tournament, params) if t.pk not in set(params.skip)]
     team_busy, table_busy = _busy(tournament, [t.pk for t in teams], [t.pk for t in tables])
-    resources = [t.pk for t in tables] or [params.place or None]
+    resources = [t.pk for t in tables] or [None]
     slots = event_planner.place_per_team(
         [t.pk for t in teams],
         length,
@@ -240,7 +236,6 @@ def place(tournament, params: Params) -> list[dict]:
             "start": s.start,
             "end": s.end,
             "tables": [by_table[s.resource]] if s.resource in by_table else [],
-            "place": "" if s.resource in by_table else params.place,
             "team": by_id[s.team],
             "name": f"{params.name}: {by_id[s.team].name}"[:120],
         }
@@ -280,7 +275,6 @@ def items_from_json(tournament, raw: list) -> list[dict]:
                 "start": start,
                 "end": end,
                 "tables": [tables[t] for t in wanted],
-                "place": (item.get("place") or "").strip(),
                 "team": teams[int(team)] if team else None,
                 "name": (item.get("name") or "").strip(),
             }
@@ -336,7 +330,6 @@ def as_json(tournament, items: list[dict], mark_rows: list[dict]) -> list[dict]:
                 "s": s.hour * 60 + s.minute,
                 "e": min(1440, (e.hour * 60 + e.minute) if e.date() == s.date() else 1440),
                 "tables": [t.pk for t in item["tables"]],
-                "place": item["place"],
                 "team": item["team"].pk if item["team"] else None,
                 **mark,
             }
