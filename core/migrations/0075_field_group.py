@@ -17,8 +17,9 @@ def set_groups(apps, schema_editor):
     moved = defaultdict(list)
     for field in Field.objects.prefetch_related("leagues").order_by("pk"):
         groups = {GROUPS[lg.league_type] for lg in field.leagues.all()}
-        if len(groups) == 1 and groups != {"soccer"}:
-            field.group = groups.pop()
+        # A field with no soccer league never was used by soccer: rescue wins over OnStage.
+        if groups and "soccer" not in groups:
+            field.group = "rescue" if "rescue" in groups else "other"
             field.save(update_fields=["group"])
             moved[field.tournament_id].append(f"{field.name}: {field.group}")
     for tournament_id, lines in moved.items():
