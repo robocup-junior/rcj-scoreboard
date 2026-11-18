@@ -124,9 +124,8 @@ class CalendarData:
         hours = self._hours()
         out = []
         # A location serving no league serves every league of its group: shown when the caller
-        # sees one of them, or may set its hours (before any league of its group exists). A
-        # group no league plays in (rooms) is shown to everyone.
-        sport_groups = set(Field.LEAGUE_GROUPS.values())
+        # sees one of them, or may set its hours (before any league of its group exists). Shared
+        # venue spaces (``Field.SHARED_GROUPS``: rooms, other locations) are shown to everyone.
         shown_groups = {Field.group_for(lg) for lg in self.visible}
         for field in self._fields:
             served = [lg.pk for lg in field.leagues.all()]
@@ -134,7 +133,11 @@ class CalendarData:
             if field.pk not in holding:
                 if served and not set(served) & self.visible_ids:
                     continue
-                if not served and field.group in sport_groups and field.group not in shown_groups:
+                if (
+                    not served
+                    and field.group not in Field.SHARED_GROUPS
+                    and field.group not in shown_groups
+                ):
                     may_paint = paintable(field)
                     if not may_paint:
                         continue
@@ -156,7 +159,8 @@ class CalendarData:
                     "groupLabel": field.get_group_display(),
                     "badge": (
                         field.get_table_type_display()
-                        if field.table_type != OTHER_TABLE_TYPE
+                        if field.group in Field.TYPED_GROUPS
+                        and field.table_type != OTHER_TABLE_TYPE
                         else ""
                     ),
                     "test": bool(getattr(field, "is_test", False)),

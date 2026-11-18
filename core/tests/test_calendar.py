@@ -5,7 +5,13 @@ import datetime
 import pytest
 from django.urls import reverse
 
-from core.tests.factories import LeagueFactory, StageFactory, TournamentFactory, make_event_block
+from core.tests.factories import (
+    FieldFactory,
+    LeagueFactory,
+    StageFactory,
+    TournamentFactory,
+    make_event_block,
+)
 from soccer.tests.scheduling_helpers import at, open_field, scheduled_match
 
 pytestmark = pytest.mark.django_db
@@ -90,6 +96,31 @@ def test_a_rescue_committee_sees_blocks_but_no_soccer_matches(client_for, tourna
     assert "Lunch break" in {e["name"] for e in got["events"]}
     assert got["matches"] == [] and got["unplaced"] == []
     assert "Table 1" not in {t["name"] for t in got["tables"]}
+
+
+def test_a_shared_location_serving_no_league_shows_for_every_committee(client_for, tournament):
+    from rescue.tests.factories import RescueFieldFactory
+
+    LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
+    LeagueFactory(tournament=tournament, abbrev="SO", league_type="soccer")
+    FieldFactory(tournament=tournament, name="Main hall", group="other")
+    open_field(tournament, name="Table 1")
+    RescueFieldFactory(tournament=tournament, name="Arena 1")
+    soccer = {t["name"] for t in data(client_for("soccer.committee"), tournament)["tables"]}
+    rescue = {t["name"] for t in data(client_for("rescue.committee"), tournament)["tables"]}
+    assert "Main hall" in soccer and "Main hall" in rescue
+    assert "Table 1" in soccer and "Table 1" not in rescue
+    assert "Arena 1" in rescue and "Arena 1" not in soccer
+
+
+def test_only_soccer_fields_carry_a_field_type_badge(host_client, tournament):
+    from rescue.tests.factories import RescueFieldFactory
+
+    FieldFactory(tournament=tournament, name="Table 9", table_type="1v1")
+    RescueFieldFactory(tournament=tournament, name="Arena 9", table_type="1v1")
+    badges = {t["name"]: t["badge"] for t in data(host_client, tournament)["tables"]}
+    assert badges["Table 9"] == "1v1"
+    assert badges["Arena 9"] == ""
 
 
 def test_edit_links_need_the_edit_capability(client_for, tournament, soccer_day):

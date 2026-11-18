@@ -1255,6 +1255,11 @@ class Field(models.Model):
         League.Type.RESCUE: Group.RESCUE,
         League.Type.ONSTAGE: Group.OTHER,
     }
+    #: Groups of shared venue spaces: a calendar item may use them whatever its league, so every
+    #: caller sees them on the calendar.
+    SHARED_GROUPS = frozenset({Group.ROOM, Group.OTHER})
+    #: Groups whose locations carry a field type (1v1, 2v2) worth a badge.
+    TYPED_GROUPS = frozenset({Group.SOCCER})
 
     @classmethod
     def group_for(cls, league) -> str:

@@ -162,6 +162,7 @@ class _PeopleRows:
 
     def _posted_people(self) -> list[tuple[str, str]]:
         """``(role, person key)`` of the ticked ``person`` boxes (``role|key``)."""
+        # Split on the first "|": role keys are slugs or dotted built-ins, never holding one.
         return [
             tuple(value.split("|", 1)) for value in _values(self.data, "person") if "|" in value
         ]
