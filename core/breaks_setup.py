@@ -286,7 +286,8 @@ def cut_hours(tournament, day, at: datetime.time, *, after: bool = False) -> int
     from core.hours import TournamentHours
     from soccer.models import FieldAvailability, FieldHoursDay
 
-    fields = list(tournament.fields.prefetch_related("leagues"))
+    # Rooms are left alone: calendar items never check hours.
+    fields = list(tournament.fields.exclude(group="room").prefetch_related("leagues"))
     hours = TournamentHours(tournament, fields)
     new_rows, changed = [], 0
     for field in fields:

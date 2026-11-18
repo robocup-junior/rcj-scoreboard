@@ -25,6 +25,7 @@ def places_to_rooms(apps, schema_editor):
     TeamEvent = apps.get_model("core", "TeamEvent")
     cache = {}
     made = defaultdict(list)
+    attached = defaultdict(set)
 
     def locate(tournament_id, text):
         name = " ".join((text or "").split())
@@ -50,6 +51,8 @@ def places_to_rooms(apps, schema_editor):
                     short_name=_short(taken, name),
                 )
                 made[tournament_id].append(name)
+            else:
+                attached[tournament_id].add(found.name)
             cache[key] = found
         return cache[key]
 
@@ -63,17 +66,27 @@ def places_to_rooms(apps, schema_editor):
             if held:
                 snap["tables"] = sorted({*snap.get("tables", []), held.pk})
             TeamEvent.objects.filter(pk=event.pk).update(published_snapshot=snap)
-    for tournament_id, names in made.items():
+    for tournament_id in {*made, *attached}:
+        changes = {}
+        if made[tournament_id]:
+            changes["rooms"] = ["", ", ".join(made[tournament_id])]
+        if attached[tournament_id]:
+            changes["places held as existing locations"] = [
+                "",
+                ", ".join(sorted(attached[tournament_id])),
+            ]
         summary(
             apps,
             tournament_id=tournament_id,
-            changes={"rooms": ["", ", ".join(names)]},
+            changes=changes,
             note="Calendar item places became locations: each new name is a room.",
             migration="core.0077_teamevent_place_rooms",
         )
 
 
 def rooms_to_places(apps, schema_editor):
+    """The place text comes back from the item's rooms only: a place that matched an existing
+    field or other non-room location is not restored (the item keeps holding that location)."""
     TeamEvent = apps.get_model("core", "TeamEvent")
     for event in TeamEvent.objects.filter(fields__group="room").distinct().iterator():
         names = sorted(f.name for f in event.fields.filter(group="room"))

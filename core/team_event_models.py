@@ -253,7 +253,7 @@ class TeamEvent(models.Model):
         "categories": "category",
         "start": "start",
         "end": "end",
-        "tables": "tables",
+        "tables": "location",
         "status": "status",
         "scope": "who it is for",
         "people": "who it is for",

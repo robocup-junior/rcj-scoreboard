@@ -157,3 +157,15 @@ def test_an_interview_whose_team_is_not_found_is_listed_and_left_without_one():
     assert any(w.kind == "event_team_unmatched" for w in plan.warnings)
     event = next(e for e in plan.events if e.number == 216)
     assert event.team_cids == ()
+
+
+def test_an_unchanged_or_refused_import_makes_no_room():
+    run()
+    rooms = set(Field.objects.filter(group=Field.Group.ROOM).values_list("pk", flat=True))
+    assert run().updated["events"] == 0  # unchanged
+    event = TeamEvent.objects.get(external_ref__catigoal__number=216)
+    event.name = "Hand edited"
+    event.save()
+    result = run(edit_matches=republish(216, pitch="Room 42"))
+    assert any(w.kind == "event_hand_edited" for w in result.warnings)
+    assert set(Field.objects.filter(group=Field.Group.ROOM).values_list("pk", flat=True)) == rooms

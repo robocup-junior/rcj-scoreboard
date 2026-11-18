@@ -443,6 +443,7 @@ class CalendarData:
                     else end.strftime("%Y-%m-%d %H:%M"),
                     "segments": self.segments(event.starts_at, event.ends_at),
                     "held": [] if cancelled else sorted(event.field_ids),
+                    "locations": sorted(event.field_ids),
                     "cancelled": cancelled,
                     "table": min(event.field_ids) if event.field_ids else None,
                     "tables": band_tables,
@@ -631,7 +632,9 @@ def list_days(data: dict) -> list[dict]:
                     "title": event["name"],
                     "detail": event["kindLabel"],
                     "where": event.get("where")  # the referee count blocks name their people
-                    or ", ".join(tables[t]["name"] for t in event["held"] if t in tables),
+                    or ", ".join(
+                        tables[t]["name"] for t in event.get("locations", ()) if t in tables
+                    ),
                     "scope": event["scope"],
                     "id": event["id"],
                     "item": f"event:{event['id']}",
