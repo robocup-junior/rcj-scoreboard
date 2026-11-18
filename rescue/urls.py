@@ -27,6 +27,11 @@ urlpatterns = [
     path(
         "rescue/ranking/documents/", ranking_page.DocumentsView.as_view(), name="ranking_documents"
     ),
+    path(
+        "rescue/ranking/interviews/",
+        ranking_page.InterviewsView.as_view(),
+        name="ranking_interviews",
+    ),
     path("rescue/rounds/", views.RescueRoundListView.as_view(), name="rounds"),
     path(
         "rescue/volunteers/",

@@ -1,0 +1,45 @@
+{% extends "ranking/base.html" %}
+{% load ui %}{# The Interviews tab of a Ranking page: per league with an interview, each team's interview result. #}
+
+{% block ranking_title %}Interviews{% endblock %}
+
+{% block ranking_content %}
+{% for card in cards %}
+{% with pk=card.league.pk|stringformat:"s" interview=card.interview %}
+{% card title=card.league.abbrev subtitle=card.league.name id="rank-interviews-"|add:pk collapsible=True remember=True %}
+  {% card_pills %}{% if not interview.counts_toward_ranking %}<span class="pill">not in the ranking</span>{% endif %}{% endcard_pills %}
+  {% if forloop.first %}<p class="card-intro">Each team's interview result: the interviewers' submitted scores averaged per question, as points and as 0 to 100. Open a team to read the scores and comments.</p>{% endif %}
+  {% if card.rows %}
+  <div class="table-responsive">
+    <table class="table table-sm" data-sortable id="rank-interviews-{{ card.league.abbrev|slugify }}" aria-label="Interviews of {{ card.league.abbrev }}">
+      <thead><tr>
+        <th scope="col" data-sort-type="text">Team</th>
+        <th scope="col" class="text-end">Scored</th>
+        <th scope="col" class="text-end">Points</th>
+        <th scope="col" class="text-end">Result (0&ndash;100)</th>
+      </tr></thead>
+      <tbody>
+      {% for row in card.rows %}
+        <tr>
+          <th scope="row"><a href="{% url 'interviews:team' slug=tournament.slug pk=interview.pk team_pk=row.team.pk %}?sport={{ sport }}">{{ row.team.name }}</a></th>
+          <td class="text-end" data-sort-value="{{ row.scored }}">{{ row.scored }} <span class="muted">/ {{ row.expected }}</span></td>
+          <td class="text-end" data-sort-value="{{ row.score|default_if_none:'-1'|floatformat:'4u' }}">{% if row.score is None %}&mdash;{% else %}{{ row.score|floatformat:"-2" }}{% endif %} <span class="muted">/ {{ row.max_points|floatformat:"-2" }}</span></td>
+          <td class="text-end" data-sort-value="{{ row.value|default_if_none:'-1'|floatformat:'4u' }}">{% if row.value is None %}<span class="pill warn">no score</span>{% else %}<strong>{{ row.value|floatformat:2 }}</strong>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    {% card_empty "This league has no teams." %}
+  {% endif %}
+{% endcard %}
+{% endwith %}
+{% endfor %}
+
+{% if without %}
+{% card title="No interview" count=without|length muted=True %}
+  <p class="mb-0">No interview is set up in: {% for league in without %}<strong>{{ league.abbrev }}</strong> <span class="muted">{{ league.name }}</span>{% if not forloop.last %} &middot; {% endif %}{% endfor %}.</p>
+{% endcard %}
+{% endif %}
+{% endblock %}

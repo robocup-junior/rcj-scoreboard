@@ -170,6 +170,11 @@ urlpatterns = [
         "soccer/ranking/documents/", ranking_page.DocumentsView.as_view(), name="ranking_documents"
     ),
     path(
+        "soccer/ranking/interviews/",
+        ranking_page.InterviewsView.as_view(),
+        name="ranking_interviews",
+    ),
+    path(
         "soccer/volunteers/",
         SoccerVolunteerListView.as_view(),
         name="volunteers",

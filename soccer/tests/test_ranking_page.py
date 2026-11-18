@@ -17,7 +17,12 @@ from soccer.models import AwardScore
 
 pytestmark = pytest.mark.django_db
 
-TABS = ("soccer:ranking_overall", "soccer:ranking_matches", "soccer:ranking_documents")
+TABS = (
+    "soccer:ranking_overall",
+    "soccer:ranking_matches",
+    "soccer:ranking_documents",
+    "soccer:ranking_interviews",
+)
 
 
 @pytest.fixture
@@ -135,6 +140,60 @@ def test_the_incomplete_pill_shows_on_the_overall_tab(client, league):
     TeamFactory(league=league, name="Lonely")
     page = client.get(_url(league)).content.decode()
     assert "incomplete" in page and "Lonely" in page
+
+
+def _overall_row(client, league, team):
+    [card] = client.get(_url(league)).context["cards"]
+    return next(item for item in card["rows"] if item["row"].team == team)
+
+
+def test_the_interview_score_is_computed_and_a_hand_entered_score_overrides_it(client, league):
+    from interviews.tests.factories import InterviewFactory, interviewer_user, score_by_title
+
+    _login(client, league, "soccer.committee")
+    team, unscored = TeamFactory(league=league, name="A"), TeamFactory(league=league, name="B")
+    interview = InterviewFactory(league=league)
+    # 11 of 22 rubric points: half of the default interview maximum of 5.
+    person = interviewer_user(league.tournament)
+    score_by_title(interview, team, person, {"Design": 6, "Code": 5, "Teamwork": 0})
+
+    item = _overall_row(client, league, team)
+    assert item["row"].hand_entered["interview"] == Decimal("2.5")
+    assert "computed 2.5" in client.get(_url(league)).content.decode()
+    assert "no interview score" in _overall_row(client, league, unscored)["row"].incomplete
+
+    name = f"score_{team.pk}_interview"
+    post = {
+        "action": "save_scores",
+        "league": league.pk,
+        name: "4",
+        f"orig_{team.pk}_interview": "",
+    }
+    client.post(_url(league), post)
+    row = _overall_row(client, league, team)["row"]
+    assert row.hand_entered["interview"] == 4 and row.interview_overridden
+
+    post.update({name: "", f"orig_{team.pk}_interview": "4"})
+    client.post(_url(league), post)
+    assert _overall_row(client, league, team)["row"].hand_entered["interview"] == Decimal("2.5")
+
+
+def test_the_interviews_tab_lists_each_teams_result(client, league):
+    from interviews.tests.factories import InterviewFactory, interviewer_user, score_by_title
+
+    _login(client, league, "soccer.committee")
+    team = TeamFactory(league=league, name="Robo")
+    interview = InterviewFactory(league=league)
+    person = interviewer_user(league.tournament)
+    score_by_title(interview, team, person, {"Design": 6, "Code": 5, "Teamwork": 0})
+    page = client.get(_url(league, "soccer:ranking_interviews")).content.decode()
+    assert "Robo" in page and "11 <span" in page and "50.00" in page
+
+
+@pytest.mark.parametrize("role", ["soccer.reviewer", "soccer.interviewer"])
+def test_reviewers_and_interviewers_cannot_open_the_interviews_tab(client, league, role):
+    _login(client, league, role)
+    assert client.get(_url(league, "soccer:ranking_interviews")).status_code == 403
 
 
 def test_the_documents_tab_switches_the_mode_and_normalizing(client, league):

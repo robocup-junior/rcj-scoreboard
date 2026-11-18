@@ -1,13 +1,16 @@
 """The soccer Overall ranking (#402): the award total, in points.
 
     total = gameplay points (Table 1) + the documents part
-            + the hand-entered interview, sportsmanship and community scores
+            + the interview, sportsmanship and community scores
 
 The documents part is set per league on the Ranking page's Documents tab (``documents.ranking``):
 *weighted* scales the weighted percent to the league's documents maximum, *sum of points* adds the
-counting documents' rubric points. Ties go to the better gameplay place. Documents that are
-review-only are listed, not added. A team with no gameplay place or no scored document is
-incomplete (it counts 0 for that part).
+counting documents' rubric points. The interview is computed from the league's interview
+(``interviews.ranking``: 0 to 100, scaled to the interview maximum) when it counts toward the
+ranking; a score entered by hand overrides it. Sportsmanship and community are entered by hand.
+Ties go to the better gameplay place. Documents that are review-only are listed, not added. A team
+with no gameplay place, no scored document or no interview score is incomplete (it counts 0 for
+that part).
 """
 
 from dataclasses import dataclass, field
@@ -18,6 +21,7 @@ from core.stage_summary import fixture_summaries
 from documents.models import Document
 from documents.ranking import documents_part, settings_of
 from documents.scoring import compute_document_scores, counting_documents
+from interviews.ranking import interview_counts, interview_values
 from soccer.models import SOCCER_LEAGUE_APP, AwardScore
 from soccer.ranking import stage_ranking
 
@@ -122,7 +126,8 @@ class AwardRow:
     hand_saved: dict = field(default_factory=dict)  # criterion -> Decimal, None when not entered
     total: Decimal = Decimal(0)
     rank: int | None = None
-    #: What is missing ("no gameplay place", "no scored document"): that part counts 0.
+    #: What is missing ("no gameplay place", "no scored document", "no interview score"): that
+    #: part counts 0.
     incomplete: list = field(default_factory=list)
     #: D-V4-14: the computed total, kept when an organizer overrode it by hand.
     computed_total: Decimal | None = None
@@ -130,6 +135,10 @@ class AwardRow:
     #: The computed gameplay points, kept when an organizer overrode them by hand.
     computed_gameplay: Decimal | None = None
     gameplay_reason: str = ""
+    #: The interview points computed from the interviewers' scores (``None``: none, or the
+    #: league's interview does not count); a hand-entered interview score overrides them.
+    computed_interview: Decimal | None = None
+    interview_overridden: bool = False
 
     @property
     def overridden(self) -> bool:
@@ -147,6 +156,8 @@ class AwardRanking:
     maxima: dict
     documents_weighted: bool
     has_gameplay: bool
+    #: The league's interview counts toward the ranking: its points are computed.
+    interview_computed: bool = False
 
 
 def award_ranking(league: League) -> AwardRanking:
@@ -167,6 +178,9 @@ def award_ranking(league: League) -> AwardRanking:
         "team_id", "criterion", "points"
     ):
         hand.setdefault(team_id, {})[criterion] = points
+    interview_computed = interview_counts(league)
+    interviews = interview_values(league) if interview_computed else {}
+    interview_key = AwardScore.Criterion.INTERVIEW.value
 
     rows = []
     gameplay_over = gameplay_overrides_for(league.tournament)
@@ -192,10 +206,21 @@ def award_ranking(league: League) -> AwardRanking:
             row.unscored[config.pk] = scores[config.pk][team.pk]["reviewed"]
         row.hand_entered = {c: Decimal(hand.get(team.pk, {}).get(c, 0)) for c in criteria}
         row.hand_saved = {c: hand.get(team.pk, {}).get(c) for c in criteria}
+        if interview_computed:
+            value = interviews.get(team.pk)
+            if value is not None:
+                row.computed_interview = (value / 100 * maxima[interview_key]).quantize(
+                    Decimal("0.01")
+                )
+            row.interview_overridden = row.hand_saved[interview_key] is not None
+            if not row.interview_overridden:
+                row.hand_entered[interview_key] = row.computed_interview or Decimal(0)
         if place is None:
             row.incomplete.append("no gameplay place")
         if counted and not team_documents.scored:
             row.incomplete.append("no scored document")
+        if interview_computed and row.computed_interview is None and not row.interview_overridden:
+            row.incomplete.append("no interview score")
         row.total = row.gameplay + row.document_points + sum(row.hand_entered.values())
         row.computed_total = row.total
         override = total_over.get(team.pk)
@@ -235,4 +260,5 @@ def award_ranking(league: League) -> AwardRanking:
         maxima,
         part.weighted,
         bool(places),
+        interview_computed,
     )

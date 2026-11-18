@@ -7,7 +7,7 @@
 {% for card in cards %}
 {% with pk=card.league.pk|stringformat:"s" overall=card.overall %}
 {% card title=card.league.abbrev subtitle=card.league.name id="rank-overall-"|add:pk collapsible=True remember=True %}
-  {% if forloop.first %}<p class="card-intro">Each part counts with its weight in percent; the weights add up to 100%. A team with no runs, score or scored document gets 0 for that part and is marked incomplete.</p>{% endif %}
+  {% if forloop.first %}<p class="card-intro">Each part counts with its weight in percent; the weights add up to 100%. When the league's interview counts toward the ranking, the interviews are a part too (0% unless set). A team with no runs, score, scored document or interview score gets 0 for that part and is marked incomplete.</p>{% endif %}
   <form method="post" id="rank-overall-form-{{ pk }}" class="rank-settings mb-3" data-rank-form aria-label="Overall weights of {{ card.league.abbrev }}">{% csrf_token %}
     <input type="hidden" name="action" value="save_overall">
     <input type="hidden" name="league" value="{{ card.league.pk }}">

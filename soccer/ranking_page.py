@@ -1,9 +1,11 @@
-"""The Soccer Ranking page: Overall, Matches and Documents, per league.
+"""The Soccer Ranking page: Overall, Matches, Documents and Interviews, per league.
 
 Committee and host only (``league.configure``). Overall is the award total in points (gameplay
-Table 1 points + documents + the hand-entered interview, sportsmanship and community scores, which
-are entered here); Matches is the gameplay place and its Table 1 points, with the Table 1 settings;
-Documents is the shared tab (``documents.ranking_page``). One ranking: ``soccer.award_ranking``.
+Table 1 points + documents + the interview, sportsmanship and community scores, which are entered
+here; the interview is computed from the league's interview, and a score entered here overrides
+it); Matches is the gameplay place and its Table 1 points, with the Table 1 settings; Documents
+and Interviews are the shared tabs (``documents.ranking_page``, ``interviews.ranking_page``). One
+ranking: ``soccer.award_ranking``.
 """
 
 from contextlib import nullcontext
@@ -21,6 +23,7 @@ from core.roles import Sport
 from documents.conflicts import conflict_reasons
 from documents.ranking import POINTS_LIMIT, parse_amount, settings_of
 from documents.ranking_page import DocumentsTabMixin, RankingPageMixin
+from interviews.ranking_page import InterviewsTabMixin
 from soccer.award_ranking import DEFAULT_MAXIMA, award_ranking, maxima_for, scoring_for
 from soccer.models import AwardScore
 
@@ -28,6 +31,7 @@ TABS = (
     ("overall", "Overall", "soccer:ranking_overall"),
     ("matches", "Matches", "soccer:ranking_matches"),
     ("documents", "Documents", "soccer:ranking_documents"),
+    ("interviews", "Interviews", "soccer:ranking_interviews"),
 )
 
 
@@ -87,6 +91,9 @@ class OverallView(_SoccerRanking):
                             "name": f"score_{row.team.pk}_{key}",
                             "maximum": ranking.maxima[key],
                             "saved": _plain(row.hand_saved.get(key)),
+                            "computed": key == AwardScore.Criterion.INTERVIEW
+                            and ranking.interview_computed,
+                            "computed_value": row.computed_interview,
                         }
                         for key in ranking.criteria
                     ],
@@ -242,3 +249,7 @@ class MatchesView(_SoccerRanking):
 class DocumentsView(DocumentsTabMixin, _SoccerRanking):
     def documents_max(self, league):
         return maxima_for(league)["documents"]
+
+
+class InterviewsView(InterviewsTabMixin, _SoccerRanking):
+    pass
