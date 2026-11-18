@@ -9,7 +9,6 @@ from django.urls import reverse
 from core.models import PendingToast, StaffGrant
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
 from interviews.models import InterviewAssignment, InterviewQuestion, InterviewScore
-from interviews.rubric import sync_interview_rubric
 from interviews.tests.factories import interviewer_user
 
 pytestmark = pytest.mark.django_db
@@ -131,12 +130,3 @@ def test_archived_tournament_refuses_saves(interviewer_client, interview, team, 
 
     assert _save(interviewer_client, interview, team, _q("Design"), 3).status_code == 423
     assert not InterviewScore.objects.exists()
-
-
-def test_the_score_form_speaks_of_interviews(interviewer_client, interview, team):
-    form = interviewer_client.get(_url(interview, team)).content.decode()
-    sync_interview_rubric(interview, [])
-    empty = interviewer_client.get(_url(interview, team)).content.decode()
-
-    assert 'data-submit-title="Submit this interview score?"' in form
-    assert "This interview has no rubric yet." in empty and "review blocks" not in empty

@@ -3,26 +3,7 @@
 import factory
 from django.utils import timezone
 
-#: A two-block rubric tree (the payload of ``sync_interview_rubric``): 6 + 6 + 10 = 22 points.
-RUBRIC = [
-    {
-        "client_key": "robot",
-        "title": "Robot",
-        "weight": 1,
-        "questions": [
-            {"client_key": "design", "title": "Design", "scale_least": 1, "scale_most": 6},
-            {"client_key": "code", "title": "Code", "scale_least": 1, "scale_most": 6},
-        ],
-    },
-    {
-        "client_key": "team",
-        "title": "Team",
-        "weight": 1,
-        "questions": [
-            {"client_key": "teamwork", "title": "Teamwork", "scale_least": 0, "scale_most": 10},
-        ],
-    },
-]
+from interviews.management.commands.seed_interviews_demo import RUBRIC  # 6 + 6 + 10 = 22 points
 
 
 class InterviewTemplateFactory(factory.django.DjangoModelFactory):
@@ -49,17 +30,6 @@ class InterviewFactory(factory.django.DjangoModelFactory):
         interview = super()._create(model_class, *args, **kwargs)
         sync_interview_rubric(interview, rubric)
         return interview
-
-
-class InterviewAssignmentFactory(factory.django.DjangoModelFactory):
-    class Meta:
-        model = "interviews.InterviewAssignment"
-
-    interview = factory.SubFactory(InterviewFactory)
-    team = factory.SubFactory(
-        "core.tests.factories.TeamFactory", league=factory.SelfAttribute("..interview.league")
-    )
-    interviewer = factory.SubFactory("core.tests.factories.UserFactory")
 
 
 def interviewer_user(tournament, sport="soccer"):

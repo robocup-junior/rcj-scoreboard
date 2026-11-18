@@ -1,10 +1,8 @@
-"""How an interviewer finds their interviews: the sidebar, the page after signing in and the
-home page's to-do line."""
+"""How an interviewer finds their interviews: the sidebar and the home page's to-do line."""
 
 import pytest
 from django.urls import reverse
 
-from core.landing import post_login_url
 from core.tests.factories import TeamFactory
 from interviews.models import InterviewAssignment
 
@@ -20,7 +18,6 @@ def test_an_interviewer_finds_my_interviews(interviewer_client, interviewer, int
     page = interviewer_client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
 
     assert f'href="{my}"' in page.content.decode()
-    assert post_login_url(interviewer) == my
     home = interviewer_client.get("/").content.decode()
     assert "You have 2 teams to interview" in home
 

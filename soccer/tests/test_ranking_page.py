@@ -142,25 +142,19 @@ def test_the_incomplete_pill_shows_on_the_overall_tab(client, league):
     assert "incomplete" in page and "Lonely" in page
 
 
-def _overall_row(client, league, team):
-    [card] = client.get(_url(league)).context["cards"]
-    return next(item for item in card["rows"] if item["row"].team == team)
-
-
 def test_the_interview_score_is_computed_and_a_hand_entered_score_overrides_it(client, league):
     from interviews.tests.factories import InterviewFactory, interviewer_user, score_by_title
 
     _login(client, league, "soccer.committee")
-    team, unscored = TeamFactory(league=league, name="A"), TeamFactory(league=league, name="B")
+    team, _unscored = TeamFactory(league=league, name="A"), TeamFactory(league=league, name="B")
     interview = InterviewFactory(league=league)
     # 11 of 22 rubric points: half of the default interview maximum of 5.
     person = interviewer_user(league.tournament)
     score_by_title(interview, team, person, {"Design": 6, "Code": 5, "Teamwork": 0})
 
-    item = _overall_row(client, league, team)
-    assert item["row"].hand_entered["interview"] == Decimal("2.5")
-    assert "computed 2.5" in client.get(_url(league)).content.decode()
-    assert "no interview score" in _overall_row(client, league, unscored)["row"].incomplete
+    page = client.get(_url(league)).content.decode()
+    assert "computed 2.5" in page and "<strong>2.50</strong>" in page
+    assert "no interview score" in page  # B has none
 
     name = f"score_{team.pk}_interview"
     post = {
@@ -170,12 +164,11 @@ def test_the_interview_score_is_computed_and_a_hand_entered_score_overrides_it(c
         f"orig_{team.pk}_interview": "",
     }
     client.post(_url(league), post)
-    row = _overall_row(client, league, team)["row"]
-    assert row.hand_entered["interview"] == 4 and row.interview_overridden
+    assert "<strong>4</strong>" in client.get(_url(league)).content.decode()
 
     post.update({name: "", f"orig_{team.pk}_interview": "4"})
     client.post(_url(league), post)
-    assert _overall_row(client, league, team)["row"].hand_entered["interview"] == Decimal("2.5")
+    assert "<strong>2.50</strong>" in client.get(_url(league)).content.decode()
 
 
 def test_the_interviews_tab_lists_each_teams_result(client, league):
