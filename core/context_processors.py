@@ -27,7 +27,13 @@ from core.models import (
 )
 from core.nav_sections import SHARED_NAMESPACES, resolve_section
 from core.roles import Cap
-from core.scopes import is_linked_referee, staff_snapshot, tournaments_visible_to
+from core.scopes import (
+    is_below_committee,
+    is_linked_referee,
+    staff_snapshot,
+    tournaments_visible_to,
+    user_is_committee_anywhere,
+)
 from core.sports import STAGES_PREFETCH, page_sport, sport_tree
 from inspection.nav import sports_holding
 
@@ -53,6 +59,10 @@ _EMPTY_NAV = {
     # A staff seat here (admin, host, a role grant or a reviewer row): only they see the admin
     # sidebar (VA-01). Applicants, team contacts and the public see their own pages only.
     "nav_is_staff": False,
+    # Below the committee here: the sidebar shows the Dashboard and the own-role entries only.
+    "nav_low_role": False,
+    # Home without the sidebar, for people below the committee everywhere.
+    "nav_hide_sidebar": False,
     # Volunteer requests waiting for a decision, for the Volunteer Accounts entry (VA-02).
     "nav_request_count": 0,
     "nav_draft_count": 0,
@@ -216,6 +226,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
         "nav_caps": snapshot.caps(),
         "nav_is_host": snapshot.everything,
         "nav_is_staff": snapshot.has_role,
+        "nav_low_role": is_below_committee(snapshot),
         "nav_request_count": (
             VolunteerRequest.objects.filter(
                 tournament__slug=slug, status=VolunteerRequest.Status.PENDING
@@ -259,6 +270,8 @@ def nav(request):
     if user is not None and user.is_authenticated:
         is_region_admin = RegionAdmin.objects.filter(user=user).exists()
         ctx.update(_account_context(user, is_region_admin))
+        if getattr(match, "view_name", None) == "core:home":
+            ctx["nav_hide_sidebar"] = not user_is_committee_anywhere(user)
     if staff_shell and user is not None and user.is_authenticated:
         tournament_ctx, league, section = _tournament_context(
             user, slug, is_region_admin, request, match

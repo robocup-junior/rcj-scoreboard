@@ -67,20 +67,23 @@ class TestHomeView:
         assert f'/accounts/login/?next={url}"'.encode() in client.get(url).content
 
 
-FINDER = b"Find your team's schedule"
-STAFF_KINDS = [
+FINDER = b"Find your team"
+COMMITTEE_KINDS = [
     "host",
     "region_admin",
     "superuser",
+    *(key for key, role in ROLES.items() if role.committee),
+]
+BELOW_COMMITTEE_KINDS = [
     "scorer",
-    *ROLES,
+    *(key for key, role in ROLES.items() if not role.committee),
     "reviewer_row",
     "referee",
 ]
 
 
 class TestScheduleFinder:
-    """#384: the finder is for teams and visitors; staff use the Teams lists instead."""
+    """#384: committee and hosts use the Teams lists; visitors and helpers get the finder."""
 
     @pytest.fixture(autouse=True)
     def team(self, tournament):
@@ -88,20 +91,16 @@ class TestScheduleFinder:
         LeagueFactory(tournament=tournament, league_type="rescue", abbrev="RL")
         return TeamFactory(league=LeagueFactory(tournament=tournament, abbrev="SC"))
 
-    @pytest.mark.parametrize("role", STAFF_KINDS)
-    def test_staff_do_not_see_the_finder(self, client_for, public_tournament, role):
+    @pytest.mark.parametrize("role", COMMITTEE_KINDS)
+    def test_committee_do_not_see_the_finder(self, client_for, public_tournament, role):
         response = client_for(role).get(f"/t/{public_tournament.slug}/")
         assert response.status_code == 200
         assert FINDER not in response.content
         assert not response.context["schedule_teams"]
 
-    def test_linked_volunteer_does_not_see_the_finder(self, client, public_tournament):
-        user = UserFactory()
-        VolunteerFactory(tournament=public_tournament, user=user)
-        client.force_login(user)
-        response = client.get(f"/t/{public_tournament.slug}/")
-        assert FINDER not in response.content
-        assert not response.context["schedule_teams"]
+    @pytest.mark.parametrize("role", BELOW_COMMITTEE_KINDS)
+    def test_helpers_below_the_committee_see_the_finder(self, client_for, public_tournament, role):
+        assert FINDER in client_for(role).get(f"/t/{public_tournament.slug}/").content
 
     def test_volunteer_linked_elsewhere_sees_the_finder(self, client, public_tournament):
         user = UserFactory()

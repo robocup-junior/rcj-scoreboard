@@ -173,7 +173,7 @@ def test_anonymous_shell_has_no_sidebar_or_drawer(client):
 
 
 def test_authenticated_shell_has_drawer_hooks(client):
-    client.force_login(UserFactory())
+    client.force_login(UserFactory(is_superuser=True))
     html = client.get(HOME).content.decode()
     for marker in (
         'class="nav-toggle"',
