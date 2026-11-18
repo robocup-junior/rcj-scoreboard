@@ -1225,6 +1225,21 @@ def _set_links(event, data, *, creating):
     for name in _LINKS:
         if name in data:
             getattr(event, name).set(data[name])
+    if "staff_roles" in data:
+        _set_roles(event, data["staff_roles"])
+
+
+def _set_roles(event, roles: dict) -> None:
+    """Each linked person's role on the item (``{"user:<id>": role}``; anyone else is a named
+    person without a seat, role ""). A changed role is its own audited row update."""
+    for name, kind in (("staff_users", "user"), ("staff_referees", "referee")):
+        through = getattr(TeamEvent, name).through
+        column = "user_id" if kind == "user" else "referee_id"
+        for row in through.objects.filter(teamevent=event):
+            role = roles.get(f"{kind}:{getattr(row, column)}", "")
+            if row.role != role:
+                row.role = role
+                row.save(update_fields=["role"])
 
 
 def set_cancelled(tournament, event: TeamEvent, *, cancelled: bool) -> TeamEvent:

@@ -897,6 +897,14 @@ class TeamEventPublishView(_EventAccessMixin, View):
 # --- Event categories (P-C2, AUD-2 a) ---------------------------------------------------
 
 
+def _posted_needs(post, label_name, count_name):
+    """The ``(label, count)`` rows of one category's People needed cell; ``None`` when the
+    cell was not on the page (a built-in category without one keeps its needs)."""
+    if label_name not in post:
+        return None
+    return list(zip(post.getlist(label_name), post.getlist(count_name), strict=False))
+
+
 def _reminder_text(rule) -> str:
     from core import reminders
 
@@ -973,6 +981,7 @@ class EventCategoriesView(_EventAccessMixin, TemplateView):
                         who=post.getlist(f"who_{row.pk}"),
                         scheduling=post.get(f"scheduling_{row.pk}", ""),
                         public=post.get(f"public_{row.pk}") == "1",
+                        needs=_posted_needs(post, f"need_label_{row.pk}", f"need_count_{row.pk}"),
                     )
                 if post.get("new_label", "").strip():
                     cats.add_category(
@@ -982,6 +991,7 @@ class EventCategoriesView(_EventAccessMixin, TemplateView):
                         who=post.getlist("new_who"),
                         scheduling=post.get("new_scheduling", ""),
                         public=post.get("new_public") == "1",
+                        needs=_posted_needs(post, "new_need_label", "new_need_count") or (),
                     )
         except cats.CategoryError as exc:
             return self.render_to_response(

@@ -18,6 +18,8 @@ lock; the model only holds the rules that hold for every row.
 import datetime
 import threading
 
+from auditlog.models import LogEntry
+from auditlog.receivers import check_disable
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
@@ -25,6 +27,7 @@ from django.db.models.signals import m2m_changed, post_delete, pre_delete
 from django.dispatch import receiver
 
 from core.audience import effective as audience_effective
+from core.audit import created_changes, log_bulk, not_yet_logged
 from core.models import Field, League, Team, Tournament
 
 KIND_VALUES = [
@@ -90,6 +93,12 @@ class EventCategory(models.Model):
     )
     default_scheduling = models.CharField(max_length=5, blank=True, default="")
     default_public = models.BooleanField(default=False)
+    needs = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='Who an item of this category needs, as [{"role", "label", "count"}] '
+        "(core.people): the role key, how it is shown, and how many.",
+    )
 
     class Meta:
         verbose_name = "calendar item category"
@@ -208,15 +217,19 @@ class TeamEvent(models.Model):
         blank=True,
         help_text="Where the grid restarts. Only with a custom restart.",
     )
-    # The people running the event are linked records, so it shows on their own schedule.
+    # The people running the event are linked records, so it shows on their own schedule. Each
+    # link carries the person's role on the item (core.people); "" is a named person without a
+    # seat (shown as Staff).
     staff_referees = models.ManyToManyField(
         "soccer.Referee",
+        through="TeamEventReferee",
         blank=True,
         related_name="team_events",
         help_text="Referees running this calendar item. It appears on their schedule.",
     )
     staff_users = models.ManyToManyField(
         settings.AUTH_USER_MODEL,
+        through="TeamEventUser",
         blank=True,
         related_name="team_events",
         help_text="Other people with an account who run this calendar item. It appears on their schedule.",
@@ -493,6 +506,52 @@ class TeamEvent(models.Model):
             errors["custom_start"] = "Only a custom restart has a start time."
         if errors:
             raise ValidationError(errors)
+
+
+class TeamEventReferee(models.Model):
+    """A referee running a calendar item, with their role on it (``TeamEvent.staff_referees``).
+    The table is the one the plain link used (migration ``core/0078``)."""
+
+    teamevent = models.ForeignKey(TeamEvent, on_delete=models.CASCADE)
+    referee = models.ForeignKey("soccer.Referee", on_delete=models.CASCADE)
+    role = models.CharField(max_length=60, blank=True, default="")
+
+    class Meta:
+        db_table = "core_teamevent_staff_referees"
+        unique_together = [("teamevent", "referee")]
+
+    def __str__(self):
+        return f"{self.referee} @ {self.teamevent} ({self.role or 'staff'})"
+
+
+class TeamEventUser(models.Model):
+    """A person with an account running a calendar item, with their role on it
+    (``TeamEvent.staff_users``). The table is the one the plain link used."""
+
+    teamevent = models.ForeignKey(TeamEvent, on_delete=models.CASCADE)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    role = models.CharField(max_length=60, blank=True, default="")
+
+    class Meta:
+        db_table = "core_teamevent_staff_users"
+        unique_together = [("teamevent", "user")]
+
+    def __str__(self):
+        return f"{self.user} @ {self.teamevent} ({self.role or 'staff'})"
+
+
+@receiver(m2m_changed, sender=TeamEventReferee, dispatch_uid="core.seat_rows_created.referee")
+@receiver(m2m_changed, sender=TeamEventUser, dispatch_uid="core.seat_rows_created.user")
+@check_disable
+def _log_new_seats(sender, instance, action, reverse, pk_set, **kwargs):
+    """``add()`` / ``set()`` insert seat rows in bulk, past auditlog's signals: each gets its
+    CREATE entry here. ``remove()`` / ``clear()`` delete row by row and are logged as deletes."""
+    if action != "post_add" or not pk_set:
+        return
+    person = "referee_id" if sender is TeamEventReferee else "user_id"
+    mine, theirs = (person, "teamevent_id") if reverse else ("teamevent_id", person)
+    rows = sender.objects.filter(**{mine: instance.pk, f"{theirs}__in": pk_set})
+    log_bulk(not_yet_logged(rows), action=LogEntry.Action.CREATE, changes_for=created_changes)
 
 
 @receiver(m2m_changed, sender=TeamEvent.leagues.through)

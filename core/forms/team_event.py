@@ -8,6 +8,7 @@ from django import forms
 from django.urls import reverse
 
 from core import audience as audience_module
+from core import people
 from core.event_categories import categories_of, default_scheduling
 from core.forms.audience import AudienceField
 from core.forms.datetime import TournamentDateTimeField
@@ -109,7 +110,146 @@ def _category_choices(tournament, *, venue=True, keep=None):
     return choices
 
 
-class _EventFields(_EventFormBase):
+def _values(data, name) -> list:
+    """A posted list from a ``QueryDict`` or a plain dict (tests, callers in code)."""
+    if hasattr(data, "getlist"):
+        return list(data.getlist(name))
+    value = data.get(name, [])
+    return list(value) if isinstance(value, list | tuple) else [value]
+
+
+class _PeopleRows:
+    """The People rows (#553): one picker per seat the first category needs, then "Add person"
+    rows (any role, anyone holding it). Posted as parallel ``person_role`` / ``person`` lists
+    with ``people_present``; an empty seat is allowed and shows as missing. The people picked
+    are named in the audience (they have the item on their schedule) and carry their role
+    (``staff_roles`` in the service data)."""
+
+    def _setup_people(self, event=None):
+        tournament = self.tournament
+        self.people_needs = {
+            c.key: people.needs_of(c) for c in categories_of(tournament, for_events=True)
+        }
+        roles = {}
+        for needs in self.people_needs.values():
+            for need in needs:
+                roles.setdefault(need["role"], need["label"])
+        for role, label in people.any_role(tournament):
+            roles.setdefault(role, label)
+        self.people_role_choices = list(roles.items())
+        self.people_offers = people.offers(tournament, roles)
+        self.people = None
+        self.people_initial = []
+        if event is not None and event.pk:
+            seated = [
+                (role, person)
+                for role, person in people.event_people(tournament, [event.pk])[event.pk]
+                if role
+            ]
+            self.people_initial = [(role, person.key) for role, person in seated]
+            if not self.is_bound and self.initial.get("audience") is not None:
+                # The seated people are edited in their rows, not in the audience tree.
+                self.initial["audience"] = people.without_people(
+                    self.initial["audience"], [key for _role, key in self.people_initial]
+                )
+
+    def _posted_people(self) -> list[tuple[str, str]]:
+        return list(
+            zip(_values(self.data, "person_role"), _values(self.data, "person"), strict=False)
+        )
+
+    def _clean_people(self):
+        if "people_present" not in self.data:
+            return
+        labels = dict(self.people_role_choices)
+        everyone = {p.key: p for offered in self.people_offers.values() for p in offered}
+        picked, seen = [], set()
+        for role, key in self._posted_people():
+            if not key:
+                continue
+            name = everyone[key].name if key in everyone else "That person"
+            if role not in self.people_offers:
+                self.add_error(None, f"Choose the role of {name}.")
+                continue
+            offered = {p.key: p for p in self.people_offers[role]}
+            if key not in offered:
+                self.add_error(None, f"{name} does not hold the role {labels[role]}.")
+                continue
+            if key in seen:
+                self.add_error(None, f"{name} is picked twice.")
+                continue
+            seen.add(key)
+            picked.append((role, offered[key]))
+        self.people = picked
+
+    def _with_people(self, data: dict) -> dict:
+        if self.people is None:
+            return data
+        data["audience"] = people.with_people(data["audience"], [p for _r, p in self.people])
+        data["staff_roles"] = {p.key: role for role, p in self.people}
+        return data
+
+    def _active_category(self) -> str:
+        if self.is_bound:
+            ticked = _values(self.data, "categories")
+            order = [k for k, _ in self.fields["categories"].choices]
+            ticked.sort(key=lambda k: order.index(k) if k in order else len(order))
+            primary = getattr(self.event, "kind", None)
+            if primary in ticked:
+                return primary
+            return ticked[0] if ticked else ""
+        initial = self.initial.get("categories") or self.fields["categories"].initial or []
+        return initial[0] if initial else ""
+
+    def people_view(self) -> dict:
+        """What the template draws: a block of seats per category with needs (the first
+        category's shown), the extra rows, the role choices and everyone offered."""
+        active = self._active_category()
+        picked = self._posted_people() if self.is_bound else list(self.people_initial)
+        extras = [(role, key) for role, key in picked if key]
+        blocks = []
+        for key, needs in self.people_needs.items():
+            if not needs:
+                continue
+            seats = []
+            for need in needs:
+                for n in range(need["count"]):
+                    value = ""
+                    if key == active:
+                        for i, (role, person) in enumerate(extras):
+                            if role == need["role"]:
+                                value = person
+                                del extras[i]
+                                break
+                    label = need["label"] if need["count"] == 1 else f"{need['label']} {n + 1}"
+                    seats.append(
+                        {
+                            "role": need["role"],
+                            "label": label,
+                            "options": self.people_offers.get(need["role"], []),
+                            "value": value,
+                        }
+                    )
+            blocks.append({"key": key, "active": key == active, "seats": seats})
+        roles_of: dict[str, list[str]] = {}
+        names = {}
+        for role, offered in self.people_offers.items():
+            for person in offered:
+                roles_of.setdefault(person.key, []).append(role)
+                names[person.key] = person.name
+        everyone = sorted(
+            ({"key": k, "name": names[k], "roles": " ".join(r)} for k, r in roles_of.items()),
+            key=lambda p: (p["name"].lower(), p["key"]),
+        )
+        return {
+            "blocks": blocks,
+            "extras": [{"role": role, "value": key} for role, key in extras],
+            "roles": self.people_role_choices,
+            "everyone": everyone,
+        }
+
+
+class _EventFields(_PeopleRows, _EventFormBase):
     """The fields of one event, shared by the Add events screen and the edit screen (the same
     screen with one item)."""
 
@@ -198,11 +338,13 @@ class EditEventForm(_EventFields):
         )
         self.item = None
         self.reminder_rows = None
+        self._setup_people(event)
 
     def clean(self):
         cleaned = super().clean()
         kind = _set_categories(self, cleaned)
         _check_scope_for(self, cleaned)
+        self._clean_people()
         from core import event_plan
 
         raw = cleaned.get("items_json") or ""
@@ -261,7 +403,7 @@ class EditEventForm(_EventFields):
         tables = list(self.cleaned_data.get("tables") or [])
         data["fields"] = tables
         data["starts_at"], data["ends_at"] = self.item["start"], self.item["end"]
-        return data
+        return self._with_people(data)
 
 
 class AddEventsForm(_EventFields):
@@ -307,11 +449,13 @@ class AddEventsForm(_EventFields):
             {c.key: c.default_scheduling for c in categories_of(tournament)}
         )
         self.items = []
+        self._setup_people()
 
     def clean(self):
         cleaned = super().clean()
         _set_categories(self, cleaned)
         _check_scope_for(self, cleaned)
+        self._clean_people()
         if cleaned.get("when") == "multiple" and not cleaned.get("instances"):
             self.add_error("instances", "How many instances?")
         if cleaned.get("kind") in VENUE_KINDS:
@@ -355,4 +499,4 @@ class AddEventsForm(_EventFields):
         )
         if "public_present" in self.data:
             data["public"] = bool(c.get("public"))
-        return data
+        return self._with_people(data)

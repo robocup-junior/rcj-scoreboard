@@ -1,0 +1,302 @@
+"""People with roles on every calendar item (#553): a category says who it needs, the form offers
+one picker per seat with the people holding that role, the calendar shows who is on an item and
+who is missing, and a run gets its judge."""
+
+import datetime
+import json
+import re
+import zoneinfo
+
+import pytest
+from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
+from django.test import Client
+from django.urls import reverse
+
+from core.models import EventCategory, TeamEvent
+from core.publish_state import set_published
+from core.tests.factories import (
+    UserFactory,
+    VolunteerAssignmentFactory,
+    VolunteerFactory,
+    VolunteerRoleFactory,
+)
+from rescue.models import RunPerson
+from rescue.tests.factories import RescueRunFactory
+from rescue.tests.test_views import _run_stage
+from tests.helpers import make_caller
+
+pytestmark = pytest.mark.django_db
+
+
+def _url(name, tournament, **kwargs):
+    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
+
+
+def _volunteer(tournament, first, last, role_name=None, **kwargs):
+    volunteer = VolunteerFactory(
+        tournament=tournament, first_name=first, last_name=last, user=UserFactory(), **kwargs
+    )
+    if role_name:
+        role = VolunteerRoleFactory(tournament=tournament, name=role_name)
+        VolunteerAssignmentFactory(volunteer=volunteer, role=role)
+    return volunteer
+
+
+def _seat(html, key, n):
+    """The option names of seat ``n`` of the category ``key`` on the form."""
+    found = re.search(rf'<select[^>]*id="seat-{key}-{n}"[^>]*>(.*?)</select>', html, re.S)
+    assert found, f"no seat {n} for {key}"
+    return re.findall(r"<option[^>]*>([^<]*)</option>", found.group(1))
+
+
+def _need_interviewers(client, tournament, key, count):
+    category = EventCategory.objects.get(tournament=tournament, key=key)
+    response = client.post(
+        _url("event_categories", tournament),
+        {
+            f"label_{category.pk}": category.label,
+            f"need_label_{category.pk}": ["Interviewer", ""],
+            f"need_count_{category.pk}": [str(count), ""],
+        },
+    )
+    assert response.status_code == 302
+    return category
+
+
+def _add(client, tournament, people, key="presentation", **extra):
+    day = tournament.start_date.isoformat()
+    item = {"start": f"{day}T10:00", "end": f"{day}T10:30", "tables": []}
+    return client.post(
+        _url("team_event_create", tournament),
+        {
+            "name": "Talk",
+            "categories": [key],
+            "when": "once",
+            "length": 30,
+            "audience": ["everyone"],
+            "items_json": json.dumps([item]),
+            "people_present": "1",
+            "person_role": [role for role, _key in people],
+            "person": [person for _role, person in people],
+            **extra,
+        },
+    )
+
+
+def _item(client, tournament, name="Talk"):
+    data = client.get(_url("calendar_data", tournament)).json()
+    return next(e for e in data["events"] if e["name"] == name)
+
+
+def test_a_category_needing_two_interviewers_offers_two_seats_of_interviewers(
+    host_client, tournament
+):
+    ida = _volunteer(tournament, "Ida", "Asker", "Interviewer")
+    _volunteer(tournament, "Uwe", "Usher", "Usher")
+    category = _need_interviewers(host_client, tournament, "presentation", 2)
+    category.refresh_from_db()
+    assert category.needs == [{"role": "interviewer", "label": "Interviewer", "count": 2}]
+    page = host_client.get(_url("event_categories", tournament)).content.decode()
+    assert 'value="Interviewer"' in page
+
+    html = host_client.get(_url("team_event_create", tournament) + "?kind=presentation")
+    html = html.content.decode()
+    for n in (1, 2):
+        assert _seat(html, "presentation", n) == ["Nobody yet", "Ida Asker"]
+    assert "Interviewer 1" in html and "Interviewer 2" in html
+
+    response = _add(
+        host_client, tournament, [("interviewer", f"user:{ida.user_id}"), ("interviewer", "")]
+    )
+    assert response.status_code == 302
+    item = _item(host_client, tournament)
+    assert item["people"] == [
+        {"role": "interviewer", "label": "Interviewer", "names": ["Ida Asker"], "missing": 1}
+    ]
+    event = TeamEvent.objects.get()
+    assert list(event.staff_users.all()) == [ida.user]
+    assert event.audience["people"] == [ida.user_id]  # it is on her schedule
+
+
+def test_someone_without_the_role_cannot_take_the_seat(host_client, tournament):
+    usher = _volunteer(tournament, "Uwe", "Usher", "Usher")
+    _need_interviewers(host_client, tournament, "presentation", 1)
+    response = _add(host_client, tournament, [("interviewer", f"user:{usher.user_id}")])
+    assert response.status_code == 400
+    assert "Uwe Usher does not hold the role Interviewer" in response.content.decode()
+    assert not TeamEvent.objects.exists()
+
+
+def test_an_added_person_keeps_their_role_and_an_edit_frees_the_seat(host_client, tournament):
+    ida = _volunteer(tournament, "Ida", "Asker", "Interviewer")
+    usher = _volunteer(tournament, "Uwe", "Usher", "Usher")
+    assert (
+        _add(
+            host_client,
+            tournament,
+            [("interviewer", f"user:{ida.user_id}"), ("usher", f"user:{usher.user_id}")],
+            key="interview",
+        ).status_code
+        == 302
+    )
+    event = TeamEvent.objects.get()
+    assert _item(host_client, tournament)["people"] == [
+        {"role": "interviewer", "label": "Interviewer", "names": ["Ida Asker"], "missing": 1},
+        {"role": "usher", "label": "Usher", "names": ["Uwe Usher"], "missing": 0},
+    ]
+
+    edit_url = _url("team_event_edit", tournament, pk=event.pk)
+    page = host_client.get(edit_url)
+    html = page.content.decode()
+    # The seated people are in their rows, not in the audience tree.
+    assert page.context["form"].initial["audience"]["people"] == []
+    assert re.search(rf'<option value="user:{ida.user_id}" selected>Ida Asker', html)
+
+    day = tournament.start_date.isoformat()
+    response = host_client.post(
+        edit_url,
+        {
+            "name": "Talk",
+            "categories": ["interview"],
+            "audience": ["everyone"],
+            "items_json": json.dumps(
+                [{"start": f"{day}T10:00", "end": f"{day}T10:30", "tables": []}]
+            ),
+            "people_present": "1",
+            "person_role": ["interviewer", "interviewer"],
+            "person": ["", f"user:{ida.user_id}"],
+        },
+    )
+    assert response.status_code == 302, response.content.decode()[:2000]
+    assert _item(host_client, tournament)["people"] == [
+        {"role": "interviewer", "label": "Interviewer", "names": ["Ida Asker"], "missing": 1},
+    ]
+    assert list(TeamEvent.objects.get().staff_users.all()) == [ida.user]
+
+
+def test_a_published_item_shows_the_missing_seat_to_viewers_without_drafts(host_client, tournament):
+    ida = _volunteer(tournament, "Ida", "Asker", "Interviewer")
+    assert (
+        _add(
+            host_client, tournament, [("interviewer", f"user:{ida.user_id}")], key="interview"
+        ).status_code
+        == 302
+    )
+    set_published(list(TeamEvent.objects.all()), "publish")
+    viewer = Client()
+    viewer.force_login(make_caller("scorer", tournament))  # sees the schedule, edits nothing
+    assert _item(viewer, tournament)["people"] == [
+        {"role": "interviewer", "label": "Interviewer", "names": ["Ida Asker"], "missing": 1}
+    ]
+    assert viewer.get(_url("team_event_create", tournament)).status_code == 403
+
+
+def test_a_run_gets_its_judge_from_the_rescue_judges(host_client, tournament):
+    judge = _volunteer(tournament, "Jo", "Judge", staff_roles=["rescue.judge"])
+    _volunteer(tournament, "Nils", "Nojudge", "Usher")
+    stage = _run_stage(tournament)
+    start = datetime.datetime.combine(
+        tournament.start_date, datetime.time(9), tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
+    )
+    run = RescueRunFactory(stage=stage, start_time=start)
+    url = reverse(
+        "rescue:stage_run_edit",
+        kwargs={
+            "slug": tournament.slug,
+            "abbrev": stage.league.abbrev,
+            "pk": stage.pk,
+            "run_pk": run.pk,
+        },
+    )
+    page = host_client.get(url)
+    choices = dict(page.context["form"].fields["judge"].choices)
+    assert choices[f"user:{judge.user_id}"] == "Jo Judge"
+    assert "Nils Nojudge" not in choices.values()
+
+    response = host_client.post(
+        url,
+        {
+            "field": run.field_id,
+            "map": run.map_id,
+            "start_time": start.strftime("%Y-%m-%d %H:%M"),
+            "status": run.status,
+            "score": 0,
+            "time_seconds": 0,
+            "adjustment": 0,
+            "judge": f"user:{judge.user_id}",
+            "version": page.context["run_version"],
+        },
+    )
+    assert response.status_code == 302
+    assert list(RunPerson.objects.values_list("run_id", "user_id", "role")) == [
+        (run.pk, judge.user_id, "rescue.judge")
+    ]
+    data = host_client.get(_url("calendar_data", tournament)).json()
+    shown = next(m for m in data["matches"] if m["kind"] == "run" and m["id"] == run.pk)
+    assert shown["people"] == [
+        {"role": "rescue.judge", "label": "Judge", "names": ["Jo Judge"], "missing": 0}
+    ]
+
+
+BEFORE = [("core", "0077_teamevent_place_rooms")]
+AFTER = [("core", "0078_people_roles")]
+
+
+def _migrate(targets):
+    executor = MigrationExecutor(connection)
+    executor.loader.build_graph()
+    executor.migrate(targets)
+    return executor.loader.project_state(targets).apps
+
+
+@pytest.mark.django_db(transaction=True)
+class TestMigrationPeopleRoles:
+    @pytest.fixture
+    def old_apps(self):
+        apps = _migrate(BEFORE)
+        yield apps
+        executor = MigrationExecutor(connection)
+        _migrate(executor.loader.graph.leaf_nodes())
+
+    def test_staff_links_survive_as_staff_and_interviews_need_two_interviewers(self, old_apps):
+        Tournament = old_apps.get_model("core", "Tournament")
+        User = old_apps.get_model("core", "User")
+        Category = old_apps.get_model("core", "EventCategory")
+        OldEvent = old_apps.get_model("core", "TeamEvent")
+        day = datetime.date(2030, 3, 14)
+        tournament = Tournament.objects.create(
+            name="T", slug="t-people", region="germany", start_date=day, end_date=day
+        )
+        Category.objects.create(tournament=tournament, key="interview", label="Interview")
+        Category.objects.create(tournament=tournament, key="other", label="Other")
+        user = User.objects.create(email="staff@example.test")
+        start = datetime.datetime(2030, 3, 14, 10, tzinfo=datetime.UTC)
+        event = OldEvent.objects.create(
+            tournament=tournament,
+            name="Jury",
+            starts_at=start,
+            ends_at=start + datetime.timedelta(minutes=30),
+        )
+        event.staff_users.add(user)
+
+        new_apps = _migrate(AFTER)
+
+        Through = new_apps.get_model("core", "TeamEventUser")
+        assert list(Through.objects.values_list("teamevent_id", "user_id", "role")) == [
+            (event.pk, user.pk, "")
+        ]
+        needs = dict(
+            new_apps.get_model("core", "EventCategory")
+            .objects.filter(tournament_id=tournament.pk)
+            .values_list("key", "needs")
+        )
+        assert needs == {
+            "interview": [{"role": "interviewer", "label": "Interviewer", "count": 2}],
+            "other": [],
+        }
+
+        old = _migrate(BEFORE)
+        assert list(
+            old.get_model("core", "TeamEvent").objects.get(pk=event.pk).staff_users.all()
+        ) == [old.get_model("core", "User").objects.get(pk=user.pk)]

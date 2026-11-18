@@ -10,7 +10,7 @@
   <div class="table-responsive">
   <table class="table table-sm align-middle" aria-label="Calendar item categories">
     <thead>
-      <tr><th>Label</th><th>Color</th><th>Default audience</th><th>Scheduling</th><th>Public</th><th class="text-end">Items</th><th>Reminders</th><th></th></tr>
+      <tr><th>Label</th><th>Color</th><th>Default audience</th><th>Scheduling</th><th>Public</th><th>People needed</th><th class="text-end">Items</th><th>Reminders</th><th></th></tr>
     </thead>
     <tbody>
       {% for row in rows %}
@@ -37,6 +37,24 @@
             </select>
           </td>
           <td><input type="checkbox" name="public_{{ c.pk }}" value="1" aria-label="{{ c.label }} is public"{% if c.default_public %} checked{% endif %}{% if not can_edit %} disabled{% endif %}></td>
+          <td>
+            {% if c.key == "match" %}<span class="small text-muted">Referees: the league's setting</span>
+            {% elif c.key == "shift" %}<span class="small text-muted">none</span>
+            {% elif can_edit %}
+              {% for need in c.needs %}
+                <div class="d-flex gap-1 mb-1">
+                  <input class="form-control form-control-sm" name="need_label_{{ c.pk }}" value="{{ need.label }}" maxlength="60" aria-label="Role needed for {{ c.label }}">
+                  <input class="form-control form-control-sm" style="width:4.5em" type="number" min="0" max="20" name="need_count_{{ c.pk }}" value="{{ need.count }}" aria-label="How many {{ need.label }} for {{ c.label }}">
+                </div>
+              {% endfor %}
+              <div class="d-flex gap-1">
+                <input class="form-control form-control-sm" name="need_label_{{ c.pk }}" value="" maxlength="60" placeholder="Add a role, e.g. Interviewer" aria-label="New role needed for {{ c.label }}">
+                <input class="form-control form-control-sm" style="width:4.5em" type="number" min="0" max="20" name="need_count_{{ c.pk }}" value="" aria-label="How many of the new role for {{ c.label }}">
+              </div>
+            {% else %}
+              {% for need in c.needs %}{{ need.label }} &times; {{ need.count }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="text-muted">none</span>{% endfor %}
+            {% endif %}
+          </td>
           <td class="text-end">{{ row.count }}</td>
           <td>{% if row.reminders %}{{ row.reminders }}{% else %}<span class="text-muted">no reminders set</span>{% endif %}</td>
           <td>{% if can_edit and row.deletable %}<a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:event_category_delete' slug=tournament.slug pk=c.pk %}"
@@ -51,6 +69,10 @@
           <td>{% for w in who_values %}<label class="me-2 small"><input type="checkbox" name="new_who" value="{{ w }}"> {{ w }}</label>{% endfor %}</td>
           <td><select class="form-select form-select-sm" name="new_scheduling" aria-label="Scheduling of the new category">{% for value, label in scheduling_choices %}<option value="{{ value }}"{% if value == "" %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></td>
           <td><input type="checkbox" name="new_public" value="1" aria-label="The new category is public"></td>
+          <td><div class="d-flex gap-1">
+            <input class="form-control form-control-sm" name="new_need_label" value="" maxlength="60" placeholder="Role, e.g. Interviewer" aria-label="Role the new category needs">
+            <input class="form-control form-control-sm" style="width:4.5em" type="number" min="0" max="20" name="new_need_count" value="" aria-label="How many for the new category">
+          </div></td>
           <td></td><td></td><td></td>
         </tr>
       {% endif %}

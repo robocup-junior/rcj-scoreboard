@@ -15,6 +15,7 @@ Scope decisions (see the CMS migration plan, Phase 3a, Decisions D2/D3):
 
 import secrets
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
@@ -278,6 +279,28 @@ class RescueRun(models.Model):
                 raise ValidationError({"map": "Simulation runs have no map."})
 
 
+class RunPerson(models.Model):
+    """A person running a run, with their role on it (core.people): the judge, as a
+    ``soccer.MatchReferee`` is a match's referee. Picked on the run's edit form."""
+
+    run = models.ForeignKey(RescueRun, on_delete=models.CASCADE, related_name="people")
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="rescue_run_seats"
+    )
+    role = models.CharField(max_length=60, default="rescue.judge")
+
+    class Meta:
+        ordering = ["run", "role", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["run", "user", "role"], name="rescue_runperson_run_user_role_uniq"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user} @ {self.run} ({self.role})"
+
+
 class RescueRankingConfig(models.Model):
     """Per-stage run counting, set on the Ranking page's Runs tab: how many of a team's best
     runs count (``best_n``) and whether they are added up or averaged after normalizing per
@@ -314,5 +337,6 @@ for _model, _path in (
     (RescueRound, "tournament"),
     (RescueMap, "stage__league__tournament"),
     (RescueRun, "stage__league__tournament"),
+    (RunPerson, "run__stage__league__tournament"),
 ):
     audit_register(_model, tournament=_path)

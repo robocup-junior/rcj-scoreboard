@@ -5,6 +5,7 @@ import json
 from django import forms
 from django.core.exceptions import ValidationError
 
+from core import people
 from core.csv_import import JSON_NUL_ERROR, ParsedImport, contains_nul, decode_upload
 from core.forms.datetime import localize_datetime_fields
 from core.models import Field, Stage, Team
@@ -29,6 +30,7 @@ from rescue.models import (
     RescueRankingConfig,
     RescueRound,
     RescueRun,
+    RunPerson,
 )
 from rescue.schedule_generator import SCHEDULE_MODE_FIXED_MAP, SCHEDULE_MODE_SCRAMBLED
 
@@ -648,6 +650,11 @@ class RescueRunForm(forms.ModelForm):
 
     #: Read and shown in the tournament's timezone (see ``__init__``).
     start_time = forms.DateTimeField(required=False)
+    #: Who judges the run (``RunPerson``): the people holding the Rescue judge role.
+    judge = forms.ChoiceField(
+        required=False, label="Judge", help_text="People holding the Rescue judge role."
+    )
+    field_order = ["round", "team", "field", "judge"]
 
     class Meta:
         model = RescueRun
@@ -692,6 +699,23 @@ class RescueRunForm(forms.ModelForm):
             # carries no ``map`` field) -- drop the field entirely rather
             # than show an always-empty, always-irrelevant dropdown.
             del self.fields["map"]
+        self._setup_judge(tournament)
+
+    def _setup_judge(self, tournament):
+        self.judge_row = (
+            RunPerson.objects.filter(run=self.instance, role=people.JUDGE).first()
+            if self.instance.pk
+            else None
+        )
+        choices = [("", "Nobody yet")]
+        choices += [(p.key, p.name) for p in people.candidates(tournament, people.JUDGE)]
+        if self.judge_row is not None:
+            key = f"user:{self.judge_row.user_id}"
+            self.fields["judge"].initial = key
+            if key not in dict(choices):  # no longer holds the role: still shown as picked
+                name = people.user_names(tournament, [self.judge_row.user_id])
+                choices.append((key, name.get(self.judge_row.user_id, key)))
+        self.fields["judge"].choices = choices
 
     def clean(self):
         cleaned = super().clean()
@@ -712,7 +736,24 @@ class RescueRunForm(forms.ModelForm):
 
     def save(self, commit=True):
         self.instance.stage = self.stage
-        return super().save(commit=commit)
+        run = super().save(commit=commit)
+        if commit:
+            self.save_judge(run)
+        return run
+
+    def save_judge(self, run):
+        """The picked judge replaces the run's judge (a form without the field keeps it)."""
+        if self.add_prefix("judge") not in self.data:
+            return
+        found = people.split_key(self.cleaned_data.get("judge") or "")
+        want = found[1] if found else None
+        for row in RunPerson.objects.filter(run=run, role=people.JUDGE):
+            if row.user_id == want:
+                want = None
+            else:
+                row.delete()
+        if want is not None:
+            RunPerson.objects.create(run=run, user_id=want, role=people.JUDGE)
 
 
 #: Schedule-mode choices for the generator, matching the source CMS exactly

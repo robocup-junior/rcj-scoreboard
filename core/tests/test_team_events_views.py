@@ -255,11 +255,13 @@ def test_the_calendar_query_count_is_flat(
         event(tournament, teams=teams, name=f"E{index}")
     page = url("calendar", tournament) + "?view=list"
     host_client.get(page)  # warm caches
-    with django_assert_max_num_queries(61):  # 60 before the room column of the items
+    # 60 before the room column of the items; +3 for the people on every item (the seat rows of
+    # the items and the referees each match needs), constant in the number of items.
+    with django_assert_max_num_queries(64):
         host_client.get(page)
     for index in range(20):
         event(tournament, teams=teams, name=f"F{index}")
-    with django_assert_max_num_queries(61):
+    with django_assert_max_num_queries(64):
         host_client.get(page)
 
 

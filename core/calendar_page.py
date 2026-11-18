@@ -6,8 +6,10 @@ calendar. Nothing here writes; the moves go through ``core.views.calendar_api``.
 
 What the caller sees is cut to their leagues: a match, a run or a league needs
 ``Cap.SCHEDULE_VIEW`` in its league, an event shows when it is for the whole competition or for
-a league the caller may see (the rule the old event provider used). Staff text never goes in.
-Times are minutes after local midnight on an ISO day, in the tournament's zone.
+a league the caller may see (the rule the old event provider used). Staff text never goes in; an
+item's ``people`` (who runs it, who is missing; ``core.people``) only for a caller with
+``Cap.SCHEDULE_VIEW``. Times are minutes after local midnight on an ISO day, in the tournament's
+zone.
 
 ``is_test`` on a table arrives with the setup steps (step 5); until then no table is a test
 table (``getattr`` keeps this working before and after).
@@ -21,6 +23,7 @@ from collections import defaultdict
 
 from django.urls import reverse
 
+from core import people
 from core.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
 from core.event_categories import categories_of
 from core.models import Field
@@ -107,6 +110,8 @@ class CalendarData:
         self.tz = zoneinfo.ZoneInfo(tournament.timezone)
         self.days = event_days(tournament)
         self.slug = tournament.slug
+        # Who runs an item is staff information: names only for those who see the schedule.
+        self.people_ok = Cap.SCHEDULE_VIEW in staff.caps()
 
     # --- helpers ------------------------------------------------------------------------
 
@@ -115,6 +120,28 @@ class CalendarData:
 
     def _url(self, name, **kwargs):
         return reverse(name, kwargs={"slug": self.slug, **kwargs})
+
+    def _people(self, needs, assigned) -> list[dict]:
+        """The item's people (``core.people.staffing``): nothing for a caller who does not see
+        the schedule, so no name and no count of missing people reaches them."""
+        return people.staffing(needs, assigned) if self.people_ok else []
+
+    def _referees_needed(self):
+        """``stage -> referees each match needs``, as ``soccer.assignments.required_referees``
+        counts them, read once: the stage's own setting, else the tournament's (1 without
+        one)."""
+        from soccer.models import ScheduleTemplate, SoccerStageConfig
+
+        own = dict(
+            SoccerStageConfig.objects.filter(
+                stage__league__in=self.visible, referees_per_match__isnull=False
+            ).values_list("stage_id", "referees_per_match")
+        )
+        try:
+            default = self.tournament.schedule_template.referees_per_match
+        except ScheduleTemplate.DoesNotExist:
+            default = 1
+        return lambda stage: own.get(stage.pk, default)
 
     def segments(self, start, end) -> list[dict]:
         """The pieces of ``start``-``end`` on each shown day."""
@@ -275,7 +302,7 @@ class CalendarData:
                 "home_team",
                 "away_team",
             )
-            .prefetch_related("match_referees")
+            .prefetch_related("match_referees__referee")
             .order_by("scheduled_start", "pk")
         )
         # Internal matches only for those who can edit that league's schedule (Q6).
@@ -283,6 +310,7 @@ class CalendarData:
         placed, unplaced = [], []
         edit = {lg.pk: Cap.SCHEDULE_EDIT in self.staff.caps(lg) for lg in self.visible}
         locked = self.tournament.is_archived
+        referees_needed = self._referees_needed()
         for match in rows:
             league = match.stage.league
             group_key, group = group_label(match)
@@ -310,6 +338,19 @@ class CalendarData:
                 if edit[league.pk] and match.code
                 else None,
                 "dur": int(effective_match_duration(match).total_seconds() // 60),
+                "people": self._people(
+                    people.match_needs(referees_needed(match.stage)),
+                    [
+                        (
+                            people.REFEREE,
+                            people.Person(
+                                f"referee:{row.referee_id}",
+                                f"{row.referee.first_name} {row.referee.last_name}".strip(),
+                            ),
+                        )
+                        for row in match.match_referees.all()
+                    ],
+                ),
             }
             if match.scheduled_start is None or (
                 match.field_id is None and match.status == Match.Status.SCHEDULED
@@ -336,13 +377,15 @@ class CalendarData:
         leagues = [lg for lg in self.visible if lg.league_type == "rescue"]
         if not leagues:
             return []
-        out = []
-        for run in (
+        runs = list(
             RescueRun.objects.filter(stage__league__in=leagues, start_time__isnull=False)
             .exclude(status=RescueRun.Status.CANCELLED)
             .select_related("stage__league", "team", "field", "map")
             .order_by("start_time", "pk")
-        ):
+        )
+        seated = people.run_people(self.tournament, [r.pk for r in runs]) if self.people_ok else {}
+        out = []
+        for run in runs:
             start = self.local(run.start_time)
             out.append(
                 {
@@ -367,6 +410,7 @@ class CalendarData:
                         "rescue:stage_runs", abbrev=run.stage.league.abbrev, pk=run.stage_id
                     ),
                     "dur": int(run_length(run).total_seconds() // 60),
+                    "people": self._people(people.RUN_NEEDS, seated.get(run.pk, [])),
                     "day": start.date().isoformat(),
                     "start": _minutes(start),
                     "table": run.field_id,
@@ -394,6 +438,9 @@ class CalendarData:
             self.tournament, [e for e in rows if e.status != TeamEvent.Status.CANCELLED]
         )
         locked = self.tournament.is_archived
+        seated = (
+            people.event_people(self.tournament, [e.pk for e in rows]) if self.people_ok else {}
+        )
         shown = [
             f for f in self._fields_raw if not f["leagues"] or set(f["leagues"]) & self.visible_ids
         ]
@@ -449,6 +496,7 @@ class CalendarData:
                     "tables": band_tables,
                     "teamCount": len(members.get(event.pk, ())),
                     "conflicts": conflicts.get(event.pk, 0),
+                    "people": self._people(people.needs_of(first), seated.get(event.pk, [])),
                     "edit": editable,
                     "publishable": may_edit
                     and event_can_publish(event)

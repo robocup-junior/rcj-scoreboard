@@ -1615,7 +1615,12 @@ from core.notification_models import (  # noqa: E402, F401
     TeamFollow,
 )
 from core.shorturl import ShortLink  # noqa: E402
-from core.team_event_models import EventCategory, TeamEvent  # noqa: E402
+from core.team_event_models import (  # noqa: E402
+    EventCategory,
+    TeamEvent,
+    TeamEventReferee,
+    TeamEventUser,
+)
 
 audit_register(NotificationSettings, tournament="tournament")
 # A short link sits above any tournament, so its entries are site-scoped (user OK 2026-11-07,
@@ -1644,7 +1649,7 @@ audit_register(NotificationOptIn, tournament="tournament", exclude_fields=["mana
 audit_register(
     TeamEvent,
     tournament="tournament",
-    m2m_fields={"leagues", "teams", "staff_referees", "staff_users", "fields"},
+    m2m_fields={"leagues", "teams", "fields"},
 )
 # The token is a bearer secret and a poll is not a change: neither reaches the log. Creating,
 # rotating (``rotated_at``) and revoking are logged.
@@ -1652,6 +1657,10 @@ audit_register(
     CalendarExportLink, tournament="tournament", exclude_fields=["token", "last_used_at"]
 )
 audit_register(EventCategory, tournament="tournament")
+# The people of a calendar item: each seat row is the record (created, role changed, removed),
+# as ``soccer.MatchReferee`` is a match's referee; the links are not logged on the item.
+audit_register(TeamEventReferee, tournament="teamevent__tournament")
+audit_register(TeamEventUser, tournament="teamevent__tournament")
 audit_register(FieldType, tournament="tournament")
 audit_register(VolunteerRole, tournament="tournament")
 audit_register(VolunteerEvent, tournament="tournament")
