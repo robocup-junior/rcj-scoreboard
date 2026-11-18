@@ -227,6 +227,9 @@ class RescueRun(models.Model):
         blank=True,
         help_text="Source-system identifiers, e.g. {'cms_run_id': ...} for CMS-imported runs.",
     )
+    # An optimistic-lock counter bumped on every save, like ``Match.version``: the calendar's
+    # move of a run sends the one it was shown and is refused (409) when it changed since.
+    version = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -240,6 +243,13 @@ class RescueRun(models.Model):
     def __str__(self):
         team = self.team.name if self.team_id else "Unassigned"
         return f"{self.stage}: {team}"
+
+    def save(self, *args, **kwargs):
+        if self.pk is not None:
+            self.version = (self.version or 0) + 1
+            if kwargs.get("update_fields") is not None:
+                kwargs["update_fields"] = list({*kwargs["update_fields"], "version", "updated_at"})
+        super().save(*args, **kwargs)
 
     @property
     def time_display(self):
@@ -333,10 +343,11 @@ class RescueRankingConfig(models.Model):
 # plan's file layout. The bare import registers it for migration autodetection.
 from rescue.technical_challenge import RescueTechnicalChallengeScore  # noqa: E402, F401
 
-for _model, _path in (
-    (RescueRound, "tournament"),
-    (RescueMap, "stage__league__tournament"),
-    (RescueRun, "stage__league__tournament"),
-    (RunPerson, "run__stage__league__tournament"),
+for _model, _path, _options in (
+    (RescueRound, "tournament", {}),
+    (RescueMap, "stage__league__tournament", {}),
+    # ``version`` is the optimistic-lock counter bumped on every save; logging it is noise.
+    (RescueRun, "stage__league__tournament", {"exclude_fields": ["version"]}),
+    (RunPerson, "run__stage__league__tournament", {}),
 ):
-    audit_register(_model, tournament=_path)
+    audit_register(_model, tournament=_path, **_options)

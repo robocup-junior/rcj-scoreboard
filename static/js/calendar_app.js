@@ -151,7 +151,7 @@
   async function post(url, body) {
     // Tokens come from the displayed dataset, including bulk field moves and Publish.
     const tokens = {};
-    D.matches.concat(D.unplaced || []).forEach((m) => { tokens['match:' + m.id] = m.token; });
+    D.matches.concat(D.unplaced || []).forEach((m) => { tokens[m.kind + ':' + m.id] = m.token; });
     D.events.forEach((e) => { tokens['event:' + e.id] = e.token; });
     body = Object.assign({}, body, { tokens: body.tokens || tokens });
     const r = await fetch(url, {
@@ -699,11 +699,14 @@
     $('[data-select-all]').textContent = allOn ? 'Unselect all' : 'Select all';
     const ms = selection().filter((s) => s.kind === 'match' || s.kind === 'run');
     const stages = new Set(ms.map((s) => s.item.stage));
-    const okShift = ms.length > 0 && ms.every((s) => s.kind === 'match' && s.item.edit) && stages.size === 1 && D.stages.some((x) => x.id === [...stages][0]);
+    // Shift: matches of one stage (the ripple), or runs (each on its own field); never both.
+    const okShift = ms.length > 0 && ms.every((s) => s.item.edit) && (
+      ms.every((s) => s.kind === 'run' && s.item.day) ||
+      (ms.every((s) => s.kind === 'match') && stages.size === 1 && D.stages.some((x) => x.id === [...stages][0])));
     const sb = $('[data-shift-btn]');
     sb.disabled = !okShift;
-    sb.title = okShift ? 'Move the selected matches earlier or later, with a preview of what it collides with (calendar items in the selection stay where they are)'
-      : 'Select matches of one stage that you may move to shift them';
+    sb.title = okShift ? 'Move the selected matches or runs earlier or later, with a preview of what it collides with (calendar items in the selection stay where they are)'
+      : 'Select matches of one stage, or runs, that you may move to shift them';
     for (const b of bulk) {
       const btn = $('[data-bulk="' + b.id + '"]');
       if (btn) btn.disabled = b.enabled ? !b.enabled(selection()) : n === 0;
@@ -721,16 +724,18 @@
     setTimeout(() => { el.classList.add('src'); }, 0);
     if (d.kind === 'match') d.multi = dragSelection(d);
     if (d.kind === 'match' && d.obj.day && !d.multi) { const tray = $('[data-tray]'); if (tray) tray.hidden = false; } // a drop zone to unplace
-    if (d.kind !== 'block' && !d.multi) loadMarks(d);
+    // A run has no marks endpoint: its move is checked at the drop (amber asks, red refuses).
+    if (d.kind !== 'block' && !d.multi && d.obj.kind !== 'run') loadMarks(d);
     if (d.multi) { d.levels = {}; previewShift(d, 0); }
   }
   /* Dragging one of several selected matches moves the whole selection (CAL-11 b): the matches of
      one stage that are placed and may be moved; the others in the selection stay where they are. */
   function dragSelection(d) {
     if (!S.sel.has(d.key)) return null;
-    const ms = selection().filter((s) => s.kind === 'match').map((s) => s.item);
+    const kind = d.obj.kind; // matches move with matches (one stage), runs with runs
+    const ms = selection().filter((s) => s.kind === kind).map((s) => s.item);
     if (ms.length < 2 || !ms.includes(d.obj) || ms.some((m) => !m.edit || m.day == null || m.table == null)) return null;
-    if (new Set(ms.map((m) => m.stage)).size !== 1) return null;
+    if (kind === 'match' && new Set(ms.map((m) => m.stage)).size !== 1) return null;
     return ms;
   }
   let previewTimer = null;
@@ -739,7 +744,7 @@
     if (!delta) { d.levels = {}; return; }
     previewTimer = setTimeout(async () => {
       const rows = d.multi.map((m) => ({ id: m.id, version: m.version }));
-      const r = await post(D.urls.shift, { matches: rows, minutes: delta, preview: true });
+      const r = await post(D.urls.shift, Object.assign(d.obj.kind === 'run' ? { runs: rows } : { matches: rows }, { minutes: delta, preview: true }));
       if (S.drag === d && r.status === 200 && r.json.levels) { d.levels = r.json.levels; d.levelsFor = delta; if (d.last) showGhost(target(d.last.e, d.last.body), d.last.body); }
     }, 120);
   }
@@ -816,14 +821,14 @@
     const m = d.obj, g = gridFor(LG[m.league], day);
     const raw = D.from + (y - (d.grab || 0)) / PXM;
     const start = clamp(snap(raw, g), D.from, D.to - m.dur);
-    const table = TBL[col.id], takes = !table.leagues.length || table.leagues.includes(m.league);
+    const table = TBL[col.id], takes = (!table.leagues.length || table.leagues.includes(m.league)) && (m.kind !== 'run' || table.group === 'rescue');
     const mark = d.idx ? d.idx.get(col.id + '|' + day + '|' + start) : null;
     return { day, col, start, end: start + m.dur, mark, takes };
   }
   /* The placed match under the pointer: dropping on it means "swap with it", whatever the grid
    * snapping says (a slightly off drop must not turn into a clash with the match it covers). */
   function matchUnder(e, d) {
-    if (d.kind !== 'match') return null;
+    if (d.kind !== 'match' || d.obj.kind === 'run') return null; // runs never swap
     const el = document.elementFromPoint(e.clientX, e.clientY);
     const hit = el && el.closest ? el.closest('.cal2-m[data-key^="match:"]') : null;
     const other = hit && MATCH[hit.dataset.key];
@@ -873,8 +878,8 @@
       if (mk) {
         cls = mk.level === 'red' ? 'bad' : mk.level === 'swap' ? 'swap' : 'warn';
         text += ' ' + TBL[t.col.id].name + ' ' + (mk.level === 'red' ? 'NEEDS CONFIRMATION: ' : mk.level === 'swap' ? '' : 'WARN: ') + mk.reasons[0] + (mk.reasons.length > 1 ? ' (+' + (mk.reasons.length - 1) + ')' : '');
-      } else if (t.takes === false) { cls = 'bad'; text += ' ' + TBL[t.col.id].name + ' NEEDS CONFIRMATION: does not serve this league'; }
-      else text += ' ' + TBL[t.col.id].name + (d.marks ? ' OK' : ' (checking...)');
+      } else if (t.takes === false) { cls = 'bad'; text += ' ' + TBL[t.col.id].name + (d.obj.kind === 'run' ? ' REFUSED: not a field of this league' : ' NEEDS CONFIRMATION: does not serve this league'); }
+      else text += ' ' + TBL[t.col.id].name + (d.marks ? ' OK' : d.obj.kind === 'run' ? '' : ' (checking...)');
       ghost.style.cssText = 'left:' + t.col.x + 'px;width:' + t.col.w + 'px;top:' + Y(t.start) + 'px;height:' + d.obj.dur * PXM + 'px';
     }
     ghost.className = 'cal2-ghost ' + cls;
@@ -888,7 +893,7 @@
     const when = t.day + 'T' + hhmm(t.start);
     if (d.multi) {
       const anchor = d.obj.table; // dropped on another table's column: move them there, keeping their times
-      if (t.col && anchor != null && t.col.id !== anchor) { await moveMatches({ matches: d.multi.map((m) => m.id), target: t.col.id }, null); return; }
+      if (d.obj.kind !== 'run' && t.col && anchor != null && t.col.id !== anchor) { await moveMatches({ matches: d.multi.map((m) => m.id), target: t.col.id }, null); return; }
       if (t.delta) await shiftSelection(d.multi, t.delta);
       return;
     }
@@ -901,6 +906,7 @@
     } else {
       const m = d.obj;
       if (m.day === t.day && m.start === t.start && m.table === t.col.id) return;
+      if (m.kind === 'run') { await write(D.urls.move, { kind: 'run', id: m.id, version: m.version, start: when, table: t.col.id }); return; }
       const faded = matchState(m) === 'grey';
       const covered = matchUnder(e, d);
       const swapId = covered ? covered.id : t.mark && t.mark.level === 'swap' && t.mark.swap;
@@ -1122,9 +1128,10 @@
      matches: Sat 14:00 -> 14:20 - 2 warnings"), then the confirmed request writes it. */
   async function shiftSelection(ms, minutes) {
     const rows = ms.map((m) => ({ id: m.id, version: m.version }));
+    const what = ms[0].kind === 'run' ? { runs: rows } : { matches: rows };
     let confirm = {};
     for (let round = 0; round < 4; round++) {
-      const r = await post(D.urls.shift, { matches: rows, minutes, confirm });
+      const r = await post(D.urls.shift, Object.assign({}, what, { minutes, confirm }));
       const j = r.json;
       if (r.status === 200 && j.ok) { toast(j.message, 'ok'); await reload(); return true; }
       if (r.status === 409 && j.needs_confirm) {
@@ -1155,21 +1162,26 @@
     document.body.append(f); f.submit();
   }
   function openShift() {
-    const ms = selection().filter((s) => s.kind === 'match').map((s) => s.item);
+    const ms = selection().filter((s) => s.kind === 'match' || s.kind === 'run').map((s) => s.item);
+    const runs = ms.length && ms[0].kind === 'run';
     const dlg = $('#cal2-shift');
-    $('[data-shift-what]').textContent = ms.length + ' match' + (ms.length === 1 ? '' : 'es') + ' of one stage. Calendar items in the selection are not shifted.';
+    $('[data-shift-what]').textContent = runs
+      ? ms.length + ' run' + (ms.length === 1 ? '' : 's') + ', each on its own field. Calendar items in the selection are not shifted.'
+      : ms.length + ' match' + (ms.length === 1 ? '' : 'es') + ' of one stage. Calendar items in the selection are not shifted.';
     $('[data-shift-go]').onclick = () => {
       const minutes = parseInt($('[data-shift-minutes]').value, 10);
       if (!minutes || minutes % 5) { toast('Enter a shift in steps of 5 minutes.', 'bad'); return; }
-      dlg.close(); shiftPost(ms, minutes);
+      dlg.close();
+      if (runs) shiftSelection(ms, minutes); else shiftPost(ms, minutes);
     };
     $('[data-shift-no]').onclick = () => dlg.close();
     dlg.classList.add('cal2-semi'); dlg.show();
   }
 
   /* ---- the unplaced tray ---- */
-  /* Dropping a placed match on the tray (or on the fixtures box of the stage page) takes it off the calendar. */
+  /* Dropping a placed match or run on the tray (or a match on the fixtures box of the stage page) takes it off the calendar. */
   function unplace(m) {
+    if (m.kind === 'run') return write(D.urls.unplace, { kind: 'run', id: m.id, version: m.version });
     return write(D.urls.unplace, { match: m.id, version: m.version, stage: STAGE });
   }
   function renderTray() {

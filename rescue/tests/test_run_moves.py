@@ -1,0 +1,220 @@
+"""Runs are movable on the calendar (#553, replacing D-RES-03-1): the move, unplace and shift
+endpoints with ``kind: "run"``, the page data that shows the result, and the audit log."""
+
+import json
+
+import pytest
+from auditlog.models import LogEntry
+from django.contrib.contenttypes.models import ContentType
+from django.urls import reverse
+
+from core.calendar_page import build_calendar_data
+from core.mixins import staff_snapshot
+from core.models import TeamEvent
+from core.team_event_models import TeamEventUser
+from core.tests.factories import FieldFactory, TeamFactory, UserFactory
+from rescue.models import RescueRun, RunPerson
+from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
+from rescue.tests.test_views import _run_stage
+from soccer.tests.scheduling_helpers import at, open_field
+
+pytestmark = pytest.mark.django_db
+
+
+def api(name, tournament):
+    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug})
+
+
+def post(client, tournament, name, payload):
+    return client.post(api(name, tournament), json.dumps(payload), content_type="application/json")
+
+
+def move(client, run, field, hhmm, **extra):
+    day = run.stage.league.tournament.start_date.isoformat()
+    payload = {
+        "kind": "run",
+        "id": run.pk,
+        "version": run.version,
+        "start": f"{day}T{hhmm}",
+        "table": field.pk,
+        **extra,
+    }
+    return post(client, run.stage.league.tournament, "calendar_move", payload)
+
+
+def shown(user, tournament, run):
+    data = build_calendar_data(tournament, staff_snapshot(user, tournament))
+    return next(
+        m for m in data["matches"] + data["unplaced"] if m["kind"] == "run" and m["id"] == run.pk
+    )
+
+
+@pytest.fixture
+def w(tournament):
+    stage = _run_stage(tournament)
+    w = type("W", (), {})()
+    w.t, w.stage = tournament, stage
+    w.f1 = RescueFieldFactory(tournament=tournament, name="Line 1")
+    w.f2 = RescueFieldFactory(tournament=tournament, name="Line 2")
+    w.ann, w.bob = (TeamFactory(league=stage.league, name=n) for n in ("Ann", "Bob"))
+    w.run = RescueRunFactory(stage=stage, team=w.ann, field=w.f1, start_time=at(tournament, 9))
+    w.other = RescueRunFactory(stage=stage, team=w.bob, field=w.f2, start_time=at(tournament, 10))
+    return w
+
+
+def test_a_run_moves_to_a_free_slot_on_another_field(host_client, host, w):
+    assert shown(host, w.t, w.run)["edit"] is True
+    r = move(host_client, w.run, w.f2, "11:00")
+    assert r.status_code == 200, r.content
+    assert r.json()["ok"] is True
+    item = shown(host, w.t, w.run)
+    assert (item["start"], item["table"]) == (11 * 60, w.f2.pk)
+    assert item["token"] == item["version"] == w.run.version + 1
+    entry = LogEntry.objects.filter(
+        content_type=ContentType.objects.get_for_model(RescueRun), object_pk=str(w.run.pk)
+    ).latest("timestamp")
+    assert entry.actor == host
+    assert {"start_time", "field"} <= set(entry.changes_dict)
+    assert "version" not in entry.changes_dict
+
+
+@pytest.mark.parametrize("where", ["soccer table", "room"])
+def test_a_run_is_refused_on_a_location_its_league_may_not_use(host_client, w, where):
+    target = (
+        open_field(w.t, name="Table 1")
+        if where == "soccer table"
+        else FieldFactory(tournament=w.t, group="room", name="Room 1", short_name="Room 1")
+    )
+    r = move(host_client, w.run, target, "11:00")
+    assert r.status_code == 400
+    assert "not a rescue field" in r.json()["error"]
+    w.run.refresh_from_db()
+    assert (w.run.field, w.run.start_time) == (w.f1, at(w.t, 9))
+
+
+def test_a_field_busy_with_another_run_warns_then_saves_when_confirmed(host_client, w):
+    r = move(host_client, w.run, w.f2, "10:05")
+    assert r.status_code == 409
+    body = r.json()
+    assert body["needs_confirm"] is True and body["strong"] is False
+    assert any("Line 2 already has run" in line for line in body["warnings"])
+    w.run.refresh_from_db()
+    assert w.run.field == w.f1
+    r = move(host_client, w.run, w.f2, "10:05", confirm={"kinds": body["kinds"]})
+    assert r.status_code == 200, r.content
+    w.run.refresh_from_db()
+    assert (w.run.field, w.run.start_time) == (w.f2, at(w.t, 10, 5))
+
+
+def test_a_team_busy_in_a_calendar_item_warns(host_client, w):
+    item = TeamEvent.objects.create(
+        tournament=w.t,
+        name="Interview",
+        kind="interview",
+        starts_at=at(w.t, 11),
+        ends_at=at(w.t, 11, 30),
+    )
+    item.teams.add(w.ann)
+    r = move(host_client, w.run, w.f1, "11:10")
+    assert r.status_code == 409
+    assert any("Ann is in the calendar item Interview" in x for x in r.json()["warnings"])
+
+
+def test_a_double_booked_judge_warns(host_client, w):
+    judge = UserFactory(first_name="Jo", last_name="Judge")
+    RunPerson.objects.create(run=w.run, user=judge, role="rescue.judge")
+    RunPerson.objects.create(run=w.other, user=judge, role="rescue.judge")
+    # Field 1 at 10:00 is free, but Jo judges the other run on field 2 then.
+    r = move(host_client, w.run, w.f1, "10:00")
+    assert r.status_code == 409
+    assert r.json()["warnings"] == [
+        f"Run {w.run.pk}: Jo Judge is already on run {w.other.pk} then."
+    ]
+
+
+def test_a_judge_seated_on_a_calendar_item_warns(host_client, w):
+    judge = UserFactory(first_name="Jo", last_name="Judge")
+    RunPerson.objects.create(run=w.run, user=judge, role="rescue.judge")
+    item = TeamEvent.objects.create(
+        tournament=w.t,
+        name="Briefing",
+        kind="briefing",
+        starts_at=at(w.t, 11),
+        ends_at=at(w.t, 12),
+    )
+    TeamEventUser.objects.create(teamevent=item, user=judge, role="")
+    r = move(host_client, w.run, w.f1, "11:15")
+    assert r.status_code == 409
+    assert any("Jo Judge is in the calendar item Briefing" in x for x in r.json()["warnings"])
+
+
+def test_a_played_run_needs_the_red_confirmation(host_client, w):
+    w.run.status = RescueRun.Status.SCORED
+    w.run.save()
+    r = move(host_client, w.run, w.f1, "11:00")
+    assert r.status_code == 409
+    assert r.json()["strong"] is True
+    r = move(host_client, w.run, w.f1, "11:00", confirm={"kinds": r.json()["kinds"]})
+    assert r.status_code == 200
+    w.run.refresh_from_db()
+    assert w.run.start_time == at(w.t, 11)
+
+
+def test_a_stale_version_is_a_409_with_the_fresh_state(host_client, w):
+    old = w.run.version
+    w.run.comment = "changed elsewhere"
+    w.run.save()
+    w.run.version = old
+    r = move(host_client, w.run, w.f2, "11:00")
+    assert r.status_code == 409
+    assert r.json()["stale"] is True
+    assert any(m["id"] == w.run.pk for m in r.json()["state"]["matches"] if m["kind"] == "run")
+    w.run.refresh_from_db()
+    assert w.run.field == w.f1
+
+
+def test_someone_without_schedule_edit_in_the_league_gets_403(client_for, w):
+    r = move(client_for("soccer.committee"), w.run, w.f2, "11:00")
+    assert r.status_code == 403
+    w.run.refresh_from_db()
+    assert w.run.field == w.f1
+
+
+def test_an_archived_tournament_refuses_with_423(host_client, w):
+    w.t.is_archived = True
+    w.t.save()
+    assert move(host_client, w.run, w.f2, "11:00").status_code == 423
+    w.run.refresh_from_db()
+    assert w.run.field == w.f1
+
+
+def test_unplace_takes_the_start_away_and_the_run_waits_in_the_tray(host_client, host, w):
+    r = post(
+        host_client,
+        w.t,
+        "calendar_unplace",
+        {"kind": "run", "id": w.run.pk, "version": w.run.version},
+    )
+    assert r.status_code == 200, r.content
+    item = shown(host, w.t, w.run)
+    assert (item["day"], item["table"]) == (None, None)
+    w.run.refresh_from_db()
+    assert (w.run.start_time, w.run.field) == (None, w.f1)
+
+
+def test_selected_runs_shift_together_after_the_question(host_client, w):
+    rows = [{"id": r.pk, "version": r.version} for r in (w.run, w.other)]
+    payload = {"runs": rows, "minutes": 30}
+    preview = post(host_client, w.t, "calendar_shift", {**payload, "preview": True})
+    assert preview.json()["levels"] == {str(w.run.pk): "ok", str(w.other.pk): "ok"}
+    asked = post(host_client, w.t, "calendar_shift", payload)
+    assert asked.status_code == 409 and asked.json()["shift"] is True
+    done = post(
+        host_client,
+        w.t,
+        "calendar_shift",
+        {**payload, "confirm": {"shift": True, "token": asked.json()["token"]}},
+    )
+    assert done.status_code == 200, done.content
+    starts = dict(RescueRun.objects.values_list("pk", "start_time"))
+    assert starts == {w.run.pk: at(w.t, 9, 30), w.other.pk: at(w.t, 10, 30)}
