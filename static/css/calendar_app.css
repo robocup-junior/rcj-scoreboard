@@ -80,7 +80,6 @@
 .cal2-lh { border-left: 1px solid var(--line); font-size: .72rem; font-weight: 600; text-align: center; padding: 2px 3px 0; overflow: hidden; line-height: 1.15; display: flex; flex-direction: column; align-items: center; }
 .cal2-lh > span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: normal; word-break: normal; hyphens: auto; }
 .cal2-lh small { display: block; font-weight: 400; color: var(--ink-2); font-size: .6rem; white-space: nowrap; }
-.cal2-lh.empty { font-weight: 400; color: var(--ink-2); font-size: .62rem; }
 .cal2-lh.test { background: repeating-linear-gradient(135deg, var(--hatch) 0 3px, transparent 3px 7px); }
 .cal2-lh.lane { text-align: left; align-items: flex-start; padding-left: 6px; color: var(--ink-2); }
 .cal2-lh.coll { background: var(--surface-2); }
@@ -106,7 +105,9 @@
 .cal2-band.tta { background: hsl(var(--eh) var(--es) 50% / .12); border-style: dashed; border-width: 2px 0; }
 .cal2-band.light { opacity: .5; }
 .cal2-band.sel { outline: 3px solid var(--accent); outline-offset: -3px; }
-.cal2-bandlbl { position: absolute; z-index: 4; pointer-events: none; display: flex; justify-content: center; font-size: .7rem; font-weight: 700; line-height: 1; }
+.cal2-bandlbl { position: absolute; z-index: 2; display: flex; align-items: center; justify-content: center; font-size: .7rem; font-weight: 700; line-height: 1; overflow: hidden; }
+.cal2-gbody .cal2-bandlbl { left: 1px !important; font-size: .58rem; z-index: 1; }
+.cal2-col.empty { background: var(--surface-2); }
 .cal2-bandlbl > span { background: hsl(var(--eh) var(--es) 96%); color: hsl(var(--eh) var(--es) 28%); border: 1px solid hsl(var(--eh) var(--es) 45% / .7); border-radius: 99px; padding: 2px .55rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: calc(100% - 8px); }
 .cal2-lh.narrow { font-size: .56rem; padding: 1px 1px 0; }
 .cal2-lh.narrow > span { overflow-wrap: anywhere; }

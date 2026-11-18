@@ -74,7 +74,7 @@
 
   {% if by == "people" and params %}
   <form method="get" class="cal2-bar cal2-people" aria-label="People filters">
-    <input type="hidden" name="by" value="people">{% if day != "tour" %}<input type="hidden" name="day" value="{{ day }}">{% endif %}
+    <input type="hidden" name="by" value="people"><input type="hidden" name="day" value="{{ day }}">
     <div class="cal2-seg" role="group" aria-label="Display">
       <button name="mode" value="per" aria-pressed="{% if params.mode == 'per' %}true{% else %}false{% endif %}">Per person</button>
       <button name="mode" value="count" aria-pressed="{% if params.mode == 'count' %}true{% else %}false{% endif %}">How many referees are available</button>

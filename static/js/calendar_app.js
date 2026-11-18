@@ -111,7 +111,7 @@
     }
     p.set('view', S.view);
     if (S.level === 'blocks') p.set('detail', 'blocks');
-    if (S.day !== 'tour') p.set('day', S.day);
+    p.set('day', S.day); // always: without it the page opens on one day
     const hide = Object.keys(S.chips).filter((k) => S.chips[k] === 'hide');
     const grey = Object.keys(S.chips).filter((k) => S.chips[k] === 'grey');
     if (hide.length) p.set('hide', hide.join(','));
@@ -437,6 +437,7 @@
     const gb = h('div', { class: 'cal2-gbody', style: 'height:' + height + 'px' });
     for (let m = Math.ceil(D.from / 60) * 60; m <= D.to; m += 60) gb.append(h('div', { class: 'cal2-tick' + (m === D.from ? ' first' : ''), style: 'top:' + Y(m) + 'px' }, hhmm(m)));
     gut.append(gb); cal.append(gut);
+    G.gutter = gb; // band labels with no empty column go here
     for (const day of days) cal.append(renderDay(day, cols, total, height, league));
     el.append(cal);
     el.scrollLeft = sl; el.scrollTop = st;
@@ -468,7 +469,7 @@
         LW ? h('div', { class: 'cal2-lh lane' }, 'Calendar items') : null,
         cols.map((c) => {
           const t = TBL[c.id], small = test(c) ? 'test' : t.badge;
-          return h('div', { class: 'cal2-lh' + (test(c) ? ' test' : '') + (c.col ? ' coll' : '') + (c.empty ? ' empty' : '') + (c.gs ? ' gs' : '') + (c.w < 60 ? ' narrow' : ''),
+          return h('div', { class: 'cal2-lh' + (test(c) ? ' test' : '') + (c.col ? ' coll' : '') + (c.gs ? ' gs' : '') + (c.w < 40 ? ' narrow' : ''),
             title: c.col ? t.name + ': everything is hidden by the filter' : t.name + (test(c) ? ' (test field)' : '') },
           c.col ? '' : h('span', {}, t.short || t.name), c.col || !small ? null : h('small', {}, small));
         }))));
@@ -482,7 +483,7 @@
     }
     for (const c of cols) {
       const t = TBL[c.id];
-      body.append(h('div', { class: 'cal2-col' + (test(c) ? ' test' : '') + (c.col ? ' coll' : '') + (c.gs ? ' gs' : ''), style: 'left:' + c.x + 'px;width:' + c.w + 'px' }));
+      body.append(h('div', { class: 'cal2-col' + (test(c) ? ' test' : '') + (c.col ? ' coll' : '') + (c.empty ? ' empty' : '') + (c.gs ? ' gs' : ''), style: 'left:' + c.x + 'px;width:' + c.w + 'px' }));
       if (c.col) continue;
       const spans = t.windows[day.date];
       if (Object.prototype.hasOwnProperty.call(t.windows, day.date)) { // closed outside the playing times
@@ -515,6 +516,20 @@
       }
       return el;
     }
+    /* The widest run of neighbouring columns among `cs` with no card between s and e (null: none wide enough). */
+    function widestFree(cs, date, s, e) {
+      const busy = (c) => D.matches.some((m) => m.table === c.id && m.day === date && m.start < e && m.start + m.dur > s && matchState(m) !== 'hide')
+        || D.events.some((x) => (x.held || []).includes(c.id) && eventState(x) !== 'hide' && x.segments.some((g) => g.day === date && g.start < e && g.end > s));
+      const runs = [];
+      for (const c of cs) {
+        const last = runs[runs.length - 1];
+        if (busy(c)) runs.push(null);
+        else if (last && last.x + last.w === c.x) last.w += c.w;
+        else runs.push({ x: c.x, w: c.w });
+      }
+      const best = runs.filter(Boolean).sort((a, b) => b.w - a.w)[0];
+      return best && best.w >= 40 ? best : null;
+    }
     for (const { e, seg } of events) { // a band across the columns of the item's scope (lunch, a ceremony)
       if (!hasBand(e) || e.cancelled || (e.held || []).some((t) => ids.has(t))) continue; // a cancelled item blocks nothing
       const big = e.kind === 'lunch' || e.scope.kind === 'competition', teamOnly = ['team', 'group'].includes(e.scope.kind);
@@ -525,9 +540,12 @@
           role: 'button', tabindex: '0', 'data-key': 'event:' + e.id, 'aria-label': words.join(', ') + ', ' + hhmm(seg.start) + ' to ' + hhmm(seg.end),
           title: evTitle(e, seg),
           style: eventStyle(e) + ';left:' + run.x + 'px;width:' + (run.end - run.x) + 'px;top:' + Y(seg.start) + 'px;height:' + (seg.end - seg.start) * PXM + 'px' }), e, seg));
-        // The words sit on the band's top edge, above the cards inside it.
-        body.append(h('div', { class: 'cal2-bandlbl', 'aria-hidden': 'true', style: eventStyle(e) + ';left:' + run.x + 'px;width:' + (run.end - run.x) + 'px;top:' + (Y(seg.start) - 8) + 'px' },
-          h('span', {}, words.join(' · '))));
+        // The words go in the widest stretch of the band's columns with no card then (never over a card), else in the time gutter.
+        const free = widestFree(cols.filter((c) => !c.col && c.x >= run.x && c.x + c.w <= run.end), day.date, seg.start, seg.end);
+        const lbl = h('div', { class: 'cal2-bandlbl', title: evTitle(e, seg), style: eventStyle(e) + ';left:' + (free ? free.x : 0) + 'px;width:' + (free ? free.w : 44) + 'px;top:' + Y(seg.start) + 'px;height:' + (seg.end - seg.start) * PXM + 'px' },
+          h('span', {}, words.join(' · ')));
+        wireItem(lbl, 'event:' + e.id, e.url, !!e.url); // a click on the words selects the band
+        (free ? body : G.gutter).append(lbl);
       }
     }
     for (const { e, seg } of events) { // an item holding locations: a card in each of their columns
@@ -1020,7 +1038,7 @@
     if (e.button !== 0 || !D.canAdd || D.archived || S.view !== 'calendar') return;
     if (root.dataset.noDraw) return; // the Add events screen draws its own proposed items
     const r = body.getBoundingClientRect();
-    if (e.target.closest('.cal2-ev, .cal2-m, .cal2-gb, .cal2-prop, .cal2-band, .cal2-blk')) return;
+    if (e.target.closest('.cal2-ev, .cal2-m, .cal2-gb, .cal2-prop, .cal2-band, .cal2-bandlbl, .cal2-blk')) return;
     const px = e.clientX - r.left;
     // CAL-A b: a drag on a location's column draws an item held there (people and teams are no locations)
     const col = px >= LW && G && D.by === 'location' ? G.cols.find((c) => !c.col && px >= c.x && px < c.x + c.w) : null;
