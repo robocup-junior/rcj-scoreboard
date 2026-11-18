@@ -7,7 +7,7 @@
 {% for card in cards %}
 {% with pk=card.league.pk|stringformat:"s" overall=card.overall %}
 {% card title=card.league.abbrev subtitle=card.league.name id="rank-overall-"|add:pk collapsible=True remember=True %}
-  {% if forloop.first %}<p class="card-intro">Each part counts with its weight in percent; the weights add up to 100%. When the league's interview counts toward the ranking, the interviews are a part too (0% unless set). A team with no runs, score, scored document or interview score gets 0 for that part and is marked incomplete.</p>{% endif %}
+  {% if forloop.first %}<p class="card-intro">Each part counts with its weight in percent; the weights add up to 100%. When the league's interview counts toward the ranking, the interviews are a part too (0% unless set); when it stops counting while it still has a weight, it shows as not counting and gives every team 0 until you move its weight. A team with no runs, score, scored document or interview score gets 0 for that part and is marked incomplete.</p>{% endif %}
   <form method="post" id="rank-overall-form-{{ pk }}" class="rank-settings mb-3" data-rank-form aria-label="Overall weights of {{ card.league.abbrev }}">{% csrf_token %}
     <input type="hidden" name="action" value="save_overall">
     <input type="hidden" name="league" value="{{ card.league.pk }}">
@@ -15,7 +15,7 @@
       <div class="d-flex flex-wrap gap-3 align-items-end">
         {% for part in overall.parts %}
         <div>
-          <label class="form-label" for="rank-weight-{{ pk }}-{{ forloop.counter }}">{{ part.label }} (%)</label>
+          <label class="form-label" for="rank-weight-{{ pk }}-{{ forloop.counter }}">{{ part.label }} (%){% if not part.counting %} <span class="pill warn">not counting</span>{% endif %}</label>
           <input class="form-control form-control-sm doc-weight rank-weight" id="rank-weight-{{ pk }}-{{ forloop.counter }}" type="number" step="0.01" min="0" max="100" name="weight_{{ part.key }}" value="{{ part.weight|floatformat:'2u' }}">
         </div>
         {% endfor %}
@@ -30,7 +30,7 @@
       <thead><tr>
         <th scope="col" class="text-end">#</th>
         <th scope="col" data-sort-type="text">Team</th>
-        {% for part in overall.parts %}<th scope="col" class="text-end">{{ part.label }}{% if part.weight %} <span class="muted">{{ part.weight|floatformat:"-2" }}%</span>{% endif %}</th>{% endfor %}
+        {% for part in overall.parts %}<th scope="col" class="text-end">{{ part.label }}{% if part.weight %} <span class="muted">{{ part.weight|floatformat:"-2" }}%</span>{% endif %}{% if not part.counting %} <span class="pill warn">not counting</span>{% endif %}</th>{% endfor %}
         <th scope="col" class="text-end">Total</th>
       </tr></thead>
       <tbody>

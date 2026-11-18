@@ -144,7 +144,7 @@ def test_the_weights_are_saved_from_the_page(client, world):
     assert {p.key: p.weight for p in parts_of(league)} == weights
 
 
-def test_a_weighted_interview_counts_and_a_team_without_score_is_incomplete(client, world):
+def test_the_interviews_part_counts_then_stays_not_counting_with_its_weight(client, world):
     from interviews.tests.factories import InterviewFactory, interviewer_user, score_by_title
 
     tournament, league, main, challenge, a, _b = world
@@ -153,33 +153,17 @@ def test_a_weighted_interview_counts_and_a_team_without_score_is_incomplete(clie
     score_by_title(interview, a, person, {"Design": 6, "Code": 5, "Teamwork": 0})  # 50 of 100
     client.force_login(_staff(tournament, "rescue.committee"))
     post = _weights_post(league, main, challenge, main="70", challenge="0", documents="20")
-    headers = {"Accept": "application/json"}
-    assert client.post(_url(tournament), post, headers=headers).status_code == 400
-    post["weight_interviews"] = "10"
-    assert client.post(_url(tournament), post, headers=headers).status_code == 200
-
-    rows = _rows(league)
-    assert rows["A"].values["interviews"] == 50 and rows["A"].total == 5
-    assert "no interview score" not in rows["A"].incomplete
-    assert "no interview score" in rows["B"].incomplete
-
-
-def test_an_interview_that_stops_counting_leaves_the_weights_short_of_100(client, world):
-    from interviews.tests.factories import InterviewFactory
-
-    tournament, league, main, challenge, _a, _b = world
-    interview = InterviewFactory(league=league)
-    client.force_login(_staff(tournament, "rescue.committee"))
-    post = _weights_post(league, main, challenge, main="70", challenge="0", documents="20")
     post["weight_interviews"] = "10"
     client.post(_url(tournament), post, headers={"Accept": "application/json"})
+
+    page = client.get(_url(tournament)).content.decode()
+    assert ">50.00<" in page and "no interview score" in page  # B has none
     interview.counts_toward_ranking = False
     interview.save()
 
     page = client.get(_url(tournament)).content.decode()
-
-    assert "Weights add up to 90%, must be 100%." in page
-    assert "Interviews (%)" not in page
+    assert "Weights: 100%" in page and ">not counting</span>" in page
+    assert ">50.00<" not in page and "no interview score" not in page
 
 
 def test_the_runs_tab_sets_how_runs_count(client, world):

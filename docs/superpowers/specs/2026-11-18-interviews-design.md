@@ -133,9 +133,9 @@ Status: approved approach B (2026-11-18). The user asked for no design review be
   - the team is incomplete when the interview counts and the team has neither a score nor an override
   - the cell shows "computed X" next to the input
 - **Rescue** (`rescue/ranking_overall.py`):
-  - an `INTERVIEWS` part, weight key `interviews`, default 0; it is added only when `interview_counts(league)`
+  - an `INTERVIEWS` part, weight key `interviews`, default 0; it is added when `interview_counts(league)`, or while its stored weight is above 0 (then shown "not counting": value 0 for every team, never incomplete)
   - its values come from `interview_values`
-  - incomplete when weight > 0 and the team has no score; message "no interview score"
+  - incomplete when weight > 0, the interview counts and the team has no score; message "no interview score"
   - weights still add up to 100
 - **Interviews tab:** `interviews/ranking_page.py:InterviewsTabMixin(RankingPageMixin)` and `templates/ranking/interviews.html`. Each sport adds a TABS entry, a URL and a view.
 - **Spec addendum:** in `2026-11-17-ranking-page-design.md`, add ruling 16, amending rulings 7, 8 and 10.
