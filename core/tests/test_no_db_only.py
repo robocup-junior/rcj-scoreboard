@@ -83,8 +83,6 @@ WRITERS: dict[str, str] = {
     "inspection.Inspection": "inspection:team",
     "inspection.InspectionCondition": "inspection:team",
     "inspection.InspectionResult": "inspection:team",
-    "interviews.InterviewTemplate": "interviews:template_edit",
-    "interviews.Interview": "interviews:interview_edit",
     "interviews.InterviewBlock": "interviews:interview_edit",
     "interviews.InterviewQuestion": "interviews:interview_edit",
     "interviews.InterviewAssignment": "interviews:assignments",

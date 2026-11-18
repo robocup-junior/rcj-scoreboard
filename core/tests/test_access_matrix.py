@@ -76,6 +76,7 @@ from inspection.tests.factories import (
     PhotoFactory,
     RobotFactory,
 )
+from interviews.tests.factories import InterviewFactory, InterviewTemplateFactory
 from rescue.constants import (
     RESCUE_APP_LABEL,
     RESCUE_STAGE_TYPE_LINE,
@@ -221,6 +222,27 @@ TEAM_PAGE_ROUTES = frozenset(
     }
 )
 TEAM_PHOTO_ROUTES = frozenset({"inspection:photo_image", "inspection:photo_delete"})
+# The Interviews page's organizer routes (``interviews.hub.InterviewsScopeMixin``).
+INTERVIEW_ORGANIZER_ROUTES = (
+    "hub",
+    "assignments",
+    "status",
+    "templates",
+    "template_new",
+    "template_edit",
+    "template_delete",
+    "interview_add",
+    "interview_edit",
+    "interview_delete",
+    "team",
+    "score_reopen",
+    "conflict_clear",
+)
+# The ones that name an interview: the world's is soccer's, the rescue committee's is not found.
+INTERVIEW_PK_ROUTES = frozenset(
+    f"interviews:{name}"
+    for name in ("interview_edit", "interview_delete", "team", "score_reopen", "conflict_clear")
+)
 
 
 @dataclass(frozen=True)
@@ -421,6 +443,13 @@ CAPABILITIES = {
     "inspection:photo_image": CapabilityRule(Cap.INSPECTION_RECORD, "league"),
     "inspection:photo_delete": CapabilityRule(Cap.INSPECTION_RECORD, "league"),
     "soccer:inspection_surplus_robots": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    # The Interviews page and its editors: interviews.configure in a sport with interviews.
+    **{
+        f"interviews:{name}": CapabilityRule(Cap.INTERVIEWS_CONFIGURE, None)
+        for name in INTERVIEW_ORGANIZER_ROUTES
+    },
+    "soccer:ranking_interviews": CapabilityRule(Cap.LEAGUE_CONFIGURE, SOCCER),
+    "rescue:ranking_interviews": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "soccer:robot_module_register": CapabilityRule(Cap.SOCCER_MODULES_MANAGE, "league"),
     "soccer:robot_module_attach": CapabilityRule(Cap.INSPECTION_RECORD, "league"),
     "soccer:robot_module_detach": CapabilityRule(Cap.INSPECTION_RECORD, "league"),
@@ -570,6 +599,13 @@ EMPTY_POST_404 = frozenset(
         "rescue:ranking_overall",  # action
         "rescue:ranking_runs",  # action
         "rescue:ranking_documents",  # action
+        "soccer:ranking_interviews",  # action
+        "rescue:ranking_interviews",  # action
+        "interviews:assignments",  # action
+        "interviews:templates",  # action
+        "interviews:interview_add",  # league
+        "interviews:score_reopen",  # interviewer
+        "interviews:conflict_clear",  # interviewer
     }
 )
 
@@ -581,10 +617,11 @@ OBJECT_SPORT_404 = {
     # A template is edited by hosts and the committee of its own sport; the world's is soccer's.
     "documents:tournament_type_edit": (Cap.DOCS_CONFIGURE, SOCCER),
     "documents:tournament_type_update": (Cap.DOCS_CONFIGURE, SOCCER),
+    **{name: (Cap.INTERVIEWS_CONFIGURE, SOCCER) for name in INTERVIEW_PK_ROUTES},
 }
 # The ones above that refuse the other sport's committee on a POST too (the mail detail takes none).
 OBJECT_SPORT_404_ON_POST = frozenset(
-    {"documents:tournament_type_edit", "documents:tournament_type_update"}
+    {"documents:tournament_type_edit", "documents:tournament_type_update", *INTERVIEW_PK_ROUTES}
 )
 
 # Event pages whose per-event rule needs a league the caller may schedule (``can_edit_event``),
@@ -600,14 +637,16 @@ NEEDS_SCHEDULABLE_LEAGUE = frozenset(
     }
 )
 
-# The inspection hub has no OnStage: past the gate, a caller whose only league.configure is in
-# another sport (OnStage) is refused. (The hub's first tab is the exception above.)
+# The inspection and interviews hubs have no OnStage: past the gate, a caller whose only
+# capability (league.configure, interviews.configure) is in another sport (OnStage) is refused.
+# (The inspection hub's first tab is the exception above.)
 HUB_SPORTS = (SOCCER, RESCUE)
 NEEDS_HUB_SPORT = frozenset(
     {
         "inspection:checklists",
         "inspection:checklist_edit",
         "inspection:setup",
+        *(f"interviews:{name}" for name in INTERVIEW_ORGANIZER_ROUTES),
     }
 )
 
@@ -670,6 +709,9 @@ class Rule:
     why: str
     denied: Outcome = Outcome.FORBIDDEN
     get_only: bool = False  # the gate sits in get(); there is no post(), so POST answers 405
+    # Past the gate the view refuses a caller not assigned to the object (the world assigns
+    # nobody): every method the view handles is a 403, the others a 405.
+    assigned_only: bool = False
     # One name, a gate per sport of the league it is run in; ``allows`` is then unused.
     by_sport: dict[str, Callable[[Caller, World], bool]] | None = None
 
@@ -735,6 +777,27 @@ EXCEPTIONS: dict[str, Rule] = {
     "documents:review_submit": _REVIEWER_ROW,
     "documents:review_ask_reopen": _REVIEWER_ROW,
     "documents:review_conflict": _REVIEWER_ROW,
+    "interviews:my_interviews": Rule(
+        lambda c, w: (
+            not c.everything
+            and any(
+                Cap.INTERVIEW_SCORE in c.caps(sp) and Cap.INTERVIEWS_CONFIGURE not in c.caps(sp)
+                for sp in HUB_SPORTS
+            )
+        ),
+        "interviews.score in a sport whose interviews the caller does not set up, or a team "
+        "assigned (the world assigns nobody); 404 for everyone else",
+        denied=Outcome.NOT_FOUND,
+    ),
+    **{
+        f"interviews:{name}": Rule(
+            lambda c, w: _holds(c, Cap.INTERVIEW_SCORE, SOCCER),
+            "interviews.score in the interview's league, then assigned to the team (the world's "
+            "interview is soccer's; interviews/tests cover the assigned interviewer)",
+            assigned_only=True,
+        )
+        for name in ("score", "score_save", "score_submit", "score_conflict", "score_ask_reopen")
+    },
     "documents:my_reviews": Rule(
         lambda c, w: c.reviewer_rows or c.soccer_reviewer_rows,
         "the caller has a reviewer row in this tournament (404 for everyone else, hosts too)",
@@ -844,6 +907,10 @@ GLOBAL = {
     "documents:types_export": G_SITE_ADMIN,
     "documents:type_edit": G_SITE_ADMIN,
     "inspection:library": G_SITE_ADMIN,  # the site checklist library
+    "interviews:library": G_SITE_ADMIN,  # the site interview template library
+    "interviews:library_new": G_SITE_ADMIN,
+    "interviews:library_edit": G_SITE_ADMIN,
+    "interviews:library_delete": G_SITE_ADMIN,
     "inspection:library_edit": G_SITE_ADMIN,
     "soccer_api:match_detail": G_API_TOKEN,
     "soccer_api:match_result": G_API_TOKEN,
@@ -975,6 +1042,9 @@ class World:
     answer_image: object
     review_file: dict  # sport -> an uploaded file of that sport's team for the sport's document
     cabinet_file: object  # a rescue team's Cabinet folder file
+    interview: dict  # sport -> the interview of that sport's league
+    interview_template: object  # a tournament template for everyone
+    site_interview_template: object  # a template of the site interview library
 
 
 def _team_event(tournament, league, team):
@@ -1107,6 +1177,9 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         site_checklist=ChecklistTemplateFactory(tournament=None),
         review_file=review_file,
         cabinet_file=CabinetFileFactory(tournament=tournament, team=rl_team),
+        interview={SOCCER: InterviewFactory(league=so), RESCUE: InterviewFactory(league=rl)},
+        interview_template=InterviewTemplateFactory(tournament=tournament),
+        site_interview_template=InterviewTemplateFactory(tournament=None),
         answer_image=SubmissionImage.objects.create(
             submission=review_file[RESCUE].submission,
             question_id="q",
@@ -1119,6 +1192,8 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
 _PK_KINDS = [
     ("/documents/types/<int:pk>/", "doc_type"),
     ("/documents/<int:pk>/", "item"),
+    ("/interviews/templates/<int:pk>/", "interview_template"),
+    ("/interviews/<int:pk>/", "interview"),
     ("/inspection/checklists/<int:pk>/", "inspection_checklist"),
     ("/calendar/links/<int:pk>/", "export_link"),
     ("/team-events/<int:pk>/", "team_event"),
@@ -1183,6 +1258,8 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "contact_kind": world.contact_kind,
             "item": world.item[sport],
             "doc_type": world.doc_type,
+            "interview": world.interview[sport],
+            "interview_template": world.interview_template,
         }[kind].pk
 
     values = {
@@ -1299,10 +1376,19 @@ def expected_outcome(
     outcome = _gate_outcome(route, caller, method, public=public, sport=sport, world=world)
     if outcome is Outcome.ALLOW and method == "POST" and route.name in EMPTY_POST_404:
         return Outcome.NOT_FOUND
+    rule = EXCEPTIONS.get(route.name)
+    if (
+        outcome is Outcome.ALLOW
+        and rule
+        and rule.assigned_only
+        and hasattr(route.view, method.lower())
+    ):
+        return Outcome.FORBIDDEN
     if (
         outcome is Outcome.ALLOW
         and route.name in OBJECT_SPORT_404
         and (method == "GET" or route.name in OBJECT_SPORT_404_ON_POST)
+        and hasattr(route.view, method.lower())  # else a 405 before the object is read
     ):
         cap, object_sport = OBJECT_SPORT_404[route.name]
         if cap not in caller.caps(object_sport):
@@ -1362,7 +1448,7 @@ def _gate_outcome(
     if (
         route.name in NEEDS_HUB_SPORT
         and not caller.everything
-        and not any(Cap.LEAGUE_CONFIGURE in caller.caps(sp) for sp in HUB_SPORTS)
+        and not any(CAPABILITIES[route.name].cap(method) in caller.caps(sp) for sp in HUB_SPORTS)
     ):
         return Outcome.FORBIDDEN
     return Outcome.ALLOW
@@ -1718,6 +1804,8 @@ def _global_kwargs(route: Route, world: World) -> dict:
         "pk": {
             "documents:type_edit": world.site_type.pk,
             "inspection:library_edit": world.site_checklist.pk,
+            "interviews:library_edit": world.site_interview_template.pk,
+            "interviews:library_delete": world.site_interview_template.pk,
         }.get(route.name, world.shortlink.pk),
         "code": world.tournament.join_links.get().code
         if "join" in route.pattern
