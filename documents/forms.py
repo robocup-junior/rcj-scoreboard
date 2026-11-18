@@ -224,10 +224,10 @@ class _SettingsForm(forms.ModelForm):
         self.fields["unscored"].initial = self._is_unscored()
         self.fields["blocks_json"].initial = json.dumps(instance.blocks, indent=2)
         self.fields["counts_toward_ranking"].help_text = "Ignored while the submission is unscored."
-        self.fields["max_length"].label = "Max length"
+        self.fields["max_length"].label = "Max total length"
         self.fields["max_length"].help_text = (
-            "Most characters a team may write in a text answer; a question's own limit wins. "
-            "Blank for no limit."
+            "Most characters a team may write in all text answers together. Blank for no "
+            "limit. A question can also have its own limit."
         )
 
     def ordered_fields(self):

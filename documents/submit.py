@@ -12,6 +12,7 @@ the submission (``documents.portal_api`` takes it) and has checked that it may b
 
 from dataclasses import dataclass
 from datetime import datetime
+from html import unescape
 
 from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator
@@ -76,16 +77,16 @@ def _clean_answer(config, team, question, value):
         raw = sanitize_answer_html(raw)
         # A blank rich-text editor still emits an empty wrapper tag (e.g. "<p><br></p>"): blank
         # is judged on the visible text and images, not on other markup.
-        visible = strip_tags(raw).strip()
-        blank = not visible and "<img" not in raw
+        visible_length = text_length(raw)
+        blank = not visible_length and "<img" not in raw
     else:
-        visible = raw
+        visible_length = len(raw)
         blank = not raw
     if blank:
         return None
 
-    max_len = question.get("max_length") or config.max_length
-    if max_len and len(visible) > max_len:
+    max_len = question.get("max_length")
+    if max_len and visible_length > max_len:
         raise AnswerRejected(f"Maximum length is {max_len} characters.")
     if qtype == "url":
         try:
@@ -105,6 +106,35 @@ def _clean_answer(config, team, question, value):
     elif qtype == "select" and raw not in {opt.get("key") for opt in question.get("options", [])}:
         raise AnswerRejected("Select a valid option.")
     return raw
+
+
+def text_length(html):
+    """Characters a team wrote in a text answer: the visible text, not the markup."""
+    return len(unescape(strip_tags(html)).strip())
+
+
+def written_length(config, answers):
+    """Characters of all the written (text) answers in ``answers``: what the document's
+    ``max_length`` limits."""
+    return sum(
+        text_length(answers[q["question_id"]])
+        for _block, q in _questions(config)
+        if q["type"] == "input" and q["question_id"] in answers
+    )
+
+
+def _check_total(config, before, after):
+    """Refuse ``after`` (the answers with one changed) when it is over the document's limit and
+    longer than ``before``: a team over a limit set later can still shorten its answers."""
+    limit = config.max_length
+    if not limit:
+        return
+    total = written_length(config, after)
+    if total > limit and total > written_length(config, before):
+        raise AnswerRejected(
+            f"The whole document may have at most {limit} characters; "
+            f"with this answer it would have {total}."
+        )
 
 
 @dataclass
@@ -144,6 +174,8 @@ def save_answer(submission, question_id, value, *, base_revision=None):
         answers.pop(question_id, None)
     else:
         answers[question_id] = stored
+    if question["type"] == "input":
+        _check_total(config, submission.answers, answers)
     submission.answers = answers
     submission.answer_revisions = {**submission.answer_revisions, question_id: revision}
     submission.save(update_fields=["answers", "answer_revisions"])
@@ -256,6 +288,12 @@ def submit(submission, user, *, share=None):
         return SubmitResult([], submission.submitted_at, current.late, current)
     if not _answered_ids(submission):
         raise AnswerRejected("Nothing to submit yet: answer at least one question.")
+    total = written_length(config, submission.answers)
+    if config.max_length and total > config.max_length:
+        raise AnswerRejected(
+            f"Shorten your written answers: the whole document may have at most "
+            f"{config.max_length} characters, it has {total}."
+        )
     late = submission.is_late(config, at=now)
     if late:
         submission.late = True

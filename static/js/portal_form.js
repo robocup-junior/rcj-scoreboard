@@ -132,6 +132,11 @@
     return html.replace(/<[^>]*>/g, " ").trim().split(/\s+/).filter(Boolean).length;
   }
 
+  // Characters of a text answer as the server counts them: the visible text, not the markup.
+  function textLength(html) {
+    return new DOMParser().parseFromString(html, "text/html").body.textContent.trim().length;
+  }
+
   function widgetValue(card) {
     const type = card.dataset.type;
     if (type === "input") return card.querySelector("textarea").value;
@@ -379,6 +384,7 @@
           counter.querySelector("[data-words]").textContent = n;
           counter.classList.toggle("is-out", n > 0 && (n < +counter.dataset.min || n > +counter.dataset.max));
         }
+        updateTotal();
         change(card, false);
       } else if (type === "choice" && e.target.closest("[data-widget=picker]")) {
         limitPicks(e.target.closest("[data-widget=picker]"));
@@ -434,6 +440,18 @@
         });
       });
     });
+
+    // ---- the document's character total (when it has a limit)
+    function updateTotal() {
+      const counter = form.querySelector("[data-total-count]");
+      if (!counter) return;
+      let n = 0;
+      form.querySelectorAll("[data-question][data-type=input] textarea").forEach(function (area) {
+        n += textLength(area.value);
+      });
+      counter.querySelector("[data-chars]").textContent = n;
+      counter.classList.toggle("is-out", n > +counter.dataset.max);
+    }
 
     // ---- word counts on load
     form.querySelectorAll("[data-word-count]").forEach(function (counter) {
