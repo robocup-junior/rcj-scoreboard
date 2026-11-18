@@ -396,6 +396,22 @@
     };
   };
 
+  // ---- local: this browser's memory (localStorage), never throws ----------------------------
+  // key(prefix, id) is the one "per page + sport" rule: cards and sorted tables remember their
+  // state under the page's path and ?sport=, so the same id on another page or sport is separate.
+  rcj.local = {
+    key: function (prefix, id) {
+      var sport = new URLSearchParams(root.location.search).get("sport") || "";
+      return prefix + ":" + root.location.pathname + "?sport=" + sport + ":" + id;
+    },
+    get: function (key) {
+      try { return root.localStorage.getItem(key); } catch (e) { return null; } // storage blocked
+    },
+    set: function (key, value) {
+      try { root.localStorage.setItem(key, String(value)); } catch (e) { /* storage blocked: not remembered */ }
+    },
+  };
+
   // ---- toast: success stays until the next click; errors are never toasts -----------------
   var LEVELS = { success: "success", info: "info", warning: "warning", error: "danger", danger: "danger" };
   function toastStack() {
@@ -575,6 +591,7 @@
     action.className = "btn " + (danger ? "btn-danger" : "btn-primary");
     cancel.textContent = opts.cancel || "Cancel";
     if (opts.single) cancel.hidden = true;
+    if (opts.actionDisabled) action.disabled = true; // set before focus; accept() refuses it
     node.classList.toggle("rcj-danger", danger);
 
     // Where it goes: next to the clicked button, else near the top. The scrim covers the frame only.
@@ -592,7 +609,7 @@
       node.style.top = Math.round(r.bottom + (root.scrollY || 0) + 6) + "px";
       node.style.left = Math.max(8, Math.min(Math.round(r.left + (root.scrollX || 0)), doc.documentElement.clientWidth - 440)) + "px";
     }
-    node.show();
+    if (opts.modal && node.showModal) node.showModal(); else node.show();
 
     return new Promise(function (resolve) {
       var done = false;
@@ -608,6 +625,7 @@
         resolve(result);
       }
       function accept() {
+        if (action.disabled) return;
         var ticks = {};
         var missing = null;
         Object.keys(tickBoxes).forEach(function (k) {
@@ -638,7 +656,7 @@
       action.addEventListener("click", accept);
       cancel.addEventListener("click", function () { finish(none); });
       doc.addEventListener("keydown", onKey, true);
-      (danger ? cancel : action).focus({ preventScroll: true });
+      (danger || action.disabled ? cancel : action).focus({ preventScroll: true });
     });
   };
   dialog.confirm = function (opts) {

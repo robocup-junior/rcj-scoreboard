@@ -19,8 +19,7 @@ could drain it.
 
 Models physically live here (not ``core/models.py``) alongside their
 views (``core/mail_views.py``), matching the file-layout convention the
-``rescue`` app slices established (e.g. ``rescue/documents.py``,
-``rescue/surveys.py``: model + views co-located, then bottom-imported
+``rescue`` app slices established (model + views co-located, then bottom-imported
 into the app's ``models.py`` purely so Django's migration autodetector
 sees them — see the import block at the bottom of ``core/models.py``).
 """
@@ -122,11 +121,18 @@ class OutboundEmail(models.Model):
         REMINDER = "reminder", "Reminder"
         CHANGE = "change", "Change notice"
         FOLLOW_CONFIRM = "follow_confirm", "Follow confirmation"
-        HANDIN_LINK = "handin_link", "Document link"
         HANDIN_REMINDER = "handin_reminder", "Document reminder"
+        REVIEW_DIGEST = "review_digest", "Review digest"
 
-    #: Kinds the notifier queues and sends (everything but composed mail).
-    NOTIFICATION_KINDS = (Kind.WELCOME, Kind.REMINDER, Kind.CHANGE, Kind.FOLLOW_CONFIRM)
+    #: Kinds the notifier queues and sends (everything but composed mail). The review digest
+    #: goes to reviewers, who never opt in: it ignores the schedule notification switches.
+    NOTIFICATION_KINDS = (
+        Kind.WELCOME,
+        Kind.REMINDER,
+        Kind.CHANGE,
+        Kind.FOLLOW_CONFIRM,
+        Kind.REVIEW_DIGEST,
+    )
     #: Kinds the runaway fuse (``NOTIFY_EMAILS_PER_HOUR``) counts. Welcome mail follows a
     #: host's recorded consent and follow confirmations have their own limit.
     FUSED_KINDS = (Kind.REMINDER, Kind.CHANGE)
@@ -365,7 +371,6 @@ class MailTemplate(models.Model):
     is_system = models.BooleanField(default=False)
 
     class Purpose(models.TextChoices):
-        HANDIN_LINK = "handin_link", "Document link"
         HANDIN_REMINDER = "handin_reminder", "Document reminder"
 
     #: A *saved text* (glossary): the tournament's text for one purpose, which every send of

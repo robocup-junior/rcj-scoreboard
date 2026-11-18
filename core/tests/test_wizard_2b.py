@@ -42,11 +42,11 @@ def _local(tournament, moment):
 # -- the step list --------------------------------------------------------------------------------
 
 
-def test_there_are_eleven_steps_and_inspection_and_hand_ins_are_two_of_them():
+def test_there_are_twelve_steps_and_inspection_and_hand_ins_are_two_of_them():
     assert len(wizard.STEPS) == 12
     keys = list(wizard.KEYS)
     assert keys.index("inspect") + 1 == keys.index("handin") < keys.index("remind")
-    assert wizard.step_for_page("materials:hub") == "handin"
+    assert wizard.step_for_page("documents:hub") == "handin"
     assert wizard.step_for_page("soccer:inspection_profile") == "inspect"
     assert wizard.step_for_page("tournament:calendar") == "breaks"
     assert wizard.step_for_page("tournament:entry_list") == "stages"
@@ -274,55 +274,38 @@ def test_the_inspection_page_is_for_those_who_configure_leagues(client_for, star
     )
 
 
-# -- hand-in materials (S15) -----------------------------------------------------------------------
+# -- hand-in documents (S15) -----------------------------------------------------------------------
 
 
-def test_the_hand_in_step_is_the_materials_page_with_no_frame_of_its_own(host_client, started, two):
-    url = reverse("materials:hub", kwargs={"slug": started.slug})
+def test_the_hand_in_step_is_the_documents_hub_with_the_wizard_bar(host_client, started, two):
+    url = reverse("documents:hub", kwargs={"slug": started.slug})
     _at(started, "handin")
-    html = host_client.get(url).content.decode()
-    # The wizard shows the same view with its header prompts (MAT-C b): no guide above it.
-    assert "Step 10 of 12: Documents" in html
-    assert "data-handin-guide" not in html and "in five parts" not in html
-    assert "Add item" in html  # the page's own item rows are there
-    assert 'aria-label="Documents"' in html  # and its tab bar
+    response = host_client.get(url)
+    html = response.content.decode()
+    assert response.status_code == 200
+    assert "data-wizard-bar" in html and "Step 10 of 12: Documents" in html
+    assert wizard.BY_KEY["handin"].url_name == "documents:hub"
+    assert wizard.page_url(started, wizard.Position("handin")) == url
 
 
-def test_the_hand_in_step_still_links_each_material_to_its_settings(host_client, started, two):
+def test_the_hand_in_step_bar_is_on_a_documents_settings_page(host_client, started, two):
+    from documents.tests.factories import DocumentFactory
+
     sv, _ = two
-    from rescue.documents import DocumentConfig
-    from rescue.materials import use_standard_items
-
-    use_standard_items(sv)  # the "Use the standard items" button (P-M1'): no seeding on a visit
-    url = reverse("materials:hub", kwargs={"slug": started.slug})
+    document = DocumentFactory(league=sv, name="Poster")
     _at(started, "handin")
-    html = host_client.get(url).content.decode()
-
-    item = DocumentConfig.objects.get(
-        league__tournament=started, league__abbrev="SV", template_key="tdp"
+    url = reverse(
+        "documents:settings",
+        kwargs={"slug": started.slug, "abbrev": "SV", "pk": document.pk},
     )
-    config = reverse(
-        "materials:config", kwargs={"slug": started.slug, "abbrev": "SV", "pk": item.pk}
-    )
-    assert config in html
-    assert "No deadline" in html
-
-
-def test_a_wide_item_page_carries_the_hand_in_step_bar(host_client, started, two):
-    # An item for everyone has no league in its URL (P-M3); its page is part of the step too.
-    from rescue.materials import seed_wide_item
-
-    item = seed_wide_item(started, "community_award")[0]
-    _at(started, "handin")
-    url = reverse("materials:config_wide", kwargs={"slug": started.slug, "pk": item.pk})
     html = host_client.get(url).content.decode()
     assert "Step 10 of 12: Documents" in html
 
 
 def test_hand_ins_warn_without_leagues_and_skipping_never_blocks(host_client, started):
     _at(started, "handin")
-    html = host_client.get(reverse("materials:hub", kwargs={"slug": started.slug})).content.decode()
-    assert "no league is ticked" in html
+    url = reverse("documents:hub", kwargs={"slug": started.slug})
+    assert "no league is ticked" in host_client.get(url).content.decode()
     response = host_client.post(
         _url("setup_move", started), {"action": "skip", "step": "handin", "league": ""}
     )

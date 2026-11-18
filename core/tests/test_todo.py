@@ -4,6 +4,7 @@ import datetime
 from zoneinfo import ZoneInfo
 
 import pytest
+from django.urls import reverse
 
 from core.models import TodoDismissal
 from core.scopes import StaffSnapshot
@@ -294,13 +295,14 @@ def _finished_knockout(soccer):
 
 
 def test_there_is_no_separate_check_the_final_ranking_to_do(soccer):
-    """H-N119 b: "Publish the final ranking" and "Publish the awards" stay; "Check the final
-    ranking" was the same job twice and is gone."""
+    """H-N119 b: "Publish the final ranking" stays; "Check the final ranking" was the same job
+    twice and is gone, and the awards are staff only so there is nothing to publish."""
     _finished_knockout(soccer)
     items = _items(soccer)
     assert "final_ranking" not in {i.step for i in items}
     assert "Check the final ranking" not in {i.title for i in items}
-    assert {"publish_final_ranking", "publish_awards"} <= {i.step for i in items}
+    assert "publish_final_ranking" in {i.step for i in items}
+    assert "publish_awards" not in {i.step for i in items}
 
 
 def test_publish_the_final_ranking_waits_while_the_last_stage_is_not_finished(soccer):
@@ -310,17 +312,14 @@ def test_publish_the_final_ranking_waits_while_the_last_stage_is_not_finished(so
     assert item.url.endswith(f"/stages/{stage.pk}/standings/")
 
 
-def test_a_finished_knockout_leaves_only_the_two_publishing_steps(soccer):
+def test_a_finished_knockout_leaves_only_the_publishing_step(soccer):
     stage = _finished_knockout(soccer)
     for _ in range(3):
         _report_all(stage)
     items = _items(soccer)
     # Only the manual publishing of the overall results is left (D-V4-14).
     assert next_step(items, HOST).step == "publish_final_ranking"
-    assert {i.step for i in items if not i.done and i.required} == {
-        "publish_final_ranking",
-        "publish_awards",
-    }
+    assert {i.step for i in items if not i.done and i.required} == {"publish_final_ranking"}
     assert all_done(items) is False  # optional inspection setup is still open
 
 
@@ -357,23 +356,6 @@ def rescue(tournament):
 
     provision_rescue_league(league, "line")
     return league
-
-
-def test_rescue_document_deadline_drives_urgency(rescue):
-    from rescue.documents import DocumentConfig
-
-    item = _by_step(_items(rescue), "documents")
-    assert item.required
-    assert item.due is None
-    assert item.urgency(datetime.datetime.now(UTC)) == Urgency.NO_DATE
-    deadline = datetime.datetime(2099, 3, 1, 12, tzinfo=UTC)
-    rescue_factories.RescueDocumentConfigFactory(league=rescue, default_deadline=deadline)
-    item = _by_step(_items(rescue), "documents")
-    assert item.due == deadline
-    assert not item.done
-    late = _by_step(_items(rescue, now=deadline + datetime.timedelta(days=1)), "documents")
-    assert late.done
-    assert DocumentConfig.objects.filter(league=rescue).count() == 1
 
 
 def test_rescue_setup_items_and_main_stage_map(rescue):
@@ -713,11 +695,10 @@ def test_to_dos_that_wait_are_not_listed_but_counted_in_one_line(soccer):
         "autoplace",
         "enter_results",
         "publish_final_ranking",
-        "publish_awards",
     }
     assert not listed & held and "add_teams" in listed
-    assert panel.held_count == 5
-    assert panel.held_line.startswith("5 to-dos held back until ")
+    assert panel.held_count == 4
+    assert panel.held_line.startswith("4 to-dos held back until ")
     assert f"teams are added to {stage.name}" in panel.held_line
     assert f"fixtures are generated for {stage.name}" in panel.held_line
     assert f"{stage.name} is over" in panel.held_line
@@ -764,7 +745,6 @@ def test_the_stage_to_do_titles_are_these_and_none_says_auto(soccer):
         "Publish the next round (Round 1)",
         "The schedule of 2 matches in Swiss are not published yet",
         "Publish the final ranking",
-        "Publish the awards",
     }
     assert not any("(auto)" in title for title in titles)
 
@@ -818,3 +798,77 @@ def test_a_single_round_stage_with_distinct_places_asks_for_nothing(soccer):
     _setup_done(soccer)
     _semis(soccer, seeded=True)
     assert not [i for i in _items(soccer) if i.step.startswith("shared_place_")]
+
+
+# --- documents ----------------------------------------------------------------------------
+
+
+def _doc_items(league, step):
+    return [i for i in _items(league) if i.step == step]
+
+
+@pytest.mark.parametrize("league_type", ["soccer", "rescue"])
+def test_a_document_without_a_deadline_is_one_todo_per_league(tournament, league_type):
+    from documents.tests.factories import DocumentFactory
+
+    league = LeagueFactory(tournament=tournament, abbrev="XL", league_type=league_type)
+    assert _doc_items(league, "item_deadline") == []
+    DocumentFactory(league=league, name="Poster", requirement="required")
+    late = DocumentFactory(league=league, name="Safety", requirement="optional")
+    DocumentFactory(league=league, name="Hidden", requirement="off")  # off: not counted
+    [item] = _doc_items(league, "item_deadline")
+    assert item.title == "2 documents in XL have no deadline"
+    assert item.url == reverse("documents:hub", kwargs={"slug": tournament.slug})
+    assert not item.required and not item.done
+    late.default_deadline = datetime.datetime(2099, 3, 1, tzinfo=UTC)
+    late.save()
+    assert _doc_items(league, "item_deadline")[0].title == "1 document in XL has no deadline"
+
+
+def test_a_scored_document_without_a_rubric_is_a_todo_until_one_is_set(soccer):
+    from documents.tests.factories import DocumentFactory, ReviewBlockFactory
+
+    DocumentFactory(league=soccer, name="Journal", requirement="required")  # not counted
+    DocumentFactory(
+        league=soccer,
+        name="Vote",
+        requirement="required",
+        counts_toward_ranking=True,
+        scoring={"unscored": True},
+    )
+    poster = DocumentFactory(
+        league=soccer, name="Poster", requirement="required", counts_toward_ranking=True
+    )
+    [item] = _doc_items(soccer, "item_rubric")
+    assert item.title == "Poster (SO) has no rubric yet"
+    assert item.required and not item.done
+    assert item.url == reverse(
+        "documents:settings",
+        kwargs={"slug": soccer.tournament.slug, "abbrev": "SO", "pk": poster.pk},
+    )
+    ReviewBlockFactory(document=poster)
+    assert _doc_items(soccer, "item_rubric") == []
+
+
+def test_reviewable_documents_without_reviewers_are_a_todo(rescue):
+    from documents.tests.factories import DocumentFactory, ReviewBlockFactory, ReviewerFactory
+
+    document = DocumentFactory(league=rescue, name="Poster", requirement="required")
+    assert _doc_items(rescue, "item_reviewers") == []  # no rubric: nothing to review yet
+    ReviewBlockFactory(document=document)
+    [item] = _doc_items(rescue, "item_reviewers")
+    assert item.required and item.url == reverse(
+        "documents:reviewers", kwargs={"slug": rescue.tournament.slug}
+    )
+    ReviewerFactory(league=rescue)
+    assert _doc_items(rescue, "item_reviewers") == []
+
+
+def test_there_is_no_hand_in_link_to_do(soccer):
+    from documents.tests.factories import DocumentFactory
+
+    DocumentFactory(league=soccer, name="Poster", requirement="required")
+    TeamFactory(league=soccer)
+    steps = {i.step for i in _items(soccer)}
+    assert "handin_links" not in steps
+    assert not any("link" in i.title.lower() for i in _items(soccer))

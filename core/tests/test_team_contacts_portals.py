@@ -12,39 +12,20 @@ from django.apps import apps
 from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, connection, transaction
-from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
 from core.csv_import import parse_teams_csv
-from core.models import OutboundEmail, StaffGrant, TeamContact
+from core.models import OutboundEmail, TeamContact
 from core.team_contacts import legacy_contacts, linked_teams, parse_contact_lines
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, UserFactory
-from rescue.documents import DocumentConfig, TeamDocument
-from rescue.portal import get_or_create_team_profile
 from rescue.tests.factories import (
-    CabinetFileFactory,
-    RescueReservationFactory,
     RescueRunFactory,
-    SurveyFactory,
 )
-from rescue.tests.test_documents import REQUIRED_TEXT_QUESTION
 from soccer.tests.factories import MatchFactory
 from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
-
-
-def portal_url(team, name="team_portal_home", token="account", **kwargs):
-    return reverse(
-        f"rescue:{name}",
-        kwargs={
-            "slug": team.league.tournament.slug,
-            "team_pk": team.pk,
-            "token": token,
-            **kwargs,
-        },
-    )
 
 
 @pytest.fixture
@@ -110,8 +91,6 @@ def test_legacy_contact_extraction_skips_partial_addresses(client, tournament, s
     assert list(team.contacts.values_list("email", flat=True)) == ["alex@example.test"]
     stranger = UserFactory(email="member@club.com")
     assert team not in linked_teams(stranger)
-    client.force_login(stranger)
-    assert client.get(portal_url(team)).status_code == 404
     team.refresh_from_db()
     assert team.members == members
 
@@ -342,7 +321,9 @@ def test_mail_sends_once_per_address_and_mentors_only(host_client, tournament, c
     assert {m.to[0] for m in mail.outbox} == {shared, "member@example.test"}
     shared_emails = OutboundEmail.objects.filter(to_email=shared)
     assert shared_emails.count() == 2
-    assert all("/rescue/team/" in url for row in shared_emails for url in row.click_map.values())
+    assert all(
+        f"/team/{row.team_id}/" in url for row in shared_emails for url in row.click_map.values()
+    )
     data["mentors_only"] = "on"
     data["confirm_recipients"] = 2
     host_client.post(url, data)
@@ -356,161 +337,6 @@ def test_mail_sends_once_per_address_and_mentors_only(host_client, tournament, c
     data["confirm_recipients"] = 0
     host_client.post(url, data)
     assert len(mail.outbox) == 5
-
-
-def test_contact_account_access_and_removal(client, user, contact_team):
-    team = contact_team
-    profile = get_or_create_team_profile(team)
-    private_url = portal_url(team, token=profile.access_token)
-    assert client.get(portal_url(team)).status_code == 404
-    assert client.get(private_url).status_code == 200
-    client.force_login(user)
-    response = client.get(portal_url(team))
-    assert response.status_code == 200
-    assert profile.access_token.encode() not in response.content
-    assert b"/my-teams/" in response.content
-    team.contacts.all().delete()
-    assert client.get(portal_url(team)).status_code == 404
-    assert client.get(private_url).status_code == 200
-
-
-def test_account_access_scoped_to_team_and_tournament(client, user, contact_team):
-    client.force_login(user)
-    other = TeamFactory(league=contact_team.league)
-    assert client.get(portal_url(other)).status_code == 404
-    # The portal is open to every team (#402): a soccer team's contact gets in, but only to
-    # their own team and tournament.
-    soccer = TeamFactory()
-    assert client.get(portal_url(soccer)).status_code == 404
-    soccer.contacts.create(email=user.email)
-    assert client.get(portal_url(soccer)).status_code == 200
-    wrong_slug = portal_url(contact_team).replace(
-        contact_team.league.tournament.slug, soccer.league.tournament.slug
-    )
-    assert client.get(wrong_slug).status_code == 404
-    user.is_active = False
-    user.save()
-    assert client.get(portal_url(contact_team)).status_code == 404
-
-
-def test_contact_has_no_staff_rights_or_deadline_bypass(client, user, contact_team):
-    client.force_login(user)
-    config = DocumentConfig.objects.create(
-        tournament=contact_team.league.tournament,
-        league=contact_team.league,
-        blocks=[{"block_id": "b1", "title": "General", "questions": [REQUIRED_TEXT_QUESTION]}],
-        enabled=True,
-    )
-    document = TeamDocument.objects.create(
-        profile=get_or_create_team_profile(contact_team),
-        config=config,
-        enabled=True,
-        deadline=timezone.now() - timedelta(days=1),
-    )
-    assert config.pk and document.pk
-    response = client.post(portal_url(contact_team, "team_document"), {"q_text": "Must not save"})
-    assert response.status_code == 403
-    assert not StaffGrant.objects.filter(user=user).exists()
-    staff_url = reverse(
-        "rescue:cabinet_browse", kwargs={"slug": contact_team.league.tournament.slug}
-    )
-    assert client.get(staff_url).status_code == 403
-
-
-def test_account_services_keep_account_links_and_recheck_contacts(
-    client, user, contact_team, tmp_path, settings
-):
-    settings.MEDIA_ROOT = tmp_path
-    team = contact_team
-    profile = get_or_create_team_profile(team)
-    config = DocumentConfig.objects.create(
-        tournament=team.league.tournament,
-        league=team.league,
-        blocks=[{"block_id": "b1", "title": "General", "questions": [REQUIRED_TEXT_QUESTION]}],
-        enabled=True,
-    )
-    TeamDocument.objects.create(
-        profile=profile, config=config, enabled=True, deadline=timezone.now() + timedelta(days=1)
-    )
-    file = CabinetFileFactory(tournament=team.league.tournament, team=team)
-    survey = SurveyFactory(tournament=team.league.tournament)
-    reservation = RescueReservationFactory(tournament=team.league.tournament, leagues=[team.league])
-    client.force_login(user)
-    urls = [
-        portal_url(team),
-        portal_url(team, "team_document"),
-        portal_url(team, "team_cabinet"),
-        portal_url(team, "team_cabinet_file", file_pk=file.pk),
-        portal_url(team, "team_survey", survey_pk=survey.pk),
-        portal_url(team, "team_reservation", reservation_pk=reservation.pk),
-    ]
-    for url in urls:
-        response = client.get(url)
-        assert response.status_code == 200, (url, response.status_code)
-        if response.streaming:
-            # The test client wraps iteration to close files without closing
-            # the PostgreSQL connection inside this test's transaction.
-            b"".join(response.streaming_content)
-        else:
-            assert profile.access_token.encode() not in response.content
-    response = client.post(portal_url(team, "team_document"), {"q_text": "hello"})
-    assert response.status_code == 302
-    assert "/account/" in response.url
-    assert config.pk
-    team.contacts.all().delete()
-    for url in urls:
-        assert client.get(url).status_code == 404
-    assert client.post(portal_url(team, "team_document_upload_image"), {}).status_code == 404
-
-
-def test_host_rotation_revokes_all_previous_private_service_links(
-    host_client, contact_team, user, client
-):
-    team = contact_team
-    profile = get_or_create_team_profile(team)
-    old = profile.access_token
-    url = reverse(
-        "rescue:team_portal_regenerate",
-        kwargs={"slug": team.league.tournament.slug, "team_pk": team.pk},
-    )
-    got = host_client.get(url)
-    assert got.status_code == 302 and got["Location"] == reverse(
-        "tournament:team_edit",
-        kwargs={"slug": team.league.tournament.slug, "abbrev": team.league.abbrev, "pk": team.pk},
-    )  # the confirmation lives on the team row now (W3-E2)
-    profile.refresh_from_db()
-    assert profile.access_token == old  # GET is read only
-    assert host_client.post(url).status_code == 302
-    profile.refresh_from_db()
-    assert profile.access_token != old
-    assert client.get(portal_url(team, token=old)).status_code == 404
-    assert client.get(portal_url(team, token=profile.access_token)).status_code == 200
-    client.force_login(user)
-    assert client.get(portal_url(team)).status_code == 200
-    assert client.post(url).status_code == 403
-
-
-def test_staff_portal_buttons_and_scope(client_for, contact_team):
-    team = contact_team
-    get_or_create_team_profile(team)
-    slug = team.league.tournament.slug
-    url = reverse("rescue:cabinet_team", kwargs={"slug": slug, "team_pk": team.pk})
-    body = client_for("host").get(url).content
-    assert (
-        b"Open team portal" in body and b"Copy portal link" in body and b"Regenerate link" in body
-    )
-    committee_user = UserFactory()
-    StaffGrant.objects.create(
-        user=committee_user, tournament=team.league.tournament, role="rescue.committee"
-    )
-    from django.test import Client
-
-    committee = Client()
-    committee.force_login(committee_user)
-    response = committee.get(portal_url(team))
-    assert response.status_code == 200
-    rotate = reverse("rescue:team_portal_regenerate", kwargs={"slug": slug, "team_pk": team.pk})
-    assert committee.post(rotate).status_code == 403
 
 
 def test_my_teams_lists_only_current_contacts_and_own_recent_results(client, user, contact_team):
@@ -543,7 +369,6 @@ def test_public_schedule_is_visibility_safe_and_in_tournament_timezone(client, p
     )
     run.map.name = "SECRET MAP"
     run.map.save()
-    token = get_or_create_team_profile(team).access_token
     url = reverse(
         "tournament:team_schedule",
         kwargs={"slug": public_tournament.slug, "abbrev": league.abbrev, "team_pk": team.pk},
@@ -551,7 +376,6 @@ def test_public_schedule_is_visibility_safe_and_in_tournament_timezone(client, p
     response = client.get(url)
     assert response.status_code == 200
     for private in [
-        token,
         "secret@example.test",
         "Private member",
         "SECRET MAP",
@@ -689,73 +513,6 @@ def test_contact_form_race_rolls_back_team_update(
     team.refresh_from_db()
     assert team.name != "Must not save"
     assert team.contacts.count() == 1
-
-
-def test_account_upload_and_survey_reservation_redirects_never_reveal_token(
-    client, user, contact_team, settings, tmp_path
-):
-    from rescue.tests.factories import RescueReservationSlotFactory
-    from rescue.tests.test_documents import _png_upload
-
-    settings.MEDIA_ROOT = tmp_path
-    team = contact_team
-    profile = get_or_create_team_profile(team)
-    config = DocumentConfig.objects.create(
-        tournament=team.league.tournament,
-        league=team.league,
-        enabled=True,
-        blocks=[{"block_id": "b", "title": "Robot", "questions": [REQUIRED_TEXT_QUESTION]}],
-    )
-    TeamDocument.objects.create(
-        profile=profile, config=config, enabled=True, deadline=timezone.now() + timedelta(days=1)
-    )
-    survey = SurveyFactory(tournament=team.league.tournament)
-    reservation = RescueReservationFactory(tournament=team.league.tournament, leagues=[team.league])
-    slot = RescueReservationSlotFactory(reservation=reservation)
-    client.force_login(user)
-    upload = client.post(
-        portal_url(team, "team_document_upload_image"),
-        {"question_id": "q_text", "file": _png_upload()},
-    )
-    assert upload.status_code == 200
-    assert profile.access_token.encode() not in upload.content
-    response = client.post(portal_url(team, "team_survey", survey_pk=survey.pk), {})
-    assert response.status_code == 302
-    assert "/account/" in response.url
-    response = client.post(
-        portal_url(team, "team_reservation", reservation_pk=reservation.pk), {"slot_pk": slot.pk}
-    )
-    assert response.status_code == 302
-    assert "/account/" in response.url
-    assert profile.access_token not in response.url
-
-
-def test_rotation_keeps_documents_and_revokes_every_service(host_client, contact_team):
-    team = contact_team
-    profile = get_or_create_team_profile(team)
-    config = DocumentConfig.objects.create(tournament=team.league.tournament, league=team.league)
-    document = TeamDocument.objects.create(
-        profile=profile, config=config, answers={"q_text": "keep me"}
-    )
-    old_token = profile.access_token
-    rotate = reverse(
-        "rescue:team_portal_regenerate",
-        kwargs={"slug": team.league.tournament.slug, "team_pk": team.pk},
-    )
-    host_client.post(rotate)
-    document.refresh_from_db()
-    assert document.answers == {"q_text": "keep me"}
-    for name, kwargs in [
-        ("team_document", {}),
-        ("team_cabinet", {}),
-        ("team_document_upload_image", {}),
-        ("team_cabinet_file", {"file_pk": 1}),
-        ("team_survey", {"survey_pk": 1}),
-        ("team_reservation", {"reservation_pk": 1}),
-    ]:
-        url = portal_url(team, name, token=old_token, **kwargs)
-        assert host_client.get(url).status_code == 404
-        assert host_client.post(url, {}).status_code == 404
 
 
 def test_schedule_ignores_cross_league_bad_data_and_cancelled_public_events(public_tournament):
@@ -905,117 +662,3 @@ def _archive(tournament):
     tournament.is_archived = True
     tournament.archived_at = timezone.now()
     tournament.save()
-
-
-def test_archived_account_portal_opens_an_existing_profile_and_mints_none(
-    client, user, contact_team
-):
-    from rescue.models import RescueTeamProfile
-
-    other = TeamFactory(league=contact_team.league)
-    other.contacts.create(email=user.email, kind="member")
-    profile = get_or_create_team_profile(contact_team)
-    _archive(contact_team.league.tournament)
-    client.force_login(user)
-
-    assert client.get(portal_url(contact_team)).status_code == 200
-    assert client.get(portal_url(other)).status_code == 404
-    assert list(RescueTeamProfile.objects.values_list("pk", flat=True)) == [profile.pk]
-
-
-def test_archived_team_lists_link_only_existing_portals(client_for, contact_team):
-    from rescue.models import RescueTeamProfile
-
-    league = contact_team.league
-    get_or_create_team_profile(contact_team)
-    unlinked = TeamFactory(league=league, name="No portal yet")
-    _archive(league.tournament)
-    host = client_for("host")
-
-    for name, kwargs in [("team_list", {"abbrev": league.abbrev}), ("team_list_all", {})]:
-        url = reverse(f"tournament:{name}", kwargs={"slug": league.tournament.slug, **kwargs})
-        response = host.get(url)
-        assert response.status_code == 200
-        assert response.content.count(b"Open team portal") == 1
-    edit = reverse(
-        "tournament:team_edit",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": unlinked.pk},
-    )
-    assert host.get(edit).status_code == 200
-    assert not RescueTeamProfile.objects.filter(team=unlinked).exists()
-
-
-def _portal_pages(league):
-    slug = league.tournament.slug
-    return [
-        reverse("tournament:team_list", kwargs={"slug": slug, "abbrev": league.abbrev}),
-        reverse("tournament:team_list_all", kwargs={"slug": slug}),
-        reverse("rescue:cabinet_league", kwargs={"slug": slug, "abbrev": league.abbrev}),
-    ]
-
-
-@pytest.mark.parametrize("archived", [False, True])
-def test_team_pages_create_no_portal_profiles_on_get(client_for, contact_team, archived):
-    from rescue.models import RescueTeamProfile
-
-    league = contact_team.league
-    TeamFactory(league=league)
-    if archived:
-        _archive(league.tournament)
-    host = client_for("host")
-    for url in _portal_pages(league):
-        assert host.get(url).status_code == 200, url
-    edit = reverse(
-        "tournament:team_edit",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": contact_team.pk},
-    )
-    assert host.get(edit).status_code == 200
-    assert RescueTeamProfile.objects.count() == 0
-
-
-def test_live_team_list_offers_the_portal_link_to_hosts_with_no_create_button(
-    client_for, contact_team
-):
-    """The link exists with the team (TM-01): Open, Copy and Regenerate from the start."""
-    league = contact_team.league
-    url = _portal_pages(league)[0]
-    body = client_for("host").get(url).content
-    assert b"Copy portal link" in body and b"Create portal link" not in body
-    assert b"Regenerate link" in body
-    get_or_create_team_profile(contact_team)
-    body = client_for("host").get(url).content
-    assert b"Copy portal link" in body and b"Create portal link" not in body
-
-
-def test_soccer_committee_gets_no_portal_create_button(client_for, contact_team):
-    team = contact_team
-    slug = team.league.tournament.slug
-    page = reverse("rescue:cabinet_team", kwargs={"slug": slug, "team_pk": team.pk})
-    assert client_for("soccer.committee").get(page).status_code == 403
-
-
-def test_first_account_visit_to_the_portal_home_writes_nothing(client, user, contact_team):
-    from rescue.models import RescueTeamProfile
-
-    client.force_login(user)
-    assert client.get(portal_url(contact_team)).status_code == 200
-    assert RescueTeamProfile.objects.count() == 0
-
-
-def test_team_list_query_count_does_not_grow_per_row(
-    client_for, contact_team, django_assert_max_num_queries
-):
-    league = contact_team.league
-    url = _portal_pages(league)[0]
-    host = client_for("host")
-    host.get(url)  # warm caches
-    with CaptureQueriesContext(connection) as few:
-        host.get(url)
-    for _ in range(5):
-        TeamFactory(league=league)
-    with CaptureQueriesContext(connection) as many:
-        host.get(url)
-    portal = lambda ctx: [q for q in ctx.captured_queries if "rescueteamprofile" in q["sql"]]  # noqa: E731
-    # The token is on the team: a live list reads no profile rows at all.
-    assert len(portal(many)) == len(portal(few)) == 0
-    assert len(many) <= len(few) + 5  # unrelated per-row work is not this fix's concern

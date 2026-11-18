@@ -1,90 +1,30 @@
-"""Private portal controls only render for authorized staff.
-
-A team's private portal link exists with the team (TM-01), so these tags only read: nothing is
-created while rendering. Permissions and the set of existing profiles are worked out once per
-request, not per row.
-"""
+"""Team page helpers: the portal of a team, View as team, and the note about its unpublished
+matches."""
 
 from django import template
-from django.urls import reverse
 
 from core.models import League
-from core.roles import Cap
-from core.scopes import can
-from rescue.models import RescueTeamProfile
-from rescue.portal import portal_home_path
+from core.nav import append_next
+from documents.portal import can_view_as_team, portal_url
 
 register = template.Library()
 
 
-def _cached(request, key, compute):
-    cache = request.__dict__.setdefault("_team_portal_cache", {})
-    if key not in cache:
-        cache[key] = compute()
-    return cache[key]
-
-
-def _profiled(request, tournament):
-    """Ids of the teams of ``tournament`` that already have a portal profile row."""
-    return _cached(
-        request,
-        ("profiled", tournament.pk),
-        lambda: set(
-            RescueTeamProfile.objects.filter(team__league__tournament=tournament).values_list(
-                "team_id", flat=True
-            )
-        ),
-    )
-
-
-def _services_cap(league):
-    """The right that opens a team's portal tools: the sport's own, else the Cabinet's."""
-    if league.league_type == League.Type.RESCUE:
-        return Cap.RESCUE_TEAM_SERVICES
-    if league.league_type == League.Type.SOCCER:
-        return Cap.DOCS_CONFIGURE
-    return Cap.TEAM_RESOURCES
-
-
-@register.filter
-def account_portal_path(team):
-    """The portal of ``team`` as a signed-in member of the team opens it (any kind of league)."""
-    return portal_home_path(team, "account")
-
-
 @register.inclusion_tag("team/_portal_actions.html", takes_context=True)
 def team_portal_actions(context, team):
+    """The actions on a team row or page, for staff who may view the portal as the team:
+    **View as team**, which opens it in a new tab with the current page as the way back.
+    Permissions are worked out once per league and request, not per row."""
     request = context["request"]
-    league = team.league
-    tournament = league.tournament
-    cap = _services_cap(league)
-    if not _cached(
-        request,
-        ("services", league.pk),
-        lambda: can(request.user, tournament, cap, league=league),
-    ):
+    tournament = context.get("tournament")
+    if tournament is None or tournament.pk != team.league.tournament_id:
+        tournament = team.league.tournament
+    cache = request.__dict__.setdefault("_view_as_team_cache", {})
+    if team.league_id not in cache:
+        cache[team.league_id] = can_view_as_team(request.user, team, tournament)
+    if not cache[team.league_id]:
         return {}
-    if tournament.is_archived and team.pk not in _profiled(request, tournament):
-        # Archived: a team that never opened its portal has none to open, and nothing may be
-        # created.
-        return {}
-    is_host = _cached(
-        request,
-        ("settings", tournament.pk),
-        lambda: can(request.user, tournament, Cap.TOURNAMENT_SETTINGS),
-    )
-    return {
-        "team": team,
-        "tournament": tournament,
-        "private_portal_url": request.build_absolute_uri(portal_home_path(team, team.portal_token)),
-        "account_portal_url": portal_home_path(team, "account"),
-        "can_regenerate": is_host and not tournament.is_archived,
-        "regenerate_url": reverse(
-            "rescue:team_portal_regenerate",
-            kwargs={"slug": tournament.slug, "team_pk": team.pk},
-        ),
-        "csrf_token": context.get("csrf_token"),
-    }
+    return {"view_as_url": append_next(portal_url(team, tournament), request.get_full_path())}
 
 
 @register.inclusion_tag("team/_publication_note.html", takes_context=True)

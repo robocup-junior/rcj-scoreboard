@@ -1,0 +1,11 @@
+{% extends "portal/base.html" %}
+
+{% block portal_title %}Schedule · {% endblock %}
+{% block portal_content %}
+<div class="team-portal-columns">
+  {% include "team/_schedule.html" %}
+  <div>
+    {% include "ical/_personal_link.html" with cal=calendar action_url=calendar_action_url archived=tournament.is_archived host_only=True is_host=calendar_is_host heading="Add your schedule to your calendar" who="your team's" %}
+  </div>
+</div>
+{% endblock %}

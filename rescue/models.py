@@ -51,28 +51,8 @@ def _validate_run_stage(stage):
 
 
 def _generate_access_token():
-    # Kept for migration 0001, which names it; the token itself now lives on core.Team.
+    """Kept for migration 0001, which names it; the token itself now lives on core.Team."""
     return secrets.token_urlsafe(32)
-
-
-class RescueTeamProfile(models.Model):
-    """Per-team rows of the team portal (the owner of the team's documents). The bearer token
-    that gates every portal surface lives on ``core.Team.portal_token`` (TM-01: the link exists
-    with the team); ``access_token`` here reads it. It can be regenerated (invalidating any
-    previously-shared link) -- the source CMS's token is permanent, a real gap.
-    """
-
-    team = models.OneToOneField(
-        "core.Team", on_delete=models.CASCADE, related_name="rescue_profile"
-    )
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    def __str__(self):
-        return f"{self.team} portal"
-
-    @property
-    def access_token(self) -> str:
-        return self.team.portal_token
 
 
 class RescueLeagueConfig(models.Model):
@@ -319,42 +299,25 @@ class RescueRun(models.Model):
 
 
 class RescueRankingConfig(models.Model):
-    """Per-stage ranking settings (source: CMS ``competition.leagues[]``
-    ``num``/``mode``/``disclose`` -- league-level config there, moved to
-    stage-level here since scoreboard's Rescue maps/runs are already
-    stage-scoped per Decision D3).
-
-    All four source ranking modes are offered. ``GAMES_DOCUMENT_CHALLENGE``
-    blends in a Technical Challenge score (source:
-    ``getTechnicalChallengeScore``, ``rescue.technical_challenge.
-    compute_league_technical_challenge_scores``) alongside the document review
-    score. See ``rescue/ranking.py``.
+    """Per-stage run counting, set on the Ranking page's Runs tab: how many of a team's best
+    runs count (``best_n``) and whether they are added up or averaged after normalizing per
+    normalization group (``count_mode``). The stage's weight in the league's Overall ranking is
+    in ``documents.RankingSettings``. ``disclose`` makes the stage's standings public.
     """
 
-    class Mode(models.TextChoices):
-        SUM_OF_BEST_N_GAMES = "SUM_OF_BEST_N_GAMES", "Sum of best N games"
-        MEAN_OF_NORMALIZED_BEST_N_GAMES = (
-            "MEAN_OF_NORMALIZED_BEST_N_GAMES",
-            "Mean of normalized best N games",
-        )
-        MEAN_OF_NORMALIZED_BEST_N_GAMES_NORMALIZED_DOCUMENT = (
-            "MEAN_OF_NORMALIZED_BEST_N_GAMES_NORMALIZED_DOCUMENT",
-            "Mean of normalized best N games + document review (80/20)",
-        )
-        GAMES_DOCUMENT_CHALLENGE = (
-            "GAMES_DOCUMENT_CHALLENGE",
-            "Games + document review + technical challenge (60/20/20)",
-        )
+    class Counting(models.TextChoices):
+        SUM = "sum", "Sum of the best runs"
+        MEAN = "mean", "Mean of the best runs, normalized per group"
 
     stage = models.OneToOneField(
         "core.Stage", on_delete=models.CASCADE, related_name="rescue_ranking_config"
     )
-    mode = models.CharField(max_length=60, choices=Mode.choices, default=Mode.SUM_OF_BEST_N_GAMES)
+    count_mode = models.CharField(max_length=8, choices=Counting.choices, default=Counting.SUM)
     best_n = models.PositiveSmallIntegerField(default=20, validators=[MinValueValidator(1)])
     disclose = models.BooleanField(default=False)
 
     def __str__(self):
-        return f"{self.stage}: {self.mode} (best {self.best_n})"
+        return f"{self.stage}: {self.count_mode} (best {self.best_n})"
 
     def clean(self):
         super().clean()
@@ -362,74 +325,12 @@ class RescueRankingConfig(models.Model):
             _validate_run_stage(self.stage)
 
 
-# Cabinet feature — model physically lives in rescue/cabinet.py (alongside
-# its views, per the migration plan's file layout), but Django's migration
-# autodetector only scans models registered when this module loads. This
-# bare import registers it; nothing else in this file references it.
-from rescue.cabinet import CabinetFile  # noqa: E402, F401
-
-# Document submission feature — models physically live in
-# rescue/documents.py (alongside their views, per the migration plan's
-# file layout). Same bare-import-for-migration-autodetection reason as
-# the CabinetFile import above.
-from rescue.documents import (  # noqa: E402
-    DocumentConfig,
-    DocumentFile,
-    DocumentReview,
-    DocumentReviewer,
-    TeamDocument,
-)
-
-# Reservation / slot booking feature — models physically live in
-# rescue/reservations.py (alongside their views, per the migration plan's
-# file layout). Same bare-import-for-migration-autodetection reason as
-# the CabinetFile/DocumentConfig imports above.
-from rescue.reservations import (  # noqa: E402, F401
-    RescueReservation,
-    RescueReservationBooking,
-    RescueReservationSlot,
-)
-
-# Document review (rubric blocks/questions/assignment) feature — models
-# physically live in rescue/review.py (alongside their views, per the
-# migration plan's file layout). Same bare-import-for-migration-
-# autodetection reason as the CabinetFile/DocumentConfig imports
-# above.
-from rescue.review import (  # noqa: E402
-    ReviewAssignment,
-    ReviewBlock,
-    ReviewQuestion,
-)
-
-# Survey / Questionnaire feature — models physically live in
-# rescue/surveys.py (alongside their views, per the migration plan's file
-# layout). Same bare-import-for-migration-autodetection reason as the
-# CabinetFile/DocumentConfig/Reservation imports above.
-from rescue.surveys import (  # noqa: E402, F401
-    Survey,
-    SurveyAnswer,
-    SurveyFileAnswer,
-)
-
 # Technical Challenge feature — model physically lives in
 # rescue/technical_challenge.py (alongside its view), per the migration
-# plan's file layout. Same bare-import-for-migration-autodetection reason
-# as the CabinetFile/DocumentConfig imports above.
+# plan's file layout. The bare import registers it for migration autodetection.
 from rescue.technical_challenge import RescueTechnicalChallengeScore  # noqa: E402, F401
 
-audit_register(RescueTeamProfile, tournament="team__league__tournament")
-
 for _model, _path in (
-    # Team documents and their review (#402): the answers are logged in full (the old text
-    # must stay available); the Activity page shows long values collapsed.
-    (DocumentConfig, "tournament"),
-    (TeamDocument, "profile__team__league__tournament"),
-    (DocumentFile, "document__profile__team__league__tournament"),
-    (DocumentReviewer, "league__tournament"),
-    (DocumentReview, "document__profile__team__league__tournament"),
-    (ReviewBlock, "league__tournament"),
-    (ReviewQuestion, "review_block__league__tournament"),
-    (ReviewAssignment, "review_block__league__tournament"),
     (RescueRound, "tournament"),
     (RescueField, "tournament"),
     (RescueMap, "stage__league__tournament"),

@@ -106,25 +106,47 @@ ALLOWED_TEXT: dict[str, str] = {
     "route:tournament:staff_roles.staff-known-accounts": f"{_D} D-8 b: invite address suggestions",
     "tpl:templates/rescue/map_editor.html:search": "map tiles, not an entity (search over the tile palette)",
     "route:rescue:stage_map_editor.Search tiles": "map tiles, not an entity",
+    "tpl:templates/portal/document.html:Search {{ question.title }}": "conversion pending: PickList only supports multiple choices; a team vote is single-choice (user OK 2026-11-13; to do: #539)",
+    "tpl:templates/cabinet/_filter_controls.html:q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
+    "tpl:templates/documents/_reviewer_status_controls.html:r_q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
+    "tpl:templates/documents/_status_controls.html:q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
+    "tpl:templates/documents/teams.html:q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
+    "route:cabinet:browse.q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
+    "route:documents:submissions.q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
+    "route:documents:submissions.r_q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
+    "route:documents:teams.q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
+    # User OK 2026-11-13: the template filters' name search is a free-text search, not a pick.
+    "tpl:templates/documents/_type_filter_controls.html:q": "template-name search in the Templates filter bar (user OK 2026-11-13), like the other filter bars' search boxes",
+    "route:documents:tournament_types.q": "template-name search in the Templates filter bar (user OK 2026-11-13), like the other filter bars' search boxes",
+    "tpl:templates/documents/_answers_controls.html:q": "question-text search in the Answers filter bar (user OK 2026-11-13), like the other filter bars' search boxes",
+    "route:documents:answers.q": "question-text search in the Answers filter bar (user OK 2026-11-13), like the other filter bars' search boxes",
 }
 
 ALLOWED_ROW_TICKS: dict[str, str] = {
     f"{key}": f"{_D} D-10: ticks on the rows of a result table (mail the selected teams), not a chooser"
-    for key in (
-        "tpl:templates/mail/_compose_recipients.html:teams",
-        "tpl:templates/materials/submissions.html:teams",
-        "route:materials:submissions.teams",
-    )
+    for key in ("tpl:templates/mail/_compose_recipients.html:teams",)
 }
+ALLOWED_ROW_TICKS.update(
+    {
+        key: "documents port: ticks on the rows of the Status table (message the selected teams), not a chooser"
+        for key in (
+            "tpl:templates/documents/submissions.html:teams",
+            "route:documents:submissions.teams",
+        )
+    }
+)
 
 ALLOWED_JS: dict[str, str] = {
     "js:module_search.js": f"{_D} D-11: the module registry's MAC/label filter (ALLOWED_TEXT)",
     "js:rescue_map_editor.js": "the map editor's tile palette search, not an entity",
+    "js:portal_form.js": "team portal form: only the team-vote search filter (see the portal/document.html "
+    "entry); conversion pending: PickList only supports multiple choices, a team vote is single-choice (user OK 2026-11-13; to do: #539)",
+    "js:team_access_filter.js": "a team-name search over a table of per-team forms (rows with "
+    "unsaved edits); its league filter is the pick list",
 }
 
-_NOT_ENTITY_ENUM = f"{_D} D-15: a short list of options, not a team, league, discipline, volunteer, referee, field or region"
+_NOT_ENTITY_ENUM = f"{_D} a short list of options, not a team, league, discipline, volunteer, referee, field or region"
 NOT_ENTITY: dict[str, str] = {
-    "form:RescueSurveyBuilderForm.leagues": "W3-FU-6 FU6-NEW-RESCUE-NEW: convert after Rescue approval",
     "form:OrganizerRequestForm.region": "conversion pending: PickList only supports multiple choices; region must stay single-choice",
     "form:OrganizerRequestForm.timezone": "W3-FU-6 FU6-NEW-ZONE, tentatively accepted 2026-11-10",
     "tpl:templates/field/type_delete.html:move_to": "W3-FU-6 FU6-ADDED-RECORDS, tentatively accepted 2026-11-10",
@@ -146,25 +168,20 @@ NOT_ENTITY: dict[str, str] = {
     **{
         f"tpl:templates/{path}": reason
         for path, reason in {
-            "activity/_filter_controls.html:source": f"{_D} D-15: Source is a short list of kinds (MV-1 a keeps it single)",
-            "activity/_filter_controls.html:what": f"{_D} D-15: What is a short list of kinds",
+            "activity/_filter_controls.html:source": f"{_D} Source is a short list of kinds (MV-1 a keeps it single)",
+            "documents/_type_filter_controls.html:audience": f"{_D} For is Everyone plus the sports, a short list (user OK 2026-11-13)",
+            "documents/_type_list.html:audience": f"{_D} For is Everyone plus the sports, a short list (user OK 2026-11-13)",
+            "activity/_filter_controls.html:what": f"{_D} What is a short list of kinds",
             "calendar/page.html:stage": f"{_D} C-18: a stage, not an entity of the list (the page goes with W3-A15)",
             "calendar/referees.html:experience": "experience level of a referee: a short list",
             "field/_names_editor.html:table_type": "kind of table (1v1, 2v2, other)",
             "mail/compose.html:template-pick": "which mail template: not an entity of the list",
-            "materials/hub.html:requirement": _NOT_ENTITY_ENUM,
-            "materials/hub.html:template": "which hand-in template",
-            "materials/hub.html:zone": "which time zone of the hub's bar (a zone of the hand-in deadline)",
-            "materials/submissions.html:item": "which hand-in item",
             "notifications/_reminder_editor.html:rem-category": "a category of event",
             "notifications/_reminder_rows.html:{{ name }}__unit": "unit of a reminder (minutes, hours, days)",
-            "rescue/_block_builder.html:select": "question type of a document block",
-            "rescue/document_portal.html:{{ question.question_id }}": "answer options of a team's document question",
             "rescue/judge_line.html:select": "kind of victim or zone in the judge's screen",
             "rescue/_map_save_as_modal.html:target_stage": "a stage, not an entity of the list",
             "rescue/run_overview.html:round": f"{_D} C-13 note: rounds are not an entity of the list",
             "rescue/run_overview.html:status": "run status",
-            "rescue/survey_portal.html:{{ question.question_id }}": "W3-FU-6 FU6-EX-SURVEY: convert after Rescue approval",
             "setup/stage_series.html:{{ prefix }}intake": "how a stage takes its teams",
             "setup/stage_series.html:{{ prefix }}kind": "kind of stage",
             "setup/stage_series.html:{{ prefix }}legs": "number of legs",
@@ -180,6 +197,20 @@ NOT_ENTITY: dict[str, str] = {
             "team/import_preview.html:decision-{{ r.row_number }}-{{ forloop.counter0 }}": (
                 f"{_D} D-5: a decision about a contact's consent, not an entity"
             ),
+            "documents/_block_builder.html:select": "documents port: kind of question in the form builder",
+            "documents/_reviewer_status_controls.html:r_document": "documents port: a document of the tournament, not a team, league or other listed entity",
+            "documents/_reviewer_status_controls.html:r_status": "documents port: review status",
+            "documents/_reviewers_controls.html:document": "documents port: a document of the tournament",
+            "documents/_status_controls.html:item": "documents port: a document of the tournament",
+            "documents/_answers_controls.html:document": "Answers tab: a document of the tournament, like the Status filter (user OK 2026-11-13)",
+            "documents/_answers_controls.html:block": f"{_D} a block name of a document, a short list (user OK 2026-11-13)",
+            "documents/_status_controls.html:status": "documents port: hand-in status",
+            "documents/hub.html:requirement": "documents port: Required / Optional / Off",
+            "documents/hub.html:type": "documents port: a template to add a document from",
+            "documents/hub.html:zone": "documents port: time zone of a deadline",
+            "portal/document.html:Autosave delay": "team portal: 1 / 3 / 5 / 10 seconds, beside the save status (2026-11-13 team portal design)",
+            "portal/document.html:portal-sections": "team portal: the Sections jump dropdown on phones (2026-11-13 team portal design)",
+            "portal/document.html:{{ question.question_id }}": "documents port: a choice question's own options in a team's hand-in",
             "volunteer/_type_select.html:row_type_{{ volunteer.pk }}": "conversion pending: volunteer.js reads select[data-row-type]; needs JS changes and single-choice pick list support",
         }.items()
     },
@@ -220,23 +251,6 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         "route:tournament:volunteer_list.q",
         "route:soccer:volunteers.q",
         "route:rescue:volunteers.q",
-    ),
-    "C-4": _gap(
-        "CALF-6",
-        "CK-CHOOSERS-19",
-        "W3-M3-fu",
-        "Materials submissions: Team box instead of the Teams pick list",
-        _P + "materials/submissions.html:q",
-        "route:materials:submissions.q",
-    ),
-    "C-5": _gap(
-        "CALF-6, MV-1",
-        "CK-CHOOSERS-02",
-        "W3-B5",
-        "Rescue documents team access: team name box",
-        _P + "rescue/document_teams.html:q",
-        "route:rescue:document_config_teams.q",
-        "js:rescue_team_access_filter.js",
     ),
     "C-7": _gap(
         "CALF-6, MV-1",
@@ -313,13 +327,6 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         "W3-B5",
         "Field names editor: league chips (checkboxes)",
         _P + "field/_names_editor.html:leagues",
-    ),
-    "C-17": _gap(
-        "CALF-6",
-        "none (Rescue proposal X-12)",
-        "Rescue proposal CH-1 / X-12 (not built)",
-        "Rescue reservations: plain checkbox list of leagues",
-        "form:RescueReservationBuilderForm.leagues",
     ),
     "C-18": _gap(
         "CALF-6",

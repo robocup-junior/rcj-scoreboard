@@ -2,7 +2,7 @@
  * Rich-text editor for `textarea[data-rich-text]`, built on vendored Quill
  * (`static/js/quill.min.js` + `static/css/quill.snow.min.css`) -- not a
  * hand-rolled `contenteditable` widget. The source CMS's Document/Mail/
- * Survey/Reservation answer fields all used Quill (via `ngQuill`, see
+ * Reservation answer fields all used Quill (via `ngQuill`, see
  * `rcj-rescue-cms-1/public/javascripts/document/form.js`'s `NG_QUILL_CONFIG`
  * for the canonical toolbar this mirrors 1:1: bold/italic/underline/strike,
  * blockquote/code-block, headers 1-6, ordered/bullet lists, sub/
@@ -15,7 +15,7 @@
  * `data-question-id` -- only Document Submission's "input" answers set
  * these (mirrors the source's own actual scope: `document/form.js` /
  * `document/review.js` are the only two source Quill instances with a
- * real `imageUpload` handler posting to a server endpoint; Mail/Survey/
+ * real `imageUpload` handler posting to a server endpoint; Mail/
  * Reservation's Quill instances share the same toolbar constant with an
  * "image" button present but no upload handler wired, so clicking it
  * fell through to Quill's stock behaviour of inlining a base64 data URI.
@@ -87,13 +87,15 @@
     ["link"],
   ];
 
+  // The team portal's answer fields (`data-toolbar="light"`): the few things a team needs.
+  var LIGHT_TOOLBAR = [
+    ["bold", "italic"],
+    [{ list: "ordered" }, { list: "bullet" }],
+    ["link"],
+  ];
+
   var MAX_EDGE = 1600;
   var JPEG_QUALITY = 0.8;
-
-  function getCookie(name) {
-    var m = document.cookie.match(new RegExp("(?:^|; )" + name + "=([^;]*)"));
-    return m ? decodeURIComponent(m[1]) : "";
-  }
 
   // Resize-if-oversized + re-encode as JPEG, mirroring
   // static/js/robot_photo_upload.js's optimizeFile. GIFs are uploaded
@@ -131,6 +133,11 @@
 
   function uploadImage(quill, file, uploadUrl, questionId) {
     var range = quill.getSelection(true);
+    // Marked while it runs, like a file upload: the portal's Submit and page-leave checks wait.
+    // Counted, so a second image dropped at once keeps the mark until both are done.
+    var host = quill.container.parentNode;
+    host.dataset.imageUploads = String((Number(host.dataset.imageUploads) || 0) + 1);
+    host.setAttribute("data-uploading", "");
     compressImageIfNeeded(file).then(function (optimized) {
       var body = new FormData();
       body.append("file", optimized, optimized.name);
@@ -138,7 +145,7 @@
       return fetch(uploadUrl, {
         method: "POST",
         credentials: "same-origin",
-        headers: { "X-CSRFToken": getCookie("csrftoken"), Accept: "application/json" },
+        headers: { "X-CSRFToken": window.rcj.csrf(), Accept: "application/json" },
         body: body,
       });
     }).then(function (res) {
@@ -152,7 +159,6 @@
       quill.setSelection(range.index + 1, 0, "user");
     }).catch(function (err) {
       // A red box on the page, not a browser pop-up.
-      var host = quill.container.parentNode;
       var box = host.querySelector("[data-upload-error]");
       if (!box) {
         box = document.createElement("div");
@@ -162,6 +168,10 @@
         host.insertBefore(box, quill.container.nextSibling);
       }
       box.textContent = err.message || "Image upload failed.";
+    }).finally(function () {
+      var left = (Number(host.dataset.imageUploads) || 1) - 1;
+      host.dataset.imageUploads = String(left);
+      if (left === 0) host.removeAttribute("data-uploading");
     });
   }
 
@@ -213,7 +223,7 @@
 
     var uploadUrl = textarea.dataset.imageUploadUrl;
     var questionId = textarea.dataset.questionId;
-    var toolbarOptions = TEXT_TOOLBAR.slice();
+    var toolbarOptions = (textarea.dataset.toolbar === "light" ? LIGHT_TOOLBAR : TEXT_TOOLBAR).slice();
     if (uploadUrl && questionId) {
       // Append the image button onto the same group as "link" -- matches
       // the source's `['link', 'image']` grouping exactly.
@@ -250,7 +260,7 @@
         var range = quill.getSelection(true);
         window.RCJCabinetPicker.open(pickerUrl, function (file) {
           // A relative placeholder: it survives the server's sanitizer and the team page
-          // swaps it for the download link under the team's token.
+          // swaps it for the team's download link.
           quill.insertText(range.index, file.name, "link", "/cabinet-file/" + file.id + "/", "user");
         });
       });

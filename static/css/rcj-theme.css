@@ -152,6 +152,8 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   .app { grid-template-columns: 1fr; }
   .main { grid-column: 1; }
   .topbar .crumbs, .topbar .kbar { display: none; }
+  /* "rcj / scoreboard" gives way to "rcj" so the top bar (menu, strip, account, Sign out) fits 390 px. */
+  .topbar .brand-slash, .topbar .brand-sub { display: none; }
   .app.nav-ready .nav-toggle { display: inline-flex; }
   .sidebar {
     position: fixed;
@@ -230,6 +232,14 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
 .crumbs .sep { color: var(--line-2); }
 .crumbs .cur { color: var(--ink); }
 .topbar-spacer { flex: 1; }
+/* The test-mode strip names itself in full on wide bars and as "Test mode" on phones (the
+   title keeps the explanation), so it never pushes the page wider than the screen. */
+#test-mode-strip { flex: 0 1 auto; min-width: 0; white-space: nowrap; margin-left: 8px; }
+.test-mode-short { display: none; }
+@media (max-width: 700px) {
+  .test-mode-long { display: none; }
+  .test-mode-short { display: inline; }
+}
 /* Outlined, so it does not compete with a page's own primary action; same height as .kbar. */
 .topbar-enter-results {
   display: inline-flex;
@@ -1958,13 +1968,13 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   letter-spacing: 0.04em;
   margin: 22px 0 12px;
 }
-.rescue-card-grid {
+.card-link-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 14px;
   margin-bottom: 6px;
 }
-.rescue-common-card {
+.card-link {
   display: block;
   background: var(--surface);
   border: 1px solid var(--line);
@@ -1974,12 +1984,12 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   color: inherit;
   transition: border-color .15s ease, transform .15s ease;
 }
-.rescue-common-card:hover {
+.card-link:hover {
   text-decoration: none;
   border-color: var(--accent);
   transform: translateY(-1px);
 }
-.rescue-common-card-icon {
+.card-link-icon {
   width: 34px;
   height: 34px;
   border-radius: 9px;
@@ -1991,12 +2001,12 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   font-size: 16px;
   margin-bottom: 10px;
 }
-.rescue-common-card-title {
+.card-link-title {
   font-weight: 600;
   color: var(--ink);
   margin-bottom: 4px;
 }
-.rescue-common-card-desc {
+.card-link-desc {
   color: var(--mute);
   font-size: 12px;
   line-height: 1.4;
@@ -2032,94 +2042,6 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .sport-league-stages { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .sport-league-stages a.pill { text-decoration: none; }
 .sport-league-stages a.pill:hover { border-color: var(--accent); color: var(--accent); }
-
-/* ═══ Rescue document admin (card grid, one card per league —
- * CMS migration plan follow-up: "very technical," cramped small
- * buttons weren't taking advantage of the page's available width;
- * mirrors the card language of ``.rescue-common-card`` on the sport
- * overview page above) ═══ */
-.rescue-doc-card-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(440px, 1fr));
-  gap: 16px;
-  margin-bottom: 6px;
-}
-.rescue-doc-card {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 20px 22px;
-}
-.rescue-doc-card-head {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-bottom: 16px;
-}
-.rescue-doc-card-title {
-  font-size: 17px;
-  font-weight: 700;
-  color: var(--ink);
-}
-.rescue-doc-stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 26px;
-  margin-bottom: 16px;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--line);
-}
-.rescue-doc-stat { min-width: 76px; }
-.rescue-doc-stat-value {
-  font-size: 18px;
-  font-weight: 700;
-  color: var(--ink);
-  line-height: 1.2;
-}
-.rescue-doc-stat-label {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--mute);
-  text-transform: uppercase;
-  letter-spacing: .04em;
-  margin-top: 1px;
-}
-.rescue-doc-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.rescue-doc-action-line {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.rescue-doc-action-label {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--mute);
-  text-transform: uppercase;
-  letter-spacing: .04em;
-  min-width: 74px;
-}
-.rescue-doc-btn {
-  display: inline-flex;
-  align-items: center;
-  padding: 8px 16px;
-  border-radius: 999px;
-  font-size: 12.5px;
-  font-weight: 600;
-  text-decoration: none;
-  border: 1px solid var(--line-2);
-  background: var(--surface-2);
-  color: var(--ink-2);
-  transition: border-color .15s ease, background .15s ease, color .15s ease;
-}
-.rescue-doc-btn:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
-.rescue-doc-btn.accent { background: var(--accent); border-color: var(--accent); color: #fff; }
-.rescue-doc-btn.accent:hover { background: var(--accent-h); border-color: var(--accent-h); color: #fff; }
 
 /* ═══ Rescue Line map editor ═══ */
 .map-editor-shell {
@@ -2565,32 +2487,6 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   .referee-import-table .ri-note-text { max-width: calc(100vw - 5.25rem); }
 }
 
-/* Saved filter bar (Referees, Teams) */
-.fbar { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; margin-bottom: 12px; overflow: hidden; }
-.fbar.restored { border-color: rgba(242, 98, 35, .45); box-shadow: 0 0 0 3px var(--accent-soft); }
-.fbar-note {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 8px 12px;
-  background: var(--accent-soft); border-bottom: 1px solid rgba(242, 98, 35, .25); font-size: 13px;
-}
-.fbar-note.plain { background: var(--surface); border-bottom-color: var(--line); }
-.fbar-note .ico {
-  width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff;
-  display: inline-flex; align-items: center; justify-content: center; font-size: 12px; flex: none;
-}
-.fbar-note .when { color: var(--mute); }
-.fbar-note .clear {
-  margin-left: auto; border: 1px solid rgba(242, 98, 35, .5); background: #fff; color: var(--accent);
-  border-radius: 999px; padding: 2px 12px; font-size: 12px; font-weight: 600; text-decoration: none;
-}
-.fbar-note .clear:hover { background: var(--accent); color: #fff; }
-.fbar-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; padding: 10px 12px; margin: 0; }
-.fbar-row label { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--mute); margin: 0 0 2px; display: block; }
-.fbar-row .form-select, .fbar-row .form-control { font-size: 13px; padding: 4px 8px; min-width: 150px; }
-.fbar-row .set { border-color: var(--accent); background-color: var(--accent-soft); font-weight: 600; }
-.fbar-count { margin-left: auto; font-size: 12px; color: var(--mute); align-self: center; }
-.fbar-cats { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border: 0; margin: 0; padding: 0; min-width: 0; }
-.fbar-cats legend { float: none; width: auto; margin: 0 4px 0 0; padding: 0; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--mute); }
-.fbar-cats label { display: inline-flex; gap: 4px; align-items: center; font-size: 13px; text-transform: none; letter-spacing: 0; color: var(--ink); margin: 0; }
 .activity-quick { margin: 0 0 10px; }
 .chip {
   display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; background: #fff;
@@ -2772,3 +2668,208 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   .panel-head, .panel-subhead { break-after: avoid; page-break-after: avoid; }
   a { color: inherit; }
 }
+
+/* ═══ Documents hub (a row per document, the deadline bar) ═══ */
+.doc-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 26px;
+  margin-bottom: 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.doc-stat { min-width: 76px; }
+.doc-stat-value {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.2;
+}
+.doc-stat-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--mute);
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  margin-top: 1px;
+}
+.doc-bar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; }
+.doc-hint { font-size: .85em; color: var(--warn); }
+.doc-inline { display: inline; margin: 0; }
+.doc-inline select { min-width: 8.5rem; }
+.doc-inline input[type=date] { min-width: 10rem; }
+.doc-weight { width: 5.5rem; display: inline-block; }
+/* The block and question builders (documents/_builder_block.html, _block_builder.html) */
+.builder-title { max-width: 20rem; }
+.builder-weight { width: 5.5rem; }
+.builder-weight-label { white-space: nowrap; }
+.builder-weight-text { font-size: .8rem; }
+.builder-option-label { max-width: 16rem; }
+.builder-max-length { max-width: 10rem; }
+.builder-choice-max { width: 5rem; }
+
+/* ═══ Components (docs/DESIGN.md "Page layout components"):
+   page header -> {% page_tabs %} -> filter bar -> {% card %}s ═══ */
+
+/* {% page_tabs %}: a row of links on one baseline, the active one underlined. */
+.page-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--line); }
+.page-tab {
+  padding: 8px 14px;
+  margin-bottom: -1px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ink-2);
+  text-decoration: none;
+  border: 1px solid transparent;
+  border-radius: 6px 6px 0 0;
+}
+.page-tab:hover { color: var(--ink); background: var(--surface-2); }
+.page-tab.active {
+  color: var(--ink);
+  background: var(--surface);
+  border-color: var(--line);
+  border-bottom-color: var(--surface);
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+/* Filter bar (templates/_saved_filter_bar.html; Documents, Cabinet, Referees, Teams) */
+.fbar { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; margin-bottom: 12px; overflow: hidden; }
+.fbar.restored { border-color: rgba(242, 98, 35, .45); box-shadow: 0 0 0 3px var(--accent-soft); }
+/* A panel or filter bar clips its children to its rounded corners; while one of its
+   popovers (pick list, menu) is open it must not, or the popover is cut off at its edge. */
+.panel:has([aria-expanded="true"]), .fbar:has([aria-expanded="true"]) { overflow: visible; }
+.fbar-note {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 8px 12px;
+  background: var(--accent-soft); border-bottom: 1px solid rgba(242, 98, 35, .25); font-size: 13px;
+}
+.fbar-note.plain { background: var(--surface); border-bottom-color: var(--line); }
+.fbar-note .ico {
+  width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff;
+  display: inline-flex; align-items: center; justify-content: center; font-size: 12px; flex: none;
+}
+.fbar-note .when { color: var(--mute); }
+.fbar-note .clear {
+  margin-left: auto; border: 1px solid rgba(242, 98, 35, .5); background: #fff; color: var(--accent);
+  border-radius: 999px; padding: 2px 12px; font-size: 12px; font-weight: 600; text-decoration: none;
+}
+.fbar-note .clear:hover { background: var(--accent); color: #fff; }
+.fbar-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; padding: 10px 12px; margin: 0; }
+/* A label is a <label> or, for a control that is not one (the League pick list), a .fbar-label. */
+.fbar-row label, .fbar-row .fbar-label { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--mute); margin: 0 0 2px; display: block; }
+.fbar-row .form-select, .fbar-row .form-control { font-size: 13px; padding: 4px 8px; min-width: 150px; }
+.fbar-row .pl-pop-btn { font-size: 13px; line-height: 1.5; padding: 4px 8px; }  /* the League picker is as tall as the other controls */
+.fbar-row .set { border-color: var(--accent); background-color: var(--accent-soft); font-weight: 600; }
+.fbar-count { margin-left: auto; font-size: 12px; color: var(--mute); align-self: center; }
+.fbar-cats { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border: 0; margin: 0; padding: 0; min-width: 0; }
+.fbar-cats legend { float: none; width: auto; margin: 0 4px 0 0; padding: 0; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--mute); }
+.fbar-cats label { display: inline-flex; gap: 4px; align-items: center; font-size: 13px; text-transform: none; letter-spacing: 0; color: var(--ink); margin: 0; }
+
+/* {% card %}: the .panel look with a title, a count, pills and actions in the head. */
+.card-block { padding-left: 0; padding-right: 0; }  /* the phone rule gives every .panel a gutter */
+.card-block > .panel-head { flex-wrap: wrap; }
+.card-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; flex: 1; min-width: 0; }
+.card-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+.card-actions-bar { margin: 0; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.card-body > :last-child { margin-bottom: 0; }
+.card-intro { margin: 0; padding: 10px 14px; border-bottom: 1px solid var(--line); color: var(--mute); font-size: 13px; }
+/* A vote bar (Documents -> Answers): the track is 8rem wide, --share is the bar's width in percent of the top option. */
+.vote-track { width: 8rem; max-width: 100%; }
+.vote-bar { height: .6rem; width: var(--share, 0%); min-width: 2px; border-radius: 3px; background: var(--accent); }
+.card-muted { background: var(--surface-2); }
+.card-muted .panel-head { background: transparent; border-bottom: 0; }
+.card-muted .panel-title { color: var(--mute); font-weight: 500; }
+.card-muted .panel-body { padding: 4px 16px 12px; font-size: 13px; color: var(--ink-2); }
+
+/* A collapsible card is a <details>; its head is the summary, with a chevron on the right (down when collapsed, up when open). */
+details.panel > summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; list-style: none; }
+details.panel > summary::-webkit-details-marker { display: none; }
+details.panel > summary::after {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin: 0 4px 3px 8px;
+  border-right: 2px solid var(--mute);
+  border-bottom: 2px solid var(--mute);
+  transform: rotate(45deg);
+  transition: transform .15s;
+}
+details.panel[open] > summary::after { transform: rotate(-135deg); margin-bottom: -3px; }
+details.card-block:not([open]) > summary { border-bottom: 0; }
+@media (prefers-reduced-motion: reduce) { details.panel > summary::after { transition: none; } }
+/* Review form: the team's document left, the rubric right, each scrolling on its own, with a
+   draggable divider (review_layout.js sets --doc-w); below 992 px two tabs, Document | Scores. */
+.review-panes { overflow-anchor: none; }
+.review-tabs, .review-divider { display: none; }
+.review-panes.has-doc { display: grid; grid-template-columns: var(--doc-w, minmax(0, 1fr)) 8px minmax(0, 1fr); align-items: start; }
+.review-panes.has-doc > .review-pane { overflow-y: auto; height: max(320px, calc(100vh - 330px)); min-width: 0; }
+.review-panes.has-doc > .review-pane[data-pane="document"] { padding-right: 8px; }
+.review-panes.has-doc > .review-pane[data-pane="scores"] { padding-left: 8px; }
+.review-divider { display: block; align-self: stretch; cursor: col-resize; touch-action: none; border-radius: 4px; background: var(--line); }
+.review-divider:hover, .review-divider:focus-visible, .review-panes.is-dragging .review-divider { background: var(--accent); outline: 0; }
+.review-panes.is-dragging { user-select: none; }
+.review-outline { position: sticky; top: 0; z-index: 3; display: flex; gap: 6px; overflow-x: auto; white-space: nowrap; padding: 6px 0; margin-bottom: 8px; background: var(--bg, #fff); border-bottom: 1px solid var(--line); font-size: 13px; }
+.review-outline a { padding: 2px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink); text-decoration: none; }
+.review-outline a:hover { background: var(--accent-soft); }
+.review-doc-block { border-radius: 6px; transition: background-color .4s; }
+.review-doc-block.is-linked { background: var(--accent-soft); box-shadow: 0 0 0 6px var(--accent-soft); }
+.review-doc-block.is-changed { padding-left: 10px; border-left: 3px solid var(--accent); }
+.review-outline a.is-changed::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
+.review-file-viewer { display: block; width: 100%; border: 1px solid var(--line); border-radius: 6px; margin-bottom: 4px; }
+object.review-file-viewer { height: 70vh; }
+video.review-file-viewer { max-height: 70vh; background: #000; }
+.review-pane .is-uncounted { opacity: .55; text-decoration: line-through; text-decoration-thickness: 1px; }
+.review-pane li.is-uncounted, .review-pane div.is-uncounted { text-decoration: none; }
+.review-bar { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 0; margin-top: 8px; background: var(--bg, #fff); border-top: 1px solid var(--line); }
+.review-progress { font-weight: 600; font-variant-numeric: tabular-nums; }
+.review-bar [data-autosave-status] { flex: 1 1 auto; }
+.review-nav, .review-submit { display: flex; gap: 8px; }
+.review-submit { margin-left: auto; }
+@media (max-width: 991.98px) {
+  .review-panes.has-doc { display: block; }
+  .review-panes.has-doc > .review-pane { height: auto; overflow: visible; padding: 0; }
+  .review-panes.has-doc > .review-pane.is-inactive { display: none; }
+  .review-panes.has-doc > .review-divider { display: none; }
+  .review-panes.has-doc > .review-tabs { display: flex; gap: 4px; position: sticky; top: 48px; z-index: 6; margin-bottom: 12px; background: var(--bg, #fff); border-bottom: 1px solid var(--line); }
+  .review-tab { flex: 1; height: 44px; padding: 0 12px; border: 0; border-bottom: 3px solid transparent; background: none; font: inherit; font-weight: 600; color: var(--mute); cursor: pointer; }
+  .review-tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+  .review-outline { top: 92px; }
+}
+.review-question { display: grid; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.review-question:last-child { border-bottom: 0; }
+/* The points a reviewer can give: one continuous row of number buttons (a thicker line where a
+   rubric range starts), a reset button beside it, and the ranges' descriptions listed above. */
+.score-legend { list-style: none; margin: 0; padding: 0; font-size: 12px; color: var(--mute); }
+.score-legend li { padding: 1px 0; }
+.score-legend-range { display: inline-block; min-width: 2.6em; font-variant-numeric: tabular-nums; color: var(--ink); font-weight: 600; }
+.score-bar { display: flex; flex-wrap: wrap; gap: 8px; border: 0; margin: 0; padding: 0; min-width: 0; align-items: center; }
+.score-numbers { display: flex; flex-wrap: wrap; }
+.score-opt, .score-reset { display: flex; align-items: center; justify-content: center; min-width: 36px; height: 32px; padding: 0 8px;
+  border: 1px solid var(--line-2, #d4cdd2); background: #fff; cursor: pointer; font-size: 13px; color: var(--ink); }
+.score-opt { margin: 0 -1px 0 0; position: relative; }
+.score-opt.score-range-start { border-left: 2px solid var(--mute); }
+.score-numbers .score-opt:first-child { border-radius: 6px 0 0 6px; }
+.score-numbers .score-opt:last-child { border-radius: 0 6px 6px 0; margin-right: 0; }
+.score-reset { border-radius: 6px; color: var(--mute); }
+.score-reset:hover { color: var(--ink); background: var(--accent-soft); }
+.score-opt input { position: absolute; opacity: 0; pointer-events: none; }
+.score-opt .score-num { font-weight: 600; }
+.score-opt:hover { background: var(--accent-soft); }
+.score-opt:has(input:checked) { background: var(--accent); border-color: var(--accent); color: #fff; position: relative; z-index: 1; }
+.score-opt:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; z-index: 2; }
+fieldset:disabled .score-opt { cursor: default; opacity: .75; }
+/* A 0-6 scale stays on one row at 390 px (the bar is about 290 px wide there). */
+@media (max-width: 480px) { .score-opt, .score-reset { min-width: 28px; padding: 0 4px; } }
+fieldset:disabled .score-reset { display: none; }
+.score-bar.is-invalid .score-opt { border-color: var(--danger); }
+/* The review form's switch hides the list of every range description (the chosen range's own
+   line stays); a range's description also shows on hover (title) and on keyboard focus. */
+.review-pane:has([data-show-ranges]:not(:checked)) .score-legend { display: none; }
+.score-range { min-height: 1.3em; }
+.score-opt[data-range]:has(input:focus-visible)::after { content: attr(data-range); position: absolute; left: 0; top: 100%; z-index: 3; margin-top: 6px; padding: 4px 8px; width: max-content; max-width: 260px;
+  border-radius: 6px; background: var(--ink); color: #fff; font-size: 12px; font-weight: 400; text-align: left; white-space: normal; }
+/* Sortable table headers (table_sort.js): a button that looks like the header text. */
+.sort-button { all: unset; cursor: pointer; font: inherit; color: inherit; }
+.sort-button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.sort-arrow { display: inline-block; min-width: 1em; margin-left: .25em; font-size: .75em; }

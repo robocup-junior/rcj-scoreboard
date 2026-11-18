@@ -5,7 +5,13 @@ from django.urls import resolve, reverse
 
 from core.context_processors import nav
 from core.models import League, UserPreference
-from core.saved_filters import FilterSpec, resolve_filters
+from core.saved_filters import (
+    FilterSpec,
+    count_label,
+    leagues_cleaner,
+    resolve_filters,
+    sport_key,
+)
 from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
 
 pytestmark = pytest.mark.django_db
@@ -213,3 +219,34 @@ def test_sport_tree_referees_tool_shows_saved_filter_dot(client, tournament, use
     assert dot not in referees_tool(client.get(dashboard).content.decode())
     get(user, tournament, make_spec(tournament), q="ann")
     assert dot in referees_tool(client.get(dashboard).content.decode())
+
+
+def test_sport_key_appends_sport():
+    assert sport_key("documents_status", "rescue") == "documents_status:rescue"
+    assert sport_key("documents_status", None) == "documents_status"
+    assert sport_key("documents_status") == "documents_status"
+
+
+def test_count_label_shows_filtered_share():
+    assert count_label(12, 30, "team", filtered=True) == "12 of 30 teams"
+    assert count_label(30, 30, "team", filtered=False) == "30 teams"
+    assert count_label(1, 1, "team", filtered=True) == "1 of 1 team"
+
+
+def test_carry_and_clear_param_stay_on_the_page(tournament, user):
+    spec = FilterSpec("docs", {"q": clean_text}, carry=("sport",), clear_param="clear_a")
+    request = RequestFactory().get("/t/x/s/", {"sport": "rescue", "q": "ann"})
+    request.user = user
+    state = resolve_filters(request, tournament, spec)
+    assert state.carry == {"sport": "rescue"} and state.raw == {"q": "ann"}
+    assert "clear_a=1" in state.clear_url and "sport=rescue" in state.clear_url
+
+
+def test_leagues_cleaner_within_limits_the_leagues(tournament):
+    first = LeagueFactory(tournament=tournament, order=1, abbrev="AA")
+    second = LeagueFactory(tournament=tournament, order=2, abbrev="BB")
+    other = LeagueFactory(order=3, abbrev="CC")  # another tournament
+    raw = f"{first.pk},{second.pk},{other.pk}"
+    assert leagues_cleaner(tournament)(raw) == [first, second]
+    assert leagues_cleaner(tournament, within=[second.pk])(raw) == [second]
+    assert leagues_cleaner(tournament, within=[other.pk])(raw) is None

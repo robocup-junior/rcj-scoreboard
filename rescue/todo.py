@@ -17,7 +17,6 @@ from core.todo import (
     TodoItem,
     TodoSport,
 )
-from rescue.documents import DocumentConfig
 from rescue.models import (
     MAP_STAGE_TYPES,
     RUN_STAGE_TYPES,
@@ -46,8 +45,6 @@ class RescueData:
     rounds: int
     finished_maps: set[int]  # stage ids with a finished map
     ranking_configs: set[int]  # stage ids with ranking settings
-    #: ``{league_id: default_deadline or None}`` for leagues with a document setup row.
-    documents: dict[int, object]
     runs: dict[int, RunStats]
 
 
@@ -87,11 +84,6 @@ def load(ctx: TodoContext) -> RescueData:
         ranking_configs=set(
             RescueRankingConfig.objects.filter(stage_id__in=stage_ids).values_list(
                 "stage_id", flat=True
-            )
-        ),
-        documents=dict(
-            DocumentConfig.objects.filter(league__in=leagues).values_list(
-                "league_id", "default_deadline"
             )
         ),
         runs=runs,
@@ -150,24 +142,6 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
         due=ctx.event_start,
         done=team_count > 0,
         step="teams",
-    )
-    deadline = data.documents.get(league.pk)
-    add(
-        key=f"league:{league.pk}:documents",
-        stage=None,
-        phase=PHASE_SETUP + 3,
-        title="Team documents",
-        hint=(
-            "Teams hand in their documents by the deadline."
-            if deadline
-            else "Set a deadline for the teams' documents."
-        ),
-        url=reverse("rescue:document_config", kwargs=league_kw),
-        cap=Cap.DOCS_CONFIGURE,
-        required=True,
-        due=deadline,
-        done=deadline is not None and deadline < ctx.now,
-        step="documents",
     )
     for index, stage in enumerate(run_stages):
         kw = {**league_kw, "pk": stage.pk}

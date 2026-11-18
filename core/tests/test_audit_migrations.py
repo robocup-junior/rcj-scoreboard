@@ -62,6 +62,9 @@ EXEMPT_DATA_MIGRATIONS = {
     "soccer/migrations/0036_soccerstageconfig_third_place_match.py": (
         "records per stage what the tournament flag said or what was generated"
     ),
+    "core/migrations/0074_system_mail_template_drop_surveys.py": (
+        "rewords the site-wide system template (tournament=None): no tournament to log against"
+    ),
     "soccer/migrations/0041_slot_length.py": (
         "upstream in collected/2026-11, so never edited: it rewrites the stored slot lengths "
         "(template, league and match durations plus the break), every effective gap unchanged; "

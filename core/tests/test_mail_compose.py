@@ -19,8 +19,7 @@ from core.tests.factories import (
     TournamentFactory,
     UserFactory,
 )
-from rescue.materials import seed_item
-from rescue.tests.factories import RescueTeamDocumentFactory, RescueTeamProfileFactory
+from documents.tests.factories import DocumentFactory, SubmissionFactory
 from soccer.models import RefereeLeagueEligibility
 from soccer.tests.factories import RefereeFactory
 
@@ -32,15 +31,13 @@ def world(client):
     t = TournamentFactory(timezone="Europe/Berlin")
     se = LeagueFactory(tournament=t, abbrev="SE", league_type="soccer")
     rl = LeagueFactory(tournament=t, abbrev="RL", league_type="rescue")
-    poster, _ = seed_item(se, "poster")
+    poster = DocumentFactory(league=se, name="Poster", requirement="required")
     done, gap = TeamFactory(league=se, name="Done"), TeamFactory(league=se, name="Gap")
     rescuers = TeamFactory(league=rl, name="Rescuers")
     for team in (done, gap, rescuers):
         TeamContact.objects.create(team=team, email=f"m{team.pk}@x.test", kind="mentor")
     TeamContact.objects.create(team=gap, email="mem@x.test", kind="member")
-    RescueTeamDocumentFactory(
-        profile=RescueTeamProfileFactory(team=done), config=poster, submitted_at=timezone.now()
-    )
+    SubmissionFactory(team=done, document=poster, submitted_at=timezone.now())
     ref = RefereeFactory(tournament=t, login_email="ref@x.test")
     RefereeLeagueEligibility.objects.create(referee=ref, league=se)
     host = UserFactory()
@@ -128,11 +125,13 @@ def test_entry_points_prefill_the_rule(world):
         world.se.pk
     ]
     assert reminder.context["form"].initial["purpose"] == "handin_reminder"
-    link = world.c.get(
-        _url(world), {"purpose": "handin_link", "league": world.se.pk, "teams": [world.gap.pk]}
+    picked = world.c.get(
+        _url(world),
+        {"purpose": "handin_reminder", "league": world.se.pk, "teams": [world.done.pk]},
     )
-    rule = json.loads(link.context["rule_json"])
-    assert rule["handin"] == "any" and rule["audience"]["sections"][0]["teams"] == [world.gap.pk]
+    rule = json.loads(picked.context["rule_json"])
+    # Listed teams are reached whether or not they handed in.
+    assert rule["handin"] == "any" and rule["audience"]["sections"][0]["teams"] == [world.done.pk]
 
 
 def test_the_recipients_block_lists_matching_teams_and_counts_the_unticked(world):
@@ -222,11 +221,7 @@ def test_a_rule_send_is_worked_out_again_at_the_time(world):
     assert mailing.recipient_rule["scope"]["referees"] is True
     assert "Gap" not in mailing.who and "SE" in mailing.who
     # Gap hands in before the time: the list is checked again and Gap is left out
-    RescueTeamDocumentFactory(
-        profile=RescueTeamProfileFactory(team=world.gap),
-        config=world.poster,
-        submitted_at=timezone.now(),
-    )
+    SubmissionFactory(team=world.gap, document=world.poster, submitted_at=timezone.now())
     mailing.send_at = timezone.now() - dt.timedelta(minutes=1)
     mailing.save()
     assert outbox.expand_due_mailings(timezone.now()) == 0

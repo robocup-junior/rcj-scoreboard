@@ -9,6 +9,7 @@ from core.affiliation import (
     clean_regions_fields,
 )
 from core.csv_import import MAX_ROWS
+from core.ids import parse_pk
 from core.models import ContactKind, Team, TeamContact, normalize_discord, normalize_phone
 from core.notifications import optin
 
@@ -70,7 +71,7 @@ class TeamForm(PinnedParentUniqueMixin, forms.ModelForm):
         if not self.is_bound:
             return set()
         raws = self.data.getlist("unassign_matches") if hasattr(self.data, "getlist") else []
-        return {int(part) for raw in raws for part in raw.split(",") if part.strip().isdigit()}
+        return {pk for raw in raws for part in raw.split(",") if (pk := parse_pk(part)) is not None}
 
     def ask_affiliation(self, exc):
         self.affiliation_rows = exc.rows

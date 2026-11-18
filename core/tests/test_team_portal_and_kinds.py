@@ -1,18 +1,16 @@
-"""W3-E2 / E3: the team portal link that exists with the team, the red person-change
+"""The team portal, the red person-change
 confirmation, the page-level New team, and the editable contact kinds."""
 
 from datetime import timedelta
 
 import pytest
 from auditlog.models import LogEntry
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
 from django.urls import reverse
 from django.utils.timezone import now
 
 from core import audience as aud
 from core import contact_kinds
-from core.models import ContactKind, Team
+from core.models import ContactKind
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from core.tests.test_team_contact_messaging import _contact, _edit_url, _post
 
@@ -31,70 +29,12 @@ def _slug(tournament):
 # --- E2: the portal link exists with the team -----------------------------------------------
 
 
-def test_every_team_has_its_own_private_link_from_the_start(tournament):
-    teams = [
-        TeamFactory(league=LeagueFactory(tournament=tournament, league_type=kind))
-        for kind in ("soccer", "rescue", "onstage")
-    ]
-    tokens = {t.portal_token for t in teams}
-    assert len(tokens) == 3 and all(len(t) >= 40 for t in tokens)
-
-
-@pytest.mark.parametrize("kind", ["soccer", "rescue", "onstage"])
-def test_the_teams_page_offers_open_copy_regenerate_and_no_create(host_client, tournament, kind):
-    team = TeamFactory(league=LeagueFactory(tournament=tournament, league_type=kind))
-    page = host_client.get(reverse("tournament:team_list_all", kwargs=_slug(tournament)))
-    body = page.content.decode()
-    assert "Open team portal page" in body and 'target="_blank"' in body
-    assert "Copy portal link" in body and "data-copy-portal-link" in body
-    assert f"/team/{team.pk}/" in body
-    assert "Regenerate link" in body
-    assert "Create portal link" not in body
-
-
-def test_showing_pages_writes_nothing(host_client, tournament):
-    team = TeamFactory(league=LeagueFactory(tournament=tournament, league_type="soccer"))
-    before = (LogEntry.objects.count(), Team.objects.get(pk=team.pk).portal_token)
-    for name in ("team_list_all",):
-        host_client.get(reverse(f"tournament:{name}", kwargs=_slug(tournament)))
-    host_client.get(
-        reverse(
-            "tournament:team_edit",
-            kwargs={**_slug(tournament), "abbrev": team.league.abbrev, "pk": team.pk},
-        )
-    )
-    assert (LogEntry.objects.count(), Team.objects.get(pk=team.pk).portal_token) == before
-    from rescue.models import RescueTeamProfile
-
-    assert not RescueTeamProfile.objects.filter(team=team).exists()
-
-
-def test_a_new_link_works_without_any_profile_and_the_old_one_stops_after_regenerate(
-    host_client, client, tournament
-):
-    team = TeamFactory(league=LeagueFactory(tournament=tournament, league_type="soccer"))
-    old = team.portal_token
-    home = reverse(
-        "materials:team_portal_home",
-        kwargs={**_slug(tournament), "team_pk": team.pk, "token": old},
-    )
-    assert client.get(home).status_code == 200
-    url = reverse("rescue:team_portal_regenerate", kwargs={**_slug(tournament), "team_pk": team.pk})
-    assert host_client.post(url).status_code == 302
-    team.refresh_from_db()
-    assert team.portal_token != old
-    assert client.get(home).status_code == 404
-    entry = LogEntry.objects.get_for_object(team).filter(action=LogEntry.Action.UPDATE).latest("pk")
-    assert old not in str(entry.changes) and team.portal_token not in str(entry.changes)
-    assert entry.changes["portal_token"] == ["[redacted]", "[redacted]"]
-
-
 def test_the_my_teams_card_opens_the_portal_of_every_kind_of_team(client, user, tournament):
     team = TeamFactory(league=LeagueFactory(tournament=tournament, league_type="onstage"))
     team.contacts.create(email=user.email, kind="mentor")
     client.force_login(user)
     body = client.get(reverse("core:my_teams")).content.decode()
-    assert "Open team portal" in body and f"/team/{team.pk}/account/" in body
+    assert "Open team portal" in body and f"/team/{team.pk}/" in body
 
 
 # --- E2: the red confirmation when the person changes -----------------------------------------
@@ -276,42 +216,3 @@ def test_csv_contact_kind_accepts_the_added_kind(tournament, league):
 
 
 # --- E2 migration: a team with a profile keeps its link --------------------------------------
-
-
-@pytest.mark.django_db(transaction=True)
-def test_the_profile_token_moves_to_the_team_on_migrating():
-    def migrate(targets):
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        leaves = [n for n in executor.loader.graph.leaf_nodes() if n[0] != "rescue"]
-        executor.migrate([*targets, *leaves])
-        return executor.loader.project_state([*targets, *leaves]).apps
-
-    apps = migrate([("rescue", "0015_documentconfig_scope")])
-    Tournament = apps.get_model("core", "Tournament")
-    League = apps.get_model("core", "League")
-    Team = apps.get_model("core", "Team")
-    Profile = apps.get_model("rescue", "RescueTeamProfile")
-    # at 0015 the profile still has its token column
-    t = Tournament.objects.create(
-        name="T", slug="t-tok", start_date="2026-01-01", end_date="2026-01-02"
-    )
-    lg = League.objects.create(tournament=t, name="L", abbrev="LL", league_type="rescue", order=0)
-    with_profile = Team.objects.create(league=lg, name="A")
-    without = Team.objects.create(league=lg, name="B")
-    Profile.objects.create(team=with_profile, access_token="kept-token-" + "x" * 20)
-    try:
-        apps = migrate([("rescue", "0016_remove_rescueteamprofile_access_token")])
-        Team = apps.get_model("core", "Team")
-        assert Team.objects.get(pk=with_profile.pk).portal_token == "kept-token-" + "x" * 20
-        assert len(Team.objects.get(pk=without.pk).portal_token) >= 40
-        entries = apps.get_model("auditlog", "LogEntry").objects.filter(
-            additional_data__migration="rescue.0016_remove_rescueteamprofile_access_token",
-            additional_data__tournament_id=t.pk,
-        )
-        assert entries.count() == 1
-        entry = entries.get()
-        assert entry.changes == {"team_portal_tokens": ["[redacted]", "[redacted]"]}
-        assert "kept-token-" not in str(entry.changes) + str(entry.additional_data)
-    finally:
-        migrate([("rescue", "0016_remove_rescueteamprofile_access_token")])

@@ -12,9 +12,10 @@
     <link rel="stylesheet" href="{% static 'css/rcj-theme.css' %}">
   </head>
   <body>
-    <div class="app{% if not request.user.is_authenticated %} nosidebar{% endif %}">
+    <div class="app{% block app_class %}{% if not request.user.is_authenticated %} nosidebar{% endif %}{% endblock %}">
 
       <header class="topbar">
+        {% block nav_toggle %}
         {% if request.user.is_authenticated %}
           <button type="button" class="nav-toggle"
                   aria-label="Open navigation menu"
@@ -22,6 +23,7 @@
             <span aria-hidden="true">☰</span>
           </button>
         {% endif %}
+        {% endblock %}
         <div class="brand">
           <span class="brand-mark" aria-hidden="true">R</span>
           <a class="brand-name" href="/">rcj</a>
@@ -29,14 +31,14 @@
           <span class="brand-sub">scoreboard</span>
         </div>
 
-        <nav class="crumbs" aria-label="Breadcrumb">
+        <nav class="crumbs" aria-label="Breadcrumb" data-swap-crumbs>
           {% block topbar_crumbs %}{% endblock %}
         </nav>
 
         <div class="topbar-spacer"></div>
         {% if mail_test_mode %}
           <span class="pill danger" id="test-mode-strip" role="status"
-                title="This server is set up for testing: messages are marked as sent but never delivered. A server setting controls it: production sets the environment variable RCJ_PRODUCTION=1.">Sending notifications &amp; e-mails disabled</span>
+                title="This server is set up for testing: messages are marked as sent but never delivered. A server setting controls it: production sets the environment variable RCJ_PRODUCTION=1."><span class="test-mode-long">Sending notifications &amp; e-mails disabled</span><span class="test-mode-short" aria-hidden="true">Test mode</span></span>
         {% endif %}
 
         {% block topbar_extra %}
@@ -95,12 +97,14 @@
         {% endif %}
       </header>
 
+      {% block sidebar %}
       {% if request.user.is_authenticated %}
         <aside class="sidebar" id="app-sidebar" tabindex="-1" aria-label="Primary navigation">
           {% include "_sidebar.html" %}
         </aside>
         <div class="nav-scrim"></div>
       {% endif %}
+      {% endblock %}
 
       <main class="main">
         {% if messages %}
@@ -168,6 +172,10 @@
     <script src="{% static 'js/auto-submit.js' %}" defer></script>
     <script src="{% static 'js/fixture_preview.js' %}" defer></script>
     <script src="{% static 'js/saved_filters.js' %}" defer></script>
+    <script src="{% static 'js/select_rows.js' %}" defer></script>
+    <script src="{% static 'js/tab_swap.js' %}" defer></script>
+    <script src="{% static 'js/cards_remember.js' %}" defer></script>
+    <script src="{% static 'js/table_sort.js' %}" defer></script>
     <script src="{% static 'js/volunteer.js' %}" defer></script>
     {% include "_dialog.html" %}
   </body>

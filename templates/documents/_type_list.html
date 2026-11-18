@@ -1,0 +1,118 @@
+{# The templates of one library (site or tournament). Needs: types [{type, url, in_use}], type_scope, the filter bar's state, chips and count_label; library, is_site_admin and archived on the tournament page. #}
+{% load ui %}
+{% if type_scope %}
+{% if not archived %}
+{% card title="New template" %}
+<form method="post" class="d-flex flex-wrap gap-2 align-items-end" aria-label="New template">{% csrf_token %}
+  <div><label class="form-label" for="new-type-name">Name</label>
+    <input type="text" class="form-control" id="new-type-name" name="name" maxlength="120" placeholder="Name"></div>
+  <div><label class="form-label" for="new-type-for">For</label>
+    <select class="form-select" id="new-type-for" name="audience">
+      {% for value, label in new_for_choices %}<option value="{{ value }}"{% if value == new_for %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></div>
+  <button type="submit" class="btn btn-outline-secondary btn-field">Create template</button>
+</form>
+{% endcard %}
+{% endif %}
+{% else %}
+{% card title="Library tools" %}
+  <div class="d-flex flex-wrap gap-4 align-items-end">
+    <form method="post" class="d-flex flex-wrap gap-2 align-items-end" aria-label="New template">{% csrf_token %}
+      <div><label class="form-label" for="new-type-name">New template</label>
+        <input type="text" class="form-control" id="new-type-name" name="name" maxlength="120" placeholder="Name"></div>
+      <button type="submit" class="btn btn-outline-secondary btn-field">Create template</button>
+    </form>
+    <form method="post" enctype="multipart/form-data" class="d-flex flex-wrap gap-2 align-items-end" aria-label="Import templates">{% csrf_token %}
+      <input type="hidden" name="action" value="import">
+      <div><label class="form-label" for="import-file">Import (template file, .json)</label>
+        <input type="file" class="form-control" id="import-file" name="file" accept=".json,application/json" required></div>
+      <button type="submit" class="btn btn-outline-secondary btn-field">Import</button>
+    </form>
+    <form method="post" class="d-inline" aria-label="Load the RCJ templates">{% csrf_token %}
+      <input type="hidden" name="action" value="load_bundled">
+      <button type="submit" class="btn btn-outline-secondary btn-field">Load the RCJ templates</button>
+    </form>
+    <a class="btn btn-outline-secondary btn-field" href="{% url 'documents:types_export' %}">Export the library</a>
+  </div>
+  <p class="muted mt-3 mb-0">"Load the RCJ templates" imports the set that ships with the app. An import adds new templates and updates the ones with the same name, year and audience. Tournament copies and documents are never changed.</p>
+{% endcard %}
+{% endif %}
+
+{% include "_saved_filter_bar.html" with controls="documents/_type_filter_controls.html" live=1 %}
+
+{% card title=type_scope|yesno:"This tournament's templates,Site library" count=types|length flush=True %}
+  {% if not type_scope %}<p class="card-intro">The site library (superusers only). Hosts copy templates into their tournament and edit the copies; editing a template here never changes a copy or a document.</p>{% endif %}
+  {% if types %}
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless" aria-label="Document templates">
+      <thead><tr><th>Name</th><th>Year</th><th>Hand-in</th><th>Requirement</th><th>For</th><th></th></tr></thead>
+      <tbody>
+        {% for row in types %}
+        {% with t=row.type %}
+        <tr>
+          <td>{{ t.name }}{% if t.source_id %} <span class="muted">(copy of {{ t.source.name }})</span>{% endif %}</td>
+          <td>{{ t.year|default:"" }}</td>
+          <td>{{ t.get_hand_in_display }}</td>
+          <td>{{ t.get_requirement_display }}{% if t.unscored %}, not scored{% elif t.counts_toward_ranking %}, counts{% endif %}</td>
+          <td>{{ t.get_audience_display }}</td>
+          <td class="d-flex flex-wrap gap-2 align-items-center">
+            <a class="btn btn-sm btn-outline-secondary" href="{{ row.url }}">Edit</a>
+            {% if type_scope and t.source_id and not archived %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'documents:tournament_type_update' slug=tournament.slug pk=t.pk %}">Update from library</a>{% endif %}
+            {% if not archived %}
+            {% if row.in_use %}
+              <span title="{{ row.in_use }}"><button type="button" class="btn btn-sm btn-outline-danger" disabled aria-label="Delete {{ t.name }} ({{ row.in_use }})">Delete</button></span>
+              <span class="muted small">{{ row.in_use }}</span>
+            {% else %}
+              <form method="post" class="d-inline" {% if type_scope %}data-confirm="Delete {{ t.name }}? This cannot be undone."{% else %}data-confirm="Delete {{ t.name }}? Tournament copies made from it are independent and stay as they are; they only lose their Update from library. This cannot be undone."{% endif %} data-confirm-label="Delete the template" data-confirm-danger>{% csrf_token %}
+                <input type="hidden" name="action" value="delete">
+                <input type="hidden" name="type" value="{{ t.pk }}">
+                <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+              </form>
+            {% endif %}
+            {% endif %}
+          </td>
+        </tr>
+        {% endwith %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}{% card_empty "No templates match." %}{% endif %}
+{% endcard %}
+
+{% if type_scope %}
+{% card title="Library" count=library|length flush=True %}
+  <p class="card-intro">Templates are starting points. Copy a library template to this tournament, edit the copy, and add documents from it. Nothing changes by itself: editing a library template never changes a copy, and editing a copy never changes a document. Use "Update from library" on a copy, or "Update from template" on a document, to pull the new version in.</p>
+  {% if library %}
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless" aria-label="Template library">
+      <thead><tr><th>Name</th><th>Year</th><th>Hand-in</th><th>For</th><th></th></tr></thead>
+      <tbody>
+        {% for row in library %}
+        {% with t=row.type %}
+        <tr>
+          <td>{{ t.name }}</td>
+          <td>{{ t.year|default:"" }}</td>
+          <td>{{ t.get_hand_in_display }}</td>
+          <td>{{ t.get_audience_display }}</td>
+          <td class="d-flex flex-wrap gap-2">
+            {% if row.copy %}
+              <span class="muted">Copied</span> <a href="{{ row.copy_url }}">Open the copy</a>
+            {% elif not archived %}
+              <form method="post" class="d-inline">{% csrf_token %}
+                <input type="hidden" name="action" value="copy">
+                <input type="hidden" name="type" value="{{ t.pk }}">
+                <button type="submit" class="btn btn-sm btn-outline-secondary">Copy to tournament</button>
+              </form>
+            {% endif %}
+            {% if is_site_admin %}<a class="btn btn-sm btn-outline-secondary" href="{{ row.original_url }}" title="Edits to the original apply for everybody">Edit original</a>{% endif %}
+          </td>
+        </tr>
+        {% endwith %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}{% card_empty "No library templates match." %}{% endif %}
+{% endcard %}
+{% endif %}

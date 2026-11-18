@@ -18,8 +18,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from django.db.models import Q
-
+from core.ids import parse_pk
 from core.models import League, Team, TeamContact, Tournament
 
 HANDIN_ANY, HANDIN_MISSING, HANDIN_COMPLETE = "any", "missing", "complete"
@@ -139,42 +138,6 @@ def _person(name, email):
     return {"name": name, "email": (email or "").strip()}
 
 
-def _rescue_missing_items(tournament, names=None) -> dict[int, list[str]]:
-    """Mail state for Rescue's document and the wider items its portal already exposes.
-    Keep submission content from before timestamps existed complete too."""
-    from rescue.documents import DocumentConfig, TeamDocument
-
-    configs = DocumentConfig.objects.filter(
-        Q(league__league_type=League.Type.RESCUE)
-        | (
-            Q(league__isnull=True, sport__in=["", League.Type.RESCUE])
-            & ~Q(kind=DocumentConfig.Kind.DOCUMENT)
-        ),
-        tournament=tournament,
-        enabled=True,
-    ).exclude(requirement=DocumentConfig.Requirement.OFF)
-    if names:
-        configs = configs.filter(name__in=names)
-    configs = list(configs)
-    if not configs:
-        return {}
-    submitted = set(
-        TeamDocument.objects.filter(config__in=configs)
-        .filter(Q(submitted_at__isnull=False) | ~Q(answers={}) | Q(files__isnull=False))
-        .values_list("profile__team_id", "config_id")
-    )
-    return {
-        team_id: [
-            config.name
-            for config in configs
-            if config.league_id in (None, league_id) and (team_id, config.pk) not in submitted
-        ]
-        for team_id, league_id in Team.objects.filter(
-            league__tournament=tournament, league__league_type=League.Type.RESCUE
-        ).values_list("pk", "league_id")
-    }
-
-
 def evaluate(rule, tournament=None, now=None) -> Recipients:
     """The people ``rule`` reaches at ``now`` (default: now). Accepts ``evaluate(rule, tournament=…)``
     and ``evaluate(tournament, rule)``. ``now`` only matters to the hand-in state, which is read
@@ -186,11 +149,10 @@ def evaluate(rule, tournament=None, now=None) -> Recipients:
     handin = rule.get("handin") or HANDIN_ANY
     excluded = {int(i) for i in rule.get("excluded") or []}
 
-    from rescue.materials import missing_items_by_team
-
     names = rule.get("items") if handin != HANDIN_ANY else None
-    missing = missing_items_by_team(tournament, names)
-    missing.update(_rescue_missing_items(tournament, names))
+    from documents.submissions import missing_documents
+
+    missing = missing_documents(tournament, names)
     teams = (
         Team.objects.filter(pk__in=resolved["teams"])
         .select_related("league")
@@ -272,36 +234,32 @@ def rule_from_post(post, tournament=None) -> dict:
     if audience is None:
         audience = aud.from_values(values, tournament) if values and tournament else aud.empty()
     handin = post.get("handin")
-    return {
+    rule = {
         "audience": audience,
         "handin": handin if handin in (HANDIN_ANY, HANDIN_MISSING, HANDIN_COMPLETE) else HANDIN_ANY,
         "items": [i for i in post.getlist("items") if i],
         "excluded": [],
     }
+    leagues = [pk for v in post.getlist("review_league") if (pk := parse_pk(v)) is not None]
+    item = post.get("review_item") or ""
+    if leagues or item:
+        # "Remind reviewers": the reviews the message's ``${open_reviews}`` names.
+        rule["reviews"] = {"leagues": leagues, "item": item}
+    return rule
 
 
-def handin_item_names(tournament) -> list[str]:
-    """The mail filter's enabled Soccer/Rescue items, including Rescue league documents."""
-    from rescue.documents import DocumentConfig
+def open_reviews(rule, tournament) -> dict[str, str]:
+    """``{reviewer email (lower case): their unfinished reviews as text}`` for a rule that
+    carries a review scope (``rule["reviews"]``), else ``{}``."""
+    reviews = (rule or {}).get("reviews")
+    if not reviews:
+        return {}
+    from documents.submissions import open_review_texts
 
-    names = (
-        DocumentConfig.objects.filter(
-            Q(league__league_type=League.Type.RESCUE)
-            | (
-                ~Q(kind=DocumentConfig.Kind.DOCUMENT)
-                & (
-                    Q(league__league_type=League.Type.SOCCER)
-                    | Q(league__isnull=True, sport__in=["", League.Type.SOCCER, League.Type.RESCUE])
-                )
-            ),
-            tournament=tournament,
-            enabled=True,
-        )
-        .exclude(requirement=DocumentConfig.Requirement.OFF)
-        .order_by("order", "id")
-        .values_list("name", flat=True)
-    )
-    return list(dict.fromkeys(names))
+    # The leagues were narrowed to the sender's own (mail_views._limit_reviews): an empty list
+    # names no review, never every league of the tournament.
+    leagues = League.objects.filter(tournament=tournament, pk__in=reviews.get("leagues") or [])
+    return open_review_texts(tournament, list(leagues), reviews.get("item") or None)
 
 
 def describe(rule, tournament) -> str:

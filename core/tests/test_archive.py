@@ -28,7 +28,6 @@ from core.tests.test_access_matrix import (
 )
 from core.tests.test_archive_lock import Snapshot
 from core.views.catigoal_import import CatigoalRefreshView
-from rescue.tests.factories import RescueTeamProfileFactory
 from soccer.api import views as api_views
 from soccer.models import Match
 from soccer.tests.catigoal_fixtures import fake_fetch
@@ -42,12 +41,6 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture
 def match(stage):
     return MatchFactory(stage=stage)
-
-
-@pytest.fixture
-def portal(league):
-    """A rescue team-portal profile: its token is the role check for portal writes."""
-    return RescueTeamProfileFactory(team=TeamFactory(league=league))
 
 
 def _archive(tournament):
@@ -72,15 +65,6 @@ def test_unsupported_method_is_still_405(client_for, tournament, stage):
         "soccer:stage_progress", kwargs={"slug": tournament.slug, "abbrev": "IR", "pk": stage.pk}
     )
     assert client_for("host").post(url).status_code == 405
-
-
-def test_portal_lock_links_back_to_the_portal(client, tournament, portal):
-    _archive(tournament)
-    kwargs = {"slug": tournament.slug, "team_pk": portal.team_id, "token": portal.access_token}
-    response = client.post(reverse("rescue:team_document", kwargs=kwargs))
-    assert response.status_code == 423
-    # The portal home of a soccer team (the fixture's league) is the neutral materials path.
-    assert reverse("materials:team_portal_home", kwargs=kwargs).encode() in response.content
 
 
 def test_reads_still_work_when_archived(host_client, tournament, league):

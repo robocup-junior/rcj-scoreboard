@@ -34,7 +34,13 @@ from django.utils.dateparse import parse_datetime
 
 from core.audit import log_change, updated_changes
 from core.mail_models import TEST_MODE_REASON, Mailing
-from core.mail_views import _build_variables, render_template, send_outbound_email
+from core.mail_views import (
+    _batch_deadlines,
+    _build_variables,
+    portal_link,
+    render_template,
+    send_outbound_email,
+)
 from core.models import (
     NotificationOptIn,
     NotificationSettings,
@@ -46,7 +52,7 @@ from core.models import (
 )
 from core.notifications.audience import FollowerPrefs, audience
 from core.notifications.items import all_items
-from core.notifications.render import BaseUrlMissing, apply_rendered, render_delivery
+from core.notifications.render import BaseUrlMissing, absolute_url, apply_rendered, render_delivery
 
 logger = logging.getLogger(__name__)
 
@@ -188,8 +194,10 @@ def _drop_reason(delivery: OutboundEmail, now, *, conf=None, recipients=None, it
     )
     if tournament.is_archived:
         return "Tournament archived."
-    if not _is_notification(delivery):
-        return ""  # composed mail follows the host's send, not the notification switches
+    if not _is_notification(delivery) or delivery.kind == Kind.REVIEW_DIGEST:
+        # Composed mail follows the host's send, the review digest the reviewer's role: neither
+        # follows the schedule notification switches or opt-ins.
+        return ""
     if conf is None:
         conf = NotificationSettings.objects.filter(tournament=tournament).first()
     if conf is None or not conf.enabled:
@@ -441,23 +449,6 @@ def _recipients_of(mailing: Mailing, now):
     )
 
 
-def _portal_link(team, tracking_token, *texts) -> tuple[str, dict]:
-    """``${portal_url}`` of an expanded row, the way compose makes it (P-N16): when any of the
-    raw ``texts`` uses the variable, a click-tracked redirect to the team's private portal link
-    (``(value, click_map)``), else ``("", {})``."""
-    from django.urls import reverse
-
-    if not any("${portal_url}" in (text or "") for text in texts):
-        return "", {}
-    from core.notifications.render import absolute_url
-    from rescue.portal import portal_home_path
-
-    raw_url = absolute_url(portal_home_path(team, team.portal_token))
-    link_key = secrets.token_urlsafe(8)
-    click_url = absolute_url(reverse("core:mail_click", args=[tracking_token, link_key]))
-    return click_url, {link_key: raw_url}
-
-
 def _expand(mailing: Mailing, now) -> int | None:
     """Turn one scheduled Mailing into queued rows. ``None``: left scheduled, not expanded."""
     from core.models import Team
@@ -486,6 +477,14 @@ def _expand(mailing: Mailing, now) -> int | None:
             "${portal_url}" in (text or "")
             for text in (mailing.subject, mailing.html_body, mailing.plain_body)
         )
+        from core.mail_recipients import open_reviews
+
+        reviews = open_reviews(mailing.recipient_rule, mailing.tournament)
+        deadlines = _batch_deadlines(
+            teams.values(),
+            mailing.tournament,
+            (mailing.subject, mailing.html_body, mailing.plain_body),
+        )
         for recipient in recipients:
             email = (recipient.get("email") or "").strip()
             key = (recipient.get("team_id"), email.lower())
@@ -500,15 +499,30 @@ def _expand(mailing: Mailing, now) -> int | None:
                 and not team.contacts.filter(email__iexact=email).exists()
             ):
                 # A saved address list permits ordinary mail, not minting a team's
-                # current private link for someone whose contact access was removed.
+                # portal link for someone whose contact access was removed.
                 continue
-            variables = {"tournament_name": mailing.tournament.name}
+            variables = {
+                "tournament_name": mailing.tournament.name,
+                "open_reviews": reviews.get(email.lower(), ""),
+            }
             tracking_token = secrets.token_urlsafe(32)
             click_map: dict = {}
             if team is not None:
-                variables = {**_build_variables(team, mailing.tournament), **variables}
-                portal_value, click_map = _portal_link(
-                    team, tracking_token, mailing.subject, mailing.html_body, mailing.plain_body
+                variables = {
+                    **_build_variables(
+                        team,
+                        mailing.tournament,
+                        variables["open_reviews"],
+                        texts=(mailing.subject, mailing.html_body, mailing.plain_body),
+                        deadlines=deadlines,
+                    ),
+                    **variables,
+                }
+                portal_value, click_map = portal_link(
+                    team,
+                    tracking_token,
+                    (mailing.subject, mailing.html_body, mailing.plain_body),
+                    absolute_url,
                 )
                 variables["portal_url"] = portal_value
             row, was_created = OutboundEmail.objects.get_or_create(

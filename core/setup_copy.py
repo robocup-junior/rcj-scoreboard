@@ -3,16 +3,17 @@
 What is copied is the *setup*, never the people or the results: leagues (with their catalog key,
 scoring and daily hours), the schedule template and each league's overrides, soccer stages with
 their configs and seed links, tables with their leagues and availability windows, event blocks,
-the inspection profile and checklist amendments, the saved mail texts (the hand-in link and
-reminder purposes), and the Rescue rounds, fields and ranking
-settings. Dates map by day index (the source's day 1 is the target's day 1); a window or block on
+the inspection profile and checklist amendments, the saved mail texts (the document
+reminder), and the Rescue rounds, fields and run-counting settings, and each league's Ranking
+settings (the Overall parts, how documents count, the soccer Table 1 conversion). Dates map by
+day index (the source's day 1 is the target's day 1); a window or block on
 a day the target does not have is dropped and reported.
 
 NEVER copied (a test pins this): teams and their contacts, referees, volunteers and their
 requests, staff roles, memberships, matches, runs, maps, submissions, sent mail, documents' uploaded
 content and anything else personal or recorded during the event. Rescue maps stay behind: they
-belong to a year's field layout (a separate "Save maps as" exists for them). The Rescue document
-configuration is not copied yet either (its deadline needs shifting by the start date).
+belong to a year's field layout (a separate "Save maps as" exists for them). Documents are not
+copied either (their deadlines need shifting by the start date).
 
 Every row is saved one at a time, so each reaches the audit log; the caller holds the target's
 lock (``core.archive.lock_tournament``) inside its transaction.
@@ -27,6 +28,7 @@ from core import audience
 from core.mail_models import MailTemplate
 from core.models import Field, FieldType, League, Stage, TeamEvent
 from core.team_event_models import VENUE_KINDS
+from documents.models import RankingSettings
 from rescue.league_provisioning import provision_rescue_league
 from rescue.models import RescueField, RescueLeagueConfig, RescueRankingConfig, RescueRound
 from soccer.models import (
@@ -204,7 +206,10 @@ def _copy_rescue(source, target, leagues, report) -> None:
             twin = copy.stages.filter(name=ranking.stage.name).first()
             if twin is not None and not hasattr(twin, "rescue_ranking_config"):
                 RescueRankingConfig.objects.create(
-                    stage=twin, mode=ranking.mode, best_n=ranking.best_n, disclose=ranking.disclose
+                    stage=twin,
+                    count_mode=ranking.count_mode,
+                    best_n=ranking.best_n,
+                    disclose=ranking.disclose,
                 )
     for model, what in ((RescueRound, "rescue rounds"), (RescueField, "rescue fields")):
         for row in model.objects.filter(tournament=source):
@@ -213,6 +218,36 @@ def _copy_rescue(source, target, leagues, report) -> None:
                 values["slot_minutes"] = row.slot_minutes
             model.objects.create(tournament=target, **values)
             report.add(what)
+    _copy_ranking_settings(source, target, leagues)
+
+
+def _copy_ranking_settings(source, target, leagues) -> None:
+    """Each league's Ranking page settings (documents mode, normalize, Overall parts) and the
+    soccer Table 1 conversion. A rescue Overall part keyed ``stage:<pk>`` follows the stage to
+    its same-named twin in the copy; a part whose stage has no twin is dropped."""
+    for row in RankingSettings.objects.filter(league__in=list(leagues)).select_related("league"):
+        copy = leagues[row.league_id]
+        twins = {
+            f"stage:{stage.pk}": f"stage:{twin.pk}"
+            for stage in row.league.stages.filter(league_app="rescue")
+            if (twin := copy.stages.filter(name=stage.name).first()) is not None
+        }
+        overall = {}
+        for key, value in row.overall.items():
+            if not key.startswith("stage:"):
+                overall[key] = value
+            elif key in twins:
+                overall[twins[key]] = value
+        RankingSettings.objects.create(
+            league=copy,
+            documents_mode=row.documents_mode,
+            normalize_to_best=row.normalize_to_best,
+            overall=overall,
+        )
+    scoring = {k: v for k, v in (source.award_scoring or {}).items() if k in ("top_points", "base")}
+    if scoring:
+        target.award_scoring = scoring
+        target.save(update_fields=["award_scoring", "updated_at"])
 
 
 def _copy_tables(source, target, leagues, shift, report) -> dict:
@@ -376,7 +411,7 @@ def _copy_inspection(source, target, leagues, report) -> None:
 
 def _copy_mail_texts(source, target, report) -> None:
     """The tournament's saved mail texts (one per purpose, glossary "Outgoing mails"), so the next
-    event opens the same hand-in link and reminder texts. Sent mail is never copied."""
+    event opens the same document reminder text. Sent mail is never copied."""
     for text in MailTemplate.objects.filter(tournament=source).exclude(purpose="").order_by("pk"):
         MailTemplate.objects.create(**_values(text, tournament_id=target.pk))
         report.add("message text")

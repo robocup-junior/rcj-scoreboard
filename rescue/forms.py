@@ -1,15 +1,14 @@
 """Forms for Rescue-specific tournament workflows."""
 
 import json
-from datetime import timedelta
 
 from django import forms
 from django.core.exceptions import ValidationError
-from django.utils import timezone
 
 from core.csv_import import JSON_NUL_ERROR, ParsedImport, contains_nul, decode_upload
-from core.models import Stage, Team, tournament_tz
-from core.widgets import PickList, team_league_group
+from core.forms.datetime import localize_datetime_fields
+from core.models import Stage, Team
+from core.widgets import PickList
 from rescue.constants import (
     RESCUE_MAZE_COGNITIVE_COLOR_VALUES,
     RESCUE_MAZE_COGNITIVE_RING_COLORS,
@@ -23,13 +22,6 @@ from rescue.constants import (
     RESCUE_MAZE_VICTIM_TYPES,
     RESCUE_STAGE_TYPE_CHOICES,
 )
-from rescue.documents import (
-    DOCUMENT_FILE_QUESTION_TYPES,
-    DocumentConfig,
-    DocumentReviewer,
-    TeamDocument,
-    validate_blocks_shape,
-)
 from rescue.models import (
     MAP_STAGE_TYPES,
     RUN_STAGE_TYPES,
@@ -39,52 +31,7 @@ from rescue.models import (
     RescueRound,
     RescueRun,
 )
-from rescue.review import ReviewBlock, config_filter
 from rescue.schedule_generator import SCHEDULE_MODE_FIXED_MAP, SCHEDULE_MODE_SCRAMBLED
-from rescue.surveys import Survey, validate_questions_shape
-
-PICTURE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"})
-
-#: ``datetime-local`` widgets post ``2026-07-01T23:59``; the other two are
-#: accepted for hand-written/CSV-style input.
-DATETIME_LOCAL_INPUT_FORMATS = ["%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"]
-
-
-class TournamentDateTimeField(forms.DateTimeField):
-    """A ``datetime-local`` field read and shown in ``self.tz`` instead of
-    the process-wide ``TIME_ZONE`` (UTC). Scoped to this field so no global
-    timezone activation is needed (that would also shift soccer pages)."""
-
-    def __init__(self, *, tz, **kwargs):
-        self.tz = tz
-        super().__init__(**kwargs)
-
-    def to_python(self, value):
-        with timezone.override(self.tz):
-            return super().to_python(value)
-
-    def prepare_value(self, value):
-        with timezone.override(self.tz):
-            return super().prepare_value(value)
-
-
-def localize_datetime_fields(form, tournament, *names):
-    """Swap each named ``DateTimeField`` of ``form`` for a
-    ``TournamentDateTimeField`` in the tournament's timezone (parsing posted
-    values and showing initial values there), rendered as a
-    ``datetime-local`` input, and label it with the zone."""
-    tz = tournament_tz(tournament)
-    for name in names:
-        old = form.fields[name]
-        form.fields[name] = TournamentDateTimeField(
-            tz=tz,
-            required=old.required,
-            label=old.label,
-            initial=old.initial,
-            widget=forms.DateTimeInput(attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"),
-            input_formats=DATETIME_LOCAL_INPUT_FORMATS,
-            help_text=f"Time zone: {tz.key}.",
-        )
 
 
 class RescueStageForm(forms.ModelForm):
@@ -772,14 +719,21 @@ SCHEDULE_MODE_CHOICES = [
 
 
 class RescueRankingConfigForm(forms.ModelForm):
-    """Host-editable per-stage ranking mode/best-N/disclose settings
-    (source: CMS ``competition.leagues[].mode/num/disclose``, moved to
-    stage scope -- see ``rescue.models.RescueRankingConfig``)."""
+    """How a stage counts a team's runs (best N, sum or normalized mean): the Ranking page's
+    Runs tab. See ``rescue.models.RescueRankingConfig``."""
 
     class Meta:
         model = RescueRankingConfig
-        fields = ["mode", "best_n", "disclose"]
+        fields = ["count_mode", "best_n"]
         widgets = {"best_n": forms.NumberInput(attrs={"min": 1})}
+
+
+class RescueDiscloseForm(forms.ModelForm):
+    """Whether a stage's standings are public (the stage's Ranking page)."""
+
+    class Meta:
+        model = RescueRankingConfig
+        fields = ["disclose"]
 
 
 class RescueScheduleGeneratorForm(forms.Form):
@@ -854,422 +808,3 @@ class RescueCsvImportForm(forms.Form):
     Import tab)."""
 
     file = forms.FileField()
-
-
-class RescueReviewAssignmentForm(forms.Form):
-    """Add grants on ``rescue.review.RescueReviewAssignmentView``: every ticked block for every
-    ticked reviewer. ``team`` with none ticked means "every team in the league"
-    (``ReviewAssignment.team`` nullable); several teams give one grant each."""
-
-    review_block = forms.ModelMultipleChoiceField(
-        queryset=ReviewBlock.objects.none(),
-        widget=PickList(rows=6, noun="blocks selected"),
-        label="Blocks",
-    )
-    reviewer = forms.ModelMultipleChoiceField(
-        queryset=DocumentReviewer.objects.none(),
-        widget=PickList(rows=6, noun="reviewers selected"),
-        label="Reviewers",
-    )
-    team = forms.ModelMultipleChoiceField(
-        queryset=Team.objects.none(),
-        required=False,
-        widget=PickList(rows=6, noun="teams selected"),
-        label="Teams",
-        help_text="None ticked: every team.",
-    )
-
-    def __init__(self, *args, league, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields["review_block"].queryset = ReviewBlock.objects.filter(
-            league=league, **config_filter()
-        )
-        self.fields["reviewer"].queryset = DocumentReviewer.objects.filter(
-            league=league
-        ).select_related("user")
-        self.fields["team"].queryset = league.teams.order_by("name")
-
-
-class RescueReviewAssignmentCsvImportForm(forms.Form):
-    """Upload a bulk reviewer-assignment CSV (Review config -> Assignments
-    -> CSV import): columns ``ReviewerEmail``, ``BlockTitle``, ``TeamName``
-    (``TeamName`` optional, blank applies to every team)."""
-
-    file = forms.FileField()
-
-
-class CabinetFileUploadForm(forms.Form):
-    """Upload one file into a Cabinet folder (league- or team-scoped).
-
-    A plain Form, not a ModelForm: the target folder (league vs team) is
-    resolved by the view from the URL, not from form data -- there is
-    nothing here to bind directly to a ``CabinetFile`` instance. See
-    ``rescue/cabinet.py``.
-    """
-
-    #: Cabinet is a general file drop (contracts, forms, media handouts)
-    #: with no host-configurable limit in the source CMS (a bare
-    #: ``multer`` upload with no ``limits``/``fileFilter`` anywhere).
-    #: 100MB is a deliberate hardening cap, not parity: generous enough
-    #: for PDFs/zips/photos while still bounding a single upload's
-    #: storage/memory footprint on shared hosting.
-    MAX_FILE_BYTES = 100 * 1024 * 1024
-
-    file = forms.FileField()
-
-    def clean_file(self):
-        upload = self.cleaned_data["file"]
-        if upload.size > self.MAX_FILE_BYTES:
-            raise forms.ValidationError(
-                f"File is too large (max {self.MAX_FILE_BYTES // (1024 * 1024)} MB)."
-            )
-        return upload
-
-
-class RescueDocumentConfigForm(forms.ModelForm):
-    """Host-facing config builder for one league's Document Submission
-    settings (``rescue/documents.py``'s ``RescueDocumentConfigView``).
-
-    The server-side contract is deliberately unchanged from the earlier
-    v1 raw-JSON-only editor: ``blocks_json`` is still a plain ``CharField``
-    bound to a hidden/fallback ``<textarea name="blocks_json">``, still
-    validated by ``validate_blocks_shape`` in ``clean_blocks_json`` below.
-    ``templates/rescue/document_config.html`` +
-    ``static/js/rescue_document_builder.js`` now provide a visual block/
-    question add-remove-reorder builder (mirrors the source CMS's Angular
-    editor's structure, minus i18n/rich-text/color-picker -- see that JS
-    file's own docstring) that serializes into this same field before
-    submit, plus an "Edit as JSON" escape hatch that shows the raw
-    textarea directly. Either path lands here unchanged.
-    """
-
-    blocks_json = forms.CharField(
-        required=False,
-        widget=forms.Textarea(attrs={"rows": 20, "class": "font-monospace", "spellcheck": "false"}),
-        label="Blocks (JSON)",
-        help_text=(
-            'A JSON array of blocks: [{"block_id": "...", "title": "...", '
-            '"questions": [{"question_id": "...", "type": "input|select|scale|'
-            'picture|movie|pdf|zip|explanationOnly", "title": "...", "required": true, '
-            "...}]}]. Mint a unique string id for every block_id/question_id yourself "
-            "(e.g. a UUID) -- these ids are how team answers and uploaded files are addressed. "
-            "Only used directly when editing via the raw-JSON fallback; the visual builder "
-            "mints ids automatically."
-        ),
-    )
-
-    class Meta:
-        model = DocumentConfig
-        fields = ["enabled", "default_deadline", "max_length"]
-
-    def __init__(self, *args, tournament, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields["default_deadline"].required = False
-        localize_datetime_fields(self, tournament, "default_deadline")
-        if self.instance.pk and not self.is_bound:
-            self.fields["blocks_json"].initial = json.dumps(self.instance.blocks, indent=2)
-
-    def clean_blocks_json(self):
-        raw = (self.cleaned_data.get("blocks_json") or "").strip() or "[]"
-        try:
-            blocks = json.loads(raw)
-        except json.JSONDecodeError as exc:
-            raise forms.ValidationError(f"Invalid JSON: {exc}") from exc
-        errors = validate_blocks_shape(blocks)
-        if errors:
-            raise forms.ValidationError(errors)
-        return blocks
-
-    def save(self, commit=True):
-        self.instance.blocks = self.cleaned_data["blocks_json"]
-        return super().save(commit=commit)
-
-
-class RescueTeamDocumentForm(forms.ModelForm):
-    """Single-row host edit of one team's document-submission access
-    (``rescue/documents.py``'s ``RescueTeamDocumentListView``)."""
-
-    class Meta:
-        model = TeamDocument
-        fields = ["enabled", "public", "deadline", "penalty_percent"]
-
-    def __init__(self, *args, tournament, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields["deadline"].required = False
-        localize_datetime_fields(self, tournament, "deadline")
-
-
-class RescueDocumentFileUploadForm(forms.Form):
-    """Validates one file-type document question's upload against the
-    per-type extension+size allowlist (migration plan Phase 4/5 section C:
-    "deliberate hardening, not parity" -- the source enforces none of this
-    server-side): picture <=5MB image/*, movie <=500MB video/mp4,
-    pdf <=20MB application/pdf, zip <=50MB application/zip.
-
-    Byte caps are class attributes, not a nested dict, so a test can shrink
-    one type's cap via monkeypatch without fabricating an oversized upload
-    -- mirrors ``soccer.inspection_forms.RobotPhotoForm.MAX_IMAGE_BYTES``.
-    """
-
-    MAX_PICTURE_BYTES = 5 * 1024 * 1024
-    MAX_MOVIE_BYTES = 500 * 1024 * 1024
-    MAX_PDF_BYTES = 20 * 1024 * 1024
-    MAX_ZIP_BYTES = 50 * 1024 * 1024
-
-    #: (max_bytes attr name, allowed extensions, content-type predicate).
-    _RULES = {
-        "picture": (
-            "MAX_PICTURE_BYTES",
-            PICTURE_EXTENSIONS,
-            lambda ct: ct.startswith("image/"),
-        ),
-        "movie": ("MAX_MOVIE_BYTES", {".mp4"}, lambda ct: ct == "video/mp4"),
-        "pdf": ("MAX_PDF_BYTES", {".pdf"}, lambda ct: ct == "application/pdf"),
-        "zip": (
-            "MAX_ZIP_BYTES",
-            {".zip"},
-            lambda ct: ct in ("application/zip", "application/x-zip-compressed"),
-        ),
-    }
-
-    #: ``file`` questions: extension -> content-type predicate. The config's formats pick the
-    #: extensions; each keeps its content-type check.
-    _FORMAT_RULES = {
-        "pdf": (".pdf", lambda ct: ct == "application/pdf"),
-        "png": (".png", lambda ct: ct == "image/png"),
-        "jpg": (".jpg", lambda ct: ct == "image/jpeg"),
-        "jpeg": (".jpeg", lambda ct: ct == "image/jpeg"),
-        "webp": (".webp", lambda ct: ct == "image/webp"),
-        "mp4": (".mp4", lambda ct: ct == "video/mp4"),
-        "zip": (
-            ".zip",
-            lambda ct: ct in ("application/zip", "application/x-zip-compressed"),
-        ),
-    }
-    MAX_FILE_BYTES = 20 * 1024 * 1024  # a ``file`` question without a configured size
-
-    file = forms.FileField()
-
-    def __init__(self, *args, question_type, formats=None, max_mb=None, **kwargs):
-        if question_type not in DOCUMENT_FILE_QUESTION_TYPES:
-            raise ValueError(f"Not a file question type: {question_type!r}")
-        super().__init__(*args, **kwargs)
-        self.question_type = question_type
-        self.formats = [f.lower().lstrip(".") for f in (formats or [])] or ["pdf"]
-        self.max_mb = max_mb
-
-    def _rules(self):
-        if self.question_type != "file":
-            attr, extensions, content_type_ok = self._RULES[self.question_type]
-            return getattr(self, attr), extensions, content_type_ok
-        known = [self._FORMAT_RULES[f] for f in self.formats if f in self._FORMAT_RULES]
-        # jpg and jpeg are one format to a team.
-        if any(ext in (".jpg", ".jpeg") for ext, _ in known):
-            known += [self._FORMAT_RULES["jpg"], self._FORMAT_RULES["jpeg"]]
-        extensions = {ext for ext, _ in known}
-        max_bytes = (self.max_mb * 1024 * 1024) if self.max_mb else self.MAX_FILE_BYTES
-
-        def content_type_ok(ct):
-            # The type must fit the extension the name carries, not just any allowed format.
-            name = (self._name or "").lower()
-            return any(ok(ct) for ext, ok in known if name.endswith(ext))
-
-        return max_bytes, extensions, content_type_ok
-
-    _name = ""
-
-    def clean_file(self):
-        upload = self.cleaned_data["file"]
-        self._name = upload.name
-        max_bytes, extensions, content_type_ok = self._rules()
-        if upload.size > max_bytes:
-            raise forms.ValidationError(f"File is too large (max {max_bytes // (1024 * 1024)} MB).")
-        name = (upload.name or "").lower()
-        if not any(name.endswith(ext) for ext in extensions):
-            raise forms.ValidationError(
-                f"Invalid file extension for this question (expected one of {sorted(extensions)})."
-            )
-        content_type = getattr(upload, "content_type", "") or ""
-        if not content_type_ok(content_type):
-            raise forms.ValidationError(
-                f"Invalid file type for this question (got {content_type or 'unknown'})."
-            )
-        return upload
-
-
-class RescueDocumentAnswerImageUploadForm(forms.Form):
-    """Validates one inline image dropped/pasted/uploaded into a rich-text
-    ``input``-answer's Quill editor (``RescueDocumentAnswerImageUploadView``).
-    Same picture allowlist as ``RescueDocumentFileUploadForm``'s ``picture``
-    rule -- these are the same kind of upload (a competitor-supplied image),
-    just embedded inline in an answer rather than answering a dedicated
-    ``picture``-type question."""
-
-    MAX_IMAGE_BYTES = 5 * 1024 * 1024
-
-    file = forms.ImageField()
-
-    def clean_file(self):
-        upload = self.cleaned_data["file"]
-        if upload.size > self.MAX_IMAGE_BYTES:
-            raise forms.ValidationError(
-                f"Image is too large (max {self.MAX_IMAGE_BYTES // (1024 * 1024)} MB)."
-            )
-        name = (upload.name or "").lower()
-        if not any(name.endswith(ext) for ext in PICTURE_EXTENSIONS):
-            raise forms.ValidationError(
-                f"Invalid image extension (expected one of {sorted(PICTURE_EXTENSIONS)})."
-            )
-        return upload
-
-
-class RescueSurveyCreateForm(forms.ModelForm):
-    """Name a brand-new survey. Creation is deliberately bound to the
-    builder (mirrors RescueMapCreateForm/RescueMapEditorView): this form
-    only exists so 'Create a new survey' can mint a row and redirect
-    straight into the builder, never a standalone create form. ``opens_at``/
-    ``deadline`` have no model default (required DateTimeFields), so this
-    form seeds them with a sensible "open now, due in 30 days" pair --
-    the host adjusts both in the builder immediately afterwards."""
-
-    class Meta:
-        model = Survey
-        fields = ["name"]
-
-    def __init__(self, *args, tournament, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.tournament = tournament
-
-    def save(self, commit=True):
-        now = timezone.now()
-        self.instance.tournament = self.tournament
-        self.instance.opens_at = now
-        self.instance.deadline = now + timedelta(days=30)
-        return super().save(commit=commit)
-
-
-class RescueSurveyBuilderForm(forms.ModelForm):
-    """Host-facing builder for one Survey's settings + targeting +
-    questions (``rescue/surveys.py``'s ``RescueSurveyBuilderView``).
-
-    Intentionally minimal v1, same reasoning as
-    ``RescueDocumentConfigForm``: ``questions`` is edited as raw JSON in a
-    textarea with strict server-side shape validation on save
-    (``validate_questions_shape``), not a rich client-side builder.
-    ``leagues``/``teams`` are scoped to this survey's tournament's leagues/teams
-    (of any sport, #402) -- both may be left empty, which targets the whole
-    tournament (see ``Survey.targets_team``); ``require_targets`` (set for
-    callers who are not hosts) makes at least one of them mandatory, and
-    ``allowed_leagues`` (a League queryset, set for them too) narrows the choices to
-    the leagues they manage, so a committee never targets another sport's teams."""
-
-    questions_json = forms.CharField(
-        required=False,
-        widget=forms.Textarea(attrs={"rows": 20, "class": "font-monospace", "spellcheck": "false"}),
-        label="Questions (JSON)",
-        help_text=(
-            'A JSON array of questions: [{"question_id": "...", "type": "input|select|'
-            'scale|file|teamVote|explanationOnly", "title": "...", "description": "...", '
-            '"scale": {"least": 1, "most": 5}, "options": [{"key": "...", "label": '
-            '"..."}], "teamvote_leagues": [1, 2]}]. Mint a unique string id for every '
-            "question_id yourself (e.g. a UUID) -- this id is how team answers and uploaded "
-            "files are addressed. Every question except explanationOnly is required to answer."
-        ),
-    )
-
-    class Meta:
-        model = Survey
-        fields = [
-            "name",
-            "top_description",
-            "enabled",
-            "opens_at",
-            "deadline",
-            "allow_reedit",
-            "leagues",
-            "teams",
-        ]
-        widgets = {
-            "top_description": forms.Textarea(attrs={"rows": 3}),
-        }
-
-    def __init__(self, *args, tournament, require_targets=False, allowed_leagues=None, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.tournament = tournament
-        self.require_targets = require_targets
-        localize_datetime_fields(self, tournament, "opens_at", "deadline")
-        # Widget must be swapped in BEFORE the queryset assignment below:
-        # ModelMultipleChoiceField's `queryset` setter propagates choices
-        # onto `self.widget` as it runs, so assigning a new widget
-        # afterwards would silently discard them (widget.choices stays
-        # empty, rendering an empty checkbox list with no error).
-        self.fields["leagues"].widget = forms.CheckboxSelectMultiple()
-        leagues = tournament.leagues.all()
-        if allowed_leagues is not None:
-            leagues = leagues.filter(pk__in=[league.pk for league in allowed_leagues])
-        self.fields["leagues"].queryset = leagues.order_by("abbrev")
-        self.fields["leagues"].required = False
-        self.fields["teams"].widget = PickList(group_by=team_league_group)
-        self.fields["teams"].queryset = (
-            Team.objects.filter(league__in=leagues)
-            .select_related("league")
-            .order_by("league__abbrev", "name")
-        )
-        self.fields["teams"].required = False
-        if self.instance.pk and not self.is_bound:
-            self.fields["questions_json"].initial = json.dumps(self.instance.questions, indent=2)
-
-    def clean_questions_json(self):
-        raw = (self.cleaned_data.get("questions_json") or "").strip() or "[]"
-        try:
-            questions = json.loads(raw)
-        except json.JSONDecodeError as exc:
-            raise forms.ValidationError(f"Invalid JSON: {exc}") from exc
-        errors = validate_questions_shape(questions)
-        if errors:
-            raise forms.ValidationError(errors)
-        return questions
-
-    def clean(self):
-        cleaned = super().clean()
-        opens_at, deadline = cleaned.get("opens_at"), cleaned.get("deadline")
-        if opens_at and deadline and opens_at >= deadline:
-            self.add_error("deadline", "Deadline must be after the opening time.")
-        if (
-            self.require_targets
-            and "leagues" in cleaned
-            and "teams" in cleaned
-            and not cleaned["leagues"]
-            and not cleaned["teams"]
-        ):
-            self.add_error(
-                "leagues",
-                "Pick at least one league or team: an untargeted survey reaches every team.",
-            )
-        return cleaned
-
-    def save(self, commit=True):
-        self.instance.tournament = self.tournament
-        self.instance.questions = self.cleaned_data["questions_json"]
-        return super().save(commit=commit)
-
-
-class SurveyFileUploadForm(forms.Form):
-    """Validates one ``file``-type survey question's upload: a single
-    application-agnostic 20 MB cap (see ``rescue/surveys.py``'s module
-    docstring for why, unlike Documents' per-type allowlist). ``MAX_FILE_BYTES``
-    is a class attribute, not a nested dict, so a test can shrink it via
-    monkeypatch without fabricating an oversized upload -- mirrors
-    ``RescueDocumentFileUploadForm``."""
-
-    MAX_FILE_BYTES = 20 * 1024 * 1024
-
-    file = forms.FileField()
-
-    def clean_file(self):
-        upload = self.cleaned_data["file"]
-        if upload.size > self.MAX_FILE_BYTES:
-            raise forms.ValidationError(
-                f"File is too large (max {self.MAX_FILE_BYTES // (1024 * 1024)} MB)."
-            )
-        return upload

@@ -127,6 +127,26 @@ class VolunteerEvent(models.Model):
         return f"{self.name} ({self.year})"
 
 
+def validate_preferred_roles(value):
+    """``Volunteer.preferred_roles``: a list of ``{"rank": int, "role_name": str, "league": str|None}``
+    wishes, as the slot manager sends them."""
+    if not isinstance(value, list):
+        raise ValidationError("Preferred roles must be a list.")
+    for entry in value:
+        if (
+            not isinstance(entry, dict)
+            or set(entry) != {"rank", "role_name", "league"}
+            or isinstance(entry["rank"], bool)
+            or not isinstance(entry["rank"], int)
+            or not isinstance(entry["role_name"], str)
+            or not entry["role_name"].strip()
+            or not (entry["league"] is None or isinstance(entry["league"], str))
+        ):
+            raise ValidationError(
+                "Each preferred role needs an integer rank, a role_name and a league (or null)."
+            )
+
+
 class Volunteer(models.Model):
     """A person offering to help at this tournament.
 
@@ -219,6 +239,21 @@ class Volunteer(models.Model):
             "Every sport they help with, comma separated (first = ``league_type``). Empty means "
             "just ``league_type``; read it through ``discipline_list``."
         ),
+    )
+    preferred_roles = models.JSONField(
+        default=list,
+        blank=True,
+        validators=[validate_preferred_roles],
+        help_text=(
+            "Ranked wishes as the slot manager sends them: "
+            '[{"rank": 1, "role_name": "...", "league": "..." or null}].'
+        ),
+    )
+    review_time = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(1), MaxValueValidator(5)],
+        help_text="How much time they offer for document review: 5 a lot, 1 little.",
     )
     created_at = models.DateTimeField(auto_now_add=True)
 

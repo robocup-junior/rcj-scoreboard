@@ -76,14 +76,17 @@
       <span class="icon">⚿</span><span>Volunteer Accounts</span>{% if nav_request_count %}<span class="side-badge" title="Waiting for approval ({{ nav_request_count }})">{{ nav_request_count }}</span>{% endif %}
     </a>
   {% endif %}
+  {% if nav_is_host %}
+    <a class="side-item{% if nav_section_key == 'documents' %} active{% endif %}" href="{% url 'documents:hub' slug=tournament.slug %}">
+      <span class="icon">▤</span><span>Documents</span>
+    </a>
+    <a class="side-item{% if nav_section_key == 'cabinet' %} active{% endif %}" href="{% url 'cabinet:browse' slug=tournament.slug %}">
+      <span class="icon">▥</span><span>Cabinet</span>
+    </a>
+  {% endif %}
   {% if nav_my_matches_url %}
     <a class="side-item{% if nav_section_key == 'my_matches' %} active{% endif %}" href="{{ nav_my_matches_url }}">
       <span class="icon">◷</span><span>My matches</span>
-    </a>
-  {% endif %}
-  {% if nav_my_materials_reviews_url %}
-    <a class="side-item{% if nav_section_key == 'my_material_reviews' %} active{% endif %}" href="{{ nav_my_materials_reviews_url }}">
-      <span class="icon">✓</span><span>My document reviews</span>
     </a>
   {% endif %}
   {% if nav_my_reviews_url %}
@@ -169,6 +172,13 @@
       <span class="icon">⇩</span><span>Import from CatiGoal</span>
     </a>
   {% endif %}
+{% endif %}
+{% if not tournament and request.user.is_superuser %}
+  <div class="side-sep"></div>
+  <div class="side-section">Settings</div>
+  <a class="side-item{% if view_name == 'documents:types' or view_name == 'documents:type_edit' %} active{% endif %}" href="{% url 'documents:types' %}">
+    <span class="icon">▤</span><span>Document templates</span>
+  </a>
 {% endif %}
 {% endwith %}
 

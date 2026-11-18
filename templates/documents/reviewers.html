@@ -1,0 +1,161 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load ui %}
+
+{% block page_title %}Reviewers · Documents · {% endblock %}
+{% block tournament_heading %}Documents{% endblock %}
+
+{% block tournament_content %}
+{% page_tabs tabs label="Documents" %}
+
+{% include "_saved_filter_bar.html" with controls="documents/_reviewers_controls.html" live=1 %}
+
+{% card title="Assign reviewers" id="assign" %}
+  {% if document %}{% card_pills %}<span class="muted">{{ document.league.abbrev }} &middot; {{ document.name }}</span>{% endcard_pills %}{% endif %}
+    {% if not documents %}
+      <div class="panel-empty" id="assign-help">No document has a rubric yet. Add one in the document's settings, then assign reviewers here.</div>
+    {% elif not document %}
+      <div class="panel-empty" id="assign-help">Choose a document above to assign reviewers to it.</div>
+    {% elif not add_form.fields.reviewer.queryset.exists %}
+      <div class="alert alert-warning mb-0" id="assign-help">
+        No reviewers in {{ document.league.abbrev }} yet. Give someone the Document reviewer role under
+        <a href="{% url 'tournament:staff_roles' slug=tournament.slug %}">Volunteer Accounts</a> first.
+      </div>
+    {% elif not tournament.is_archived %}
+      <form method="post" class="row g-2 align-items-start assign-form" id="assign-form">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="add">
+        <input type="hidden" name="document" value="{{ document.pk }}">
+        <div class="col-md-4">
+          <label class="form-label">Reviewers</label>
+          {{ add_form.reviewer }}
+        </div>
+        <div class="col-md-4">
+          <label class="form-label">Teams</label>
+          {{ add_form.team }}
+          <div class="form-text">{{ add_form.team.help_text }}</div>
+        </div>
+        <div class="col-md-4">
+          <span class="form-label d-block" aria-hidden="true">&nbsp;</span>
+          <label class="form-check assign-conflict muted mb-0"><input class="form-check-input" type="checkbox" name="confirm_conflict" value="1"> <span class="form-check-label">Assign even if the reviewer has a conflict of interest with the team (logged)</span></label>
+        </div>
+      </form>
+      <form method="post" class="d-flex flex-wrap gap-2 align-items-center mt-3">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="auto_preview">
+        <input type="hidden" name="document" value="{{ document.pk }}">
+        <button type="submit" class="btn btn-primary" form="assign-form">Assign</button>
+        <button type="submit" class="btn btn-outline-primary">Auto-assign&hellip;</button>
+        <span class="muted">Auto-assign proposes at least 3 reviewers per team, by the time each offered. Nothing is saved until you confirm.</span>
+      </form>
+    {% endif %}
+{% endcard %}
+
+{% if proposal %}
+{% card title="Auto-assign proposal" id="proposal" %}
+  {% card_pills %}<span class="muted">{{ proposal.config.league.abbrev }} &middot; {{ proposal.config.name }}</span>{% endcard_pills %}
+    {% if proposal.reviewers %}
+      <div class="table-wrap mb-3">
+        <table class="table table-sm" aria-label="Auto-assign proposal">
+          <thead>
+            <tr><th scope="col">Reviewer</th><th scope="col">Time</th><th scope="col">Preferred roles</th><th scope="col">Already</th><th scope="col">New teams</th><th scope="col">Load</th></tr>
+          </thead>
+          <tbody>
+            {% for row in proposal.reviewers %}
+              <tr>
+                <td>{{ row.volunteer.full_name }} <span class="muted">{{ row.reviewer.user.email }}</span></td>
+                <td>{{ row.volunteer.review_time }}</td>
+                <td>{% for line in row.wishes %}{{ line }}{% if not forloop.last %}<br>{% endif %}{% empty %}<span class="muted">None</span>{% endfor %}</td>
+                <td>{{ row.existing }}</td>
+                <td>{% for team in row.teams %}{{ team.name }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">None</span>{% endfor %}</td>
+                <td>{{ row.total }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+    {% if proposal.short %}
+      <div class="alert alert-warning">
+        <strong>{{ proposal.short|length }} team(s) stay below 3 reviewers.</strong>
+        <ul class="mb-0">
+          {% for item in proposal.short %}<li>{{ item.team.name }}: {{ item.reason }}</li>{% endfor %}
+        </ul>
+      </div>
+    {% endif %}
+    {% if not proposal.reviewers %}
+      <div class="alert alert-info">Nobody is eligible: a reviewer needs a sign-in account with the reviewer role in this league, a review time, and (Rescue) a wish for this league or (Soccer, OnStage) a role in it.</div>
+    {% endif %}
+    <div class="d-flex gap-2">
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="auto_apply">
+        <input type="hidden" name="document" value="{{ proposal.config.pk }}">
+        <button type="submit" class="btn btn-primary"{% if not proposal.count %} disabled{% endif %}>Assign {{ proposal.count }} reviewer-team pair(s)</button>
+      </form>
+      <a class="btn btn-outline-secondary" href="{% url 'documents:reviewers' slug=tournament.slug %}?document={{ proposal.config.pk }}">Cancel</a>
+    </div>
+{% endcard %}
+{% endif %}
+
+{% card title="Who reviews which team" count=assignments|length id="assigned" %}
+    {% if unassigned_documents %}
+      <div class="alert" role="status">No reviewer is assigned to {% for d in unassigned_documents %}{{ d.name }} ({{ d.league.abbrev }}){% if not forloop.last %}, {% endif %}{% endfor %}, so nobody can review {% if unassigned_documents|length == 1 %}it{% else %}them{% endif %} yet. Only assigned reviewers see a document.</div>
+    {% endif %}
+    {% if assignments %}
+      <div class="table-wrap">
+        <table class="table table-sm" aria-label="Review assignments">
+          <thead>
+            <tr><th scope="col">Document</th><th scope="col">League</th><th scope="col">Reviewer</th><th scope="col">Teams</th><th scope="col" class="text-end">Remove</th></tr>
+          </thead>
+          <tbody>
+            {% for row in assignments %}
+              <tr>
+                <td>{{ row.document.name }}</td>
+                <td>{{ row.document.league.abbrev }}</td>
+                <td>{{ row.reviewer.user.email }}</td>
+                <td>
+                  {% if row.all_teams %}<span class="muted">All teams</span>{% if row.teams %}, {% endif %}{% endif %}
+                  {% for entry in row.teams %}{{ entry.team.name }}{% if entry.conflict_confirmed %} <span class="pill warn" title="A host confirmed this conflict of interest">conflict confirmed</span>{% endif %}{% if not tournament.is_archived %}
+                    <form method="post" class="d-inline"{% if entry.drop_text %} data-confirm="{{ entry.drop_text }}. Remove {{ row.reviewer.user.email }} from {{ entry.team.name }}?" data-confirm-label="Remove" data-confirm-danger{% endif %}>
+                      {% csrf_token %}
+                      <input type="hidden" name="action" value="remove">
+                      <input type="hidden" name="document" value="{{ row.document.pk }}">
+                      <input type="hidden" name="reviewer" value="{{ row.reviewer.pk }}">
+                      <input type="hidden" name="team" value="{{ entry.team.pk }}">
+                      <button type="submit" class="btn btn-sm btn-link text-danger p-0" aria-label="Remove {{ row.reviewer.user.email }} from {{ entry.team.name }}">&times;</button>
+                    </form>{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}
+                </td>
+                <td class="text-end">
+                  {% if not tournament.is_archived %}
+                  <form method="post" class="d-inline"{% if row.drop_text %} data-confirm="{{ row.drop_text }}. Remove {{ row.reviewer.user.email }} from {{ row.document.name }}?" data-confirm-label="Remove" data-confirm-danger{% endif %}>
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="remove">
+                    <input type="hidden" name="document" value="{{ row.document.pk }}">
+                    <input type="hidden" name="reviewer" value="{{ row.reviewer.pk }}">
+                    <button type="submit" class="btn btn-sm btn-outline-danger" aria-label="Remove {{ row.reviewer.user.email }} from {{ row.document.name }}">Remove</button>
+                  </form>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      {% card_empty "No assignments yet." %}
+    {% endif %}
+{% endcard %}
+{% if can_set_rules and not tournament.is_archived %}
+{% card title="Reviewer conflicts of interest" %}
+<form method="post">
+  {% csrf_token %}
+  <input type="hidden" name="action" value="rules">
+    <p class="muted">A reviewer never sees, scores or opens the files of a team they have a conflict with. A host can still assign them to one team on purpose and confirm it.</p>
+    {% for key, text, on in conflict_rules %}
+      <label class="d-block"><input type="checkbox" name="rules" value="{{ key }}"{% if on %} checked{% endif %}> {{ text }}</label>
+    {% endfor %}
+    <button type="submit" class="btn btn-primary mt-2">Save</button>
+</form>
+{% endcard %}
+{% endif %}
+{% endblock %}

@@ -198,6 +198,10 @@ class TodoContext:
             sport = sport_for(league_type)
             if sport is not None:
                 ctx.data[league_type] = sport.load(ctx)
+        if setup:
+            from documents import todo as documents_todo
+
+            ctx.data["documents"] = documents_todo.load(ctx)
         return ctx
 
     @property
@@ -229,6 +233,10 @@ def league_todo(league: League, *, ctx: TodoContext) -> list[TodoItem]:
     """The league's items in the order they come up (shared tournament items included)."""
     sport = sport_for(league.league_type)
     items = sport.items(league, ctx) if sport else []
+    if "documents" in ctx.data:
+        from documents import todo as documents_todo
+
+        items += documents_todo.items(league, ctx)
     return sorted(items, key=lambda item: item.phase)
 
 

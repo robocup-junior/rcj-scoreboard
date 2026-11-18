@@ -1,0 +1,62 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load ui %}
+
+{% block page_title %}Answers · Documents · {% endblock %}
+{% block tournament_heading %}Documents{% endblock %}
+
+{% block tournament_content %}
+{% page_tabs tabs label="Documents" %}
+
+{% include "_saved_filter_bar.html" with controls="documents/_answers_controls.html" live=1 %}
+
+{% for card in cards %}
+{% card title=card.config.name subtitle=card.config.league.abbrev collapsible=True remember=True id=card.card_id flush=True %}
+  {% card_pills %}<span class="pill mute">{{ card.voted }} of {{ card.reached }} team{{ card.reached|pluralize }} handed in</span>{% endcard_pills %}
+  {% if forloop.first %}<p class="card-intro">The votes of each choice question and each team's answer, from the newest submitted version.</p>{% endif %}
+  {% for section in card.sections %}
+  <div class="p-3{% if not forloop.first %} border-top{% endif %}">
+    <h3 class="h6 mb-2">{% if section.block %}<span class="muted">{{ section.block }} &rsaquo;</span> {% endif %}{{ section.question.title }}</h3>
+    {% if section.rows %}
+    <div class="table-responsive">
+      <table class="table table-sm" data-sortable id="answers-{{ card.config.pk }}-{{ section.question.question_id|slugify }}" aria-label="Votes for: {{ section.question.title }}">
+        <thead><tr>
+          <th scope="col" data-sort-type="text">Option</th>
+          <th scope="col" class="text-end">Votes</th>
+          <th scope="col"><span class="visually-hidden">Share of the most votes</span><span aria-hidden="true">Share</span></th>
+        </tr></thead>
+        <tbody>
+        {% for row in section.rows %}
+          <tr>
+            <td>{{ row.label }}</td>
+            <td class="text-end" data-sort-value="{{ row.votes }}">{{ row.votes }}</td>
+            <td data-sort-value="{{ row.percent }}"><div class="vote-track" aria-hidden="true"><div class="vote-bar" style="--share: {{ row.percent }}%"></div></div></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      <p class="muted mb-0">No votes yet.</p>
+    {% endif %}
+    {% if section.voters %}
+    <h4 class="h6 mt-3 mb-2">Each team's vote</h4>
+    <ul class="list-unstyled mb-0">
+    {% for voter in section.voters %}
+      <li class="mb-2">
+        <strong>{{ voter.team.name }}</strong> <span class="muted">voted</span> {{ voter.picked }}
+        {% for answer in voter.others %}
+          <div><span class="muted">{{ answer.title }}{% if answer.title|last != "?" %}:{% endif %}</span> {% if answer.html %}<span class="ql-editor p-0 d-inline">{{ answer.value|safe }}</span>{% else %}{{ answer.value }}{% endif %}</div>
+        {% endfor %}
+      </li>
+    {% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+  {% endfor %}
+{% endcard %}
+{% endfor %}
+
+{% if not cards %}
+  {% card title="Answers" flush=True %}{% if any_documents %}{% card_empty "No choice questions match these filters." %}{% else %}{% card_empty "No document has a choice question yet. Add one in a document's Blocks tab, such as the Community award vote template." %}{% endif %}{% endcard %}
+{% endif %}
+{% endblock %}

@@ -1,6 +1,6 @@
 """Saved texts (glossary, CONCEPT-6 c): a tournament's mail text for one purpose.
 
-A purpose today is the hand-in link and the hand-in reminder; later ones (welcome, newsletters)
+A purpose today is the hand-in reminder; later ones (welcome, newsletters)
 join the same table. ``ensure_mail_texts`` creates the tournament's rows on first use, so every
 tournament has an editable text per purpose and every send of that purpose opens the compose
 editor prefilled with it. The text is a plain ``MailTemplate`` with ``purpose`` set, so the
@@ -8,18 +8,10 @@ template list and the compose picker show it like any other."""
 
 from core.mail_models import MailTemplate
 
-#: ``purpose -> (name, subject, html body)``. ``${deadline}`` is the earliest deadline of the
-#: team's hand-in items, in the zone it was set in.
+#: ``purpose -> (name, subject, html body)``. ``${deadline}`` is the earliest deadline (a
+#: team's own extension counts) of the documents the team still has to hand in, in the zone it
+#: was set in.
 DEFAULTS = {
-    MailTemplate.Purpose.HANDIN_LINK: (
-        "Document link",
-        "Hand in your documents - ${tournament_name}",
-        "<p>Hi ${team_name},</p>"
-        "<p>Please hand in your documents for <strong>${tournament_name}</strong> "
-        "(${league_name}) through your private link.</p>"
-        "<p>Please submit by ${deadline}.</p>"
-        '<p><a href="${portal_url}">Hand in your documents</a></p>',
-    ),
     MailTemplate.Purpose.HANDIN_REMINDER: (
         "Document reminder",
         "Reminder: hand in your documents - ${tournament_name}",
@@ -29,6 +21,16 @@ DEFAULTS = {
         '<p><a href="${portal_url}">Hand in your documents</a></p>',
     ),
 }
+
+#: The reviewer reminder (not a saved text: it is the editor's starting point, written by
+#: "Remind reviewers"). ``${open_reviews}`` is that reviewer's own unfinished reviews.
+REVIEWER_REMINDER = (
+    "Reminder: your reviews - ${tournament_name}",
+    "<p>Hi,</p>"
+    "<p>You still have reviews to finish for <strong>${tournament_name}</strong>: "
+    "${open_reviews}.</p>"
+    "<p>Thank you!</p>",
+)
 
 
 def ensure_mail_texts(tournament) -> dict[str, MailTemplate]:
@@ -60,13 +62,13 @@ def sample_team(tournament):
 def render_preview(tournament, subject, html_body, plain_body="", team=None) -> dict:
     """The subject, HTML and plain text as one team would receive them (``team``: the
     tournament's sample team; fixed example values when it has no teams yet). The portal link
-    is shown as a placeholder: no link is minted for a preview."""
+    and the reviewer's open reviews are shown as placeholders."""
     from core.mail_views import _build_variables, html_to_text, render_template
     from core.richtext import sanitize_host_html
 
     team = team or sample_team(tournament)
     if team is not None:
-        variables = _build_variables(team, tournament)
+        variables = _build_variables(team, tournament, texts=(subject, html_body, plain_body))
     else:
         variables = {
             "team_name": "Example team",
@@ -75,7 +77,8 @@ def render_preview(tournament, subject, html_body, plain_body="", team=None) -> 
             "league_name": "Example league",
             "deadline": "the date the organizers gave you",
         }
-    variables["portal_url"] = "https://example.invalid/the-team's-private-link"
+    variables["portal_url"] = "https://example.invalid/the-team's-portal"
+    variables["open_reviews"] = "Poster (Alpha), Poster (Beta)"
     html = render_template(sanitize_host_html(html_body), variables, html=True)
     return {
         "team": team,

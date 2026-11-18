@@ -38,7 +38,6 @@ from core.tests.factories import TeamFactory
 from core.tests.test_access_matrix import (
     CALLERS,
     GLOBAL_ROUTES,
-    TOKEN,
     TOURNAMENT_ROUTES,
     Outcome,
     _gate_outcome,
@@ -51,7 +50,7 @@ from core.tests.test_access_matrix import (
     send,
     url_for,
 )
-from rescue.portal import TeamPortalMixin
+from documents.portal import TeamPortalMixin
 from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
@@ -64,8 +63,6 @@ UNSAFE = ("post", "put", "patch", "delete")
 
 READ_ONLY = frozenset(
     {
-        "materials:import_teams",
-        "materials:results",
         "soccer:match_entry_row",
         "soccer:referee_plan_preview",
         "tournament:dashboard",
@@ -104,7 +101,6 @@ READ_ONLY = frozenset(
         "soccer:next_matches",
         "soccer:league_next_matches",
         "soccer:league_standings",
-        "soccer:award_ranking",
         "soccer:stage_standings",
         "soccer:results_entry",
         "soccer:stage_progress",
@@ -125,24 +121,6 @@ READ_ONLY = frozenset(
         "rescue:stage_ranking_print",
         "rescue:stage_map_export",
         "rescue:stage_maps_pdf",
-        "rescue:document_admin",
-        "rescue:my_reviews",
-        "rescue:document_review_queue",
-        "rescue:document_review_file",
-        "materials:review_queue",
-        "materials:review_file",
-        "materials:my_reviews",
-        "rescue:document_answer_image",
-        "rescue:cabinet_browse",
-        "materials:cabinet_browse",
-        "materials:submissions",
-        "rescue:cabinet_file",
-        "rescue:survey_answer_file",
-        "rescue:reservation_bookings",
-        "rescue:team_portal_home",
-        "materials:team_portal_home",
-        "rescue:team_cabinet",
-        "rescue:team_cabinet_file",
         "tournament:team_schedule",
         "tournament:team_import_template",
         "tournament:team_import_example",
@@ -157,11 +135,55 @@ READ_ONLY = frozenset(
         "soccer:landing",
         "soccer:volunteers",
         "rescue:volunteers",
+        "documents:submissions",
+        "documents:answers",
+        "documents:my_reviews",
+        "documents:review_team",
+        "documents:review_overview",
+        "documents:review_file",
+        "documents:import_teams",
+        "documents:answer_image",
+        "cabinet:browse",  # a listing
+        "cabinet:file",  # a download
+        "portal:home",
+        "portal:documents",
+        "portal:files",
+        "portal:schedule",
+        "portal:cabinet_file",
+        "portal:document",
     }
 )
 
 LOCKED = frozenset(
     {
+        "portal:calendar",
+        "portal:document_upload_image",
+        "portal:answer",
+        "portal:answer_file",
+        "portal:answer_file_remove",
+        "portal:submit",
+        "portal:share",
+        "portal:autosave_setting",
+        "cabinet:everyone",
+        "cabinet:sport",
+        "cabinet:league",
+        "cabinet:team",
+        "documents:hub",
+        "documents:reviewers",
+        "documents:review_save",
+        "documents:review_submit",
+        "documents:review_reopen",
+        "documents:review_ask_reopen",
+        "documents:review_conflict",
+        "documents:review_clear_conflict",
+        "documents:settings",
+        "documents:files",
+        "documents:delete",
+        "documents:reset",
+        "documents:teams",
+        "documents:tournament_types",
+        "documents:tournament_type_edit",
+        "documents:tournament_type_update",
         "soccer:inspection_checklist_new",
         "soccer:inspection_checklist_edit",
         "soccer:inspection_checklist_copy",
@@ -297,54 +319,17 @@ LOCKED = frozenset(
         "rescue:stage_run_judge_simulation",
         "rescue:stage_technical_challenge",
         "rescue:stage_ranking",
-        "materials:hub",
-        "materials:mail_texts",
-        "materials:reviewers",
-        "materials:config",
-        "materials:config_wide",
-        "soccer:award_ranking_settings",
-        "soccer:award_ranking_publish",
+        "soccer:ranking_overall",
+        "soccer:ranking_matches",
+        "soccer:ranking_documents",
+        "rescue:ranking_overall",
+        "rescue:ranking_runs",
+        "rescue:ranking_documents",
         "soccer:award_ranking_override",
         "soccer:award_ranking_gameplay_override",
         "soccer:final_ranking_publish",
         "soccer:place_override",
         "soccer:qualify_override",
-        "soccer:award_scores",
-        "materials:delete",
-        "materials:delete_wide",
-        "materials:use_standard",
-        "materials:reset_item",
-        "materials:item_files",
-        "materials:item_files_wide",
-        "materials:review_config",
-        "materials:review_assignments",
-        "materials:review_status",
-        "materials:review_team",
-        "materials:team_material",
-        "materials:team_material_upload_image",
-        "materials:team_portal_calendar",
-        "rescue:document_config",
-        "rescue:document_config_teams",
-        "rescue:document_review_config",
-        "rescue:document_review_assignments",
-        "rescue:document_review_status",
-        "rescue:document_review_team",
-        "rescue:cabinet_league",
-        "rescue:cabinet_team",
-        "rescue:cabinet_everyone",
-        "rescue:cabinet_sport",
-        "rescue:survey_list",
-        "rescue:survey_edit",
-        "rescue:survey_answers",
-        "rescue:reservation_list",
-        "rescue:reservation_edit",
-        "rescue:reservation_slots",
-        "rescue:reservation_slot_delete",
-        "rescue:team_document",
-        "rescue:team_document_upload_image",
-        "rescue:team_survey",
-        "rescue:team_reservation",
-        "rescue:team_portal_regenerate",
         "tournament:referee_import",
         "tournament:referee_import_confirm",
         "tournament:volunteer_create",
@@ -433,6 +418,9 @@ ROOT = {
     "core:shortlink_create": R_NONE,  # site-wide short links, not tournament rows
     "core:shortlink_edit": R_NONE,
     "core:shortlink_delete": R_NONE,
+    "documents:types": R_NONE,  # the site template library, not tournament rows
+    "documents:types_export": R_NONE,
+    "documents:type_edit": R_NONE,
     "core:shortlink_redirect": R_NONE,
     "core:ical_feed": R_NONE,  # read-only; an archived tournament still serves its feed
     "referee_app_link": R_NONE,
@@ -534,7 +522,14 @@ def test_inventory_sees_the_whole_resolver():
     prefixes = {r.pattern.split("/", 1)[0] for r in GLOBAL_ROUTES}
     assert {"admin", "api", "accounts"} <= prefixes
     namespaces = {r.name.split(":", 1)[0] for r in TOURNAMENT_ROUTES}
-    assert namespaces == {"tournament", "soccer", "rescue", "materials"}
+    assert namespaces == {
+        "tournament",
+        "soccer",
+        "rescue",
+        "documents",
+        "cabinet",
+        "portal",
+    }
     assert sum(r.pattern.startswith("admin/") for r in GLOBAL_ROUTES) > 20
 
 
@@ -748,6 +743,27 @@ def test_route_on_an_archived_tournament(route, sport, method, settings, tmp_pat
     assert crash_note(writer, response) is None, crash_note(writer, response)
 
 
+DOCUMENT_NAMESPACES = ("documents:", "cabinet:", "portal:")
+
+
+def test_archived_tournament_refuses_document_writes():
+    """Every write route of the documents app (documents, Cabinet, portal) is in the
+    sweep above, which answers 423 for each one on an archived tournament and proves the lock
+    guards its write on a live one. Here: none of them is left out or opted out."""
+    swept = {(p.values[0].name, p.values[2]) for p in _cases()}
+    missing, opted_out = [], []
+    for route in TOURNAMENT_ROUTES:
+        if not route.name.startswith(DOCUMENT_NAMESPACES) or route.view is None:
+            continue
+        for method in unsafe_methods(route.view):
+            if (route.name, method) not in swept:
+                missing.append(f"{method.upper()} {route.name}")
+            if route.name in ALLOWED:
+                opted_out.append(route.name)
+    assert not missing and not opted_out, f"unswept: {missing}, opted out: {opted_out}"
+    assert any(name.startswith("documents:") for name, _ in swept)
+
+
 # ---------------------------------------------------------------------------
 # Real writes: an empty POST proves the lock answers, a valid one that it guards
 # ---------------------------------------------------------------------------
@@ -918,10 +934,6 @@ VALID_WRITES = {
         },
         {},
     ),
-    "rescue:cabinet_league": (
-        lambda w: {"file": SimpleUploadedFile("handout.txt", b"hello", content_type="text/plain")},
-        {},
-    ),
 }
 
 
@@ -947,124 +959,6 @@ def test_a_valid_write_is_refused_when_archived_and_lands_when_live(name, settin
     response = request(client, "post", url, data, **extra)
     assert response.status_code < 400, crash_note(client, response) or response.status_code
     assert snapshot.changes(), f"the live {name} POST wrote nothing; the 423 above proves nothing"
-
-
-# ---------------------------------------------------------------------------
-# Reads that create rows the first time they run
-# ---------------------------------------------------------------------------
-
-
-def _drop_document_config(world):
-    from rescue.documents import DocumentConfig
-
-    DocumentConfig.objects.filter(league=world.league["rescue"]).delete()
-
-
-def _drop_team_document(world):
-    from rescue.documents import TeamDocument
-
-    TeamDocument.objects.filter(profile=world.profile).delete()
-
-
-def _drop_survey_answer(world):
-    from rescue.surveys import SurveyAnswer
-
-    SurveyAnswer.objects.filter(team=world.team["rescue"]).delete()
-
-
-LAZY_READS = {
-    "rescue:document_config": _drop_document_config,
-    "rescue:team_document": _drop_team_document,
-    "rescue:team_survey": _drop_survey_answer,
-}
-
-
-def _first_read(name, settings, tmp_path, *, archived):
-    settings.MEDIA_ROOT = tmp_path
-    world = build_world(False)
-    LAZY_READS[name](world)
-    route = next(r for r in TOURNAMENT_ROUTES if r.name == name)
-    url = url_for(route, route_kwargs(route, world, route.sports[0]))
-    client = new_client("host", world)
-    set_archived(world.tournament, archived)
-    snapshot = Snapshot(tmp_path)
-    return request(client, "get", url), snapshot
-
-
-def _is_read_only(name, response):
-    if name in ("rescue:document_config", "materials:config"):
-        return response.context["read_only"] and b"Save</button>" not in response.content
-    return response.context["editable"] is False
-
-
-@pytest.mark.parametrize("name", list(LAZY_READS))
-def test_a_first_read_of_an_archived_tournament_creates_nothing(name, settings, tmp_path):
-    """Like the inspection pages (#213): reading an archived tournament must not insert the
-    rows a page normally creates on its first visit. It shows the defaults, read-only."""
-    response, snapshot = _first_read(name, settings, tmp_path, archived=True)
-    assert response.status_code == 200, response.status_code
-    assert _is_read_only(name, response)
-    assert snapshot.changes() == []
-
-
-@pytest.mark.parametrize("name", list(LAZY_READS))
-def test_a_first_read_of_a_live_tournament_still_creates_the_row(name, settings, tmp_path):
-    response, snapshot = _first_read(name, settings, tmp_path, archived=False)
-    assert response.status_code == 200, response.status_code
-    assert not _is_read_only(name, response)
-    assert snapshot.changes() != []
-
-
-# ---------------------------------------------------------------------------
-# Team portal writes, whatever the credential
-# ---------------------------------------------------------------------------
-
-_PORTAL_WRITES = sorted(
-    r.name
-    for r in TOURNAMENT_ROUTES
-    if r.name in TOKEN and "token" in r.kwarg_names and unsafe_methods(r.view)
-)
-
-
-def _contact_client(world):
-    """A signed-in account that is a contact of the rescue team, with no staff role."""
-    from django.test import Client
-
-    from core.tests.factories import UserFactory
-
-    user = UserFactory()
-    world.team["rescue"].contacts.create(email=user.email, kind="mentor")
-    client = Client(raise_request_exception=False)
-    client.force_login(user)
-    return client
-
-
-@pytest.mark.parametrize("name", _PORTAL_WRITES)
-@pytest.mark.parametrize("credential", ["link", "staff account", "contact account"])
-def test_a_portal_write_is_locked_for_every_credential(name, credential, settings, tmp_path):
-    """A team's private link, or ``account`` for a signed-in staff member or contact (#359):
-    either way an archived tournament takes no portal write, and the live one lets it in."""
-    settings.MEDIA_ROOT = tmp_path
-    world = build_world(False)
-    route = next(r for r in TOURNAMENT_ROUTES if r.name == name)
-    kwargs = route_kwargs(route, world, route.sports[0])
-    if credential == "contact account":
-        client = _contact_client(world)
-    else:
-        client = new_client("host", world)
-    if credential != "link":
-        kwargs["token"] = "account"
-    url = url_for(route, kwargs)
-
-    set_archived(world.tournament, True)
-    snapshot = Snapshot(tmp_path)
-    response = request(client, "post", url)
-    assert response.status_code == 423, response.status_code
-    assert snapshot.changes() == []
-
-    set_archived(world.tournament, False)
-    response = request(client, "post", url)
-    assert response.status_code not in (404, 423), response.status_code
 
 
 # ---------------------------------------------------------------------------

@@ -62,12 +62,13 @@ def test_second_visit_creates_nothing_and_a_disabled_link_stays_off(client, tour
     assert link.active is False
 
 
-def test_a_discipline_without_roles_gets_a_waiting_link_with_the_warning(client, tournament, host):
+def test_an_onstage_league_gets_a_link_with_the_onstage_roles(client, tournament, host):
     LeagueFactory(tournament=tournament, league_type="onstage", abbrev="OS")
     html = client.get(_page(tournament)).content.decode()
     link = tournament.join_links.get(label=discipline_label("onstage"))
-    assert link.role_keys == [] and link.auto_approve and not link.approves_at_once
-    assert "No roles: whoever joins gets nothing to do" in html and "Edit roles" in html
+    assert link.role_keys == ["onstage.judge", "onstage.reviewer"] and link.auto_approve
+    assert link.approves_at_once
+    assert "No roles: whoever joins gets nothing to do" not in html
 
 
 def test_every_setting_of_a_default_link_is_editable(client, tournament, host):

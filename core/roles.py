@@ -2,7 +2,7 @@
 
 Roles are fixed in code on purpose (2026-10-13 meeting, #280): views guard on a
 :class:`Cap`, never on a role name, and a host can only hand out roles from this
-list. Every staff role belongs to rescue or soccer and covers the whole sport
+list. Every staff role belongs to rescue, soccer or onstage and covers the whole sport
 (:class:`core.models.StaffGrant`).
 
 Who holds what, outside this list: site admins, region admins of the tournament's
@@ -19,11 +19,16 @@ from enum import StrEnum
 class Sport(StrEnum):
     SOCCER = "soccer"
     RESCUE = "rescue"
+    ONSTAGE = "onstage"
+
+    @property
+    def label(self) -> str:
+        return "OnStage" if self is Sport.ONSTAGE else self.value.title()
 
 
-#: The kinds of league as pickers and tables list them: Rescue, then Soccer (VA-05; OnStage has
-#: no roles). Declaration order of ``Sport`` is kept for what is stored.
-SPORTS_ORDERED = (Sport.RESCUE, Sport.SOCCER)
+#: The kinds of league as pickers and tables list them: Rescue, OnStage, then Soccer (VA-05).
+#: Declaration order of ``Sport`` is kept for what is stored.
+SPORTS_ORDERED = (Sport.RESCUE, Sport.ONSTAGE, Sport.SOCCER)
 
 
 class Cap(StrEnum):
@@ -43,15 +48,12 @@ class Cap(StrEnum):
     STAFF_GRANT = "staff.grant"  # Users & roles panel: grant non-committee roles
     VOLUNTEERS_MANAGE = "volunteers.manage"  # the sport's volunteers page and their roles
 
-    # Team documents and materials (Rescue documents; soccer TDP, poster, video, journal).
+    # Team documents (soccer TDP, poster, video, journal; Rescue and OnStage documents).
     DOCS_CONFIGURE = "documents.configure"  # material + review setup
-    DOCS_REVIEW = "documents.review"  # review queue and form
+    DOCS_REVIEW = "documents.review"  # My reviews and the review form
 
-    # Rescue only.
-    RESCUE_TEAM_SERVICES = "rescue.team_services"  # reservations, rescue team portal links
-
-    # Every sport (#402): the Cabinet and surveys are for the teams of any league.
-    TEAM_RESOURCES = "teams.resources"  # cabinet files and surveys
+    # Every sport (#402): the Cabinet is for the teams of any league.
+    TEAM_RESOURCES = "teams.resources"  # cabinet files
 
     # Soccer only.
     SOCCER_INSPECT = "soccer.inspect"  # robot inspection desk: checks, photos, module assignment
@@ -74,7 +76,6 @@ class Cap(StrEnum):
     TOURNAMENT_VOLUNTEERS_MANAGE = "tournament.volunteers.manage"  # volunteer manager (PII)
 
 
-RESCUE_CAPS = frozenset(c for c in Cap if c.value.startswith("rescue."))
 SOCCER_CAPS = frozenset(c for c in Cap if c.value.startswith("soccer."))
 # Host-only: whole-tournament setup. Committees never hold these; hosts and admins hold every Cap.
 TOURNAMENT_CAPS = frozenset(c for c in Cap if c.value.startswith("tournament."))
@@ -94,8 +95,7 @@ CAP_LABELS: dict[Cap, str] = {
     Cap.VOLUNTEERS_MANAGE: "See and assign the sport's volunteers",
     Cap.DOCS_CONFIGURE: "Set up documents and reviews",
     Cap.DOCS_REVIEW: "Review assigned team documents",
-    Cap.RESCUE_TEAM_SERVICES: "Manage reservations and rescue team portal links",
-    Cap.TEAM_RESOURCES: "Manage the Cabinet and surveys",
+    Cap.TEAM_RESOURCES: "Manage the Cabinet",
     Cap.SOCCER_INSPECT: "Inspect robots and assign them communication modules",
     Cap.SOCCER_MODULES_MANAGE: "Register, edit and delete communication modules",
     Cap.SOCCER_INSPECTION_OVERRIDE: (
@@ -130,17 +130,18 @@ class Role:
     def display_label(self) -> str:
         """The label with its sport in front ("Rescue: Document reviewer"), unless the label
         already starts with the sport's name ("Soccer committee")."""
-        sport = self.sport.value.title()
+        sport = self.sport.label
         return self.label if self.label.startswith(sport) else f"{sport}: {self.label}"
 
     def __post_init__(self):
-        foreign = (SOCCER_CAPS if self.sport == Sport.RESCUE else RESCUE_CAPS) & self.caps
+        foreign = SOCCER_CAPS & self.caps if self.sport != Sport.SOCCER else frozenset()
         if foreign:
             raise ValueError(f"{self.key} holds another sport's capabilities: {sorted(foreign)}")
 
 
 _RESCUE_ALL = frozenset(Cap) - SOCCER_CAPS - TOURNAMENT_CAPS
-_SOCCER_ALL = frozenset(Cap) - RESCUE_CAPS - TOURNAMENT_CAPS
+_SOCCER_ALL = frozenset(Cap) - TOURNAMENT_CAPS
+_ONSTAGE_ALL = frozenset(Cap) - SOCCER_CAPS - TOURNAMENT_CAPS
 
 ROLES: dict[str, Role] = {
     r.key: r
@@ -149,7 +150,7 @@ ROLES: dict[str, Role] = {
             "rescue.committee",
             Sport.RESCUE,
             "Rescue committee",
-            "Runs rescue: leagues, schedules, maps, documents, cabinet, reservations, surveys, "
+            "Runs rescue: leagues, schedules, maps, documents, cabinet, "
             "results; grants rescue roles.",
             _RESCUE_ALL,
             committee=True,
@@ -167,6 +168,28 @@ ROLES: dict[str, Role] = {
             Sport.RESCUE,
             "Document reviewer",
             "Reviews the team documents assigned to them in every rescue league (My reviews).",
+            frozenset({Cap.DOCS_REVIEW}),
+        ),
+        Role(
+            "onstage.committee",
+            Sport.ONSTAGE,
+            "OnStage committee",
+            "Runs OnStage: leagues, documents, cabinet, volunteers, results; grants OnStage roles.",
+            _ONSTAGE_ALL,
+            committee=True,
+        ),
+        Role(
+            "onstage.judge",
+            Sport.ONSTAGE,
+            "OnStage judge",
+            "Sees the tournament on the dashboard; no OnStage judge pages yet.",
+            frozenset(),
+        ),
+        Role(
+            "onstage.reviewer",
+            Sport.ONSTAGE,
+            "Document reviewer",
+            "Reviews the team documents assigned to them in every OnStage league (My reviews).",
             frozenset({Cap.DOCS_REVIEW}),
         ),
         Role(
@@ -214,8 +237,11 @@ ROLES: dict[str, Role] = {
 }
 
 #: Each sport's reviewer role. A grant is mirrored into per-league reviewer rows of that
-#: sport's leagues (``rescue.documents.sync_reviewer_rows``).
-REVIEWER_ROLES: dict[str, str] = {Sport.RESCUE: "rescue.reviewer", Sport.SOCCER: "soccer.reviewer"}
-REVIEWER_ROLE = REVIEWER_ROLES[Sport.RESCUE]  # the Rescue one, kept for older callers
+#: sport's leagues (``documents.models.sync_reviewer_rows``).
+REVIEWER_ROLES: dict[str, str] = {
+    Sport.RESCUE: "rescue.reviewer",
+    Sport.SOCCER: "soccer.reviewer",
+    Sport.ONSTAGE: "onstage.reviewer",
+}
 REVIEWER_ROLE_KEYS = frozenset(REVIEWER_ROLES.values())
 REVIEWER_CAPS = frozenset({Cap.DOCS_REVIEW})  # what a reviewer row grants in its league

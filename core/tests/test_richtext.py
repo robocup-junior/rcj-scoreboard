@@ -18,7 +18,7 @@ _IMAGE_KEY = "A" * 43
 
 
 def _own_image_src(slug="cup", key=_IMAGE_KEY):
-    return reverse("rescue:document_answer_image", kwargs={"slug": slug, "key": key})
+    return reverse("documents:answer_image", kwargs={"slug": slug, "key": key})
 
 
 # ---------------------------------------------------------------------------
@@ -74,7 +74,7 @@ def test_own_answer_image_survives_for_answer_html_only():
         "https://x.com/t/cup/rescue/document-images/" + _IMAGE_KEY + "/",  # own path, other host
         "/media/rescue-documents/1/team/2/q/inline/a.png",  # raw storage path
         "/t/cup/rescue/document-images/" + _IMAGE_KEY + "/?track=1",
-        "/t/cup/rescue/surveys/",  # own site, different route
+        "/t/cup/rescue/cabinet/",  # own site, different route
         "data:image/png;base64,iVBORw0KGgo=",
     ],
 )

@@ -15,6 +15,7 @@ from django.template.loader import render_to_string
 
 from core.calendar_filters import event_state, match_state, parse
 from core.calendar_page import build_calendar_data, list_days
+from core.ids import parse_pk
 from core.widgets import league_group
 
 
@@ -80,9 +81,10 @@ def app_page_context(
     state = parse(get)
     if stage is None:
         # Old links: ``?league=<pk>`` meant "only this league".
-        if get.get("league", "").isdigit() and int(get["league"]) in leagues:
+        only = parse_pk(get.get("league"))
+        if only in leagues:
             for lid in leagues:
-                if lid != int(get["league"]):
+                if lid != only:
                     state.chips.setdefault(f"l:{lid}", "hide")
     else:
         state.chips.clear()

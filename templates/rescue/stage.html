@@ -23,33 +23,33 @@
 </div>
 
 {% if is_run_stage %}
-  <div class="rescue-card-grid">
+  <div class="card-link-grid">
     {% if has_maps and "league.configure" in caps %}
-      <a class="rescue-common-card" href="{% url 'rescue:stage_maps' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
-        <div class="rescue-common-card-icon">&#128506;</div>
-        <div class="rescue-common-card-title">Maps <span class="muted">&middot; {{ map_count }}</span></div>
-        <div class="rescue-common-card-desc">Create and edit maps in the map editor.</div>
+      <a class="card-link" href="{% url 'rescue:stage_maps' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
+        <div class="card-link-icon">&#128506;</div>
+        <div class="card-link-title">Maps <span class="muted">&middot; {{ map_count }}</span></div>
+        <div class="card-link-desc">Create and edit maps in the map editor.</div>
       </a>
     {% endif %}
     {% if "schedule.view" in caps %}
-      <a class="rescue-common-card" href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
-        <div class="rescue-common-card-icon">&#127937;</div>
-        <div class="rescue-common-card-title">Runs <span class="muted">&middot; {{ run_count }}</span></div>
-        <div class="rescue-common-card-desc">Browse, filter, and edit scheduled/scored runs.</div>
+      <a class="card-link" href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
+        <div class="card-link-icon">&#127937;</div>
+        <div class="card-link-title">Runs <span class="muted">&middot; {{ run_count }}</span></div>
+        <div class="card-link-desc">Browse, filter, and edit scheduled/scored runs.</div>
       </a>
     {% endif %}
     {% if "schedule.edit" in caps %}
-      <a class="rescue-common-card" href="{% url 'rescue:stage_schedule' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
-        <div class="rescue-common-card-icon">&#128203;</div>
-        <div class="rescue-common-card-title">Schedule</div>
-        <div class="rescue-common-card-desc">Generate or import the round-robin schedule in bulk.</div>
+      <a class="card-link" href="{% url 'rescue:stage_schedule' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
+        <div class="card-link-icon">&#128203;</div>
+        <div class="card-link-title">Schedule</div>
+        <div class="card-link-desc">Generate or import the round-robin schedule in bulk.</div>
       </a>
     {% endif %}
     {% if "ranking.view_undisclosed" in caps or ranking_disclosed %}
-      <a class="rescue-common-card" href="{% url 'rescue:stage_ranking' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
-        <div class="rescue-common-card-icon">&#127942;</div>
-        <div class="rescue-common-card-title">Ranking</div>
-        <div class="rescue-common-card-desc">Team standings: best-N and normalized ranking modes.</div>
+      <a class="card-link" href="{% url 'rescue:stage_ranking' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
+        <div class="card-link-icon">&#127942;</div>
+        <div class="card-link-title">Ranking</div>
+        <div class="card-link-desc">Team standings: best-N and normalized ranking modes.</div>
       </a>
     {% endif %}
   </div>
@@ -60,11 +60,11 @@
 {% endif %}
 
 {% if is_technical_challenge_stage and "results.enter" in caps %}
-  <div class="rescue-card-grid">
-    <a class="rescue-common-card" href="{% url 'rescue:stage_technical_challenge' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
-      <div class="rescue-common-card-icon">&#127942;</div>
-      <div class="rescue-common-card-title">Scores <span class="muted">&middot; {{ technical_challenge_team_count }} team(s)</span></div>
-      <div class="rescue-common-card-desc">Enter each team's Technical Challenge score.</div>
+  <div class="card-link-grid">
+    <a class="card-link" href="{% url 'rescue:stage_technical_challenge' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
+      <div class="card-link-icon">&#127942;</div>
+      <div class="card-link-title">Scores <span class="muted">&middot; {{ technical_challenge_team_count }} team(s)</span></div>
+      <div class="card-link-desc">Enter each team's Technical Challenge score.</div>
     </a>
   </div>
 {% endif %}

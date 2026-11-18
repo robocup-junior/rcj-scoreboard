@@ -220,6 +220,7 @@ def test_full_import_creates_expected_rows(mongo_fixture):
 
     assert RescueRankingConfig.objects.get(stage=line_stage).best_n == 5
     assert RescueRankingConfig.objects.get(stage=line_stage).disclose is True
+    assert RescueRankingConfig.objects.get(stage=line_stage).count_mode == "sum"
 
     assert Team.objects.filter(league=line_league).count() == 2
     line_alpha = Team.objects.get(league=line_league, name="Line Alpha")

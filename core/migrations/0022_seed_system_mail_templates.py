@@ -20,8 +20,8 @@ SYSTEM_TEMPLATES = [
             "<p>Your team is registered for <strong>${tournament_name}</strong> "
             "(${league_name}). We'll be in touch with schedule and venue details "
             "closer to the event.</p>"
-            "<p><a href=\"${portal_url}\">Open your team portal</a> for documents, "
-            "surveys, and file uploads.</p>"
+            "<p><a href=\"${portal_url}\">Open your team portal</a> for documents "
+            "and files.</p>"
         ),
     },
     {

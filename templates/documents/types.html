@@ -1,0 +1,21 @@
+{% extends base_template %}
+{% load ui %}
+
+{% block title %}{% if type_scope %}{{ block.super }}{% else %}Document templates · RCJ Scoreboard{% endif %}{% endblock %}
+
+{% block page_title %}Templates · Documents · {% endblock %}
+{% block tournament_heading %}Documents{% endblock %}
+
+{% block content %}
+{% if type_scope %}{{ block.super }}{% else %}
+<div class="page">
+  <div class="main-head"><div><h1>Document templates</h1></div></div>
+  {% include "documents/_type_list.html" %}
+</div>
+{% endif %}
+{% endblock %}
+
+{% block tournament_content %}
+{% page_tabs tabs label="Documents" %}
+{% include "documents/_type_list.html" %}
+{% endblock %}

@@ -44,32 +44,16 @@ class SoccerData:
     referees_ready: bool
     referees_per_match: int
     inspection_leagues: frozenset[int]
-    #: ``{league_id: HandInLinks}`` for leagues with a soccer material that is on
-    hand_in_links: dict[int, HandInLinks]
-    #: ``{league_id: [(item pk, item name)]}``: scored items that have no rubric yet (MAT-8 a)
-    no_rubric: dict[int, list] = field(default_factory=dict)
-    #: ``{league_id: number of items that are on and have no deadline}`` (MAT-C)
-    no_deadline: dict[int, int] = field(default_factory=dict)
     #: ``(team id, earlier match, later match)``: a team in two places at once (red, M-C4b).
     double_booked: list = field(default_factory=list)
     #: ``{league_id: NextRound}``: the next upcoming round with matches still internal (D-W-34).
     next_rounds: dict = field(default_factory=dict)
     #: ``{league_id: published}`` of the final ranking (D-V4-14).
     final_ranking_state: dict = field(default_factory=dict)
-    #: ``{league_id: disclosed}`` of the award ranking (D-V4-14).
-    awards_published: dict = field(default_factory=dict)
     #: Referee conflicts of interest standing after a change (D-V1-14).
     referee_conflicts: list = field(default_factory=list)
     #: ``(stage entry, [open matches])`` of each withdrawn team that still has open matches.
     withdrawn_open: list = field(default_factory=list)
-
-
-@dataclass
-class HandInLinks:
-    materials: int
-    unsent: int
-    required: bool
-    earliest_deadline: datetime | None
 
 
 def _withdrawn_with_open_matches(stages) -> list:
@@ -79,102 +63,6 @@ def _withdrawn_with_open_matches(stages) -> list:
         matches = open_matches_of(entry.team_id, entry.stage)
         if matches:
             out.append((entry, matches))
-    return out
-
-
-def _item_rows(leagues) -> dict[int, list[tuple[str, datetime | None]]]:
-    """``{league_id: [(requirement, deadline)]}`` of the items that are on in each soccer league:
-    its own and, since an item with no league reaches every league of its sport (P-M3), the
-    league-less ones for everyone and for all soccer teams. One query however many leagues there
-    are (``leagues`` are the loaded rows); the hand-in links and the items without a deadline
-    both read it."""
-    from django.db.models import Q
-
-    from rescue.documents import DocumentConfig
-
-    leagues = list(leagues)
-    if not leagues:
-        return {}
-    own: dict[int, list] = {}
-    wide: dict[int, list] = {}
-    for league_id, tournament_id, sport, requirement, deadline in (
-        DocumentConfig.objects.filter(
-            Q(league_id__in={lg.pk for lg in leagues})
-            | Q(league__isnull=True, tournament_id__in={lg.tournament_id for lg in leagues}),
-            enabled=True,
-        )
-        .exclude(kind=DocumentConfig.Kind.DOCUMENT)
-        .exclude(requirement=DocumentConfig.Requirement.OFF)
-        .values_list("league_id", "tournament_id", "sport", "requirement", "default_deadline")
-    ):
-        if league_id is not None:
-            own.setdefault(league_id, []).append((requirement, deadline))
-        else:
-            wide.setdefault(tournament_id, []).append((sport, requirement, deadline))
-    return {
-        lg.pk: own.get(lg.pk, [])
-        + [
-            (requirement, deadline)
-            for sport, requirement, deadline in wide.get(lg.tournament_id, [])
-            if sport in ("", lg.league_type)
-        ]
-        for lg in leagues
-    }
-
-
-def _hand_in_links(league_ids, rows) -> dict[int, HandInLinks]:
-    """Leagues with an item that is on, and how many of their teams have no hand-in link mail
-    yet ("sent" is derived from the mails sent, ``OutboundEmail``, not from a stamp)."""
-    from core.mail_models import OutboundEmail
-    from core.models import Team
-    from rescue.documents import DocumentConfig
-
-    out: dict[int, HandInLinks] = {}
-    pairs = [(league_id, req, dl) for league_id, items in rows.items() for req, dl in items]
-    for league_id, requirement, deadline in pairs:
-        info = out.setdefault(league_id, HandInLinks(0, 0, False, None))
-        info.materials += 1
-        info.required |= requirement == DocumentConfig.Requirement.REQUIRED
-        if deadline and (info.earliest_deadline is None or deadline < info.earliest_deadline):
-            info.earliest_deadline = deadline
-    if out:
-        teams = dict(
-            Team.objects.filter(league_id__in=out)
-            .values_list("league_id")
-            .annotate(n=Count("pk"))
-            .order_by()
-        )
-        sent = dict(
-            OutboundEmail.objects.filter(
-                kind=OutboundEmail.Kind.HANDIN_LINK,
-                team__league_id__in=out,
-                status__in=OutboundEmail.DELIVERED_STATUSES,
-            )
-            .values_list("team__league_id")
-            .annotate(n=Count("team", distinct=True))
-            .order_by()
-        )
-        for league_id, info in out.items():
-            info.unsent = max(teams.get(league_id, 0) - sent.get(league_id, 0), 0)
-    return out
-
-
-def _items_without_rubric(league_ids) -> dict[int, list]:
-    from rescue.documents import DocumentConfig
-
-    out: dict[int, list] = {}
-    configs = (
-        DocumentConfig.objects.filter(
-            league_id__in=league_ids, enabled=True, counts_toward_ranking=True
-        )
-        .exclude(kind=DocumentConfig.Kind.DOCUMENT)
-        .exclude(requirement=DocumentConfig.Requirement.OFF)
-        .filter(review_blocks__isnull=True)
-        .order_by("order", "id")
-    )
-    for config in configs:
-        if not config.is_unscored:
-            out.setdefault(config.league_id, []).append((config.pk, config.name))
     return out
 
 
@@ -222,21 +110,8 @@ def next_rounds_to_publish(stages_by_league) -> dict[int, NextRound]:
     return out
 
 
-def _items_without_deadline(rows) -> dict[int, int]:
-    """``{league_id: number of items that are on and have no deadline}`` (MAT-C), the league-less
-    items counted in each league they reach."""
-    out = {}
-    for league_id, items in rows.items():
-        missing = sum(1 for _req, deadline in items if deadline is None)
-        if missing:
-            out[league_id] = missing
-    return out
-
-
 def load(ctx: TodoContext) -> SoccerData:
     leagues = [league for league in ctx.leagues if league.league_type == League.Type.SOCCER]
-    league_ids = {league.pk for league in leagues}
-    item_rows = _item_rows(leagues)  # the items that are on, per league, wide ones included
     stages = [
         stage
         for league in leagues
@@ -268,7 +143,7 @@ def load(ctx: TodoContext) -> SoccerData:
         .values_list("referees_per_match", flat=True)
         .first()
     )
-    from soccer.overall_results import awards_published, final_ranking_published
+    from soccer.overall_results import final_ranking_published
     from soccer.place_overrides import leagues_with_unpublished_change
 
     soccer_stages = {
@@ -289,7 +164,6 @@ def load(ctx: TodoContext) -> SoccerData:
             league.pk: final_ranking_published(league) and league.pk not in changed_places
             for league in leagues
         },
-        awards_published={league.pk: awards_published(ctx.tournament) for league in leagues},
         double_booked=team_overlaps(ctx.tournament),
         referee_conflicts=open_conflicts(tournament_id=ctx.tournament.pk),
         withdrawn_open=_withdrawn_with_open_matches(stages),
@@ -298,9 +172,6 @@ def load(ctx: TodoContext) -> SoccerData:
         entry_counts=entry_counts,
         referees_ready=any(referee_flags),
         referees_per_match=1 if per_match is None else per_match,
-        hand_in_links=_hand_in_links(league_ids, item_rows),
-        no_rubric=_items_without_rubric(league_ids),
-        no_deadline=_items_without_deadline(item_rows),
         inspection_leagues=frozenset(
             LeagueInspectionProfile.objects.filter(league__in=leagues).values_list(
                 "league_id", flat=True
@@ -386,64 +257,6 @@ def _setup_items(league, ctx, data, stages) -> list[TodoItem]:
         done=bool(stages),
         step="plan",
     )
-
-    links = data.hand_in_links.get(league.pk)
-    if links is not None:
-        add(
-            key=f"league:{league.pk}:handin_links",
-            stage=None,
-            phase=PHASE_SETUP + 5,
-            title="Send the document links to teams",
-            hint=(
-                "Each team has a private link to hand in its documents; send it with the "
-                "document link message."
-                if links.unsent
-                else "The document links were sent."
-            ),
-            url=reverse("materials:hub", kwargs={"slug": slug}),
-            cap=Cap.DOCS_CONFIGURE,
-            required=links.required,
-            due=links.earliest_deadline or ctx.event_start,
-            done=links.unsent == 0,
-            step="handin_links",
-        )
-
-    missing_deadlines = data.no_deadline.get(league.pk, 0)
-    if missing_deadlines:
-        add(
-            key=f"league:{league.pk}:no_deadline",
-            stage=None,
-            phase=PHASE_SETUP + 5,
-            title=(
-                f"{missing_deadlines} item{'s' if missing_deadlines != 1 else ''} in "
-                f"{league.abbrev} {'have' if missing_deadlines != 1 else 'has'} no deadline"
-            ),
-            hint="Tick them on the documents page and set one deadline from the bar on top.",
-            url=reverse("materials:hub", kwargs={"slug": slug}),
-            cap=Cap.DOCS_CONFIGURE,
-            required=False,
-            due=ctx.event_start,
-            done=False,
-            step="item_deadline",
-        )
-
-    for item_pk, item_name in data.no_rubric.get(league.pk, []):
-        add(
-            key=f"league:{league.pk}:rubric:{item_pk}",
-            stage=None,
-            phase=PHASE_SETUP + 5,
-            title=f"{item_name} ({league.abbrev}) has no rubric yet",
-            hint="Reviewers need a rubric to score it. Set one on the item's rubric page.",
-            url=reverse(
-                "materials:review_config",
-                kwargs={**league_kw, "item": item_pk},
-            ),
-            cap=Cap.DOCS_CONFIGURE,
-            required=True,
-            due=ctx.event_start,
-            done=False,
-            step="item_rubric",
-        )
 
     return out
 
@@ -547,7 +360,7 @@ def _publish_next_round_items(league, stages, ctx, data) -> list[TodoItem]:
 
 
 def _overall_results_items(league, stages, ctx, data) -> list[TodoItem]:
-    """D-V4-14: the final ranking and the awards stay internal until a host publishes them."""
+    """D-V4-14: the final ranking stays internal until a host publishes it."""
     if not stages:
         return []
     last = stages[-1]
@@ -556,7 +369,6 @@ def _overall_results_items(league, stages, ctx, data) -> list[TodoItem]:
     index = len(stages) - 1
     kw = {"slug": ctx.tournament.slug, "abbrev": league.abbrev}
     published = data.final_ranking_state.get(league.pk, False)
-    awards = data.awards_published.get(league.pk, False)
     return [
         ctx.item(
             key=f"league:{league.pk}:publish_final_ranking",
@@ -580,27 +392,6 @@ def _overall_results_items(league, stages, ctx, data) -> list[TodoItem]:
             required=True,
             due=None,
             done=published,
-            ready=complete,
-            waits_for=f"{last.name} is over",
-        ),
-        ctx.item(
-            key=f"league:{league.pk}:publish_awards",
-            league=league,
-            stage=last,
-            phase=PHASE_STAGES + index * PHASE_STAGE_STEP + 9,
-            step="publish_awards",
-            title="Publish the awards",
-            hint=(
-                "Published: the award ranking is visible to everyone."
-                if awards
-                else "Review the award ranking and the entered scores, then publish. "
-                "Internal until you do."
-            ),
-            url=reverse("soccer:award_ranking", kwargs=kw),
-            cap=Cap.DOCS_CONFIGURE,
-            required=True,
-            due=None,
-            done=awards,
             ready=complete,
             waits_for=f"{last.name} is over",
         ),

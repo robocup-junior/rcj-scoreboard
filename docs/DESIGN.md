@@ -192,7 +192,7 @@ partial rather than reaching for these directly.
 ### Sports: sidebar tree and overview page
 `core/sports.py` holds one entry per sport: its overview URL and the tools
 every league of the sport shares (Rescue: Rounds, Fields, Documents, Cabinet,
-Reservations, Surveys, Volunteers; Soccer: Enter results, Referees, Inspection
+Volunteers; Soccer: Enter results, Referees, Inspection
 modules, Volunteers), each gated on one `Cap`. Two consumers read it, so a new
 sport-wide page is one `Tool(...)` line, not template edits:
 
@@ -207,7 +207,7 @@ sport-wide page is one `Tool(...)` line, not template edits:
   sport leaves that sport's slot alone (`core.sports.reorder_sports`).
 - **Overview page** (`core.views.sport.SportOverviewView`,
   `templates/sport/overview.html`): the same view for `rescue:landing` and
-  `soccer:landing`. Tool cards (`.rescue-card-grid`), then one `.sport-league`
+  `soccer:landing`. Tool cards (`.card-link-grid`), then one `.sport-league`
   row per league with its stage pills.
 
 A sport's Volunteers page is the volunteer list fixed to that league type
@@ -223,6 +223,72 @@ sport show their section (`Mail`, `Teams`, …). A template's
 name); never repeat the sport, tool, league or stage there. The topbar's
 Enter results button and match jump box are soccer-only and stay off rescue
 pages.
+
+---
+
+## Page layout components
+
+One page shape for a section with several views: **page header, tab bar, filter bar, cards**. Documents and the Cabinet use it; **other sections should migrate to these components** instead of hand-writing `.panel` cards, tab bars or collapsibles. The tags live in `core/templatetags/ui.py` (`{% load ui %}`), the markup in `templates/components/`, the CSS in the "Components" section of `static/css/rcj-theme.css`.
+
+**Page header.** `_base_tournament.html` draws the eyebrow and the `<h1>`. A page with tabs uses the *area* as its heading (`{% block tournament_heading %}Documents{% endblock %}`) on every tab, and names the tab in the browser title (`{% block page_title %}Status · Documents · {% endblock %}`); the tab bar shows where you are. A page below a tab (an editor) uses the item's name.
+
+### `{% page_tabs %}`
+
+```django
+{% load ui %}
+{% page_tabs tabs label="Documents" %}                  {# mode="pages" (default) #}
+{% page_tabs editor_tabs label="Template editor" mode="panels" %}
+```
+
+- `mode="pages"`: every tab is a page; `tab_swap.js` swaps the page in place (the base template needs `data-swap-root`, `_base_tournament.html` has it).
+- `mode="panels"`: every tab shows one panel of the same page (`editor_tabs.js`, which reads `data-tab`).
+- `tabs` are items `{key, label, url, active}`. Build them from a `(key, label, url_name)` list with `core.ui.tab_items`:
+
+```python
+# documents/nav.py: the section declares its tabs once (an excerpt: the real tuple has six)
+DOCUMENTS_TABS = (("items", "Documents", "documents:hub"), ("submissions", "Status", "documents:submissions"))
+# the view
+ctx["tabs"] = tab_items(request, DOCUMENTS_TABS, active_key, keep=("sport",), slug=tournament.slug)
+```
+
+  `keep` names the GET parameters carried to every tab; the remaining keyword arguments are the URL kwargs. Items for URLs you build yourself: `core.ui.tab_list(active, [(key, label, url), …])`.
+
+### Filter bar
+
+`templates/_saved_filter_bar.html` is the filter bar (saved per user, applies live, chips, count). Pass `controls` (a template of `<div><label for=…>…</label><control></div>` cells) and `live=1`. A control that is not a `<label>`able input (the League pick list, `_league_filter.html`) takes `<span class="fbar-label">`, which looks the same as the labels and is as tall as the other controls.
+
+### `{% card %}`
+
+```django
+{% card title="Hand-ins" count=rows|length flush=True %}
+  {% card_actions %}<button class="btn btn-sm btn-outline-secondary">Message the selected teams</button>{% endcard_actions %}
+  <p class="card-intro">One row per team and document. Tick teams to message them.</p>
+  {% if rows %}<table class="table table-sm">…</table>{% else %}{% card_empty "No rows match these filters." %}{% endif %}
+{% endcard %}
+
+{% card title=league.abbrev subtitle=league.name collapsible=True collapsed=row.done %}
+  {% card_pills %}<span class="pill ok">Set up</span>{% endcard_pills %}
+  …the league's rows…
+{% endcard %}
+```
+
+| Argument | Meaning |
+|---|---|
+| `title`, `subtitle`, `count` | Head: title, a muted second text, `· count` |
+| `id` | `id` of the card; its title gets `{id}-title` (`aria-labelledby`) |
+| `collapsible`, `collapsed` | A `<details>` with the chevron; open unless `collapsed` |
+| `remember` | With `collapsible` and an `id`: the user's open/collapsed choice is kept in `localStorage` per page path, `?sport=` and card `id` (`static/js/cards_remember.js`, loaded by the base template, re-applied after a `tab_swap` swap). Untouched cards keep the server's `collapsed`; give each card a stable `id` (a league's pk, not its position) |
+| `flush` | No body padding: for a table or `.card-intro` that runs edge to edge |
+| `muted` | A quiet card (a one-line summary such as the leagues without a ranking) |
+
+- `{% card_pills %}` (status pills next to the title) and `{% card_actions %}` (buttons at the right of the head) may sit anywhere in the body, also inside `{% if %}`. On a collapsible card the actions show in a bar under the head while it is open, so a button never sits in the clickable summary.
+- `{% card_empty "text" %}` is the empty state inside a card; a variable is escaped like anywhere else.
+- A form that must submit controls from inside the card header or from table cells: put an empty `<form id="x">` in the body and point the controls at it with `form="x"` (Status does this), so the cards stay direct children of `.page`.
+- Do not nest a `{% card %}` in another.
+
+### Two-pane review layout (`.review-panes`)
+
+The review page and the organizer's Open view put the team's document and the scoring column side by side (`templates/documents/review_form.html`, `static/js/review_layout.js`). From 992 px both panes scroll on their own with a draggable divider (arrow keys too); below that a `Document | Scores` tab bar replaces the divider and each tab keeps its scroll. The divider position and the last tab are per person (`localStorage`). A sticky `.review-bar` at the bottom carries previous/next, progress and Submit. Reuse the classes for any other "read a thing, fill a form" page; do not rebuild the split.
 
 ---
 
@@ -256,13 +322,36 @@ Dense by default. 13 px body text. Headers in Geist Mono uppercase 10.5 px.
   panel is explicitly not wanted.
 - Add `table-borderless` to avoid Bootstrap's double-border with the
   panel frame.
-- Right-align numeric columns with `style="text-align:right"` and
+- Right-align numeric columns with `class="text-end"` and
   apply `class="mono"` to the cell.
 - Use `.table-sm` for dense operational screens.
 - Grouped data (e.g. stage entries by group): use
   `{% regroup … by group as group_list %}` and a `<tr class="group-head">`
   header row per group.
 - Strikethrough withdrawn rows: add `class="is-withdrawn"` to the `<tr>`.
+
+### Filters and tables
+Every filtered list and every table behaves the same way:
+- **Saved filter bar.** A filter is the saved-filter bar (`templates/_saved_filter_bar.html`,
+  `core/saved_filters.py`): saved per user as soon as it is used, restored on the next visit
+  with a "Showing your saved filter" note, removable chips and a "Clear filters" link. A list
+  that exists per sport (`?sport=`) keeps one saved filter per sport (`sport_key`).
+- **No Filter or Apply buttons.** Controls apply on change: selects, checkboxes and dates at
+  once, text 300 ms after typing (Enter at once), a pick list on tick. A `<noscript>` button is
+  the only fallback. A bar opts in with `live=1` (`data-auto-submit="live"`).
+- **In place, no page reload.** `static/js/tab_swap.js` catches every filter form submit and
+  every `data-filter-swap` link (chips, Clear filters), swaps the page region in and replaces
+  the URL. Focus, caret and an open pick list stay. Filter JS ends in `form.requestSubmit()`,
+  never `form.submit()`.
+- **The team-access table** (`documents/teams.html`) is the exception: it filters client-side with `static/js/team_access_filter.js`, because its rows are live forms a swapped page would lose. The count reads "x of y teams".
+- **Multi-select** is `_league_filter.html` (leagues) or the pick list (`core.widgets.PickList`,
+  `static/js/picklist.js`) inside a `data-auto-submit` form.
+- **The filter bar shows the number of matching rows** (`count_label`: "12 of 30 teams");
+  no separate count under the table.
+- **Bulk selection** uses a checkbox in the table header (`data-select-rows="<name>"`,
+  `static/js/select_rows.js`) that ticks or unticks the visible rows and shows indeterminate
+  when only some are ticked; no "Select all" button.
+- **Sortable columns** are `<table data-sortable id="…">` (`static/js/table_sort.js`): headers become buttons (first click descending, `data-sort-type="text"` ascending), numeric cells carry `data-sort-value`, ties keep server order, the choice is remembered per user.
 
 ---
 

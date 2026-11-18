@@ -1,0 +1,111 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static tz document_tags %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <a href="{{ status_url }}">Status</a>
+  <span class="sep">/</span>
+  <span class="cur">{{ team.name }}</span>
+{% endblock %}
+
+{% block tournament_heading %}{{ document.name }} &middot; {{ team.name }}{% endblock %}
+
+{% block tournament_content %}
+<p class="muted small">Read only. The newest submitted version, with every reviewer's scores and comments (only organizers see this page).</p>
+
+<div class="review-panes has-doc" data-review-panes>
+<div class="review-tabs" role="tablist" aria-label="Review sections">
+  <button type="button" role="tab" class="review-tab" data-tab="document" id="review-tab-document" aria-controls="review-pane-document" aria-selected="true">Document</button>
+  <button type="button" role="tab" class="review-tab" data-tab="scores" id="review-tab-scores" aria-controls="review-pane-scores" aria-selected="false" tabindex="-1">Scores</button>
+</div>
+<div class="review-pane" data-pane="document" id="review-pane-document" role="tabpanel" aria-labelledby="review-tab-document">
+<link rel="stylesheet" href="{% static 'css/quill.snow.min.css' %}">
+{% if outline %}
+<nav class="review-outline" data-outline aria-label="Sections of the document">
+  {% for item in outline %}<a href="#block-{{ item.id }}">{{ item.title|default:"Untitled section" }}</a>{% endfor %}
+</nav>
+{% endif %}
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">Submission{% if newest_late %} <span class="pill mute">submitted late</span>{% endif %}</div>
+  </div>
+  <div class="panel-body">
+    {% include "documents/_review_submission_blocks.html" with blocks=answer_blocks %}
+  </div>
+</div>
+</div>
+<div class="review-divider" data-divider role="separator" aria-orientation="vertical" aria-label="Resize the document and scores panes" tabindex="0"></div>
+<div class="review-pane" data-pane="scores" id="review-pane-scores" role="tabpanel" aria-labelledby="review-tab-scores">
+<div class="panel">
+  <div class="panel-head"><div class="panel-title">Reviewers</div></div>
+  <div class="panel-body">
+    {% if not columns %}
+      <div class="panel-empty">No reviewer is assigned to this team and nobody has reviewed it yet.</div>
+    {% else %}
+    <ul class="list-unstyled mb-0">
+      {% for column in columns %}
+        <li class="mb-2{% if column.reason %} is-uncounted muted{% endif %}">
+          <strong>{{ column.name }}</strong>
+          {% with p=column.progress %}{% include "documents/_review_line.html" %}{% if column.can_reopen_or_clear %} {% include "documents/_review_actions.html" with team=team config=document %}{% endif %}{% endwith %}
+          {% if column.reason %}<div class="small">Not counted: {{ column.reason }}</div>{% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+</div>
+{% if columns %}
+<div class="panel">
+  <div class="panel-head"><div class="panel-title">Scores</div></div>
+  <div class="panel-body">
+    <div class="table-responsive">
+      <table class="table table-sm" aria-label="Scores of every reviewer">
+        <thead>
+          <tr>
+            <th scope="col">Question</th>
+            {% for column in columns %}<th scope="col" class="text-end{% if column.reason %} is-uncounted muted{% endif %}">{{ column.name }}</th>{% endfor %}
+            <th scope="col" class="text-end">Average</th>
+          </tr>
+        </thead>
+        {% for block in score_blocks %}
+        <tbody data-block-title="{{ block.block.title }}">
+          <tr><th scope="rowgroup" colspan="{{ columns|length|add:2 }}">{{ block.block.title }}</th></tr>
+          {% for row in block.questions %}
+          <tr>
+            <td>{{ row.question.title }}</td>
+            {% for cell in row.cells %}<td class="text-end{% if cell.uncounted %} is-uncounted muted{% endif %}">{% if cell.value is None %}&mdash;{% else %}{{ cell.value }}{% endif %}</td>{% endfor %}
+            <td class="text-end">{% if row.average is None %}<span class="muted">&mdash;</span>{% else %}<strong>{{ row.average|floatformat:"-2" }}</strong>{% endif %} <span class="muted">/ {{ row.top|floatformat:"-2" }}</span></td>
+          </tr>
+          {% endfor %}
+          {% if block.comments %}
+          <tr><td colspan="{{ columns|length|add:2 }}">
+            {% for name, text, uncounted in block.comments %}<div class="mb-1{% if uncounted %} is-uncounted muted{% endif %}"><span class="small muted">{{ name }}</span><div>{{ text|linebreaksbr }}</div></div>{% endfor %}
+          </td></tr>
+          {% endif %}
+        </tbody>
+        {% endfor %}
+        <tfoot>
+          <tr>
+            <th scope="row">Total</th>
+            {% for cell in totals.cells %}<td class="text-end{% if cell.uncounted %} is-uncounted muted{% endif %}">{% if cell.value is None %}&mdash;{% else %}{{ cell.value }}{% endif %}</td>{% endfor %}
+            <td class="text-end">{% if totals.average is None %}<span class="muted">&mdash;</span>{% else %}<strong{% if totals.penalty %} title="{{ totals.raw|floatformat:"-2" }} before the {{ totals.penalty }}% late penalty"{% endif %}>{{ totals.average|floatformat:"-2" }}</strong>{% if totals.penalty %} <span class="muted small">({{ totals.raw|floatformat:"-2" }} before the {{ totals.penalty }}% late penalty)</span>{% endif %}{% endif %}</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+    <p class="muted small mb-0">The average uses the submitted reviews that count.</p>
+  </div>
+</div>
+{% if overall %}
+<div class="panel">
+  <div class="panel-head"><div class="panel-title">Overall comments</div></div>
+  <div class="panel-body">
+    {% for name, text, uncounted in overall %}<div class="mb-2{% if uncounted %} is-uncounted muted{% endif %}"><span class="small muted">{{ name }}</span><div>{{ text|linebreaksbr }}</div></div>{% endfor %}
+  </div>
+</div>
+{% endif %}
+{% endif %}
+</div>
+</div>
+<script src="{% static 'js/review_layout.js' %}"></script>
+{% endblock %}

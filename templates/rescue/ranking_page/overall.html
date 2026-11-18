@@ -1,0 +1,55 @@
+{% extends "ranking/base.html" %}
+{% load ui %}{# The Overall tab of the Rescue Ranking page: per league the part weights and the ranking. #}
+
+{% block ranking_title %}Overall{% endblock %}
+
+{% block ranking_content %}
+{% for card in cards %}
+{% with pk=card.league.pk|stringformat:"s" overall=card.overall %}
+{% card title=card.league.abbrev subtitle=card.league.name id="rank-overall-"|add:pk collapsible=True remember=True %}
+  {% if forloop.first %}<p class="card-intro">Each part counts with its weight in percent; the weights add up to 100%. A team with no runs, score or scored document gets 0 for that part and is marked incomplete.</p>{% endif %}
+  <form method="post" id="rank-overall-form-{{ pk }}" class="rank-settings mb-3" data-rank-form aria-label="Overall weights of {{ card.league.abbrev }}">{% csrf_token %}
+    <input type="hidden" name="action" value="save_overall">
+    <input type="hidden" name="league" value="{{ card.league.pk }}">
+    <fieldset class="border-0 p-0 m-0"{% if tournament.is_archived %} disabled{% endif %}>
+      <div class="d-flex flex-wrap gap-3 align-items-end">
+        {% for part in overall.parts %}
+        <div>
+          <label class="form-label" for="rank-weight-{{ pk }}-{{ forloop.counter }}">{{ part.label }} (%)</label>
+          <input class="form-control form-control-sm doc-weight rank-weight" id="rank-weight-{{ pk }}-{{ forloop.counter }}" type="number" step="0.01" min="0" max="100" name="weight_{{ part.key }}" value="{{ part.weight|floatformat:'2u' }}">
+        </div>
+        {% endfor %}
+        <span class="pill {% if card.total == 100 %}ok{% else %}warn{% endif %}" data-weights-sum role="status">{% if card.total == 100 %}Weights: 100% &#10003;{% else %}Weights add up to {{ card.total|floatformat:"-2" }}%, must be 100%.{% endif %}</span>
+      </div>
+      {% if not tournament.is_archived %}<noscript><button type="submit" class="btn btn-sm btn-outline-secondary mt-2">Save</button></noscript>{% endif %}
+    </fieldset>
+  </form>
+  {% if overall.rows %}
+  <div class="table-responsive">
+    <table class="table table-sm" data-sortable id="rank-overall-{{ card.league.abbrev|slugify }}" aria-label="Overall ranking of {{ card.league.abbrev }}">
+      <thead><tr>
+        <th scope="col" class="text-end">#</th>
+        <th scope="col" data-sort-type="text">Team</th>
+        {% for part in overall.parts %}<th scope="col" class="text-end">{{ part.label }}{% if part.weight %} <span class="muted">{{ part.weight|floatformat:"-2" }}%</span>{% endif %}</th>{% endfor %}
+        <th scope="col" class="text-end">Total</th>
+      </tr></thead>
+      <tbody>
+      {% for row in overall.rows %}
+        <tr>
+          <td class="text-end" data-sort-value="{{ row.rank|default_if_none:'' }}">{{ row.rank|default_if_none:"&mdash;" }}</td>
+          <th scope="row">{{ row.team.name }}</th>
+          {% for part_key, value in row.values.items %}<td class="text-end" data-sort-value="{{ value|floatformat:'4u' }}">{{ value|floatformat:2 }}</td>{% endfor %}
+          <td class="text-end" data-sort-value="{{ row.total|floatformat:'4u' }}"><strong>{{ row.total|floatformat:2 }}</strong>{% if row.incomplete %} <span class="pill warn" title="{{ row.incomplete|join:', '|capfirst }}">incomplete</span>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="muted small mb-0" data-tie-rule>Ties: higher run score, then less run time. A team that is incomplete or has a total of 0 has no rank.</p>
+  {% else %}
+    {% card_empty "This league has no teams." %}
+  {% endif %}
+{% endcard %}
+{% endwith %}
+{% endfor %}
+{% endblock %}

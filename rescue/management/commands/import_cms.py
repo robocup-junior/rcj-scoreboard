@@ -106,14 +106,13 @@ _CMS_LEAGUE_INFO = {
     "MazeNL": (RescueLeagueConfig.Subleague.MAZE_ENTRY, "Rescue Maze Entry"),
 }
 
-# CMS ranking modes scoreboard doesn't support yet (they need per-team
-# document/technical-challenge scores -- see
-# rescue/models.py::RescueRankingConfig's docstring). A league using one
-# of these is skipped-and-reported at the ranking-config level only; its
+# CMS ranking modes that are a way of counting runs. The two that blend in documents and the
+# technical challenge are Overall weights here (the Ranking page), not a stage setting; a league
+# using one is skipped-and-reported at the ranking-config level only; its
 # league/stage/teams/maps/runs still import normally.
-_SUPPORTED_RANKING_MODES = {
-    RescueRankingConfig.Mode.SUM_OF_BEST_N_GAMES,
-    RescueRankingConfig.Mode.MEAN_OF_NORMALIZED_BEST_N_GAMES,
+_CMS_COUNT_MODES = {
+    "SUM_OF_BEST_N_GAMES": RescueRankingConfig.Counting.SUM,
+    "MEAN_OF_NORMALIZED_BEST_N_GAMES": RescueRankingConfig.Counting.MEAN,
 }
 
 # Whole Mongo collections this command never queries -- either nothing on
@@ -124,13 +123,13 @@ _SUPPORTED_RANKING_MODES = {
 _SKIPPED_COLLECTIONS = {
     "signages": "Signage/sponsor-board config -- no scoreboard-side model.",
     "technicalchallenges": "Technical Challenge scores -- imported leagues get a Technical Challenge stage, but CMS scores are not imported into rescue.technical_challenge.RescueTechnicalChallengeScore; enter them in scoreboard.",
-    "reviews": "Document review/reviewer assignments -- rescue/review.py exists but is out of this command's scope.",
-    "surveys": "Survey/questionnaire definitions -- rescue/surveys.py exists but is out of this command's scope.",
+    "reviews": "Document review/reviewer assignments -- not imported; set reviewers up in Documents.",
+    "surveys": "Survey/questionnaire definitions -- the scoreboard has no surveys; a document covers them.",
     "surveyanswers": "Survey answers -- see 'surveys' above.",
     "mails": "Outbound CMS mail log -- superseded by core.mail_models, not backfilled.",
     "mailauths": "CMS mail-auth tokens -- not applicable to scoreboard's auth model.",
     "shorturls": "CMS short-link redirects -- not backfilled into core.shorturl.",
-    "reservations": "Equipment/table reservation bookings -- rescue/reservations.py exists but is out of this command's scope.",
+    "reservations": "Equipment/table reservation bookings -- the scoreboard has no reservations.",
     "simruns": "Rescue Simulation (Erebus) runs -- scoreboard supports Simulation stages, but this command does not import Simulation leagues/runs.",
     "users": "CMS operator accounts/passwords -- not imported; grant scoreboard access via TournamentMembership.",
 }
@@ -400,13 +399,15 @@ def _import_ranking_configs(competition_doc, stages_by_code, stats):
         stage_obj = stages_by_code.get(code)
         if stage_obj is None:
             continue  # league itself already skipped+reported by _import_leagues
-        mode = entry.get("mode") or RescueRankingConfig.Mode.SUM_OF_BEST_N_GAMES
-        if mode not in _SUPPORTED_RANKING_MODES:
+        mode = entry.get("mode") or "SUM_OF_BEST_N_GAMES"
+        count_mode = _CMS_COUNT_MODES.get(mode)
+        if count_mode is None:
             _record_skip(
                 stats,
                 "ranking_config",
-                f"{code}: CMS ranking mode {mode!r} needs the document/technical-challenge "
-                "scoring slice (not migrated yet); left at scoreboard's default ranking config.",
+                f"{code}: CMS ranking mode {mode!r} blends documents or the technical "
+                "challenge into the games; here those are the Overall weights on the Ranking "
+                "page. The stage is left at the default run counting.",
             )
             continue
         try:
@@ -416,7 +417,7 @@ def _import_ranking_configs(competition_doc, stages_by_code, stats):
         _config, created = RescueRankingConfig.objects.update_or_create(
             stage=stage_obj,
             defaults={
-                "mode": mode,
+                "count_mode": count_mode,
                 "best_n": best_n,
                 "disclose": bool(entry.get("disclose", False)),
             },

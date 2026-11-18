@@ -1,0 +1,12 @@
+{# What an organizer can do to one reviewer's review of one team: reopen a submitted one, clear a declared conflict (with its reason). Needs: p (ReviewerProgress), team, config, tournament, request. #}
+{% if not tournament.is_archived %}{% if p.state == "submitted" %}
+<form method="post" class="d-inline" action="{% url 'documents:review_reopen' slug=tournament.slug abbrev=config.league.abbrev pk=config.pk team_pk=team.pk %}" data-confirm="Reopen {{ p.reviewer.email }}'s review of {{ team.name }}? They can change it and submit again, and are told by message." data-confirm-label="Reopen review">
+  {% csrf_token %}<input type="hidden" name="reviewer" value="{{ p.reviewer.pk }}"><input type="hidden" name="next" value="{{ request.get_full_path }}">
+  <button type="submit" class="btn btn-sm">Reopen review</button>
+</form>
+{% elif p.state == "conflict_declared" %}
+<form method="post" class="d-inline" action="{% url 'documents:review_clear_conflict' slug=tournament.slug abbrev=config.league.abbrev pk=config.pk team_pk=team.pk %}">
+  {% csrf_token %}<input type="hidden" name="reviewer" value="{{ p.reviewer.pk }}"><input type="hidden" name="next" value="{{ request.get_full_path }}">
+  <button type="submit" class="btn btn-sm">Clear conflict</button>
+</form>
+{% endif %}{% endif %}

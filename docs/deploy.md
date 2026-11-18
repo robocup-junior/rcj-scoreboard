@@ -4,7 +4,7 @@ The production stack (issue #37, design spec §15) is
 `docker-compose.portainer.yml`: a `web` container (gunicorn, non-root,
 WhiteNoise-compressed static files) and a `db` container (Postgres 16),
 with named volumes for the database and for uploaded files (robot photos,
-Rescue cabinet/document/survey uploads).
+Cabinet and document uploads).
 House style matches `rcj-slot-manager`.
 
 ## One-time setup
@@ -68,9 +68,10 @@ House style matches `rcj-slot-manager`.
      |---|---|---|
      | everything else (answer images 5 MB) | 10 MB | `12m` |
      | `leagues/<abbrev>/inspection/teams/<pk>/robots/<n>/photos/` (robot photos, kept as originals) | 20 MB | `25m` |
-     | `rescue/team/<pk>/<token>/survey/<pk>/` (survey file) | 20 MB | `25m` |
-     | `rescue/cabinet/league/<abbrev>/`, `rescue/cabinet/team/<pk>/` (host Cabinet) | 100 MB | `105m` |
-     | `rescue/team/<pk>/<token>/document/` (document portal: picture 5, pdf 20, zip 50, movie 500 MB) | 500 MB | `520m` |
+     | `cabinet/everyone/`, `cabinet/sport/<sport>/`, `cabinet/league/<abbrev>/`, `cabinet/team/<pk>/` (host Cabinet uploads) | 100 MB | `105m` |
+     | `leagues/<abbrev>/documents/<pk>/files/` (Cabinet picker upload in the description editor) | 100 MB | `105m` |
+     | `team/<pk>/documents/<pk>/answer-file/` (portal file answer, one file per request: picture 5, pdf 20, zip 50, movie 500 MB) | 500 MB | `520m` |
+     | `team/<pk>/documents/<pk>/upload-image/` (answer images) | 5 MB | default |
 
      Each cap is the largest file on that route plus headroom for the
      multipart encoding and the form's text fields. Django's own limits in
@@ -80,25 +81,21 @@ House style matches `rcj-slot-manager`.
      (2.5 MiB) only decides when an upload is spooled to a temp file, so a
      10 MB robot photo passes Django and must also fit the proxy's
      `client_max_body_size`. If you lower a proxy cap below a form's limit,
-     uploads that size get a 413 from the proxy. The document portal
-     posts every file question in one request, so a team uploading
-     several large files at once can exceed `520m`; they get an nginx
-     413 and should save the files one at a time (already uploaded files
-     are kept when a later save leaves that input empty). nginx example:
+     uploads that size get a 413 from the proxy. The document portal uploads each file question in its own request, so a single file is the most `520m` has to hold. nginx example:
 
      ```nginx
      client_max_body_size 12m;
 
-     location ~ ^/t/[^/]+/rescue/team/\d+/[^/]+/document/$ {
+     location ~ ^/t/[^/]+/team/\d+/documents/\d+/answer-file/$ {
          client_max_body_size 520m;
          proxy_pass http://127.0.0.1:8000;   # same proxy_* headers as below
      }
-     location ~ ^/t/[^/]+/rescue/cabinet/(league/[^/]+|team/\d+)/$ {
+     location ~ ^/t/[^/]+/cabinet/(everyone|sport/[^/]+|league/[^/]+|team/\d+)/$ {
          client_max_body_size 105m;
          proxy_pass http://127.0.0.1:8000;
      }
-     location ~ ^/t/[^/]+/rescue/team/\d+/[^/]+/survey/\d+/$ {
-         client_max_body_size 25m;
+     location ~ ^/t/[^/]+/leagues/[^/]+/documents/\d+/files/$ {
+         client_max_body_size 105m;       # Cabinet picker upload
          proxy_pass http://127.0.0.1:8000;
      }
      location ~ ^/t/[^/]+/leagues/[^/]+/inspection/teams/\d+/robots/\d+/photos/$ {
@@ -205,7 +202,7 @@ House style matches `rcj-slot-manager`.
   ends well inside gunicorn's 30 s worker timeout. Under load the same input can return a
   different, equally good plan, because the search stops on the clock. Whole-event planning
   waits for the background worker (#184).
-- **Uploaded files** (robot photos, Rescue cabinet, document and survey
+- **Uploaded files** (robot photos, Cabinet, document
   uploads) live in the `media_data` volume mounted at `/data/media`
   (`MEDIA_ROOT`). They are private tournament content served through
   authorization-checked Django views — the proxy must NOT serve `/media/`

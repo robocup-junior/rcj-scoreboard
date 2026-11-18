@@ -5,6 +5,7 @@ from django.urls import include, path
 from core.models import League
 from core.views.sport import SportOverviewView
 from core.views.volunteer import SoccerVolunteerListView
+from soccer import ranking_page
 from soccer.views import (
     advance,
     award_ranking,
@@ -141,17 +142,6 @@ league_patterns = [
     path(
         "stages/<int:pk>/standings/", standings.StageStandingsView.as_view(), name="stage_standings"
     ),
-    path("award-ranking/", award_ranking.AwardRankingView.as_view(), name="award_ranking"),
-    path(
-        "award-ranking/scores/",
-        award_ranking.AwardScoreEntryView.as_view(),
-        name="award_scores",
-    ),
-    path(
-        "award-ranking/settings/",
-        award_ranking.AwardRankingSettingsView.as_view(),
-        name="award_ranking_settings",
-    ),
     path(
         "stages/<int:pk>/standings/override/",
         overall_results.PlaceOverrideView.as_view(),
@@ -176,11 +166,6 @@ league_patterns = [
         "award-ranking/override/",
         award_ranking.AwardOverrideView.as_view(),
         name="award_ranking_override",
-    ),
-    path(
-        "award-ranking/publish/",
-        overall_results.AwardsPublishView.as_view(),
-        name="award_ranking_publish",
     ),
     path("stages/<int:pk>/progress/", progress.StageProgressView.as_view(), name="stage_progress"),
     path("stages/<int:pk>/publish/", publish.StagePublishView.as_view(), name="stage_publish"),
@@ -222,6 +207,11 @@ league_patterns = [
 
 urlpatterns = [
     path("soccer/", SportOverviewView.as_view(sport=League.Type.SOCCER), name="landing"),
+    path("soccer/ranking/", ranking_page.OverallView.as_view(), name="ranking_overall"),
+    path("soccer/ranking/matches/", ranking_page.MatchesView.as_view(), name="ranking_matches"),
+    path(
+        "soccer/ranking/documents/", ranking_page.DocumentsView.as_view(), name="ranking_documents"
+    ),
     path(
         "soccer/volunteers/",
         SoccerVolunteerListView.as_view(),

@@ -20,12 +20,13 @@ _LEAGUES = Section("leagues", "Leagues", "tournament:league_list")
 _TEAMS = Section("teams", "Teams", "tournament:team_list_all")
 _REFEREES = Section("referees", "Referees", "tournament:referee_list")
 _MY_MATCHES = Section("my_matches", "My matches", "tournament:my_matches")
+_MY_REVIEWS = Section("my_reviews", "My reviews", "documents:my_reviews")
 _VOLUNTEERS = Section("volunteers", "Volunteers", "tournament:volunteer_list")
 _VOLUNTEER_REQUEST = Section("volunteer_request", "Volunteer", None)
 _RESCUE = Section("rescue", "Rescue", "rescue:landing")
 _SOCCER = Section("soccer", "Soccer", "soccer:landing")
-_MY_REVIEWS = Section("my_reviews", "My reviews", "rescue:my_reviews")
-_MY_MATERIAL_REVIEWS = Section("my_material_reviews", "My document reviews", "materials:my_reviews")
+_DOCUMENTS = Section("documents", "Documents", "documents:hub")
+_CABINET = Section("cabinet", "Cabinet", "cabinet:browse")
 _STAFF = Section("staff", "Volunteer Accounts", "tournament:staff_roles")
 _MAIL = Section("mail", "Messages", "tournament:mail_outgoing")
 _ACTIVITY = Section("activity", "Activity", "tournament:activity")
@@ -43,11 +44,10 @@ _EXACT: dict[str, Section] = {
     "tournament:delete": _SETTINGS,
     "tournament:schedule_settings": _SETTINGS,
     "tournament:my_matches": _MY_MATCHES,
+    "documents:my_reviews": _MY_REVIEWS,
     "tournament:volunteer_request": _VOLUNTEER_REQUEST,
     "tournament:staff_roles": _STAFF,
     "tournament:activity": _ACTIVITY,
-    "rescue:my_reviews": _MY_REVIEWS,
-    "materials:my_reviews": _MY_MATERIAL_REVIEWS,
     "soccer:results_entry": _RESULTS,
     "soccer:dashboard_jump_to_match": _RESULTS,
     "soccer:landing": _SOCCER,
@@ -71,10 +71,11 @@ _PREFIXES: tuple[tuple[str, Section], ...] = (
     ("tournament:event_categor", _CALENDAR),
     ("tournament:ical_", _CALENDAR),
     ("rescue:", _RESCUE),
-    ("materials:", _SOCCER),
     ("tournament:field_", _FIELDS),
     ("soccer:inspection_", _INSPECTION),
     ("soccer:robot_", _INSPECTION),
+    ("soccer:award_", _SOCCER),
+    ("soccer:ranking_", _SOCCER),
     ("soccer:stage_", _LEAGUES),
     ("soccer:league_", _LEAGUES),
     ("soccer:advance_", _LEAGUES),
@@ -84,10 +85,23 @@ _PREFIXES: tuple[tuple[str, Section], ...] = (
 )
 
 
-def resolve_section(view_name: str | None) -> Section | None:
+# Pages every sport shares: they follow the sport (``?sport=`` or the page's league); without one
+# they belong to the tournament-level entry.
+SHARED_NAMESPACES = ("documents", "cabinet")
+_SHARED: tuple[tuple[str, Section], ...] = (
+    ("documents:", _DOCUMENTS),
+    ("cabinet:", _CABINET),
+)
+_BY_SPORT = {"rescue": _RESCUE, "soccer": _SOCCER}
+
+
+def resolve_section(view_name: str | None, sport: str | None = None) -> Section | None:
     if not view_name:
         return None
     if view_name in _EXACT:
         return _EXACT[view_name]
+    for prefix, section in _SHARED:
+        if view_name.startswith(prefix):
+            return _BY_SPORT.get(sport, section)
     matching = [(p, s) for p, s in _PREFIXES if view_name.startswith(p)]
     return max(matching, key=lambda pair: len(pair[0]))[1] if matching else None

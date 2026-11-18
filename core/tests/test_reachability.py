@@ -71,25 +71,39 @@ _MAX_REQUESTS = 2500
 
 # route name -> why it is not a screen to link to. Growing this needs the user's OK.
 UNLINKED: dict[str, str] = {
-    "materials:team_material": (
-        "token page: opened from the team's own portal link, never from the staff navigation"
-    ),
-    "materials:team_portal_home": ("token page: the team's portal, opened from the mailed link"),
-    "rescue:team_cabinet": ("token page: the team's cabinet, opened from the portal link"),
-    "rescue:team_cabinet_file": ("token page and download: a cabinet file served to a team portal"),
-    "rescue:team_document": ("token page: the team's document form, opened from the portal link"),
-    "rescue:team_portal_home": ("token page: the team's portal, opened from the mailed link"),
-    "rescue:team_reservation": ("token page: the team's booking page, opened from the portal link"),
-    "rescue:team_survey": ("token page: the team's survey form, opened from the portal link"),
-    "rescue:document_answer_image": (
-        "token download: an image inside a team's answer, loaded by the page that shows it"
-    ),
-    "materials:review_file": ("download: an uploaded file served to the reviewer page"),
-    "rescue:document_review_file": ("download: an uploaded file served to the reviewer page"),
-    "rescue:survey_answer_file": ("download: an uploaded survey file served to the answers page"),
     "rescue:stage_map_export": ("export: downloads the map list"),
     "rescue:stage_ranking_print": (
         "print view: a plain print layout, opened by the browser's print button"
+    ),
+    "documents:answer_image": (
+        "API: serves one image of an online-form answer to the rich-text editor "
+        "(documents/urls.py), fetched by the editor script"
+    ),
+    "documents:files": (
+        "data feed: the Cabinet picker behind the description editor's 'Attach file' "
+        "(documents/items.py ItemFilesView), fetched by the editor script"
+    ),
+    "documents:import_teams": (
+        "data feed: the teams JSON behind a choice question's 'Import teams' dialog "
+        "(templates/documents/_block_builder.html data-import-teams-url)"
+    ),
+    "documents:review_file": (
+        "file download: linked from the review form's file questions once a submission "
+        "answers one (templates/documents/_review_submission_blocks.html:11)"
+    ),
+    "documents:review_save": (
+        "API: saves one score or comment of the review page, fetched by static/js/review_form.js "
+        "(user OK 2026-11-13)"
+    ),
+    "documents:review_submit": (
+        "API: submits the review, fetched by static/js/review_form.js (user OK 2026-11-13)"
+    ),
+    "portal:answer_file": (
+        "file download: linked from the team's document page per uploaded file "
+        "(templates/portal/document.html; user OK 2026-11-13)"
+    ),
+    "portal:cabinet_file": (
+        "file download: linked from the team's Files page per file (templates/portal/files.html)"
     ),
     "tournament:calendar_data": ("data feed: JSON for the calendar component"),
     "tournament:calendar_marks": (
@@ -109,13 +123,6 @@ UNLINKED: dict[str, str] = {
         "API: JSON behind the reminder editor (DBONLY.md (d): 'Intended')"
     ),
     # Added by W3-GAPS (triage of the sweep row DW7-L58); each needs the user's OK like the rest.
-    "materials:item_files": (
-        "data feed: the Cabinet file picker's list, fetched by the item form's script "
-        "(templates/rescue/document_config.html:57, data-cabinet-picker-url)"
-    ),
-    "materials:item_files_wide": (
-        "data feed: the same file picker list on the whole-tournament item form"
-    ),
     "tournament:stage_continue_checks": (
         "data feed: JSON of what Continue lists, fetched by the fixtures page script "
         "(templates/stage_entry/_fixtures_page.html:6-7)"
@@ -142,10 +149,6 @@ UNLINKED: dict[str, str] = {
     "tournament:stage_series": (
         "wizard step page: the Setup wizard's Continue/Back buttons post to setup_move, which "
         "redirects here (core/wizard.py:118); later stages are added on the League page"
-    ),
-    "materials:cabinet_browse": (
-        "the Soccer cabinet page, linked from the Soccer sport's Cabinet tool (core/sports.py:163); "
-        "a Rescue-only role has its own cabinet page (rescue:cabinet_browse), which is linked"
     ),
 }
 
@@ -182,6 +185,54 @@ UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
         "GAP-league_list c (user, 2026-11-07): for visitors and non-staff, the Dashboard's "
         "Leagues panel is the list; no link is added",
     ),
+    "documents:hub": (
+        ("onstage.committee-private", "onstage.committee-public"),
+        "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
+    ),
+    "documents:answers": (
+        ("onstage.committee-private", "onstage.committee-public"),
+        "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
+    ),
+    "documents:reviewers": (
+        ("onstage.committee-private", "onstage.committee-public"),
+        "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
+    ),
+    "documents:submissions": (
+        ("onstage.committee-private", "onstage.committee-public"),
+        "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
+    ),
+    "documents:tournament_types": (
+        ("onstage.committee-private", "onstage.committee-public"),
+        "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
+    ),
+    "cabinet:browse": (
+        ("onstage.committee-private", "onstage.committee-public"),
+        "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
+    ),
+    "soccer:inspection_checklists": (
+        ("onstage.committee-private", "onstage.committee-public"),
+        "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
+    ),
+    "soccer:inspection_checklist_new": (
+        ("onstage.committee-private", "onstage.committee-public"),
+        "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
+    ),
+    "soccer:inspection_checklist_edit": (
+        ("onstage.committee-private", "onstage.committee-public"),
+        "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
+    ),
+    "soccer:inspection_checklist_delete": (
+        ("onstage.committee-private", "onstage.committee-public"),
+        "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
+    ),
+    "tournament:setup_inspection": (
+        ("onstage.committee-private", "onstage.committee-public"),
+        "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
+    ),
+    "tournament:team_event_create": (
+        ("onstage.committee-private", "onstage.committee-public"),
+        "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
+    ),
 }
 
 
@@ -192,36 +243,6 @@ UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
 # and the real gaps got a ledger row of their own, ``GAP-<url name>``
 # (2026-11-07/checks/gaps-rows.tsv). Those rows wait for the user's answer on where the link goes.
 KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
-    "materials:import_teams": (
-        (
-            "host-private",
-            "host-public",
-            "region_admin-private",
-            "region_admin-public",
-            "soccer.committee-private",
-            "soccer.committee-public",
-            "superuser-private",
-            "superuser-public",
-        ),
-        "TM-04",
-        "W3-E2",
-        "import teams: no button leads there",
-    ),
-    "materials:review_team": (
-        (
-            "host-private",
-            "host-public",
-            "region_admin-private",
-            "region_admin-public",
-            "soccer.committee-private",
-            "soccer.committee-public",
-            "superuser-private",
-            "superuser-public",
-        ),
-        "DO-15 (open)",
-        "",
-        "Soccer review route with no link; the Rescue-named twin is linked (DBONLY (d))",
-    ),
     "rescue:league": (
         (
             "anon-public",
@@ -251,42 +272,16 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "soccer.scorekeeper-public",
             "viewer-private",
             "viewer-public",
+            "onstage.committee-private",
+            "onstage.committee-public",
+            "onstage.judge-private",
+            "onstage.judge-public",
+            "onstage.reviewer-private",
+            "onstage.reviewer-public",
         ),
         "GAP-rescue_league",
         "",
         "a Rescue league's landing page (its stages) has no link: the only link is the Cancel button of the new-stage form",
-    ),
-    "soccer:award_ranking": (
-        (
-            "anon-public",
-            "assigned_referee-private",
-            "assigned_referee-public",
-            "foreign_admin-private",
-            "foreign_admin-public",
-            "inactive_host-public",
-            "inactive_superuser-public",
-            "referee-private",
-            "referee-public",
-            "rescue.committee-private",
-            "rescue.committee-public",
-            "rescue.judge-private",
-            "rescue.judge-public",
-            "rescue.reviewer-private",
-            "rescue.reviewer-public",
-            "reviewer_row-private",
-            "reviewer_row-public",
-            "scorer-private",
-            "scorer-public",
-            "soccer.inspector-private",
-            "soccer.inspector-public",
-            "soccer.scorekeeper-private",
-            "soccer.scorekeeper-public",
-            "viewer-private",
-            "viewer-public",
-        ),
-        "GAP-award_ranking",
-        "",
-        "the award ranking has links only for hosts (Documents page, award scores page); everyone else who may open it has none",
     ),
     "soccer:league_next_matches": (
         (
@@ -325,6 +320,12 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "superuser-public",
             "viewer-private",
             "viewer-public",
+            "onstage.committee-private",
+            "onstage.committee-public",
+            "onstage.judge-private",
+            "onstage.judge-public",
+            "onstage.reviewer-private",
+            "onstage.reviewer-public",
         ),
         "NV-01 (open)",
         "",
@@ -367,6 +368,12 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "superuser-public",
             "viewer-private",
             "viewer-public",
+            "onstage.committee-private",
+            "onstage.committee-public",
+            "onstage.judge-private",
+            "onstage.judge-public",
+            "onstage.reviewer-private",
+            "onstage.reviewer-public",
         ),
         "NV-01 (open)",
         "",
@@ -380,6 +387,8 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "scorer-public",
             "soccer.scorekeeper-private",
             "soccer.scorekeeper-public",
+            "onstage.committee-private",
+            "onstage.committee-public",
         ),
         "GAP-calendar_referees",
         "",
@@ -452,6 +461,12 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "superuser-public",
             "viewer-private",
             "viewer-public",
+            "onstage.committee-private",
+            "onstage.committee-public",
+            "onstage.judge-private",
+            "onstage.judge-public",
+            "onstage.reviewer-private",
+            "onstage.reviewer-public",
         ),
         "GAP-entry_list",
         "",
@@ -610,16 +625,27 @@ def reach_world(public: bool):
     * a finished round-robin stage that a later stage takes teams from: the League page's
       "Advance to ..." button (``advance_preview``);
     * an empty single-elimination stage: "Plan the bracket ahead" (``stage_plan_fixtures_confirm``);
-    * a hand-in item changed from its template: "Reset to template" (``reset_item``);
-    * a message sent today: the "View" button of the outgoing list (``mail_detail``).
+    * a message sent today: the "View" button of the outgoing list (``mail_detail``);
+    * a soccer document edited after it was made from its template (``documents:reset``);
+    * a rubric on each handed-in document, so My reviews lists the teams (``documents:review_team``).
     """
     from django.utils import timezone
 
     from core.tests.factories import OutboundEmailFactory
-    from rescue.materials import ensure_material
 
     world = build_world(public)
     league = world.league[SOCCER]
+    # A document edited after it was made from its template: the hub's "Update from template".
+    changed = world.item[SOCCER]
+    changed.late_penalty_percent = 7
+    changed.save(update_fields=["late_penalty_percent"])
+    # A rubric on each handed-in document: My reviews lists a team only when it has questions
+    # to score ("Start"/"Continue" on that page is the way to ``documents:review_team``).
+    from documents.tests.factories import ReviewBlockFactory, ReviewQuestionFactory
+
+    for document in world.item.values():
+        if not document.review_blocks.exists():
+            ReviewQuestionFactory(review_block=ReviewBlockFactory(document=document))
 
     # StageFactory's default ``order`` is a per-process sequence that grows with every test the
     # worker has run, so fixed orders (50/60/70) fell behind the world's stages and the Swiss
@@ -645,10 +671,6 @@ def reach_world(public: bool):
     )
     SoccerStageConfigFactory(stage=bracket)
 
-    item, _ = ensure_material(league, "tdp")
-    item.description = "Changed for this tournament"
-    item.save(update_fields=["description"])
-
     OutboundEmailFactory(
         tournament=world.tournament, team=world.team[SOCCER], status="sent", sent_at=timezone.now()
     )
@@ -668,6 +690,8 @@ def _key(path: str, sports_by_abbrev: dict[str, str]):
         return None
     kwargs = match.kwargs
     sport = sports_by_abbrev.get(kwargs.get("abbrev")) or kwargs.get("sport")
+    if match.view_name == "cabinet:sport":
+        sport = None  # one screen for every sport (the matrix lists it without a sport)
     return match.view_name, sport
 
 
@@ -690,7 +714,11 @@ def _crawl(client, world, sports_by_abbrev):
         if not response.get("Content-Type", "").startswith("text/html"):
             continue
         for href in _LINK.findall(response.content.decode()):
-            target = urlsplit(href).path
+            parts = urlsplit(href)
+            target = parts.path
+            # The sport tools of the sidebar open a page through ``?sport=``: that is a
+            # different screen (the Cabinet's "All <sport> teams" card), so it is followed.
+            fetch = f"{target}?{parts.query}" if "sport=" in parts.query else target
             # "Home" is in everyone's sidebar; the tournament pages it lists (an assigned
             # referee's own matches) are two clicks from the dashboard.
             if target == HOME:
@@ -702,10 +730,10 @@ def _crawl(client, world, sports_by_abbrev):
                 continue
             if key := _key(target, sports_by_abbrev):
                 linked.add(key)
-            if target in seen or _NO_FETCH.search(target):
+            if fetch in seen or _NO_FETCH.search(target):
                 continue
-            seen.add(target)
-            queue.append((target, depth + 1))
+            seen.add(fetch)
+            queue.append((fetch, depth + 1))
     return linked
 
 

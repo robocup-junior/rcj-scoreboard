@@ -2,7 +2,7 @@
 
 Hosts (and site/region admins) grant any role, including tournament host; a committee
 member grants the non-committee roles of their own sport. The reviewer role is written to
-``rescue.DocumentReviewer`` because review assignments hang off that row. Grants go
+``documents.Reviewer`` because review assignments hang off that row. Grants go
 through ``core.builtin_roles`` so a linked volunteer's assignments follow.
 """
 
@@ -20,6 +20,7 @@ from django.views.generic import TemplateView, View
 from core.archive import TournamentArchived, lock_tournament
 from core.builtin_roles import add_grant, notify_grant, remove_grant
 from core.default_roles import assignable_keys, default_role_keys_for
+from core.ids import parse_pk
 from core.join_links import ensure_default_join_links
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import (
@@ -52,7 +53,7 @@ def _known_accounts(tournament) -> list:
     from django.contrib.auth import get_user_model
     from django.db.models import Q
 
-    from rescue.models import DocumentReviewer
+    from documents.models import Reviewer
     from soccer.models import Referee
 
     in_scope = Q(tournament=tournament)
@@ -63,7 +64,7 @@ def _known_accounts(tournament) -> list:
     ids = (
         set(TournamentMembership.objects.filter(in_scope).values_list("user", flat=True))
         | set(StaffGrant.objects.filter(in_scope).values_list("user", flat=True))
-        | set(DocumentReviewer.objects.filter(reviewer_scope).values_list("user", flat=True))
+        | set(Reviewer.objects.filter(reviewer_scope).values_list("user", flat=True))
         | set(Referee.objects.filter(in_scope, user__isnull=False).values_list("user", flat=True))
         | set(RegionAdmin.objects.filter(region=tournament.region).values_list("user", flat=True))
     )
@@ -91,8 +92,6 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         return {r.key: r for r in grantable_roles(self.request.user, self.tournament)}
 
     def get_context_data(self, **kwargs):
-        from rescue.models import DocumentReviewer
-
         ctx = super().get_context_data(**kwargs)
         tournament = self.tournament
         is_host = Cap.TOURNAMENT_HOSTS_MANAGE in self.staff.caps()
@@ -116,24 +115,6 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                     "can_revoke": grant.role in self.grantable,
                 }
             )
-        # Older per-league reviewer rows added by hand (no grant behind them); rows
-        # mirrored from a reviewer grant are covered by that grant's own row.
-        for reviewer in (
-            DocumentReviewer.objects.filter(league__tournament=tournament, via_grant=False)
-            .select_related("user", "league")
-            .order_by("league__order", "user__email")
-        ):
-            grant_rows.append(
-                {
-                    "kind": "reviewer",
-                    "pk": reviewer.pk,
-                    "user": reviewer.user,
-                    "role": ROLES[REVIEWER_ROLES[reviewer.league.league_type]],
-                    "league": reviewer.league,
-                    "granted_by": None,
-                    "can_revoke": Cap.DOCS_CONFIGURE in self.staff.caps(reviewer.league),
-                }
-            )
         grant_rows.sort(key=lambda r: (r["role"].sport, not r["role"].committee, r["role"].label))
 
         memberships = (
@@ -149,12 +130,10 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         for sport in SPORTS_ORDERED:
             roles = [r for r in self.grantable.values() if r.sport == sport]
             if roles:
-                option_groups.append(
-                    (sport.value.title(), [(r.key, r.display_label) for r in roles])
-                )
+                option_groups.append((sport.label, [(r.key, r.display_label) for r in roles]))
 
         role_groups = [
-            {"sport": sport.value.title(), "roles": [r for r in ROLES.values() if r.sport == sport]}
+            {"sport": sport.label, "roles": [r for r in ROLES.values() if r.sport == sport]}
             for sport in SPORTS_ORDERED
         ]
         # One table: a row per person, a column per role (the old list is this table).
@@ -168,6 +147,9 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                 entry["roles"].add(grant.role)
                 entry["by"][grant.role] = grant.granted_by
         role_columns = [role for group in role_groups for role in group["roles"]]
+        from documents.coverage import counting_reviews, no_longer_count
+
+        reviewer_sports = {key: sport for sport, key in REVIEWER_ROLES.items()}
         for entry in held.values():
             entry["cells"] = [
                 {
@@ -175,6 +157,12 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                     "checked": role.key in entry["roles"],
                     "disabled": role.key not in self.grantable,
                     "granted_by": entry["by"].get(role.key),
+                    # Revoking a reviewer role drops every review they submitted in the sport.
+                    "drop_warning": no_longer_count(
+                        counting_reviews(entry["user"], tournament, reviewer_sports[role.key])
+                    )
+                    if role.key in reviewer_sports and role.key in entry["roles"]
+                    else "",
                 }
                 for role in role_columns
             ]
@@ -219,8 +207,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                 "volunteer_requests": self._waiting_requests(),
                 "people_rows": people_rows,
                 "invite_cells": invite_cells,
-                "reviewer_rows": [r for r in grant_rows if r["kind"] == "reviewer"],
-                "sport_pick": [(sport.value, sport.value.title()) for sport in SPORTS_ORDERED],
+                "sport_pick": [(sport.value, sport.label) for sport in SPORTS_ORDERED],
                 "role_pick": [
                     (PickGroup(group["sport"]), [(r.key, r.label) for r in group["roles"]])
                     for group in role_groups
@@ -361,27 +348,18 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         return redirect(self.url("tournament:staff_roles"))
 
     def _revoke(self, request):
-        from rescue.models import DocumentReviewer
-
         tournament = self.tournament
         kind = request.POST.get("kind")
-        pk = request.POST.get("pk", "")
-        if kind not in ("grant", "reviewer", "membership"):
+        pk = parse_pk(request.POST.get("pk"))
+        if kind not in ("grant", "membership"):
             return HttpResponseBadRequest("Unknown kind of permission.")
-        if not pk.isdigit():
+        if pk is None:
             raise Http404
         if kind == "grant":
             grant = get_object_or_404(StaffGrant, pk=pk, tournament=tournament)
             if grant.role not in self.grantable:
                 raise PermissionDenied("You cannot revoke this role.")
             remove_grant(tournament, grant)
-        elif kind == "reviewer":
-            reviewer = get_object_or_404(
-                DocumentReviewer, pk=pk, league__tournament=tournament, via_grant=False
-            )
-            if Cap.DOCS_CONFIGURE not in self.staff.caps(reviewer.league):
-                raise PermissionDenied("You cannot revoke this role.")
-            reviewer.delete()
         else:
             membership = get_object_or_404(TournamentMembership, pk=pk, tournament=tournament)
             if Cap.TOURNAMENT_HOSTS_MANAGE not in self.staff.caps():
@@ -400,9 +378,9 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         wants JSON back. Without JS the row's Save button posts and gets a redirect.
         """
         tournament = self.tournament
-        user_id = request.POST.get("user", "")
+        user_id = parse_pk(request.POST.get("user"))
         held = {}
-        if user_id.isdigit():
+        if user_id is not None:
             held = {
                 g.role: g
                 for g in StaffGrant.objects.filter(

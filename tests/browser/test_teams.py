@@ -1,4 +1,4 @@
-"""Browser checks for W3-E2: the team portal link that exists with the team, the red person
+"""Browser checks for W3-E2: the View as team action, the red person
 change confirmation, New team from an empty league, and the CSV import button."""
 
 import re
@@ -10,24 +10,17 @@ from core.tests.factories import LeagueFactory, TeamFactory
 from tests.browser.conftest import assert_no_console_errors
 
 
-def test_every_team_has_open_copy_and_regenerate_and_no_create(host_page, smoke):
+def test_every_team_has_a_view_as_team_action_and_no_portal_link(host_page, smoke):
     page = host_page
     team = TeamFactory(league=smoke.league, name="Wolves")
     page.goto(f"/t/{smoke.tournament.slug}/teams/")
     row = page.locator("tr", has_text="Wolves")
-    expect(row.get_by_role("link", name=re.compile("Open team portal page"))).to_be_visible()
-    expect(row.get_by_role("link", name=re.compile("Open team portal page"))).to_have_attribute(
-        "target", "_blank"
-    )
-    expect(row.get_by_role("button", name="Copy portal link")).to_be_visible()
-    expect(page.get_by_text("Create portal link")).to_have_count(0)
-    old = team.portal_token
-    row.locator("summary", has_text="Regenerate link").click()
-    expect(row.get_by_role("alert")).to_be_visible()
-    row.get_by_role("button", name="Yes, regenerate the link").click()
-    page.wait_for_url(re.compile(r"/teams/\d+/edit/$|/teams/"))
-    team.refresh_from_db()
-    assert team.portal_token != old
+    view_as = row.get_by_role("link", name=re.compile("View as team"))
+    expect(view_as).to_be_visible()
+    expect(view_as).to_have_attribute("target", "_blank")
+    expect(row.get_by_role("button", name="Copy portal link")).to_have_count(0)
+    expect(page.get_by_text("Regenerate link")).to_have_count(0)
+    expect(view_as).to_have_attribute("href", re.compile(rf"/team/{team.pk}/"))
     assert_no_console_errors(page)
 
 

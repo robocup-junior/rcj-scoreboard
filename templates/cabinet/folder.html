@@ -1,0 +1,87 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load team_tags ui %}
+
+{% block topbar_crumbs_extra %}
+  {# the folder below the tool: a league's, a team's, a sport's teams, everyone's #}
+  {% if league or team or sport or everyone %}
+  <span class="sep">/</span>
+  <span class="cur">{% if league %}{{ league.abbrev }}{% elif team %}{{ team.name }}{% elif sport %}All {{ sport_label }} teams{% else %}Everyone{% endif %}</span>
+  {% endif %}
+{% endblock %}
+
+{% block page_title %}Cabinet · {% endblock %}
+{% block tournament_heading %}
+  Cabinet &middot; {% if league %}{{ league.abbrev }} &middot; {{ league.name }}{% elif team %}{{ team.name }}{% elif sport %}All {{ sport_label }} teams{% else %}Everyone{% endif %}
+{% endblock %}
+
+{% block tournament_content %}
+{% include "_error_summary.html" %}
+{% if team %}<p>{% team_portal_actions team %}</p>{% endif %}
+{% if folder_teams %}
+{% card title=league|yesno:"Teams in this league,Teams" count=folder_teams|length flush=True %}
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless stack" aria-label="Teams">
+      <thead><tr><th>Team</th><th class="text-end">Actions</th></tr></thead>
+      <tbody>
+        {% for folder_team in folder_teams %}
+        <tr>
+          <td class="stack-title">{{ folder_team.name }}{% if everyone %} <span class="muted">&middot; {{ folder_team.league.abbrev }}</span>{% endif %}</td>
+          <td class="stack-actions text-end">{% team_portal_actions folder_team %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endcard %}
+{% endif %}
+{% card title="Upload file" %}
+  <form method="post" enctype="multipart/form-data" class="d-flex gap-2 align-items-end" novalidate>
+    {% csrf_token %}
+    <div class="flex-grow-1">
+      {% include "tournament/_form_field.html" with field=form.file %}
+    </div>
+    <button type="submit" class="btn btn-primary">Upload</button>
+  </form>
+{% endcard %}
+
+{% card title="Files" count=files|length flush=True %}
+  {% if files %}
+    <div class="table-wrap">
+      <table class="table table-sm table-borderless stack" aria-label="Cabinet files">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Referenced by</th>
+            <th>Size</th>
+            <th>Uploaded by</th>
+            <th>Date</th>
+            <th class="text-end">Operation</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for file in files %}
+            <tr>
+              <td class="stack-title">
+                <a href="{% url 'cabinet:file' slug=tournament.slug file_pk=file.pk %}">{{ file.original_name }}</a>
+              </td>
+              <td>{% for item in file.linked_by_items.all %}<a href="{% url 'documents:settings' slug=tournament.slug abbrev=item.league.abbrev pk=item.pk %}?next={{ request.get_full_path|urlencode }}">{{ item.name }} ({{ item.league.abbrev }})</a>{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">&mdash;</span>{% endfor %}</td>
+              <td>{{ file.size|filesizeformat }}</td>
+              <td>{{ file.uploaded_by|default:"—" }}</td>
+              <td>{{ file.created_at|date:"Y-m-d H:i" }}</td>
+              <td class="stack-actions text-end">
+                <form method="post" data-confirm="Delete {{ file.original_name }}? This cannot be undone." data-confirm-label="Delete the file">
+                  {% csrf_token %}
+                  <input type="hidden" name="delete" value="{{ file.pk }}">
+                  <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    {% card_empty "No files yet." %}
+  {% endif %}
+{% endcard %}
+{% endblock %}

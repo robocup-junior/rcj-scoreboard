@@ -21,6 +21,8 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
 )
+from documents.coverage import counting_reviews
+from documents.models import sync_reviewer_rows
 from tests.helpers import make_scorer
 
 pytestmark = pytest.mark.django_db
@@ -165,7 +167,7 @@ def _provision(tournament, abbrev, subleague):
 
 
 def test_rescue_wide_reviewer_covers_every_rescue_league_until_revoked(client, tournament):
-    from rescue.models import DocumentReviewer
+    from documents.models import Reviewer
 
     line = _provision(tournament, "RL", "line")
     client.force_login(UserFactory(is_superuser=True))
@@ -176,7 +178,7 @@ def test_rescue_wide_reviewer_covers_every_rescue_league_until_revoked(client, t
     reviewer = StaffGrant.objects.get(role="rescue.reviewer").user
     maze = _provision(tournament, "RM", "maze")  # created after the grant
 
-    rows = DocumentReviewer.objects.filter(user=reviewer)
+    rows = Reviewer.objects.filter(user=reviewer)
     assert set(rows.values_list("league", flat=True)) == {line.pk, maze.pk}
 
     grant_row = StaffGrant.objects.get(role="rescue.reviewer")
@@ -269,7 +271,7 @@ def test_grant_form_suggests_region_staff_but_not_strangers(client, tournament, 
 
 
 def test_one_account_holds_several_roles(client, tournament, rl):
-    from rescue.models import DocumentReviewer
+    from documents.models import Reviewer
 
     person = UserFactory(email="judge.reviewer@example.org")
     client.force_login(UserFactory(is_superuser=True))
@@ -287,7 +289,7 @@ def test_one_account_holds_several_roles(client, tournament, rl):
         "rescue.judge",
         "rescue.reviewer",
     }
-    assert DocumentReviewer.objects.filter(user=person, league=rl).exists()
+    assert Reviewer.objects.filter(user=person, league=rl).exists()
     assert can(person, tournament, Cap.DOCS_REVIEW, league=rl)
 
     client.force_login(person)
@@ -424,16 +426,15 @@ def test_scorekeeper_sidebar_adds_enter_results_to_the_visitors_navigation(
         assert league_page in aside
 
 
-def test_reviewer_keeps_the_league_tree_and_gets_my_reviews(client, tournament, rl):
-    from rescue.models import DocumentReviewer
+def test_reviewer_keeps_the_league_tree(client, tournament, rl):
+    from documents.models import Reviewer
 
     reviewer = UserFactory()
-    DocumentReviewer.objects.create(user=reviewer, league=rl)
+    Reviewer.objects.create(user=reviewer, league=rl)
     client.force_login(reviewer)
 
     aside = _aside(client, tournament)
 
-    assert reverse("rescue:my_reviews", kwargs={"slug": tournament.slug}) in aside
     league_page = reverse(
         "tournament:league_detail", kwargs={"slug": tournament.slug, "abbrev": rl.abbrev}
     )
@@ -523,7 +524,7 @@ def test_judge_sees_the_public_rescue_pages_on_dashboard_and_landing(client, tou
     assert league_page in landing_html
     assert "No Rescue leagues yet" not in landing_html
     # Setup pages stay hidden: the judge holds no capability to open them.
-    for name in ("rescue:rounds", "rescue:fields", "rescue:survey_list", "rescue:cabinet_browse"):
+    for name in ("rescue:rounds", "rescue:fields", "cabinet:browse"):
         assert reverse(name, kwargs={"slug": slug}) not in landing_html, name
 
 
@@ -618,7 +619,7 @@ def test_advanced_unchecking_everything_removes_the_person(client, tournament, r
 
 
 def test_advanced_reviewer_checkbox_mirrors_league_rows(client, tournament):
-    from rescue.models import DocumentReviewer
+    from documents.models import Reviewer
 
     line = _provision(tournament, "RL", "line")
     person = UserFactory()
@@ -626,11 +627,11 @@ def test_advanced_reviewer_checkbox_mirrors_league_rows(client, tournament):
     client.force_login(UserFactory(is_superuser=True))
 
     _set_roles(client, tournament, person, ["rescue.judge", "rescue.reviewer"])
-    mirrored = DocumentReviewer.objects.filter(user=person, league=line, via_grant=True)
+    mirrored = Reviewer.objects.filter(user=person, league=line)
     assert mirrored.exists()
 
     _set_roles(client, tournament, person, ["rescue.judge"])
-    assert not DocumentReviewer.objects.filter(user=person).exists()
+    assert not Reviewer.objects.filter(user=person).exists()
 
 
 def test_advanced_save_by_committee_cannot_touch_other_sport_roles(client, tournament, rl, so):
@@ -753,4 +754,56 @@ def test_display_labels_name_the_sport_once():
     assert labels["soccer.reviewer"] == "Soccer: Document reviewer"
     assert labels["soccer.scorekeeper"] == "Soccer: Scorekeeper"
     assert labels["soccer.committee"] == "Soccer committee"
-    assert all(label.startswith(("Rescue", "Soccer")) for label in labels.values())
+    assert labels["onstage.reviewer"] == "OnStage: Document reviewer"
+    assert labels["onstage.committee"] == "OnStage committee"
+    assert all(label.startswith(("Rescue", "Soccer", "OnStage")) for label in labels.values())
+
+
+def _submitted_reviews_by(person, league, count):
+    from django.utils import timezone
+
+    from core.tests.factories import TeamFactory
+    from documents.tests.factories import DocumentFactory, ReviewFactory, SubmissionFactory
+
+    config = DocumentFactory(league=league, name="TDP")
+    for _ in range(count):
+        submission = SubmissionFactory(
+            team=TeamFactory(league=league), document=config, submitted_at=timezone.now()
+        )
+        ReviewFactory(submission=submission, reviewer=person, submitted_at=timezone.now())
+
+
+def test_revoke_reviewer_role_form_warns_with_count(client, tournament, rl):
+    person = UserFactory(email="rev@example.org")
+    grant(person, tournament, "rescue.reviewer")
+    sync_reviewer_rows(tournament)
+    _submitted_reviews_by(person, rl, 3)
+    client.force_login(UserFactory(is_superuser=True))
+
+    html = client.get(_panel(tournament)).content.decode()
+
+    assert "3 submitted reviews will no longer count" in html
+
+
+def test_revoke_reviewer_role_form_has_no_warning_at_zero(client, tournament, rl):
+    person = UserFactory(email="rev@example.org")
+    grant(person, tournament, "rescue.reviewer")
+    sync_reviewer_rows(tournament)
+    client.force_login(UserFactory(is_superuser=True))
+
+    assert "will no longer count" not in client.get(_panel(tournament)).content.decode()
+
+
+def test_unticking_reviewer_role_drops_the_scores(client, tournament, rl):
+    from documents.models import Review
+
+    person = UserFactory(email="rev@example.org")
+    grant(person, tournament, "rescue.reviewer")
+    sync_reviewer_rows(tournament)
+    _submitted_reviews_by(person, rl, 2)
+    client.force_login(UserFactory(is_superuser=True))
+
+    _set_roles(client, tournament, person, [])
+
+    assert Review.objects.filter(reviewer=person).count() == 2  # kept, no longer counted
+    assert counting_reviews(person, tournament, "rescue") == 0

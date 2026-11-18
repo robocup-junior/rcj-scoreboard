@@ -63,10 +63,10 @@ def test_compute_ranking_sum_of_best_n_uses_only_the_top_n_runs():
     _played_run(stage=stage, team=team, score=10, adjustment=0)
     _played_run(stage=stage, team=team, score=30, adjustment=0)
     _played_run(stage=stage, team=team, score=20, adjustment=0)
-    config = RescueRankingConfig(mode=RescueRankingConfig.Mode.SUM_OF_BEST_N_GAMES, best_n=2)
+    config = RescueRankingConfig(count_mode=RescueRankingConfig.Counting.SUM, best_n=2)
 
     rows, mode, best_n = compute_ranking(stage, config=config)
-    assert mode == RescueRankingConfig.Mode.SUM_OF_BEST_N_GAMES
+    assert mode == RescueRankingConfig.Counting.SUM
     assert best_n == 2
     assert len(rows) == 1
     row = rows[0]
@@ -81,7 +81,7 @@ def test_compute_ranking_breaks_score_ties_by_faster_time():
     team = TeamFactory(league=stage.league)
     slow = _played_run(stage=stage, team=team, score=50, time_seconds=120)
     fast = _played_run(stage=stage, team=team, score=50, time_seconds=60)
-    config = RescueRankingConfig(mode=RescueRankingConfig.Mode.SUM_OF_BEST_N_GAMES, best_n=1)
+    config = RescueRankingConfig(count_mode=RescueRankingConfig.Counting.SUM, best_n=1)
 
     rows, _, _ = compute_ranking(stage, config=config)
     used_run = next(g.run for g in rows[0].games if g.used)
@@ -95,7 +95,7 @@ def test_compute_ranking_applies_adjustment_before_ranking():
     team_b = TeamFactory(league=stage.league, name="B")
     _played_run(stage=stage, team=team_a, score=100, adjustment=0)  # effective 100
     _played_run(stage=stage, team=team_b, score=100, adjustment=-50)  # effective 50
-    config = RescueRankingConfig(mode=RescueRankingConfig.Mode.SUM_OF_BEST_N_GAMES, best_n=1)
+    config = RescueRankingConfig(count_mode=RescueRankingConfig.Counting.SUM, best_n=1)
 
     rows, _, _ = compute_ranking(stage, config=config)
     assert rows[0].team == team_a
@@ -111,12 +111,10 @@ def test_compute_ranking_normalized_mode_scales_by_group_max():
     # Group "G1": max score is 200 (team_a). team_b's 100 normalizes to 0.5.
     _played_run(stage=stage, team=team_a, score=200, normalization_group="G1")
     _played_run(stage=stage, team=team_b, score=100, normalization_group="G1")
-    config = RescueRankingConfig(
-        mode=RescueRankingConfig.Mode.MEAN_OF_NORMALIZED_BEST_N_GAMES, best_n=5
-    )
+    config = RescueRankingConfig(count_mode=RescueRankingConfig.Counting.MEAN, best_n=5)
 
     rows, mode, _ = compute_ranking(stage, config=config)
-    assert mode == RescueRankingConfig.Mode.MEAN_OF_NORMALIZED_BEST_N_GAMES
+    assert mode == RescueRankingConfig.Counting.MEAN
     row_a = next(r for r in rows if r.team == team_a)
     row_b = next(r for r in rows if r.team == team_b)
     assert row_a.final_score == Decimal(1)
@@ -127,9 +125,7 @@ def test_compute_ranking_normalized_group_max_is_zero_normalizes_to_zero():
     stage = _run_stage()
     team = TeamFactory(league=stage.league)
     _played_run(stage=stage, team=team, score=0, normalization_group="G1")
-    config = RescueRankingConfig(
-        mode=RescueRankingConfig.Mode.MEAN_OF_NORMALIZED_BEST_N_GAMES, best_n=5
-    )
+    config = RescueRankingConfig(count_mode=RescueRankingConfig.Counting.MEAN, best_n=5)
 
     rows, _, _ = compute_ranking(stage, config=config)
     assert rows[0].final_score == Decimal(0)
@@ -142,9 +138,7 @@ def test_compute_ranking_mean_uses_actual_game_count_not_best_n():
     stage = _run_stage()
     team = TeamFactory(league=stage.league)
     _played_run(stage=stage, team=team, score=100, normalization_group="G1")
-    config = RescueRankingConfig(
-        mode=RescueRankingConfig.Mode.MEAN_OF_NORMALIZED_BEST_N_GAMES, best_n=20
-    )
+    config = RescueRankingConfig(count_mode=RescueRankingConfig.Counting.MEAN, best_n=20)
 
     rows, _, _ = compute_ranking(stage, config=config)
     assert rows[0].final_score == Decimal(1)  # mean of [1.0], not 1.0/20
@@ -153,7 +147,7 @@ def test_compute_ranking_mean_uses_actual_game_count_not_best_n():
 def test_compute_ranking_excludes_runs_without_a_team():
     stage = _run_stage()
     _played_run(stage=stage, team=None, score=999)
-    config = RescueRankingConfig(mode=RescueRankingConfig.Mode.SUM_OF_BEST_N_GAMES, best_n=1)
+    config = RescueRankingConfig(count_mode=RescueRankingConfig.Counting.SUM, best_n=1)
 
     rows, _, _ = compute_ranking(stage, config=config)
     assert rows == []
@@ -165,7 +159,7 @@ def test_compute_ranking_defaults_when_no_config():
     _played_run(stage=stage, team=team, score=10)
 
     rows, mode, best_n = compute_ranking(stage, config=None)
-    assert mode == RescueRankingConfig.Mode.SUM_OF_BEST_N_GAMES
+    assert mode == RescueRankingConfig.Counting.SUM
     assert best_n == 20
     assert len(rows) == 1
 
@@ -177,37 +171,6 @@ def test_ranking_config_rejects_non_run_stage():
         config.full_clean()
 
 
-def test_compute_ranking_games_document_challenge_mode_blends_game_document_and_challenge():
-    from rescue.constants import RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE
-    from rescue.technical_challenge import RescueTechnicalChallengeScore
-
-    stage = _run_stage()
-    league = stage.league
-    team_a = TeamFactory(league=league, name="A")
-    team_b = TeamFactory(league=league, name="B")
-    _played_run(stage=stage, team=team_a, score=100, adjustment=0, normalization_group="G")
-    _played_run(stage=stage, team=team_b, score=50, adjustment=0, normalization_group="G")
-
-    tc_stage = StageFactory(
-        league=league, league_app=RESCUE_APP_LABEL, stage_type=RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE
-    )
-    RescueTechnicalChallengeScore.objects.create(stage=tc_stage, team=team_a, score=20)
-    RescueTechnicalChallengeScore.objects.create(stage=tc_stage, team=team_b, score=100)
-
-    config = RescueRankingConfig(mode=RescueRankingConfig.Mode.GAMES_DOCUMENT_CHALLENGE, best_n=5)
-    rows, mode, _best_n = compute_ranking(stage, config=config)
-
-    assert mode == RescueRankingConfig.Mode.GAMES_DOCUMENT_CHALLENGE
-    row_a = next(r for r in rows if r.team == team_a)
-    row_b = next(r for r in rows if r.team == team_b)
-    # game: group max 100 -> A normalizes to 1.0, B to 0.5.
-    # challenge: league max raw 100 -> A (raw 20) normalizes to 0.2, B (raw 100) to 1.0.
-    # document score is 0 for both (no document review configured for the league).
-    # blend is 0.6 * game + 0.2 * document + 0.2 * challenge.
-    assert row_a.final_score == Decimal("0.6") * Decimal(1) + Decimal("0.2") * Decimal("0.2")
-    assert row_b.final_score == Decimal("0.6") * Decimal("0.5") + Decimal("0.2") * Decimal(1)
-
-
 @pytest.mark.parametrize(
     "status",
     [RescueRun.Status.PENDING, RescueRun.Status.READY, RescueRun.Status.CANCELLED],
@@ -217,9 +180,7 @@ def test_compute_ranking_ignores_unplayed_runs_in_normalized_mean(status):
     team = TeamFactory(league=stage.league)
     _played_run(stage=stage, team=team, score=100, normalization_group="G1")
     _played_run(stage=stage, team=team, score=0, normalization_group="G1", status=status)
-    config = RescueRankingConfig(
-        mode=RescueRankingConfig.Mode.MEAN_OF_NORMALIZED_BEST_N_GAMES, best_n=5
-    )
+    config = RescueRankingConfig(count_mode=RescueRankingConfig.Counting.MEAN, best_n=5)
 
     rows, _, _ = compute_ranking(stage, config=config)
     assert rows[0].final_score == Decimal(1)
@@ -234,17 +195,17 @@ def test_compute_ranking_counts_played_runs(status):
     stage = _run_stage()
     team = TeamFactory(league=stage.league)
     _played_run(stage=stage, team=team, score=40, status=status)
-    config = RescueRankingConfig(mode=RescueRankingConfig.Mode.SUM_OF_BEST_N_GAMES, best_n=5)
+    config = RescueRankingConfig(count_mode=RescueRankingConfig.Counting.SUM, best_n=5)
 
     rows, _, _ = compute_ranking(stage, config=config)
     assert rows[0].final_score == Decimal(40)
 
 
-def test_compute_ranking_blend_query_count_does_not_grow_with_teams():
+def test_compute_ranking_query_count_does_not_grow_with_teams():
     from django.db import connection
     from django.test.utils import CaptureQueriesContext
 
-    config = RescueRankingConfig(mode=RescueRankingConfig.Mode.GAMES_DOCUMENT_CHALLENGE, best_n=5)
+    config = RescueRankingConfig(count_mode=RescueRankingConfig.Counting.MEAN, best_n=5)
 
     def query_count(team_count):
         stage = _run_stage()
@@ -312,19 +273,9 @@ def test_ranking_view_host_can_save_settings(client):
     stage = _run_stage(tournament)
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
-    resp = client.post(
-        _stage_ranking_url(tournament, stage.league, stage),
-        {
-            "mode": RescueRankingConfig.Mode.MEAN_OF_NORMALIZED_BEST_N_GAMES,
-            "best_n": 5,
-            "disclose": "on",
-        },
-    )
+    resp = client.post(_stage_ranking_url(tournament, stage.league, stage), {"disclose": "on"})
     assert resp.status_code in (302, 303)
-    config = RescueRankingConfig.objects.get(stage=stage)
-    assert config.mode == RescueRankingConfig.Mode.MEAN_OF_NORMALIZED_BEST_N_GAMES
-    assert config.best_n == 5
-    assert config.disclose is True
+    assert RescueRankingConfig.objects.get(stage=stage).disclose is True
 
 
 def test_ranking_view_non_host_cannot_save_settings(client):
@@ -334,7 +285,7 @@ def test_ranking_view_non_host_cannot_save_settings(client):
 
     resp = client.post(
         _stage_ranking_url(tournament, stage.league, stage),
-        {"mode": RescueRankingConfig.Mode.SUM_OF_BEST_N_GAMES, "best_n": 5},
+        {"disclose": "on"},
     )
     assert resp.status_code == 403
     assert role_denied_message("Rescue committee and hosts", tournament) in resp.content.decode()

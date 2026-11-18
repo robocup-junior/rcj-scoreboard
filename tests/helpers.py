@@ -1,5 +1,12 @@
 """Helpers shared by tests across apps."""
 
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
 from core.roles import REVIEWER_ROLE_KEYS, ROLES
 
 ANON_REDIRECT = "login"
@@ -14,6 +21,21 @@ def assert_access(client_for, url, *, method="get", data=None, **expected):
             assert "/accounts/login/" in response["Location"], role
         else:
             assert response.status_code == want, (role, response.status_code, want)
+
+
+def run_node(script, *args, cwd=None):
+    """Run node and return the JSON it printed (``None`` when it printed nothing).
+
+    ``script`` is a ``Path`` to a script file (``args`` are passed to it) or a source string for
+    ``node -e``. Skips when node is missing; a non-zero exit fails with node's stderr.
+    """
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    command = [node, str(script), *args] if isinstance(script, Path) else [node, "-e", script]
+    result = subprocess.run(command, capture_output=True, text=True, cwd=cwd)
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout) if result.stdout.strip() else None
 
 
 def make_scorer(tournament, user=None):
@@ -71,7 +93,18 @@ def make_caller(kind, tournament, *, match=None):
         _add_reviewer_rows(user, tournament)
     elif kind in ("referee", "assigned_referee"):
         _link_referee(user, tournament, match if kind == "assigned_referee" else None)
+    _assign_reviewer_rows(user, tournament)
     return user
+
+
+def _assign_reviewer_rows(user, tournament):
+    """Only assigned reviewers cover a document: a reviewer is assigned to every rubric section
+    of the tournament's documents, for all teams."""
+    from documents.models import ReviewAssignment, ReviewBlock, Reviewer
+
+    for row in Reviewer.objects.filter(user=user, league__tournament=tournament):
+        for block in ReviewBlock.objects.filter(document__league=row.league):
+            ReviewAssignment.objects.get_or_create(review_block=block, reviewer=row, team=None)
 
 
 def _grant_role(user, tournament, role):
@@ -80,7 +113,7 @@ def _grant_role(user, tournament, role):
     StaffGrant.objects.create(user=user, tournament=tournament, role=role)
     if role in REVIEWER_ROLE_KEYS:
         # What the grant flow does: a reviewer grant is mirrored into per-league reviewer rows.
-        from rescue.documents import sync_reviewer_rows
+        from documents.models import sync_reviewer_rows
 
         sync_reviewer_rows(tournament)
 
@@ -88,10 +121,10 @@ def _grant_role(user, tournament, role):
 def _add_reviewer_rows(user, tournament):
     """A reviewer row in every rescue league, added by hand: no ``rescue.reviewer`` grant."""
     from core.models import League
-    from rescue.tests.factories import RescueDocumentReviewerFactory
+    from documents.tests.factories import ReviewerFactory
 
     for league in League.objects.filter(tournament=tournament, league_type=League.Type.RESCUE):
-        RescueDocumentReviewerFactory(user=user, league=league)
+        ReviewerFactory(user=user, league=league)
 
 
 def _link_referee(user, tournament, match):
@@ -114,7 +147,7 @@ CALLER_KINDS = (
     "superuser",
     "inactive_superuser",
     *ROLES,  # one StaffGrant of that role
-    "reviewer_row",  # hand-added DocumentReviewer rows, no reviewer grant
+    "reviewer_row",  # a Reviewer row mirroring a grant
     "referee",  # linked to a Referee of the tournament, assigned to no match
     "assigned_referee",  # the same, assigned to the ``match`` passed to make_caller
 )

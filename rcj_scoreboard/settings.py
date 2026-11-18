@@ -43,6 +43,7 @@ INSTALLED_APPS = [
     "core.apps.CoreConfig",
     "soccer.apps.SoccerConfig",
     "rescue.apps.RescueConfig",
+    "documents.apps.DocumentsConfig",
 ]
 
 MIDDLEWARE = [
