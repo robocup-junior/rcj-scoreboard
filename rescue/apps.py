@@ -8,6 +8,7 @@ class RescueConfig(AppConfig):
         from inspection.sports import register
         from rescue import (
             calendar_feed,  # noqa: F401  (registers the runs provider)
+            calendar_moves,  # noqa: F401  (registers the runs' calendar mover)
             inspection_gate,
         )
 

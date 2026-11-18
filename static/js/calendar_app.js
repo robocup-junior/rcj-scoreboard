@@ -744,7 +744,7 @@
     if (!delta) { d.levels = {}; return; }
     previewTimer = setTimeout(async () => {
       const rows = d.multi.map((m) => ({ id: m.id, version: m.version }));
-      const r = await post(D.urls.shift, Object.assign(d.obj.kind === 'run' ? { runs: rows } : { matches: rows }, { minutes: delta, preview: true }));
+      const r = await post(D.urls.shift, Object.assign(d.obj.kind === 'run' ? { kind: 'run', runs: rows } : { matches: rows }, { minutes: delta, preview: true }));
       if (S.drag === d && r.status === 200 && r.json.levels) { d.levels = r.json.levels; d.levelsFor = delta; if (d.last) showGhost(target(d.last.e, d.last.body), d.last.body); }
     }, 120);
   }
@@ -1128,7 +1128,7 @@
      matches: Sat 14:00 -> 14:20 - 2 warnings"), then the confirmed request writes it. */
   async function shiftSelection(ms, minutes) {
     const rows = ms.map((m) => ({ id: m.id, version: m.version }));
-    const what = ms[0].kind === 'run' ? { runs: rows } : { matches: rows };
+    const what = ms[0].kind === 'run' ? { kind: 'run', runs: rows } : { matches: rows };
     let confirm = {};
     for (let round = 0; round < 4; round++) {
       const r = await post(D.urls.shift, Object.assign({}, what, { minutes, confirm }));
@@ -1200,7 +1200,8 @@
     tray.hidden = !items.length || S.view !== 'calendar';
     list.replaceChildren(...items.map((m) => {
       const el = h('li', { class: 'cal2-tm', draggable: 'true', tabindex: '0', style: '--lh:' + hue(m), title: 'Drag onto the calendar' },
-        h('b', {}, m.code), ' ', m.home + ' - ' + m.away, m.url ? h('a', { href: m.url + '?next=' + encodeURIComponent(location.pathname + location.search), class: 'cal2-small' }, ' form') : null);
+        ...(m.kind === 'run' ? [h('b', {}, m.home), ' · ', m.code] : [h('b', {}, m.code), ' ', m.home + ' - ' + m.away]),
+        m.url ? h('a', { href: m.url + '?next=' + encodeURIComponent(location.pathname + location.search), class: 'cal2-small' }, ' form') : null);
       el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'match', obj: Object.assign({ day: null, start: null, table: null }, m), grab: 0, dur: m.dur, key: mkey(m) }, el));
       el.addEventListener('dragend', endDrag);
       return el;

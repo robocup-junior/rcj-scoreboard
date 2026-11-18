@@ -14,9 +14,10 @@ from core.models import TeamEvent
 from core.team_event_models import TeamEventUser
 from core.tests.factories import FieldFactory, TeamFactory, UserFactory
 from rescue.models import RescueRun, RunPerson
-from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
-from rescue.tests.test_views import _run_stage
+from rescue.tests.factories import RescueFieldFactory, RescueRoundFactory, RescueRunFactory
+from rescue.tests.test_views import _rescue_league, _run_stage
 from soccer.tests.scheduling_helpers import at, open_field
+from tests.calendar_tokens import with_tokens
 
 pytestmark = pytest.mark.django_db
 
@@ -78,13 +79,16 @@ def test_a_run_moves_to_a_free_slot_on_another_field(host_client, host, w):
     assert "version" not in entry.changes_dict
 
 
-@pytest.mark.parametrize("where", ["soccer table", "room"])
+@pytest.mark.parametrize("where", ["soccer table", "room", "another league's rescue field"])
 def test_a_run_is_refused_on_a_location_its_league_may_not_use(host_client, w, where):
-    target = (
-        open_field(w.t, name="Table 1")
-        if where == "soccer table"
-        else FieldFactory(tournament=w.t, group="room", name="Room 1", short_name="Room 1")
-    )
+    if where == "soccer table":
+        target = open_field(w.t, name="Table 1")
+    elif where == "room":
+        target = FieldFactory(tournament=w.t, group="room", name="Room 1", short_name="Room 1")
+    else:
+        maze = _rescue_league(w.t, abbrev="RM", name="Rescue Maze")
+        target = RescueFieldFactory(tournament=w.t, name="Maze 1")
+        target.leagues.add(maze)
     r = move(host_client, w.run, target, "11:00")
     assert r.status_code == 400
     assert "not a rescue field" in r.json()["error"]
@@ -204,7 +208,7 @@ def test_unplace_takes_the_start_away_and_the_run_waits_in_the_tray(host_client,
 
 def test_selected_runs_shift_together_after_the_question(host_client, w):
     rows = [{"id": r.pk, "version": r.version} for r in (w.run, w.other)]
-    payload = {"runs": rows, "minutes": 30}
+    payload = {"kind": "run", "runs": rows, "minutes": 30}
     preview = post(host_client, w.t, "calendar_shift", {**payload, "preview": True})
     assert preview.json()["levels"] == {str(w.run.pk): "ok", str(w.other.pk): "ok"}
     asked = post(host_client, w.t, "calendar_shift", payload)
@@ -218,3 +222,76 @@ def test_selected_runs_shift_together_after_the_question(host_client, w):
     assert done.status_code == 200, done.content
     starts = dict(RescueRun.objects.values_list("pk", "start_time"))
     assert starts == {w.run.pk: at(w.t, 9, 30), w.other.pk: at(w.t, 10, 30)}
+
+
+def test_a_run_and_an_interview_side_by_side_warn_the_same_both_ways(host_client, w):
+    """One run length everywhere: the round's slot (20 min here), not the map's duration."""
+    w.run.round = RescueRoundFactory(tournament=w.t, slot_minutes=20)
+    w.run.save()
+    w.run.refresh_from_db()
+    interview = TeamEvent.objects.create(
+        tournament=w.t,
+        name="Interview",
+        kind="interview",
+        starts_at=at(w.t, 10, 12),
+        ends_at=at(w.t, 10, 30),
+    )
+    interview.teams.add(w.ann)
+    # Moving the run to 10:00 on its field: Ann is still running at 10:12.
+    r = move(host_client, w.run, w.f1, "10:00")
+    assert r.status_code == 409
+    assert any("Ann is in the calendar item Interview" in x for x in r.json()["warnings"])
+    r = move(host_client, w.run, w.f1, "10:00", confirm={"kinds": r.json()["kinds"]})
+    assert r.status_code == 200
+    # Editing the interview: moving it away and back to 10:12 warns about the run too.
+    url = api("calendar_event_move", w.t)
+    day = w.t.start_date.isoformat()
+    for start, status in (("13:00", 200), ("10:12", 409)):
+        payload = with_tokens({"event": interview.pk, "start": f"{day}T{start}"}, host_client, url)
+        r = host_client.post(url, json.dumps(payload), content_type="application/json")
+        assert r.status_code == status, r.content
+    assert r.json()["overlaps"]
+
+
+def test_the_card_is_as_long_as_the_round_slot(host, w):
+    w.run.round = RescueRoundFactory(tournament=w.t, slot_minutes=20)
+    w.run.save()
+    assert shown(host, w.t, w.run)["dur"] == 20
+
+
+def test_a_cancelled_run_is_refused_and_not_draggable(host_client, host, w):
+    w.run.status = RescueRun.Status.CANCELLED
+    w.run.save()
+    data = build_calendar_data(w.t, staff_snapshot(host, w.t))
+    runs = {m["id"] for m in data["matches"] + data["unplaced"] if m["kind"] == "run"}
+    assert w.run.pk not in runs
+    r = move(host_client, w.run, w.f1, "11:00")
+    assert r.status_code == 400
+    w.run.refresh_from_db()
+    assert w.run.start_time == at(w.t, 9)
+
+
+def test_a_running_run_needs_the_red_confirmation(host_client, w):
+    w.run.status = RescueRun.Status.RUNNING
+    w.run.save()
+    r = move(host_client, w.run, w.f1, "11:00")
+    assert r.status_code == 409 and r.json()["strong"] is True
+
+
+def test_two_judges_on_one_calendar_item_are_both_named(host_client, w):
+    jo = UserFactory(first_name="Jo", last_name="Judge")
+    al = UserFactory(first_name="Al", last_name="Aide")
+    RunPerson.objects.create(run=w.run, user=jo, role="rescue.judge")
+    RunPerson.objects.create(run=w.run, user=al, role="rescue.judge")
+    item = TeamEvent.objects.create(
+        tournament=w.t,
+        name="Briefing",
+        kind="briefing",
+        starts_at=at(w.t, 11),
+        ends_at=at(w.t, 12),
+    )
+    TeamEventUser.objects.create(teamevent=item, user=jo, role="")
+    TeamEventUser.objects.create(teamevent=item, user=al, role="")
+    lines = move(host_client, w.run, w.f1, "11:15").json()["warnings"]
+    assert any("Jo Judge is in the calendar item Briefing" in x for x in lines)
+    assert any("Al Aide is in the calendar item Briefing" in x for x in lines)

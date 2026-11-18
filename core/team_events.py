@@ -473,6 +473,25 @@ def events_overlapping(
     return [event for event in events if members[event.pk] & wanted]
 
 
+def seats_overlapping(tournament, user_ids: Iterable[int], start, end) -> list[tuple[str, int]]:
+    """``[(item name, user id), ...]``: each seat that keeps one of ``user_ids`` busy during
+    ``[start, end)`` on a scheduled item, as an account or as the referee row of that account.
+    One pair per seat, so two people on one item are both named."""
+    from core.team_event_models import TeamEventReferee, TeamEventUser
+
+    wanted = list(user_ids)
+    items = _blocking(tournament, start, end)
+    pairs = list(
+        TeamEventUser.objects.filter(teamevent__in=items, user_id__in=wanted).values_list(
+            "teamevent__name", "user_id"
+        )
+    )
+    pairs += TeamEventReferee.objects.filter(
+        teamevent__in=items, referee__user_id__in=wanted
+    ).values_list("teamevent__name", "referee__user_id")
+    return list(dict.fromkeys(pairs))
+
+
 # --- Warnings --------------------------------------------------------------------------
 
 

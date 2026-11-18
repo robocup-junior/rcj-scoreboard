@@ -10,7 +10,8 @@ in the tray, ``unplaced``); calendar items go in ``events``. ``people`` comes fr
 ``ctx.people``: empty for a caller who does not see the schedule.
 
 Optional hooks give each league's grid (``league_grid``, one owner per league type) and the
-stages a caller may shift (``stages``).
+stages a caller may shift (``stages``). ``register_mover`` adds the calendar writes (move,
+unplace, shift) of a kind of placed item.
 """
 
 from __future__ import annotations
@@ -127,6 +128,30 @@ def register(provider: Provider) -> None:
 def providers() -> list[Provider]:
     """The registered providers, by key (the page lists matches before runs)."""
     return [_providers[key] for key in sorted(_providers)]
+
+
+@dataclass(frozen=True)
+class Mover:
+    """The calendar writes of one kind of placed item (``"match"``, ``"run"``): each takes the
+    ``core.views.calendar_api`` view, the request and the JSON body (``shift`` also the minutes)
+    and answers its ``JsonResponse``. The move, unplace and shift endpoints pick one by ``kind``."""
+
+    move: Any
+    unplace: Any
+    shift: Any
+
+
+_movers: dict[str, Mover] = {}
+
+
+def register_mover(kind: str, mover: Mover) -> None:
+    """Add the writes of ``kind``; registering it again replaces the earlier one."""
+    _movers[kind] = mover
+
+
+def mover(kind) -> Mover | None:
+    """The writes of ``kind``, or ``None`` when no app moves that kind."""
+    return _movers.get(kind) if isinstance(kind, str) else None
 
 
 def league_grid(league, opens: dict[str, list[datetime.time]]) -> dict:

@@ -14,7 +14,7 @@ from django.utils import timezone
 from core import publish_bar
 from core.roles import Cap
 from core.team_event_models import SEAT_ROWS
-from core.views.calendar_api import _Api, _json
+from core.views.calendar_api import _Api, json_reply
 from soccer.models import Match
 from soccer.published import CHANGED, FIELD_LABELS, changed_fields, snapshot_of
 
@@ -69,7 +69,7 @@ class CalendarPublishPreviewView(_Api):
             )
         event_items = self.event_rows(event_ids, tz, limit, now)
         items += event_items
-        return _json(
+        return json_reply(
             {
                 "ok": True,
                 "items": items,

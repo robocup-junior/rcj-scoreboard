@@ -15,12 +15,17 @@ from core.calendar_feed import FeedContext, minutes, register
 from core.roles import Cap
 from rescue.models import RescueRun
 
-# A run with no map still holds its field for a while.
+# A run with no round and no map still holds its field for a while.
 MIN_RUN = datetime.timedelta(minutes=10)
 DEFAULT_RUN = datetime.timedelta(minutes=8)
 
 
 def run_length(run) -> datetime.timedelta:
+    """How long a run holds its field, team and judge: its round's slot ("Run length" on the
+    round form); a run with no round falls back to its map's duration (at least ``MIN_RUN``).
+    The calendar card and the move checks (``rescue.calendar_moves``) both use this."""
+    if run.round_id is not None:
+        return datetime.timedelta(minutes=run.round.slot_minutes)
     seconds = run.map.duration_seconds if run.map_id else None
     return max(MIN_RUN, datetime.timedelta(seconds=seconds) if seconds else DEFAULT_RUN)
 
@@ -37,7 +42,7 @@ class RescueFeed:
         runs = list(
             RescueRun.objects.filter(stage__league__in=leagues)
             .exclude(status=RescueRun.Status.CANCELLED)
-            .select_related("stage__league", "team", "field", "map")
+            .select_related("stage__league", "team", "field", "map", "round")
             .order_by("start_time", "pk")
         )
         runs = [r for r in runs if r.start_time is not None or edit[r.stage.league_id]]
