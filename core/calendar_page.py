@@ -436,7 +436,7 @@ def team_view(data: dict, state) -> dict:
     rest = []
     for event in data["events"]:
         named = [t for t in event["scope"]["teams"] if t in shown]
-        if not named:
+        if not named and not event["scope"]["teams"]:  # items only for teams not shown: left out
             rest.append(event)
         for team in named:
             for card in event_cards(event):

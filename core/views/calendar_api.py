@@ -441,6 +441,17 @@ class CalendarEventMoveView(_Api):
             return json_reply({"error": "You may not change this calendar item."}, 403)
         check_token(event, body.get("token"))
         starts_at = self.local_time(body.get("start"))
+        # ``from``/``table``: dropped from one of its locations onto another (any group).
+        swap_field = None
+        if body.get("table") is not None:
+            source = next((f for f in event.fields.all() if f.pk == _int(body.get("from"))), None)
+            target = self.tournament.fields.filter(pk=_int(body.get("table"))).first()
+            if source is None or target is None:
+                raise BadRequest(
+                    "Choose one of the item's locations and the location to move it to."
+                )
+            if target.pk != source.pk:
+                swap_field = (source, target)
         confirm = read_confirm(body)
         foreign = unschedulable_leagues(
             self.staff, self.tournament, event_league_ids(event), editable=mine
@@ -460,7 +471,13 @@ class CalendarEventMoveView(_Api):
                 409,
             )
         try:
-            move_event(self.tournament, event, starts_at=starts_at, confirm=confirm["overlaps"])
+            move_event(
+                self.tournament,
+                event,
+                starts_at=starts_at,
+                confirm=confirm["overlaps"],
+                swap_field=swap_field,
+            )
         except TournamentArchived as exc:
             from core.mixins import archived_response
 

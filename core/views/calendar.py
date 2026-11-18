@@ -49,7 +49,7 @@ def show_by(tournament, staff, get) -> tuple[dict, dict, dict]:
         return base, base, extra
     if by == "team":
         data = team_view(base, parse(get))
-        return data, base, extra
+        return _with_base(data, base), base, extra
     params = rc.params(tournament, get)
     query = [("by", "people"), ("mode", rc.MODE_PER)]
     query += [("league", pk) for pk in params["league_ids"]]
@@ -77,7 +77,16 @@ def show_by(tournament, staff, get) -> tuple[dict, dict, dict]:
         experience_choices=rc.EXPERIENCE_CHOICES,
     )
     # The count view lists its blocks; per person, the list keeps each item once.
+    data = _with_base(data, base)
     return data, data if params["mode"] == rc.MODE_COUNT else base, extra
+
+
+def _with_base(data: dict, base: dict) -> dict:
+    """The copies' real items, for the page's selection, list, tokens and filters."""
+    return {
+        **data,
+        "base": {"matches": base["matches"] + base["unplaced"], "events": base["events"]},
+    }
 
 
 def may_write_field(staff, field, tournament) -> bool:

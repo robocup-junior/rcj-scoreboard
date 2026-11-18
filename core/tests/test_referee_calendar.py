@@ -233,13 +233,13 @@ def test_the_referees_list_and_page_point_to_the_calendar(host_client, tournamen
     listing = host_client.get(
         reverse("tournament:referee_list", kwargs={"slug": tournament.slug})
     ).content.decode()
-    assert "Referee calendar" in listing
+    assert "Calendar by people" in listing
     detail = host_client.get(
         reverse(
             "tournament:referee_detail", kwargs={"slug": tournament.slug, "pk": refs["anna"].pk}
         )
     ).content.decode()
-    assert "Show on the referee calendar" in detail and "Add a window" not in detail
+    assert "Show in the People view" in detail and "Add a window" not in detail
 
 
 # --- P-C9b: the leftovers -------------------------------------------------------------------

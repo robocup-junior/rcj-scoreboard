@@ -376,25 +376,28 @@ def build_data(
     copies = Copies()
     missing = []
 
-    def seat(item, key):
+    def seat(item, key) -> bool:
+        """Copy ``item`` into the columns of its people (and Missing); False if it is in none."""
+        shown = False
         for _role, person in seats.get(key, ()):
             if person.key in columns:
                 extra = {}
                 if person.key.startswith("referee:") and item["kind"] == "match":
                     extra["problem"] = _shift_problem(by_referee[int(person.key[8:])], item, tz)
                 copies.add(item, person.key, **extra)
+                shown = True
         if not named and any(p["missing"] for p in item.get("people", ())):
             missing.append(item)
+            shown = True
+        return shown
 
     for item in data["matches"]:
         seat(item, f"{item['kind']}:{item['id']}")
     rest = []
     for event in data["events"]:
-        if not seats.get(f"event:{event['id']}") and not any(p["missing"] for p in event["people"]):
+        # Its people filtered out (or none): the item still shows, as a band or in the lane.
+        if not any([seat(card, f"event:{event['id']}") for card in event_cards(event)]):
             rest.append(event)
-            continue
-        for card in event_cards(event):
-            seat(card, f"event:{event['id']}")
     if missing:
         columns[MISSING] = {
             **column(MISSING, "Missing people", MISSING, "Not staffed"),

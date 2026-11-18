@@ -93,7 +93,7 @@
   {% if data.teamNote %}<p class="cal2-note" data-team-note>{{ data.teamNote }}</p>{% endif %}
 
   <div class="cal2-bar cal2-selbar cal2-idle" role="toolbar" aria-label="Selection" data-selbar>
-    <strong class="cal2-count" data-sel-count>Nothing selected</strong>
+    <strong class="cal2-count" data-sel-count role="status" aria-live="polite">Nothing selected</strong>
     <span class="cal2-bulk" data-bulk-actions>
       {% if can_publish %}{% include "soccer/_publish_split.html" with verb_id="cal2-publish-verb" button_id="cal2-publish-selected" calendar=True %}{% endif %}
       <button type="button" class="btn btn-sm" data-shift-btn disabled title="Move the selected matches earlier or later, with a preview of what it collides with">Shift&hellip;</button>
@@ -116,13 +116,15 @@
   <div class="cal2-host" data-calendar-host{% if view != "calendar" %} hidden{% endif %}></div>
   <noscript><p class="cal2-note">The calendar grid needs JavaScript. The list view works without it.{% if can_publish %} <a href="{% url 'tournament:team_event_publish' slug=tournament.slug %}?plain=1{% if request.GET.publish %}&amp;items={{ request.GET.publish|urlencode }}{% endif %}">Publish calendar items</a>{% endif %}</p></noscript>
 
-  <div class="cal2-key" aria-label="Legend" data-calendar-only>
-    <span><i class="k-match"></i>match</span>
-    <span><i class="k-run"></i>run</span>
-    <span><i class="k-item"></i>calendar item</span>
-    <span><i class="k-missing"></i><b class="cal2-q">?</b> a seat nobody fills yet</span>
-    <span><i class="k-avoid"></i>avoid</span>
-    <span><i class="k-tta"></i>try to avoid</span>
+  <div class="cal2-key">
+    <span class="cal2-key" aria-label="Legend" data-calendar-only>
+      <span><i class="k-match"></i>match</span>
+      <span><i class="k-run"></i>run</span>
+      <span><i class="k-item"></i>calendar item</span>
+      <span><i class="k-missing"></i><b class="cal2-q">?</b> a seat nobody fills yet</span>
+      <span><i class="k-avoid"></i>avoid</span>
+      <span><i class="k-tta"></i>try to avoid</span>
+    </span>
     <span>All times in <strong>{{ tournament.timezone }}</strong>.</span>
     <span class="cal2-count" data-count role="status"></span>
   </div>

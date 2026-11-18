@@ -163,8 +163,8 @@ def test_detail_for_host_shows_notes_and_points_hours_to_the_referee_calendar(
     referee.save()
     response = host_client.get(_url("referee_detail", tour, pk=referee.pk))
     assert b"SECRET-internal-note" in response.content
-    assert b"Show on the referee calendar" in response.content
-    assert f"?referee={referee.pk}".encode() in response.content
+    assert b"Show in the People view" in response.content
+    assert f"?by=people&amp;referee={referee.pk}".encode() in response.content
     assert b"Add a window" not in response.content and b"availability/new" not in response.content
     assert b'value="None"' not in response.content
     # Below the top bar, whose match-code jump always carries its own ``next``.
@@ -259,7 +259,7 @@ def test_availability_is_hidden_from_the_public(client_for, tour, referee, windo
     client = client_for(role)
     detail = client.get(_url("referee_detail", tour, pk=referee.pk)).content.decode()
     listing = client.get(_url("referee_list", tour)).content.decode()
-    assert ("Show on the referee calendar" in detail) is sees
+    assert ("Show in the People view" in detail) is sees
     # RF-01 removes the Windows column for everyone; detail access remains role-scoped.
     assert ">Windows<" not in listing
     assert "Lovelace" in detail and "Lovelace" in listing
@@ -275,7 +275,7 @@ def test_availability_follows_the_referee_manage_cap(client, tour, referee, wind
     client.force_login(user)
     detail = client.get(_url("referee_detail", tour, pk=referee.pk)).content.decode()
     listing = client.get(_url("referee_list", tour)).content.decode()
-    assert ("Show on the referee calendar" in detail) is sees
+    assert ("Show in the People view" in detail) is sees
     # RF-01 removes the Windows column for everyone; detail access remains role-scoped.
     assert ">Windows<" not in listing
 
@@ -287,7 +287,7 @@ def test_referee_sees_own_availability(client, tour, referee, window):
     referee.save(update_fields=["user"])
     client.force_login(referee.user)
     assert (
-        "Show on the referee calendar"
+        "Show in the People view"
         in client.get(_url("referee_detail", tour, pk=referee.pk)).content.decode()
     )
 
@@ -313,7 +313,7 @@ def test_the_one_page_holds_every_link_the_old_detail_page_had(host_client, tour
     assert 'name="first_name"' in page  # the edit form is the page
     assert _url("referee_delete", tour, pk=referee.pk) in page
     assert _url("referee_matches", tour, pk=referee.pk) in page
-    assert "Show on the referee calendar" in page
+    assert "Show in the People view" in page
     assert 'id="conflicts"' in page
 
 

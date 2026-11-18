@@ -2,6 +2,7 @@
 in the address still wins."""
 
 import datetime as dt
+import re
 import zoneinfo
 
 import pytest
@@ -28,9 +29,12 @@ def test_the_calendar_opens_on_today_or_the_first_day(
     tournament.save()
     url = reverse("tournament:calendar", kwargs={"slug": tournament.slug})
 
-    page = host_client.get(url)
+    def pressed(query=""):
+        """The day tab the page shows pressed."""
+        html = host_client.get(url + query).content.decode()
+        return re.search(r'data-day-btn="([^"]+)" aria-pressed="true"', html).group(1)
 
-    assert page.context["day"] == (start + dt.timedelta(days=expected_offset)).isoformat()
-    assert host_client.get(url + "?day=tour").context["day"] == "tour"
+    assert pressed() == (start + dt.timedelta(days=expected_offset)).isoformat()
+    assert pressed("?day=tour") == "tour"
     third = (start + dt.timedelta(days=2)).isoformat()
-    assert host_client.get(url + f"?day={third}").context["day"] == third
+    assert pressed(f"?day={third}") == third

@@ -373,21 +373,6 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
         "",
         "display screen for the venue; linked from nowhere (DBONLY #7)",
     ),
-    "tournament:calendar_referees": (
-        (
-            "rescue.committee-private",
-            "rescue.committee-public",
-            "scorer-private",
-            "scorer-public",
-            "soccer.scorekeeper-private",
-            "soccer.scorekeeper-public",
-            "onstage.committee-private",
-            "onstage.committee-public",
-        ),
-        "GAP-calendar_referees",
-        "",
-        "the referee calendar is linked only from the Referees list's manager buttons; roles with the schedule but not the referee list manager have no link",
-    ),
     "tournament:entry_create": (
         (
             "host-private",

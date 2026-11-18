@@ -53,10 +53,14 @@
   let LG, TEAM, TBL, MATCH, EVENT;
   const byId = (rows) => Object.fromEntries(rows.map((r) => [r.id, r]));
   function index() {
-    LG = byId(D.leagues); TEAM = byId(D.teams); TBL = byId(D.tables); EVENT = byId(D.events);
+    // Show by People/Team draws copies of the items; selecting, the list, publishing, tokens and
+    // the filters work on the real ones (D.base).
+    LG = byId(D.leagues); TEAM = byId(D.teams); TBL = byId(D.tables); EVENT = byId(D.events.concat(realEvents()));
     MATCH = {};
-    for (const m of D.matches.concat(D.unplaced)) MATCH[m.kind + ':' + m.id] = m;
+    for (const m of realMatches()) MATCH[m.kind + ':' + m.id] = m;
   }
+  function realMatches() { return D.base ? D.base.matches : D.matches.concat(D.unplaced || []); }
+  function realEvents() { return D.base ? D.base.events : D.events; }
   index();
   const mkey = (m) => m.kind + ':' + m.id;
   const hue = (m) => (LG[m.league] ? LG[m.league].hue : 0);
@@ -153,8 +157,8 @@
   async function post(url, body) {
     // Tokens come from the displayed dataset, including bulk field moves and Publish.
     const tokens = {};
-    D.matches.concat(D.unplaced || []).forEach((m) => { tokens[m.kind + ':' + m.id] = m.token; });
-    D.events.forEach((e) => { tokens['event:' + e.id] = e.token; });
+    realMatches().forEach((m) => { tokens[m.kind + ':' + m.id] = m.token; });
+    realEvents().forEach((e) => { tokens['event:' + e.id] = e.token; });
     body = Object.assign({}, body, { tokens: body.tokens || tokens });
     const r = await fetch(url, {
       method: 'POST', credentials: 'same-origin',
@@ -347,8 +351,7 @@
   }
   /* ---- a card: line 1 the time and the code or name, line 2 the teams, line 3 the people
      (a seat nobody fills is an amber '?'). A short card shows the time and the teams, then the
-     people; a tiny one only its first line. ---- */
-  const ROLE_SHORT = { referee: 'Ref', 'rescue.judge': 'Judge' };
+     people; a tiny one only its first line; a narrow one (Whole tournament) starts with the time only. ---- */
   const missingSeats = (it) => (it.people || []).reduce((n, p) => n + p.missing, 0);
   function teamsText(it) {
     if (!it.scope) return it.home + (it.away ? ' - ' + it.away : '');
@@ -361,7 +364,7 @@
     for (const p of list || []) {
       if (!p.names.length && !p.missing) continue;
       if (out.length) out.push(' · ');
-      const label = ROLE_SHORT[p.role] || (p.names.length ? '' : p.label);
+      const label = p.label;
       if (label) out.push(label + ': ');
       p.names.forEach((n, i) => { out.push((i ? ', ' : '') + n); });
       for (let i = 0; i < p.missing; i++) out.push(p.names.length || i ? ', ' : '', h('b', { class: 'cal2-q', title: p.label + ': nobody yet' }, '?'));
@@ -370,10 +373,12 @@
   }
   const peopleTitle = (list) => (list || []).filter((p) => p.names.length || p.missing)
     .map((p) => ' · ' + p.label + ': ' + p.names.concat(Array(p.missing).fill('? (nobody yet)')).join(', ')).join('');
-  function cardBody(it, start, title, px) {
+  function cardBody(it, start, title, px, w = 99) {
     const tm = hhmm(start), teams = teamsText(it), ppl = peopleLine(it.people);
     const line = (cls, ...kids) => h('div', { class: cls }, ...kids);
-    if (px < 17) return [line('c1', h('b', {}, tm), ' ', teams || title)];
+    const first = w < 50 ? [line('c1 solo', h('b', {}, tm))] : null;
+    if (px < 17) return first || [line('c1', h('b', {}, tm), ' ', teams || title)];
+    if (first) return first.concat(line('c2', teams || title), ppl ? line('c3', ...ppl) : null);
     if (px < 38) return [line('c1', h('b', {}, tm), ' ', teams || title), ppl ? line('c3', ...ppl) : teams ? line('c2', title) : null];
     return [line('c1 solo', h('b', {}, tm + ' ' + title)), teams ? line('c2', teams) : null, ppl ? line('c3', ...ppl) : null];
   }
@@ -506,12 +511,12 @@
       .filter((x) => x.seg && eventState(x.e) !== 'hide');
     const evClass = (e) => labelClass(e) + (eventState(e) === 'grey' ? ' dim' : '') + (e.draft ? ' draft' : '') + (e.cancelled ? ' cancelled' : '') + (e.pub === 'changed' ? ' chg' : '') + (S.sel.has('event:' + e.id) ? ' sel' : '');
     const evTitle = (e, seg) => e.name + ' · ' + scopeText(e.scope) + ' · ' + hhmm(seg.start) + '-' + hhmm(seg.end) + (e.info ? ' · info only' : '') + peopleTitle(e.people);
-    function wireEvent(el, e, seg) { // select, open; drag to another time (an item keeps its locations)
+    function wireEvent(el, e, seg, from = null) { // select, open; drag to another time, and from a location's column to another location
       const ed = e.edit && e.segments.length === 1;
       wireItem(el, 'event:' + e.id, e.url, !!e.url); // Cancelled items open for Reinstate, but never drag.
       if (ed) {
         el.setAttribute('draggable', 'true');
-        el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'event', obj: e, grab: x.clientY - el.getBoundingClientRect().top, dur: seg.end - seg.start, key: 'event:' + e.id }, el));
+        el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'event', obj: e, from, grab: x.clientY - el.getBoundingClientRect().top, dur: seg.end - seg.start, key: 'event:' + e.id }, el));
         el.addEventListener('dragend', endDrag);
       }
       return el;
@@ -568,7 +573,7 @@
           role: 'button', tabindex: '0', 'data-key': 'event:' + e.id,
           'aria-label': e.name + (e.cancelled ? ' (cancelled)' : '') + ', ' + scopeText(e.scope) + ', ' + TBL[c.id].name + ', ' + hhmm(seg.start) + ' to ' + hhmm(seg.end) + peopleTitle(e.people),
           title: evTitle(e, seg), style: eventStyle(e) + ';' + box },
-        e.cancelled ? h('span', { class: 'cal2-pill cx' }, 'Cancelled') : null, ...cardBody(e, seg.start, e.name, px)), e, seg));
+        e.cancelled ? h('span', { class: 'cal2-pill cx' }, 'Cancelled') : null, ...cardBody(e, seg.start, e.name, px, c.w)), e, seg, D.by === 'location' ? t : null));
       }
     }
     const lane = events.filter(({ e }) => inLane(e, ids));
@@ -590,18 +595,29 @@
     }
     const items = D.matches.filter((m) => m.day === day.date && m.table != null && matchState(m) !== 'hide' && colOf(m.table) && !colOf(m.table).col);
     if (S.level === 'blocks') renderBlocks(body, items.filter((m) => !m.scope), cols, day);
-    for (const m of S.level === 'blocks' ? items.filter((x) => x.scope) : items) {
-      const c = colOf(m.table), st = matchState(m), px = m.dur * PXM - 1;
+    const cards = S.level === 'blocks' ? items.filter((x) => x.scope) : items;
+    // Cards at the same time in one column sit side by side (a double-booked person, a clash on a field).
+    const side = new Map();
+    for (const c of cols) {
+      const mine = cards.filter((m) => m.table === c.id);
+      const lay2 = laneLayout(mine.map((m, i) => ({ k: i, s: m.start, e: m.start + m.dur })));
+      mine.forEach((m, i) => side.set(m, lay2.get(i)));
+    }
+    for (const m of cards) {
+      // A copy in a person's or team's column stands for its item: selecting it selects the item.
+      const key = m.copyOf || mkey(m);
+      const c = colOf(m.table), st = matchState(m), px = m.dur * PXM - 1, L = side.get(m);
       const where = TBL[m.table].name, teams = teamsText(m);
-      const el = h('div', { 'data-pub': m.pub || null, class: 'cal2-m cal2-card k-' + m.kind + (px < 30 ? ' tight' : '') + (missingSeats(m) ? ' short' : '') + (m.problem ? ' problem' : '') + (m.done ? ' done' : '') + (m.pending ? ' pend' : '') + (S.sel.has(mkey(m)) ? ' sel' : '') + (st === 'grey' ? ' dim' : ''),
-        role: 'button', tabindex: '0', 'data-key': mkey(m), draggable: m.edit ? 'true' : null,
+      const inner = c.w - (D.by === 'people' ? 10 : 1), w = inner / L.n;
+      const el = h('div', { 'data-pub': m.pub || null, class: 'cal2-m cal2-card k-' + m.kind + (px < 30 || w < 50 ? ' tight' : '') + (missingSeats(m) ? ' short' : '') + (m.problem ? ' problem' : '') + (m.done ? ' done' : '') + (m.pending ? ' pend' : '') + (S.sel.has(key) ? ' sel' : '') + (st === 'grey' ? ' dim' : ''),
+        role: 'button', tabindex: '0', 'data-key': key, draggable: m.edit ? 'true' : null,
         'aria-label': m.code + (teams ? ', ' + teams : '') + ', ' + where + ' ' + hhmm(m.start) + pubNote(m, ', ') + peopleTitle(m.people),
         title: m.code + (teams ? ' · ' + teams : '') + ' · ' + where + ' ' + hhmm(m.start) + pubNote(m, ' · ') + (m.problem ? ' · ' + m.problem : '') + peopleTitle(m.people),
-        style: (m.scope ? eventStyle(m) + ';' : '') + '--lh:' + hue(m) + ';left:' + (c.x + 1) + 'px;width:' + (c.w - (D.by === 'people' ? 11 : 2)) + 'px;top:' + Y(m.start) + 'px;height:' + px + 'px' },
-      ...cardBody(m, m.start, m.code, px));
-      wireItem(el, mkey(m), m.url, !!m.url);
+        style: (m.scope ? eventStyle(m) + ';' : '') + '--lh:' + hue(m) + ';left:' + (c.x + 1 + L.i * w) + 'px;width:' + (w - 1) + 'px;top:' + Y(m.start) + 'px;height:' + px + 'px' },
+      ...cardBody(m, m.start, m.code, px, w));
+      wireItem(el, key, m.url, !!m.url);
       if (m.edit) {
-        el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'match', obj: m, grab: x.offsetY, dur: m.dur, key: mkey(m) }, el));
+        el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'match', obj: m, grab: x.offsetY, dur: m.dur, key }, el));
         el.addEventListener('dragend', endDrag);
       }
       body.append(el);
@@ -784,8 +800,8 @@
   function toggleSel(key) { S.sel.has(key) ? S.sel.delete(key) : S.sel.add(key); refreshSel(); }
   function selectable() {
     const keys = [];
-    for (const m of D.matches) if (m.edit && matchState(m) === 'show') keys.push(mkey(m));
-    for (const e of D.events) if (e.edit && eventState(e) === 'show') keys.push('event:' + e.id);
+    for (const m of realMatches()) if (m.day && m.edit && matchState(m) === 'show') keys.push(mkey(m));
+    for (const e of realEvents()) if (e.edit && eventState(e) === 'show') keys.push('event:' + e.id);
     return keys;
   }
   function refreshSel() {
@@ -919,7 +935,9 @@
     if (d.kind === 'event') {
       const g = gridFor(selLeague(), day);
       const start = clamp(snap(D.from + (y - d.grab) / PXM, g), D.from, D.to - d.dur);
-      return { day, start, end: start + d.dur, lane: true };
+      // From a location's column, the column under the pointer is where it goes (any location).
+      const col = d.from != null ? G.cols.find((c) => !c.col && x >= c.x && x < c.x + c.w) : null;
+      return { day, start, end: start + d.dur, col };
     }
     if (d.multi) { // time only: the whole selection keeps its tables
       const m = d.obj, g = gridFor(LG[m.league], day);
@@ -980,7 +998,9 @@
     if (d.kind === 'event') {
       const hit = d.idx && d.idx.get(t.day + '|' + t.start);
       if (hit) { cls = 'warn'; text += ' ' + hit.reasons[0]; }
-      ghost.style.cssText = 'left:' + d.el.offsetLeft + 'px;width:' + d.el.offsetWidth + 'px;top:' + Y(t.start) + 'px;height:' + d.dur * PXM + 'px';
+      const gx = t.col ? t.col.x + 1 : d.el.offsetLeft, gw = t.col ? t.col.w - 2 : d.el.offsetWidth;
+      if (t.col && t.col.id !== d.from) text += ' ' + TBL[t.col.id].name;
+      ghost.style.cssText = 'left:' + gx + 'px;width:' + gw + 'px;top:' + Y(t.start) + 'px;height:' + d.dur * PXM + 'px';
     } else if (t.over) {
       const o = t.over, oc = G.cols.find((c) => c.id === o.table);
       cls = 'swap'; text = 'Swap with ' + o.code + ' (' + hhmm(o.start) + ' ' + TBL[o.table].name + ')';
@@ -1010,8 +1030,9 @@
       return;
     }
     if (d.kind === 'event') {
-      if (d.obj.segments[0].day === t.day && d.obj.segments[0].start === t.start) return;
-      await write(D.urls.eventMove, { event: d.obj.id, token: d.obj.token, start: when });
+      const moved = t.col && t.col.id !== d.from;
+      if (!moved && d.obj.segments[0].day === t.day && d.obj.segments[0].start === t.start) return;
+      await write(D.urls.eventMove, Object.assign({ event: d.obj.id, token: d.obj.token, start: when }, moved ? { from: d.from, table: t.col.id } : {}));
     } else if (d.kind === 'block') {
       if (!t.delta) return;
       await moveRound(d.obj, t.delta);
@@ -1349,10 +1370,8 @@
     }
   }
   function counts() { // a copy in a person's or team's column counts once, as the item it shows
-    const shown = D.matches.filter((m) => matchState(m) !== 'hide');
-    const once = (list) => new Set(list.map((m) => m.copyOf || mkey(m)));
-    const ms = once(shown.filter((m) => !(m.copyOf || '').startsWith('event:'))).size;
-    const es = once(shown.filter((m) => (m.copyOf || '').startsWith('event:'))).size + D.events.filter((e) => eventState(e) !== 'hide').length;
+    const ms = realMatches().filter((m) => m.day && matchState(m) !== 'hide').length;
+    const es = realEvents().filter((e) => eventState(e) !== 'hide').length;
     $('[data-count]').textContent = ms + ' match' + (ms === 1 ? '' : 'es') + ' · ' + es + ' calendar item' + (es === 1 ? '' : 's') + ' shown';
   }
   function setLevel(level) { S.level = level; renderAll(); }
@@ -1433,6 +1452,13 @@
     const drops = $$('[data-drop]');
     drops.forEach((d) => d.addEventListener('toggle', () => { if (d.open) drops.forEach((o) => { if (o !== d) o.open = false; }); }));
     document.addEventListener('click', (e) => drops.forEach((d) => { if (d.open && !d.contains(e.target)) d.open = false; }));
+    // Choosing an action in the ⋯ menu closes it; Escape closes any drop-down and returns to its button.
+    $$('.cal2-menu button, .cal2-menu a').forEach((b) => b.addEventListener('click', () => { b.closest('details').open = false; }));
+    addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      const d = drops.find((x) => x.open);
+      if (d) { d.open = false; d.querySelector('summary').focus(); }
+    });
     const remBtn = $('[data-rem-btn]');
     if (remBtn) {
       remBtn.addEventListener('click', () => remToggle(!REM.open));

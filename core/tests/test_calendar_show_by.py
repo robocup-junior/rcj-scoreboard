@@ -1,6 +1,9 @@
 """Show by People and Team (#553): the calendar's items in a column per person who runs them,
 or per team they are for; the old referee calendar address opens the People view."""
 
+import json
+import re
+
 import pytest
 from django.urls import reverse
 
@@ -129,17 +132,24 @@ def test_by_team_without_a_filter_shows_twelve_teams_and_asks_to_filter(
 ):
     for n in range(12):
         TeamFactory(league=league, name=f"Extra {n:02d}")
-    page = host_client.get(_url("calendar", tournament) + "?by=team")
-    assert len(page.context["data"]["tables"]) == 12
-    assert "Pick teams or hide leagues" in page.content.decode()
+    html = host_client.get(_url("calendar", tournament) + "?by=team").content.decode()
+    assert len(_page_data(html)["tables"]) == 12
+    assert "Pick teams or hide leagues" in html
 
 
 def test_the_referee_calendar_address_opens_the_people_view(host_client, tournament, world):
     response = host_client.get(_url("calendar_referees", tournament) + "?mode=count")
     assert response.status_code == 302
-    page = host_client.get(response["Location"])
-    assert page.context["by"] == "people"
-    assert page.context["data"]["mode"] == "count"
+    html = host_client.get(response["Location"]).content.decode()
+    assert re.search(r'data-by-btn="people" aria-pressed="true"', html)
+    assert re.search(r'name="mode" value="count" aria-pressed="true"', html)
+    assert [t["name"] for t in _page_data(html)["tables"]] == ["Available"]
+
+
+def _page_data(html):
+    """The calendar data the page draws from (its ``cal-data`` script)."""
+    raw = re.search(r'<script id="cal-data" type="application/json">(.*?)</script>', html, re.S)
+    return json.loads(raw.group(1))
 
 
 def test_the_run_overview_names_the_judge(host_client, tournament, world):
