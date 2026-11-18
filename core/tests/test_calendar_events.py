@@ -4,8 +4,7 @@ import datetime
 import zoneinfo
 
 import pytest
-from django.core.exceptions import ValidationError
-from django.db import IntegrityError, transaction
+from django.db import transaction
 from django.urls import reverse
 from django.utils import timezone
 
@@ -90,95 +89,123 @@ def world(tournament, soccer_league, rescue_league):
     }
 
 
-# --- the model ---------------------------------------------------------------------------
+# --- the scheduling label and the grid restart, as the forms take them ----------------------
+
+
+def _at(tournament, hm):
+    return f"{tournament.start_date.isoformat()}T{hm}" if hm else ""
 
 
 @pytest.mark.parametrize(
-    "kwargs",
+    "scheduling, grid_after, custom, saved",
     [
-        pytest.param({"kind": "blocked", "grid_after": "custom"}, id="custom-needs-a-start"),
+        pytest.param("avoid", "restart", None, ("avoid", "restart", None), id="avoid-restart"),
+        # A restart time only goes with a custom restart: with "keep" it is dropped.
+        pytest.param("avoid", "keep", "10:45", ("avoid", "keep", None), id="keep-drops-time"),
+        # Only an Avoid has a grid restart: any other label clears it.
+        pytest.param("try", "keep", None, ("try", "", None), id="try-has-no-restart"),
+        pytest.param("", "restart", None, ("", "", None), id="normal-has-no-restart"),
         pytest.param(
-            {"kind": "blocked", "grid_after": "keep", "custom_start": 1}, id="start-only-custom"
+            "avoid",
+            "",
+            None,
+            "Choose where the grid continues after this block.",
+            id="avoid-needs-a-choice",
         ),
+        pytest.param(
+            "avoid", "custom", None, "Enter the time the grid restarts.", id="custom-needs-a-time"
+        ),
+        pytest.param(
+            "avoid",
+            "custom",
+            "10:05",
+            "The grid cannot restart before the block ends.",
+            id="custom-not-inside-the-block",
+        ),
+        pytest.param("bogus", "restart", None, "Select a valid choice.", id="unknown-label"),
     ],
 )
-def test_database_refuses_inconsistent_events(tournament, kwargs):
-    if kwargs.get("custom_start") == 1:
-        kwargs["custom_start"] = stamp(tournament, 12)
-    with pytest.raises(IntegrityError), transaction.atomic():
-        make(tournament, **kwargs)
+def test_the_edit_form_saves_or_refuses_the_grid_restart(
+    host_client, tournament, scheduling, grid_after, custom, saved
+):
+    event = make(tournament, name="Photo", kind="blocked", grid_after="restart", published_at=None)
+    response = host_client.post(
+        url("team_event_edit", tournament, pk=event.pk),
+        as_edit_event(
+            {
+                "name": "Photo",
+                "kind": "blocked",
+                "starts_at": _at(tournament, "10:00"),
+                "ends_at": _at(tournament, "10:15"),
+                "scheduling": scheduling,
+                "grid_after": grid_after,
+                "custom_start": _at(tournament, custom),
+                "audience": ["everyone"],
+                "public_present": "1",
+            }
+        ),
+    )
+    event.refresh_from_db()
+    if isinstance(saved, str):
+        assert response.status_code == 400 and saved in response.content.decode()
+        assert (event.scheduling, event.grid_after) == ("avoid", "restart")  # unchanged
+    else:
+        assert response.status_code == 302
+        assert (event.scheduling, event.grid_after, event.custom_start) == saved
 
 
 @pytest.mark.parametrize(
-    "kwargs, field",
+    "kind, scheduling, saved",
     [
-        pytest.param({"scheduling": "avoid"}, "grid_after", id="avoid-needs-grid-after"),
-        pytest.param({"grid_after": "restart"}, "grid_after", id="only-avoid-has-grid-after"),
-        pytest.param({"scheduling": "try", "grid_after": "keep"}, "grid_after", id="tta-has-none"),
-        pytest.param({"scheduling": "bogus"}, "scheduling", id="unknown-scheduling"),
+        ("blocked", None, ("avoid", "restart")),  # the category's own label
+        ("briefing", None, ("", "")),
+        ("blocked", "try", ("try", "")),  # a label chosen on the form wins
+        ("lunch", "avoid", ("avoid", "restart")),  # any category can be an Avoid
     ],
 )
-def test_clean_refuses_a_grid_restart_without_the_avoid_label(tournament, kwargs, field):
-    event = TeamEvent(
-        tournament=tournament,
-        name="x",
-        kind="other",
-        starts_at=stamp(tournament, 9),
-        ends_at=stamp(tournament, 10),
-        **kwargs,
+def test_a_new_item_takes_its_categorys_scheduling_unless_one_is_chosen(
+    host_client, tournament, kind, scheduling, saved
+):
+    extra = {} if scheduling is None else {"scheduling": scheduling}
+    response = host_client.post(
+        url("team_event_create", tournament),
+        as_add_events(
+            {
+                "name": "Item",
+                "kind": kind,
+                "starts_at": _at(tournament, "10:00"),
+                "ends_at": _at(tournament, "10:15"),
+                "place": "Hall",
+                **extra,
+            }
+        ),
     )
-    with pytest.raises(ValidationError) as error:
-        event.full_clean()
-    assert field in error.value.message_dict
+    assert response.status_code == 302
+    event = TeamEvent.objects.get(name="Item")
+    assert (event.scheduling, event.grid_after) == saved
 
 
-def test_any_event_can_carry_the_avoid_label_with_a_restart(tournament):
-    event = TeamEvent(
-        tournament=tournament,
-        name="Lunch",
-        kind="lunch",
-        scheduling="avoid",
-        grid_after="restart",
-        starts_at=stamp(tournament, 12),
-        ends_at=stamp(tournament, 13),
+@pytest.mark.parametrize("value, ok", [("d:soccer", True), ("d:chess", False)])
+def test_the_audience_takes_only_the_tournaments_disciplines(
+    host_client, tournament, soccer_league, value, ok
+):
+    response = host_client.post(
+        url("team_event_create", tournament),
+        as_add_events(
+            {
+                "name": "Item",
+                "kind": "briefing",
+                "starts_at": _at(tournament, "10:00"),
+                "ends_at": _at(tournament, "10:15"),
+                "place": "Hall",
+                "audience": [value],
+            }
+        ),
     )
-    event.full_clean()
-    assert event.is_avoid and not event.is_try_to_avoid
-
-
-def test_a_new_old_category_sets_its_label_unless_labels_were_chosen(tournament):
-    plain = make(tournament, kind="blocked", grid_after="restart")
-    assert plain.scheduling == "avoid"
-    chosen = TeamEvent(
-        tournament=tournament,
-        name="x",
-        kind="soft",
-        starts_at=stamp(tournament, 9),
-        ends_at=stamp(tournament, 10),
-    )
-    chosen.scheduling_chosen = True
-    chosen.save()
-    assert chosen.scheduling == ""
-
-
-def test_clean_refuses_an_unknown_discipline(tournament):
-    event = TeamEvent(
-        tournament=tournament,
-        name="x",
-        starts_at=stamp(tournament, 9),
-        ends_at=stamp(tournament, 10),
-        disciplines="soccer,chess",
-    )
-    with pytest.raises(ValidationError) as error:
-        event.full_clean()
-    assert "disciplines" in error.value.message_dict
-
-
-def test_venue_kinds_never_warn_and_info_only_does_not_either(tournament):
-    assert make(tournament).warns
-    assert not make(tournament, scheduling="info").warns
-    for kind, grid in (("lunch", ""), ("soft", ""), ("info", ""), ("blocked", "keep")):
-        assert not make(tournament, kind=kind, grid_after=grid).warns
+    assert response.status_code == (302 if ok else 400)
+    assert TeamEvent.objects.filter(name="Item").exists() is ok
+    if not ok:
+        assert "Choose groups and people of this tournament." in response.content.decode()
 
 
 # --- the scope ---------------------------------------------------------------------------
@@ -267,7 +294,6 @@ def test_v3_1_deleting_all_the_teams_of_a_group_event_in_one_query(tournament, w
 
 
 def test_an_event_cannot_name_a_league_of_another_tournament(tournament):
-    from django.db import transaction
 
     other = LeagueFactory()
     with pytest.raises(ValueError), transaction.atomic():

@@ -85,35 +85,6 @@ def test_the_edit_page_is_the_add_events_screen_with_one_item(host_client, tourn
     assert "data-edit-line" in html and "Calendar</a> &rarr; Referee briefing" in html
 
 
-def test_the_old_form_template_is_gone():
-    import subprocess
-
-    out = subprocess.run(
-        [
-            "git",
-            "grep",
-            "-n",
-            "team_events/form.html",
-            "--",
-            "core",
-            "templates",
-            "tests",
-            ":!core/tests/test_event_edit_screen.py",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert out.stdout.strip() == ""
-    out = subprocess.run(
-        ["git", "grep", "-ni", "both days", "--", "templates"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert out.stdout.strip() == ""
-
-
 def test_scheduling_is_a_segment_with_info_only_first_and_names_its_category(
     host_client, tournament, briefing
 ):

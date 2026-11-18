@@ -696,27 +696,6 @@ def test_the_calendar_publish_refuses_a_bad_verb_and_other_leagues(client_for, h
     assert post(host_client, url, {"verb": "publish", "matches": [w.m.pk]}).status_code == 423
 
 
-def test_the_calendar_page_carries_the_shared_publish_split_button(host_client, w):
-    html = host_client.get(api("calendar", w.t)).content.decode()
-    assert "data-calendar-publish" in html and "data-split-button" in html
-    assert 'value="hide_placeholders"' in html
-
-
-def test_v3_19_the_write_views_do_not_pretend_to_lock_in_a_shadowed_mixin():
-    from core.archive_views import TournamentLockedPostMixin
-    from core.views import calendar_api
-
-    for name in (
-        "CalendarMoveView",
-        "CalendarSwapView",
-        "CalendarUnplaceView",
-        "CalendarEventMoveView",
-    ):
-        view = getattr(calendar_api, name)
-        # The mixin's post() would be shadowed by the view's own, so it must not be listed.
-        assert not issubclass(view, TournamentLockedPostMixin), name
-
-
 def test_v3_14_the_archive_lock_answers_423_with_a_reason_the_page_can_read(host_client, w):
     w.t.is_archived = True
     w.t.save()

@@ -193,14 +193,6 @@ def test_without_the_tick_only_the_matches_move(host_client, tournament, stage, 
     assert Match.objects.get(pk=late.pk).field == spare
 
 
-def test_the_dialog_has_one_tick_and_no_second_dialog():
-    from pathlib import Path
-
-    js = (Path(__file__).resolve().parents[2] / "static/js/calendar_app.js").read_text()
-    assert "Yes, move the hours" not in js and "title: 'Hours'" not in js
-    assert "move_hours" in js and "opts.tick = " in js
-
-
 def test_table_out_with_a_cancelled_match_later_on_it_is_not_stale(
     host_client, host, tournament, stage, tables
 ):

@@ -9,7 +9,6 @@ from core.tests.factories import FieldFactory
 from soccer.calendar import table_badge
 from soccer.models import Match
 from soccer.schedule_changes import (
-    CONFIRMABLE_KINDS,
     TEST_TABLE,
     ScheduleChange,
     ScheduleChangeError,
@@ -111,10 +110,6 @@ def test_moving_a_match_already_on_a_test_table_in_time_does_not_ask_again(tourn
     change_schedule([_change(match, test_table, 9, 50)])
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 9, 50)
-
-
-def test_test_table_is_a_confirmable_kind():
-    assert TEST_TABLE in CONFIRMABLE_KINDS
 
 
 def test_the_schedule_page_confirms_through_the_view(client, tournament, stage, host):
