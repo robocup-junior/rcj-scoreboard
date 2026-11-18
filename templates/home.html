@@ -8,202 +8,92 @@
 {% endblock %}
 
 {% block content %}
-{% url 'accounts:login' as login_url %}
-{% url 'core:tournament_create' as create_url %}
 <div class="main-head">
-  {% if request.user.is_authenticated %}
-    <div>
-      <div class="eyebrow">workspace</div>
+  <div>
+    {% if request.user.is_authenticated %}
+      <div class="eyebrow">home</div>
       <h1>Welcome back</h1>
-      <div class="sub">
-        {{ visible_tournaments|length }} tournament{{ visible_tournaments|length|pluralize }} visible to
-        <span style="color:var(--ink-2)">{{ request.user.email }}</span>
-      </div>
-    </div>
-    {% if can_create_tournament %}
-      <div class="main-head-actions">
-        <a class="btn btn-primary" href="{{ create_url }}">+ New tournament</a>
-      </div>
-    {% endif %}
-  {% else %}
-    <div>
+      <div class="sub">Your tournaments, what is waiting for you, and every public RoboCupJunior event.</div>
+    {% else %}
       <div class="eyebrow">welcome</div>
-      <h1>RCJ Scoreboard</h1>
-      <div class="sub">
-        Schedules, results and standings for RoboCupJunior tournaments.
-        What would you like to do?
-      </div>
+      <h1>RoboCupJunior tournaments</h1>
+      <div class="sub">Follow schedules, results and standings live; pick a tournament to start.</div>
+    {% endif %}
+  </div>
+  {% if can_create_tournament %}
+    <div class="main-head-actions">
+      <a class="btn btn-primary" href="{% url 'core:tournament_create' %}">+ New tournament</a>
     </div>
   {% endif %}
 </div>
 
-<div class="start-grid">
-  <section class="panel" aria-labelledby="start-join">
-    <div class="panel-head"><div class="panel-title" id="start-join">Join a tournament</div></div>
-    <div class="panel-body">
-      <p>
-        Volunteering as a referee? Open the join link or scan the QR code
-        your organizer shared with you, or enter its code here.
-      </p>
-      <form method="get" action="{% url 'core:join' %}" class="join-code-box">
-        <label class="visually-hidden" for="home-join-code">Join code</label>
-        <input id="home-join-code" name="code" class="form-control mono" type="text"
-               placeholder="Join code" maxlength="20" autocomplete="off"
-               autocapitalize="characters" spellcheck="false" required>
-        <button type="submit" class="btn">Join</button>
-      </form>
-      {% if visible_tournaments %}
-        <a class="btn" href="#tournaments">Browse tournaments ↓</a>
-      {% endif %}
-    </div>
-  </section>
+<div class="page home-page">
+  {% if request.user.is_authenticated %}
+    {% if review_todo or next_match or pending_requests or requests_to_review or has_my_teams %}
+      <section class="home-tasks" aria-labelledby="home-tasks">
+        <h2 class="home-section-title" id="home-tasks">Your tasks</h2>
+        <ul class="home-task-list">
+          {% for line in review_todo %}
+            <li data-review-todo>
+              <span class="home-task-icon" aria-hidden="true">✎</span>
+              <a href="{{ line.url }}">You have {{ line.count }} review{{ line.count|pluralize }} to do{% if line.changed %} &middot; {{ line.changed }} changed{% endif %}</a>
+              <span class="muted">{{ line.tournament.name }}</span>
+            </li>
+          {% endfor %}
+          {% if next_match %}
+            {% with a=next_match t=next_match.referee.tournament %}
+              <li data-next-match>
+                <span class="home-task-icon" aria-hidden="true">⚑</span>
+                <a href="{% url 'soccer:match_edit' slug=t.slug number=a.match.number %}">Your next match: {{ a.match.home_label }} vs {{ a.match.away_label }}</a>
+                <span class="mono">{% timezone t.timezone %}{{ a.match.scheduled_start|date:"Y-m-d H:i" }}{% endtimezone %}{% if a.match.field %} · {{ a.match.field.short_name|default:a.match.field.name }}{% endif %}</span>
+                <span class="muted">{{ t.name }}</span>
+                {% if upcoming_count > 1 %}
+                  <span class="home-task-more muted">{{ upcoming_count }} upcoming matches</span>
+                {% endif %}
+              </li>
+            {% endwith %}
+          {% endif %}
+          {% for pending in pending_requests %}
+            <li data-pending-request>
+              <span class="pill warn">Waiting for approval</span>
+              <span>Your request to join <strong>{{ pending.tournament.name }}</strong> is waiting for an organizer; you get an email when it is decided.</span>
+            </li>
+          {% endfor %}
+          {% if requests_to_review %}
+            <li>
+              <span class="home-task-icon" aria-hidden="true">✉</span>
+              <a href="{% url 'core:organizer_request_list' %}">{{ requests_to_review }} tournament request{{ requests_to_review|pluralize }} awaiting your review</a>
+            </li>
+          {% endif %}
+          {% if has_my_teams %}
+            <li>
+              <span class="home-task-icon" aria-hidden="true">★</span>
+              <a href="{% url 'core:my_teams' %}">My teams</a>
+              <span class="muted">schedules, documents and contacts of your teams</span>
+            </li>
+          {% endif %}
+        </ul>
+      </section>
+    {% endif %}
+  {% endif %}
 
-  <section class="panel" aria-labelledby="start-organize">
-    <div class="panel-head"><div class="panel-title" id="start-organize">Organize a tournament</div></div>
-    <div class="panel-body">
-      <p>
-        Set up leagues, fields, referees and the match schedule for your tournament, then run it from one place.
-      </p>
-      {% if not request.user.is_authenticated %}
-        <a class="btn btn-primary" href="{{ login_url }}?next={{ create_url|urlencode }}">Sign in to organize</a>
-      {% elif can_create_tournament %}
-        {% if requests_to_review %}
-          <a href="{% url 'core:organizer_request_list' %}">
-            {{ requests_to_review }} tournament request{{ requests_to_review|pluralize }} awaiting your review
-          </a>
-        {% endif %}
-        <a class="btn btn-primary" href="{{ create_url }}">Create tournament</a>
-      {% else %}
-        <p class="text-muted">
-          Tournaments belong to a region. Send your region's admins a request;
-          once approved, you are one of the tournament's organizers.
-        </p>
-        {% if has_organizer_requests %}
-          <a href="{% url 'core:organizer_request_list' %}">Your requests</a>
-        {% endif %}
-        <a class="btn btn-primary" href="{% url 'core:organizer_request_create' %}">Request a tournament</a>
-      {% endif %}
-    </div>
-  </section>
+  {% if cards.yours.count %}
+    {% include "_tournament_group.html" with group=cards.yours title="Your tournaments" gid="yours" %}
+  {% endif %}
+  {% if cards.others.count %}
+    {% include "_tournament_group.html" with group=cards.others title="Tournaments" gid="others" %}
+  {% elif not cards.yours.count %}
+    <div class="panel"><div class="panel-empty">
+      No tournaments to show yet.
+      {% if can_create_tournament %}<a href="{% url 'core:tournament_create' %}">Create one</a>.{% endif %}
+    </div></div>
+  {% endif %}
 
-  <section class="panel" aria-labelledby="start-duties">
-    <div class="panel-head"><div class="panel-title" id="start-duties">Official duties</div></div>
-    <div class="panel-body">
-      {% if request.user.is_authenticated %}
-        <p>Enter results, see your matches and manage your tournaments.</p>
-      {% else %}
-        <p>
-          Organizers, scorekeepers, referees and region admins: sign in to enter
-          results, see your matches and manage your tournaments.
-        </p>
-      {% endif %}
-      {% for pending in pending_requests %}
-        <p class="mb-2" data-pending-request>
-          <span class="pill warn">Waiting for approval</span>
-          Your request to join <strong>{{ pending.tournament.name }}</strong> is waiting for
-          an organizer. You get an email as soon as it is decided.
-        </p>
-      {% endfor %}
-      {% if not request.user.is_authenticated %}
-        <a class="btn btn-primary" href="{{ login_url }}">Sign in</a>
-      {% elif my_upcoming %}
-        <a class="btn" href="#upcoming">Your upcoming matches ↓</a>
-      {% else %}
-        <a class="btn btn-primary" href="#tournaments">Open your tournaments ↓</a>
-        <p class="text-muted mt-2 mb-0">You have no upcoming referee duties{% if pending_requests %} yet{% endif %}.</p>
-      {% endif %}
-    </div>
-  </section>
+  {% if not can_create_tournament %}
+    <p class="home-footnote">
+      Organizing a tournament?
+      <a href="{% url 'core:organizer_request_create' %}">Request one</a>{% if has_organizer_requests %} · <a href="{% url 'core:organizer_request_list' %}">Your requests</a>{% endif %}
+    </p>
+  {% endif %}
 </div>
-
-{% if request.user.is_authenticated and has_my_teams %}
-  <p><a class="btn btn-primary" href="{% url 'core:my_teams' %}">My teams</a></p>
-{% endif %}
-
-{% for line in review_todo %}
-  <div class="panel" data-review-todo>
-    <div class="panel-body d-flex flex-wrap align-items-center gap-3">
-      <a class="btn btn-primary" href="{{ line.url }}">You have {{ line.count }} review{{ line.count|pluralize }} to do{% if line.changed %} &middot; {{ line.changed }} changed{% endif %}</a>
-      <span class="muted">{{ line.tournament.name }}</span>
-    </div>
-  </div>
-{% endfor %}
-
-{% if my_upcoming %}
-  <div class="panel" id="upcoming">
-    <div class="panel-head">
-      <div class="panel-title">Your upcoming matches <span class="muted">· {{ my_upcoming|length }}</span></div>
-    </div>
-    <table class="table table-sm table-borderless linked-rows" aria-label="Your upcoming matches">
-      <thead>
-        <tr><th>When</th><th>Tournament</th><th>Match</th><th>Field</th><th>Role</th></tr>
-      </thead>
-      <tbody>
-        {% for a in my_upcoming %}
-          <tr data-href="{% url 'soccer:match_edit' slug=a.referee.tournament.slug number=a.match.number %}">
-            <td class="mono">{% timezone a.referee.tournament.timezone %}{{ a.match.scheduled_start|date:"Y-m-d H:i" }}{% endtimezone %}</td>
-            <td>{{ a.referee.tournament.name }}</td>
-            <td>
-              <a class="row-link"
-                 href="{% url 'soccer:match_edit' slug=a.referee.tournament.slug number=a.match.number %}">{{ a.match.home_label }}
-              vs
-              {{ a.match.away_label }}</a>
-            </td>
-            <td>{% if a.match.field %}{{ a.match.field.short_name|default:a.match.field.name }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
-            <td>{{ a.get_role_display }}</td>
-          </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-{% endif %}
-
-{% if visible_tournaments %}
-  <div class="panel" id="tournaments">
-    <div class="panel-head">
-      <div class="panel-title">
-        {% if request.user.is_authenticated %}Tournaments{% else %}Public tournaments{% endif %}
-        <span class="muted">· {{ visible_tournaments|length }}</span>
-      </div>
-    </div>
-    <div class="table-wrap">
-    <table class="table table-sm table-borderless" aria-label="Visible tournaments">
-      <thead>
-        <tr><th>Name</th><th>Region</th><th>Dates</th><th>Visibility</th></tr>
-      </thead>
-      <tbody>
-        {% for t in visible_tournaments %}
-          <tr>
-            <td>
-              <a href="{% url 'tournament:dashboard' slug=t.slug %}"
-                 style="color:var(--ink);font-weight:500;text-decoration:none">{{ t.name }}</a>
-              <span class="mono" style="color:var(--mute);margin-left:8px;font-size:11.5px">{{ t.slug }}</span>
-            </td>
-            <td style="color:var(--ink-2)">{{ t.get_region_display }}</td>
-            <td class="mono" style="color:var(--ink-2);font-size:12.5px">
-              {{ t.start_date|date:"Y-m-d" }} → {{ t.end_date|date:"Y-m-d" }}
-            </td>
-            <td>
-              {% if t.is_public %}<span class="pill ok">public</span>{% else %}<span class="pill mute">private</span>{% endif %}
-              {% if t.is_archived %}
-                <span class="pill mute" title="Archived">archived</span>
-              {% endif %}
-              {% if t.pk in pending_tournament_ids %}<span class="pill warn" title="Your request to join is waiting for an organizer">request pending</span>{% endif %}
-            </td>
-          </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-    </div>
-  </div>
-{% elif request.user.is_authenticated %}
-  <div class="panel">
-    <div class="panel-empty">
-      No tournaments visible to you yet.
-      {% if can_create_tournament %}
-        <a href="{{ create_url }}">Create one</a>.
-      {% endif %}
-    </div>
-  </div>
-{% endif %}
 {% endblock %}

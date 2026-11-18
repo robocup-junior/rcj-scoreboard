@@ -25,7 +25,7 @@ from core.forms.tournament import (
     TournamentCreateForm,
     TournamentUpdateForm,
 )
-from core.landing import review_todo_lines
+from core.landing import review_todo_lines, tournament_cards
 from core.mixins import (
     CapabilityRequiredMixin,
     PublicOrMemberMixin,
@@ -48,7 +48,6 @@ from core.scopes import (
     can_create_tournaments,
     reviewable_requests,
     tournaments_editable_by,
-    tournaments_visible_to,
 )
 from core.setup_apply import apply_template
 from core.setup_copy import copy_setup
@@ -61,38 +60,36 @@ from core.volunteer_requests import decidable_requests
 
 
 class HomeView(TemplateView):
-    """``/``: the caller's visible tournaments, upcoming referee duties and a create button."""
+    """``/``: the caller's tasks, then the visible tournaments as cards in two groups."""
 
     template_name = "home.html"
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         user = self.request.user
-        ctx["visible_tournaments"] = tournaments_visible_to(user).order_by("-start_date")[:20]
+        ctx["cards"] = tournament_cards(user)
         ctx["can_create_tournament"] = can_create_tournaments(user)
-        if user.is_authenticated:
-            if ctx["can_create_tournament"]:
-                ctx["requests_to_review"] = reviewable_requests(user).count()
-            else:
-                ctx["has_organizer_requests"] = user.organizer_requests.exists()
-        ctx["my_upcoming"] = []
-        ctx["pending_requests"] = []
+        if not user.is_authenticated:
+            return ctx
+        if ctx["can_create_tournament"]:
+            ctx["requests_to_review"] = reviewable_requests(user).count()
+        else:
+            ctx["has_organizer_requests"] = user.organizer_requests.exists()
         ctx["has_my_teams"] = linked_teams(user).exists()
         ctx["review_todo"] = review_todo_lines(user)
-        if user.is_authenticated:
-            # A request someone has not decided yet stays visible here (W-24).
-            ctx["pending_requests"] = list(
-                user.volunteer_requests.filter(status=VolunteerRequest.Status.PENDING)
-                .select_related("tournament", "join_link")
-                .order_by("-created_at")
+        # A request someone has not decided yet stays visible here (W-24).
+        ctx["pending_requests"] = list(
+            user.volunteer_requests.filter(status=VolunteerRequest.Status.PENDING)
+            .select_related("tournament")
+            .order_by("-created_at")
+        )
+        referee_ids = list(user.referee_records.values_list("pk", flat=True))
+        if referee_ids:
+            upcoming, _unscheduled, _past = partition_assignments(
+                published_assignments(list(referee_assignments_qs(referee_ids)))
             )
-            ctx["pending_tournament_ids"] = {r.tournament_id for r in ctx["pending_requests"]}
-            referee_ids = list(user.referee_records.values_list("pk", flat=True))
-            if referee_ids:
-                upcoming, _unscheduled, _past = partition_assignments(
-                    published_assignments(list(referee_assignments_qs(referee_ids)))
-                )
-                ctx["my_upcoming"] = upcoming
+            ctx["next_match"] = upcoming[0] if upcoming else None
+            ctx["upcoming_count"] = len(upcoming)
         return ctx
 
 

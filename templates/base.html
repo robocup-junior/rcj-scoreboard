@@ -10,6 +10,7 @@
     {# Bootstrap for utility classes only; vendored (see static/vendor/README.md). #}
     <link rel="stylesheet" href="{% static 'vendor/bootstrap/bootstrap.min.css' %}">
     <link rel="stylesheet" href="{% static 'css/rcj-theme.css' %}">
+    <link rel="stylesheet" href="{% static 'css/public.css' %}">
   </head>
   <body>
     <div class="app{% block app_class %}{% if not request.user.is_authenticated %} nosidebar{% endif %}{% endblock %}">

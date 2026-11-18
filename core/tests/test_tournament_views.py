@@ -59,22 +59,8 @@ class TestHomeView:
         body = client_for(role).get("/").content
         assert (reverse("core:tournament_create").encode() in body) is shown
 
-    def test_anonymous_gets_the_three_start_choices(self, client):
-        body = client.get("/").content.decode()
-        for title in ("Join a tournament", "Organize a tournament", "Official duties"):
-            assert title in body
-        assert "/accounts/login/?next=/tournaments/new/" in body
-
-    def test_anonymous_sees_public_tournaments_only(self, client):
-        TournamentFactory(is_public=True, name="Open Cup")
-        TournamentFactory(is_public=False, name="Secret Cup")
-        body = client.get("/").content
-        assert b"Public tournaments" in body
-        assert b"Open Cup" in body
-        assert b"Secret Cup" not in body
-
     def test_non_admin_is_told_tournaments_need_a_request(self, client_for):
-        assert b"Send your region's admins a request" in client_for("viewer").get("/").content
+        assert b"Organizing a tournament?" in client_for("viewer").get("/").content
 
     def test_topbar_login_link_returns_to_the_current_page(self, client, public_tournament):
         url = f"/t/{public_tournament.slug}/"

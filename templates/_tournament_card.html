@@ -1,0 +1,38 @@
+{# One tournament as a card (core.landing.tournament_cards). The whole card is the link. #}
+{% with t=card.tournament %}
+<a class="t-card" href="{% url 'tournament:dashboard' slug=t.slug %}">
+  <span class="t-card-band" aria-hidden="true">
+    {% for sport in card.sports %}<span class="sport-{{ sport.key }}"></span>{% empty %}<span></span>{% endfor %}
+  </span>
+  <span class="t-card-body">
+    <span class="t-card-status">
+      {% if card.status == "live" %}<span class="pill ok t-live">Live now</span>
+      {% elif card.status == "upcoming" %}<span class="pill accent">Upcoming · {% if card.days == 1 %}tomorrow{% else %}in {{ card.days }} days{% endif %}</span>
+      {% else %}<span class="pill mute">Finished</span>{% endif %}
+      {% if t.is_archived %}<span class="pill mute">Archived</span>{% endif %}
+    </span>
+    <span class="t-card-name">
+      {{ t.name }}
+      {% if not t.is_public %}<svg class="t-card-lock" viewBox="0 0 16 16" width="13" height="13" role="img" aria-label="Private"><title>Private</title><path fill="currentColor" d="M5 7V5a3 3 0 0 1 6 0v2h.5A1.5 1.5 0 0 1 13 8.5v5a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 3 13.5v-5A1.5 1.5 0 0 1 4.5 7H5Zm1.5 0h3V5a1.5 1.5 0 0 0-3 0v2Z"/></svg>{% endif %}
+    </span>
+    <span class="t-card-meta">
+      <span class="mono">{% if t.start_date == t.end_date %}{{ t.start_date|date:"j M Y" }}{% elif t.start_date.year == t.end_date.year %}{{ t.start_date|date:"j M" }} – {{ t.end_date|date:"j M Y" }}{% else %}{{ t.start_date|date:"j M Y" }} – {{ t.end_date|date:"j M Y" }}{% endif %}</span>
+      <span aria-hidden="true">·</span>
+      <span>{{ t.get_region_display }}</span>
+    </span>
+    {% if card.sports or card.teams %}
+      <span class="t-card-chips">
+        {% for sport in card.sports %}
+          <span class="t-chip"><span class="t-dot sport-{{ sport.key }}" aria-hidden="true"></span>{{ sport.label }} · {{ sport.leagues }} league{{ sport.leagues|pluralize }}</span>
+        {% endfor %}
+        {% if card.teams %}<span class="t-chip">{{ card.teams }} team{{ card.teams|pluralize }}</span>{% endif %}
+      </span>
+    {% endif %}
+    {% if card.roles %}
+      <span class="t-card-roles">
+        {% for role in card.roles %}<span class="pill">{{ role }}</span>{% endfor %}
+      </span>
+    {% endif %}
+  </span>
+</a>
+{% endwith %}

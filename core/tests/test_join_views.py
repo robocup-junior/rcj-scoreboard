@@ -102,11 +102,6 @@ class TestEntryPage:
         assert f'href="{reverse("accounts:login")}"' in topbar
         assert "next=" not in topbar
 
-    def test_home_page_has_a_join_code_box(self, client):
-        html = client.get("/").content.decode()
-        assert f'action="{ENTRY_URL}"' in html
-        assert 'name="code"' in html
-
 
 class TestJoinPage:
     def test_anonymous_callers_log_in_first_with_next(self, client, code):
