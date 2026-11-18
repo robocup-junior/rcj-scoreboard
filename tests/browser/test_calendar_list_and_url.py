@@ -118,9 +118,11 @@ def test_list_day_tab_shows_only_that_day_and_whole_tournament_shows_every_day(
     def rows(d):
         return [page.locator(f'[data-item="{key}"]') for key in two_days[d]]
 
-    for d in (0, 1):
-        for row in rows(d):
-            expect(row).to_be_visible()
+    # The page opens on one day (the first): the second day's rows wait for its tab.
+    for row in rows(0):
+        expect(row).to_be_visible()
+    for row in rows(1):
+        expect(row).to_be_hidden()
 
     day_tab(page, t, day).click()
     other = 1 - day
