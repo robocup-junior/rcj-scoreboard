@@ -13,6 +13,7 @@ from django.utils import timezone
 
 from core import publish_bar
 from core.roles import Cap
+from core.team_event_models import SEAT_ROWS
 from core.views.calendar_api import _Api, _json
 from soccer.models import Match
 from soccer.published import CHANGED, FIELD_LABELS, changed_fields, snapshot_of
@@ -103,7 +104,7 @@ class CalendarPublishPreviewView(_Api):
             return []
         mine = editable_leagues(self.staff, self.tournament)
         events = self.tournament.team_events.filter(pk__in=event_ids).prefetch_related(
-            "leagues", "teams__league", "staff_referees", "staff_users", "fields"
+            "leagues", "teams__league", "staff_referees", "staff_users", "fields", *SEAT_ROWS
         )
         rows = []
         for e in events.order_by("starts_at", "pk"):

@@ -12,6 +12,7 @@ from django.core.cache import cache
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils.html import escape
 
@@ -263,6 +264,58 @@ def _edit(client, tournament, event, people, name="Talk", audience=("everyone",)
             "person": [person for _role, person in people],
         },
     )
+
+
+def test_published_items_read_their_seats_in_one_query_however_many(host_client, tournament):
+    """Team feed, referee feed, public dashboard and reminder items over items published with
+    real snapshots: the seat rows are read once per page, not per item. (These pages have
+    other per-item reads, e.g. category labels and leagues; they are not about seats.)"""
+    tournament.is_public = True
+    tournament.save(update_fields=["is_public"])
+    league = LeagueFactory(tournament=tournament)
+    team = TeamFactory(league=league)
+    rita = RefereeFactory(tournament=tournament, user=UserFactory())
+    seat = [("referee", f"referee:{rita.pk}")]
+    audience = [f"l:teams:{league.pk}"]
+    team_link = links.get_or_create_link(tournament, "team", team=team)[0]
+    referee_link = links.get_or_create_link(tournament, "referee", referee=rita)[0]
+    dashboard = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+
+    def publish_one(n):
+        response = _add(
+            host_client,
+            tournament,
+            seat,
+            key="interview",
+            audience=audience,
+            name=f"Talk {n}",
+            confirm_overlaps="1",
+        )
+        assert response.status_code == 302
+        set_published(list(TeamEvent.objects.filter(published_at__isnull=True)), "publish")
+
+    def counts():
+        out = []
+        for read in (
+            lambda: feed(team_link),
+            lambda: feed(referee_link),
+            lambda: Client().get(dashboard),
+            lambda: team_event_items(tournament),
+        ):
+            cache.clear()
+            with CaptureQueriesContext(connection) as queries:
+                read()
+            out.append(sum("core_teamevent_staff_" in q["sql"] for q in queries.captured_queries))
+        return out
+
+    publish_one(0)
+    counts()  # warm
+    few = counts()
+    for n in range(1, 6):
+        publish_one(n)
+    assert counts() == few
+    names = {str(e["SUMMARY"]) for e in feed(referee_link)[1]}
+    assert len(names) == 6  # every item reaches its seated referee
 
 
 def test_a_referee_seated_after_publish_has_it_in_their_feed_and_reminders(host_client, tournament):

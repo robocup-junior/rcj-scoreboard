@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 
 from auditlog.models import LogEntry
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Q, prefetch_related_objects
 from django.utils import timezone
 
 from core import audience as audience_module
@@ -1406,6 +1406,10 @@ def discard_texts(event: TeamEvent, tz) -> tuple[str, str]:
             replaces.append(f"{label} {fmt(now[key])}")
             by.append(f"{label} {fmt(snap.get(key))}")
     old = snap.get("audience") or audience_module.seen(event, directory)
+    if seated := event.seat_keys():  # a legacy snapshot's seen audience has today's seats
+        from core.people import without_people
+
+        old = without_people(old, seated)
     if old != now["audience"]:
         replaces.append(f"who it is for: {people(now['audience'])}")
         by.append(f"who it is for: {people(old)}")
@@ -1656,6 +1660,8 @@ def published_view(events) -> list[TeamEvent]:
 
     events = list(events)
     todo = [e for e in events if e.published_snapshot is not None]
+    # The live seats laid over each view (``audience.with_seats``): read once for all.
+    prefetch_related_objects(todo, "teameventuser_set", "teameventreferee_set")
     table_ids = {t for e in todo for t in e.published_snapshot.get("tables", ())}
     tables = Field.objects.in_bulk(table_ids) if table_ids else {}
     links = {

@@ -30,7 +30,7 @@ from core.forms.team_event import AddEventsForm, EditEventForm
 from core.mixins import CapabilityRequiredMixin, archived_response, role_denied_message
 from core.nav import safe_next_url
 from core.roles import Cap
-from core.team_event_models import TeamEvent
+from core.team_event_models import SEAT_ROWS, TeamEvent
 from core.team_events import (
     TeamEventError,
     TeamEventNeedsConfirmation,
@@ -75,7 +75,7 @@ class _EventAccessMixin(CapabilityRequiredMixin):
 
     def event_queryset(self):
         return self.tournament.team_events.prefetch_related(
-            "leagues", "teams__league", "staff_referees", "staff_users", "fields"
+            "leagues", "teams__league", "staff_referees", "staff_users", "fields", *SEAT_ROWS
         )
 
 

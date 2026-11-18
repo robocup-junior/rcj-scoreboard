@@ -60,6 +60,9 @@ INFO = "info"
 KIND_PRESET_SCHEDULING = {"blocked": AVOID, "soft": TRY_TO_AVOID, "info": INFO}
 
 SCHEDULING_VALUES = ("info", "", "try", "avoid")
+#: The seat rows of an item (who runs it, with a role): prefetch them wherever many items'
+#: publish state or published view is read (``TeamEvent.seat_keys``).
+SEAT_ROWS = ("teameventuser_set", "teameventreferee_set")
 SCHEDULING_CHOICES = [
     ("info", "Info only"),
     ("", "Normal"),

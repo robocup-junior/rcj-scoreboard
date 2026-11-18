@@ -34,7 +34,7 @@ from core.concurrency import Stale, check_token
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import Field, Team
 from core.roles import Cap
-from core.team_event_models import TeamEvent
+from core.team_event_models import SEAT_ROWS, TeamEvent
 from core.team_events import (
     TeamEventError,
     TeamEventNeedsConfirmation,
@@ -206,7 +206,9 @@ class CalendarMarksView(_Api):
             raise _BadRequest("Name a calendar item.")
         event = (
             self.tournament.team_events.filter(pk=int(raw))
-            .prefetch_related("leagues", "teams__league", "staff_referees", "staff_users", "fields")
+            .prefetch_related(
+                "leagues", "teams__league", "staff_referees", "staff_users", "fields", *SEAT_ROWS
+            )
             .first()
         )
         if event is None:
@@ -488,7 +490,7 @@ class CalendarPublishView(_Api):
         events = [
             e
             for e in self.tournament.team_events.filter(pk__in=event_ids).prefetch_related(
-                "leagues", "teams__league", "staff_referees", "staff_users", "fields"
+                "leagues", "teams__league", "staff_referees", "staff_users", "fields", *SEAT_ROWS
             )
             if can_edit_event(self.staff, e, editable=editable)
             # In bulk, only the caller's own leagues (a host: any), as the old page did.
@@ -561,7 +563,9 @@ class CalendarEventMoveView(_Api):
         raw = str(body.get("event", ""))
         event = (
             self.tournament.team_events.filter(pk=int(raw))
-            .prefetch_related("leagues", "teams__league", "staff_referees", "staff_users", "fields")
+            .prefetch_related(
+                "leagues", "teams__league", "staff_referees", "staff_users", "fields", *SEAT_ROWS
+            )
             .first()
             if raw.isdigit()
             else None
