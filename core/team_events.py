@@ -37,9 +37,6 @@ audience_team_ids_in = audience_module.team_ids_in
 
 Span = tuple[datetime.datetime, datetime.datetime]
 
-#: A Rescue run stores only its start; it lasts its round's slot length (``RescueRound.
-#: slot_minutes``). A run with no round counts as this long.
-RESCUE_RUN_WINDOW = datetime.timedelta(minutes=12)
 #: The longest a round's slot can be (the model's cap), for the pre-filter on run starts.
 _LONGEST_RUN = datetime.timedelta(minutes=480)
 #: The longest soccer slot the pre-filter allows for; the exact end is checked afterwards.
@@ -508,13 +505,8 @@ def _clash(a_start, a_end, b_start, b_end) -> bool:
 
 
 def run_end(run) -> datetime.datetime:
-    """When a Rescue run ends: its start plus its round's slot length."""
-    window = (
-        datetime.timedelta(minutes=run.round.slot_minutes)
-        if run.round_id is not None
-        else RESCUE_RUN_WINDOW
-    )
-    return run.start_time + window
+    """When a Rescue run ends: its start plus ``RescueRun.length``."""
+    return run.start_time + run.length
 
 
 @dataclass(frozen=True)
@@ -653,7 +645,7 @@ def overlap_warnings(
                 start_time__lt=hi,
             )
             .exclude(status=RescueRun.Status.CANCELLED)
-            .select_related("round")
+            .select_related("round", "map")
         )
         if watched_teams
         else []

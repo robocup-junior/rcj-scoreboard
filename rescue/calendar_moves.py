@@ -13,7 +13,7 @@ what a move would mean, like ``soccer.calendar_moves.evaluate`` does for a match
 * played: a running, scored or signed run moves only with the red confirmation, as a played
   match.
 
-Lengths are ``run_length`` (the round's slot), the same the calendar card shows.
+Lengths are ``RescueRun.length`` (the round's slot), the same the calendar card shows.
 ``commit_run_move`` writes under the tournament lock with the version check; the run's save
 bumps ``version`` and auditlog records the change with the request's actor.
 """
@@ -30,6 +30,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.http import Http404
 
+from core.api_replies import BadRequest, ask_confirm, json_reply, read_confirm, refuse
 from core.archive import TournamentArchived, lock_tournament
 from core.calendar_feed import Mover, register_mover
 from core.concurrency import Stale, check_token
@@ -37,8 +38,6 @@ from core.mixins import archived_response
 from core.models import Field
 from core.roles import Cap
 from core.team_events import events_overlapping, field_event_spans, seats_overlapping
-from core.views.calendar_api import BadRequest, ask_confirm, json_reply, read_confirm, refuse
-from rescue.calendar_feed import run_length
 from rescue.models import RescueRun, RunPerson
 
 LOCATION = "run_location_busy"
@@ -87,7 +86,7 @@ def _other_runs(tournament, start, end, exclude):
         .exclude(pk__in=list(exclude))
         .select_related("team", "field", "map", "round")
     )
-    return [r for r in rows if r.start_time + run_length(r) > start]
+    return [r for r in rows if r.start_time + r.length > start]
 
 
 def _matches(tournament, start, end):
@@ -126,7 +125,7 @@ def evaluate_run_move(run, start, location, *, moving=()) -> RunVerdict:
         name = location.name if location is not None else "That location"
         verdict.refused.append(f"{name} is not a rescue field {league.abbrev} may use.")
         return verdict
-    end = start + run_length(run)
+    end = start + run.length
     when = f"{_hhmm(start, tz)}-{_hhmm(end, tz)}"
     others = _other_runs(tournament, start, end, {run.pk, *moving})
     matches = _matches(tournament, start, end)

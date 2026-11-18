@@ -22,10 +22,20 @@ import json
 import zoneinfo
 
 from django.db import transaction
-from django.http import Http404, JsonResponse
+from django.http import Http404
 from django.views import View
 
 from core import calendar_feed, event_plan, publish_notice, reminders_describe
+from core.api_replies import (
+    BadRequest,
+    StaleRefusal,
+    accepted_keys,
+    ask_confirm,
+    json_reply,
+    read_confirm,
+    refuse,
+    strong_confirmed,
+)
 from core.archive import TournamentArchived, lock_tournament
 from core.calendar_moves import event_marks, move_event
 from core.calendar_page import build_calendar_data, event_days
@@ -54,12 +64,6 @@ PUBLISH_LABELS = {
     publishing.UNPUBLISH: "Made internal",
     publishing.REPUBLISH: "Republished",
 }
-
-
-def json_reply(payload, status=200):
-    response = JsonResponse(payload, status=status)
-    response["Cache-Control"] = "no-store"
-    return response
 
 
 class _Api(CapabilityRequiredMixin, View):
@@ -132,7 +136,7 @@ class _Api(CapabilityRequiredMixin, View):
     def dispatch(self, request, *args, **kwargs):
         try:
             return super().dispatch(request, *args, **kwargs)
-        except (Stale, _StaleRefusal) as exc:
+        except (Stale, StaleRefusal) as exc:
             return json_reply(
                 {
                     "stale": True,
@@ -143,10 +147,6 @@ class _Api(CapabilityRequiredMixin, View):
             )
         except BadRequest as exc:
             return json_reply({"error": str(exc), "errors": [str(exc)]}, 400)
-
-
-class BadRequest(Exception):
-    pass
 
 
 class CalendarDataView(_Api):
@@ -221,65 +221,6 @@ class CalendarMarksView(_Api):
         if event is None:
             raise Http404
         return event
-
-
-def read_confirm(body) -> dict:
-    confirm = body.get("confirm") or {}
-    if not isinstance(confirm, dict):
-        raise BadRequest("confirm must be an object.")
-    kinds = confirm.get("kinds") or []
-    return {
-        "kinds": frozenset(k for k in kinds if isinstance(k, str)),
-        "accepted": frozenset(k for k in (confirm.get("accepted") or []) if isinstance(k, str)),
-        "faded": bool(confirm.get("faded")),
-        "swap": bool(confirm.get("swap")),
-        "leagues": bool(confirm.get("leagues")),
-        "overlaps": bool(confirm.get("overlaps")),
-        "referees": confirm["referees"] if type(confirm.get("referees")) is int else None,
-    }
-
-
-def accepted_keys(verdict) -> list[str]:
-    """The red clashes a verdict shows, as ``"<match pk>:<kind>"`` (what the user is asked about)."""
-    return sorted(f"{pk}:{kind}" for pk, kind in verdict.accepted)
-
-
-def strong_confirmed(verdict, confirm) -> bool:
-    """Red needs the strong confirmation for exactly the clashes the user was shown: one that
-    appeared after the question was asked asks again (the same per-kind rule as the amber ones)."""
-    return set(accepted_keys(verdict)) <= confirm["accepted"]
-
-
-def ask_confirm(
-    lines, *, strong=False, kinds=(), faded=False, swap=False, accepted=(), referees=None
-):
-    return json_reply(
-        {
-            "referees": referees,
-            "needs_confirm": True,
-            "strong": strong,
-            "faded": faded,
-            "swap": swap,
-            "kinds": sorted(kinds),
-            "accepted": list(accepted),
-            "warnings": lines,
-        },
-        409,
-    )
-
-
-class _StaleRefusal(Exception):
-    """A service refused as stale (a change between the token check and the lock): answered like
-    ``Stale``, with ``message`` and ``state``."""
-
-
-def refuse(errors, *, stale=False):
-    if stale:
-        raise _StaleRefusal(errors[0] if errors else "Someone changed this. Nothing was saved.")
-    return json_reply(
-        {"error": errors[0] if errors else "Refused.", "errors": list(errors), "stale": stale},
-        409 if stale else 400,
-    )
 
 
 class CalendarMoveView(_Api):

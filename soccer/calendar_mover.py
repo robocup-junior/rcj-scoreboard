@@ -12,10 +12,7 @@ from __future__ import annotations
 import datetime
 import zoneinfo
 
-from core.calendar_feed import Mover, register_mover
-from core.concurrency import check_token
-from core.models import Field
-from core.views.calendar_api import (
+from core.api_replies import (
     BadRequest,
     accepted_keys,
     ask_confirm,
@@ -24,6 +21,9 @@ from core.views.calendar_api import (
     refuse,
     strong_confirmed,
 )
+from core.calendar_feed import Mover, register_mover
+from core.concurrency import check_token
+from core.models import Field
 from soccer import calendar_moves
 from soccer import warnings as registry
 from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, change_schedule

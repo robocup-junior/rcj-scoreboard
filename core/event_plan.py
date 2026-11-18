@@ -161,11 +161,17 @@ def _busy(tournament, team_ids, table_ids):
                 teams[team_id].append(span)
         if match.field_id in tables:
             tables[match.field_id].append(span)
-    for run in RescueRun.objects.filter(
-        stage__league__tournament=tournament, team_id__in=list(team_ids), start_time__isnull=False
-    ).exclude(status=RescueRun.Status.CANCELLED):
-        from core.team_events import run_end
+    from core.team_events import run_end
 
+    for run in (
+        RescueRun.objects.filter(
+            stage__league__tournament=tournament,
+            team_id__in=list(team_ids),
+            start_time__isnull=False,
+        )
+        .exclude(status=RescueRun.Status.CANCELLED)
+        .select_related("round", "map")
+    ):
         teams[run.team_id].append((run.start_time, run_end(run)))
     for team_id, spans in team_event_intervals(tournament, team_ids).items():
         teams.setdefault(team_id, []).extend(spans)

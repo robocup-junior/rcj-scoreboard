@@ -224,9 +224,15 @@ def test_selected_runs_shift_together_after_the_question(host_client, w):
     assert starts == {w.run.pk: at(w.t, 9, 30), w.other.pk: at(w.t, 10, 30)}
 
 
-def test_a_run_and_an_interview_side_by_side_warn_the_same_both_ways(host_client, w):
-    """One run length everywhere: the round's slot (20 min here), not the map's duration."""
-    w.run.round = RescueRoundFactory(tournament=w.t, slot_minutes=20)
+@pytest.mark.parametrize("length_from", ["round slot", "map, no round"])
+def test_a_run_and_an_interview_side_by_side_warn_the_same_both_ways(host_client, w, length_from):
+    """One run length everywhere (``RescueRun.length``): the round's slot, or with no round the
+    map's duration; either way 15 minutes here, so an interview at 10:12 clashes."""
+    if length_from == "round slot":
+        w.run.round = RescueRoundFactory(tournament=w.t, slot_minutes=15)
+    else:
+        w.run.map.duration_seconds = 15 * 60
+        w.run.map.save()
     w.run.save()
     w.run.refresh_from_db()
     interview = TeamEvent.objects.create(
@@ -257,6 +263,33 @@ def test_the_card_is_as_long_as_the_round_slot(host, w):
     w.run.round = RescueRoundFactory(tournament=w.t, slot_minutes=20)
     w.run.save()
     assert shown(host, w.t, w.run)["dur"] == 20
+
+
+def _stale(run):
+    """A run whose shown version is one behind: someone saved it since the page loaded."""
+    shown_version = run.version
+    run.comment = "changed elsewhere"
+    run.save()
+    run.version = shown_version
+    return run
+
+
+def test_a_stale_run_unplace_is_a_409_with_the_state(host_client, w):
+    run = _stale(w.run)
+    body = {"kind": "run", "id": run.pk, "version": run.version}
+    r = post(host_client, w.t, "calendar_unplace", body)
+    assert r.status_code == 409 and r.json()["stale"] and "state" in r.json()
+    run.refresh_from_db()
+    assert run.start_time == at(w.t, 9)
+
+
+def test_a_stale_run_shift_is_a_409_with_the_state(host_client, w):
+    run = _stale(w.run)
+    body = {"kind": "run", "runs": [{"id": run.pk, "version": run.version}], "minutes": 30}
+    r = post(host_client, w.t, "calendar_shift", body)
+    assert r.status_code == 409 and r.json()["stale"] and "state" in r.json()
+    run.refresh_from_db()
+    assert run.start_time == at(w.t, 9)
 
 
 def test_a_cancelled_run_is_refused_and_not_draggable(host_client, host, w):

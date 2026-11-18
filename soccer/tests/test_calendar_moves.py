@@ -843,6 +843,15 @@ def test_a_selection_drag_marks_each_match_before_the_drop(host_client, w):
     assert clear.json()["levels"][str(w.o.pk)] in ("ok", "amber")
 
 
+def test_a_selection_drag_with_a_stale_version_is_a_conflict_with_the_state(host_client, w):
+    body = shift_body(w, [w.o], 25)
+    body["matches"][0]["version"] -= 1
+    r = post(host_client, api("calendar_shift", w.t), body)
+    assert r.status_code == 409 and r.json()["stale"] and "state" in r.json()
+    w.o.refresh_from_db()
+    assert w.o.scheduled_start == at(w.t, 9)
+
+
 def test_a_red_selection_drag_needs_the_stronger_confirmation(host_client, w):
     url = api("calendar_shift", w.t)
     body = shift_body(w, [w.m], 50)

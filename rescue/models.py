@@ -13,6 +13,7 @@ Scope decisions (see the CMS migration plan, Phase 3a, Decisions D2/D3):
   stage is the natural owner of its maps in the target model.
 """
 
+import datetime
 import secrets
 
 from django.conf import settings
@@ -255,6 +256,23 @@ class RescueRun(models.Model):
     def time_display(self):
         minutes, seconds = divmod(self.time_seconds, 60)
         return f"{minutes:02d}:{seconds:02d}"
+
+    #: A run with no round and no map still holds its field for a while.
+    MIN_LENGTH = datetime.timedelta(minutes=10)
+    DEFAULT_LENGTH = datetime.timedelta(minutes=8)
+
+    @property
+    def length(self) -> datetime.timedelta:
+        """How long the run holds its field, team and judge: its round's slot ("Run length" on
+        the round form); with no round, its map's duration (at least ``MIN_LENGTH``). The one
+        rule for the calendar card, the move checks, clashes with calendar items and the team
+        schedule. Select ``round`` and ``map`` with the run."""
+        if self.round_id is not None:
+            return datetime.timedelta(minutes=self.round.slot_minutes)
+        seconds = self.map.duration_seconds if self.map_id else None
+        return max(
+            self.MIN_LENGTH, datetime.timedelta(seconds=seconds) if seconds else self.DEFAULT_LENGTH
+        )
 
     #: Statuses of a run that has not been played; such runs are not ranked.
     UNPLAYED_STATUSES = (Status.PENDING, Status.READY)

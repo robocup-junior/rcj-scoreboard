@@ -8,26 +8,10 @@ while the tournament is not archived; to that caller a run with no start waits i
 
 from __future__ import annotations
 
-import datetime
-
 from core import people
 from core.calendar_feed import FeedContext, minutes, register
 from core.roles import Cap
 from rescue.models import RescueRun
-
-# A run with no round and no map still holds its field for a while.
-MIN_RUN = datetime.timedelta(minutes=10)
-DEFAULT_RUN = datetime.timedelta(minutes=8)
-
-
-def run_length(run) -> datetime.timedelta:
-    """How long a run holds its field, team and judge: its round's slot ("Run length" on the
-    round form); a run with no round falls back to its map's duration (at least ``MIN_RUN``).
-    The calendar card and the move checks (``rescue.calendar_moves``) both use this."""
-    if run.round_id is not None:
-        return datetime.timedelta(minutes=run.round.slot_minutes)
-    seconds = run.map.duration_seconds if run.map_id else None
-    return max(MIN_RUN, datetime.timedelta(seconds=seconds) if seconds else DEFAULT_RUN)
 
 
 class RescueFeed:
@@ -70,7 +54,7 @@ class RescueFeed:
                 "url": ctx.url(
                     "rescue:stage_runs", abbrev=run.stage.league.abbrev, pk=run.stage_id
                 ),
-                "dur": int(run_length(run).total_seconds() // 60),
+                "dur": int(run.length.total_seconds() // 60),
                 "people": ctx.people(people.RUN_NEEDS, seated.get(run.pk, [])),
             }
             if run.start_time is None:

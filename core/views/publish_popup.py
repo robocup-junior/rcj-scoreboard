@@ -12,9 +12,10 @@ import zoneinfo
 from django.utils import timezone
 
 from core import publish_bar
+from core.api_replies import json_reply
 from core.roles import Cap
 from core.team_event_models import SEAT_ROWS
-from core.views.calendar_api import _Api, json_reply
+from core.views.calendar_api import _Api
 from soccer.models import Match
 from soccer.published import CHANGED, FIELD_LABELS, changed_fields, snapshot_of
 

@@ -17,10 +17,11 @@ from django.db import transaction
 
 from core import reminders
 from core import reminders_describe as rd
+from core.api_replies import BadRequest, json_reply
 from core.archive import lock_tournament
 from core.archive_views import archived_response
 from core.roles import Cap
-from core.views.calendar_api import BadRequest, _Api, json_reply
+from core.views.calendar_api import _Api
 
 
 class SetupRemindersView(_Api):
