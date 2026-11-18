@@ -7,6 +7,7 @@ from django.utils import timezone
 
 from core.audit import audit_context
 from core.models import League, StaffGrant, Tournament, User
+from core.roles import interviewer_role
 from interviews.assign import apply_proposal, build_proposal
 from interviews.models import Interview, InterviewQuestion, InterviewScore, InterviewTemplate
 from interviews.templates_lib import add_interview
@@ -77,7 +78,7 @@ class Command(BaseCommand):
                 user.set_unusable_password()
                 user.save()
             StaffGrant.objects.get_or_create(
-                user=user, tournament=tournament, role=f"{sport}.interviewer"
+                user=user, tournament=tournament, role=interviewer_role(sport)
             )
 
     @staticmethod

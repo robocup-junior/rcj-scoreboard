@@ -1,9 +1,10 @@
 """Assigning interviewers to a league's teams: "Assign" spreads the sport's interviewers so that
 every team gets ``interviewers_per_team`` different ones (``documents.auto_assign.plan``).
 
-Who may interview a team: holders of the sport's interviewer or committee role in the
-tournament, unless they have a conflict of interest with the team (``documents.conflicts``, the
-tournament's switches shared with documents) or declared one on its score.
+Who "Assign" spreads: holders of the sport's interviewer role in the tournament; the sport's
+committee may also be added by hand. Nobody is assigned a team they have a conflict of interest
+with (``documents.conflicts``, the tournament's switches shared with documents) or declared one on
+its score.
 """
 
 from dataclasses import dataclass
@@ -12,6 +13,7 @@ from django.db import transaction
 
 from core.audit import audit_context
 from core.models import StaffGrant, User
+from core.roles import interviewer_role
 from documents.auto_assign import Candidate, plan
 from documents.conflicts import conflict_reasons
 from interviews.models import InterviewAssignment, InterviewScore
@@ -28,9 +30,12 @@ def _declared_conflicts(interview) -> dict[int, set[int]]:
     return declared
 
 
-def _interviewers(league):
-    """The users holding the sport's interviewer or committee role in the league's tournament."""
-    roles = (f"{league.league_type}.interviewer", f"{league.league_type}.committee")
+def _interviewers(league, *, by_hand=False):
+    """The users holding the sport's interviewer role in the league's tournament, and with
+    ``by_hand`` also its committee role."""
+    roles = [interviewer_role(league.league_type)]
+    if by_hand:
+        roles.append(f"{league.league_type}.committee")
     return list(
         User.objects.filter(
             pk__in=StaffGrant.objects.filter(
@@ -40,29 +45,24 @@ def _interviewers(league):
     )
 
 
-def eligible_interviewers(interview) -> dict:
-    """``{user: {team pk}}``: every interviewer of the sport and the teams of the league they
-    may interview (no conflict of interest found, none declared)."""
+def eligible_interviewers(interview, *, by_hand=False) -> dict:
+    """``{user: {team pk}}``: every interviewer of the sport (with ``by_hand`` also its
+    committee) and the teams of the league they may interview (no conflict of interest found,
+    none declared)."""
     league = interview.league
     teams = list(league.teams.all())
     declared = _declared_conflicts(interview)
     eligible = {}
-    for user in _interviewers(league):
+    for user in _interviewers(league, by_hand=by_hand):
         conflicted = set(conflict_reasons(user, league, teams)) | declared.get(user.pk, set())
         eligible[user] = {team.pk for team in teams if team.pk not in conflicted}
     return eligible
 
 
 @dataclass
-class ShortTeam:
-    team: object
-    have: int  # interviewers after the proposal
-
-
-@dataclass
 class Proposal:
     pairs: list  # (team, user) the proposal adds
-    short: list  # ShortTeam: teams still below interviewers_per_team
+    short: list  # teams still below interviewers_per_team
 
 
 def build_proposal(interview) -> Proposal:
@@ -99,10 +99,7 @@ def build_proposal(interview) -> Proposal:
     user_by_pk = {u.pk: u for u in eligible}
     return Proposal(
         pairs=[(team_by_pk[t], user_by_pk[u]) for t, u in result.assignments],
-        short=[
-            ShortTeam(team=team_by_pk[t], have=target - missing)
-            for t, missing in result.short.items()
-        ],
+        short=[team_by_pk[t] for t in result.short],
     )
 
 

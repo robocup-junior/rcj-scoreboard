@@ -274,3 +274,9 @@ REVIEWER_ROLES: dict[str, str] = {
 }
 REVIEWER_ROLE_KEYS = frozenset(REVIEWER_ROLES.values())
 REVIEWER_CAPS = frozenset({Cap.DOCS_REVIEW})  # what a reviewer row grants in its league
+
+
+def interviewer_role(sport: str) -> str:
+    """The sport's interviewer role (soccer and rescue have one): who "Assign" spreads, who the
+    "no interviewers" to-do counts, who lands on My interviews."""
+    return f"{sport}.interviewer"

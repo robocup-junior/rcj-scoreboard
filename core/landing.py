@@ -4,14 +4,12 @@ from django.conf import settings
 from django.urls import reverse
 
 from core.models import StaffGrant, TournamentMembership
-from core.roles import REVIEWER_ROLE_KEYS, ROLES, Cap
+from core.roles import REVIEWER_ROLE_KEYS, Sport, interviewer_role
 from core.scopes import can_create_tournaments
 from core.team_contacts import linked_teams
 
 #: The roles that only score interviews (``soccer.interviewer``, ``rescue.interviewer``).
-INTERVIEWER_ROLE_KEYS = frozenset(
-    key for key, role in ROLES.items() if role.caps == {Cap.INTERVIEW_SCORE}
-)
+INTERVIEWER_ROLE_KEYS = frozenset(interviewer_role(s) for s in (Sport.SOCCER, Sport.RESCUE))
 
 
 def post_login_url(user) -> str:

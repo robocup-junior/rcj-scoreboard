@@ -55,7 +55,7 @@
       </table>
     </div>
     {% else %}{% card_empty "No teams in this league yet." %}{% endif %}
-    {% if card.interviewers and card.rows and not tournament.is_archived %}
+    {% if card.by_hand and card.rows and not tournament.is_archived %}
       <h3 class="h6 mt-3">Add by hand</h3>
       <form method="post" class="row g-2 align-items-start">{% csrf_token %}
         <input type="hidden" name="action" value="add">

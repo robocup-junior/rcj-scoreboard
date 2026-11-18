@@ -11,7 +11,7 @@ from django.db.models import Count, Exists, OuterRef
 from django.urls import reverse
 
 from core.models import League, StaffGrant, Team
-from core.roles import Cap
+from core.roles import Cap, interviewer_role
 from core.todo import PHASE_SETUP, TodoContext, TodoItem
 from interviews.models import Interview, InterviewBlock
 
@@ -20,7 +20,7 @@ from interviews.models import Interview, InterviewBlock
 class LeagueInterview:
     interview: Interview
     has_rubric: bool
-    #: Holders of the sport's interviewer or committee role (who "Assign" spreads).
+    #: Holders of the sport's interviewer role (who "Assign" spreads).
     interviewers: int
     #: Teams with fewer assignments than ``interviewers_per_team``.
     short: int
@@ -39,11 +39,7 @@ def load(ctx: TodoContext) -> dict[int, LeagueInterview]:
     holders: dict[str, set[int]] = {}
     for role, user_id in StaffGrant.objects.filter(
         tournament=ctx.tournament,
-        role__in=[
-            f"{sport}.{kind}"
-            for sport in League.Type.values
-            for kind in ("interviewer", "committee")
-        ],
+        role__in=[interviewer_role(sport) for sport in League.Type.values],
     ).values_list("role", "user_id"):
         holders.setdefault(role.split(".")[0], set()).add(user_id)
     teams = list(

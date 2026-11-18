@@ -51,7 +51,7 @@ class AssignmentsView(
                     .order_by("interviewer__first_name", "interviewer__last_name")
                 ):
                     assigned.setdefault(row.team_id, []).append(row)
-                interviewers = list(eligible_interviewers(interview))
+                by_hand = list(eligible_interviewers(interview, by_hand=True))
                 card.update(
                     rows=[
                         {
@@ -62,9 +62,10 @@ class AssignmentsView(
                         }
                         for team in teams
                     ],
-                    interviewers=interviewers,
+                    interviewers=list(eligible_interviewers(interview)),
+                    by_hand=by_hand,
                     form=AssignForm(
-                        league=league, interviewers=interviewers, auto_id=f"a{league.pk}-%s"
+                        league=league, interviewers=by_hand, auto_id=f"a{league.pk}-%s"
                     ),
                 )
             cards.append(card)
@@ -94,19 +95,23 @@ class AssignmentsView(
             request, f"Assigned {created} interviewer{'s' if created != 1 else ''} in {abbrev}."
         )
         if proposal.short:
-            names = ", ".join(short.team.name for short in proposal.short)
+            many = len(proposal.short) != 1
+            need = interview.interviewers_per_team
+            names = ", ".join(team.name for team in proposal.short)
             messages.warning(
                 request,
-                f"{len(proposal.short)} team(s) have fewer than "
-                f"{interview.interviewers_per_team} interviewers: {names}. Give more people the "
-                "Interviewer role, or assign by hand.",
+                f"{len(proposal.short)} team{'s' if many else ''} {'have' if many else 'has'} "
+                f"fewer than {need} interviewer{'s' if need != 1 else ''}: {names}. Give more "
+                "people the Interviewer role, or assign by hand.",
             )
         return self.back(interview)
 
     def _add(self, request, interview):
         league = interview.league
         form = AssignForm(
-            request.POST, league=league, interviewers=list(eligible_interviewers(interview))
+            request.POST,
+            league=league,
+            interviewers=list(eligible_interviewers(interview, by_hand=True)),
         )
         if not form.is_valid():
             messages.error(request, "; ".join(e for errs in form.errors.values() for e in errs))
