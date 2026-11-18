@@ -6,6 +6,7 @@ from django import forms
 from core.models import League, Team, User
 from core.widgets import PickList
 from interviews.models import SETTING_FIELDS, Interview, InterviewTemplate
+from interviews.nav import HUB_SPORTS
 
 LABELS = {
     "name": "Name",
@@ -76,12 +77,9 @@ class TemplateForm(_SettingsForm):
 
 
 def audience_choices(sports) -> list[tuple[str, str]]:
-    """ "Everyone" and the interview sports; only ``sports`` when given (a committee files under
-    its own sports)."""
-    from interviews.nav import HUB_SPORTS
-
-    everyone = [("", "Everyone")] if sports is None else []
-    return everyone + [
+    """ "Everyone" and the interview sports (only ``sports`` when given: a committee files
+    under its own sports)."""
+    return [("", "Everyone")] + [
         (sport.value, sport.label) for sport in HUB_SPORTS if sports is None or sport in sports
     ]
 

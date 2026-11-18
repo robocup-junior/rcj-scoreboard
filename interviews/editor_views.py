@@ -119,20 +119,21 @@ class InterviewEditView(TournamentLockedPostMixin, EditorMixin, InterviewsScopeM
 
 class _TournamentTemplates:
     """The tournament's templates the caller may see and edit: hosts every one, a committee
-    those of its sports (everyone's are the hosts', as for document templates)."""
+    everyone's and those of its sports. Editing one never changes an interview, so a template
+    for everyone is shared by the committees."""
 
     def form_sports(self):
         return None if self.staff.everything else set(self.configured_sports())
 
-    def own_templates(self):
-        qs = InterviewTemplate.objects.filter(tournament=self.tournament)
-        sports = self.form_sports()
-        return qs if sports is None else qs.filter(audience__in=sports)
-
-    def library(self):
-        qs = InterviewTemplate.objects.filter(tournament__isnull=True)
+    def _for_caller(self, qs):
         sports = self.form_sports()
         return qs if sports is None else qs.filter(audience__in=["", *sports])
+
+    def own_templates(self):
+        return self._for_caller(InterviewTemplate.objects.filter(tournament=self.tournament))
+
+    def library(self):
+        return self._for_caller(InterviewTemplate.objects.filter(tournament__isnull=True))
 
     def template(self, pk):
         found = self.own_templates().filter(pk=pk).first()

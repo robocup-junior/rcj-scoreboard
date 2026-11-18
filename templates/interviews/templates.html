@@ -50,6 +50,7 @@
 {% endcard %}
 
 {% card title="Library" count=library|length flush=True %}
+  {% if is_site_admin %}{% card_actions %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'interviews:library' %}">Open the site library</a>{% endcard_actions %}{% endif %}
   <p class="card-intro">Templates are starting points. Copy a library template to this tournament, edit the copy, and add interviews from it. Editing a library template never changes a copy, and editing a copy never changes an interview. "Update from library" in a copy's editor pulls the new version in.</p>
   {% if library %}
   <div class="table-wrap">

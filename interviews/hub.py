@@ -25,7 +25,7 @@ from core.saved_filters import (
 from core.scopes import leagues_for
 from core.ui import tab_items
 from documents.rubric import points_line
-from interviews.models import Interview, InterviewTemplate
+from interviews.models import Interview, InterviewAssignment, InterviewTemplate
 from interviews.nav import HUB_SPORTS, INTERVIEW_TABS, STATUS_LIST
 from interviews.scoring import interview_max_points
 from interviews.status import progress, team_rows
@@ -149,6 +149,15 @@ class HubView(InterviewsTabMixin, TemplateView):
             rows=rows,
             add_url=self.url("interviews:interview_add"),
             templates_url=self.url("interviews:templates"),
+            # An organizer who also interviews: the sidebar hides My interviews for a sport
+            # they configure, so the page links it.
+            my_interviews_url=reverse(
+                "interviews:my_interviews", kwargs={"slug": self.tournament.slug}
+            )
+            if InterviewAssignment.objects.filter(
+                interviewer=self.request.user, interview__league__tournament=self.tournament
+            ).exists()
+            else "",
         )
         return ctx
 

@@ -3,6 +3,7 @@
 {# The Interviews tab (interviews.hub.HubView): a card per league with its interview, settings and scoring progress, or "Add interview" from one of the tournament's templates. #}
 {% block page_title %}Interviews · {% endblock %}
 {% block tournament_heading %}Interviews{% endblock %}
+{% block tournament_actions %}{% if my_interviews_url %}<a class="btn btn-outline-secondary" href="{{ my_interviews_url }}">My interviews</a>{% endif %}{% endblock %}
 
 {% block tournament_content %}
 {% page_tabs tabs label="Interviews" %}
