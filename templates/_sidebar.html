@@ -102,6 +102,11 @@
       <span class="icon">▢</span><span>My inspections</span>
     </a>
   {% endif %}
+  {% if nav_my_interviews_url %}
+    <a class="side-item{% if nav_section_key == 'my_interviews' %} active{% endif %}" href="{{ nav_my_interviews_url }}">
+      <span class="icon">✎</span><span>My interviews</span>
+    </a>
+  {% endif %}
 
   {% if nav_sports and nav_is_staff %}
     <div class="side-sep"></div>
@@ -185,6 +190,9 @@
   </a>
   <a class="side-item{% if view_name == 'inspection:library' or view_name == 'inspection:library_edit' %} active{% endif %}" href="{% url 'inspection:library' %}">
     <span class="icon">✓</span><span>Checklist templates</span>
+  </a>
+  <a class="side-item{% if view_name == 'interviews:library' or view_name == 'interviews:library_edit' %} active{% endif %}" href="{% url 'interviews:library' %}">
+    <span class="icon">🎤</span><span>Interview templates</span>
   </a>
 {% endif %}
 {% endwith %}

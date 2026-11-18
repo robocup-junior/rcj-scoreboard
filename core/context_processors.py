@@ -60,6 +60,7 @@ _EMPTY_NAV = {
     "nav_my_matches_url": None,
     "nav_my_reviews_url": None,
     "nav_my_inspections_url": None,
+    "nav_my_interviews_url": None,
     "nav_filtered_lists": frozenset(),
     # Which sidebar section the current page belongs to (core.nav_sections).
     "nav_section_key": None,
@@ -141,6 +142,21 @@ def my_inspections_url(snapshot, slug) -> str | None:
         return None
     query = {"due": 1, **({"sport": sports[0]} if len(sports) == 1 else {})}
     return f"{reverse('inspection:hub', kwargs={'slug': slug})}?{urlencode(query)}"
+
+
+def my_interviews_url(snapshot, slug) -> str | None:
+    """The sidebar's "My interviews", for someone who scores interviews in a sport whose
+    interviews they do not set up (the committee and host reach it through the Interviews
+    tool)."""
+    configuring = sports_holding(snapshot, (Cap.INTERVIEWS_CONFIGURE,))
+    sports = [
+        sport
+        for sport in sports_holding(snapshot, (Cap.INTERVIEW_SCORE,))
+        if sport not in configuring
+    ]
+    if snapshot.everything or not sports:
+        return None
+    return reverse("interviews:my_interviews", kwargs={"slug": slug})
 
 
 def _tournament_context(user, slug, is_region_admin, request, match):
@@ -232,6 +248,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
             reverse("documents:my_reviews", kwargs={"slug": slug}) if is_reviewer else None
         ),
         "nav_my_inspections_url": my_inspections_url(snapshot, slug),
+        "nav_my_interviews_url": my_interviews_url(snapshot, slug),
         "nav_filtered_lists": filtered_lists,
         "nav_draft_count": draft_count(user, slug, snapshot),
     }

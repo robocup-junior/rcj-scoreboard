@@ -25,7 +25,7 @@ from core.forms.tournament import (
     TournamentCreateForm,
     TournamentUpdateForm,
 )
-from core.landing import review_todo_lines
+from core.landing import interview_todo_lines, review_todo_lines
 from core.mixins import (
     CapabilityRequiredMixin,
     PublicOrMemberMixin,
@@ -79,6 +79,7 @@ class HomeView(TemplateView):
         ctx["pending_requests"] = []
         ctx["has_my_teams"] = linked_teams(user).exists()
         ctx["review_todo"] = review_todo_lines(user)
+        ctx["interview_todo"] = interview_todo_lines(user)
         if user.is_authenticated:
             # A request someone has not decided yet stays visible here (W-24).
             ctx["pending_requests"] = list(

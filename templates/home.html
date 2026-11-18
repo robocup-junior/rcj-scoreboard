@@ -128,6 +128,14 @@
     </div>
   </div>
 {% endfor %}
+{% for line in interview_todo %}
+  <div class="panel" data-interview-todo>
+    <div class="panel-body d-flex flex-wrap align-items-center gap-3">
+      <a class="btn btn-primary" href="{{ line.url }}">You have {{ line.count }} team{{ line.count|pluralize }} to interview</a>
+      <span class="muted">{{ line.tournament.name }}</span>
+    </div>
+  </div>
+{% endfor %}
 
 {% if my_upcoming %}
   <div class="panel" id="upcoming">
