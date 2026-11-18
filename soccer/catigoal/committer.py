@@ -345,7 +345,8 @@ def commit_plan(plan, params, *, actor):
         if clash is not None:
             raise ImportConflict(
                 f"The field {pv.name!r} has the name of a location in "
-                f"{clash.get_group_display()}; rename that location and import again."
+                f"{clash.get_group_display()}; rename that location on {clash.rename_page} "
+                "and import again."
             )
         field_by_name[pv.name], _ = Field.objects.get_or_create(
             tournament=tournament,

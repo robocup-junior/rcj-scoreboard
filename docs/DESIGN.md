@@ -310,7 +310,8 @@ One calendar for every sport (`templates/calendar/_component.html`, `static/js/c
 - **Toolbar**: one row. Rarely used tools sit behind the `⋯` menu. Selection actions (Unplace, Unselect all, ...) appear only while something is selected.
 - **Columns**: "Show by" picks Location, People or Team. By location, columns are grouped under their location group (Soccer fields, Rescue fields, Rooms, Other locations).
 - **Card**: a color bar by kind (match, run, calendar item); time and code; the teams; a people line whose label comes from the data (Referees, Judges, Interviewers ...), with an amber `?` for each missing seat.
-- **Venue-wide calendar items** (lunch, ceremonies) are bands across the columns; their label never covers a card.
+- **Venue-wide calendar items** (lunch, blocked, soft block, note) and items without a location are bands across the columns of their leagues' location groups (a whole-competition item: every column); a venue-wide item with a location names it in the band label, which never covers a card.
+- **Locations**: rooms and other locations are renamed and deleted on the tournament Fields page; a location still used by a calendar item, match or run is not deleted.
 - **Default view**: one day.
 
 ---

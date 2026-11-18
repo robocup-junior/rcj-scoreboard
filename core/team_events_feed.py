@@ -13,6 +13,7 @@ import datetime
 from core import people
 from core.calendar_feed import FeedContext, minutes, register
 from core.event_categories import categories_of
+from core.models import Field
 from core.roles import Cap
 from core.team_event_models import TeamEvent
 from core.team_events import (
@@ -119,6 +120,7 @@ class TeamEventsFeed:
         shown = [
             f for f in ctx.locations if not f["leagues"] or set(f["leagues"]) & ctx.visible_ids
         ]
+        group_of = {lg.pk: Field.group_for(lg) for lg in ctx.all_leagues}
         out = []
         cats = {c.key: c for c in categories_of(tournament)}
         for event in rows:
@@ -128,12 +130,15 @@ class TeamEventsFeed:
             league_ids = set(scope_leagues or ()) | {team_league[t.pk] for t in event.teams.all()}
             if not event.is_competition_wide and not league_ids & ctx.visible_ids:
                 continue
-            # The band (P-C4): the tables of the leagues in the scope; a table serving no league
-            # serves them all. A whole-competition event spans every table.
+            # The band (P-C4): the locations of the leagues in the scope, in those leagues'
+            # groups; one listing no league serves every league of its group. A
+            # whole-competition event spans every location.
+            groups = {group_of[i] for i in league_ids if i in group_of}
             band_tables = [
                 f["id"]
                 for f in shown
-                if event.is_competition_wide or not f["leagues"] or set(f["leagues"]) & league_ids
+                if event.is_competition_wide
+                or (f["group"] in groups and (not f["leagues"] or set(f["leagues"]) & league_ids))
             ]
             may_edit = can_edit_event(staff, event, editable=mine) and not locked
             cancelled = event.status == TeamEvent.Status.CANCELLED

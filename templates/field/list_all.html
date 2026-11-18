@@ -51,6 +51,48 @@
   </div>
 {% endif %}
 
+{% if locations %}
+<h2 class="h5 mt-4 mb-3" id="locations">Rooms and other locations</h2>
+<p class="form-text mt-0">Calendar items can hold these. A location is deleted only when no calendar item, match or run uses it.</p>
+<div class="table-wrap">
+<table class="table table-sm align-middle stack">
+  <thead>
+    <tr>
+      <th scope="col">Name</th>
+      <th scope="col">Kind</th>
+      {% if "tournament.fields.manage" in caps %}<th scope="col" class="text-end">Actions</th>{% endif %}
+    </tr>
+  </thead>
+  <tbody>
+    {% for location in locations %}
+      <tr>
+        <td class="stack-title">
+          {% if "tournament.fields.manage" in caps %}
+            <form method="post" action="{% url 'tournament:location_all' slug=tournament.slug pk=location.pk %}" class="d-flex gap-2">
+              {% csrf_token %}
+              <input type="hidden" name="action" value="rename">
+              <input class="form-control form-control-sm" name="name" value="{{ location.name }}" aria-label="Name of {{ location.name }}" maxlength="120" required>
+              <button class="btn btn-sm btn-outline-secondary">Rename</button>
+            </form>
+          {% else %}{{ location.name }}{% endif %}
+        </td>
+        <td data-label="Kind">{{ location.get_group_display }}</td>
+        {% if "tournament.fields.manage" in caps %}
+          <td class="text-end stack-actions" data-label="">
+            <form method="post" action="{% url 'tournament:location_all' slug=tournament.slug pk=location.pk %}">
+              {% csrf_token %}
+              <input type="hidden" name="action" value="delete">
+              <button class="btn btn-sm btn-outline-danger" aria-label="Delete {{ location.name }}">Delete</button>
+            </form>
+          </td>
+        {% endif %}
+      </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+
 {% if editor %}{% include "field/_names_editor.html" %}{% endif %}
 
 {% if hours_calendar %}

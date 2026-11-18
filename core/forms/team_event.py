@@ -382,9 +382,6 @@ class EditEventForm(_EventFields):
             self.add_error("custom_start", "Enter the time the grid restarts.")
         elif ends and cleaned["custom_start"] < ends:
             self.add_error("custom_start", "The grid cannot restart before the block ends.")
-        if kind in VENUE_KINDS:
-            cleaned["tables"] = []
-            cleaned["new_room"] = ""
         if "reminders_present" in self.data:
             from core import reminders, reminders_describe
 
@@ -459,9 +456,6 @@ class AddEventsForm(_EventFields):
         self._clean_people()
         if cleaned.get("when") == "multiple" and not cleaned.get("instances"):
             self.add_error("instances", "How many instances?")
-        if cleaned.get("kind") in VENUE_KINDS:
-            cleaned["tables"] = []
-            cleaned["new_room"] = ""
         raw = cleaned.get("items_json") or ""
         try:
             parsed = json.loads(raw) if raw else []

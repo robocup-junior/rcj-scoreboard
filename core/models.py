@@ -1266,6 +1266,13 @@ class Field(models.Model):
         """The group of the locations ``league`` plays in."""
         return cls.LEAGUE_GROUPS[league.league_type]
 
+    @property
+    def rename_page(self) -> str:
+        """Where a host renames this location (named by the importers' clash messages)."""
+        if self.group == self.Group.RESCUE:
+            return "the Rescue Fields page"
+        return "the tournament's Fields page"
+
     @classmethod
     def usable_by(cls, league) -> models.QuerySet[Field]:
         """Locations of ``league``'s own group it may use: listing it, or listing no league.

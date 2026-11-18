@@ -21,6 +21,8 @@ from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404, redirect
 from django.template.defaultfilters import pluralize
+from django.urls import reverse
+from django.views import View
 from django.views.generic import ListView
 from django.views.generic.edit import CreateView, UpdateView
 
@@ -188,6 +190,7 @@ class _TournamentListEditor(_FieldListContent):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
+        ctx["locations"] = shared_locations(self.tournament)
         if Cap.TOURNAMENT_FIELDS_MANAGE in self.staff.caps():
             ctx["editor"] = self.editor_context(ctx["fields"])
             ctx["hours_calendar"] = True
@@ -578,3 +581,74 @@ class FieldDeleteView(_FieldDeleteBase, _LeagueFieldScope, ConfirmDeleteView):
 
 class TournamentFieldDeleteView(_FieldDeleteBase, _TournamentFieldScope, ConfirmDeleteView):
     pass
+
+
+def shared_locations(tournament) -> list[Field]:
+    """Rooms and other locations of ``tournament`` (``Field.SHARED_GROUPS``), listed under the
+    fields on the tournament Fields page."""
+    return sorted(
+        Field.objects.filter(tournament=tournament, group__in=Field.SHARED_GROUPS),
+        key=lambda f: (f.group != Field.Group.ROOM, natural_name_key(f)),
+    )
+
+
+class TournamentLocationView(TournamentLockedPostMixin, CapabilityRequiredMixin, View):
+    """``fields/locations/<pk>/``: rename (``action=rename``, ``name``) or delete
+    (``action=delete``) a room or other location. A location still held by a calendar item,
+    match or run is not deleted: the message says what uses it."""
+
+    required_caps = Cap.TOURNAMENT_FIELDS_MANAGE
+    http_method_names = ["post", "options"]
+
+    def locked_post(self, request, *args, **kwargs):
+        location = get_object_or_404(
+            Field, pk=kwargs["pk"], tournament=self.tournament, group__in=Field.SHARED_GROUPS
+        )
+        if request.POST.get("action") == "delete":
+            self._delete(request, location)
+        else:
+            self._rename(request, location)
+        return redirect(f"{_fields_page(self.tournament)}#locations")
+
+    def _rename(self, request, location):
+        name = " ".join(request.POST.get("name", "").split())
+        if not name:
+            messages.error(request, "Enter a name for the location.")
+            return
+        if name == location.name:
+            messages.success(request, "Nothing changed.")
+            return
+        taken = Field.objects.filter(tournament=self.tournament, name__iexact=name).exclude(
+            pk=location.pk
+        )
+        if taken.exists() or len(name) > Field._meta.get_field("name").max_length:
+            messages.error(request, f"{name!r} is already in use or too long; pick another name.")
+            return
+        old = location.name
+        location.name = name
+        location.save(update_fields=["name"])
+        messages.success(request, f"Renamed {old} to {name}.")
+
+    def _delete(self, request, location):
+        uses = [
+            (location.team_events.count(), "calendar item"),
+            (location.matches.count(), "match"),
+            (location.rescue_runs.count(), "run"),
+        ]
+        used = [
+            f"{n} {word}{pluralize(n, 'es' if word == 'match' else 's')}" for n, word in uses if n
+        ]
+        if used:
+            messages.error(
+                request,
+                f"{location.name} is not deleted: it is used by {', '.join(used)}. Move them "
+                "to another location first.",
+            )
+            return
+        name = location.name
+        location.delete()
+        messages.success(request, f"Deleted {name}.")
+
+
+def _fields_page(tournament) -> str:
+    return reverse("tournament:field_list_all", kwargs={"slug": tournament.slug})

@@ -350,6 +350,7 @@ CAPABILITIES = {
     "tournament:join_warning_done": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:field_edit_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:field_delete_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
+    "tournament:location_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:referee_create": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "soccer:referee_plan": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "soccer:referee_plan_preview": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
@@ -956,6 +957,7 @@ class World:
     draft: object
     template: object
     rescue_field: object
+    room: object
     rescue_round: object
     shortlink: object
     volunteer: object
@@ -1080,6 +1082,7 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         draft=Mailing.objects.create(tournament=tournament, subject="Draft", status="draft"),
         template=MailTemplateFactory(tournament=tournament),
         rescue_field=rescue_field,
+        room=FieldFactory(tournament=tournament, group="room", name="Room 1", short_name="R1"),
         rescue_round=RescueRoundFactory(tournament=tournament),
         shortlink=ShortLinkFactory(),
         volunteer=VolunteerFactory(tournament=tournament),
@@ -1134,6 +1137,7 @@ _PK_KINDS = [
     ("/volunteers/<int:pk>/", "volunteer"),
     ("/stages/<int:pk>/", "stage"),
     ("/teams/<int:pk>/", "team"),
+    ("/fields/locations/<int:pk>/", "location"),
     ("/rescue/fields/<int:pk>/", "rescue_field"),
     ("/fields/<int:pk>/", "field"),
     ("/referees/<int:pk>/", "referee"),
@@ -1163,6 +1167,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "stage": world.stage[stage_kind],
             "team": world.team[sport],
             "rescue_field": world.rescue_field,
+            "location": world.room,
             "field": world.rescue_field if sport == RESCUE else world.field,
             "referee": world.referee,
             "rescue_round": world.rescue_round,

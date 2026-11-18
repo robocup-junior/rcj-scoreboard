@@ -112,6 +112,7 @@ tournament_field_patterns = [
     path("<int:pk>/", field.TournamentFieldDetailView.as_view(), name="field_detail_all"),
     path("<int:pk>/edit/", field.TournamentFieldUpdateView.as_view(), name="field_edit_all"),
     path("<int:pk>/delete/", field.TournamentFieldDeleteView.as_view(), name="field_delete_all"),
+    path("locations/<int:pk>/", field.TournamentLocationView.as_view(), name="location_all"),
 ]
 
 league_patterns = [

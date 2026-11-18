@@ -150,3 +150,89 @@ class TestMigrationPlacesToRooms:
         assert TeamEvent_.objects.get(pk=first.pk).published_snapshot == {"tables": [room.pk]}
         kept = Field_.objects.get(pk=pitch.pk)
         assert [lg.abbrev for lg in kept.leagues.all()] == ["SOC"]
+
+
+# --- Venue-wide items keep their location; bands follow the location groups ----------------
+
+
+def _event(client, tournament, name):
+    data = client.get(_url("calendar_data", tournament)).json()
+    return next(e for e in data["events"] if e["name"] == name)
+
+
+def test_a_lunch_keeps_its_room_and_is_still_a_band_over_every_column(host_client, tournament):
+    pitch = FieldFactory(tournament=tournament, name="Pitch")
+    response = _add(host_client, tournament, name="Lunch", kind="lunch", new_room="Cafeteria")
+    assert response.status_code == 302
+    cafeteria = Field.objects.get(tournament=tournament, name="Cafeteria")
+    assert TeamEvent.objects.get().field_ids == {cafeteria.pk}
+    lunch = _event(host_client, tournament, "Lunch")
+    assert lunch["venue"] is True and lunch["locations"] == [cafeteria.pk]
+    assert set(lunch["tables"]) == {pitch.pk, cafeteria.pk}
+
+
+@pytest.mark.parametrize(
+    ("audience", "banded"),
+    [("league", {"Pitch"}), ("everyone", {"Pitch", "Line 1", "Room A"})],
+)
+def test_a_band_without_a_location_covers_the_groups_of_its_leagues(
+    host_client, tournament, audience, banded
+):
+    from core.tests.factories import LeagueFactory
+
+    soccer = LeagueFactory(tournament=tournament, abbrev="SOC")
+    LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
+    columns = {
+        f.pk: f.name
+        for f in (
+            FieldFactory(tournament=tournament, name="Pitch"),
+            RescueFieldFactory(tournament=tournament, name="Line 1"),
+            FieldFactory(tournament=tournament, group="room", name="Room A", short_name="Room A"),
+        )
+    }
+    who = [f"l:teams:{soccer.pk}"] if audience == "league" else ["everyone"]
+    assert (
+        _add(host_client, tournament, name="Lunch", kind="lunch", audience=who).status_code == 302
+    )
+    lunch = _event(host_client, tournament, "Lunch")
+    assert {columns[t] for t in lunch["tables"]} == banded
+
+
+# --- Rooms and other locations on the tournament Fields page ---------------------------------
+
+
+def _locations_post(client, tournament, location, **data):
+    url = reverse("tournament:location_all", kwargs={"slug": tournament.slug, "pk": location.pk})
+    return client.post(url, data, follow=True)
+
+
+def test_the_fields_page_renames_and_deletes_rooms(host_client, tournament):
+    room = FieldFactory(tournament=tournament, group="room", name="Rom B", short_name="Rom B")
+    other = FieldFactory(tournament=tournament, group="other", name="Stage", short_name="Stage")
+    page = host_client.get(_url("field_list_all", tournament)).content.decode()
+    assert "Rooms and other locations" in page and "Rom B" in page and "Stage" in page
+
+    renamed = _locations_post(host_client, tournament, room, action="rename", name=" Room  B ")
+    assert "Renamed Rom B to Room B." in renamed.content.decode()
+    room.refresh_from_db()
+    assert room.name == "Room B"
+    taken = _locations_post(host_client, tournament, room, action="rename", name="stage")
+    assert "already in use" in taken.content.decode()
+    room.refresh_from_db()
+    assert room.name == "Room B"
+
+    assert _add(host_client, tournament, tables=[room.pk]).status_code == 302
+    kept = _locations_post(host_client, tournament, room, action="delete")
+    assert "Room B is not deleted: it is used by 1 calendar item." in kept.content.decode()
+    assert Field.objects.filter(pk=room.pk).exists()
+    gone = _locations_post(host_client, tournament, other, action="delete")
+    assert "Deleted Stage." in gone.content.decode()
+    assert not Field.objects.filter(pk=other.pk).exists()
+
+
+def test_a_soccer_field_is_not_renamed_through_the_locations_route(host_client, tournament):
+    pitch = FieldFactory(tournament=tournament, name="Pitch")
+    response = _locations_post(host_client, tournament, pitch, action="rename", name="X")
+    assert response.status_code == 404
+    pitch.refresh_from_db()
+    assert pitch.name == "Pitch"

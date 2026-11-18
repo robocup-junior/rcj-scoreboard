@@ -443,7 +443,8 @@ def _import_named(
             if clash is not None:
                 raise CommandError(
                     f"[{entity}] CMS field {name!r} has the name of a location in "
-                    f"{clash.get_group_display()}; rename that location and import again."
+                    f"{clash.get_group_display()}; rename that location on "
+                    f"{clash.rename_page} and import again."
                 )
             lookup["group"] = group
             defaults["short_name"] = model.free_short_name(tournament.pk, name)

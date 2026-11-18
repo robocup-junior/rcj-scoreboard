@@ -248,6 +248,7 @@ LOCKED = frozenset(
         "tournament:field_names_all",
         "tournament:field_edit_all",
         "tournament:field_delete_all",
+        "tournament:location_all",
         "tournament:referee_create",
         "tournament:referee_past_events",
         "tournament:referee_detail",
