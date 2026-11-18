@@ -77,7 +77,7 @@ UNLOGGED_LINKS = {
     "core.User.groups": "Django groups are unused: access comes from memberships and grants",
     "core.User.user_permissions": "Django permissions are unused, as for groups",
 }
-_APPS = {"core", "soccer", "rescue", "documents", "inspection"}
+_APPS = {"core", "soccer", "rescue", "documents", "inspection", "interviews"}
 
 
 def _project_models():

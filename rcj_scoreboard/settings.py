@@ -45,6 +45,7 @@ INSTALLED_APPS = [
     "rescue.apps.RescueConfig",
     "documents.apps.DocumentsConfig",
     "inspection.apps.InspectionConfig",
+    "interviews.apps.InterviewsConfig",
 ]
 
 MIDDLEWARE = [

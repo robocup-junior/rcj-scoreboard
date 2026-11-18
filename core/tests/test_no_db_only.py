@@ -42,7 +42,7 @@ from django.urls import URLPattern, URLResolver, get_resolver
 
 pytestmark = pytest.mark.django_db
 
-_APPS = ("core", "soccer", "rescue", "inspection")
+_APPS = ("core", "soccer", "rescue", "inspection", "interviews")
 
 # ---------------------------------------------------------------------------
 # The registries
@@ -83,6 +83,12 @@ WRITERS: dict[str, str] = {
     "inspection.Inspection": "inspection:team",
     "inspection.InspectionCondition": "inspection:team",
     "inspection.InspectionResult": "inspection:team",
+    "interviews.InterviewTemplate": "interviews:template_edit",
+    "interviews.Interview": "interviews:interview_edit",
+    "interviews.InterviewBlock": "interviews:interview_edit",
+    "interviews.InterviewQuestion": "interviews:interview_edit",
+    "interviews.InterviewAssignment": "interviews:assignments",
+    "interviews.InterviewScore": "interviews:score_save",
     "soccer.RefereeAvailability": "tournament:calendar_referees_paint",
     "soccer.RefereeLeagueEligibility": "tournament:referee_edit",
     "soccer.MatchReferee": "soccer:match_referee_assign",

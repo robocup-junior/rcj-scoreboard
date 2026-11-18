@@ -331,6 +331,16 @@ TAGS: dict[str, Tags] = {
     "documents.CabinetFile": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),
     "documents.DocumentSettings": _none(SETUP, "a tournament-wide setting"),
     "documents.RankingSettings": Tags(SETUP, leagues=("league_id",)),
+    "interviews.InterviewTemplate": _none(
+        SETUP, "a template is offered to every league of its sport, or is the site library"
+    ),
+    "interviews.Interview": Tags(SETUP, leagues=("league_id",)),
+    "interviews.InterviewBlock": Tags(SETUP, leagues=("interview__league_id",)),
+    "interviews.InterviewQuestion": Tags(SETUP, leagues=("review_block__interview__league_id",)),
+    "interviews.InterviewAssignment": Tags(
+        ACCESS, leagues=("interview__league_id",), teams=("team_id",)
+    ),
+    "interviews.InterviewScore": Tags(SETUP, leagues=("interview__league_id",), teams=("team_id",)),
 }
 
 

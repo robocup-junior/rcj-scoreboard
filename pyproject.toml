@@ -54,7 +54,7 @@ DJANGO_SETTINGS_MODULE = "rcj_scoreboard.settings"
 # addopts), never in this default run.
 addopts = "--reuse-db --ignore=tests/browser"
 python_files = ["test_*.py"]
-testpaths = ["tests", "core/tests", "soccer/tests", "rescue/tests", "documents/tests", "inspection/tests"]
+testpaths = ["tests", "core/tests", "soccer/tests", "rescue/tests", "documents/tests", "inspection/tests", "interviews/tests"]
 markers = [
     "browser: Playwright smoke test against a live server (tests/browser)",
     "ledger(*ids): ledger rows a browser test verifies (scripts/ledger-coverage.py joins them to the checklists)",
