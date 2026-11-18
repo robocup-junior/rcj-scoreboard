@@ -73,7 +73,7 @@ def existing_prefix(tournament) -> str:
     """The prefix to prefill when generating more: the most used "<prefix> <number>" among the
     tournament's fields, else "Table"."""
     counts: dict[str, int] = {}
-    for name in tournament.fields.values_list("name", flat=True):
+    for name in tournament.fields.filter(group=Field.Group.SOCCER).values_list("name", flat=True):
         if m := re.match(r"^(.*\S)\s+\d+$", name):
             counts[m.group(1)] = counts.get(m.group(1), 0) + 1
     return max(counts, key=lambda p: (counts[p], p), default=DEFAULT_PREFIX)
@@ -114,6 +114,9 @@ def save_names(
     final: dict[str, int | None] = {}  # lower-cased name -> field id (None: a new one)
     changed: list[Field] = []
     for pk, field in fields.items():
+        if field.group != Field.Group.SOCCER:
+            _claim(final, field.name, pk)  # other locations keep their names, never repeated
+            continue
         name = (
             renames.get(pk, field.name).strip()
             if (allowed is None or pk in allowed)
@@ -190,6 +193,7 @@ def _check(name: str, short_name: str) -> None:
     probe = Field(name=name, short_name=short_name)
     try:
         probe.clean_fields(exclude=["tournament"])
+        probe.clean()  # the soccer digit rule
     except ValidationError as exc:
         text = "; ".join(m for msgs in exc.message_dict.values() for m in msgs)
         raise NamesError(f"{name!r}: {text}") from exc

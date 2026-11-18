@@ -14,11 +14,15 @@ class RescueRoundFactory(factory.django.DjangoModelFactory):
 
 
 class RescueFieldFactory(factory.django.DjangoModelFactory):
+    """A rescue field: a location in the rescue group."""
+
     class Meta:
-        model = "rescue.RescueField"
+        model = "core.Field"
 
     tournament = factory.SubFactory("core.tests.factories.TournamentFactory")
+    group = "rescue"
     name = factory.Sequence(lambda n: f"F{n}")
+    short_name = factory.LazyAttribute(lambda o: o.name[:20])
 
 
 class RescueMapFactory(factory.django.DjangoModelFactory):

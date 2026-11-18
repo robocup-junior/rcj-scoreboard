@@ -685,7 +685,7 @@ def rendered_findings(world):
 # Layer 2: static
 # ---------------------------------------------------------------------------
 
-_ENTITY_MODELS = ("Team", "League", "Field", "Referee", "Volunteer", "RescueField")
+_ENTITY_MODELS = ("Team", "League", "Field", "Referee", "Volunteer")
 _SELECTY = (forms.Select, forms.SelectMultiple, forms.RadioSelect, forms.CheckboxSelectMultiple)
 
 

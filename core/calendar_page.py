@@ -147,7 +147,12 @@ class CalendarData:
         for index, league in enumerate(all_leagues):
             if league.pk not in self.visible_ids:
                 continue
-            usable = [f for f in self._fields_raw if not f["leagues"] or league.pk in f["leagues"]]
+            usable = [
+                f
+                for f in self._fields_raw
+                if f["group"] == league.league_type
+                and (not f["leagues"] or league.pk in f["leagues"])
+            ]
             anchors = {}
             for day in self.days:
                 opens = [
@@ -184,14 +189,19 @@ class CalendarData:
         return self._hours_cache
 
     def _load_fields(self):
-        fields = list(self.tournament.fields.prefetch_related("leagues").order_by("name"))
-        fields.sort(key=natural_name_key)
+        from core.models import Field
+
+        order = {group: index for index, group in enumerate(Field.Group.values)}
+        fields = list(Field.for_items(self.tournament).prefetch_related("leagues"))
+        fields.sort(key=lambda f: (order[f.group], natural_name_key(f)))
         self._fields = fields
         self._fields_raw = [
-            {"id": f.pk, "leagues": [lg.pk for lg in f.leagues.all()]} for f in fields
+            {"id": f.pk, "group": f.group, "leagues": [lg.pk for lg in f.leagues.all()]}
+            for f in fields
         ]
 
     def tables(self):
+        from core.models import Field
         from core.views.calendar import may_write_field
 
         def paintable(field):
@@ -201,9 +211,12 @@ class CalendarData:
 
         hours = self._hours()
         out = []
+        rescue_shown = any(lg.league_type == "rescue" for lg in self.visible)
         for field in self._fields:
             served = [lg.pk for lg in field.leagues.all()]
             if served and not set(served) & self.visible_ids:
+                continue
+            if field.group == Field.Group.RESCUE and not rescue_shown:
                 continue
             windows = defaultdict(list)
             for day in self.days:
@@ -219,7 +232,13 @@ class CalendarData:
                     "id": field.pk,
                     "name": field.name,
                     "short": field.short_name,
-                    "badge": "" if field.table_type == "other" else field.get_table_type_display(),
+                    "group": field.group,
+                    "groupLabel": field.get_group_display(),
+                    "badge": (
+                        field.get_table_type_display()
+                        if field.group == Field.Group.SOCCER and field.table_type != "other"
+                        else ""
+                    ),
                     "test": bool(getattr(field, "is_test", False)),
                     "leagues": served,
                     "windows": dict(windows),

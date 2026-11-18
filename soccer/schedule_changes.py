@@ -292,7 +292,9 @@ def _fresh_changes(changes):
     usable = {
         pitch.pk: pitch
         for pitch in Field.objects.filter(
-            pk__in={change.field.pk for change in changes}, tournament=tournament
+            pk__in={change.field.pk for change in changes},
+            tournament=tournament,
+            group=Field.Group.SOCCER,
         ).prefetch_related("leagues")
     }
     errors = []

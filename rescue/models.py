@@ -2,11 +2,12 @@
 
 Scope decisions (see the CMS migration plan, Phase 3a, Decisions D2/D3):
 
-- ``RescueRound`` and ``RescueField`` are **tournament-scoped**, shared
-  across every league and stage in a tournament. This matches the source
-  CMS exactly: ``Round``/``Field`` there carry only a ``competition`` FK and
-  a ``name`` -- no league or stage at all. The same "R1"/"F1" is reused by
-  Line, Maze, and Simulation runs alike.
+- ``RescueRound`` and the rescue fields (``core.Field`` rows with
+  ``group="rescue"``) are **tournament-scoped**, shared across every league
+  and stage in a tournament. This matches the source CMS exactly:
+  ``Round``/``Field`` there carry only a ``competition`` FK and a ``name``
+  -- no league or stage at all. The same "R1"/"F1" is reused by Line, Maze,
+  and Simulation runs alike.
 - ``RescueMap`` stays **stage-scoped**. Maps are genuinely per-league in the
   source (``lineMap.league``), and a Rescue league's "Main competition"
   stage is the natural owner of its maps in the target model.
@@ -123,29 +124,6 @@ class RescueRound(models.Model):
         return f"{self.tournament}: {self.name}"
 
 
-class RescueField(models.Model):
-    """A physical field/table, shared across a tournament's Rescue leagues
-    and stages. Mirrors the source CMS ``Field`` model exactly: no league/
-    stage scope, just a unique name per tournament."""
-
-    tournament = models.ForeignKey(
-        "core.Tournament", on_delete=models.CASCADE, related_name="rescue_fields"
-    )
-    name = models.CharField(max_length=80)
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        ordering = ["tournament", "name"]
-        constraints = [
-            models.UniqueConstraint(
-                fields=["tournament", "name"], name="rescue_field_tournament_name_uniq"
-            ),
-        ]
-
-    def __str__(self):
-        return f"{self.tournament}: {self.name}"
-
-
 class RescueMap(models.Model):
     """A map/course assigned to runs within a Rescue Line or Maze stage.
     Simulation stages have no map concept (see ``MAP_STAGE_TYPES``) and
@@ -215,7 +193,7 @@ class RescueRun(models.Model):
         null=True,
         blank=True,
     )
-    field = models.ForeignKey(RescueField, on_delete=models.PROTECT, related_name="runs")
+    field = models.ForeignKey("core.Field", on_delete=models.PROTECT, related_name="rescue_runs")
     map = models.ForeignKey(
         RescueMap, on_delete=models.PROTECT, related_name="runs", null=True, blank=True
     )
@@ -287,6 +265,8 @@ class RescueRun(models.Model):
             raise ValidationError({"team": "Team must belong to the run stage's league."})
         if self.field_id and tournament_id and self.field.tournament_id != tournament_id:
             raise ValidationError({"field": "Field must belong to the same tournament as the run."})
+        if self.field_id and self.field.group != "rescue":
+            raise ValidationError({"field": "Choose one of the tournament's rescue fields."})
         if self.map_id and self.stage_id and self.map.stage_id != self.stage_id:
             raise ValidationError({"map": "Map must belong to the same stage as the run."})
         if self.round_id and tournament_id and self.round.tournament_id != tournament_id:
@@ -332,7 +312,6 @@ from rescue.technical_challenge import RescueTechnicalChallengeScore  # noqa: E4
 
 for _model, _path in (
     (RescueRound, "tournament"),
-    (RescueField, "tournament"),
     (RescueMap, "stage__league__tournament"),
     (RescueRun, "stage__league__tournament"),
 ):

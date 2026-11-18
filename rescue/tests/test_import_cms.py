@@ -16,11 +16,10 @@ from bson import ObjectId
 from django.core.management import call_command
 from django.core.management.base import CommandError
 
-from core.models import League, Stage, Team
+from core.models import Field, League, Stage, Team
 from core.tests.factories import LeagueFactory, TournamentFactory
 from rescue.league_provisioning import provision_rescue_league
 from rescue.models import (
-    RescueField,
     RescueLeagueConfig,
     RescueMap,
     RescueRankingConfig,
@@ -228,7 +227,7 @@ def test_full_import_creates_expected_rows(mongo_fixture):
     assert line_alpha.external_ref["cms_team_code"] == "LA1"
 
     assert RescueRound.objects.filter(tournament=tournament, name="R1").exists()
-    assert RescueField.objects.filter(tournament=tournament, name="Field A").exists()
+    assert Field.objects.filter(tournament=tournament, name="Field A", group="rescue").exists()
 
     line_map = RescueMap.objects.get(stage=line_stage, name="Line Map 1")
     assert line_map.width == 4

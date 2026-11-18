@@ -209,7 +209,9 @@ class SoccerCalendar:
         leagues = {league.pk for league in ctx.leagues_of("soccer")}
         fields = []
         if leagues:
-            candidates = ctx.tournament.fields.prefetch_related("leagues", "availability")
+            candidates = ctx.tournament.fields.filter(group="soccer").prefetch_related(
+                "leagues", "availability"
+            )
             fields = sorted(
                 (
                     field

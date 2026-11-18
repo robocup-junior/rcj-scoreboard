@@ -18,7 +18,7 @@ This command is read-only against Mongo (never writes back). It writes
 only, provisioned through ``rescue.league_provisioning.provision_rescue_league``
 exactly like a hand-created league, so they get ``rescue.RescueLeagueConfig``
 plus the Main competition and Technical Challenge stages), ``core.Team``,
-``rescue.RescueRound``, ``rescue.RescueField``, ``rescue.RescueMap``,
+``rescue.RescueRound``, ``core.Field`` (rescue fields), ``rescue.RescueMap``,
 ``rescue.RescueRun`` and ``rescue.RescueRankingConfig``. An existing
 same-name league is reused only if it is already a Rescue league of the
 same subleague; it is never converted or renamed, and its stages are
@@ -72,7 +72,7 @@ from pymongo.errors import ConfigurationError, PyMongoError
 
 from core.archive import TournamentArchived, lock_tournament
 from core.audit import import_context
-from core.models import League, Stage, Team, Tournament
+from core.models import Field, League, Stage, Team, Tournament
 from core.regions import region_for_country
 from rescue.constants import RESCUE_APP_LABEL
 from rescue.forms import normalize_line_map_definition, normalize_maze_map_definition
@@ -82,7 +82,6 @@ from rescue.league_provisioning import (
     provision_rescue_league,
 )
 from rescue.models import (
-    RescueField,
     RescueLeagueConfig,
     RescueMap,
     RescueRankingConfig,
@@ -425,17 +424,21 @@ def _import_ranking_configs(competition_doc, stages_by_code, stats):
         _record_upsert(stats, "ranking_config", created)
 
 
-def _import_named(collection, model, entity, competition_id, tournament, stats, *, strict):
+def _import_named(
+    collection, model, entity, competition_id, tournament, stats, *, strict, defaults=None
+):
     """CMS ``Round``/``Field`` (competition.js roundSchema/fieldSchema) ->
-    RescueRound/RescueField. Tournament-scoped, no league -- matches the
-    source exactly."""
+    RescueRound/rescue-group core.Field. Tournament-scoped, no league -- matches the
+    source exactly. ``defaults(name)`` gives the extra columns of a new row."""
     objs_by_id = {}
     for doc in collection.find({"competition": competition_id}):
         name = (doc.get("name") or "").strip()
         if not name:
             _handle_row_error(stats, strict, entity, f"{entity} {doc['_id']}: blank/missing name.")
             continue
-        obj, created = model.objects.update_or_create(tournament=tournament, name=name)
+        obj, created = model.objects.get_or_create(
+            tournament=tournament, name=name, defaults=defaults(name) if defaults else {}
+        )
         _record_upsert(stats, entity, created)
         objs_by_id[doc["_id"]] = obj
     return objs_by_id
@@ -840,7 +843,17 @@ class Command(BaseCommand):
                 db.rounds, RescueRound, "round", competition_id, tournament, stats, strict=strict
             )
             fields_by_id = _import_named(
-                db.fields, RescueField, "field", competition_id, tournament, stats, strict=strict
+                db.fields,
+                Field,
+                "field",
+                competition_id,
+                tournament,
+                stats,
+                strict=strict,
+                defaults=lambda name: {
+                    "group": Field.Group.RESCUE,
+                    "short_name": Field.free_short_name(tournament.pk, name),
+                },
             )
             teams_by_id = _import_teams(
                 db, competition_id, tournament, leagues_by_code, stats, strict=strict

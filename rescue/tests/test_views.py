@@ -12,7 +12,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
 from core.mixins import role_denied_message
-from core.models import League, StaffGrant, Stage, TournamentMembership
+from core.models import Field, League, StaffGrant, Stage, TournamentMembership
 from core.tests.factories import (
     LeagueFactory,
     StageFactory,
@@ -23,7 +23,7 @@ from core.tests.factories import (
 )
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE
 from rescue.forms import RescueMapImportForm, RescueMazeMapImportForm
-from rescue.models import RescueField, RescueMap, RescueRound, RescueRun
+from rescue.models import RescueMap, RescueRound, RescueRun
 from rescue.tests.factories import (
     RescueFieldFactory,
     RescueMapFactory,
@@ -229,13 +229,13 @@ def test_host_can_add_and_delete_field(client):
 
     resp = client.post(_fields_url(tournament), {"name": "F1"})
     assert resp.status_code in (302, 303)
-    field = RescueField.objects.get(tournament=tournament, name="F1")
+    field = Field.objects.get(tournament=tournament, name="F1", group="rescue")
 
     resp = client.post(
         reverse("rescue:field_delete", kwargs={"slug": tournament.slug, "pk": field.pk})
     )
     assert resp.status_code in (302, 303)
-    assert not RescueField.objects.filter(pk=field.pk).exists()
+    assert not Field.objects.filter(pk=field.pk).exists()
 
 
 def test_rounds_and_fields_shared_across_leagues(client):
@@ -1347,7 +1347,7 @@ def test_round_and_field_delete_refused_when_pending_run_references_them(client)
     )
     assert resp.status_code in (302, 303)
     assert _error_messages(resp)
-    assert RescueField.objects.filter(pk=field.pk).exists()
+    assert Field.objects.filter(pk=field.pk).exists()
 
 
 def test_map_delete_refused_when_pending_run_references_it(client):

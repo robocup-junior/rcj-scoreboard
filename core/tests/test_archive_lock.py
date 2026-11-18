@@ -856,15 +856,10 @@ def _team_with_a_contact(world):
     }
 
 
-def _field_for_soccer_only(world):
-    # The field form (#377) also sets the field's leagues: drop RL, keep SO.
+def _field_for_any_league(world):
+    # The field form (#377) also sets the field's leagues: from SO only to any league.
     field = world.field
-    return {
-        "name": field.name,
-        "short_name": field.short_name,
-        "scope": "listed",
-        "leagues": [world.league["soccer"].pk],
-    }
+    return {"name": field.name, "short_name": field.short_name, "scope": "any"}
 
 
 def _referees_needed(world):
@@ -947,8 +942,8 @@ VALID_WRITES = {
     "tournament:entry_bulk_update": (_seed_one_entry, {}),
     "tournament:stage_autoplace_confirm": (_referees_needed, {}),
     "tournament:team_create": (_team_with_a_contact, {}),
-    "tournament:field_edit": (_field_for_soccer_only, {}),
-    "tournament:field_edit_all": (_field_for_soccer_only, {}),
+    "tournament:field_edit": (_field_for_any_league, {}),
+    "tournament:field_edit_all": (_field_for_any_league, {}),
     "tournament:mail_compose": (lambda w: _mail_to_a_mentor(w), {}),
     "tournament:team_follow": (_follow_a_team, {}),
     "tournament:my_notifications": (lambda w: _host_is_a_contact(w), {}),

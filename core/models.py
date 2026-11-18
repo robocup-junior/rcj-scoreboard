@@ -1185,19 +1185,22 @@ def _leagues_error(leagues, tournament_id, verb) -> str:
 
 
 class Field(models.Model):
-    """A pitch. Empty ``leagues`` means the field may host any league."""
+    """A location: a soccer pitch, a rescue field, a room or another place.
+
+    Empty ``leagues`` means the location may host any league of its group. Field types, the
+    feature field and the digit naming rule only concern soccer fields.
+    """
+
+    class Group(models.TextChoices):
+        SOCCER = "soccer", "Soccer fields"
+        RESCUE = "rescue", "Rescue fields"
+        ROOM = "room", "Rooms"
+        OTHER = "other", "Other locations"
 
     tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="fields")
-    name = models.CharField(
-        max_length=120,
-        validators=[RegexValidator(r"\d", "Field name must contain a number.")],
-        help_text="Must contain a number, e.g. 'Field 1'.",
-    )
-    short_name = models.CharField(
-        max_length=20,
-        validators=[RegexValidator(r"\d", "Field short name must contain a number.")],
-        help_text="Must contain a number, e.g. 'F1'.",
-    )
+    group = models.CharField(max_length=10, choices=Group.choices, default=Group.SOCCER)
+    name = models.CharField(max_length=120, help_text="Must contain a number, e.g. 'Field 1'.")
+    short_name = models.CharField(max_length=20, help_text="Must contain a number, e.g. 'F1'.")
     table_type = models.CharField(
         max_length=20,
         default=OTHER_TABLE_TYPE,
@@ -1248,19 +1251,49 @@ class Field(models.Model):
 
     @classmethod
     def usable_by(cls, league) -> models.QuerySet[Field]:
-        """Fields of ``league``'s tournament it may use: listing it, or listing no league.
+        """Locations of ``league``'s own group it may use: listing it, or listing no league.
 
         The one rule for the league's Fields page, the scheduler and auto-place.
         A field matches at most one ``leagues`` join row, so rows never repeat.
         """
+        if league.league_type not in cls.Group.values:
+            return cls.objects.none()
         return cls.objects.filter(
             models.Q(leagues=league) | models.Q(leagues__isnull=True),
             tournament_id=league.tournament_id,
+            group=league.league_type,
         )
 
+    @classmethod
+    def for_items(cls, tournament) -> models.QuerySet[Field]:
+        """Every location of ``tournament`` a calendar item may use, by group then name."""
+        return cls.objects.filter(tournament=tournament).order_by("group", "name", "pk")
+
+    @classmethod
+    def free_short_name(cls, tournament_id, name: str) -> str:
+        """``name`` cut to the short-name length, numbered when another location already has it."""
+        limit = cls._meta.get_field("short_name").max_length
+        taken = set(
+            cls.objects.filter(tournament_id=tournament_id).values_list("short_name", flat=True)
+        )
+        short, n = name[:limit], 1
+        while short in taken:
+            n += 1
+            suffix = f" {n}"
+            short = name[: limit - len(suffix)] + suffix
+        return short
+
     def clean(self):
-        # Catches links written past the m2m_changed guard (raw SQL, old data).
         super().clean()
+        if self.group == self.Group.SOCCER:
+            errors = {
+                attr: f"Field {label} must contain a number."
+                for attr, label in (("name", "name"), ("short_name", "short name"))
+                if getattr(self, attr) and not re.search(r"\d", getattr(self, attr))
+            }
+            if errors:
+                raise ValidationError(errors)
+        # Catches links written past the m2m_changed guard (raw SQL, old data).
         if self.tournament_id is None or self.pk is None:
             return
         error = _leagues_error(self.leagues.all(), self.tournament_id, "linked")

@@ -204,7 +204,7 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
             total_count=total_count,
             remaining_count=remaining_count,
             leagues=entry_leagues.order_by("order", "name"),
-            fields=sorted(tournament.fields.all(), key=natural_name_key),
+            fields=sorted(tournament.fields.filter(group="soccer"), key=natural_name_key),
             filter_league=filters["league"],
             filter_field=filters["field_id"],
             filter_leagues=filters["leagues"],
@@ -217,7 +217,8 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
                 (lg.abbrev, league_label(lg)) for lg in entry_leagues.order_by("order", "name")
             ],
             field_pick=[
-                (v.pk, v.name) for v in sorted(tournament.fields.all(), key=natural_name_key)
+                (v.pk, v.name)
+                for v in sorted(tournament.fields.filter(group="soccer"), key=natural_name_key)
             ],
             filter_date=filters["date"].isoformat() if filters["date"] else "all",
             filter_unscored=filters["unscored"],

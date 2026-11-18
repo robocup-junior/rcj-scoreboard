@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from django.db.models import Count, Min, Q
 from django.urls import reverse
 
-from core.models import League
+from core.models import Field, League
 from core.roles import Cap
 from core.todo import (
     PHASE_SETUP,
@@ -20,7 +20,6 @@ from core.todo import (
 from rescue.models import (
     MAP_STAGE_TYPES,
     RUN_STAGE_TYPES,
-    RescueField,
     RescueMap,
     RescueRankingConfig,
     RescueRound,
@@ -74,7 +73,7 @@ def load(ctx: TodoContext) -> RescueData:
             row["total"], row["unscored_past"], row["oldest_unscored"], row["first_start"]
         )
     return RescueData(
-        fields=RescueField.objects.filter(tournament=ctx.tournament).count(),
+        fields=Field.objects.filter(tournament=ctx.tournament, group=Field.Group.RESCUE).count(),
         rounds=RescueRound.objects.filter(tournament=ctx.tournament).count(),
         finished_maps=set(
             RescueMap.objects.filter(stage_id__in=stage_ids, is_finished=True).values_list(

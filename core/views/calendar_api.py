@@ -282,7 +282,9 @@ class CalendarMoveView(_Api):
         if not self.may_move(match):
             return _json({"error": "You may not move this match."}, 403)
         start = self.local_time(body.get("start"))
-        table = Field.objects.filter(pk=str(body.get("table", "")), tournament=self.tournament)
+        table = Field.objects.filter(
+            pk=str(body.get("table", "")), tournament=self.tournament, group=Field.Group.SOCCER
+        )
         table = table.first() if str(body.get("table", "")).isdigit() else None
         version = body.get("version")
         if table is None or not isinstance(version, int):
@@ -936,7 +938,8 @@ class CalendarMoveColumnView(_Api):
         from soccer.table_swap import TableSwapError, remaining_matches, run_move, run_swap
 
         body = self.body()
-        target = self.tournament.fields.filter(pk=_int(body.get("target"))).first()
+        soccer_fields = self.tournament.fields.filter(group=Field.Group.SOCCER)
+        target = soccer_fields.filter(pk=_int(body.get("target"))).first()
         if target is None:
             raise _BadRequest("Choose the field to move to.")
         confirm = [int(i) for i in body.get("confirm", []) if str(i).isdigit()]
@@ -971,7 +974,7 @@ class CalendarMoveColumnView(_Api):
                     allowed=allowed,
                 )
             else:
-                source = self.tournament.fields.filter(pk=_int(body.get("source"))).first()
+                source = soccer_fields.filter(pk=_int(body.get("source"))).first()
                 if source is None:
                     raise _BadRequest("Choose the field that is out.")
                 source_pk = source.pk

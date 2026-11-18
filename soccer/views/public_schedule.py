@@ -94,7 +94,7 @@ class ScheduleView(PublicOrMemberMixin, TemplateView):
         if filters["field_ids"]:
             rows = [m for m in rows if m.field_id in filters["field_ids"]]
         rows.sort(key=_sort_key)
-        fields = sorted(tournament.fields.all(), key=natural_name_key)
+        fields = sorted(tournament.fields.filter(group="soccer"), key=natural_name_key)
         return super().get_context_data(
             day_groups=group_by_day(rows, tz),
             fields=fields,

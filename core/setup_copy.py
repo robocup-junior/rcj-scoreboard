@@ -36,7 +36,7 @@ from inspection.models import (
     LeagueInspection,
 )
 from rescue.league_provisioning import provision_rescue_league
-from rescue.models import RescueField, RescueLeagueConfig, RescueRankingConfig, RescueRound
+from rescue.models import RescueLeagueConfig, RescueRankingConfig, RescueRound
 from soccer.models import (
     FieldAvailability,
     FieldHoursDay,
@@ -213,13 +213,9 @@ def _copy_rescue(source, target, leagues, report) -> None:
                     best_n=ranking.best_n,
                     disclose=ranking.disclose,
                 )
-    for model, what in ((RescueRound, "rescue rounds"), (RescueField, "rescue fields")):
-        for row in model.objects.filter(tournament=source):
-            values = {"name": row.name}
-            if model is RescueRound:
-                values["slot_minutes"] = row.slot_minutes
-            model.objects.create(tournament=target, **values)
-            report.add(what)
+    for row in RescueRound.objects.filter(tournament=source):
+        RescueRound.objects.create(tournament=target, name=row.name, slot_minutes=row.slot_minutes)
+        report.add("rescue rounds")
     _copy_ranking_settings(source, target, leagues)
 
 
@@ -261,7 +257,7 @@ def _copy_tables(source, target, leagues, shift, report) -> dict:
         copy = Field.objects.create(tournament=target, **values)
         tables[table.pk] = copy
         copy.leagues.set([leagues[lg.pk] for lg in table.leagues.all() if lg.pk in leagues])
-        report.add("tables")
+        report.add("rescue fields" if table.group == Field.Group.RESCUE else "tables")
         for window in table.availability.all():
             date = shift(window.date)
             if date is None:

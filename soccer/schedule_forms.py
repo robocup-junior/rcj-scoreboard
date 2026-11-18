@@ -66,7 +66,8 @@ class MatchScheduleForm(forms.Form):
         league = match.stage.league
         usable = {f.pk for f in Field.usable_by(league)}
         fields = sorted(
-            Field.objects.filter(tournament_id=league.tournament_id), key=natural_name_key
+            Field.objects.filter(tournament_id=league.tournament_id, group=Field.Group.SOCCER),
+            key=natural_name_key,
         )
         self.fields["field"].queryset = Field.objects.filter(pk__in=[f.pk for f in fields])
         self.fields["field"].choices = [

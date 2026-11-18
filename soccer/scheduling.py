@@ -519,7 +519,7 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
     pitches = list(
         Field.usable_by(stage.league).prefetch_related("leagues")
         if not include_all_fields
-        else tournament.fields.prefetch_related("leagues")
+        else tournament.fields.filter(group=Field.Group.SOCCER).prefetch_related("leagues")
     )
     # The hours of a table: its decided days' stored windows, else the leagues' live default
     # (core.hours), and only inside this league's own hours on the day (the placement clip).

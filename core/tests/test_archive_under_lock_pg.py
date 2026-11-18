@@ -14,7 +14,7 @@ import pytest
 from django.db import connection, transaction
 from django.urls import reverse
 
-from core.models import League, StageEntry, Tournament
+from core.models import Field, League, StageEntry, Tournament
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
@@ -23,7 +23,7 @@ from core.tests.factories import (
     TeamFactory,
 )
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE
-from rescue.models import RescueField, RescueRound, RescueRun
+from rescue.models import RescueRound, RescueRun
 from rescue.run_writes import run_version
 from rescue.tests.factories import RescueRunFactory
 from soccer.fixtures import FixtureGenerationError, generate_fixtures, generate_single_elim
@@ -164,7 +164,7 @@ def test_auto_seed_refuses_an_archive_that_commits_while_it_waits(stage):
     assert isinstance(exc, AutoSeedError) and "archived" in str(exc)
 
 
-@pytest.mark.parametrize(("plural", "model"), [("rounds", RescueRound), ("fields", RescueField)])
+@pytest.mark.parametrize(("plural", "model"), [("rounds", RescueRound), ("fields", Field)])
 def test_rescue_single_add_refuses_an_archive_that_commits_while_it_waits(
     host_client, tournament, plural, model
 ):

@@ -146,7 +146,7 @@ class _TournamentFieldScope(_FieldScope, TournamentScopedMixin):
     all_fields = True
 
     def scope_fields(self):
-        return Field.objects.filter(tournament=self.tournament)
+        return Field.objects.filter(tournament=self.tournament, group=Field.Group.SOCCER)
 
 
 def _sorted_fields(queryset):

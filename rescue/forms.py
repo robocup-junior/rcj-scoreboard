@@ -7,7 +7,7 @@ from django.core.exceptions import ValidationError
 
 from core.csv_import import JSON_NUL_ERROR, ParsedImport, contains_nul, decode_upload
 from core.forms.datetime import localize_datetime_fields
-from core.models import Stage, Team
+from core.models import Field, Stage, Team
 from core.widgets import PickList
 from rescue.constants import (
     RESCUE_MAZE_COGNITIVE_COLOR_VALUES,
@@ -25,7 +25,6 @@ from rescue.constants import (
 from rescue.models import (
     MAP_STAGE_TYPES,
     RUN_STAGE_TYPES,
-    RescueField,
     RescueMap,
     RescueRankingConfig,
     RescueRound,
@@ -92,14 +91,22 @@ class RescueRoundForm(_TournamentNamedForm):
 
 
 class RescueFieldForm(_TournamentNamedForm):
-    """Add a tournament-wide field/table (e.g. "F1"). Shared by every Rescue
-    league/stage in the tournament -- see ``rescue.models.RescueField``."""
+    """Add a tournament-wide rescue field (e.g. "Line A"): a location in the rescue group,
+    shared by every Rescue league/stage in the tournament."""
 
     noun = "Field"
 
     class Meta:
-        model = RescueField
+        model = Field
         fields = ["name"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.instance.group = Field.Group.RESCUE
+
+    def save(self, commit=True):
+        self.instance.short_name = Field.free_short_name(self.tournament.pk, self.instance.name)
+        return super().save(commit=commit)
 
 
 class RescueMapCreateForm(forms.ModelForm):
@@ -674,9 +681,9 @@ class RescueRunForm(forms.ModelForm):
         self.fields["round"].required = False
         self.fields["team"].queryset = stage.league.teams.order_by("name")
         self.fields["team"].required = False
-        self.fields["field"].queryset = RescueField.objects.filter(tournament=tournament).order_by(
-            "name"
-        )
+        self.fields["field"].queryset = Field.objects.filter(
+            tournament=tournament, group=Field.Group.RESCUE
+        ).order_by("name")
         if stage.stage_type in MAP_STAGE_TYPES:
             self.fields["map"].queryset = stage.rescue_maps.order_by("name")
             self.fields["map"].required = True
@@ -742,7 +749,7 @@ class RescueScheduleGeneratorForm(forms.Form):
 
     teams = forms.ModelMultipleChoiceField(queryset=Team.objects.none(), widget=PickList)
     rounds = forms.ModelMultipleChoiceField(queryset=RescueRound.objects.none())
-    fields_ = forms.ModelMultipleChoiceField(queryset=RescueField.objects.none(), label="Fields")
+    fields_ = forms.ModelMultipleChoiceField(queryset=Field.objects.none(), label="Fields")
     maps = forms.ModelMultipleChoiceField(queryset=RescueMap.objects.none(), required=False)
     days = forms.IntegerField(min_value=1, initial=1)
     slot_minutes = forms.IntegerField(min_value=1, initial=12)
@@ -763,8 +770,8 @@ class RescueScheduleGeneratorForm(forms.Form):
         self.fields["rounds"].queryset = RescueRound.objects.filter(tournament=tournament).order_by(
             "name"
         )
-        self.fields["fields_"].queryset = RescueField.objects.filter(
-            tournament=tournament
+        self.fields["fields_"].queryset = Field.objects.filter(
+            tournament=tournament, group=Field.Group.RESCUE
         ).order_by("name")
         self.fields["maps"].queryset = stage.rescue_maps.order_by("name")
         # Default ``label_from_instance`` renders ``RescueMap.__str__``

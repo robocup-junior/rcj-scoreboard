@@ -34,7 +34,7 @@ from core.mixins import (
     archived_response,
     role_denied_message,
 )
-from core.models import League, Stage, tournament_tz
+from core.models import Field, League, Stage, tournament_tz
 from core.nav import safe_next_url
 from core.roles import Cap, Sport
 from core.scopes import tournaments_editable_by
@@ -67,7 +67,6 @@ from rescue.map_render import compose_scoresheet_page, render_line_map_png, rend
 from rescue.models import (
     MAP_STAGE_TYPES,
     RUN_STAGE_TYPES,
-    RescueField,
     RescueMap,
     RescueRankingConfig,
     RescueRound,
@@ -120,10 +119,12 @@ def _is_technical_challenge_stage(stage):
     return stage.stage_type == RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE
 
 
-def _tournament_names(model, stage):
+def _tournament_names(model, stage, **filters):
     """Names of ``stage``'s tournament-wide rounds or fields (``model``)."""
     return list(
-        model.objects.filter(tournament=stage.league.tournament_id).values_list("name", flat=True)
+        model.objects.filter(tournament=stage.league.tournament_id, **filters).values_list(
+            "name", flat=True
+        )
     )
 
 
@@ -183,7 +184,9 @@ class RescueFieldListView(CapabilityRequiredMixin, TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
-        ctx["fields"] = RescueField.objects.filter(tournament=self.tournament).order_by("name")
+        ctx["fields"] = Field.objects.filter(
+            tournament=self.tournament, group=Field.Group.RESCUE
+        ).order_by("name")
         ctx["form"] = kwargs.get("form") or RescueFieldForm(tournament=self.tournament)
         return ctx
 
@@ -207,7 +210,9 @@ class RescueFieldDeleteView(CapabilityRequiredMixin, View):
     capability_sport = Sport.RESCUE
 
     def post(self, request, *args, **kwargs):
-        field = get_object_or_404(RescueField, pk=kwargs["pk"], tournament=self.tournament)
+        field = get_object_or_404(
+            Field, pk=kwargs["pk"], tournament=self.tournament, group=Field.Group.RESCUE
+        )
         try:
             field.delete()
         except ProtectedError:
@@ -270,7 +275,9 @@ class RescueStageLandingView(PublicOrMemberMixin, StageScopedMixin, TemplateView
         )
         if is_run_stage:
             ctx["run_count"] = RescueRun.objects.filter(stage=stage).count()
-            ctx["field_count"] = RescueField.objects.filter(tournament=league.tournament_id).count()
+            ctx["field_count"] = Field.objects.filter(
+                tournament=league.tournament_id, group=Field.Group.RESCUE
+            ).count()
             ctx["round_count"] = RescueRound.objects.filter(tournament=league.tournament_id).count()
             if has_maps:
                 ctx["map_count"] = stage.rescue_maps.count()
@@ -810,7 +817,7 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
                 "preview": self.request.session.get(self._session_key(stage)),
                 "round_names": _tournament_names(RescueRound, stage),
                 "map_names": list(stage.rescue_maps.values_list("name", flat=True)),
-                "field_names": _tournament_names(RescueField, stage),
+                "field_names": _tournament_names(Field, stage, group=Field.Group.RESCUE),
             }
         )
         return ctx
@@ -954,7 +961,8 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
                 r.name: r for r in RescueRound.objects.filter(tournament_id=tournament_id)
             }
             fields_by_name = {
-                f.name: f for f in RescueField.objects.filter(tournament_id=tournament_id)
+                f.name: f
+                for f in Field.objects.filter(tournament_id=tournament_id, group=Field.Group.RESCUE)
             }
             maps_by_name = {m.name: m for m in stage.rescue_maps.all()}
             teams_by_name = {t.name: t for t in stage.league.teams.all()}
@@ -1071,7 +1079,7 @@ class RescueRunOverviewView(CapabilityRequiredMixin, StageScopedMixin, TemplateV
                 "played_statuses": PLAYED_RUN_STATUSES,
                 "status_choices": RescueRun.Status.choices,
                 "round_names": _tournament_names(RescueRound, stage),
-                "field_names": _tournament_names(RescueField, stage),
+                "field_names": _tournament_names(Field, stage, group=Field.Group.RESCUE),
                 "selected_rounds": round_filter,
                 "selected_fields": field_filter,
                 "team_query": team_query,

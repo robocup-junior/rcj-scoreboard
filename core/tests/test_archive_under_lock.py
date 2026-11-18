@@ -36,7 +36,7 @@ from rescue.constants import (
     RESCUE_STAGE_TYPE_LINE,
     RESCUE_STAGE_TYPE_SIMULATION,
 )
-from rescue.models import RescueField, RescueRound, RescueRun
+from rescue.models import RescueRound, RescueRun
 from rescue.run_writes import run_version
 from rescue.tests.factories import (
     RescueMapFactory,
@@ -238,7 +238,7 @@ def test_referee_import_confirm_refuses_an_archive_after_dispatch(
     assert not Referee.objects.exists()
 
 
-@pytest.mark.parametrize(("plural", "model"), [("rounds", RescueRound), ("fields", RescueField)])
+@pytest.mark.parametrize(("plural", "model"), [("rounds", RescueRound), ("fields", Field)])
 def test_rescue_single_add_refuses_an_archive_after_dispatch(
     host_client, tournament, plural, model, archive_after_dispatch
 ):

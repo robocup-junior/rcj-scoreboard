@@ -948,6 +948,7 @@ class World:
     referee_plan_draft: object
     field: object
     field_availability: object
+    rescue_field_availability: object
     robot: object
     module: object
     photo: object
@@ -1013,7 +1014,8 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
     field = FieldFactory(tournament=tournament)
     so.fields.add(field)
     LeagueInspectionFactory(league=so)
-    rl.fields.add(field)
+    rescue_field = RescueFieldFactory(tournament=tournament)
+    rl.fields.add(rescue_field)
 
     def rescue_stage(stage_type):
         return StageFactory(league=rl, league_app=RESCUE_APP_LABEL, stage_type=stage_type)
@@ -1071,13 +1073,14 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         ),
         field=field,
         field_availability=FieldAvailabilityFactory(field=field),
+        rescue_field_availability=FieldAvailabilityFactory(field=rescue_field),
         robot=robot,
         module=ModuleFactory(tournament=tournament, robot=robot),
         photo=PhotoFactory(robot=robot),
         email=OutboundEmailFactory(tournament=tournament, team=so_team),
         draft=Mailing.objects.create(tournament=tournament, subject="Draft", status="draft"),
         template=MailTemplateFactory(tournament=tournament),
-        rescue_field=RescueFieldFactory(tournament=tournament),
+        rescue_field=rescue_field,
         rescue_round=RescueRoundFactory(tournament=tournament),
         shortlink=ShortLinkFactory(),
         volunteer=VolunteerFactory(tournament=tournament),
@@ -1161,7 +1164,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "stage": world.stage[stage_kind],
             "team": world.team[sport],
             "rescue_field": world.rescue_field,
-            "field": world.field,
+            "field": world.rescue_field if sport == RESCUE else world.field,
             "referee": world.referee,
             "rescue_round": world.rescue_round,
             "email": world.email,
@@ -1191,7 +1194,9 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
         "sport": sport,
         "abbrev": world.league[sport].abbrev,
         "eid": world.entry[sport].pk,
-        "aid": world.field_availability.pk,
+        "aid": (
+            world.rescue_field_availability if sport == RESCUE else world.field_availability
+        ).pk,
         "code": world.match.code,
         "ref": str(world.match.number),
         "rest": "edit/",
