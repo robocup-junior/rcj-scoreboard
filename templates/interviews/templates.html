@@ -1,0 +1,83 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load ui %}
+{# The Templates tab (interviews.editor_views.TemplatesView): a new template, this tournament's templates, and the site library to copy from. #}
+{% block page_title %}Templates · Interviews · {% endblock %}
+{% block tournament_heading %}Interviews{% endblock %}
+
+{% block tournament_content %}
+{% page_tabs tabs label="Interviews" %}
+{% if not tournament.is_archived %}
+{% card title="New template" %}
+<form method="post" action="{{ new_url }}" class="d-flex flex-wrap gap-2 align-items-end" aria-label="New template">{% csrf_token %}
+  <div><label class="form-label" for="new-template-name">Name</label>
+    <input type="text" class="form-control" id="new-template-name" name="name" maxlength="120" required></div>
+  <button type="submit" class="btn btn-outline-secondary btn-field">Create template</button>
+</form>
+{% endcard %}
+{% endif %}
+
+{% include "_saved_filter_bar.html" with controls="interviews/_filter_controls.html" live=1 %}
+
+{% card title="This tournament's templates" count=rows|length flush=True %}
+  {% if rows %}
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless" aria-label="Interview templates">
+      <thead><tr><th>Name</th><th>For</th><th>Rubric</th><th>Interviewers per team</th><th>Used by</th><th></th></tr></thead>
+      <tbody>
+        {% for row in rows %}
+        {% with t=row.template %}
+        <tr>
+          <td>{{ t.name }}{% if t.source_id %} <span class="muted">(copy of {{ t.source.name }})</span>{% endif %}</td>
+          <td>{{ t.get_audience_display }}</td>
+          <td>{% if t.rubric %}{{ row.points }}{% else %}<span class="muted">No rubric</span>{% endif %}</td>
+          <td>{{ t.interviewers_per_team }}</td>
+          <td>{% if row.in_use %}{{ row.in_use }} interview{{ row.in_use|pluralize }}{% else %}<span class="muted">None</span>{% endif %}</td>
+          <td class="d-flex flex-wrap gap-2 align-items-center">
+            <a class="btn btn-sm btn-outline-secondary" href="{{ row.url }}">Edit</a>
+            {% if not tournament.is_archived %}
+            <form method="post" action="{% url 'interviews:template_delete' slug=tournament.slug pk=t.pk %}{{ sport_query }}" class="d-inline" data-confirm="Delete {{ t.name }}? Interviews made from it keep their own copy." data-confirm-label="Delete the template" data-confirm-danger>{% csrf_token %}
+              <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endwith %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}{% card_empty "No templates match." %}{% endif %}
+{% endcard %}
+
+{% card title="Library" count=library|length flush=True %}
+  <p class="card-intro">Templates are starting points. Copy a library template to this tournament, edit the copy, and add interviews from it. Editing a library template never changes a copy, and editing a copy never changes an interview. "Update from library" in a copy's editor pulls the new version in.</p>
+  {% if library %}
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless" aria-label="Interview template library">
+      <thead><tr><th>Name</th><th>For</th><th></th></tr></thead>
+      <tbody>
+        {% for row in library %}
+        {% with t=row.template %}
+        <tr>
+          <td>{{ t.name }}</td>
+          <td>{{ t.get_audience_display }}</td>
+          <td class="d-flex flex-wrap gap-2">
+            {% if row.copy %}<span class="muted">Copied</span>
+            {% elif not tournament.is_archived %}
+              <form method="post" class="d-inline">{% csrf_token %}
+                <input type="hidden" name="action" value="copy">
+                <input type="hidden" name="template" value="{{ t.pk }}">
+                <button type="submit" class="btn btn-sm btn-outline-secondary">Copy to tournament</button>
+              </form>
+            {% endif %}
+            {% if is_site_admin %}<a class="btn btn-sm btn-outline-secondary" href="{{ row.original_url }}" title="Edits to the original apply for everybody">Edit original</a>{% endif %}
+          </td>
+        </tr>
+        {% endwith %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}{% card_empty "No library templates match." %}{% endif %}
+{% endcard %}
+{% endblock %}

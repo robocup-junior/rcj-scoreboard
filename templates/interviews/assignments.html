@@ -1,0 +1,77 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load ui %}
+{# The Interviewers tab (interviews.assignment_views.AssignmentsView): per league, the teams and their interviewers, "Assign" (fill every team up to interviewers per team), and adding or removing one by hand. #}
+{% block page_title %}Interviewers · Interviews · {% endblock %}
+{% block tournament_heading %}Interviews{% endblock %}
+
+{% block tournament_content %}
+{% page_tabs tabs label="Interviews" %}
+{% include "_saved_filter_bar.html" with controls="interviews/_filter_controls.html" live=1 %}
+{% for card in cards %}
+{% with pk=card.league.pk|stringformat:"s" i=card.interview %}
+{% card title=card.league.abbrev subtitle=card.league.name id="league-"|add:pk %}
+  {% if not i %}
+    <div class="panel-empty">No interview yet. Add one on the <a href="{{ hub_url }}#league-{{ card.league.pk }}">Interviews</a> tab.</div>
+  {% else %}
+    {% card_pills %}<span class="muted">{{ i.interviewers_per_team }} interviewer{{ i.interviewers_per_team|pluralize }} per team</span>{% endcard_pills %}
+    {% if not card.interviewers %}
+      <div class="alert alert-warning">No interviewers for {{ card.league.get_league_type_display }} yet. Give someone the Interviewer role under <a href="{% url 'tournament:staff_roles' slug=tournament.slug %}">Volunteer Accounts</a> first.</div>
+    {% elif not tournament.is_archived %}
+      <form method="post" class="d-flex flex-wrap gap-2 align-items-center mb-3">{% csrf_token %}
+        <input type="hidden" name="action" value="assign">
+        <input type="hidden" name="interview" value="{{ i.pk }}">
+        <button type="submit" class="btn btn-primary">Assign</button>
+        <span class="muted">Gives every team {{ i.interviewers_per_team }} different interviewers, spread evenly, skipping conflicts of interest. Interviewers already assigned stay.</span>
+      </form>
+    {% endif %}
+    {% if card.rows %}
+    <div class="table-wrap">
+      <table class="table table-sm" aria-label="Interviewers of {{ card.league.abbrev }}">
+        <thead><tr><th scope="col">Team</th><th scope="col">Interviewers</th></tr></thead>
+        <tbody>
+        {% for row in card.rows %}
+          <tr>
+            <th scope="row" data-label="Team">{{ row.team.name }}</th>
+            <td data-label="Interviewers">
+              {% for a in row.assignments %}
+                <div class="d-flex flex-wrap gap-2 align-items-center">
+                  <span>{{ a.interviewer.get_full_name|default:a.interviewer.email }}</span>
+                  {% if a.conflict_confirmed %}<span class="pill warn" title="An organizer assigned them despite a conflict of interest">conflict confirmed</span>{% endif %}
+                  {% if not tournament.is_archived %}
+                  <form method="post" class="d-inline" data-confirm="Remove {{ a.interviewer.get_full_name|default:a.interviewer.email }} from {{ row.team.name }}? A score they gave stays stored but no longer counts." data-confirm-label="Remove">{% csrf_token %}
+                    <input type="hidden" name="action" value="remove">
+                    <input type="hidden" name="interview" value="{{ i.pk }}">
+                    <input type="hidden" name="assignment" value="{{ a.pk }}">
+                    <button type="submit" class="btn btn-sm btn-outline-danger" aria-label="Remove {{ a.interviewer.get_full_name|default:a.interviewer.email }} from {{ row.team.name }}">Remove</button>
+                  </form>
+                  {% endif %}
+                </div>
+              {% empty %}<span class="muted">None</span>{% endfor %}
+              {% if row.short %}<div class="doc-hint">{{ row.assignments|length }} of {{ i.interviewers_per_team }}</div>{% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}{% card_empty "No teams in this league yet." %}{% endif %}
+    {% if card.interviewers and card.rows and not tournament.is_archived %}
+      <h3 class="h6 mt-3">Add by hand</h3>
+      <form method="post" class="row g-2 align-items-start">{% csrf_token %}
+        <input type="hidden" name="action" value="add">
+        <input type="hidden" name="interview" value="{{ i.pk }}">
+        <div class="col-md-4"><span class="form-label d-block">Interviewers</span>{{ card.form.interviewer }}</div>
+        <div class="col-md-4"><span class="form-label d-block">Teams</span>{{ card.form.team }}</div>
+        <div class="col-md-4">
+          <label class="form-check muted"><input class="form-check-input" type="checkbox" name="confirm_conflict" value="1"> <span class="form-check-label">Assign even if the interviewer has a conflict of interest with the team (logged)</span></label>
+          <button type="submit" class="btn btn-outline-primary mt-2">Add</button>
+        </div>
+      </form>
+    {% endif %}
+  {% endif %}
+{% endcard %}
+{% endwith %}
+{% empty %}
+  {% card title="Leagues" flush=True %}{% card_empty "No leagues match." %}{% endcard %}
+{% endfor %}
+{% endblock %}

@@ -1,0 +1,44 @@
+{% extends "documents/_site_frame.html" %}
+{% load ui %}
+{# The site interview template library (interviews.site_views.LibraryView), site admins only. #}
+{% block page_title %}Interview templates · {% endblock %}
+{% block tournament_heading %}Interview templates{% endblock %}
+
+{% block tournament_content %}
+{% card title="New template" %}
+<form method="post" action="{% url 'interviews:library_new' %}" class="d-flex flex-wrap gap-2 align-items-end" aria-label="New template">{% csrf_token %}
+  <div><label class="form-label" for="new-template-name">Name</label>
+    <input type="text" class="form-control" id="new-template-name" name="name" maxlength="120" required></div>
+  <button type="submit" class="btn btn-outline-secondary btn-field">Create template</button>
+</form>
+{% endcard %}
+
+{% card title="Site library" count=rows|length flush=True %}
+  <p class="card-intro">The site library (site admins only). Organizers copy templates into their tournament on the Interviews page and edit the copies; editing a template here never changes a copy or an interview.</p>
+  {% if rows %}
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless" aria-label="Interview templates">
+      <thead><tr><th>Name</th><th>For</th><th>Rubric</th><th>Copies</th><th></th></tr></thead>
+      <tbody>
+        {% for row in rows %}
+        {% with t=row.template %}
+        <tr>
+          <td>{{ t.name }}</td>
+          <td>{{ t.get_audience_display }}</td>
+          <td>{% if t.rubric %}{{ row.points }}{% else %}<span class="muted">No rubric</span>{% endif %}</td>
+          <td>{{ t.copy_count }}</td>
+          <td class="d-flex flex-wrap gap-2">
+            <a class="btn btn-sm btn-outline-secondary" href="{{ row.url }}">Edit</a>
+            <form method="post" action="{% url 'interviews:library_delete' pk=t.pk %}" class="d-inline" data-confirm="Delete {{ t.name }}? Tournament copies made from it stay as they are; they only lose their Update from library." data-confirm-label="Delete the template" data-confirm-danger>{% csrf_token %}
+              <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+            </form>
+          </td>
+        </tr>
+        {% endwith %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}{% card_empty "No templates yet." %}{% endif %}
+{% endcard %}
+{% endblock %}

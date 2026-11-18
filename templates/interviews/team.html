@@ -1,0 +1,49 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load ui %}
+{# The organizer team page (interviews.team_views.TeamView): every interviewer's scores and comments for one team, with Reopen (a submitted score) and Clear conflict (a declared one). Comments are for organizers only. #}
+{% block page_title %}{{ team.name }} · Interviews · {% endblock %}
+{% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">{{ team.name }}</span>{% endblock %}
+{% block tournament_heading %}<span class="lg-code">{{ interview.league.abbrev }}</span> {{ team.name }}{% endblock %}
+
+{% block tournament_content %}
+<p class="muted">{{ interview.name }} &middot; {% if result.scored %}Result {{ result.score|floatformat:"-2" }} of {{ result.max_points|floatformat:"-2" }} points{% else %}No submitted score yet{% endif %} &middot; <a href="{{ status_url }}#league-{{ interview.league.pk }}">Status</a></p>
+{% for e in entries %}
+{% with name=e.interviewer.get_full_name|default:e.interviewer.email %}
+{% card title=name %}
+  {% card_pills %}<span class="pill {{ e.pill }}">{{ e.label }}</span>{% if e.total is not None %} <span class="muted">{{ e.total|floatformat:"-2" }} pts</span>{% endif %}{% if not e.assigned %} <span class="pill mute">No longer assigned: does not count</span>{% endif %}{% if e.score.reopen_requested_at %} <span class="pill warn">Asks to reopen</span>{% endif %}{% endcard_pills %}
+  {% if not tournament.is_archived %}
+    {% if e.state == "submitted" %}{% card_actions %}
+      <form method="post" action="{{ reopen_url }}" class="d-inline" data-confirm="Reopen {{ name }}'s score? It no longer counts until they submit it again." data-confirm-label="Reopen">{% csrf_token %}
+        <input type="hidden" name="interviewer" value="{{ e.interviewer.pk }}">
+        <button type="submit" class="btn btn-sm btn-outline-secondary">Reopen</button>
+      </form>
+    {% endcard_actions %}{% elif e.state == "conflict" %}{% card_actions %}
+      <form method="post" action="{{ clear_url }}" class="d-inline">{% csrf_token %}
+        <input type="hidden" name="interviewer" value="{{ e.interviewer.pk }}">
+        <button type="submit" class="btn btn-sm btn-outline-secondary">Clear conflict</button>
+      </form>
+    {% endcard_actions %}{% endif %}
+  {% endif %}
+  {% if e.state == "conflict" %}<p>Declared a conflict of interest{% if e.score.conflict_reason %}: {{ e.score.conflict_reason }}{% endif %}</p>{% endif %}
+  {% if e.score %}
+    {% for b in e.blocks %}
+      <h3 class="h6 mt-2">{{ b.block.title }}</h3>
+      <table class="table table-sm" aria-label="{{ name }}: {{ b.block.title }}">
+        <tbody>
+        {% for q, value, top in b.questions %}
+          <tr><th scope="row" class="fw-normal">{{ q.title }}</th><td class="text-end">{% if value is not None and value != "" %}{{ value }}{% else %}<span class="muted">&mdash;</span>{% endif %} <span class="muted">/ {{ top|floatformat:"-2" }}</span></td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      {% if b.comment %}<div class="mb-2"><span class="muted">Comment</span><div>{{ b.comment|linebreaksbr }}</div></div>{% endif %}
+    {% endfor %}
+    {% if e.overall %}<h3 class="h6 mt-3">Overall comment</h3><div>{{ e.overall|linebreaksbr }}</div>{% endif %}
+  {% else %}
+    {% card_empty "Not started." %}
+  {% endif %}
+{% endcard %}
+{% endwith %}
+{% empty %}
+  {% card title="Interviewers" flush=True %}{% card_empty "No interviewer is assigned to this team yet." %}{% endcard %}
+{% endfor %}
+{% endblock %}

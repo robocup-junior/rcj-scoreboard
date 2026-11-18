@@ -1,0 +1,50 @@
+{# The editor of an interview, a tournament template or a site template (interviews.editor_views.EditorMixin): tabs General (name, description, settings) and Rubric (the documents rubric builder), one form, one Save. Needs: base_template, obj, kind, form, tab, editor_tabs, the rubric context, cancel_url and next_url. #}
+{% extends base_template %}
+{% load static ui %}
+
+{% block page_title %}{{ obj.name }} · {% if kind == "interview" %}Interviews{% else %}Interview template{% endif %} · {% endblock %}
+{% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">{{ obj.name }}</span>{% endblock %}
+{% block tournament_heading %}{% if kind == "interview" %}<span class="lg-code">{{ obj.league.abbrev }}</span> {% endif %}{{ obj.name }}{% endblock %}
+
+{% block tournament_content %}
+{% page_tabs editor_tabs label="Editor" mode="panels" %}
+{% include "_error_summary.html" with summary_errors=rubric_errors %}
+{% if kind == "interview" %}
+<p class="muted">Changing the rubric keeps the scores given so far; a removed question's scores no longer count.</p>
+{% else %}
+<p class="muted">Editing this template never changes an interview that was made from it.</p>
+{% endif %}
+{% if tournament.is_archived %}<p class="muted">This tournament is archived, so this is read-only.</p>{% endif %}
+<div class="panel mb-3">
+  <div class="panel-body">
+    <form method="post" id="document-config-form" novalidate>
+      {% csrf_token %}
+      {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+      <div data-tab-general{% if tab != "general" %} hidden{% endif %}>
+      {% for field in form.ordered_fields %}{% include "tournament/_form_field.html" with field=field %}{% endfor %}
+      </div>
+      <div data-tab-rubric{% if tab != "rubric" %} hidden{% endif %}>
+      {% include "documents/_review_builder.html" %}
+      </div>
+      {% if not tournament.is_archived %}
+      <div class="d-flex flex-wrap gap-2 align-items-center mt-3">
+        <button type="submit" class="btn btn-primary">Save</button>
+        <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>
+      </div>
+      {% endif %}
+    </form>
+  </div>
+</div>
+{% if kind == "template" and obj.tournament_id and obj.source_id and not tournament.is_archived %}
+<form method="post" class="mt-3" data-confirm="Replace {{ obj.name }} with the current library version of {{ obj.source.name }}? Its name, settings and rubric are replaced; interviews made from it keep theirs." data-confirm-label="Update from library" data-confirm-danger>{% csrf_token %}
+  <input type="hidden" name="action" value="update_from_library">
+  {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+  <button type="submit" class="btn btn-outline-secondary">Update from library</button>
+  <span class="muted">Replaces this template with the current library version of {{ obj.source.name }}.</span>
+</form>
+{% endif %}
+
+<script src="{% static 'js/builder_common.js' %}"></script>
+<script src="{% static 'js/review_builder.js' %}"></script>
+<script src="{% static 'js/editor_tabs.js' %}"></script>
+{% endblock %}

@@ -1,0 +1,54 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load ui %}
+{# The Interviews tab (interviews.hub.HubView): a card per league with its interview, settings and scoring progress, or "Add interview" from one of the tournament's templates. #}
+{% block page_title %}Interviews · {% endblock %}
+{% block tournament_heading %}Interviews{% endblock %}
+
+{% block tournament_content %}
+{% page_tabs tabs label="Interviews" %}
+{% for row in rows %}
+{% with pk=row.league.pk|stringformat:"s" i=row.interview %}
+{% card title=row.league.abbrev subtitle=row.league.name id="league-"|add:pk %}
+  {% card_pills %}
+    {% if not i %}<span class="pill mute">No interview</span>
+    {% elif row.expected and row.done >= row.expected %}<span class="pill ok">{{ row.done }} of {{ row.expected }} scores submitted</span>
+    {% else %}<span class="pill warn">{{ row.done }} of {{ row.expected }} scores submitted</span>{% endif %}
+  {% endcard_pills %}
+  {% if i %}
+    {% if not tournament.is_archived %}{% card_actions %}<a class="btn btn-sm btn-outline-secondary" href="{{ row.edit_url }}">Edit</a>{% endcard_actions %}{% endif %}
+    <dl class="kv">
+      <dt>Interview</dt><dd>{{ i.name }}{% if i.template %} <span class="muted">(from {{ i.template.name }})</span>{% endif %}</dd>
+      <dt>Rubric</dt><dd>{% if row.points %}{{ row.points }}{% else %}<span class="pill warn">No rubric yet</span>{% endif %}</dd>
+      <dt>Interviewers per team</dt><dd>{{ i.interviewers_per_team }}</dd>
+      <dt>Length</dt><dd>{{ i.duration_minutes }} min</dd>
+      <dt>Teams per interview</dt><dd>{{ i.teams_per_interview }}{% if i.mix_leagues %}, leagues may mix{% endif %}</dd>
+      <dt>Buffers</dt><dd>{{ i.buffer_before_minutes }} min before a match or run, {{ i.buffer_after_minutes }} min after the interview</dd>
+      <dt>Ranking</dt><dd>{% if i.counts_toward_ranking %}Counts toward the ranking{% else %}Does not count{% endif %}</dd>
+    </dl>
+    {% if not tournament.is_archived %}
+    <form method="post" action="{% url 'interviews:interview_delete' slug=tournament.slug pk=i.pk %}{{ sport_query }}" class="mt-2" data-confirm="Delete the interview of {{ row.league.abbrev }}? Its rubric, its interviewers and every score and comment are deleted too." data-confirm-label="Delete the interview" data-confirm-danger>{% csrf_token %}
+      <button type="submit" class="btn btn-sm btn-outline-danger">Delete interview</button>
+    </form>
+    {% endif %}
+  {% elif tournament.is_archived %}
+    {% card_empty "No interview." %}
+  {% elif row.templates %}
+    <p class="muted">Add an interview from a template. Its rubric and settings are copied; edit them afterwards for this league.</p>
+    <div class="d-flex flex-wrap gap-2">
+    {% for t in row.templates %}
+      <form method="post" action="{{ add_url }}" aria-label="Add an interview to {{ row.league.abbrev }} from {{ t.name }}">{% csrf_token %}
+        <input type="hidden" name="league" value="{{ row.league.pk }}">
+        <input type="hidden" name="template" value="{{ t.pk }}">
+        <button type="submit" class="btn btn-sm btn-outline-primary">Add interview: {{ t.name }}</button>
+      </form>
+    {% endfor %}
+    </div>
+  {% else %}
+    <div class="panel-empty">No template yet. Make or copy one on the <a href="{{ templates_url }}">Templates</a> tab, then add the interview here.</div>
+  {% endif %}
+{% endcard %}
+{% endwith %}
+{% empty %}
+  {% card title="Leagues" flush=True %}{% card_empty "There are no leagues with interviews here yet." %}{% endcard %}
+{% endfor %}
+{% endblock %}
