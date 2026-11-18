@@ -994,8 +994,19 @@ class EventCategoriesView(_EventAccessMixin, TemplateView):
                         needs=_posted_needs(post, "new_need_label", "new_need_count") or (),
                     )
         except cats.CategoryError as exc:
+            rows = self.rows()
+            for row in rows:  # the People needed cells as typed, not as stored
+                typed = _posted_needs(
+                    post, f"need_label_{row['c'].pk}", f"need_count_{row['c'].pk}"
+                )
+                if typed is not None:
+                    row["c"].needs = [
+                        {"label": label, "count": count}
+                        for label, count in typed
+                        if label.strip() or count.strip()
+                    ]
             return self.render_to_response(
-                self.get_context_data(error=str(exc), new=post), status=400
+                self.get_context_data(error=str(exc), new=post, rows=rows), status=400
             )
         messages.success(request, "Saved the calendar item categories.")
         return redirect(self.url("tournament:event_categories"))

@@ -12,8 +12,9 @@ from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.test import Client
 from django.urls import reverse
+from django.utils.html import escape
 
-from core.models import EventCategory, TeamEvent
+from core.models import EventCategory, OutboundEmail, TeamEvent, VolunteerAssignment
 from core.publish_state import set_published
 from core.tests.factories import (
     UserFactory,
@@ -147,10 +148,7 @@ def test_an_added_person_keeps_their_role_and_an_edit_frees_the_seat(host_client
     ]
 
     edit_url = _url("team_event_edit", tournament, pk=event.pk)
-    page = host_client.get(edit_url)
-    html = page.content.decode()
-    # The seated people are in their rows, not in the audience tree.
-    assert page.context["form"].initial["audience"]["people"] == []
+    html = host_client.get(edit_url).content.decode()
     assert re.search(rf'<option value="user:{ida.user_id}" selected>Ida Asker', html)
 
     day = tournament.start_date.isoformat()
@@ -209,10 +207,11 @@ def test_a_run_gets_its_judge_from_the_rescue_judges(host_client, tournament):
             "run_pk": run.pk,
         },
     )
-    page = host_client.get(url)
-    choices = dict(page.context["form"].fields["judge"].choices)
-    assert choices[f"user:{judge.user_id}"] == "Jo Judge"
-    assert "Nils Nojudge" not in choices.values()
+    html = host_client.get(url).content.decode()
+    judge_options = re.search(r'<select name="judge"[^>]*>(.*?)</select>', html, re.S).group(1)
+    assert f'<option value="user:{judge.user_id}">Jo Judge</option>' in judge_options
+    assert "Nils Nojudge" not in judge_options
+    version = re.search(r'name="version" value="([^"]*)"', html).group(1)
 
     response = host_client.post(
         url,
@@ -225,7 +224,7 @@ def test_a_run_gets_its_judge_from_the_rescue_judges(host_client, tournament):
             "time_seconds": 0,
             "adjustment": 0,
             "judge": f"user:{judge.user_id}",
-            "version": page.context["run_version"],
+            "version": version,
         },
     )
     assert response.status_code == 302
@@ -237,6 +236,102 @@ def test_a_run_gets_its_judge_from_the_rescue_judges(host_client, tournament):
     assert shown["people"] == [
         {"role": "rescue.judge", "label": "Judge", "names": ["Jo Judge"], "missing": 0}
     ]
+
+
+def _edit(client, tournament, event, people, name="Talk"):
+    day = tournament.start_date.isoformat()
+    return client.post(
+        _url("team_event_edit", tournament, pk=event.pk),
+        {
+            "name": name,
+            "categories": [event.kind],
+            "audience": ["everyone"],
+            "items_json": json.dumps(
+                [{"start": f"{day}T10:00", "end": f"{day}T10:30", "tables": []}]
+            ),
+            "public_present": "1",
+            "public": "1" if event.public else "",
+            "people_present": "1",
+            "person_role": [role for role, _key in people],
+            "person": [person for _role, person in people],
+        },
+    )
+
+
+def test_a_seated_volunteer_whose_role_was_taken_away_stays_seated(host_client, tournament):
+    ida = _volunteer(tournament, "Ida", "Asker", "Interviewer")
+    seat = [("interviewer", f"user:{ida.user_id}")]
+    assert _add(host_client, tournament, seat, key="interview").status_code == 302
+    event = TeamEvent.objects.get()
+    VolunteerAssignment.objects.filter(volunteer=ida).delete()
+
+    html = host_client.get(_url("team_event_edit", tournament, pk=event.pk)).content.decode()
+    assert re.search(rf'<option value="user:{ida.user_id}" selected>Ida Asker', html)
+    # Only the name changes: the posted seat is what the page drew.
+    assert _edit(host_client, tournament, event, seat, name="Talk 2").status_code == 302
+    assert _item(host_client, tournament, "Talk 2")["people"][0]["names"] == ["Ida Asker"]
+
+
+def test_seating_someone_on_a_published_item_is_staff_only(host_client, tournament):
+    ida = _volunteer(tournament, "Ida", "Asker", "Interviewer")
+    assert _add(host_client, tournament, [], key="interview").status_code == 302
+    event = TeamEvent.objects.get()
+    set_published([event], "publish")
+    assert _item(host_client, tournament)["pub"] == "published"
+    mails = OutboundEmail.objects.count()
+
+    seat = [("interviewer", f"user:{ida.user_id}")]
+    assert _edit(host_client, tournament, event, seat).status_code == 302
+    item = _item(host_client, tournament)
+    assert item["people"][0]["names"] == ["Ida Asker"]
+    assert item["pub"] == "published"  # nothing for teams to be told
+    assert OutboundEmail.objects.count() == mails
+    page = host_client.get(_url("team_event_edit", tournament, pk=event.pk)).content.decode()
+    assert "who it is for changed" not in page
+
+
+def test_seats_taken_and_freed_are_in_the_activity_log(host_client, tournament):
+    ida = _volunteer(tournament, "Ida", "Asker", "Interviewer")
+    seat = [("interviewer", f"user:{ida.user_id}")]
+    assert _add(host_client, tournament, seat, key="interview").status_code == 302
+    event = TeamEvent.objects.get()
+    shown = escape(str(event.teameventuser_set.get()))
+    assert shown.endswith("(interviewer)")
+    activity = _url("activity", tournament)
+    assert shown in host_client.get(activity + "?event=created").content.decode()
+
+    assert _edit(host_client, tournament, event, []).status_code == 302
+    assert not event.staff_users.exists()
+    assert shown in host_client.get(activity + "?event=deleted").content.decode()
+
+
+def test_a_refused_categories_post_keeps_the_typed_needs(host_client, tournament):
+    category = EventCategory.objects.get(tournament=tournament, key="presentation")
+    response = host_client.post(
+        _url("event_categories", tournament),
+        {
+            f"label_{category.pk}": category.label,
+            f"need_label_{category.pk}": ["Judge of style", "Judge of style"],
+            f"need_count_{category.pk}": ["", "3"],
+        },
+    )
+    assert response.status_code == 400
+    html = response.content.decode()
+    assert "Judge of style is listed twice" in html
+    assert html.count('value="Judge of style"') == 2
+    category.refresh_from_db()
+    assert category.needs == []
+
+    host_client.post(
+        _url("event_categories", tournament),
+        {
+            f"label_{category.pk}": category.label,
+            f"need_label_{category.pk}": ["Judge of style"],
+            f"need_count_{category.pk}": [""],
+        },
+    )
+    category.refresh_from_db()  # a role without a count needs one
+    assert category.needs == [{"role": "judge_of_style", "label": "Judge of style", "count": 1}]
 
 
 BEFORE = [("core", "0077_teamevent_place_rooms")]

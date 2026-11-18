@@ -398,12 +398,21 @@ class TeamEvent(models.Model):
         return publish_state.state(self)
 
     def publish_snapshot(self) -> dict:
-        """The working values as a snapshot: what people would see if it were published now."""
+        """The working values as a snapshot: what people would see if it were published now.
+        Who is seated (a person with a role, core.people) is staff information: it is left out,
+        so seating someone neither changes what teams were told nor marks the item changed."""
+        from core.people import without_people
+
         scope = {
             "disciplines": self.discipline_list,
             "leagues": sorted(lg.pk for lg in self.leagues.all()) if self.pk else [],
             "teams": sorted(t.pk for t in self.teams.all()) if self.pk else [],
         }
+        users = list(self.teameventuser_set.all()) if self.pk else []
+        referees = list(self.teameventreferee_set.all()) if self.pk else []
+        seated = [f"user:{r.user_id}" for r in users if r.role]
+        seated += [f"referee:{r.referee_id}" for r in referees if r.role]
+        audience = audience_effective(self)
         return {
             "name": self.name,
             "kind": self.kind,
@@ -414,10 +423,10 @@ class TeamEvent(models.Model):
             "status": self.status,
             "scope": scope,
             "people": {
-                "referees": sorted(r.pk for r in self.staff_referees.all()) if self.pk else [],
-                "users": sorted(u.pk for u in self.staff_users.all()) if self.pk else [],
+                "referees": sorted(r.referee_id for r in referees if not r.role),
+                "users": sorted(r.user_id for r in users if not r.role),
             },
-            "audience": audience_effective(self),
+            "audience": without_people(audience, seated) if seated else audience,
             "public": self.public,
         }
 
@@ -518,6 +527,7 @@ class TeamEventReferee(models.Model):
 
     class Meta:
         db_table = "core_teamevent_staff_referees"
+        verbose_name = "referee on a calendar item"
         unique_together = [("teamevent", "referee")]
 
     def __str__(self):
@@ -534,6 +544,7 @@ class TeamEventUser(models.Model):
 
     class Meta:
         db_table = "core_teamevent_staff_users"
+        verbose_name = "person on a calendar item"
         unique_together = [("teamevent", "user")]
 
     def __str__(self):

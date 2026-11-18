@@ -1221,12 +1221,31 @@ def _mirror_audience(event) -> None:
         event.save(update_fields=["audience"])
 
 
+_SEATS = {"staff_users": "user", "staff_referees": "referee"}
+
+
 def _set_links(event, data, *, creating):
+    roles = data.get("staff_roles")
     for name in _LINKS:
-        if name in data:
-            getattr(event, name).set(data[name])
-    if "staff_roles" in data:
-        _set_roles(event, data["staff_roles"])
+        if name not in data:
+            continue
+        manager = getattr(event, name)
+        if roles is None or name not in _SEATS:
+            manager.set(data[name])
+            continue
+        # A new seat row is created with its role, so its CREATE entry says it.
+        wanted = {obj.pk: obj for obj in data[name]}
+        have = set(manager.values_list("pk", flat=True))
+        if gone := have - set(wanted):
+            manager.remove(*gone)
+        by_role = defaultdict(list)
+        for pk, obj in wanted.items():
+            if pk not in have:
+                by_role[roles.get(f"{_SEATS[name]}:{pk}", "")].append(obj)
+        for role, objs in by_role.items():
+            manager.add(*objs, through_defaults={"role": role})
+    if roles is not None:
+        _set_roles(event, roles)
 
 
 def _set_roles(event, roles: dict) -> None:
@@ -1331,6 +1350,16 @@ def restore_from_snapshot(event: TeamEvent, snapshot: dict) -> None:
         "custom_start": event.custom_start,
         "audience": audience,
     }
+    # Seats are staff information, never published: discarding keeps who is seated.
+    from core import people
+
+    seats = {
+        **{f"user:{r.user_id}": r.role for r in event.teameventuser_set.all() if r.role},
+        **{f"referee:{r.referee_id}": r.role for r in event.teameventreferee_set.all() if r.role},
+    }
+    if seats:
+        data["audience"] = people.with_people(audience, list(seats))
+        data["staff_roles"] = seats
     save_team_event(tournament, data, event=event, confirm=True)
 
 

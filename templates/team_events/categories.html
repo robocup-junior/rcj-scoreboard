@@ -70,8 +70,8 @@
           <td><select class="form-select form-select-sm" name="new_scheduling" aria-label="Scheduling of the new category">{% for value, label in scheduling_choices %}<option value="{{ value }}"{% if value == "" %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></td>
           <td><input type="checkbox" name="new_public" value="1" aria-label="The new category is public"></td>
           <td><div class="d-flex gap-1">
-            <input class="form-control form-control-sm" name="new_need_label" value="" maxlength="60" placeholder="Role, e.g. Interviewer" aria-label="Role the new category needs">
-            <input class="form-control form-control-sm" style="width:4.5em" type="number" min="0" max="20" name="new_need_count" value="" aria-label="How many for the new category">
+            <input class="form-control form-control-sm" name="new_need_label" value="{{ new.new_need_label|default:'' }}" maxlength="60" placeholder="Role, e.g. Interviewer" aria-label="Role the new category needs">
+            <input class="form-control form-control-sm" style="width:4.5em" type="number" min="0" max="20" name="new_need_count" value="{{ new.new_need_count|default:'' }}" aria-label="How many for the new category">
           </div></td>
           <td></td><td></td><td></td>
         </tr>

@@ -82,6 +82,7 @@ class Migration(migrations.Migration):
                     ],
                     options={
                         "db_table": "core_teamevent_staff_referees",
+                        "verbose_name": "referee on a calendar item",
                         "unique_together": {("teamevent", "referee")},
                     },
                 ),
@@ -124,6 +125,7 @@ class Migration(migrations.Migration):
                     ],
                     options={
                         "db_table": "core_teamevent_staff_users",
+                        "verbose_name": "person on a calendar item",
                         "unique_together": {("teamevent", "user")},
                     },
                 ),

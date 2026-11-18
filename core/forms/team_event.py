@@ -136,7 +136,6 @@ class _PeopleRows:
                 roles.setdefault(need["role"], need["label"])
         for role, label in people.any_role(tournament):
             roles.setdefault(role, label)
-        self.people_role_choices = list(roles.items())
         self.people_offers = people.offers(tournament, roles)
         self.people = None
         self.people_initial = []
@@ -146,12 +145,20 @@ class _PeopleRows:
                 for role, person in people.event_people(tournament, [event.pk])[event.pk]
                 if role
             ]
+            for role, person in seated:
+                # Seated but no longer offered (the role was taken away, a referee set
+                # inactive, the need renamed): still shown as picked, so an edit keeps them.
+                roles.setdefault(role, people.role_label(role))
+                offered = self.people_offers.setdefault(role, [])
+                if person.key not in {p.key for p in offered}:
+                    offered.append(person)
             self.people_initial = [(role, person.key) for role, person in seated]
             if not self.is_bound and self.initial.get("audience") is not None:
                 # The seated people are edited in their rows, not in the audience tree.
                 self.initial["audience"] = people.without_people(
                     self.initial["audience"], [key for _role, key in self.people_initial]
                 )
+        self.people_role_choices = list(roles.items())
 
     def _posted_people(self) -> list[tuple[str, str]]:
         return list(

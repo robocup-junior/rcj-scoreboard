@@ -126,6 +126,28 @@ class CalendarData:
         the schedule, so no name and no count of missing people reaches them."""
         return people.staffing(needs, assigned) if self.people_ok else []
 
+    def _seated(self, events) -> dict[int, list]:
+        """``{event id: [(role, Person)]}`` from the prefetched seat rows (the live rows, also
+        for a published view: who runs it is staff information, never in the snapshot)."""
+        rows = {e.pk: list(e.teameventuser_set.all()) for e in events}
+        names = people.user_names(self.tournament, {r.user_id for rs in rows.values() for r in rs})
+        out = {}
+        for event in events:
+            out[event.pk] = [
+                (r.role, people.Person(f"user:{r.user_id}", names.get(r.user_id, "")))
+                for r in rows[event.pk]
+            ] + [
+                (
+                    r.role,
+                    people.Person(
+                        f"referee:{r.referee_id}",
+                        f"{r.referee.first_name} {r.referee.last_name}".strip(),
+                    ),
+                )
+                for r in event.teameventreferee_set.all()
+            ]
+        return out
+
     def _referees_needed(self):
         """``stage -> referees each match needs``, as ``soccer.assignments.required_referees``
         counts them, read once: the stage's own setting, else the tournament's (1 without
@@ -423,7 +445,12 @@ class CalendarData:
         mine_ids = {league.pk for league in mine}
         host = Cap.TOURNAMENT_SETTINGS in self.staff.caps()
         rows = list(
-            calendar_events(self.tournament).prefetch_related("staff_referees", "staff_users")
+            calendar_events(self.tournament).prefetch_related(
+                "staff_referees",
+                "staff_users",
+                "teameventuser_set",
+                "teameventreferee_set__referee",
+            )
         )
         if not can_see_drafts(self.staff, editable=mine):
             # Viewers see published events only: no name, place, time or count of a draft.
@@ -438,9 +465,7 @@ class CalendarData:
             self.tournament, [e for e in rows if e.status != TeamEvent.Status.CANCELLED]
         )
         locked = self.tournament.is_archived
-        seated = (
-            people.event_people(self.tournament, [e.pk for e in rows]) if self.people_ok else {}
-        )
+        seated = self._seated(rows) if self.people_ok else {}
         shown = [
             f for f in self._fields_raw if not f["leagues"] or set(f["leagues"]) & self.visible_ids
         ]
