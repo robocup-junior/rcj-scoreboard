@@ -1274,7 +1274,7 @@ def set_cancelled(tournament, event: TeamEvent, *, cancelled: bool) -> TeamEvent
 def change_lines(event: TeamEvent, tz) -> list[str]:
     """What differs between the working values and the published snapshot, in words ("moved
     08:15 -> 08:30"): the status line of the edit screen."""
-    snap = event.published_snapshot
+    snap = event.without_seats(event.published_snapshot)
     if snap is None:
         return []
     from django.utils.dateparse import parse_datetime
@@ -1366,7 +1366,7 @@ def restore_from_snapshot(event: TeamEvent, snapshot: dict) -> None:
 def discard_texts(event: TeamEvent, tz) -> tuple[str, str]:
     """``(replaces, by)`` for the discard confirmation: each differing value as it is now and as
     people see it."""
-    snap = event.published_snapshot
+    snap = event.without_seats(event.published_snapshot)
     if snap is None:
         return "", ""
     from django.utils.dateparse import parse_datetime
@@ -1691,7 +1691,7 @@ def published_view(events) -> list[TeamEvent]:
         view.status = snap.get("status", event.status)
         view.public = bool(snap.get("public", event.public))
         if snap.get("audience"):
-            view.audience = snap["audience"]
+            view.audience = audience_module.with_seats(event, snap["audience"])
         else:
             if event.tournament_id not in directories:
                 directories[event.tournament_id] = audience_module.Directory(event.tournament)

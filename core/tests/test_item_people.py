@@ -8,23 +8,30 @@ import re
 import zoneinfo
 
 import pytest
+from django.core.cache import cache
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.test import Client
 from django.urls import reverse
 from django.utils.html import escape
 
+from core.ical import links
 from core.models import EventCategory, OutboundEmail, TeamEvent, VolunteerAssignment
 from core.publish_state import set_published
+from core.team_events_notify import team_event_items
 from core.tests.factories import (
+    LeagueFactory,
+    TeamFactory,
     UserFactory,
     VolunteerAssignmentFactory,
     VolunteerFactory,
     VolunteerRoleFactory,
 )
+from core.tests.test_ical_team_referee import feed
 from rescue.models import RunPerson
 from rescue.tests.factories import RescueRunFactory
 from rescue.tests.test_views import _run_stage
+from soccer.tests.factories import RefereeFactory
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
@@ -238,14 +245,14 @@ def test_a_run_gets_its_judge_from_the_rescue_judges(host_client, tournament):
     ]
 
 
-def _edit(client, tournament, event, people, name="Talk"):
+def _edit(client, tournament, event, people, name="Talk", audience=("everyone",)):
     day = tournament.start_date.isoformat()
     return client.post(
         _url("team_event_edit", tournament, pk=event.pk),
         {
             "name": name,
             "categories": [event.kind],
-            "audience": ["everyone"],
+            "audience": list(audience),
             "items_json": json.dumps(
                 [{"start": f"{day}T10:00", "end": f"{day}T10:30", "tables": []}]
             ),
@@ -256,6 +263,43 @@ def _edit(client, tournament, event, people, name="Talk"):
             "person": [person for _role, person in people],
         },
     )
+
+
+def test_a_referee_seated_after_publish_has_it_in_their_feed_and_reminders(host_client, tournament):
+    league = LeagueFactory(tournament=tournament)
+    team = TeamFactory(league=league)
+    rita = RefereeFactory(  # with an account, so she can be told
+        tournament=tournament, first_name="Rita", last_name="Ref", user=UserFactory()
+    )
+    teams_only = [f"l:teams:{league.pk}"]
+    added = _add(host_client, tournament, [], key="interview", audience=teams_only)
+    assert added.status_code == 302
+    event = TeamEvent.objects.get()
+    set_published([event], "publish")
+    link = links.get_or_create_link(tournament, "referee", referee=rita)[0]
+    assert [str(e["SUMMARY"]) for e in feed(link)[1]] == []
+
+    seat = [("referee", f"referee:{rita.pk}")]
+    assert _edit(host_client, tournament, event, seat, audience=teams_only).status_code == 302
+    assert _item(host_client, tournament)["pub"] == "published"  # teams are told nothing new
+    cache.clear()  # the feed is cached per link
+    assert [str(e["SUMMARY"]) for e in feed(link)[1]] == ["Talk"]
+    reach = {i.scope for i in team_event_items(tournament) if i.key == f"event:{event.pk}"}
+    assert reach == {("team", team.pk), ("referee", rita.pk)}
+
+
+def test_someone_named_at_publish_and_seated_later_is_no_change_for_teams(host_client, tournament):
+    ida = _volunteer(tournament, "Ida", "Asker", "Interviewer")
+    named = ["everyone", f"u:{ida.user_id}"]
+    assert _add(host_client, tournament, [], key="interview", audience=named).status_code == 302
+    event = TeamEvent.objects.get()
+    set_published([event], "publish")
+
+    seat = [("interviewer", f"user:{ida.user_id}")]
+    assert _edit(host_client, tournament, event, seat).status_code == 302
+    assert _item(host_client, tournament)["pub"] == "published"
+    page = host_client.get(_url("team_event_edit", tournament, pk=event.pk)).content.decode()
+    assert "who it is for changed" not in page
 
 
 def test_a_seated_volunteer_whose_role_was_taken_away_stays_seated(host_client, tournament):

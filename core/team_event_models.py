@@ -397,38 +397,65 @@ class TeamEvent(models.Model):
 
         return publish_state.state(self)
 
+    def seat_keys(self) -> list[str]:
+        """``"user:<id>"`` / ``"referee:<id>"`` of the people seated on it (a role, core.people),
+        from the live rows (the prefetch cache when there is one)."""
+        if not self.pk:
+            return []
+        keys = [f"user:{r.user_id}" for r in self.teameventuser_set.all() if r.role]
+        return keys + [f"referee:{r.referee_id}" for r in self.teameventreferee_set.all() if r.role]
+
+    def without_seats(self, snapshot: dict | None) -> dict | None:
+        """``snapshot`` without today's seated people: seats are staff information, so taking or
+        freeing one (also for someone named at the last Publish) is never a change for teams."""
+        from core.people import split_key, without_people
+
+        if not snapshot:
+            return snapshot
+        seated = self.seat_keys()
+        if not seated:
+            return snapshot
+        found = [split_key(k) for k in seated]
+        out = dict(snapshot)
+        if out.get("audience"):
+            out["audience"] = without_people(out["audience"], seated)
+        if "people" in out:
+            people = out["people"] or {}
+            out["people"] = {
+                "referees": [r for r in people.get("referees", ()) if ("referee", r) not in found],
+                "users": [u for u in people.get("users", ()) if ("user", u) not in found],
+            }
+        return out
+
     def publish_snapshot(self) -> dict:
         """The working values as a snapshot: what people would see if it were published now.
         Who is seated (a person with a role, core.people) is staff information: it is left out,
-        so seating someone neither changes what teams were told nor marks the item changed."""
-        from core.people import without_people
-
+        so seating someone neither changes what teams were told nor marks the item changed.
+        Readers of the published view lay the live seats back over it
+        (``core.team_events.published_view``, ``core.audience.seen``)."""
         scope = {
             "disciplines": self.discipline_list,
             "leagues": sorted(lg.pk for lg in self.leagues.all()) if self.pk else [],
             "teams": sorted(t.pk for t in self.teams.all()) if self.pk else [],
         }
-        users = list(self.teameventuser_set.all()) if self.pk else []
-        referees = list(self.teameventreferee_set.all()) if self.pk else []
-        seated = [f"user:{r.user_id}" for r in users if r.role]
-        seated += [f"referee:{r.referee_id}" for r in referees if r.role]
-        audience = audience_effective(self)
-        return {
-            "name": self.name,
-            "kind": self.kind,
-            "categories": list(self.categories or [self.kind]),
-            "start": self.starts_at.astimezone(datetime.UTC).isoformat(),
-            "end": self.ends_at.astimezone(datetime.UTC).isoformat(),
-            "tables": sorted(self.field_ids),
-            "status": self.status,
-            "scope": scope,
-            "people": {
-                "referees": sorted(r.referee_id for r in referees if not r.role),
-                "users": sorted(r.user_id for r in users if not r.role),
-            },
-            "audience": without_people(audience, seated) if seated else audience,
-            "public": self.public,
-        }
+        return self.without_seats(
+            {
+                "name": self.name,
+                "kind": self.kind,
+                "categories": list(self.categories or [self.kind]),
+                "start": self.starts_at.astimezone(datetime.UTC).isoformat(),
+                "end": self.ends_at.astimezone(datetime.UTC).isoformat(),
+                "tables": sorted(self.field_ids),
+                "status": self.status,
+                "scope": scope,
+                "people": {
+                    "referees": sorted(r.pk for r in self.staff_referees.all()) if self.pk else [],
+                    "users": sorted(u.pk for u in self.staff_users.all()) if self.pk else [],
+                },
+                "audience": audience_effective(self),
+                "public": self.public,
+            }
+        )
 
     def restore_snapshot(self, snapshot: dict) -> None:
         """Put the working values back to ``snapshot`` (``publish_state.discard``)."""
