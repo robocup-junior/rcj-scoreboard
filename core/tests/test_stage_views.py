@@ -1,6 +1,7 @@
 """Stage create / edit / delete views."""
 
 import html
+from html.parser import HTMLParser
 from unittest import mock
 
 import pytest
@@ -111,6 +112,68 @@ def test_edit_changes_type_and_swaps_config(host_client, stage):
     assert (stage.name, stage.stage_type) == ("Renamed", STAGE_TYPE_SWISS)
     config = SoccerStageConfig.objects.get(stage=stage)
     assert (config.rr_legs, config.swiss_rounds) == (None, 6)
+
+
+class _AutoPairInputs(HTMLParser):
+    """The inputs of the automatic-pairing box on the stage page, as a browser sees them."""
+
+    def __init__(self):
+        super().__init__()
+        self.found = []
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "input" and attrs.get("name") == "auto_pair_next_round":
+            self.found.append(attrs)
+
+
+def _auto_pair_post(client, stage, *, ticked):
+    """Post the stage page as a browser would, with the automatic-pairing box ticked or not."""
+    url = _url("stage_edit", stage.league, stage)
+    parser = _AutoPairInputs()
+    parser.feed(client.get(url).content.decode())
+    assert any(i.get("type") == "checkbox" for i in parser.found)
+    posted = [i["value"] for i in parser.found if i.get("type") != "checkbox"]
+    if ticked:
+        posted.append("on")
+    data = {"name": stage.name, "stage_type": STAGE_TYPE_SWISS, "swiss_rounds": 3}
+    return client.post(url, {**data, "auto_pair_next_round": posted})
+
+
+def _swiss_stage(league, *, auto):
+    stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
+    SoccerStageConfig.objects.create(stage=stage, swiss_rounds=3, auto_pair_next_round=auto)
+    return stage
+
+
+def test_edit_from_a_form_without_the_auto_pairing_box_keeps_the_setting(host_client, league):
+    """A page opened before the box existed posts no box: the setting stays on (B-022)."""
+    stage = _swiss_stage(league, auto=True)
+    response = host_client.post(
+        _url("stage_edit", league, stage),
+        {"name": "Renamed", "stage_type": STAGE_TYPE_SWISS, "swiss_rounds": 3},
+    )
+    assert response.status_code == 302
+    stage.refresh_from_db()
+    assert stage.name == "Renamed"
+    assert SoccerStageConfig.objects.get(stage=stage).auto_pair_next_round is True
+
+
+@pytest.mark.parametrize(("before", "ticked"), [(True, False), (False, True), (True, True)])
+def test_edit_with_the_auto_pairing_box_saves_what_is_ticked(host_client, league, before, ticked):
+    stage = _swiss_stage(league, auto=before)
+    assert _auto_pair_post(host_client, stage, ticked=ticked).status_code == 302
+    assert SoccerStageConfig.objects.get(stage=stage).auto_pair_next_round is ticked
+
+
+def test_edit_to_another_type_switches_auto_pairing_off(host_client, league):
+    stage = _swiss_stage(league, auto=True)
+    response = host_client.post(
+        _url("stage_edit", league, stage),
+        {"name": "Groups", "stage_type": STAGE_TYPE_ROUND_ROBIN, "rr_legs": 1},
+    )
+    assert response.status_code == 302
+    assert SoccerStageConfig.objects.get(stage=stage).auto_pair_next_round is False
 
 
 BACK = "/back/to/fixtures/"
