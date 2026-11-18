@@ -10,7 +10,7 @@ script adds the search box and the footer count. Anything else fails here.
 Three layers, because each misses what the others see:
 
 1. **Rendered.** Crawl every GET page the host and one league-scoped role may open (Soccer and
-   Rescue, plus ``?edit=1`` and, on the calendar, ``?classic=1``). Collect every ``<select>``,
+   Rescue, plus ``?edit=1``). Collect every ``<select>``,
    every search-like text box outside a ``[data-picklist]``, every group of 3+ same-name
    checkboxes or radios outside one, every ``<datalist>`` and ``role=combobox|listbox``. A
    ``select`` or group is an *entity* chooser when its values are primary keys of the world's
@@ -173,7 +173,6 @@ NOT_ENTITY: dict[str, str] = {
             "soccer/inspection/_module_filter_controls.html:assigned": f"{_D} Assigned is to a robot / not assigned, a short list (user OK 2026-11-15)",
             "inspection/_checklist_list.html:league_type": f"{_D} For is the sports with inspection, a short list (user OK 2026-11-14)",
             "activity/_filter_controls.html:what": f"{_D} What is a short list of kinds",
-            "calendar/page.html:stage": f"{_D} C-18: a stage, not an entity of the list (the page goes with W3-A15)",
             "calendar/referees.html:experience": "experience level of a referee: a short list",
             "field/_names_editor.html:table_type": "kind of table (1v1, 2v2, other)",
             "mail/compose.html:template-pick": "which mail template: not an entity of the list",
@@ -328,13 +327,6 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         "W3-B5",
         "Field names editor: league chips (checkboxes)",
         _P + "field/_names_editor.html:leagues",
-    ),
-    "C-18": _gap(
-        "CALF-6",
-        "none (goes with the page)",
-        "W3-A15",
-        "Classic calendar: plain league select; goes away with its page",
-        _P + "calendar/page.html:league",
     ),
     "C-19": _gap(
         "CALF-6, FE-07",
@@ -642,7 +634,7 @@ def _pages(world):
         for route in TOURNAMENT_ROUTES:
             if route.view is not None and not hasattr(route.view, "get"):
                 continue
-            suffixes = ["", "?edit=1"] + (["?classic=1"] if "calendar" in route.name else [])
+            suffixes = ["", "?edit=1"]
             for sport in route.sports:
                 if (
                     expected_outcome(route, caller, "GET", public=True, sport=sport, world=base)

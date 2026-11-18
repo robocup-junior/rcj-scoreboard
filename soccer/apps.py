@@ -7,7 +7,7 @@ class SoccerConfig(AppConfig):
     def ready(self):
         from inspection.sports import register
         from soccer import (
-            calendar,  # noqa: F401  (registers the soccer calendar provider)
+            calendar_feed,  # noqa: F401  (registers the matches provider)
             conflict_alerts,
             inspection_gate,
         )

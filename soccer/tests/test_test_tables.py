@@ -6,7 +6,6 @@ from auditlog.models import LogEntry
 from django.urls import reverse
 
 from core.tests.factories import FieldFactory
-from soccer.calendar import table_badge
 from soccer.models import Match
 from soccer.schedule_changes import (
     TEST_TABLE,
@@ -132,13 +131,9 @@ def test_the_schedule_page_confirms_through_the_view(client, tournament, stage, 
     assert match.field == test_table
 
 
-def test_test_tables_are_marked_in_labels_and_calendar_badges(tournament):
+def test_test_tables_are_marked_in_labels(tournament):
     plain = FieldFactory(tournament=tournament, name="Table 2", table_type="1v1")
     test = FieldFactory(tournament=tournament, name="Table 1", table_type="1v1", is_test=True)
-    other = FieldFactory(tournament=tournament, name="Table 3", is_test=True)
-    assert table_badge(plain) == "1v1"
-    assert table_badge(test) == "1v1 · Test field"
-    assert table_badge(other) == "Test field"
     assert "test field" in table_label(test)
     assert "test field" not in table_label(plain)
 

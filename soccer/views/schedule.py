@@ -1,6 +1,5 @@
 """Host scheduling controls with live previews and all-or-nothing batch shifts."""
 
-import datetime
 import zoneinfo
 from urllib.parse import urlencode
 
@@ -51,20 +50,14 @@ def stage_schedule_url(stage):
     )
 
 
-def calendar_pick_url(match):
-    """The calendar's day view with ``match`` picked: free slots offered around the schedule."""
-    tz = zoneinfo.ZoneInfo(match.stage.league.tournament.timezone)
-    day = (
-        match.scheduled_start.astimezone(tz).date()
-        if match.scheduled_start
-        else match.stage.league.tournament.start_date
-    )
-    query = urlencode({"view": "day", "date": day.isoformat(), "pick": match.code})
-    return (
-        reverse("tournament:calendar", kwargs={"slug": match.stage.league.tournament.slug})
-        + "?"
-        + query
-    )
+def calendar_url(match):
+    """The calendar with only ``match``'s league shown, on the match's day when it has one."""
+    tournament = match.stage.league.tournament
+    query = {"league": match.stage.league_id}
+    if match.scheduled_start:
+        tz = zoneinfo.ZoneInfo(tournament.timezone)
+        query["day"] = match.scheduled_start.astimezone(tz).date().isoformat()
+    return reverse("tournament:calendar", kwargs={"slug": tournament.slug}) + "?" + urlencode(query)
 
 
 def _change(form):
@@ -91,27 +84,11 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
         match = self.get_match()
         if match.stage.league_app != "soccer":
             raise Http404
-        form = MatchScheduleForm(
+        return MatchScheduleForm(
             data,
             match=match,
             can_manage_referees=Cap.REFEREES_MANAGE in self.staff.caps(match.stage.league),
         )
-        if data is None:
-            self._prefill_from_calendar(form, match)
-        return form
-
-    def _prefill_from_calendar(self, form, match):
-        """The calendar's slot buttons open this form with ``start`` (local ISO) and ``field``."""
-        tz = zoneinfo.ZoneInfo(match.stage.league.tournament.timezone)
-        try:
-            start = datetime.datetime.fromisoformat(self.request.GET.get("start", ""))
-        except ValueError:
-            start = None
-        if start is not None:
-            form.initial["scheduled_start"] = start.replace(tzinfo=tz)
-        field = self.request.GET.get("field", "")
-        if field.isdigit() and form.fields["field"].queryset.filter(pk=int(field)).exists():
-            form.initial["field"] = int(field)
 
     def render_form(
         self,
@@ -144,7 +121,7 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
                 else None,
                 return_url=safe_next_url(self.request) or stage_schedule_url(match.stage),
                 next_url=safe_next_url(self.request),
-                calendar_pick_url=calendar_pick_url(match),
+                calendar_url=calendar_url(match),
                 table_hours=table_hours(match.stage.league),
                 can_manage_referees=Cap.REFEREES_MANAGE in self.staff.caps(match.stage.league),
             ),

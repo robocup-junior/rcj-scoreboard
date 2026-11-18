@@ -117,8 +117,9 @@ def test_match_deep_link_fallback_publishes_only_that_match(host_client, world):
 
 
 def test_publishable_respects_editable_league_scope(world):
-    from core.calendar_page import CalendarData
+    from core.calendar_feed import FeedContext
     from core.roles import Cap
+    from core.team_events_feed import TeamEventsFeed
     from core.tests.factories import LeagueFactory, TeamFactory
 
     other = LeagueFactory(tournament=world.tournament, league_type="soccer")
@@ -136,12 +137,13 @@ def test_publishable_respects_editable_league_scope(world):
                 else {Cap.SCHEDULE_VIEW}
             )
 
-    data = CalendarData(world.tournament, Staff())
-    data.all_leagues = [world.league, other]
-    data.visible = data.all_leagues
-    data.visible_ids = {world.league.pk, other.pk}
-    data._fields_raw = []
-    result = next(row for row in data.events() if row["id"] == event.pk)
+    ctx = FeedContext(
+        tournament=world.tournament,
+        staff=Staff(),
+        visible_leagues=[world.league, other],
+        all_leagues=[world.league, other],
+    )
+    result = next(row for row in TeamEventsFeed().items(ctx) if row["id"] == event.pk)
     assert result["edit"] is True
     assert result["publishable"] is False
 
@@ -202,9 +204,10 @@ def test_calendar_publish_scope_uses_prefetched_rows_without_per_event_queries(w
     from django.db import connection
     from django.test.utils import CaptureQueriesContext
 
-    from core.calendar_page import CalendarData
+    from core.calendar_feed import FeedContext
     from core.roles import Cap
     from core.team_events import event_league_ids
+    from core.team_events_feed import TeamEventsFeed
 
     for _ in range(4):
         base.make(world, published=False)
@@ -213,11 +216,12 @@ def test_calendar_publish_scope_uses_prefetched_rows_without_per_event_queries(w
         def caps(self, league=None):
             return {Cap.SCHEDULE_VIEW, Cap.SCHEDULE_EDIT} if league else set()
 
-    data = CalendarData(world.tournament, Staff())
-    data.all_leagues = [world.league]
-    data.visible = data.all_leagues
-    data.visible_ids = {world.league.pk}
-    data._fields_raw = []
+    ctx = FeedContext(
+        tournament=world.tournament,
+        staff=Staff(),
+        visible_leagues=[world.league],
+        all_leagues=[world.league],
+    )
     calls = []
 
     def measured(*args, **kwargs):
@@ -226,8 +230,8 @@ def test_calendar_publish_scope_uses_prefetched_rows_without_per_event_queries(w
         calls.append(len(queries))
         return result
 
-    with patch("core.calendar_page.event_league_ids", side_effect=measured):
-        result = data.events()
+    with patch("core.team_events_feed.event_league_ids", side_effect=measured):
+        result = TeamEventsFeed().items(ctx)
     assert len(result) == 4
     assert len(calls) == 4
     assert calls == [0, 0, 0, 0]

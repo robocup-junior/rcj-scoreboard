@@ -309,17 +309,9 @@ def test_the_list_hides_the_checkbox_where_the_caller_cannot_edit(client_for, w)
 # --- the old URLs ---------------------------------------------------------------------------
 
 
-def test_the_classic_renderer_stays_for_picking(host_client, w):
-    html = host_client.get(
-        page(w.t, classic=1, view="day", date=w.t.start_date.isoformat())
-    ).content.decode()
-    assert "cal-page" in html and "cal-app" not in html
-    pick = host_client.get(
-        page(w.t, view="day", date=w.t.start_date.isoformat(), pick=w.m1.code)
-    ).content.decode()
-    assert "cal-page" in pick
+def test_the_old_paint_link_opens_the_app(host_client, w):
     gone = host_client.get(page(w.t, paint=f"field:{w.f1.pk}")).content.decode()
-    assert "cal-app" in gone and "cal-paintform" not in gone  # the old ?paint= link opens the app
+    assert "cal-app" in gone and "cal-paintform" not in gone
 
 
 def test_old_view_links_still_work(host_client, w):
@@ -444,7 +436,6 @@ def test_q6_viewers_see_published_events_only_and_editors_see_drafts(client_for,
     }
     assert "Staff briefing" not in refreshed
     assert "Staff briefing" not in viewer.get(page(w.t, view="list")).content.decode()
-    assert "Staff briefing" not in viewer.get(page(w.t, classic=1)).content.decode()
 
 
 def test_q6_internal_matches_are_for_schedule_editors_in_the_calendar(client_for, host_client, w):
@@ -460,7 +451,6 @@ def test_q6_internal_matches_are_for_schedule_editors_in_the_calendar(client_for
     refreshed = viewer.get(reverse("tournament:calendar_data", kwargs={"slug": w.t.slug})).json()
     assert w.m1.code not in {m["code"] for m in refreshed["matches"]}
     assert w.m1.code not in viewer.get(page(w.t, view="list")).content.decode()
-    assert w.m1.code not in viewer.get(page(w.t, classic=1)).content.decode()
     # The unplaced tray does not count an internal match either.
     w.m2.visibility = "internal"
     w.m2.scheduled_start = None
