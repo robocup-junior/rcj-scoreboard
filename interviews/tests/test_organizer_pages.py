@@ -2,6 +2,7 @@
 interviewers, read a team's scores and comments, and reopen a submitted score."""
 
 import json
+import re
 
 import pytest
 from django.urls import reverse
@@ -35,7 +36,10 @@ def _settings(**changes):
 def test_organizer_adds_an_interview_from_a_template_and_edits_it(
     organizer_client, tournament, league
 ):
+    InterviewTemplateFactory(tournament=tournament, name="Lab talk")
     template = InterviewTemplateFactory(tournament=tournament, name="Poster talk")
+    hub = organizer_client.get(_url("hub", tournament)).content.decode()
+    assert f'<option value="{template.pk}">From template: Poster talk</option>' in hub
 
     organizer_client.post(
         _url("interview_add", tournament), {"league": league.pk, "template": template.pk}
@@ -66,6 +70,32 @@ def test_organizer_adds_an_interview_from_a_template_and_edits_it(
     assert (interview.interviewers_per_team, interview.mix_leagues) == (3, True)
     assert [b.title for b in interview.review_blocks.all()] == ["Talk"]
     assert "Max 5 points" in organizer_client.get(_url("hub", tournament)).content.decode()
+
+
+def test_only_hosts_edit_a_template_for_everyone(organizer_client, host, tournament):
+    template = InterviewTemplateFactory(tournament=tournament, name="Shared", audience="")
+    edit = _url("template_edit", tournament, pk=template.pk)
+
+    assert organizer_client.post(edit, _settings(name="Mine")).status_code == 404
+    assert "Shared" not in organizer_client.get(_url("templates", tournament)).content.decode()
+
+    organizer_client.force_login(host)
+    assert organizer_client.post(edit, _settings(name="Ours")).status_code == 302
+    template.refresh_from_db()
+    assert template.name == "Ours"
+
+
+def test_hosts_open_interviews_of_every_sport_from_the_sidebar(host_client, tournament, league):
+    LeagueFactory(tournament=tournament, abbrev="RL", name="Rescue Line", league_type="rescue")
+    hub = _url("hub", tournament)
+    dashboard = host_client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
+
+    assert re.search(
+        rf'href="{hub}">\s*<span class="icon">✎</span><span>Interviews</span>',
+        dashboard.content.decode(),
+    )
+    body = host_client.get(hub).content.decode()
+    assert "Infrared" in body and "Rescue Line" in body
 
 
 def test_invalid_settings_are_rejected_with_a_message(organizer_client, tournament, interview):

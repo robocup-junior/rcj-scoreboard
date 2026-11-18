@@ -11,6 +11,10 @@
 <form method="post" action="{{ new_url }}" class="d-flex flex-wrap gap-2 align-items-end" aria-label="New template">{% csrf_token %}
   <div><label class="form-label" for="new-template-name">Name</label>
     <input type="text" class="form-control" id="new-template-name" name="name" maxlength="120" required></div>
+  <div><label class="form-label" for="new-template-for">For</label>
+    <select class="form-select" id="new-template-for" name="audience">
+      {% for value, label in new_for_choices %}<option value="{{ value }}"{% if value == new_for %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></div>
   <button type="submit" class="btn btn-outline-secondary btn-field">Create template</button>
 </form>
 {% endcard %}

@@ -35,15 +35,14 @@
     {% card_empty "No interview." %}
   {% elif row.templates %}
     <p class="muted">Add an interview from a template. Its rubric and settings are copied; edit them afterwards for this league.</p>
-    <div class="d-flex flex-wrap gap-2">
-    {% for t in row.templates %}
-      <form method="post" action="{{ add_url }}" aria-label="Add an interview to {{ row.league.abbrev }} from {{ t.name }}">{% csrf_token %}
-        <input type="hidden" name="league" value="{{ row.league.pk }}">
-        <input type="hidden" name="template" value="{{ t.pk }}">
-        <button type="submit" class="btn btn-sm btn-outline-primary">Add interview: {{ t.name }}</button>
-      </form>
-    {% endfor %}
-    </div>
+    <form method="post" action="{{ add_url }}" class="d-flex flex-wrap gap-2 align-items-end" aria-label="Add an interview to {{ row.league.abbrev }}">{% csrf_token %}
+      <input type="hidden" name="league" value="{{ row.league.pk }}">
+      <div><label class="form-label" for="add-template-{{ row.league.pk }}">Add interview</label>
+        <select class="form-select" id="add-template-{{ row.league.pk }}" name="template">
+          {% for t in row.templates %}<option value="{{ t.pk }}">From template: {{ t.name }}</option>{% endfor %}
+        </select></div>
+      <button type="submit" class="btn btn-outline-secondary btn-field">Add interview</button>
+    </form>
   {% else %}
     <div class="panel-empty">No template yet. Make or copy one on the <a href="{{ templates_url }}">Templates</a> tab, then add the interview here.</div>
   {% endif %}

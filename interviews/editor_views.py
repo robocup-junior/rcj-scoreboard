@@ -119,15 +119,14 @@ class InterviewEditView(TournamentLockedPostMixin, EditorMixin, InterviewsScopeM
 
 class _TournamentTemplates:
     """The tournament's templates the caller may see and edit: hosts every one, a committee
-    everyone's and those of its sports. Editing one never changes an interview, so a template
-    for everyone is shared by the committees."""
+    those of its sports (everyone's are the hosts', as for document templates)."""
 
     def form_sports(self):
         return None if self.staff.everything else set(self.configured_sports())
 
     def _for_caller(self, qs):
         sports = self.form_sports()
-        return qs if sports is None else qs.filter(audience__in=["", *sports])
+        return qs if sports is None else qs.filter(audience__in=sports)
 
     def own_templates(self):
         return self._for_caller(InterviewTemplate.objects.filter(tournament=self.tournament))
@@ -186,6 +185,8 @@ class TemplatesView(
             }
             for t in shown.select_related("source").annotate(in_use=Count("interviews"))
         ]
+        offered = audience_choices(self.form_sports())
+        values = [value for value, _ in offered]
         ctx.update(
             rows=rows,
             library=[
@@ -197,6 +198,8 @@ class TemplatesView(
                 for site in library
             ],
             new_url=self.url("interviews:template_new"),
+            new_for_choices=offered,
+            new_for=self.sport if self.sport in values else values[0],
             is_site_admin=self.request.user.is_superuser,
             **self.filter_context(leagues, spec, state, shown=len(rows), total=everything.count()),
         )
@@ -216,8 +219,8 @@ class TemplatesView(
 
 
 class TemplateNewView(_TournamentTemplates, TournamentLockedPostMixin, InterviewsScopeMixin, View):
-    """ "New template": an empty template for ``?sport=`` (everyone's for a host without
-    one), opened in its editor."""
+    """ "New template": an empty template for the chosen "For" (the caller's first choice
+    when it is not one of them), opened in its editor."""
 
     def locked_post(self, request, *args, **kwargs):
         name = " ".join((request.POST.get("name") or "").split())
@@ -225,7 +228,8 @@ class TemplateNewView(_TournamentTemplates, TournamentLockedPostMixin, Interview
             messages.error(request, "Give the new template a name.")
             return redirect(self.list_url())
         offered = [value for value, _ in audience_choices(self.form_sports())]
-        audience = self.sport if self.sport in offered else offered[0]
+        posted = request.POST.get("audience")
+        audience = posted if posted in offered else offered[0]
         template = InterviewTemplate.objects.create(
             tournament=self.tournament, name=name[:120], audience=audience
         )

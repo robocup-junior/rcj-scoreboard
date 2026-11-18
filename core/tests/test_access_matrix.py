@@ -617,11 +617,19 @@ OBJECT_SPORT_404 = {
     # A template is edited by hosts and the committee of its own sport; the world's is soccer's.
     "documents:tournament_type_edit": (Cap.DOCS_CONFIGURE, SOCCER),
     "documents:tournament_type_update": (Cap.DOCS_CONFIGURE, SOCCER),
+    "interviews:template_edit": (Cap.INTERVIEWS_CONFIGURE, SOCCER),
+    "interviews:template_delete": (Cap.INTERVIEWS_CONFIGURE, SOCCER),
     **{name: (Cap.INTERVIEWS_CONFIGURE, SOCCER) for name in INTERVIEW_PK_ROUTES},
 }
 # The ones above that refuse the other sport's committee on a POST too (the mail detail takes none).
 OBJECT_SPORT_404_ON_POST = frozenset(
-    {"documents:tournament_type_edit", "documents:tournament_type_update", *INTERVIEW_PK_ROUTES}
+    {
+        "documents:tournament_type_edit",
+        "documents:tournament_type_update",
+        "interviews:template_edit",
+        "interviews:template_delete",
+        *INTERVIEW_PK_ROUTES,
+    }
 )
 
 # Event pages whose per-event rule needs a league the caller may schedule (``can_edit_event``),
@@ -1045,7 +1053,7 @@ class World:
     review_file: dict  # sport -> an uploaded file of that sport's team for the sport's document
     cabinet_file: object  # a rescue team's Cabinet folder file
     interview: dict  # sport -> the interview of that sport's league
-    interview_template: object  # a tournament template for everyone
+    interview_template: object  # a tournament template for soccer
     site_interview_template: object  # a template of the site interview library
 
 
@@ -1180,7 +1188,7 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         review_file=review_file,
         cabinet_file=CabinetFileFactory(tournament=tournament, team=rl_team),
         interview={SOCCER: InterviewFactory(league=so), RESCUE: InterviewFactory(league=rl)},
-        interview_template=InterviewTemplateFactory(tournament=tournament),
+        interview_template=InterviewTemplateFactory(tournament=tournament, audience=SOCCER),
         site_interview_template=InterviewTemplateFactory(tournament=None),
         answer_image=SubmissionImage.objects.create(
             submission=review_file[RESCUE].submission,
