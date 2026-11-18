@@ -21,6 +21,7 @@ from django.utils.functional import cached_property
 from django.views.generic import TemplateView, View
 
 from core.archive import locks_tournament
+from core.context_processors import my_interviews_url
 from core.mixins import RoleRequiredMixin, TournamentScopedMixin
 from core.models import PendingToast, StaffGrant, Team, TournamentMembership, User
 from core.roles import ROLES, Cap
@@ -42,7 +43,8 @@ def _my_interviews_url(tournament) -> str:
 
 class MyInterviewsView(TournamentScopedMixin, TemplateView):
     """A card per interview with teams assigned to the signed-in user, one row per team with
-    their own progress. A user who scores interviews in no sport gets a 404 (as My reviews)."""
+    their own progress. Open to whoever the sidebar or the Interviews hub links it for: an
+    interviewer, or an organizer with a team assigned; a 404 for anyone else (as My reviews)."""
 
     template_name = "interviews/my_interviews.html"
 
@@ -50,7 +52,12 @@ class MyInterviewsView(TournamentScopedMixin, TemplateView):
         if not request.user.is_authenticated:
             self.ensure_visible(request)
             return redirect_to_login(request.get_full_path())
-        if not interview_sports(self.staff):
+        if not (
+            my_interviews_url(self.staff, self.tournament.slug)
+            or InterviewAssignment.objects.filter(
+                interviewer=request.user, interview__league__tournament=self.tournament
+            ).exists()
+        ):
             raise Http404("You are not an interviewer in this tournament.")
         return super().dispatch(request, *args, **kwargs)
 
