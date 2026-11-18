@@ -58,6 +58,8 @@ How to write a Banned cell:
 | Join link | A link, or the QR code for it, that adds a person straight away with preset roles. | - | CONCEPT-3 |
 | Waiting for approval | The heading, count and label for people who applied themselves and wait for someone to approve them into roles. ("Wait list" elsewhere in the text is not renamed yet.) | - | SW3-8, WORD-1 |
 | Checklist / checklist version | An inspection checklist. Each recorded inspection points to the frozen version it was checked against. | - | INS-3 |
+| Inspection point | A moment at which a league's robots are inspected (check-in, every tournament day, before each match or run) and the checklist used then. A league with no point is not inspected. | - | INS-3 |
+| Occasion | The match (Soccer) or run (Rescue) an inspection is done right before. | - | INS-3 |
 | Publish state | Draft, Published, Published and changed since. One meaning for every calendar item. Only Publish moves saved values to what teams and the public see. | - | VIS-1 |
 | Public | A tick on a calendar item: also shown on the public calendar and the tournament home page. Independent of the publish state. Matches are always public. | - | VIS-2 |
 | Scheduling (Normal, Try to avoid, Avoid) | One three-state value on every calendar item: the scheduler places matches over "Try to avoid" only with a warning and never over "Avoid"; dropping by hand asks "anyway". | - | AUD-3, E |

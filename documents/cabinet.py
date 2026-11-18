@@ -30,11 +30,11 @@ from core.saved_filters import (
     resolve_filters,
     sport_key,
 )
+from core.scopes import leagues_for
 from core.sports import CABINET_LIST
 from documents.forms import CabinetFileUploadForm
 from documents.models import CabinetFile
 from documents.portal import TeamPortalMixin, files_for_visitor, mark_files_seen
-from documents.scope import leagues_for
 
 
 class FolderRules:
@@ -289,11 +289,11 @@ def _file_response(cabinet_file):
 
 
 class CabinetServeView(CabinetCapabilityMixin, View):
-    """Stream a Cabinet file to staff. Mirrors RobotPhotoServeView: a
+    """Stream a Cabinet file to staff. Mirrors PhotoServeView: a
     direct MEDIA_URL link would bypass authorization entirely, and
     production has no media route outside DEBUG.
 
-    Served ``as_attachment`` (unlike RobotPhotoServeView, which serves
+    Served ``as_attachment`` (unlike PhotoServeView, which serves
     photos inline): Cabinet is a general file drop (docs/zips/media), not
     a gallery, so a download prompt with the original filename is the
     right default.

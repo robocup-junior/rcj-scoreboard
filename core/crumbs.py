@@ -13,6 +13,7 @@ from django.urls import reverse
 from core.models import League
 from core.sports import SPORTS_BY_KEY, page_sport, stage_url
 from documents.nav import DOCUMENTS_TAB_VIEWS
+from inspection.nav import INSPECTION_TAB_VIEWS
 
 
 @dataclass(frozen=True)
@@ -47,6 +48,11 @@ def _stage_crumb(slug, league, pk) -> Crumb | None:
     return Crumb(stage.name, getattr(stage, "nav_url", None) or stage_url(slug, league, stage, ()))
 
 
+def is_tab_view(view_name: str) -> bool:
+    """Whether the page is one tab of the Documents or Inspection page (not a page below it)."""
+    return view_name in DOCUMENTS_TAB_VIEWS or view_name in INSPECTION_TAB_VIEWS
+
+
 def trail(match, section, path, league) -> list[Crumb]:
     slug = match.kwargs.get("slug")
     view_name = getattr(match, "view_name", None) or ""
@@ -72,9 +78,7 @@ def trail(match, section, path, league) -> list[Crumb]:
     # The page itself is the last crumb: shown, not linked.
     on_tool_page = tool is not None and tool.tab_pages and league is None
     if crumbs and (
-        view_name in DOCUMENTS_TAB_VIEWS
-        or on_tool_page
-        or urlsplit(crumbs[-1].url or "").path == path
+        is_tab_view(view_name) or on_tool_page or urlsplit(crumbs[-1].url or "").path == path
     ):
         crumbs[-1] = Crumb(crumbs[-1].label, None)
     return crumbs

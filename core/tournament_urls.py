@@ -39,7 +39,7 @@ from core.views import (
     volunteer_peers,
     volunteer_request,
 )
-from soccer.views import autoplace, fixtures, inspection_settings, swiss
+from soccer.views import autoplace, fixtures, swiss
 
 app_name = "tournament"
 
@@ -268,11 +268,6 @@ urlpatterns = [
     path("schedule/edit/", tournament.ScheduleSettingsView.as_view(), name="schedule_settings"),
     path("setup/", setup_wizard.SetupOverviewView.as_view(), name="setup"),
     path("setup/move/", setup_wizard.SetupMoveView.as_view(), name="setup_move"),
-    path(
-        "setup/inspection/",
-        inspection_settings.InspectionSettingsView.as_view(),
-        name="setup_inspection",
-    ),
     path("setup/modules/", setup_modules.SetupModulesView.as_view(), name="setup_modules"),
     path("setup/reminders/", setup_reminders.SetupRemindersView.as_view(), name="setup_reminders"),
     path("setup/breaks/add/", setup_breaks.SetupBreaksAddView.as_view(), name="setup_breaks_add"),

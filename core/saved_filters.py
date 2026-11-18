@@ -128,7 +128,7 @@ def league_cleaner(tournament) -> Callable[[str], League | None]:
             return None
         return (
             League.objects.filter(tournament=tournament, pk=pk)
-            .select_related("inspection_profile")
+            .select_related("inspection_setup")
             .first()
         )
 
@@ -145,7 +145,7 @@ def leagues_cleaner(tournament, within=None) -> Callable[[str], list[League] | N
         if not ids:
             return None
         found = League.objects.filter(tournament=tournament, pk__in=ids).select_related(
-            "inspection_profile"
+            "inspection_setup"
         )
         if within is not None:
             found = found.filter(pk__in=within)

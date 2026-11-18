@@ -1,10 +1,9 @@
-"""Write-time context of soccer's robot, module and inspection audit entries (#399).
+"""Write-time context of soccer's module audit entries (#399).
 
-``core.activity_tags`` names these functions in ``Tags.write_context``. Each returns markers
-for the entry: ``context`` (``gameplay`` or ``setup``, which decides the category of a
-contextual model) and ``context_match`` (the match the action happened during, so the line
-shows when filtering for that game). An explicit ``audit_context`` marker, such as the
-referee API's, wins over what is derived here.
+``core.activity_tags`` names this function in ``Tags.write_context``. It returns markers for
+the entry: ``context_match`` (the match the action happened during, so the line shows when
+filtering for that game). An explicit ``audit_context`` marker, such as the referee API's,
+wins over what is derived here. The inspection entries' context is ``inspection.activity_context``.
 """
 
 import datetime
@@ -12,41 +11,9 @@ import datetime
 from django.db.models import Q
 from django.utils import timezone
 
-from core.activity_tags import GAMEPLAY, SETUP
+from soccer.inspection_gate import KIND
 from soccer.models import Match
 from soccer.scheduling import effective_match_duration
-
-
-def _match_marker(match) -> dict:
-    return {"context_match": {"id": match.pk, "code": match.code}}
-
-
-def _day_context(tournament, date: datetime.date | None, for_match=None) -> dict:
-    """Gameplay for an inspection (or photo) done for a match, or on a day of the tournament
-    (the begin-of-day inspection); setup otherwise (a day outside the event)."""
-    if for_match is not None:
-        return {"context": GAMEPLAY, **_match_marker(for_match)}
-    on_a_day = date is not None and tournament.start_date <= date <= tournament.end_date
-    return {"context": GAMEPLAY if on_a_day else SETUP}
-
-
-def inspection_context(inspection) -> dict:
-    tournament = inspection.robot.team.league.tournament
-    # ``for_match`` is a pre-game inspection: gameplay, and it involves that match.
-    return _day_context(tournament, inspection.inspection_date, inspection.for_match)
-
-
-def measurement_context(measurement) -> dict:
-    return inspection_context(measurement.inspection)
-
-
-def condition_context(condition) -> dict:
-    return inspection_context(condition.inspection)
-
-
-def photo_context(photo) -> dict:
-    tournament = photo.robot.team.league.tournament
-    return _day_context(tournament, photo.photo_date)
 
 
 def match_in_progress(team_id: int | None, now=None) -> Match | None:
@@ -71,4 +38,4 @@ def module_context(module) -> dict:
     if module.robot_id is None:
         return {}
     match = match_in_progress(module.robot.team_id)
-    return _match_marker(match) if match else {}
+    return KIND.marker(match) if match else {}

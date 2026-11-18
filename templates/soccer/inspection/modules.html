@@ -1,93 +1,78 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load nav_extras static %}
+{% load form_extras nav_extras static ui %}
+{% comment %}
+  Soccer's Modules tool: a "Register a module" card (the committee), the saved filter bar and the
+  table of modules (docs/DESIGN.md, Template library tab).
+{% endcomment %}
 
-{% block page_title %}Soccer Communication Modules · {% endblock %}
-{% block tournament_heading %}
-  Soccer communication modules <span class="muted">· {{ modules|length }}</span>
-{% endblock %}
+{% block page_title %}Modules · {% endblock %}
+{% block tournament_heading %}Modules{% endblock %}
 
 {% block tournament_content %}
 {% include "_error_summary.html" %}
 {% if "soccer.modules.manage" in caps %}
-<div class="panel mb-3">
-  <div class="panel-head">
-    <div class="panel-title">Register a module</div>
-  </div>
-  <form method="post" novalidate class="panel-body">
+{% card title="Register a module" %}
+  <form method="post" class="d-flex flex-wrap gap-2 align-items-end" aria-label="Register a module" novalidate>
     {% csrf_token %}
-    <div class="form-grid">
-      {{ form }}
+    <div>
+      <label class="form-label" for="{{ form.mac_address.id_for_label }}">MAC address</label>
+      <div class="d-flex gap-1 align-items-center text-nowrap">
+        {% if form.mac_address.errors %}{{ form.mac_address|render_with_error_aria }}{% else %}{{ form.mac_address }}{% endif %}
+        <span data-mac-scan-slot="{{ form.mac_address.id_for_label }}" data-mac-scan-class="btn-outline-secondary"></span>
+      </div>
+      {% include "soccer/inspection/_module_field_errors.html" with field=form.mac_address %}
     </div>
-    <button type="submit" class="btn btn-primary btn-sm">Add / save module</button>
+    <div>
+      <label class="form-label" for="{{ form.team.id_for_label }}">Team</label>
+      {{ form.team }}
+      {% include "soccer/inspection/_module_field_errors.html" with field=form.team %}
+    </div>
+    <div>
+      <label class="form-label" for="{{ form.label.id_for_label }}">Label or robot number</label>
+      {{ form.label }}
+      {% include "soccer/inspection/_module_field_errors.html" with field=form.label %}
+    </div>
+    <button type="submit" class="btn btn-primary btn-field">Register module</button>
   </form>
-</div>
+{% endcard %}
 {% else %}
 <p class="muted">The soccer committee registers modules; assign them to robots from a robot's inspection page.</p>
 {% endif %}
 
-<div class="panel" id="module-registry">
-  <div class="panel-head">
-    <div class="panel-title">Modules</div>
-    <div class="module-search" role="search">
-      <input type="search"
-             id="module-search-input"
-             class="form-control form-control-sm"
-             placeholder="Search by MAC, label, or robot…"
-             aria-label="Search modules"
-             aria-controls="module-registry"
-             autocomplete="off">
-      <span class="muted module-search-count" id="module-search-count" hidden></span>
-    </div>
-  </div>
+{% include "_saved_filter_bar.html" with controls="soccer/inspection/_module_filter_controls.html" live=1 %}
+
+{% card title="Modules" count=modules|length flush=True %}
+  {% if modules %}
   <div class="table-wrap">
-  <table class="table table-sm align-middle mb-0">
-    <thead>
-      <tr><th scope="col">MAC</th><th scope="col">Team</th><th scope="col">Label / robot number</th><th scope="col">Robot</th>{% if "soccer.modules.manage" in caps %}<th scope="col" class="text-end">Actions</th>{% endif %}</tr>
-    </thead>
-    <tbody>
-      {% for module in modules %}
-        <tr data-module-row
-            data-search="{{ module.mac_address }} {{ module.label }}{% if module.team %} {{ module.team.name }}{% endif %}{% if module.robot %} {{ module.robot.team.name }} #{{ module.robot.number }}{% endif %}">
+    <table class="table table-sm table-borderless" aria-label="Modules">
+      <thead><tr><th>MAC</th><th>Team</th><th>Label or robot number</th><th>Robot</th>{% if "soccer.modules.manage" in caps %}<th></th>{% endif %}</tr></thead>
+      <tbody>
+        {% for module in modules %}
+        <tr data-module="{{ module.pk }}">
           <td>{{ module.mac_address }}</td>
-          <td>{% if module.team %}{{ module.team.name }}{% else %}<span class="muted">—</span>{% endif %}</td>
-          <td>{% if module.label %}{{ module.label }}{% else %}<span class="muted">—</span>{% endif %}</td>
-          <td>
-            {% if module.robot %}
-              {{ module.robot.team.name }} #{{ module.robot.number }}
-            {% else %}
-              <span class="muted">unassigned</span>
-            {% endif %}
-          </td>
+          <td>{% if module.team %}{{ module.team.name }}{% else %}<span class="muted">&mdash;</span>{% endif %}</td>
+          <td>{% if module.label %}{{ module.label }}{% else %}<span class="muted">&mdash;</span>{% endif %}</td>
+          <td>{% if module.robot %}{{ module.robot.team.name }} #{{ module.robot.number }}{% else %}<span class="muted">unassigned</span>{% endif %}</td>
           {% if "soccer.modules.manage" in caps %}
-          <td class="text-end">
-            <span class="row-actions">
-              <a class="btn btn-outline-secondary btn-sm"
-                 href="{% url_back_here 'soccer:inspection_module_edit' slug=tournament.slug pk=module.pk %}">Edit</a>
-              <form method="post"
-                    action="{% url 'soccer:inspection_module_delete' slug=tournament.slug pk=module.pk %}">
-                {% csrf_token %}
-                <button type="submit" class="btn btn-outline-danger btn-sm">Delete</button>
-              </form>
-            </span>
+          <td class="d-flex flex-wrap gap-2 align-items-center">
+            <a class="btn btn-sm btn-outline-secondary" href="{% url_back_here 'soccer:module_edit' slug=tournament.slug pk=module.pk %}">Edit</a>
+            <form method="post" class="d-inline" action="{% url 'soccer:module_delete' slug=tournament.slug pk=module.pk %}" data-confirm="Delete module {{ module.mac_address }}?{% if module.robot %} {{ module.robot.team.name }} #{{ module.robot.number }} loses this module.{% endif %}" data-confirm-label="Delete the module" data-confirm-danger>{% csrf_token %}
+              <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+            </form>
           </td>
           {% endif %}
         </tr>
-      {% empty %}
-        <tr>
-          <td colspan="6"><span class="muted">No modules registered yet.</span></td>
-        </tr>
-      {% endfor %}
-      <tr id="module-search-empty" hidden>
-        <td colspan="6"><span class="muted">No modules match your search.</span></td>
-      </tr>
-    </tbody>
-  </table>
+        {% endfor %}
+      </tbody>
+    </table>
   </div>
-</div>
+  {% elif state.values %}
+    {% card_empty "No modules match." %}
+  {% else %}
+    {% card_empty "No modules registered yet." %}
+  {% endif %}
+{% endcard %}
 
 <script src="{% static 'js/mac_input.js' %}" defer></script>
-<script src="{% static 'js/camera.js' %}" defer></script>
-<script src="{% static 'js/jsqr.min.js' %}" defer></script>
-<script src="{% static 'js/mac_scanner.js' %}" defer></script>
-<script src="{% static 'js/module_search.js' %}" defer></script>
+{% include "inspection/_scan_scripts.html" %}
 {% endblock %}

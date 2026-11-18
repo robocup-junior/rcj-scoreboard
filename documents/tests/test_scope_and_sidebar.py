@@ -8,6 +8,7 @@ from django.urls import reverse
 from core.models import League, TournamentMembership
 from core.nav_sections import resolve_section
 from core.roles import Cap
+from core.scopes import leagues_for
 from core.tests.factories import (
     LeagueFactory,
     TeamFactory,
@@ -17,7 +18,6 @@ from core.tests.factories import (
     add_staff,
     make_rescue_league,
 )
-from documents.scope import leagues_for
 from documents.tests.factories import DocumentFactory
 
 pytestmark = pytest.mark.django_db

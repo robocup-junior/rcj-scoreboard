@@ -44,6 +44,7 @@ INSTALLED_APPS = [
     "soccer.apps.SoccerConfig",
     "rescue.apps.RescueConfig",
     "documents.apps.DocumentsConfig",
+    "inspection.apps.InspectionConfig",
 ]
 
 MIDDLEWARE = [
@@ -152,7 +153,7 @@ STATICFILES_DIRS = [BASE_DIR / "static"]
 # - DATA_UPLOAD_MAX_MEMORY_SIZE bounds a request body apart from its files (form fields,
 #   JSON posts); past it Django answers 400.
 # - FILE_UPLOAD_MAX_MEMORY_SIZE is where an upload moves from memory to a temp file, so a
-#   10 MB robot photo (RobotPhotoForm.MAX_IMAGE_BYTES) or a 500 MB document is spooled
+#   10 MB robot photo (inspection.photos.ROBOT_PHOTO_MAX_BYTES) or a 500 MB document is spooled
 #   to disk instead of held in a worker's memory.
 # File sizes are capped by each form's own limit and by the proxy's client_max_body_size
 # (docs/deploy.md).

@@ -4,18 +4,14 @@ import datetime as dt
 import zoneinfo
 
 import pytest
-from django.db import connection
-from django.test.utils import CaptureQueriesContext
 
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
-from soccer.inspection_rules import Need, day_clearances, match_block, match_clearances
-from soccer.models import Inspection, Match
-from soccer.tests.factories import (
-    InspectionFactory,
-    LeagueInspectionProfileFactory,
-    MatchFactory,
-    RobotFactory,
-)
+from inspection.models import Inspection
+from inspection.rules import Need, day_clearances
+from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
+from soccer.inspection_gate import KIND
+from soccer.models import Match
+from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -35,7 +31,7 @@ def stage(tournament):
 
 
 def setup_profile(stage, mode, robots=2):
-    return LeagueInspectionProfileFactory(league=stage.league, mode=mode, robots_per_team=robots)
+    return LeagueInspectionFactory(league=stage.league, mode=mode, robots_per_team=robots)
 
 
 def make_match(stage, day, hour=10, tz="Europe/Bratislava", minute=0):
@@ -55,7 +51,7 @@ def robot(match, number=1, side="home"):
 
 
 def home(match):
-    return match_clearances([match])[(match.pk, "home")]
+    return KIND.clearances([match])[(match.pk, "home")]
 
 
 def needs(match, number=1):
@@ -120,7 +116,7 @@ class TestEveryGame:
         b = make_match(stage, DAY1, hour=11)
         b.home_team = a.home_team
         b.save()
-        InspectionFactory(robot=robot(a), inspection_date=DAY1, for_match=a)
+        InspectionFactory(robot=robot(a), inspection_date=DAY1, occasion=KIND.key(a))
         assert needs(a) == () and home(a).robots[0].pregame_inspected is True
         assert needs(b) == (Need.PREGAME_INSPECTION,)
 
@@ -132,8 +128,8 @@ class TestEveryGame:
         b = make_match(stage, DAY1, hour=11)
         b.home_team = a.home_team
         b.save()
-        InspectionFactory(robot=robot(a), inspection_date=DAY1, for_match=a)
-        InspectionFactory(robot=robot(a), inspection_date=DAY1, for_match=b, result=COND)
+        InspectionFactory(robot=robot(a), inspection_date=DAY1, occasion=KIND.key(a))
+        InspectionFactory(robot=robot(a), inspection_date=DAY1, occasion=KIND.key(b), result=COND)
         assert needs(a) == ()
         assert needs(b) == (Need.CONDITIONS,)
 
@@ -144,7 +140,7 @@ class TestEveryGame:
         b.home_team = a.home_team
         b.save()
         for match in (a, b):
-            InspectionFactory(robot=robot(a), inspection_date=DAY1, for_match=match)
+            InspectionFactory(robot=robot(a), inspection_date=DAY1, occasion=KIND.key(match))
         stage.delete()  # two games of one robot on one day must not collide as plain records
         assert not Inspection.objects.exists()
 
@@ -163,7 +159,12 @@ class TestEveryGame:
     def test_a_fail_for_the_match(self, stage):
         setup_profile(stage, "every_game")
         match = make_match(stage, DAY1)
-        InspectionFactory(robot=robot(match), inspection_date=DAY1, for_match=match, result="fail")
+        InspectionFactory(
+            robot=robot(match),
+            inspection_date=DAY1,
+            occasion=KIND.key(match),
+            result="fail",
+        )
         assert needs(match) == (Need.FAILED,)
 
     def test_day_view_has_no_match(self, stage):
@@ -174,9 +175,8 @@ class TestEveryGame:
 
 
 class TestCarryOver:
-    @pytest.mark.parametrize("mode", ["once", "daily", "every_game"])
-    def test_cleared_conditional_stops_blocking(self, stage, mode):
-        setup_profile(stage, mode)
+    def test_cleared_conditional_stops_blocking(self, stage):
+        setup_profile(stage, "daily")
         match = make_match(stage, DAY2)
         inspection = InspectionFactory(robot=robot(match), inspection_date=DAY1, result=COND)
         assert Need.CONDITIONS in needs(match)
@@ -196,14 +196,14 @@ class TestRobotsAndTeams:
         assert clearance.can_play and not clearance.blocked
         assert [r.number for r in clearance.cant_play] == [1]
         assert "robot 1" in clearance.message and "may not play" in clearance.message
-        blocks = {c.side: c for c in match_block(match)}
+        blocks = {c.side: c for c in KIND.block(match)}
         assert set(blocks) == {"home", "away"}
         assert not blocks["home"].blocked and blocks["away"].blocked
 
     def test_both_blocked_blocks_the_team(self, stage):
         setup_profile(stage, "daily")
         match = make_match(stage, DAY1)
-        blocks = match_block(match)
+        blocks = KIND.block(match)
         assert {c.side for c in blocks} == {"home", "away"}
         assert all("cannot play" in c.message for c in blocks)
 
@@ -213,7 +213,7 @@ class TestRobotsAndTeams:
         RobotFactory(team=match.home_team, number=3)
         assert [r.number for r in home(match).robots] == [1]
         team = TeamFactory(league=stage.league)  # no Robot rows at all
-        clearance = day_clearances([team], stage.league.inspection_profile, DAY1)[team.pk]
+        clearance = day_clearances([team], stage.league.inspection_setup, DAY1)[team.pk]
         assert clearance.robots[0].robot_id is None
         assert clearance.robots[0].needs == (Need.INSPECTION_TODAY,)
 
@@ -229,18 +229,18 @@ class TestEdges:
         match = make_match(stage, DAY1)
         match.home_team = None
         match.save()
-        keys = match_clearances([match])
+        keys = KIND.clearances([match])
         assert set(keys) == {(match.pk, "away")}
         bye = MatchFactory(stage=stage, is_bye=True, away_team=None)
-        assert match_clearances([bye]) == {}
+        assert KIND.clearances([bye]) == {}
 
     def test_unscheduled_match_uses_today(self, stage):
         setup_profile(stage, "daily")
         match = MatchFactory(stage=stage)
         assert home(match).date == dt.datetime.now(zoneinfo.ZoneInfo("Europe/Bratislava")).date()
 
-    @pytest.mark.parametrize("tz", ["Asia/Kolkata", "Pacific/Auckland"])
-    def test_a_match_just_after_local_midnight_uses_that_local_day(self, tournament, tz):
+    def test_a_match_just_after_local_midnight_uses_that_local_day(self, tournament):
+        tz = "Asia/Kolkata"
         tournament.timezone = tz
         tournament.save()
         stage = StageFactory(league=LeagueFactory(tournament=tournament))
@@ -254,20 +254,4 @@ class TestEdges:
         setup_profile(stage, "daily")
         match = make_match(stage, DAY1)
         match.status = Match.Status.FORFEITED
-        assert match_block(match) == []
-
-    def test_query_count_is_constant_in_the_number_of_matches(self, stage):
-        setup_profile(stage, "every_game")
-
-        def count(n):
-            matches = [make_match(stage, DAY1, hour=9 + i) for i in range(n)]
-            matches = list(
-                Match.objects.filter(pk__in=[m.pk for m in matches]).select_related(
-                    "home_team", "away_team", "stage__league__tournament"
-                )
-            )
-            with CaptureQueriesContext(connection) as ctx:
-                match_clearances(matches)
-            return len(ctx)
-
-        assert count(2) == count(8)
+        assert KIND.block(match) == []

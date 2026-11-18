@@ -1,0 +1,1 @@
+{% load form_extras %}{% if field.errors %}<div id="{{ field|error_id }}" class="text-danger small" role="alert">{% for err in field.errors %}{{ err }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</div>{% endif %}

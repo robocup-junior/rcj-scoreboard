@@ -9,14 +9,9 @@ from django.utils import timezone
 
 from core.models import StaffGrant, UserPreference
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
-from soccer.models import LeagueInspectionProfile
-from soccer.tests.factories import (
-    InspectionFactory,
-    LeagueInspectionProfileFactory,
-    RefereeFactory,
-    RefereeLeagueEligibilityFactory,
-    RobotFactory,
-)
+from inspection.models import LeagueInspection
+from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
+from soccer.tests.factories import RefereeFactory, RefereeLeagueEligibilityFactory
 from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
@@ -155,7 +150,7 @@ def test_team_regions_are_not_offered_or_filterable_without_the_affiliation_righ
 @pytest.fixture
 def inspected(tournament, league):
     """Four teams on an inspected league: one ok, one failed, one unfinished, one untouched."""
-    LeagueInspectionProfileFactory(league=league, robots_per_team=1)
+    LeagueInspectionFactory(league=league, robots_per_team=1)
     # "Today" is the tournament's date, as the view computes it, not the process's UTC date.
     today = timezone.now().astimezone(zoneinfo.ZoneInfo(tournament.timezone)).date()
     teams = {}
@@ -200,7 +195,7 @@ def test_inspection_filter_only_for_inspectors_on_inspected_soccer_league(
     rescue = LeagueFactory(tournament=tournament, abbrev="RS", name="Rescue", league_type="rescue")
     TeamFactory(league=plain, name="Plain")
     TeamFactory(league=rescue, name="Rescuer")
-    assert not LeagueInspectionProfile.objects.filter(league__in=[plain, rescue]).exists()
+    assert not LeagueInspection.objects.filter(league__in=[plain, rescue]).exists()
     url = teams_url(tournament)
 
     def control_shown(role, **params):
@@ -213,7 +208,7 @@ def test_inspection_filter_only_for_inspectors_on_inspected_soccer_league(
     assert inspector_shown is True
     assert inspector_teams == ["Failed"]
     # not_ok = failed + missing is covered by the parametrized test; hidden cases below.
-    # A scorer (what an EDITOR became) holds no soccer.inspect, so no filter either.
+    # A scorer (what an EDITOR became) holds no inspection.record, so no filter either.
     for role in ("anon", "viewer", "scorer"):
         shown, names = control_shown(role, league=league.pk)
         assert shown is False
@@ -225,18 +220,21 @@ def test_inspection_filter_only_for_inspectors_on_inspected_soccer_league(
     assert (shown, names) == (False, ["Rescuer"])
 
 
-def test_rescue_league_with_inspection_profile_gets_no_inspection_filter(client_as, tournament):
+def test_rescue_league_with_inspection_points_gets_the_inspection_filter(tournament):
     rescue = LeagueFactory(tournament=tournament, abbrev="RS", name="Rescue", league_type="rescue")
-    LeagueInspectionProfileFactory(league=rescue, category="rescue", robots_per_team=1)
+    LeagueInspectionFactory(league=rescue, category="rescue_line", robots_per_team=1)
     TeamFactory(league=rescue, name="Rescuer")
-    response = client_as("inspector").get(
-        teams_url(tournament), {"league": rescue.pk, "inspection": "failed"}
-    )
-    html = response.content.decode()
-    assert response.context["show_inspection"] is False
-    assert 'name="inspection"' not in html
-    assert "Inspection today" not in html
-    assert team_names(response) == ["Rescuer"]  # the inspection value is ignored
+    user = UserFactory()
+    StaffGrant.objects.create(user=user, tournament=tournament, role="rescue.inspector")
+    client = Client()
+    client.force_login(user)
+    response = client.get(teams_url(tournament), {"league": rescue.pk, "inspection": "failed"})
+    assert response.context["show_inspection"] is True
+    assert 'name="inspection"' in response.content.decode()
+    assert team_names(response) == []  # the untouched team is "missing", not "failed"
+    response = client.get(teams_url(tournament), {"league": rescue.pk, "inspection": "missing"})
+    assert team_names(response) == ["Rescuer"]
+    assert response.context["teams_by_league"][0][1][0].inspection_status == "missing"
 
 
 def test_inspection_status_uses_todays_date_in_tournament_zone(

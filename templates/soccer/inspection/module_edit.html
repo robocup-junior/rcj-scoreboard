@@ -1,9 +1,48 @@
-{% extends "crud/form.html" %}
-{% load static %}
+{% extends "tournament/_base_tournament.html" %}
+{% load static ui form_extras %}
+{% comment %}
+  Edit one module (soccer.views.inspection.ModuleEditView): a General card and the Save / Cancel
+  bar, like the checklist editor. Context from core.crud.FormPageMixin plus next_url.
+{% endcomment %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
   <span class="cur">Edit</span>
 {% endblock %}
 
-{% block form_after %}<script src="{% static 'js/mac_input.js' %}" defer></script>{% endblock %}
+{% block page_title %}{{ form_title }} · {% endblock %}
+{% block tournament_heading %}{{ form_title }}{% endblock %}
+
+{% block tournament_content %}
+{% include "_back_link.html" %}
+{% include "_error_summary.html" %}
+<form method="post" novalidate>
+  {% csrf_token %}
+  {% include "_next_field.html" %}
+  {% card title="General" %}
+    <p class="card-intro">A module keeps its robot when you change its MAC, team or label.</p>
+    <div class="d-flex flex-wrap gap-3 align-items-end">
+      <div>
+        <label class="form-label" for="{{ form.mac_address.id_for_label }}">MAC address</label>
+        {% if form.mac_address.errors %}{{ form.mac_address|render_with_error_aria }}{% else %}{{ form.mac_address }}{% endif %}
+        {% include "soccer/inspection/_module_field_errors.html" with field=form.mac_address %}
+      </div>
+      <div>
+        <label class="form-label" for="{{ form.team.id_for_label }}">Team</label>
+        {{ form.team }}
+        {% include "soccer/inspection/_module_field_errors.html" with field=form.team %}
+      </div>
+      <div>
+        <label class="form-label" for="{{ form.label.id_for_label }}">Label or robot number</label>
+        {{ form.label }}
+        {% include "soccer/inspection/_module_field_errors.html" with field=form.label %}
+      </div>
+    </div>
+  {% endcard %}
+  <div class="d-flex flex-wrap gap-2 align-items-center mt-3">
+    <button type="submit" class="btn btn-primary">{{ submit_label }}</button>
+    <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>
+  </div>
+</form>
+<script src="{% static 'js/mac_input.js' %}" defer></script>
+{% endblock %}

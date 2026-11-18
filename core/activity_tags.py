@@ -245,7 +245,7 @@ TAGS: dict[str, Tags] = {
     "soccer.MatchCapabilityToken": Tags(ACCESS, **_MATCH),
     "soccer.ScheduleTemplate": _none(SETUP, "tournament-wide schedule defaults"),
     "soccer.LeagueScheduleOverrides": Tags(SETUP, leagues=("league_id",)),
-    "soccer.LeagueInspectionProfile": Tags(SETUP, leagues=("league_id",)),
+    "inspection.LeagueInspection": Tags(SETUP, leagues=("league_id",)),
     "soccer.SoccerStageConfig": Tags(SETUP, leagues=("stage__league_id",)),
     "soccer.FieldAvailability": Tags(SETUP, leagues=("field__leagues__id",), fields=("field_id",)),
     "soccer.FieldHoursDay": Tags(SETUP, leagues=("field__leagues__id",), fields=("field_id",)),
@@ -262,27 +262,29 @@ TAGS: dict[str, Tags] = {
     # the write came from a game (the referee app or API); an inspection is gameplay on a
     # tournament day or for a match, else setup. Teams and the match always stay on the line,
     # so filtering for either shows it whatever its category.
-    "soccer.Robot": Tags(SETUP, leagues=("team__league_id",), teams=("team_id",), contextual=True),
-    "soccer.RobotPhoto": Tags(
-        SETUP,
-        leagues=("robot__team__league_id",),
-        teams=("robot__team_id",),
-        contextual=True,
-        write_context="soccer.activity_context:photo_context",
+    "inspection.Robot": Tags(
+        SETUP, leagues=("team__league_id",), teams=("team_id",), contextual=True
     ),
-    "soccer.Inspection": Tags(
+    "inspection.Photo": Tags(
+        SETUP,
+        leagues=("robot__team__league_id", "team__league_id"),
+        teams=("robot__team_id", "team_id"),
+        contextual=True,
+        write_context="inspection.activity_context:photo_context",
+    ),
+    "inspection.Inspection": Tags(
         GAMEPLAY,
         leagues=("robot__team__league_id",),
         teams=("robot__team_id",),
         contextual=True,
-        write_context="soccer.activity_context:inspection_context",
+        write_context="inspection.activity_context:inspection_context",
     ),
-    "soccer.InspectionMeasurement": Tags(
+    "inspection.InspectionResult": Tags(
         GAMEPLAY,
         leagues=("inspection__robot__team__league_id",),
         teams=("inspection__robot__team_id",),
         contextual=True,
-        write_context="soccer.activity_context:measurement_context",
+        write_context="inspection.activity_context:result_context",
     ),
     # A module is setup, but one assigned or replaced during a game also involves the match.
     "soccer.Module": Tags(
@@ -291,21 +293,22 @@ TAGS: dict[str, Tags] = {
         teams=("robot__team_id",),
         write_context="soccer.activity_context:module_context",
         replaced={
-            "robot": ("soccer.Robot", {"team_ids": "team_id", "league_ids": "team__league_id"})
+            "robot": ("inspection.Robot", {"team_ids": "team_id", "league_ids": "team__league_id"})
         },
     ),
-    "soccer.InspectionCustomItem": Tags(SETUP, leagues=("league_id",)),  # null: every league
-    "soccer.InspectionCondition": Tags(
+    "inspection.InspectionCondition": Tags(
         GAMEPLAY,
         leagues=("inspection__robot__team__league_id",),
         teams=("inspection__robot__team_id",),
         contextual=True,
-        write_context="soccer.activity_context:condition_context",
+        write_context="inspection.activity_context:condition_context",
     ),
-    "soccer.InspectionPoint": Tags(SETUP, leagues=("league_id",)),
-    "soccer.InspectionChecklist": _none(SETUP, "a checklist is shared by the leagues that pick it"),
-    "soccer.InspectionChecklistItem": _none(SETUP, "an item of a shared checklist"),
-    "soccer.InspectionChecklistVersion": _none(SETUP, "a recorded snapshot of a checklist"),
+    "inspection.InspectionPoint": Tags(SETUP, leagues=("league_id",)),
+    "inspection.ChecklistTemplate": _none(
+        SETUP, "a checklist is shared by the leagues that pick it, or by the site library"
+    ),
+    "inspection.ChecklistItem": _none(SETUP, "an item of a shared checklist"),
+    "inspection.ChecklistVersion": _none(SETUP, "a recorded snapshot of a checklist"),
     "rescue.RescueRound": _none(SETUP, "tournament-wide Rescue round names"),
     "rescue.RescueField": _none(SETUP, "a Rescue field, not a core Field (plan Q6)"),
     "rescue.RescueMap": Tags(SETUP, leagues=("stage__league_id",)),

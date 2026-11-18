@@ -142,10 +142,6 @@ UNLINKED: dict[str, str] = {
         "follow-up of Schedule automatically: opened by the result report's Resolve button "
         "(templates/stage/autoplace_report.html:90)"
     ),
-    "soccer:inspection_surplus_robots": (
-        "follow-up of saving an inspection profile that leaves robots above it: flash message "
-        "and redirect (soccer/views/inspection.py:144)"
-    ),
     "tournament:stage_series": (
         "wizard step page: the Setup wizard's Continue/Back buttons post to setup_move, which "
         "redirects here (core/wizard.py:118); later stages are added on the League page"
@@ -209,23 +205,15 @@ UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
         ("onstage.committee-private", "onstage.committee-public"),
         "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
     ),
-    "soccer:inspection_checklists": (
+    "inspection:checklists": (
         ("onstage.committee-private", "onstage.committee-public"),
         "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
     ),
-    "soccer:inspection_checklist_new": (
+    "inspection:checklist_edit": (
         ("onstage.committee-private", "onstage.committee-public"),
         "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
     ),
-    "soccer:inspection_checklist_edit": (
-        ("onstage.committee-private", "onstage.committee-public"),
-        "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
-    ),
-    "soccer:inspection_checklist_delete": (
-        ("onstage.committee-private", "onstage.committee-public"),
-        "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
-    ),
-    "tournament:setup_inspection": (
+    "inspection:setup": (
         ("onstage.committee-private", "onstage.committee-public"),
         "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
     ),
@@ -264,6 +252,8 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "scorer-public",
             "soccer.committee-private",
             "soccer.committee-public",
+            "rescue.inspector-private",
+            "rescue.inspector-public",
             "soccer.inspector-private",
             "soccer.inspector-public",
             "soccer.reviewer-private",
@@ -310,6 +300,8 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "scorer-public",
             "soccer.committee-private",
             "soccer.committee-public",
+            "rescue.inspector-private",
+            "rescue.inspector-public",
             "soccer.inspector-private",
             "soccer.inspector-public",
             "soccer.reviewer-private",
@@ -358,6 +350,8 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "scorer-public",
             "soccer.committee-private",
             "soccer.committee-public",
+            "rescue.inspector-private",
+            "rescue.inspector-public",
             "soccer.inspector-private",
             "soccer.inspector-public",
             "soccer.reviewer-private",
@@ -451,6 +445,8 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "scorer-public",
             "soccer.committee-private",
             "soccer.committee-public",
+            "rescue.inspector-private",
+            "rescue.inspector-public",
             "soccer.inspector-private",
             "soccer.inspector-public",
             "soccer.reviewer-private",

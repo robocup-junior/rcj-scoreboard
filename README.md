@@ -25,11 +25,13 @@ scorekeepers, inspectors, reviewers) who run the event day-to-day:
   endpoint for the (planned) Android referee app.
 - **Standings** — full tiebreaker chain with deterministic fallback,
   per-stage and per-league.
-- **Robot inspection** — per-league inspection profiles, per-robot
-  daily inspection records with measured criteria, robot photo
-  galleries (served through an authorization-checked view), a
-  tournament-wide module (MAC) registry, and soft inspection warnings
-  on the results grid.
+- **Robot inspection** (shared `inspection/` app for soccer and rescue) — a
+  site checklist library copied per tournament, per-league inspection points
+  (once, daily, before each match or run), robots per team, recorded
+  inspections with measured criteria, robot and team photos (served through
+  an authorization-checked view), a "Due today" list, and block or warn
+  before a match or run. Soccer adds the tournament-wide module (MAC)
+  registry. `seed_inspection_demo --slug <tournament>` fills a dev tournament.
 - **Volunteer manager** — volunteer profiles (gender, age, country, English,
   past events, wishes in their own words, sport). Volunteers get the app's staff
   roles directly (the same grant Users & roles makes) plus host-made custom
@@ -58,7 +60,8 @@ people, and the open questions on retention, are in
 | Path | What lives there |
 |---|---|
 | `core/` | Users, regions, tournaments, leagues, stages, teams, fields, auth, scopes/permissions, `/healthz/` |
-| `soccer/` | Matches, fixture generation, scheduling, standings, results entry, robot inspection |
+| `soccer/` | Matches, fixture generation, scheduling, standings, results entry, modules |
+| `inspection/` | Robot inspection for soccer and rescue: checklists, points, robots, photos |
 | `rcj_scoreboard/` | Settings (env-driven via django-environ), root URLconf, WSGI |
 | `templates/`, `static/` | Server-rendered HTML + the `rcj-theme.css` design system |
 | `docs/` | Design specs, UI design language, deployment + CatiGoal import guides, mockups |

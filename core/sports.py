@@ -5,7 +5,9 @@ it, so a sport-wide page is added in one place and shows up in both. A tool show
 to callers holding its capability in that sport (hosts hold every capability).
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 
 from django.db.models import Prefetch
 from django.urls import reverse
@@ -13,6 +15,8 @@ from django.urls import reverse
 from core.models import League, Stage
 from core.roles import Cap
 from core.saved_filters import sport_key
+from inspection.sports import view_prefixes
+from soccer.modules import MODULES_LIST
 
 # The Cabinet's team folders: one filter per sport (``sport_key``).
 CABINET_LIST = "cabinet"
@@ -27,9 +31,11 @@ class Tool:
     description: str  # one line on the overview card
     url_name: str  # reversible from the tournament slug alone
     prefixes: tuple[str, ...]  # view names of the pages under the tool (highlights it)
-    cap: Cap | None = None  # None: everyone who can see the tournament
+    cap: Cap | None = None  # None: everyone
     filter_key: str | None = None  # core.saved_filters list key: the sidebar dots a saved filter
     query: str = ""  # appended to the link, for a page several sports share ("?sport=soccer")
+    #: More view-name prefixes, read when asked: what a sport registers after this table is built.
+    more_prefixes: Callable[[], tuple[str, ...]] | None = None
     tab_pages: bool = False  # the tool is one page with tabs: the topbar trail ends at the tool
 
     def url(self, slug: str) -> str:
@@ -38,7 +44,8 @@ class Tool:
     def owns(self, view_name: str, page_sport: str | None = None, sport: str | None = None) -> bool:
         """Whether the page is under the tool. A tool with a ``query`` is a page several sports
         share, so it also needs the page to be about ``sport`` (its league or ``?sport=``)."""
-        return view_name.startswith(self.prefixes) and (not self.query or page_sport == sport)
+        prefixes = self.prefixes + (self.more_prefixes() if self.more_prefixes else ())
+        return view_name.startswith(prefixes) and (not self.query or page_sport == sport)
 
 
 @dataclass(frozen=True)
@@ -82,15 +89,19 @@ def _document_tools(sport: str) -> tuple[Tool, ...]:
     )
 
 
-def _inspection() -> Tool:
-    """The one Inspection settings page (robots per team and inspection points of every league)."""
+def _inspection(sport: str) -> Tool:
+    """The Inspection hub opened for this sport: inspections, checklists, setup and the sport's
+    own pages (its hooks, read when asked: the sports register after this table is built).
+    Inspectors (``inspection.record``) have "My inspections" in the sidebar instead."""
     return Tool(
         "Inspection",
         "🔍",
-        "How each league's robots are inspected: its inspection points and checklists.",
-        "tournament:setup_inspection",
-        ("tournament:setup_inspection", "soccer:inspection_profile", "soccer:inspection_items"),
+        "How each league's robots are inspected: its checklists, points and settings.",
+        "inspection:hub",
+        ("inspection:",),
         Cap.LEAGUE_CONFIGURE,
+        query=f"?sport={sport}",
+        more_prefixes=partial(view_prefixes, sport),
     )
 
 
@@ -143,7 +154,7 @@ SPORTS: tuple[Sport, ...] = (
                 ("rescue:field",),
                 Cap.LEAGUE_CONFIGURE,
             ),
-            _inspection(),
+            _inspection(League.Type.RESCUE),
             _ranking(League.Type.RESCUE),
             *_document_tools(League.Type.RESCUE),
             _volunteers(League.Type.RESCUE),
@@ -154,7 +165,7 @@ SPORTS: tuple[Sport, ...] = (
         League.Type.SOCCER,
         "○",
         "soccer:landing",
-        frozenset({"soccer", "referees", "results", "inspection"}),
+        frozenset({"soccer", "referees", "results", "inspection", "modules"}),
         (
             Tool(
                 "Enter results",
@@ -179,16 +190,17 @@ SPORTS: tuple[Sport, ...] = (
                 ("tournament:referee_",),
                 filter_key="referees",
             ),
-            _ranking(League.Type.SOCCER),
-            _inspection(),
             Tool(
-                "Soccer communication modules",
-                "🔧",
-                "Which communication module (by MAC address) belongs to which team.",
-                "soccer:inspection_modules",
-                ("soccer:inspection_module",),
-                Cap.SOCCER_INSPECT,
+                "Modules",
+                "📡",
+                "The communication modules (MAC address, team, robot) of the soccer robots.",
+                "soccer:modules",
+                ("soccer:module",),
+                Cap.INSPECTION_RECORD,
+                filter_key=sport_key(MODULES_LIST, League.Type.SOCCER),
             ),
+            _ranking(League.Type.SOCCER),
+            _inspection(League.Type.SOCCER),
             *_document_tools(League.Type.SOCCER),
             _volunteers(League.Type.SOCCER),
         ),

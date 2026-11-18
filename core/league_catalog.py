@@ -38,7 +38,7 @@ class CatalogLeague:
     abbrev: str  # the league code a new league gets
     league_type: str  # a League.Type value
     table_type: str = ""  # "1v1" / "2v2" (soccer)
-    inspection_category: str = ""  # a LeagueInspectionProfile.Category value
+    inspection_category: str = ""  # a LeagueInspection.Category value
     robots_per_team: int | None = None
     #: Goals credited for a bye (soccer): a standard league's 10:0, a SuperTeam league's 3:0.
     #: The points of a bye are the win points.
@@ -117,16 +117,45 @@ SOCCER_LEAGUES = (
 )
 
 RESCUE_LEAGUES = (
-    CatalogLeague("rescue_line", "Rescue Line", "RL", "rescue", subleague="line"),
     CatalogLeague(
-        "rescue_line_entry", "Rescue Line Entry", "RLE", "rescue", subleague="line_entry"
+        "rescue_line",
+        "Rescue Line",
+        "RL",
+        "rescue",
+        inspection_category="rescue_line",
+        subleague="line",
     ),
-    CatalogLeague("rescue_maze", "Rescue Maze", "RM", "rescue", subleague="maze"),
     CatalogLeague(
-        "rescue_maze_entry", "Rescue Maze Entry", "RME", "rescue", subleague="maze_entry"
+        "rescue_line_entry",
+        "Rescue Line Entry",
+        "RLE",
+        "rescue",
+        inspection_category="rescue_line",
+        subleague="line_entry",
     ),
     CatalogLeague(
-        "rescue_simulation", "Rescue Simulation", "RSIM", "rescue", subleague="simulation"
+        "rescue_maze",
+        "Rescue Maze",
+        "RM",
+        "rescue",
+        inspection_category="rescue_maze",
+        subleague="maze",
+    ),
+    CatalogLeague(
+        "rescue_maze_entry",
+        "Rescue Maze Entry",
+        "RME",
+        "rescue",
+        inspection_category="rescue_maze",
+        subleague="maze_entry",
+    ),
+    CatalogLeague(
+        "rescue_simulation",
+        "Rescue Simulation",
+        "RSIM",
+        "rescue",
+        inspection_category="rescue_simulation",
+        subleague="simulation",
     ),
 )
 

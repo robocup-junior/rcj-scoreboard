@@ -109,12 +109,8 @@ READ_ONLY = frozenset(
         "soccer:advance_report",
         "soccer:advance_pairings",
         "soccer:advance_placement",
-        "soccer:inspection_checklists",
-        "soccer:inspection_dashboard",
-        "soccer:inspection_scan_robot",
-        "soccer:inspection_profile",
-        "soccer:inspection_items",
-        "soccer:robot_photo_image",
+        "inspection:hub",
+        "inspection:photo_image",
         "rescue:landing",
         "rescue:league",
         "rescue:stage",
@@ -184,10 +180,8 @@ LOCKED = frozenset(
         "documents:tournament_types",
         "documents:tournament_type_edit",
         "documents:tournament_type_update",
-        "soccer:inspection_checklist_new",
-        "soccer:inspection_checklist_edit",
-        "soccer:inspection_checklist_copy",
-        "soccer:inspection_checklist_delete",
+        "inspection:checklists",
+        "inspection:checklist_edit",
         "tournament:field_detail",
         "tournament:field_detail_all",
         "tournament:edit",
@@ -208,7 +202,7 @@ LOCKED = frozenset(
         "tournament:join_warning_done",
         "tournament:volunteer_peer_roles",
         "tournament:setup_breaks_add",
-        "tournament:setup_inspection",
+        "inspection:setup",
         "tournament:notification_reminders",
         "tournament:join_link_action",
         "tournament:join_link_create",
@@ -287,20 +281,19 @@ LOCKED = frozenset(
         "soccer:advance_teams",
         "soccer:advance_seeding",
         "soccer:advance_generate",
-        "soccer:robot_inspection",
-        "soccer:robot_inspection_clear",
-        "soccer:robot_inspection_delete",
-        "soccer:robot_rename",
+        "inspection:team",
+        "inspection:robot_clear",
+        "inspection:robot_rename",
         "soccer:inspection_surplus_robots",
         "soccer:robot_module_register",
         "soccer:robot_module_attach",
         "soccer:robot_module_detach",
-        "soccer:robot_photo_upload",
-        "soccer:robot_photo_delete",
-        "soccer:inspection_modules",
+        "inspection:photo_upload",
+        "inspection:photo_delete",
+        "soccer:modules",
         "tournament:setup_modules",
-        "soccer:inspection_module_edit",
-        "soccer:inspection_module_delete",
+        "soccer:module_edit",
+        "soccer:module_delete",
         "rescue:rounds",
         "rescue:round_delete",
         "rescue:fields",
@@ -316,6 +309,7 @@ LOCKED = frozenset(
         "rescue:stage_run_edit",
         "rescue:stage_run_judge_line",
         "rescue:stage_run_judge_maze",
+        "rescue:stage_run_inspection_confirm",
         "rescue:stage_run_judge_simulation",
         "rescue:stage_technical_challenge",
         "rescue:stage_ranking",
@@ -421,6 +415,8 @@ ROOT = {
     "documents:types": R_NONE,  # the site template library, not tournament rows
     "documents:types_export": R_NONE,
     "documents:type_edit": R_NONE,
+    "inspection:library": R_NONE,  # the site checklist library, not tournament rows
+    "inspection:library_edit": R_NONE,
     "core:shortlink_redirect": R_NONE,
     "core:ical_feed": R_NONE,  # read-only; an archived tournament still serves its feed
     "referee_app_link": R_NONE,
@@ -528,6 +524,7 @@ def test_inventory_sees_the_whole_resolver():
         "rescue",
         "documents",
         "cabinet",
+        "inspection",
         "portal",
     }
     assert sum(r.pattern.startswith("admin/") for r in GLOBAL_ROUTES) > 20
@@ -764,6 +761,48 @@ def test_archived_tournament_refuses_document_writes():
     assert any(name.startswith("documents:") for name, _ in swept)
 
 
+INSPECTION_WRITE_NAMES = (
+    "inspection:",
+    "soccer:inspection_",
+    "soccer:match_inspection_confirm",
+    "soccer:robot_module_",
+    "rescue:stage_run_inspection_confirm",
+)
+
+
+def _inspection_posts():
+    for route in TOURNAMENT_ROUTES:
+        if route.view is None or not route.name.startswith(INSPECTION_WRITE_NAMES):
+            continue
+        for method in unsafe_methods(route.view):
+            yield pytest.param(route.name, method, id=f"{route.name}-{method}")
+
+
+@pytest.mark.parametrize(("name", "method"), list(_inspection_posts()))
+def test_archived_inspection_posts_423(name, method):
+    """Every inspection write (hub tabs, checklist editor, setup, team page, photos, module
+    attach, condition confirm at a match or run) is in the archive sweep, is locked, and is
+    not opted out: ``test_route_on_an_archived_tournament`` answers its 423 and checks that
+    nothing is written, and its GET pages keep answering."""
+    swept = {(p.values[0].name, p.values[2]) for p in _cases()}
+    assert (name, method) in swept
+    assert name in LOCKED and name not in ALLOWED
+
+
+def test_the_inspection_write_routes_are_all_found():
+    names = {p.values[0] for p in _inspection_posts()}
+    assert {
+        "inspection:checklists",
+        "inspection:checklist_edit",
+        "inspection:setup",
+        "inspection:team",
+        "inspection:photo_upload",
+        "inspection:photo_delete",
+        "soccer:match_inspection_confirm",
+        "rescue:stage_run_inspection_confirm",
+    } <= names
+
+
 # ---------------------------------------------------------------------------
 # Real writes: an empty POST proves the lock answers, a valid one that it guards
 # ---------------------------------------------------------------------------
@@ -921,7 +960,7 @@ VALID_WRITES = {
         lambda w: {"home_goals": 1, "away_goals": 0, "version": w.match.version},
         {"content_type": "application/json"},
     ),
-    "soccer:robot_photo_upload": (lambda w: {"image": _png(), "slot": "front"}, {}),
+    "inspection:photo_upload": (lambda w: {"image": _png()}, {}),
     "soccer:robot_module_register": (
         lambda w: {"mac_address": "11:22:33:44:55:66"},
         {},

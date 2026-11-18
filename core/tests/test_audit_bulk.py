@@ -18,6 +18,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from core.tests.test_auto_seed_views import _ranked_source, _target
+from inspection.tests.factories import RobotFactory
 from rescue.models import RescueRun
 from rescue.tests.factories import RescueFieldFactory, RescueMapFactory, RescueRoundFactory
 from rescue.tests.test_views import _run_stage
@@ -30,7 +31,6 @@ from soccer.tests.factories import (
     MatchFactory,
     ModuleFactory,
     RefereeFactory,
-    RobotFactory,
     make_soccer_stage,
 )
 from soccer.tests.scheduling_helpers import (

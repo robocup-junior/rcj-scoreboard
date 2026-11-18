@@ -18,6 +18,7 @@ from core.tests.factories import (
     VolunteerFactory,
     make_event_block,
 )
+from inspection.tests.factories import LeagueInspectionFactory
 from rescue.models import RescueField, RescueLeagueConfig, RescueRankingConfig, RescueRound
 from rescue.tests.factories import RescueFieldFactory, RescueRoundFactory
 from soccer.models import (
@@ -25,7 +26,6 @@ from soccer.models import (
     LeagueScheduleOverrides,
 )
 from soccer.tests.factories import (
-    LeagueInspectionProfileFactory,
     MatchFactory,
     RefereeFactory,
     SoccerStageConfigFactory,
@@ -101,9 +101,7 @@ def source():
         grid_after="keep",
         leagues=[sir],
     )
-    LeagueInspectionProfileFactory(
-        league=sir, category="infrared", robots_per_team=2, mode="every_game"
-    )
+    LeagueInspectionFactory(league=sir, category="infrared", robots_per_team=2, mode="every_game")
     RescueRoundFactory(tournament=t, name="R1")
     RescueFieldFactory(tournament=t, name="Arena 1")
     # People and results, which must never be copied.
@@ -172,14 +170,14 @@ def test_the_setup_is_copied_and_remapped(source):
         [],
     )
     assert (awards.starts_at.date(), list(awards.leagues.all())) == (D(2026, 8, 12), [sir])
-    assert (sir.inspection_profile.category, sir.inspection_profile.robots_per_team) == (
+    assert (sir.inspection_setup.category, sir.inspection_setup.robots_per_team) == (
         "infrared",
         2,
     )
     point = sir.inspection_points.get()
     assert (point.name, point.moment, point.active) == (
         "Before each match",
-        "before_each_match",
+        "before_each",
         True,
     )
     # The point's checklist is the target's own copy, with its items; the source's is untouched.
@@ -196,6 +194,16 @@ def test_the_setup_is_copied_and_remapped(source):
     ]
     assert report.counts["leagues"] == 2 and report.counts["tables"] == 1
     assert report.dropped == []
+
+
+@pytest.mark.parametrize("on_missing", ["warn", "ignore"])
+def test_the_copy_keeps_what_a_missing_inspection_means(source, on_missing):
+    setup = source.leagues.get(abbrev="SIR").inspection_setup
+    setup.on_missing = on_missing
+    setup.save()
+    target = _target()
+    copy_setup(source, target)
+    assert target.leagues.get(abbrev="SIR").inspection_setup.on_missing == on_missing
 
 
 def test_a_block_of_several_leagues_keeps_all_of_them_in_the_copy(source):
@@ -470,3 +478,115 @@ def test_the_group_phase_counts_follow_the_copied_stages(source):
         str(new_swiss.pk): {"groups": 3},
         str(new_finals.pk): {"intake": "group_top", "k": 2},
     }
+
+
+def test_copy_setup_copies_checklists_points_settings_not_results(source, tmp_path, settings):
+    from inspection.models import (
+        ChecklistTemplate,
+        Inspection,
+        InspectionCondition,
+        InspectionPoint,
+        LeagueInspection,
+        Photo,
+        Robot,
+    )
+    from inspection.tests.factories import (
+        ChecklistTemplateFactory,
+        InspectionFactory,
+        PhotoFactory,
+    )
+
+    settings.MEDIA_ROOT = tmp_path
+    sir = source.leagues.get(abbrev="SIR")
+    rescue = LeagueFactory(tournament=source, name="Rescue Line", abbrev="RL", order=3)
+    site_row = ChecklistTemplateFactory(tournament=None, name="Site line", sport="rescue")
+    line = ChecklistTemplateFactory(
+        tournament=source, name="Line checklist", sport="rescue", source=site_row
+    )
+    line.items.create(key="weight", label="Weight", kind="number", position=1)
+    LeagueInspectionFactory(league=rescue, robots_per_team=1, on_missing="ignore", mode=None)
+    InspectionPoint.objects.create(league=rescue, name="Check-in", moment="once", checklist=line)
+    InspectionPoint.objects.create(
+        league=rescue, name="Retired", moment="once", checklist=line, active=False
+    )
+    robot = Robot.objects.create(team=TeamFactory(league=sir), number=1)
+    InspectionFactory(robot=robot, point=InspectionPoint.objects.get(league=sir))
+    PhotoFactory(robot=robot)
+
+    target = _target()
+    report = copy_setup(source, target)
+
+    new_rescue = target.leagues.get(abbrev="RL")
+    assert new_rescue.pk != rescue.pk
+    profile = LeagueInspection.objects.get(league=new_rescue)
+    assert (profile.robots_per_team, profile.on_missing) == (1, "ignore")
+    point = InspectionPoint.objects.get(league=new_rescue)  # the inactive one is not copied
+    assert point.name == "Check-in"
+    checklist = point.checklist
+    assert checklist.pk != line.pk and checklist.tournament == target
+    assert checklist.source == site_row  # still points at the site row, not at the old copy
+    assert list(checklist.items.values_list("label", flat=True)) == ["Weight"]
+    assert checklist.versions.count() == 0
+    assert ChecklistTemplate.objects.filter(tournament=target).count() == 2
+    assert report.counts["inspection points"] == 2 and report.counts["checklists"] == 2
+    # Never results.
+    for model in (Robot, Inspection, InspectionCondition, Photo):
+        assert not model.objects.filter(
+            **{
+                Robot: {"team__league__tournament": target},
+                Inspection: {"robot__team__league__tournament": target},
+                InspectionCondition: {"inspection__robot__team__league__tournament": target},
+                Photo: {"tournament": target},
+            }[model]
+        ).exists()
+
+
+def test_leagues_sharing_a_checklist_share_its_copy_with_slots_and_library_link():
+    from inspection.checklists import add_item, seed_checklist
+    from inspection.models import ChecklistTemplate, InspectionPoint
+    from inspection.tests.factories import InspectionPointFactory
+
+    source = TournamentFactory(
+        slug="shared-source", start_date=D(2025, 7, 1), end_date=D(2025, 7, 1)
+    )
+    one = LeagueFactory(tournament=source, abbrev="ONE", name="League One", order=1)
+    two = LeagueFactory(tournament=source, abbrev="TWO", name="League Two", order=2)
+    shared = seed_checklist(source, "infrared", "Shared rules")
+    shared.photo_slots = [{"key": "top", "label": "Top", "required": True}]
+    shared.team_photo = True
+    shared.save(update_fields=["photo_slots", "team_photo"])
+    add_item(shared, label="Extra tape check", kind="bool")
+    shared.current_version()
+    add_item(shared, label="Second extra check", kind="bool")
+    source_versions = list(shared.versions.order_by("number").values_list("number", "content_hash"))
+    assert len(source_versions) == 1
+    for league in (one, two):
+        LeagueInspectionFactory(league=league, mode=None)
+    InspectionPointFactory(league=one, checklist=shared, name="Check-in", order=0)
+    InspectionPointFactory(league=one, checklist=shared, name="Repairs", order=1)
+    InspectionPointFactory(league=two, checklist=shared, name="Check-in", order=0)
+    source_content = shared.content()
+
+    target = _target()
+    report = copy_setup(source, target)
+
+    (copy,) = ChecklistTemplate.objects.filter(tournament=target)  # one shared checklist: one copy
+    assert report.counts["checklists"] == 1 and report.counts["inspection points"] == 3
+    copied_points = InspectionPoint.objects.filter(league__tournament=target)
+    assert copied_points.count() == 3
+    assert {point.checklist_id for point in copied_points} == {copy.pk}
+    assert copy.pk != shared.pk
+    assert copy.photo_slots == [{"key": "top", "label": "Top", "required": True}]
+    assert copy.team_photo is True
+    assert copy.template_key == shared.template_key == "infrared"
+    assert copy.source_id == shared.source_id
+    assert copy.content() == source_content
+    # The copy starts a version history of its own; the source's is untouched.
+    assert copy.versions.count() == 0
+    assert copy.current_version().number == 1
+    assert list(shared.versions.order_by("number").values_list("number", "content_hash")) == (
+        source_versions
+    )
+    shared.refresh_from_db()
+    assert shared.tournament == source and shared.content() == source_content
+    assert InspectionPoint.objects.filter(league__tournament=source, checklist=shared).count() == 3

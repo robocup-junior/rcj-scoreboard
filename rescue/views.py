@@ -15,12 +15,14 @@ from django.db import IntegrityError, transaction
 from django.db.models import Count, Max, ProtectedError
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import content_disposition_header
 from django.views.generic import TemplateView, View
 from django.views.generic.edit import CreateView
 
 from core.archive import TournamentArchived, lock_tournament
+from core.archive_views import TournamentLockedPostMixin
 from core.audit import created_changes, import_context, log_bulk
 from core.crud import FailedSaveStatusMixin
 from core.csv_import import ParsedImport, decode_upload
@@ -33,8 +35,11 @@ from core.mixins import (
     role_denied_message,
 )
 from core.models import League, Stage, tournament_tz
+from core.nav import safe_next_url
 from core.roles import Cap, Sport
 from core.scopes import tournaments_editable_by
+from inspection.gate_views import confirm_conditions_post
+from inspection.rules import block_message
 from rescue.constants import (
     RESCUE_APP_LABEL,
     RESCUE_STAGE_TYPE_LABELS,
@@ -57,6 +62,7 @@ from rescue.forms import (
     normalize_line_map_definition,
     normalize_maze_map_definition,
 )
+from rescue.inspection_gate import KIND
 from rescue.map_render import compose_scoresheet_page, render_line_map_png, render_maze_map_png
 from rescue.models import (
     MAP_STAGE_TYPES,
@@ -733,7 +739,7 @@ class RescueStageMapsPdfView(CapabilityRequiredMixin, StageScopedMixin, View):
     asks for them, so a printed stack never carries an unfinished map.
 
     No new PDF dependency: Pillow (already used for robot photo
-    processing, see soccer/inspection_photos.py) writes a list of Image
+    processing, see inspection/photos.py) writes a list of Image
     objects as one multi-page PDF directly.
     """
 
@@ -1027,7 +1033,9 @@ class RescueRunOverviewView(CapabilityRequiredMixin, StageScopedMixin, TemplateV
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         stage = _require_run_stage(_require_rescue_stage(self.stage))
-        runs = RescueRun.objects.filter(stage=stage).select_related("round", "team", "field", "map")
+        runs = RescueRun.objects.filter(stage=stage).select_related(
+            "round", "team", "field", "map", "stage__league__tournament"
+        )
 
         round_filter = self.request.GET.getlist("round")
         field_filter = self.request.GET.getlist("field")
@@ -1045,6 +1053,12 @@ class RescueRunOverviewView(CapabilityRequiredMixin, StageScopedMixin, TemplateV
 
         paginator = Paginator(runs, self.paginate_by)
         page = paginator.get_page(self.request.GET.get("page"))
+        blocks = KIND.blocks(page.object_list)
+        for run in page.object_list:
+            clearance = blocks.get(run.pk, [None])[0]
+            run.inspection_pill = (
+                None if clearance is None else ("blocked" if clearance.blocked else "not inspected")
+            )
 
         ctx.update(
             {
@@ -1090,6 +1104,51 @@ class RescueRunOverviewView(CapabilityRequiredMixin, StageScopedMixin, TemplateV
         )
 
 
+_PLAY_FIELDS = ("status", "score", "time_seconds", "adjustment")
+
+#: Statuses a blocked run may still take: not played (Pending, Ready) or Cancelled. A no-show
+#: needs no inspection, and a cancelled run can be put back on the schedule.
+_SCHEDULE_STATUSES = (*RescueRun.UNPLAYED_STATUSES, RescueRun.Status.CANCELLED)
+
+
+def _lock_play_fields(form) -> None:
+    """Disable the result fields while inspection blocks the run (a schedule-only edit stays
+    possible) and narrow the status to the run's own or a ``_SCHEDULE_STATUSES`` one. A disabled
+    field ignores what is posted and keeps the run's value, so a browser that omits the disabled
+    controls still saves the rest."""
+    for name in _PLAY_FIELDS[1:]:
+        form.fields[name].disabled = True
+    keep = (form.initial.get("status"), *_SCHEDULE_STATUSES)
+    status = form.fields["status"]
+    status.choices = [(value, label) for value, label in status.choices if value in keep]
+
+
+def _posts_play_change(form) -> bool:
+    """Whether the validated ``form`` carries a changed status or result: a form opened before
+    inspection blocked the run, or a hand-made request (a disabled field never reports a
+    change). A move to a ``_SCHEDULE_STATUSES`` status is not playing."""
+    return any(
+        name in form.changed_data
+        and not (name == "status" and form.data[name] in _SCHEDULE_STATUSES)
+        for name in _PLAY_FIELDS
+    )
+
+
+def _run_as_posted(form, saved_status):
+    """The run as the validated ``form`` would save it, for the gate: the posted team and start
+    time, so a team or a day changed in the same POST as a score is gated too, at the run's
+    ``saved_status``. A cancelled run the POST reopens is asked about as pending (cancelling
+    skips the gate, playing again does not); a played run keeps its status, so correcting a
+    result stays possible, and moving it to another team is not gated either."""
+    run = copy.copy(form.instance)
+    run.status = saved_status
+    if saved_status == RescueRun.Status.CANCELLED and form.data.get("status", saved_status) != (
+        saved_status
+    ):
+        run.status = RescueRun.Status.PENDING
+    return run
+
+
 class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
     """Edit one run's schedule/status/score fields from the run overview.
 
@@ -1117,6 +1176,8 @@ class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
         stage = _require_run_stage(_require_rescue_stage(self.stage))
         run = self._get_run(stage)
         form = RescueRunForm(instance=run, stage=stage)
+        if any(b.blocked for b in KIND.block(run)):
+            _lock_play_fields(form)
         return render(request, self.template_name, self._context(stage, run, form))
 
     def post(self, request, *args, **kwargs):
@@ -1135,6 +1196,22 @@ class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
                     request, self.template_name, self._context(stage, run, form), status=409
                 )
             form = RescueRunForm(request.POST, instance=run, stage=stage)
+            saved_status = run.status  # validating writes the posted status onto ``run``
+            # A form rendered locked (the run's team was blocked) omits its disabled result
+            # fields: an edit keeps the run's values for them.
+            for name in _PLAY_FIELDS:
+                if name not in request.POST:
+                    form.fields[name].disabled = True
+            form.is_valid()
+            blocks = [b for b in KIND.block(_run_as_posted(form, saved_status)) if b.blocked]
+            if blocks and _posts_play_change(form):
+                messages.error(request, f"Inspection: {block_message(blocks)}")
+                run.refresh_from_db()  # back to what validating overwrote
+                locked = RescueRunForm(instance=run, stage=stage)
+                _lock_play_fields(locked)
+                return render(
+                    request, self.template_name, self._context(stage, run, locked), status=400
+                )
             if form.is_valid():
                 form.save()
                 messages.success(request, "Run updated.")
@@ -1149,7 +1226,35 @@ class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
             "run": run,
             "form": form,
             "run_version": run_version(run),
+            **KIND.panel(run, self.staff.caps(stage.league), next_url=self.request.path),
         }
+
+
+class RescueRunInspectionConfirmView(
+    TournamentLockedPostMixin, CapabilityRequiredMixin, StageScopedMixin, View
+):
+    """POST: tick off the open inspection conditions of a run's team at that run."""
+
+    required_caps = Cap.RESULTS_ENTER
+
+    def locked_post(self, request, *args, **kwargs):
+        stage = _require_run_stage(_require_rescue_stage(self.stage))
+        caps = self.staff.caps(stage.league)
+        if Cap.INSPECTION_RECORD not in caps and Cap.INSPECTION_OVERRIDE not in caps:
+            raise PermissionDenied
+        run = get_object_or_404(RescueRun, pk=self.kwargs["run_pk"], stage=stage)
+        confirm_conditions_post(request, KIND, run)
+        return redirect(
+            safe_next_url(request)
+            or reverse(
+                "rescue:stage_runs",
+                kwargs={
+                    "slug": self.tournament.slug,
+                    "abbrev": stage.league.abbrev,
+                    "pk": stage.pk,
+                },
+            )
+        )
 
 
 # ---------------------------------------------------------------------------

@@ -9,8 +9,9 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from core.tests.factories import TeamFactory
-from soccer.inspection import tournament_today
-from soccer.tests.factories import LeagueInspectionProfileFactory, MatchFactory, RobotFactory
+from inspection.service import tournament_today
+from inspection.tests.factories import LeagueInspectionFactory, RobotFactory
+from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -44,7 +45,7 @@ def test_results_entry_marks_uninspected_team(
     scorer_client, stage, inspectable, days_ahead, flagged
 ):
     if inspectable:
-        LeagueInspectionProfileFactory(league=stage.league, robots_per_team=1)
+        LeagueInspectionFactory(league=stage.league, robots_per_team=1)
     # Recording is today-only, so a future match can never be cleared ahead of time.
     today = tournament_today(stage.league.tournament)
     day = DAY if days_ahead is None else today + datetime.timedelta(days=days_ahead)
@@ -55,7 +56,7 @@ def test_results_entry_marks_uninspected_team(
 
 
 def test_results_entry_inspection_queries_do_not_grow_with_grid(scorer_client, stage):
-    LeagueInspectionProfileFactory(league=stage.league, robots_per_team=1)
+    LeagueInspectionFactory(league=stage.league, robots_per_team=1)
 
     def grid_queries():
         with CaptureQueriesContext(connection) as ctx:

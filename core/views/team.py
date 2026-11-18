@@ -30,12 +30,12 @@ from core.saved_filters import (
     resolve_filters,
 )
 from core.team_schedule import team_schedule
+from inspection.service import team_inspection_statuses
 from soccer.assignments import (
     AffiliationNeedsConfirmation,
     conflicted_assignments,
     settle_affiliation_conflicts,
 )
-from soccer.inspection import team_inspection_statuses
 from soccer.models import Match
 
 
@@ -98,12 +98,12 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
         return [slug for slug in REGIONS if slug in used]
 
     def inspection_applies(self, league) -> bool:
-        """The inspection filter is for inspectors, on one soccer league with an inspection profile."""
+        """The inspection filter is for inspectors, on one league with active inspection points."""
         return (
             league is not None
-            and league.league_type == League.Type.SOCCER
-            and hasattr(league, "inspection_profile")
-            and Cap.SOCCER_INSPECT in self.staff.caps(league)
+            and hasattr(league, "inspection_setup")
+            and league.inspection_setup.mode is not None
+            and Cap.INSPECTION_RECORD in self.staff.caps(league)
         )
 
     @cached_property
@@ -171,7 +171,7 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
         if show_inspection:
             tz = zoneinfo.ZoneInfo(self.tournament.timezone)
             today = timezone.now().astimezone(tz).date()
-            profile = picked.inspection_profile
+            profile = picked.inspection_setup
             pairs = {(t.pk, today) for t in teams}
             raw = team_inspection_statuses(pairs, {t.pk: profile for t in teams}) if pairs else {}
             statuses = {team_id: status for (team_id, _), status in raw.items()}

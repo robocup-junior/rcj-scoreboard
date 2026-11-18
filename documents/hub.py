@@ -19,6 +19,7 @@ from core.mixins import CapabilityRequiredMixin
 from core.models import League, tournament_tz
 from core.nav import append_next
 from core.roles import Cap
+from core.scopes import leagues_for
 from core.ui import tab_items
 from documents import todo
 from documents.deadlines import (
@@ -36,7 +37,6 @@ from documents.deadlines import (
 from documents.forms import name_taken
 from documents.models import Document, Reviewer, Submission
 from documents.nav import DOCUMENTS_TABS
-from documents.scope import leagues_for
 from documents.scoring import document_max_points
 from documents.tabs import settings_path
 from documents.types import add_document, templates_for_league, type_differences

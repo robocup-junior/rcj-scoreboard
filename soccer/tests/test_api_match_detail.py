@@ -10,15 +10,11 @@ from core.tests.factories import (
     TeamFactory,
     TournamentFactory,
 )
-from soccer.inspection import tournament_today
-from soccer.models import Inspection, Match
-from soccer.tests.factories import (
-    InspectionFactory,
-    LeagueInspectionProfileFactory,
-    MatchFactory,
-    ModuleFactory,
-    RobotFactory,
-)
+from inspection.models import Inspection, LeagueInspection
+from inspection.service import tournament_today
+from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
+from soccer.models import Match
+from soccer.tests.factories import MatchFactory, ModuleFactory
 from soccer.tests.referee_api_helpers import mint_scorer_token
 from tests.audit_guard import unlogged_writes
 
@@ -60,7 +56,7 @@ def _match(stage, home="Alpha", away="Beta"):
 def _inspected_match(stage, home_results, away_results, home_notes=()):
     """Fielded robots per side with today's results (``None`` = uninspected robot)."""
     robots = max(len(home_results), len(away_results))
-    LeagueInspectionProfileFactory(league=stage.league, robots_per_team=robots)
+    LeagueInspectionFactory(league=stage.league, robots_per_team=robots)
     match = _match(stage)
     today = tournament_today(stage.league.tournament)
     for team, results, notes in (
@@ -158,7 +154,7 @@ def test_short_match_override_keeps_the_live_clock_inside_its_slot(stage, get_de
 
 
 def test_module_macs_are_indexed_by_fielded_robot_number(stage, get_detail):
-    LeagueInspectionProfileFactory(league=stage.league, robots_per_team=3)
+    LeagueInspectionFactory(league=stage.league, robots_per_team=3)
     match = _match(stage)
     tournament = stage.league.tournament
     RobotFactory(team=match.home_team, number=1)
@@ -230,7 +226,7 @@ def test_inspection_fields_reflect_the_current_day_only(stage, get_detail):
 
 
 def test_unresolved_side_reports_the_empty_shape(stage, get_detail):
-    LeagueInspectionProfileFactory(league=stage.league, robots_per_team=1)
+    LeagueInspectionFactory(league=stage.league, robots_per_team=1)
     match = _match(stage, home=None)
     robot = RobotFactory(team=match.away_team, number=1)
     InspectionFactory(robot=robot, inspection_date=tournament_today(stage.league.tournament))
@@ -251,3 +247,21 @@ def test_field_short_name_is_also_sent_as_legacy_venue_key(stage, get_detail):
     match.save(update_fields=["field"])
     body = get_detail(match)
     assert body["field"] == body["venue"] == "F3"
+
+
+@pytest.mark.parametrize(
+    "on_missing, expected",
+    [("block", False), ("warn", True), ("ignore", True)],
+)
+def test_robot_can_play_follows_the_missing_inspection_setting(
+    stage, get_detail, on_missing, expected
+):
+    match = _inspected_match(stage, [None], [PASS])
+    setup = LeagueInspection.objects.get(league=stage.league)
+    setup.on_missing = on_missing
+    setup.save()
+    body = get_detail(match)
+    (robot,) = body["home_inspection_robots"]
+    assert robot["can_play"] is expected
+    assert robot["status"] == "missing"
+    assert body["home_can_play"] is expected

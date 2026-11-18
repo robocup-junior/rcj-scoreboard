@@ -30,14 +30,14 @@
   {% endif %}
   {# Robot inspection is soccer-only for now. #}
   {% if league.league_type == "soccer" %}
-    {% if league.inspection_profile %}
-      {% if "soccer.inspect" in caps %}
+    {% if league.inspection_setup %}
+      {% if "inspection.record" in caps %}
         <a class="btn"
-           href="{% url 'soccer:inspection_dashboard' slug=tournament.slug abbrev=league.abbrev %}">Inspection</a>
+           href="{% url 'inspection:hub' slug=tournament.slug %}?sport=soccer">Inspection</a>
       {% endif %}
     {% elif "league.configure" in caps %}
       <a class="btn"
-         href="{% url 'tournament:setup_inspection' slug=tournament.slug %}#insp-{{ league.abbrev }}">Set up inspection</a>
+         href="{% url 'inspection:setup' slug=tournament.slug %}?sport={{ league.league_type }}#insp-{{ league.abbrev }}">Set up inspection</a>
     {% endif %}
   {% endif %}
   {% if "league.configure" in caps %}

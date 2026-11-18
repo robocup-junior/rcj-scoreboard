@@ -14,7 +14,7 @@ from core.league_catalog import (
 )
 from core.models import League
 from core.tests.factories import LeagueFactory, TournamentFactory
-from soccer.models import LeagueInspectionProfile
+from inspection.models import LeagueInspection
 
 
 def test_the_catalog_has_the_four_soccer_leagues_and_superteam():
@@ -26,7 +26,7 @@ def test_the_catalog_has_the_four_soccer_leagues_and_superteam():
         "Soccer SuperTeam",
     ]
     assert len({e.key for e in SOCCER_LEAGUES}) == len({e.name for e in SOCCER_LEAGUES}) == 5
-    categories = {c for c, _ in LeagueInspectionProfile.Category.choices}
+    categories = {c for c, _ in LeagueInspection.Category.choices}
     for entry in SOCCER_LEAGUES:
         assert entry.league_type == "soccer"
         if entry.key == "soccer_superteam":
@@ -118,16 +118,14 @@ class TestChecklistPreselect:
     """The add row of the Inspection page starts on the league's own checklist."""
 
     def _default(self, host_client, tournament, league):
-        response = host_client.get(
-            reverse("tournament:setup_inspection", kwargs={"slug": tournament.slug})
-        )
+        response = host_client.get(reverse("inspection:setup", kwargs={"slug": tournament.slug}))
         block = next(b for b in response.context["blocks"] if b["league"] == league)
         return block["default_checklist"]
 
     def test_a_retired_entry_name_preselects_the_entry_infrared_checklist(
         self, host_client, tournament
     ):
-        from soccer.inspection_checklists import seed_checklist
+        from inspection.checklists import seed_checklist
 
         seed_checklist(tournament, "vision", "Vision")
         entry_ir = seed_checklist(tournament, "entry_ir", "Entry IR")
@@ -135,7 +133,7 @@ class TestChecklistPreselect:
         assert self._default(host_client, tournament, league) == entry_ir.pk
 
     def test_the_leagues_own_checklist_comes_first(self, host_client, tournament):
-        from soccer.inspection_checklists import seed_checklist
+        from inspection.checklists import seed_checklist
 
         seed_checklist(tournament, "entry_ir", "Entry IR")
         league = LeagueFactory(tournament=tournament, name="Soccer Entry Infrared", abbrev="XI")

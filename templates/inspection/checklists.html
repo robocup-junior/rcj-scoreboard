@@ -1,0 +1,9 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load ui %}
+{% block page_title %}Checklists · Inspection · {% endblock %}
+{% block tournament_heading %}Inspection{% endblock %}
+
+{% block tournament_content %}
+{% page_tabs tabs label="Inspection" %}
+{% include "inspection/_checklist_list.html" with type_scope=tournament %}
+{% endblock %}

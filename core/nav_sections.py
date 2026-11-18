@@ -2,11 +2,13 @@
 
 One table, read by ``core.context_processors.nav``, so the topbar crumb and the highlighted
 sidebar item agree on every nested page. ``landing`` must be reversible from the tournament
-slug alone; sections without such a page (inspection) carry ``None`` and render as
+slug alone; sections without such a page (volunteer request) carry ``None`` and render as
 plain text.
 """
 
 from typing import NamedTuple
+
+from inspection.sports import view_prefixes
 
 
 class Section(NamedTuple):
@@ -31,7 +33,8 @@ _STAFF = Section("staff", "Volunteer Accounts", "tournament:staff_roles")
 _MAIL = Section("mail", "Messages", "tournament:mail_outgoing")
 _ACTIVITY = Section("activity", "Activity", "tournament:activity")
 _FIELDS = Section("fields", "Fields", "tournament:field_list_all")
-_INSPECTION = Section("inspection", "Inspection", None)
+_INSPECTION = Section("inspection", "Inspection", "inspection:hub")
+_MODULES = Section("modules", "Modules", "soccer:modules")
 _RESULTS = Section("results", "Enter results", "soccer:results_entry")
 _SETTINGS = Section("settings", "Settings", "tournament:edit")
 _CALENDAR = Section("calendar", "Calendar", "tournament:calendar")
@@ -45,6 +48,9 @@ _EXACT: dict[str, Section] = {
     "tournament:schedule_settings": _SETTINGS,
     "tournament:my_matches": _MY_MATCHES,
     "documents:my_reviews": _MY_REVIEWS,
+    "soccer:modules": _MODULES,
+    "soccer:module_edit": _MODULES,
+    "soccer:module_delete": _MODULES,
     "tournament:volunteer_request": _VOLUNTEER_REQUEST,
     "tournament:staff_roles": _STAFF,
     "tournament:activity": _ACTIVITY,
@@ -72,8 +78,6 @@ _PREFIXES: tuple[tuple[str, Section], ...] = (
     ("tournament:ical_", _CALENDAR),
     ("rescue:", _RESCUE),
     ("tournament:field_", _FIELDS),
-    ("soccer:inspection_", _INSPECTION),
-    ("soccer:robot_", _INSPECTION),
     ("soccer:award_", _SOCCER),
     ("soccer:ranking_", _SOCCER),
     ("soccer:stage_", _LEAGUES),
@@ -87,10 +91,11 @@ _PREFIXES: tuple[tuple[str, Section], ...] = (
 
 # Pages every sport shares: they follow the sport (``?sport=`` or the page's league); without one
 # they belong to the tournament-level entry.
-SHARED_NAMESPACES = ("documents", "cabinet")
+SHARED_NAMESPACES = ("documents", "cabinet", "inspection")
 _SHARED: tuple[tuple[str, Section], ...] = (
     ("documents:", _DOCUMENTS),
     ("cabinet:", _CABINET),
+    ("inspection:", _INSPECTION),
 )
 _BY_SPORT = {"rescue": _RESCUE, "soccer": _SOCCER}
 
@@ -104,4 +109,7 @@ def resolve_section(view_name: str | None, sport: str | None = None) -> Section 
         if view_name.startswith(prefix):
             return _BY_SPORT.get(sport, section)
     matching = [(p, s) for p, s in _PREFIXES if view_name.startswith(p)]
+    # The inspection pages a sport's own app provides (soccer's modules, surplus robots, robot
+    # module actions), read from its hooks: they register after this module is imported.
+    matching += [(p, _INSPECTION) for p in view_prefixes() if view_name.startswith(p)]
     return max(matching, key=lambda pair: len(pair[0]))[1] if matching else None

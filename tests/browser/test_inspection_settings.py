@@ -9,9 +9,9 @@ import pytest
 from playwright.sync_api import expect
 
 from core.tests.factories import LeagueFactory, TeamFactory
-from soccer.inspection_checklists import seed_checklist
-from soccer.models import Inspection, InspectionPoint, LeagueInspectionProfile
-from soccer.tests.factories import InspectionFactory, RobotFactory
+from inspection.checklists import seed_checklist
+from inspection.models import Inspection, InspectionPoint, LeagueInspection
+from inspection.tests.factories import InspectionFactory, RobotFactory
 
 
 @pytest.fixture
@@ -26,16 +26,16 @@ def world(smoke):
     )
     se_list = seed_checklist(t, "entry_sk", "SE checklist")
     sir_list = seed_checklist(t, "infrared", "SIR checklist")
-    seed_checklist(t, "rescue", "Rescue Line checklist")
+    seed_checklist(t, "rescue_line", "Rescue Line checklist")
     infrared = seed_checklist(t, "infrared", "Infrared (regional)")
-    profile_se = LeagueInspectionProfile.objects.create(league=se, robots_per_team=1)
-    LeagueInspectionProfile.objects.create(league=sir, robots_per_team=2)
-    InspectionPoint.objects.create(league=se, name="Check-in", moment="check_in", checklist=se_list)
+    profile_se = LeagueInspection.objects.create(league=se, robots_per_team=1)
+    LeagueInspection.objects.create(league=sir, robots_per_team=2)
+    InspectionPoint.objects.create(league=se, name="Check-in", moment="once", checklist=se_list)
     InspectionPoint.objects.create(
-        league=se, name="Before each match", moment="before_each_match", checklist=se_list, order=1
+        league=se, name="Before each match", moment="before_each", checklist=se_list, order=1
     )
     point = InspectionPoint.objects.create(
-        league=sir, name="Before each match", moment="before_each_match", checklist=sir_list
+        league=sir, name="Before each match", moment="before_each", checklist=sir_list
     )
     team = TeamFactory(league=sir)
     for number in range(1, 15):
@@ -47,11 +47,11 @@ def world(smoke):
 
 
 def open_page(page, smoke):
-    page.goto(f"/t/{smoke.tournament.slug}/setup/inspection/")
+    page.goto(f"/t/{smoke.tournament.slug}/inspection/setup/")
 
 
 def block(page, abbrev):
-    return page.locator(f'section[data-league="{abbrev}"]')
+    return page.locator(f"section#insp-{abbrev}")
 
 
 def test_one_block_per_league_with_the_drawn_table(host_page, world):
@@ -68,13 +68,11 @@ def test_one_block_per_league_with_the_drawn_table(host_page, world):
     expect(se.locator("tbody tr").nth(1).locator("td").nth(1)).to_have_text("before each match")
     expect(block(page, "RSIM")).to_contain_text("No inspection points.")
     expect(block(page, "RSIM").locator('input[name^="robots__"]')).to_have_count(0)
-    # Universal: Rescue has the same add button; no per-league profile page or registry link.
+    # Universal: Rescue has the same add button.
     expect(block(page, "RSIM").locator("summary")).to_have_text("+ Add inspection point")
-    expect(page.get_by_text("Inspection profile")).to_have_count(0)
-    expect(page.get_by_text("Module registry")).to_have_count(0)
 
 
-def test_the_when_wordings_and_the_checklist_groups(host_page, world):
+def test_the_when_wordings_and_the_checklists_of_the_leagues_sport(host_page, world):
     page = host_page
     open_page(page, world)
     add = block(page, "SE")
@@ -82,9 +80,11 @@ def test_the_when_wordings_and_the_checklist_groups(host_page, world):
     expect(add.locator('select[name="moment"] option')).to_have_text(
         ["once", "every tournament day", "before each match"]
     )
-    groups = add.locator('form[data-add-point] select[name="checklist"] optgroup')
-    labels = groups.evaluate_all("els => els.map(e => e.label)")
-    assert labels == ["Soccer checklists", "Rescue checklists"]
+    select = add.locator('form[data-add-point] select[name="checklist"]')
+    expect(select.locator("optgroup")).to_have_count(0)
+    texts = select.locator("option").all_text_contents()
+    assert any("SE checklist" in text for text in texts)
+    assert not any("Rescue" in text for text in texts)
 
 
 def test_add_a_point_inline(host_page, world):
@@ -110,7 +110,7 @@ def test_add_a_point_inline(host_page, world):
     # A new point becomes the last row.
     se = block(page, "SE")
     se.locator('input[name="name"]').fill("After repairs")
-    se.locator('select[name="moment"]').select_option("check_in")
+    se.locator('select[name="moment"]').select_option("once")
     se.locator('form[data-add-point] select[name="checklist"]').select_option(label="SE checklist")
     se.get_by_role("button", name="Add").click()
     rows = block(page, "SE").locator("tbody tr")
@@ -137,7 +137,7 @@ def test_change_a_checklist_without_records_at_once(host_page, world):
     expect(block(page, "SE").locator("tbody tr").first.locator("select")).to_have_value(
         str(world.checklists["infrared"].pk)
     )
-    expect(page.locator("[data-confirm]")).to_have_count(0)
+    expect(page.locator('[data-confirm="change"]')).to_have_count(0)
     point = InspectionPoint.objects.get(league=world.se, name="Check-in")
     assert point.checklist == world.checklists["infrared"]
 
@@ -156,7 +156,7 @@ def test_change_a_checklist_with_records_asks_in_red_and_cancel_changes_nothing(
         "btn btn-danger btn-sm"
     )
     red.get_by_role("link", name="Cancel").click()
-    expect(page.locator("[data-confirm]")).to_have_count(0)
+    expect(page.locator('[data-confirm="change"]')).to_have_count(0)
     world.point.refresh_from_db()
     assert world.point.checklist == world.checklists["sir"]
 
@@ -169,52 +169,71 @@ def test_confirming_the_red_box_changes_the_checklist_and_keeps_the_records(host
     block(page, "SIR").locator('[data-confirm="change"]').get_by_role(
         "button", name="Change checklist"
     ).click()
-    expect(page.locator("[data-confirm]")).to_have_count(0)
+    expect(page.locator('[data-confirm="change"]')).to_have_count(0)
     world.point.refresh_from_db()
     assert world.point.checklist == world.checklists["infrared"]
     assert Inspection.objects.filter(point=world.point).count() == 14
 
 
-def test_remove_a_point_without_records_at_once(host_page, world):
+def confirm_dialog(page):
+    return page.locator(".rcj-dialog")
+
+
+def test_remove_a_point_without_records_asks_then_removes_at_once(host_page, world):
     page = host_page
     open_page(page, world)
-    block(page, "SE").locator("tbody tr").first.get_by_role("button", name="Remove").click()
+    row = block(page, "SE").locator("tbody tr").first
+    row.get_by_role("button", name="Remove").click()
+    expect(confirm_dialog(page)).to_contain_text("Remove inspection point Check-in from SE?")
+    confirm_dialog(page).get_by_role("button", name="Cancel").click()
+    assert InspectionPoint.objects.filter(league=world.se, name="Check-in").exists()
+    row.get_by_role("button", name="Remove").click()
+    confirm_dialog(page).get_by_role("button", name="Remove inspection point").click()
     expect(block(page, "SE").locator("tbody tr")).to_have_count(1)
-    expect(page.locator("[data-confirm]")).to_have_count(0)
     assert not InspectionPoint.objects.filter(league=world.se, name="Check-in").exists()
 
 
-def test_remove_a_point_with_records_asks_then_switches_it_off(host_page, world):
+def test_remove_a_point_with_records_says_the_records_stay(host_page, world):
     page = host_page
     open_page(page, world)
-    block(page, "SIR").locator("tbody tr").first.get_by_role("button", name="Remove").click()
-    red = block(page, "SIR").locator('[data-confirm="remove"]')
-    expect(red).to_contain_text(
-        "SIR · Before each match has 14 inspections recorded. They stay as recorded; "
-        "the point is switched off, not deleted."
+    row = block(page, "SIR").locator("tbody tr").first
+    row.get_by_role("button", name="Remove").click()
+    expect(confirm_dialog(page)).to_contain_text(
+        "Remove inspection point Before each match from SIR? Its 14 recorded inspections stay as "
+        "recorded "
+        "and stay visible on the teams' pages."
     )
-    red.get_by_role("link", name="Cancel").click()
+    confirm_dialog(page).get_by_role("button", name="Cancel").click()
     assert InspectionPoint.objects.get(pk=world.point.pk).active
-    block(page, "SIR").locator("tbody tr").first.get_by_role("button", name="Remove").click()
-    block(page, "SIR").get_by_role("button", name="Switch off").click()
+    row.get_by_role("button", name="Remove").click()
+    confirm_dialog(page).get_by_role("button", name="Remove inspection point").click()
     expect(block(page, "SIR").locator("tbody tr")).to_have_count(0)
     expect(block(page, "SIR")).to_contain_text("No inspection points.")
     assert InspectionPoint.objects.get(pk=world.point.pk).active is False
     assert Inspection.objects.filter(point=world.point).count() == 14
 
 
-def test_robots_per_team_is_checked_and_saved(host_page, world):
+def test_robots_per_team_is_checked_and_saved_on_change(host_page, world):
     page = host_page
     open_page(page, world)
     field = block(page, "SE").locator('input[name="robots__SE"]')
     field.fill("11")
-    page.get_by_role("button", name="Save").click()
+    field.blur()
     expect(page.get_by_text("Not saved: robots per team must be 1 to 10")).to_be_visible()
-    assert LeagueInspectionProfile.objects.get(league=world.se).robots_per_team == 1
-    block(page, "SE").locator('input[name="robots__SE"]').fill("3")
-    page.get_by_role("button", name="Save").click()
-    expect(page.get_by_text("Inspection saved. 2 of 4 leagues are inspected")).to_be_visible()
-    assert LeagueInspectionProfile.objects.get(league=world.se).robots_per_team == 3
+    assert LeagueInspection.objects.get(league=world.se).robots_per_team == 1
+    field = block(page, "SE").locator('input[name="robots__SE"]')
+    field.fill("3")
+    field.blur()
+    expect(page.get_by_text("Saved SE.")).to_be_visible()
+    assert LeagueInspection.objects.get(league=world.se).robots_per_team == 3
+
+
+def test_missing_inspection_saves_on_change(host_page, world):
+    page = host_page
+    open_page(page, world)
+    block(page, "SE").locator('input[name="on_missing__SE"][value="warn"]').check()
+    expect(page.get_by_text("Saved SE.")).to_be_visible()
+    assert LeagueInspection.objects.get(league=world.se).on_missing == "warn"
 
 
 def test_the_wizard_step_is_this_page(host_page, world):
@@ -225,4 +244,4 @@ def test_the_wizard_step_is_this_page(host_page, world):
     page = host_page
     open_page(page, world)
     expect(page.locator("[data-wizard-bar]")).to_be_visible()
-    expect(page.locator("section[data-league]")).to_have_count(4)
+    expect(page.locator('section[id^="insp-"]')).to_have_count(4)

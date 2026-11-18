@@ -69,6 +69,13 @@ from documents.tests.factories import (
     seed_item,
     tournament_type,
 )
+from inspection.tests.factories import (
+    ChecklistTemplateFactory,
+    InspectionPointFactory,
+    LeagueInspectionFactory,
+    PhotoFactory,
+    RobotFactory,
+)
 from rescue.constants import (
     RESCUE_APP_LABEL,
     RESCUE_STAGE_TYPE_LINE,
@@ -87,15 +94,12 @@ from rescue.tests.factories import (
 from soccer.models import RefereePlanDraft
 from soccer.tests.factories import (
     FieldAvailabilityFactory,
-    LeagueInspectionProfileFactory,
     MatchFactory,
     MatchRefereeFactory,
     ModuleFactory,
     RefereeAvailabilityFactory,
     RefereeFactory,
     RefereeTeamConflictFactory,
-    RobotFactory,
-    RobotPhotoFactory,
     make_soccer_stage,
 )
 from tests.helpers import make_caller
@@ -142,6 +146,8 @@ class Route:
         shared league views both, everything else runs once (``None``)."""
         if self.name in SOCCER_ONLY:
             return (SOCCER,)
+        if self.name in TEAM_PHOTO_ROUTES or self.name in TEAM_PAGE_ROUTES:
+            return (SOCCER,)  # the world's rescue league has no inspection setup
         if self.name in BLOCK_OWNER_ROUTES or self.name == "cabinet:team":
             return (SOCCER, RESCUE)  # a team's folder, in either sport
         if self.name in PORTAL_RESCUE_ONLY:
@@ -202,6 +208,19 @@ SOCCER_ONLY = frozenset(
 
 # Routes whose league is the one the object (an event block) belongs to, not one in the URL.
 BLOCK_OWNER_ROUTES: frozenset[str] = frozenset()
+
+# The team inspection page and what it posts: the league is the team's. They run on soccer only
+# (the world's rescue league has no inspection setup, the one photo is a soccer robot's); the
+# rescue side is tested in inspection/tests/test_team_page.py.
+TEAM_PAGE_ROUTES = frozenset(
+    {
+        "inspection:team",
+        "inspection:robot_clear",
+        "inspection:robot_rename",
+        "inspection:photo_upload",
+    }
+)
+TEAM_PHOTO_ROUTES = frozenset({"inspection:photo_image", "inspection:photo_delete"})
 
 
 @dataclass(frozen=True)
@@ -279,7 +298,7 @@ CAPABILITIES = {
     "tournament:setup_venue": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:setup_move": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:setup_breaks_add": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
-    "tournament:setup_inspection": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
+    "inspection:setup": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
     "tournament:notification_reminders": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:setup_reminders": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:team_reminders": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
@@ -392,26 +411,19 @@ CAPABILITIES = {
     "soccer:match_reopen": CapabilityRule(Cap.RESULTS_CORRECT, "league"),
     "soccer:match_reopen_confirm": CapabilityRule(Cap.RESULTS_CORRECT, "league"),
     "soccer:dashboard_jump_to_match": CapabilityRule(Cap.RESULTS_ENTER, SOCCER),
-    "soccer:inspection_checklists": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
-    "soccer:inspection_checklist_new": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
-    "soccer:inspection_checklist_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
-    "soccer:inspection_checklist_copy": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
-    "soccer:inspection_checklist_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
-    "soccer:inspection_dashboard": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
-    "soccer:inspection_profile": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
-    "soccer:inspection_items": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
-    "soccer:inspection_scan_robot": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
-    "soccer:robot_inspection": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
-    "soccer:robot_inspection_clear": CapabilityRule(Cap.SOCCER_INSPECTION_OVERRIDE, "league"),
-    "soccer:robot_inspection_delete": CapabilityRule(Cap.SOCCER_INSPECTION_OVERRIDE, "league"),
-    "soccer:robot_rename": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
+    "inspection:checklists": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
+    "inspection:checklist_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
+    # The team page and its photos are shared by both sports; the capability is read in the team's league.
+    "inspection:team": CapabilityRule(Cap.INSPECTION_RECORD, "league"),
+    "inspection:robot_clear": CapabilityRule(Cap.INSPECTION_OVERRIDE, "league"),
+    "inspection:robot_rename": CapabilityRule(Cap.INSPECTION_RECORD, "league"),
+    "inspection:photo_upload": CapabilityRule(Cap.INSPECTION_RECORD, "league"),
+    "inspection:photo_image": CapabilityRule(Cap.INSPECTION_RECORD, "league"),
+    "inspection:photo_delete": CapabilityRule(Cap.INSPECTION_RECORD, "league"),
     "soccer:inspection_surplus_robots": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "soccer:robot_module_register": CapabilityRule(Cap.SOCCER_MODULES_MANAGE, "league"),
-    "soccer:robot_module_attach": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
-    "soccer:robot_module_detach": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
-    "soccer:robot_photo_upload": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
-    "soccer:robot_photo_image": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
-    "soccer:robot_photo_delete": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
+    "soccer:robot_module_attach": CapabilityRule(Cap.INSPECTION_RECORD, "league"),
+    "soccer:robot_module_detach": CapabilityRule(Cap.INSPECTION_RECORD, "league"),
     "soccer:stage_progress": CapabilityRule(Cap.SCHEDULE_VIEW, "league"),
     "tournament:stage_continue_checks": CapabilityRule(Cap.SCHEDULE_VIEW, "league"),
     "soccer:advance_confirm": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
@@ -430,14 +442,12 @@ CAPABILITIES = {
     "soccer:stage_ripple": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:stage_publish": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "tournament:calendar_move_column": CapabilityRule(Cap.SCHEDULE_VIEW, None),
-    "soccer:inspection_modules": CapabilityRule(
-        Cap.SOCCER_INSPECT, SOCCER, post=Cap.SOCCER_MODULES_MANAGE
-    ),
+    "soccer:modules": CapabilityRule(Cap.INSPECTION_RECORD, SOCCER, post=Cap.SOCCER_MODULES_MANAGE),
     "tournament:setup_modules": CapabilityRule(
-        Cap.SOCCER_INSPECT, SOCCER, post=Cap.SOCCER_MODULES_MANAGE
+        Cap.INSPECTION_RECORD, SOCCER, post=Cap.SOCCER_MODULES_MANAGE
     ),
-    "soccer:inspection_module_edit": CapabilityRule(Cap.SOCCER_MODULES_MANAGE, SOCCER),
-    "soccer:inspection_module_delete": CapabilityRule(Cap.SOCCER_MODULES_MANAGE, SOCCER),
+    "soccer:module_edit": CapabilityRule(Cap.SOCCER_MODULES_MANAGE, SOCCER),
+    "soccer:module_delete": CapabilityRule(Cap.SOCCER_MODULES_MANAGE, SOCCER),
     "soccer:volunteers": CapabilityRule(Cap.VOLUNTEERS_MANAGE, SOCCER),
     "rescue:volunteers": CapabilityRule(Cap.VOLUNTEERS_MANAGE, RESCUE),
     "rescue:rounds": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
@@ -490,6 +500,7 @@ CAPABILITIES = {
     "rescue:stage_run_judge_line": CapabilityRule(Cap.RESULTS_ENTER, "league"),
     "rescue:stage_run_judge_simulation": CapabilityRule(Cap.RESULTS_ENTER, "league"),
     "rescue:stage_run_judge_maze": CapabilityRule(Cap.RESULTS_ENTER, "league"),
+    "rescue:stage_run_inspection_confirm": CapabilityRule(Cap.RESULTS_ENTER, "league"),
 }
 
 
@@ -544,6 +555,9 @@ PUBLIC_POST = {
 EMPTY_POST_404 = frozenset(
     {
         "soccer:robot_module_attach",  # module_pk
+        "inspection:team",  # robot
+        "inspection:robot_clear",  # robot
+        "inspection:robot_rename",  # robot
         "documents:teams",  # team_pk
         "documents:review_reopen",  # reviewer
         "documents:review_clear_conflict",  # reviewer
@@ -586,6 +600,21 @@ NEEDS_SCHEDULABLE_LEAGUE = frozenset(
     }
 )
 
+# The inspection hub has no OnStage: past the gate, a caller whose only league.configure is in
+# another sport (OnStage) is refused. (The hub's first tab is the exception above.)
+HUB_SPORTS = (SOCCER, RESCUE)
+NEEDS_HUB_SPORT = frozenset(
+    {
+        "inspection:checklists",
+        "inspection:checklist_edit",
+        "inspection:setup",
+    }
+)
+
+# Capability views whose gate is any of several capabilities, which a one-capability
+# ``CapabilityRule`` cannot say: they are pinned by an EXCEPTIONS rule instead.
+ANY_OF_CAPS = frozenset({"inspection:hub"})
+
 # A folder for that sport's committee and hosts, or one for hosts only: past the gate, a caller
 # without the capability in the object's sport gets a 403.
 HOST_ONLY_403 = frozenset({"cabinet:everyone"})
@@ -596,6 +625,11 @@ OBJECT_SPORT_403: dict[str, tuple[Cap, str | None]] = {
     "cabinet:league": (Cap.TEAM_RESOURCES, None),
     "cabinet:team": (Cap.TEAM_RESOURCES, None),
     "cabinet:file": (Cap.TEAM_RESOURCES, RESCUE),
+}
+# The same for writes only: reading a checklist of another sport (to copy or assign it) stays
+# open, changing one does not.
+OBJECT_SPORT_403_ON_POST: dict[str, tuple[Cap, str | None]] = {
+    "inspection:checklist_edit": (Cap.LEAGUE_CONFIGURE, None),
 }
 
 # Views whose URL carries a credential (a key or a signed-in team) instead of a role: no
@@ -675,7 +709,19 @@ _REFEREE_ASSIGN = Rule(
 _MATCH_EDIT = Rule(
     _can_edit_match, "results.enter in the match's league, or an active referee of this match"
 )
+_INSPECTION_HUB = Rule(
+    lambda c, w: (
+        c.everything
+        or any(
+            cap in c.caps(sp)
+            for sp in HUB_SPORTS
+            for cap in (Cap.LEAGUE_CONFIGURE, Cap.INSPECTION_RECORD)
+        )
+    ),
+    "league.configure or inspection.record in a league of a sport with inspection (not OnStage)",
+)
 EXCEPTIONS: dict[str, Rule] = {
+    "inspection:hub": _INSPECTION_HUB,
     "soccer:match_edit": _MATCH_EDIT,
     "soccer:match_referee_app": _MATCH_EDIT,
     "soccer:match_referee_app_revoke": _MATCH_EDIT,
@@ -797,6 +843,8 @@ GLOBAL = {
     "documents:types": G_SITE_ADMIN,  # the site template library
     "documents:types_export": G_SITE_ADMIN,
     "documents:type_edit": G_SITE_ADMIN,
+    "inspection:library": G_SITE_ADMIN,  # the site checklist library
+    "inspection:library_edit": G_SITE_ADMIN,
     "soccer_api:match_detail": G_API_TOKEN,
     "soccer_api:match_result": G_API_TOKEN,
     "soccer_api:match_conditions": G_API_TOKEN,
@@ -916,6 +964,8 @@ class World:
     export_link: dict  # sport -> an active calendar link of that sport's league
     team_event: dict  # sport -> a team event for that sport's league
     inspection_checklist: object
+    rescue_checklist: object  # the same, a rescue one
+    site_checklist: object  # a template of the site checklist library
     event_category: object  # a custom (deletable) event category
     field_type: object  # a custom (deletable) field type
     contact_kind: object  # a custom (deletable) contact kind
@@ -962,7 +1012,7 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
     robot = RobotFactory(team=so_team, number=1)
     field = FieldFactory(tournament=tournament)
     so.fields.add(field)
-    LeagueInspectionProfileFactory(league=so)
+    LeagueInspectionFactory(league=so)
     rl.fields.add(field)
 
     def rescue_stage(stage_type):
@@ -991,8 +1041,6 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
     }
     for stored in review_file.values():
         stored.submission.record_version()  # the submitted version holds the file reviewers get
-
-    from soccer.tests.factories import InspectionChecklistFactory
 
     return World(
         tournament=tournament,
@@ -1025,7 +1073,7 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         field_availability=FieldAvailabilityFactory(field=field),
         robot=robot,
         module=ModuleFactory(tournament=tournament, robot=robot),
-        photo=RobotPhotoFactory(robot=robot),
+        photo=PhotoFactory(robot=robot),
         email=OutboundEmailFactory(tournament=tournament, team=so_team),
         draft=Mailing.objects.create(tournament=tournament, subject="Draft", status="draft"),
         template=MailTemplateFactory(tournament=tournament),
@@ -1044,13 +1092,19 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
             SOCCER: _team_event(tournament, so, so_team),
             RESCUE: _team_event(tournament, rl, rl_team),
         },
-        inspection_checklist=InspectionChecklistFactory(tournament=tournament),
+        inspection_checklist=ChecklistTemplateFactory(tournament=tournament),
+        # The hub lists a sport's checklists under that sport: each committee reaches one, and
+        # the rescue one is in use so that its row links the "switch leagues and delete" page.
+        rescue_checklist=InspectionPointFactory(
+            league=rl, checklist=ChecklistTemplateFactory(tournament=tournament, sport=RESCUE)
+        ).checklist,
         event_category=add_category(tournament, "Jury walk"),
         field_type=add_field_type(tournament, "Jury arena"),
         contact_kind=add_kind(tournament, "Coach"),
         item=item,
         doc_type=doc_type,
         site_type=doc_type.source,
+        site_checklist=ChecklistTemplateFactory(tournament=None),
         review_file=review_file,
         cabinet_file=CabinetFileFactory(tournament=tournament, team=rl_team),
         answer_image=SubmissionImage.objects.create(
@@ -1123,7 +1177,9 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "team_event": world.team_event[sport],
             "event_category": world.event_category,
             "field_type": world.field_type,
-            "inspection_checklist": world.inspection_checklist,
+            "inspection_checklist": (
+                world.rescue_checklist if sport == RESCUE else world.inspection_checklist
+            ),
             "contact_kind": world.contact_kind,
             "item": world.item[sport],
             "doc_type": world.doc_type,
@@ -1253,6 +1309,10 @@ def expected_outcome(
             return Outcome.NOT_FOUND
     if outcome is Outcome.ALLOW and route.name in HOST_ONLY_403 and not caller.everything:
         return Outcome.FORBIDDEN
+    if outcome is Outcome.ALLOW and route.name in OBJECT_SPORT_403_ON_POST and method == "POST":
+        cap, object_sport = OBJECT_SPORT_403_ON_POST[route.name]
+        if cap not in caller.caps(object_sport or sport or SOCCER):
+            return Outcome.FORBIDDEN
     if outcome is Outcome.ALLOW and route.name in OBJECT_SPORT_403:
         cap, object_sport = OBJECT_SPORT_403[route.name]
         # The file downloads take no POST: the gate lets it through to a 405.
@@ -1297,6 +1357,12 @@ def _gate_outcome(
         route.name in NEEDS_SCHEDULABLE_LEAGUE
         and not caller.everything
         and not any(Cap.SCHEDULE_EDIT in caller.caps(sp) for sp in (SOCCER, RESCUE))
+    ):
+        return Outcome.FORBIDDEN
+    if (
+        route.name in NEEDS_HUB_SPORT
+        and not caller.everything
+        and not any(Cap.LEAGUE_CONFIGURE in caller.caps(sp) for sp in HUB_SPORTS)
     ):
         return Outcome.FORBIDDEN
     return Outcome.ALLOW
@@ -1367,7 +1433,11 @@ def test_every_route_is_classified():
             problems.append(f"{route.label}: in PUBLIC but not a PublicOrMemberMixin view")
         if klass == "capability" and view.required_caps is None:
             problems.append(f"{route.label}: CapabilityRequiredMixin view without required_caps")
-        if klass in ("exception", "token", "portal") and issubclass(view, CapabilityRequiredMixin):
+        if (
+            klass in ("exception", "token", "portal")
+            and issubclass(view, CapabilityRequiredMixin)
+            and route.name not in ANY_OF_CAPS
+        ):
             problems.append(f"{route.label}: plain capability view listed in {klass.upper()}")
     for route in GLOBAL_ROUTES:
         if _global_kind(route) is None:
@@ -1456,13 +1526,7 @@ def test_tournament_routes_by_caller(kind, public, settings, tmp_path):
 _WRONG_ABBREV_HANDLER_STATUS = {
     "soccer:league_next_matches": {"GET": 200},  # an empty public display
     "soccer:league_standings": {"GET": 200},  # an empty public league page
-    "soccer:inspection_dashboard": {"GET": 200},  # inspection supports rescue too
-    "soccer:inspection_profile": {"GET": 302},  # to the Inspection settings page
-    "soccer:inspection_items": {"GET": 302},
-    "soccer:inspection_scan_robot": {"GET": 302},  # missing MAC bounces to dashboard
-    # Invalid forms redirect before resolving the robot; valid bodies are tested below.
-    "soccer:robot_module_register": {"POST": 302},
-    "soccer:robot_photo_upload": {"POST": 302},
+    # robot_module_register is a soccer-only route: a rescue league's abbreviation is a 404.
 }
 
 
@@ -1527,18 +1591,16 @@ def test_sport_routes_with_another_leagues_abbreviation(kind, public, settings, 
 
 @pytest.mark.parametrize(
     "name",
-    ["soccer:robot_module_register", "soccer:robot_module_attach", "soccer:robot_photo_upload"],
+    ["soccer:robot_module_register", "soccer:robot_module_attach"],
 )
 def test_valid_inspection_posts_cannot_address_a_team_in_another_league(name, settings, tmp_path):
-    from soccer.inspection_forms import ModuleForm, RobotPhotoForm
+    from soccer.module_forms import ModuleForm
 
     settings.MEDIA_ROOT = tmp_path
     world = build_world(True)
     # Give the destination a valid profile: rejection must be about the foreign team,
     # rather than about rescue inspection not being configured.
-    LeagueInspectionProfileFactory(
-        league=world.league[RESCUE], category="rescue", robots_per_team=1
-    )
+    LeagueInspectionFactory(league=world.league[RESCUE], category="rescue_line", robots_per_team=1)
     client = new_client("host", world)  # bypass all capabilities to reach the object boundary
     route = next(route for route in TOURNAMENT_ROUTES if route.name == name)
     kwargs = route_kwargs(route, world, SOCCER)
@@ -1546,18 +1608,24 @@ def test_valid_inspection_posts_cannot_address_a_team_in_another_league(name, se
     if name == "soccer:robot_module_register":
         data = {"mac_address": "11:22:33:44:55:66"}
         assert ModuleForm(data, tournament=world.tournament).is_valid()
-    elif name == "soccer:robot_module_attach":
+    else:
         unattached = ModuleFactory(tournament=world.tournament, robot=None)
         data = {"module_pk": unattached.pk}
-    else:
-        image = BytesIO()
-        Image.new("RGB", (2, 2), "red").save(image, format="PNG")
-        photo = SimpleUploadedFile("photo.png", image.getvalue(), content_type="image/png")
-        assert RobotPhotoForm({}, {"image": photo}).is_valid()
-        data = {
-            "image": SimpleUploadedFile("photo.png", image.getvalue(), content_type="image/png")
-        }
     response = send(client, "post", url_for(route, kwargs), data)
+    assert response.status_code == 404, crash_note(client, response)
+
+
+def test_a_valid_photo_post_cannot_address_a_team_of_another_tournament(settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    world = build_world(True)
+    foreign = TeamFactory(league=LeagueFactory())
+    client = new_client("host", world)  # bypass all capabilities to reach the object boundary
+    route = next(route for route in TOURNAMENT_ROUTES if route.name == "inspection:photo_upload")
+    kwargs = {**route_kwargs(route, world, SOCCER), "team_pk": foreign.pk}
+    image = BytesIO()
+    Image.new("RGB", (2, 2), "red").save(image, format="PNG")
+    photo = SimpleUploadedFile("photo.png", image.getvalue(), content_type="image/png")
+    response = send(client, "post", url_for(route, kwargs), {"image": photo})
     assert response.status_code == 404, crash_note(client, response)
 
 
@@ -1647,7 +1715,10 @@ def test_an_undisclosed_ranking_is_staff_only(kind, settings, tmp_path):
 def _global_kwargs(route: Route, world: World) -> dict:
     values = {
         "kind": "blank",
-        "pk": world.site_type.pk if route.name == "documents:type_edit" else world.shortlink.pk,
+        "pk": {
+            "documents:type_edit": world.site_type.pk,
+            "inspection:library_edit": world.site_checklist.pk,
+        }.get(route.name, world.shortlink.pk),
         "code": world.tournament.join_links.get().code
         if "join" in route.pattern
         else world.shortlink.code,

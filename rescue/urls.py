@@ -125,6 +125,11 @@ urlpatterns = [
         name="stage_maps_pdf",
     ),
     path(
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/inspection/confirm/",
+        views.RescueRunInspectionConfirmView.as_view(),
+        name="stage_run_inspection_confirm",
+    ),
+    path(
         "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge/",
         judging_line.RescueRunJudgeLineView.as_view(),
         name="stage_run_judge_line",

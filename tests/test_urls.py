@@ -68,13 +68,13 @@ EXPECTED_GATES = {
         "tournament:team_event_reinstate",
     },
     "CapabilityRequiredMixin(SCHEDULE_EDIT; has_required_role=_BlockObjectMixin; capability_league=_BlockObjectMixin)": {},
+    "CapabilityRequiredMixin(LEAGUE_CONFIGURE; has_required_role=InspectionScopeMixin)": {
+        "inspection:setup",
+        "inspection:hub",
+        "inspection:checklists",
+        "inspection:checklist_edit",
+    },
     "CapabilityRequiredMixin(LEAGUE_CONFIGURE)": {
-        "tournament:setup_inspection",
-        "soccer:inspection_checklists",
-        "soccer:inspection_checklist_new",
-        "soccer:inspection_checklist_edit",
-        "soccer:inspection_checklist_copy",
-        "soccer:inspection_checklist_delete",
         "tournament:todo_dismiss",
         "tournament:todo_restore",
         "rescue:stage_create",
@@ -84,8 +84,6 @@ EXPECTED_GATES = {
         "rescue:stage_map_import",
         "rescue:stage_maps",
         "rescue:stage_maps_pdf",
-        "soccer:inspection_profile",
-        "soccer:inspection_items",
         "soccer:inspection_surplus_robots",
         "tournament:entry_activate",
         "tournament:entry_create",
@@ -179,6 +177,7 @@ EXPECTED_GATES = {
         "rescue:stage_run_judge_line",
         "rescue:stage_run_judge_maze",
         "rescue:stage_run_judge_simulation",
+        "rescue:stage_run_inspection_confirm",
         "rescue:stage_technical_challenge",
     },
     "CapabilityRequiredMixin(RESULTS_ENTER; sport=soccer)": {
@@ -240,30 +239,29 @@ EXPECTED_GATES = {
         "soccer:stage_progress",
         "tournament:stage_continue_checks",
     },
-    "CapabilityRequiredMixin(SOCCER_INSPECT)": {
-        "soccer:inspection_dashboard",
-        "soccer:inspection_scan_robot",
-        "soccer:robot_inspection",
+    "CapabilityRequiredMixin(INSPECTION_RECORD; capability_league=_TeamMixin)": {
+        "inspection:photo_delete",
+        "inspection:photo_image",
+        "inspection:photo_upload",
+        "inspection:robot_rename",
+        "inspection:team",
+    },
+    "CapabilityRequiredMixin(INSPECTION_RECORD)": {
         "soccer:robot_module_attach",
         "soccer:robot_module_detach",
-        "soccer:robot_photo_delete",
-        "soccer:robot_photo_image",
-        "soccer:robot_photo_upload",
-        "soccer:robot_rename",
     },
     "CapabilityRequiredMixin(SOCCER_MODULES_MANAGE)": {
         "soccer:robot_module_register",
     },
-    "CapabilityRequiredMixin(SOCCER_INSPECTION_OVERRIDE)": {
-        "soccer:robot_inspection_clear",
-        "soccer:robot_inspection_delete",
+    "CapabilityRequiredMixin(INSPECTION_OVERRIDE; capability_league=_TeamMixin)": {
+        "inspection:robot_clear",
     },
     "CapabilityRequiredMixin(SOCCER_MODULES_MANAGE; sport=soccer)": {
-        "soccer:inspection_module_delete",
-        "soccer:inspection_module_edit",
+        "soccer:module_delete",
+        "soccer:module_edit",
     },
-    "CapabilityRequiredMixin(GET=SOCCER_INSPECT, POST=SOCCER_MODULES_MANAGE; sport=soccer)": {
-        "soccer:inspection_modules",
+    "CapabilityRequiredMixin(GET=INSPECTION_RECORD, POST=SOCCER_MODULES_MANAGE; sport=soccer)": {
+        "soccer:modules",
         "tournament:setup_modules",
     },
     "CapabilityRequiredMixin(VOLUNTEERS_MANAGE; sport=rescue)": {
@@ -471,6 +469,8 @@ EXPECTED_GATES = {
         "portal:home",
     },
     "SiteAdminRequiredMixin": {
+        "inspection:library",
+        "inspection:library_edit",
         "documents:type_edit",
         "documents:types",
         "documents:types_export",

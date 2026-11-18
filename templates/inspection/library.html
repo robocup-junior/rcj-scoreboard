@@ -1,0 +1,8 @@
+{% extends "documents/_site_frame.html" %}
+
+{% block page_title %}Checklist templates · {% endblock %}
+{% block tournament_heading %}Checklist templates{% endblock %}
+
+{% block tournament_content %}
+{% include "inspection/_checklist_list.html" with type_scope=None %}
+{% endblock %}

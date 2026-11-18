@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 from functools import lru_cache
+from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib import messages
@@ -28,6 +29,7 @@ from core.nav_sections import SHARED_NAMESPACES, resolve_section
 from core.roles import Cap
 from core.scopes import is_linked_referee, staff_snapshot, tournaments_visible_to
 from core.sports import STAGES_PREFETCH, page_sport, sport_tree
+from inspection.nav import sports_holding
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +59,7 @@ _EMPTY_NAV = {
     "nav_soccer_caps": frozenset(),
     "nav_my_matches_url": None,
     "nav_my_reviews_url": None,
+    "nav_my_inspections_url": None,
     "nav_filtered_lists": frozenset(),
     # Which sidebar section the current page belongs to (core.nav_sections).
     "nav_section_key": None,
@@ -68,9 +71,9 @@ _EMPTY_NAV = {
 
 
 def _shared_page_sport(request, match, league) -> str | None:
-    """The sport of a documents or Cabinet page: its ``?sport=``, else the sport of the league
-    its URL names (``league``, already found; a team folder: the team's league); None for a
-    page about the whole tournament."""
+    """The sport of a documents, Cabinet or inspection page: its ``?sport=``, else the sport of
+    the league its URL names (``league``, already found; a team folder: the team's league); None
+    for a page about the whole tournament."""
     if match is None or match.namespace not in SHARED_NAMESPACES:
         return None
     sport = request.GET.get("sport") or match.kwargs.get("sport")
@@ -124,6 +127,22 @@ def draft_count(user, slug, snapshot) -> int:
     return drafts.count() if snapshot.everything else drafts.filter(created_by=user).count()
 
 
+def my_inspections_url(snapshot, slug) -> str | None:
+    """The sidebar's "My inspections": the Inspections tab with Due today on, for someone who
+    inspects robots in a sport but configures no leagues there (the committee and host reach
+    the tab through the sport's Inspection tool). One sport narrows the tab to it."""
+    configuring = sports_holding(snapshot, (Cap.LEAGUE_CONFIGURE,))
+    sports = [
+        sport
+        for sport in sports_holding(snapshot, (Cap.INSPECTION_RECORD,))
+        if sport not in configuring
+    ]
+    if snapshot.everything or not sports:
+        return None
+    query = {"due": 1, **({"sport": sports[0]} if len(sports) == 1 else {})}
+    return f"{reverse('inspection:hub', kwargs={'slug': slug})}?{urlencode(query)}"
+
+
 def _tournament_context(user, slug, is_region_admin, request, match):
     """Signed-in tournament context, plus the page's league and sidebar section (both reused
     by the breadcrumb trail)."""
@@ -135,7 +154,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
     leagues = list(
         League.objects.filter(tournament__slug=slug)
         .order_by("order", "name")
-        .select_related("inspection_profile")
+        .select_related("inspection_setup")
         .annotate(nav_team_count=Count("teams"))
         .prefetch_related(STAGES_PREFETCH)
     )
@@ -161,11 +180,6 @@ def _tournament_context(user, slug, is_region_admin, request, match):
     )
     for league in leagues:
         league.nav_caps = snapshot.caps(league)
-        # The league's Inspection link: inspectors of a league with a profile.
-        league.nav_has_inspection = (
-            getattr(league, "inspection_profile", None) is not None
-            and Cap.SOCCER_INSPECT in league.nav_caps
-        )
 
     # Rows are deleted when emptied, but check the value so a stray empty row never badges.
     filtered_lists = {
@@ -217,6 +231,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
         "nav_my_reviews_url": (
             reverse("documents:my_reviews", kwargs={"slug": slug}) if is_reviewer else None
         ),
+        "nav_my_inspections_url": my_inspections_url(snapshot, slug),
         "nav_filtered_lists": filtered_lists,
         "nav_draft_count": draft_count(user, slug, snapshot),
     }
