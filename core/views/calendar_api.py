@@ -451,6 +451,8 @@ class CalendarEventMoveView(_Api):
                     "Choose one of the item's locations and the location to move it to."
                 )
             if target.pk != source.pk:
+                if any(f.pk == target.pk for f in event.fields.all()):
+                    raise BadRequest(f"{event.name} already holds {target.name}.")
                 swap_field = (source, target)
         confirm = read_confirm(body)
         foreign = unschedulable_leagues(

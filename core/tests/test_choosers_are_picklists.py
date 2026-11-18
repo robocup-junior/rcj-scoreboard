@@ -173,7 +173,7 @@ NOT_ENTITY: dict[str, str] = {
             "soccer/inspection/_module_filter_controls.html:assigned": f"{_D} Assigned is to a robot / not assigned, a short list (user OK 2026-11-15)",
             "inspection/_checklist_list.html:league_type": f"{_D} For is the sports with inspection, a short list (user OK 2026-11-14)",
             "activity/_filter_controls.html:what": f"{_D} What is a short list of kinds",
-            "calendar/referees.html:experience": "experience level of a referee: a short list",
+            "calendar/_component.html:experience": "experience level of a referee (People view filter): a short list",
             "field/_names_editor.html:table_type": "kind of table (1v1, 2v2, other)",
             "mail/compose.html:template-pick": "which mail template: not an entity of the list",
             "notifications/_reminder_editor.html:rem-category": "a category of event",

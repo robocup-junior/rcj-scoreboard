@@ -137,16 +137,24 @@ def test_choose_on_the_calendar_opens_the_calendar_on_the_matchs_league_and_day(
         start=at(tournament, 23, 30).astimezone(zoneinfo.ZoneInfo("UTC")),
         field=open_field(tournament),
     )
-    page = host_client.get(_calendar_link(host_client, tournament, match).replace("&amp;", "&"))
-    assert page.status_code == 200
-    assert page.context["day"] == tournament.start_date.isoformat()
-    assert page.context["filters"].chip(f"l:{other.pk}") == "hide"
-    assert page.context["filters"].chip(f"l:{league.pk}") == "show"
 
-    waiting = pending_match(stage)
-    page = host_client.get(_calendar_link(host_client, tournament, waiting).replace("&amp;", "&"))
-    assert page.context["day"] == "tour"
-    assert page.context["filters"].chip(f"l:{other.pk}") == "hide"
+    def shown(m):
+        """(pressed day tab, chip states) of the calendar page the match's link opens."""
+        html = host_client.get(_calendar_link(host_client, tournament, m).replace("&amp;", "&"))
+        assert html.status_code == 200
+        text = html.content.decode()
+        day = re.search(r'data-day-btn="([^"]+)" aria-pressed="true"', text).group(1)
+        chips = dict(re.findall(r'data-chip="(l:\d+)" data-state="(\w+)"', text))
+        return day, chips
+
+    day, chips = shown(match)
+    assert day == tournament.start_date.isoformat()
+    assert chips[f"l:{other.pk}"] == "hide" and chips[f"l:{league.pk}"] == "show"
+
+    # A match without a time: the calendar opens on the tournament's first day, its league in front.
+    day, chips = shown(pending_match(stage))
+    assert day == tournament.start_date.isoformat()
+    assert chips[f"l:{other.pk}"] == "hide"
 
 
 def _migrate(targets):

@@ -63,6 +63,7 @@
   function realEvents() { return D.base ? D.base.events : D.events; }
   index();
   const mkey = (m) => m.kind + ':' + m.id;
+  const realKey = (m) => m.copyOf || mkey(m); // a copy (People/Team view) stands for its real item
   const hue = (m) => (LG[m.league] ? LG[m.league].hue : 0);
 
   /* ---- filters: shown / greyed / hidden ---- */
@@ -605,7 +606,7 @@
     }
     for (const m of cards) {
       // A copy in a person's or team's column stands for its item: selecting it selects the item.
-      const key = m.copyOf || mkey(m);
+      const key = realKey(m);
       const c = colOf(m.table), st = matchState(m), px = m.dur * PXM - 1, L = side.get(m);
       const where = TBL[m.table].name, teams = teamsText(m);
       const inner = c.w - (D.by === 'people' ? 10 : 1), w = inner / L.n;
@@ -641,14 +642,14 @@
       const a = cols[Math.min(...ix)], z = cols[Math.max(...ix)];
       const editable = g.ms.every((m) => m.edit);
       const grey = g.ms.every((m) => matchState(m) === 'grey');
-      const el = h('div', { class: 'cal2-gb' + (grey ? ' dim' : '') + (g.ms.every((m) => S.sel.has(mkey(m))) ? ' sel' : ''), role: 'button', tabindex: '0',
+      const el = h('div', { class: 'cal2-gb' + (grey ? ' dim' : '') + (g.ms.every((m) => S.sel.has(realKey(m))) ? ' sel' : ''), role: 'button', tabindex: '0',
         draggable: editable ? 'true' : null, 'data-block': gk, 'data-key': 'block:' + gk,
         'aria-label': g.name + ': ' + g.ms.length + ' matches, ' + hhmm(s) + ' to ' + hhmm(e) + '. Enter zooms in.',
         title: g.name + ': ' + g.ms.length + ' matches, ' + hhmm(s) + '-' + hhmm(e) + '. Click to zoom in; drag to move the whole round (you see a preview first).',
         style: '--lh:' + (LG[g.league] ? LG[g.league].hue : 0) + ';left:' + (a.x + 1) + 'px;width:' + (z.x + z.w - a.x - 2) + 'px;top:' + Y(s) + 'px;height:' + ((e - s) * PXM - 1) + 'px' },
       h('b', {}, g.name), h('div', {}, g.ms.length + ' matches · ' + hhmm(s) + '-' + hhmm(e)),
       h('div', {}, TBL[a.id].name + (a === z ? '' : ' - ' + TBL[z.id].name)));
-      const zoom = () => { S.sel.clear(); g.ms.forEach((m) => S.sel.add(mkey(m))); setLevel('every'); toast('Zoomed in: ' + g.ms.length + ' matches of ' + g.name + ' selected', 'ok'); };
+      const zoom = () => { S.sel.clear(); g.ms.forEach((m) => S.sel.add(realKey(m))); setLevel('every'); toast('Zoomed in: ' + g.ms.length + ' matches of ' + g.name + ' selected', 'ok'); };
       el.addEventListener('click', zoom);
       el.addEventListener('keydown', (x) => { if (x.key === 'Enter') { x.preventDefault(); zoom(); } });
       if (editable) {
@@ -812,7 +813,7 @@
     }
     for (const el of $$('.cal2-gb')) {
       const g = (D.matches.filter((m) => m.groupKey === el.dataset.block && m.day));
-      el.classList.toggle('sel', g.length > 0 && g.every((m) => S.sel.has(mkey(m))));
+      el.classList.toggle('sel', g.length > 0 && g.every((m) => S.sel.has(realKey(m))));
     }
     for (const li of $$('[data-item]')) {
       const box = $('[data-row-select]', li);
@@ -1224,7 +1225,7 @@
         const b = el.getBoundingClientRect();
         if (b.right < L || b.left > R || b.bottom < T || b.top > B || b.right < hr.left) continue;
         const k = el.dataset.key;
-        if (k.startsWith('block:')) { D.matches.filter((m) => m.groupKey === el.dataset.block && m.edit).forEach((m) => { S.sel.add(mkey(m)); n++; }); continue; }
+        if (k.startsWith('block:')) { realMatches().filter((m) => m.groupKey === el.dataset.block && m.day && m.edit).forEach((m) => { S.sel.add(mkey(m)); n++; }); continue; }
         const item = k.startsWith('event:') ? EVENT[k.slice(6)] : MATCH[k];
         if (item && item.edit && itemState(item) === 'show') { S.sel.add(k); n++; }
       }
