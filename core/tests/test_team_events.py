@@ -460,7 +460,10 @@ def test_a_short_rescue_slot_does_not_warn_after_it_ends(tournament, rescue_worl
     assert save_team_event(tournament, after).pk  # the old fixed 12 minutes would have warned
 
 
-def test_a_rescue_run_without_a_round_keeps_the_default_window(tournament, rescue_world):
+@pytest.mark.parametrize(("minute", "warns"), [(9, True), (11, False)])
+def test_a_rescue_run_without_a_round_or_map_holds_ten_minutes(
+    tournament, rescue_world, minute, warns
+):
     from rescue.tests.factories import RescueRunFactory
 
     RescueRunFactory(
@@ -474,9 +477,12 @@ def test_a_rescue_run_without_a_round_keeps_the_default_window(tournament, rescu
     inside = data(
         tournament,
         teams=[rescue_world["team"]],
-        starts_at=at(tournament, 10, 11),
-        ends_at=at(tournament, 10, 20),
+        starts_at=at(tournament, 10, minute),
+        ends_at=at(tournament, 10, minute + 9),
     )
+    if not warns:
+        save_team_event(tournament, inside)
+        return
     with pytest.raises(TeamEventNeedsConfirmation) as error:
         save_team_event(tournament, inside)
     assert "team_run" in _kinds(error)

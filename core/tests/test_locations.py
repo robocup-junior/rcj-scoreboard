@@ -95,7 +95,7 @@ def test_a_run_sits_on_its_rescue_field_not_on_a_soccer_table_with_the_same_id(
 
 @pytest.mark.parametrize("with_item", [True, False])
 def test_a_rescue_column_without_rescue_leagues_shows_only_under_a_calendar_item(
-    host_client, tournament, league, with_item
+    client_for, tournament, league, with_item
 ):
     line_a = RescueFieldFactory(tournament=tournament, name="Line A")
     if with_item:
@@ -112,5 +112,6 @@ def test_a_rescue_column_without_rescue_leagues_shows_only_under_a_calendar_item
         )
         item.fields.set([line_a])
 
-    data = _calendar_data(host_client, tournament)
+    # A soccer committee neither sees a rescue league nor may set this field's hours.
+    data = _calendar_data(client_for("soccer.committee"), tournament)
     assert (line_a.pk in {t["id"] for t in data["tables"]}) is with_item
