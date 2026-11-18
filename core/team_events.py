@@ -29,6 +29,7 @@ from django.utils import timezone
 from core import audience as audience_module
 from core.archive import lock_tournament
 from core.audit import log_change
+from core.busy import holds
 from core.models import Field, Team, TeamContact, Tournament
 from core.team_event_models import VENUE_KINDS, TeamEvent
 
@@ -615,7 +616,7 @@ def overlap_warnings(
     field_names = dict(Field.objects.filter(pk__in=field_ids).values_list("pk", "name"))
 
     games = []
-    if watched_teams or field_ids or staff_referee_ids:
+    if watched_teams:
         games = list(
             Match.objects.filter(
                 stage__league__tournament=tournament,
@@ -623,12 +624,7 @@ def overlap_warnings(
                 scheduled_start__lt=hi,
                 is_bye=False,
             )
-            .filter(
-                Q(home_team_id__in=watched_teams)
-                | Q(away_team_id__in=watched_teams)
-                | Q(field_id__in=field_ids)
-                | Q(match_referees__referee_id__in=staff_referee_ids)
-            )
+            .filter(Q(home_team_id__in=watched_teams) | Q(away_team_id__in=watched_teams))
             .distinct()
             .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
             .select_related(
@@ -650,14 +646,15 @@ def overlap_warnings(
         if watched_teams
         else []
     )
-    assigned: dict[int, set[int]] = defaultdict(set)
-    if staff_referee_ids and games:
-        from soccer.models import MatchReferee
-
-        for match_id, referee_id in MatchReferee.objects.filter(
-            match_id__in=[m.pk for m in games], referee_id__in=staff_referee_ids
-        ).values_list("match_id", "referee_id"):
-            assigned[match_id].add(referee_id)
+    # Matches and runs on the probes' locations or with their people on them (core.busy).
+    held = holds(
+        tournament,
+        lo,
+        hi,
+        location_ids=field_ids,
+        user_ids={p.user_id for p in people.values() if p.user_id is not None},
+        referee_ids=staff_referee_ids,
+    )
     events = list(
         _blocking(tournament, lo, hi).prefetch_related(
             "teams", "leagues", "staff_referees", "staff_users", "fields"
@@ -669,6 +666,18 @@ def overlap_warnings(
     for probe in probes:
         out = result[probe.key]
         crew = _probe_people(probe, people)
+        for hold in held:
+            if not hold.clashes(probe.starts_at, probe.ends_at):
+                continue
+            label = f"{hold.label} at {_span_label(hold.start, hold.end, tz)}"
+            if hold.location_id is not None and hold.location_id in probe.field_ids:
+                out.append(
+                    EventWarning(FIELD_GAME, f"{field_names[hold.location_id]} is used by {label}")
+                )
+            for person in crew:
+                if person.referee_id in hold.referee_ids or person.user_id in hold.user_ids:
+                    doing = "referees" if hold.kind == "match" else "is on"
+                    out.append(EventWarning(STAFF_REFEREEING, f"{person.name} {doing} {label}"))
         for match in games:
             start = match.scheduled_start
             end = start + effective_match_duration(match)
@@ -698,14 +707,8 @@ def overlap_warnings(
                 probe.team_ids & {match.home_team_id, match.away_team_id}, key=names.get
             ):
                 out.append(EventWarning(TEAM_GAME, f"{names[team_id]} plays {label}"))
-            if match.field_id is not None and match.field_id in probe.field_ids:
-                out.append(
-                    EventWarning(FIELD_GAME, f"{field_names[match.field_id]} is used by {label}")
-                )
             for person in crew:
-                if person.referee_id in assigned.get(match.pk, ()):
-                    out.append(EventWarning(STAFF_REFEREEING, f"{person.name} referees {label}"))
-                elif {match.home_team_id, match.away_team_id} & own_teams.get(person.key, set()):
+                if {match.home_team_id, match.away_team_id} & own_teams.get(person.key, set()):
                     out.append(EventWarning(STAFF_GAME, f"{person.name}'s team plays {label}"))
         for run in runs:
             for person in crew:

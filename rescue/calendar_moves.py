@@ -32,6 +32,7 @@ from django.http import Http404
 
 from core.api_replies import BadRequest, ask_confirm, json_reply, read_confirm, refuse
 from core.archive import TournamentArchived, lock_tournament
+from core.busy import holds
 from core.calendar_feed import Mover, register_mover
 from core.concurrency import Stale, check_token
 from core.mixins import archived_response
@@ -134,13 +135,20 @@ def evaluate_run_move(run, start, location, *, moving=()) -> RunVerdict:
         verdict.kinds.add(kind)
         verdict.soft.append(line)
 
-    for other in others:
-        if other.field_id == location.pk:
-            team = other.team.name if other.team_id else "no team"
-            amber(LOCATION, f"{location.name} already has run {other.pk} ({team}) at {when}.")
-    for match in matches:
-        if match.field_id == location.pk:
-            amber(LOCATION, f"{location.name} already has {match.code} at {when}.")
+    users = {
+        seat.user_id: seat.user for seat in RunPerson.objects.filter(run=run).select_related("user")
+    }
+    held = holds(
+        tournament,
+        start,
+        end,
+        location_ids=[location.pk],
+        user_ids=users,
+        exclude_runs={run.pk, *moving},
+    )
+    for hold in held:
+        if hold.location_id == location.pk:
+            amber(LOCATION, f"{location.name} already has {hold.label} at {when}.")
     for _s, _e, name in field_event_spans(tournament, [location.pk], start=start, end=end).get(
         location.pk, []
     ):
@@ -157,17 +165,14 @@ def evaluate_run_move(run, start, location, *, moving=()) -> RunVerdict:
         for event in events_overlapping(tournament, [team.pk], start, end):
             amber(TEAM, f"{team.name} is in the calendar item {event.name} then.")
 
-    users = {
-        seat.user_id: seat.user for seat in RunPerson.objects.filter(run=run).select_related("user")
-    }
     if users:
-        busy_runs = {r.pk for r in others}
-        for seat in RunPerson.objects.filter(run_id__in=busy_runs, user_id__in=users):
-            amber(JUDGE, f"{_name(users[seat.user_id])} is already on run {seat.run_id} then.")
-        for match in matches:
-            for row in match.match_referees.all():
-                if row.referee.user_id in users:
-                    amber(JUDGE, f"{_name(users[row.referee.user_id])} referees {match.code} then.")
+        for hold in held:
+            for user_id in sorted(hold.user_ids & set(users)):
+                name = _name(users[user_id])
+                if hold.kind == "run":
+                    amber(JUDGE, f"{name} is already on run {hold.pk} then.")
+                else:
+                    amber(JUDGE, f"{name} referees {hold.label} then.")
         for name, user_id in seats_overlapping(tournament, users, start, end):
             amber(JUDGE, f"{_name(users[user_id])} is in the calendar item {name} then.")
     verdict.soft = list(dict.fromkeys(verdict.soft))

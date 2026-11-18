@@ -259,6 +259,52 @@ def test_a_run_and_an_interview_side_by_side_warn_the_same_both_ways(host_client
     assert r.json()["overlaps"]
 
 
+@pytest.mark.parametrize(
+    ("seat", "on", "warned", "not_warned"),
+    [
+        (False, "f2", "Line 2 is used by run {run} (Bob)", "is on run"),
+        (True, "room", "jo@example.test is on run {run} (Bob)", "is used by run"),
+        (False, "room", None, "run {run} (Bob)"),
+    ],
+)
+def test_saving_an_item_warns_for_a_run_on_its_location_or_with_its_people(
+    host_client, w, seat, on, warned, not_warned
+):
+    """The other direction of the run move's check: an item at 10:00-10:30 on Line 2 (where
+    Bob's run is at 10:00) or seating Bob's run's judge warns before it saves; on a free room
+    with nobody seated only Bob's own run is in the way (the item is for the league's teams)."""
+    from core.tests.test_item_people import _add, _volunteer
+
+    jo = _volunteer(w.t, "", "", "Interviewer")
+    jo.user.email = "jo@example.test"
+    jo.user.save()
+    RunPerson.objects.create(run=w.other, user=jo.user)
+    room = FieldFactory(tournament=w.t, group="room", name="Room 1", short_name="Room 1")
+    location = w.f2 if on == "f2" else room
+    # For the league's teams only: someone in the audience would count as busy too.
+    people = [("interviewer", f"user:{jo.user_id}")] if seat else []
+    key = "interview" if seat else "presentation"
+    teams = [f"l:teams:{w.stage.league_id}"]
+    r = _add(host_client, w.t, people, key=key, tables=[location.pk], audience=teams)
+    assert r.status_code == 400
+    text = r.content.decode()
+    assert "Bob has a Rescue run at 10:00" in text
+    if warned:
+        assert warned.format(run=w.other.pk) in text
+    assert not_warned.format(run=w.other.pk) not in text
+    assert not TeamEvent.objects.exists()
+    again = _add(
+        host_client,
+        w.t,
+        people,
+        key=key,
+        tables=[location.pk],
+        audience=teams,
+        confirm_overlaps="1",
+    )
+    assert again.status_code == 302
+
+
 def test_the_card_is_as_long_as_the_round_slot(host, w):
     w.run.round = RescueRoundFactory(tournament=w.t, slot_minutes=20)
     w.run.save()

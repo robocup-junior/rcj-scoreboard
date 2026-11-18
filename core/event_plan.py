@@ -139,6 +139,7 @@ def scope_teams(tournament, params: Params) -> list[Team]:
 
 def _busy(tournament, team_ids, table_ids):
     """Spans that keep teams and tables busy: games, Rescue runs and events."""
+    from core.busy import holds
     from rescue.models import RescueRun
     from soccer.models import Match
     from soccer.scheduling import effective_match_duration
@@ -159,8 +160,9 @@ def _busy(tournament, team_ids, table_ids):
         for team_id in (match.home_team_id, match.away_team_id):
             if team_id in teams:
                 teams[team_id].append(span)
-        if match.field_id in tables:
-            tables[match.field_id].append(span)
+    # Matches and runs on the tables (core.busy, the check every write shares).
+    for hold in holds(tournament, location_ids=table_ids):
+        tables[hold.location_id].append((hold.start, hold.end))
     from core.team_events import run_end
 
     for run in (

@@ -233,8 +233,9 @@ class _PaintWriter(View):
         if stranded:
             messages.warning(
                 request,
-                f"{stranded} match{'es' if stranded != 1 else ''} now sit outside the Hours "
-                "of their field. They stay where they are; move them or add the time back.",
+                f"{stranded} {'match or run' if stranded == 1 else 'matches or runs'} now sit "
+                "outside the Hours of their field. They stay where they are; move them or add "
+                "the time back.",
             )
         return redirect(back)
 
@@ -330,24 +331,37 @@ class _PaintWriter(View):
         return out
 
     def _stranded(self, field) -> int:
-        return len(self._stranded_matches(field))
+        """Scheduled matches and runs on the location that no longer fit one of its windows."""
+        from core.busy import holds
 
-    def _stranded_matches(self, field) -> list:
-        """Scheduled matches on the table that no longer fit one of its windows."""
+        windows = self._windows(field)
+        runs = [
+            hold
+            for hold in holds(self.tournament, location_ids=[field.pk])
+            if hold.kind == "run"
+            and not any(ws <= hold.start and hold.end <= we for ws, we in windows)
+        ]
+        return len(self._stranded_matches(field, windows)) + len(runs)
+
+    def _windows(self, field) -> list:
         import datetime as dt
         import zoneinfo
-
-        from soccer.models import Match
-        from soccer.scheduling import effective_match_duration
 
         tz = zoneinfo.ZoneInfo(self.tournament.timezone)
         hours = TournamentHours(self.tournament, [field])
         days = {*tournament_days(self.tournament)} | hours.decided_days(field)
-        windows = [
+        return [
             (dt.datetime.combine(day, a, tzinfo=tz), dt.datetime.combine(day, b, tzinfo=tz))
             for day in days
             for a, b in hours.windows(field, day)
         ]
+
+    def _stranded_matches(self, field, windows=None) -> list:
+        """Scheduled matches on the table that no longer fit one of its windows."""
+        from soccer.models import Match
+        from soccer.scheduling import effective_match_duration
+
+        windows = self._windows(field) if windows is None else windows
         matches = Match.objects.filter(
             field=field, scheduled_start__isnull=False, status=Match.Status.SCHEDULED
         ).select_related(
