@@ -139,6 +139,7 @@ def test_committee_grants_own_sport_but_never_committee(tournament):
 
     assert grantable_keys(chair, tournament) == {
         "rescue.inspector",
+        "rescue.interviewer",
         "rescue.judge",
         "rescue.reviewer",
     }

@@ -59,6 +59,10 @@ class Cap(StrEnum):
     INSPECTION_RECORD = "inspection.record"  # team inspection page: checks, photos, rename
     INSPECTION_OVERRIDE = "inspection.override"  # clear open conditions
 
+    # Team interviews, read in the sport of the league (soccer and rescue).
+    INTERVIEWS_CONFIGURE = "interviews.configure"  # interviews, assignments, every score
+    INTERVIEW_SCORE = "interviews.score"  # My interviews and the score form
+
     # Soccer only.
     SOCCER_MODULES_MANAGE = "soccer.modules.manage"  # register, edit, delete modules
 
@@ -100,6 +104,8 @@ CAP_LABELS: dict[Cap, str] = {
     Cap.TEAM_RESOURCES: "Manage the Cabinet",
     Cap.INSPECTION_RECORD: "Inspect robots and take their photos",
     Cap.INSPECTION_OVERRIDE: "Clear open conditions of an inspection",
+    Cap.INTERVIEWS_CONFIGURE: "Set up interviews, assign interviewers and read their scores",
+    Cap.INTERVIEW_SCORE: "Score the team interviews assigned to them",
     Cap.SOCCER_MODULES_MANAGE: "Register, edit and delete communication modules",
     Cap.MAIL_SEND: "Email teams of the sport and read the outgoing messages",
     Cap.MAIL_TEMPLATES_MANAGE: "Create, edit and delete email templates",
@@ -178,6 +184,14 @@ ROLES: dict[str, Role] = {
             frozenset({Cap.DOCS_REVIEW}),
         ),
         Role(
+            "rescue.interviewer",
+            Sport.RESCUE,
+            "Interviewer",
+            "Interviews the teams assigned to them in every rescue league and scores them "
+            "(My interviews).",
+            frozenset({Cap.INTERVIEW_SCORE}),
+        ),
+        Role(
             "onstage.committee",
             Sport.ONSTAGE,
             "OnStage committee",
@@ -239,6 +253,14 @@ ROLES: dict[str, Role] = {
             "Reviews the team documents (TDP, poster, video, journal) assigned to them in "
             "every soccer league (My reviews).",
             frozenset({Cap.DOCS_REVIEW}),
+        ),
+        Role(
+            "soccer.interviewer",
+            Sport.SOCCER,
+            "Interviewer",
+            "Interviews the teams assigned to them in every soccer league and scores them "
+            "(My interviews).",
+            frozenset({Cap.INTERVIEW_SCORE}),
         ),
     ]
 }
