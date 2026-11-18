@@ -191,9 +191,11 @@ partial rather than reaching for these directly.
 
 ### Sports: sidebar tree and overview page
 `core/sports.py` holds one entry per sport: its overview URL and the tools
-every league of the sport shares (Rescue: Rounds, Fields, Documents, Cabinet,
-Volunteers; Soccer: Enter results, Referees, Inspection
-modules, Volunteers), each gated on one `Cap`. Two consumers read it, so a new
+every league of the sport shares (Rescue: Rounds, Fields, Inspection, Interviews,
+Ranking, Documents, Cabinet, Volunteers; Soccer: Enter results, Schedule, Referees,
+Modules, Ranking, Inspection, Interviews, Documents, Cabinet, Volunteers), each gated
+on one `Cap`. Inspection, Interviews, Documents and Cabinet are one page for every
+sport, opened with `?sport=`. Two consumers read it, so a new
 sport-wide page is one `Tool(...)` line, not template edits:
 
 - **Sidebar** (`_sidebar.html`): one `.side-group` per sport the tournament
@@ -286,9 +288,9 @@ ctx["tabs"] = tab_items(request, DOCUMENTS_TABS, active_key, keep=("sport",), sl
 - A form that must submit controls from inside the card header or from table cells: put an empty `<form id="x">` in the body and point the controls at it with `form="x"` (Status does this), so the cards stay direct children of `.page`.
 - Do not nest a `{% card %}` in another.
 
-### Template library tab (documents Templates, inspection Checklists)
+### Template library tab (documents Templates, inspection Checklists, interview Templates)
 
-A tab that lists a tournament's own copies of a site library, with the library under them. Implementations: Documents → Templates (`documents/type_views.py`, `templates/documents/types.html`, `_type_list.html`, `_type_filter_controls.html`) and Inspection → Checklists (`inspection/checklist_views.py`, `templates/inspection/checklists.html`, `_checklist_list.html`, `_checklist_filter_controls.html`). Top to bottom:
+A tab that lists a tournament's own copies of a site library, with the library under them. Implementations: Documents → Templates (`documents/type_views.py`, `templates/documents/types.html`, `_type_list.html`, `_type_filter_controls.html`), Inspection → Checklists (`inspection/checklist_views.py`, `templates/inspection/checklists.html`, `_checklist_list.html`, `_checklist_filter_controls.html`) and Interviews → Templates (`interviews/editor_views.py`, `templates/interviews/templates.html`; its New card has only the Name, the For is the `?sport=` the page is open for and changes in the editor, and its filter bar has only the League pick list, so the page adds no new chooser). Top to bottom:
 
 1. **New card** (`{% card title="New template" %}`): one inline form, Name + For (the sport) + a button. No "Create" menu in the page header.
 2. **Saved filter bar**: the League pick list (`_league_filter.html`) and a Name search (`q`); `?sport=` rides along as a `carry` parameter.

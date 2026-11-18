@@ -16,6 +16,7 @@ from core.models import League, Stage
 from core.roles import Cap
 from core.saved_filters import sport_key
 from inspection.sports import view_prefixes
+from interviews.nav import ORGANIZER_PREFIXES
 from soccer.modules import MODULES_LIST
 
 # The Cabinet's team folders: one filter per sport (``sport_key``).
@@ -105,6 +106,20 @@ def _inspection(sport: str) -> Tool:
     )
 
 
+def _interviews(sport: str) -> Tool:
+    """The Interviews page opened for this sport: each league's interview, its interviewers,
+    the scoring status and the templates. Interviewers have "My interviews" in the sidebar."""
+    return Tool(
+        "Interviews",
+        "🎤",
+        "Team interviews: each league's rubric and settings, interviewers and scores.",
+        "interviews:hub",
+        ORGANIZER_PREFIXES,
+        Cap.INTERVIEWS_CONFIGURE,
+        query=f"?sport={sport}",
+    )
+
+
 def _volunteers(sport: str) -> Tool:
     return Tool(
         "Volunteers",
@@ -155,6 +170,7 @@ SPORTS: tuple[Sport, ...] = (
                 Cap.LEAGUE_CONFIGURE,
             ),
             _inspection(League.Type.RESCUE),
+            _interviews(League.Type.RESCUE),
             _ranking(League.Type.RESCUE),
             *_document_tools(League.Type.RESCUE),
             _volunteers(League.Type.RESCUE),
@@ -201,6 +217,7 @@ SPORTS: tuple[Sport, ...] = (
             ),
             _ranking(League.Type.SOCCER),
             _inspection(League.Type.SOCCER),
+            _interviews(League.Type.SOCCER),
             *_document_tools(League.Type.SOCCER),
             _volunteers(League.Type.SOCCER),
         ),

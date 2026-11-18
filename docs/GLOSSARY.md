@@ -64,6 +64,9 @@ How to write a Banned cell:
 | Public | A tick on a calendar item: also shown on the public calendar and the tournament home page. Independent of the publish state. Matches are always public. | - | VIS-2 |
 | Scheduling (Normal, Try to avoid, Avoid) | One three-state value on every calendar item: the scheduler places matches over "Try to avoid" only with a warning and never over "Avoid"; dropping by hand asks "anyway". | - | AUD-3, E |
 | Message type | What sort of message a row in Outgoing messages is (document link, reminder, schedule change e-mail, composed ...); several per message, as tags. | `Mail kind` | C2 1.7, MISC-2 |
+| Interview | A league's team interview (Soccer, Rescue): its rubric and settings (interviewers per team, length, teams per interview, buffers, whether it counts toward the ranking). Interviewers score each team on the rubric; the comments are for organizers only. One per league. | - | Interviews design 2026-11-18 |
+| Interviewer | The role that scores the team interviews of a sport assigned to them ("My interviews"). | - | Interviews design 2026-11-18 |
+| Interview template | A starting point for an interview: name, rubric and default settings. The site library holds them; a tournament copies them and adds interviews from its copies. | - | Interviews design 2026-11-18 |
 
 ## Naming conflicts still open
 - "Cabinet" and "Shared files": the same thing has an organizer-facing and a team-facing name (MAT-6); the rename to Documents is a separate change.

@@ -23,6 +23,7 @@ _TEAMS = Section("teams", "Teams", "tournament:team_list_all")
 _REFEREES = Section("referees", "Referees", "tournament:referee_list")
 _MY_MATCHES = Section("my_matches", "My matches", "tournament:my_matches")
 _MY_REVIEWS = Section("my_reviews", "My reviews", "documents:my_reviews")
+_MY_INTERVIEWS = Section("my_interviews", "My interviews", "interviews:my_interviews")
 _VOLUNTEERS = Section("volunteers", "Volunteers", "tournament:volunteer_list")
 _VOLUNTEER_REQUEST = Section("volunteer_request", "Volunteer", None)
 _RESCUE = Section("rescue", "Rescue", "rescue:landing")
@@ -34,6 +35,7 @@ _MAIL = Section("mail", "Messages", "tournament:mail_outgoing")
 _ACTIVITY = Section("activity", "Activity", "tournament:activity")
 _FIELDS = Section("fields", "Fields", "tournament:field_list_all")
 _INSPECTION = Section("inspection", "Inspection", "inspection:hub")
+_INTERVIEWS = Section("interviews", "Interviews", "interviews:hub")
 _MODULES = Section("modules", "Modules", "soccer:modules")
 _RESULTS = Section("results", "Enter results", "soccer:results_entry")
 _SETTINGS = Section("settings", "Settings", "tournament:edit")
@@ -48,6 +50,13 @@ _EXACT: dict[str, Section] = {
     "tournament:schedule_settings": _SETTINGS,
     "tournament:my_matches": _MY_MATCHES,
     "documents:my_reviews": _MY_REVIEWS,
+    # The interviewer's pages: My interviews and the score form of one team.
+    "interviews:my_interviews": _MY_INTERVIEWS,
+    "interviews:score": _MY_INTERVIEWS,
+    "interviews:score_save": _MY_INTERVIEWS,
+    "interviews:score_submit": _MY_INTERVIEWS,
+    "interviews:score_conflict": _MY_INTERVIEWS,
+    "interviews:score_ask_reopen": _MY_INTERVIEWS,
     "soccer:modules": _MODULES,
     "soccer:module_edit": _MODULES,
     "soccer:module_delete": _MODULES,
@@ -91,11 +100,12 @@ _PREFIXES: tuple[tuple[str, Section], ...] = (
 
 # Pages every sport shares: they follow the sport (``?sport=`` or the page's league); without one
 # they belong to the tournament-level entry.
-SHARED_NAMESPACES = ("documents", "cabinet", "inspection")
+SHARED_NAMESPACES = ("documents", "cabinet", "inspection", "interviews")
 _SHARED: tuple[tuple[str, Section], ...] = (
     ("documents:", _DOCUMENTS),
     ("cabinet:", _CABINET),
     ("inspection:", _INSPECTION),
+    ("interviews:", _INTERVIEWS),
 )
 _BY_SPORT = {"rescue": _RESCUE, "soccer": _SOCCER}
 
