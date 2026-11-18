@@ -458,6 +458,9 @@ COMMANDS = {
     "seed_inspection_demo": (
         "refused: CommandError on an archived tournament (inspection/tests/test_seed_demo.py)"
     ),
+    "seed_interviews_demo": (
+        "refused: CommandError on an archived tournament (interviews/tests/test_setup_seed.py)"
+    ),
     "seed_onboarding_demo": (
         "refused: DEBUG-only command rejects archived demo tournaments before rebuilding them "
         "(core/management/commands/seed_onboarding_demo.py)"
@@ -490,7 +493,7 @@ def test_every_management_command_has_an_archive_rule():
     ours = {
         name
         for name, app in get_commands().items()
-        if app in ("core", "soccer", "rescue", "inspection")
+        if app in ("core", "soccer", "rescue", "inspection", "interviews")
     }
     assert ours == set(COMMANDS), "classify the command in COMMANDS"
 
