@@ -99,7 +99,7 @@ def _question_ratings(reviews, question):
     ]
 
 
-def _question_average(ratings):
+def question_average(ratings):
     """One question's score: the plain average, or the average without the single highest and
     lowest rating from ``MINIMUM_REVIEWER`` reviewers on (an Olympic trim)."""
     n = len(ratings)
@@ -192,7 +192,7 @@ def compute_document_scores(document):
         submission, reviews = reviewed.get(team.id, (None, []))
         earned = sum(
             (
-                min(_question_average(_question_ratings(reviews, q)), question_top(q))
+                min(question_average(_question_ratings(reviews, q)), question_top(q))
                 for q in questions
             ),
             Decimal(0),

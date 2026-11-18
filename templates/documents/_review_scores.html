@@ -1,0 +1,65 @@
+{% load document_tags %}
+{# The scores pane of a review form (``review_form.js``): a score bar per rubric question, a comment per block and an overall comment. #}
+{# Needs save_url, submit_url, questions, review, tournament and (optional) version_id. #}
+<div class="panel">
+  <div class="panel-body">
+    <label class="form-check form-switch d-flex justify-content-end gap-2 small muted mb-2">
+      <input class="form-check-input" type="checkbox" role="switch" data-show-ranges checked>
+      <span class="form-check-label">Show all range descriptions</span>
+    </label>
+    <form{% if not review.submitted_at and not tournament.is_archived %} data-review-form data-save-url="{{ save_url }}" data-submit-url="{{ submit_url }}" data-version="{{ version_id }}"{% endif %} onsubmit="return false">
+      <fieldset class="border-0 p-0 m-0"{% if review.submitted_at or tournament.is_archived %} disabled{% endif %}>
+      {% if not questions %}
+        <div class="panel-empty">
+          This league has no review blocks configured yet.
+        </div>
+      {% endif %}
+      {% regroup questions by block as block_groups %}
+      {% for block in block_groups %}
+        <div class="mb-3" data-block-title="{{ block.grouper.title }}">
+          <div class="fw-bold mb-2">{{ block.grouper.title }}</div>
+          {% for row in block.list %}
+            <div class="review-question" data-question="{{ row.question.id }}" data-title="{{ row.question.title }}"{% if row.question.required %} data-required{% endif %} data-levels="{{ row.question|levels_json }}">
+              <div>
+                {{ row.question.title }}{% if row.question.required %} <span class="text-danger">*</span>{% endif %}
+                {% if row.question.description %}<div class="muted small">{{ row.question.description|safe }}</div>{% endif %}
+              </div>
+              {% with groups=row.question|score_groups %}
+              {% if groups.0.description or groups|length > 1 %}
+                <ul class="score-legend">
+                  {% for group in groups %}{% if group.description %}
+                    <li id="range-{{ row.question.id }}-{{ group.first }}"><span class="score-legend-range">{{ group.first }}{% if group.last != group.first %}&ndash;{{ group.last }}{% endif %}</span> {{ group.description }}</li>
+                  {% endif %}{% endfor %}
+                </ul>
+              {% endif %}
+              <fieldset class="score-bar" aria-label="{{ row.question.title }}">
+                <div class="score-numbers">
+                  {% for group in groups %}{% for points in group.numbers %}
+                    <label class="score-opt{% if forloop.first and not forloop.parentloop.first %} score-range-start{% endif %}"{% if group.description %} title="{{ group.description }}" data-range="{{ group.description }}"{% endif %}>
+                      <input type="radio" name="{{ row.question.id }}" data-question-id="{{ row.question.id }}"{% if group.description %} aria-describedby="range-{{ row.question.id }}-{{ group.first }}"{% endif %} value="{{ points }}"{% if row.value|stringformat:"s" == points|stringformat:"s" %} checked{% endif %}>
+                      <span class="score-num">{{ points }}</span>
+                    </label>
+                  {% endfor %}{% endfor %}
+                </div>
+                <button type="button" class="score-reset" data-score-reset title="Remove the score" aria-label="Remove the score for {{ row.question.title }}">&#x21BA;</button>
+              </fieldset>
+              <div class="score-range muted small" aria-live="polite" data-score-range></div>
+              {% endwith %}
+            </div>
+          {% endfor %}
+          <div class="review-question">
+            <label class="muted small" for="review-comment-{{ block.grouper.id }}">Comment (only organizers see it)</label>
+            <textarea class="form-control" id="review-comment-{{ block.grouper.id }}" rows="2" maxlength="5000" data-review-comment="{{ block.grouper.id }}">{{ review.comments|comment_of:block.grouper.id }}</textarea>
+          </div>
+        </div>
+      {% endfor %}
+      {% if questions %}
+      <div class="mb-3">
+        <label class="fw-bold mb-1" for="review-comment-overall">Overall comment</label>
+        <textarea class="form-control" id="review-comment-overall" rows="3" maxlength="5000" data-review-comment="overall">{{ review.comments|comment_of:"overall" }}</textarea>
+      </div>
+      {% endif %}
+      </fieldset>
+    </form>
+  </div>
+</div>

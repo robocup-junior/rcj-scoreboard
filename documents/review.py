@@ -54,10 +54,10 @@ from documents.review_todo import (
     rows_for,
 )
 from documents.scoring import (
-    _question_average,
     allowed_scores,
     is_scored,
     penalty_multiplier,
+    question_average,
     question_top,
 )
 from documents.submissions import ReviewerProgress
@@ -187,7 +187,7 @@ NEWER_VERSION_MESSAGE = (
 OUTDATED_PAGE_MESSAGE = "This page is out of date. Reload it, then submit again."
 
 
-def save_review_item(review, rows, allowed_block_ids, config, kind, key, value) -> None:
+def save_review_item(review, rows, allowed_block_ids, kind, key, value) -> None:
     """Apply one change to ``review`` in memory (the caller saves): ``kind="score"`` sets or, for
     an empty ``value``, removes the score of question ``key``; ``kind="comment"`` does the same
     for the comment of rubric section ``key`` (or ``"overall"``). Only sections the reviewer is
@@ -214,10 +214,8 @@ def save_review_item(review, rows, allowed_block_ids, config, kind, key, value) 
             raise ReviewRejected(f"Score must be between {allowed[0]} and {allowed[-1]}.")
         review.scores[str(question.id)] = points
     elif kind == "comment":
-        if key != "overall":
-            blocks = ReviewBlock.objects.filter(document=config, id__in=allowed_block_ids)
-            if not str(key).isdecimal() or not blocks.filter(pk=key).exists():
-                raise ReviewRejected("This is not a section you review.")
+        if key != "overall" and not (str(key).isdecimal() and int(key) in allowed_block_ids):
+            raise ReviewRejected("This is not a section you review.")
         if value is None:
             value = ""
         if not isinstance(value, str):
@@ -232,10 +230,9 @@ def save_review_item(review, rows, allowed_block_ids, config, kind, key, value) 
         raise ReviewRejected("Unknown kind of change.")
 
 
-def submit_review(review, rows) -> list[dict]:
-    """Submit ``review`` (the caller saves) unless a required question of ``rows`` has no score:
-    then nothing is set and the missing ones are returned."""
-    missing = [
+def missing_required(review, rows) -> list[dict]:
+    """The required questions of ``rows`` that ``review`` has no score for."""
+    return [
         {
             "question_id": str(row["question"].id),
             "title": row["question"].title,
@@ -244,6 +241,12 @@ def submit_review(review, rows) -> list[dict]:
         for row in rows
         if row["question"].required and str(row["question"].id) not in review.scores
     ]
+
+
+def submit_review(review, rows) -> list[dict]:
+    """Submit ``review`` (the caller saves) unless a required question of ``rows`` has no score:
+    then nothing is set and the missing ones are returned."""
+    missing = missing_required(review, rows)
     if not missing:
         review.submitted_at = timezone.now()
         review.reviewed_version = review.submission.submitted_version()
@@ -425,7 +428,6 @@ class ReviewSaveView(_ReviewWriteView):
                 review,
                 rows,
                 allowed_block_ids,
-                self.config,
                 body.get("kind"),
                 str(body.get("key", "")),
                 body.get("value"),
@@ -744,7 +746,7 @@ def _score_table(blocks, columns):
                 {
                     "question": question,
                     "cells": cells,
-                    "average": _question_average(ratings) if ratings else None,
+                    "average": question_average(ratings) if ratings else None,
                     "top": question_top(question),
                 }
             )
@@ -792,7 +794,7 @@ def _totals_row(columns, blocks, submission) -> dict:
     if not any(column["counts"] for column in columns):
         return {"cells": cells, "average": None}
     raw = sum(
-        (min(_question_average(_counted_ratings(q, columns)), question_top(q)) for q in questions),
+        (min(question_average(_counted_ratings(q, columns)), question_top(q)) for q in questions),
         Decimal(0),
     )
     return {

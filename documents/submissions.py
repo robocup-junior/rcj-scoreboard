@@ -37,7 +37,7 @@ from documents.models import (
 )
 from documents.nav import STATUS_LIST, STATUS_REVIEWERS_LIST
 from documents.review_todo import review_state
-from documents.scoring import _question_average, is_scored, penalty_multiplier, question_top
+from documents.scoring import is_scored, penalty_multiplier, question_average, question_top
 from documents.submit import status_of
 
 STATUSES = (
@@ -151,12 +151,12 @@ _NO_REVIEW = ReviewFacts({}, None, {})
 
 def _document_points(score_maps, question_tops) -> Decimal:
     """A hand-in's points before the late penalty, as ``documents.scoring`` gives them: per
-    question the trimmed mean of the counted reviews' scores (``_question_average``), at most
+    question the trimmed mean of the counted reviews' scores (``question_average``), at most
     the question's top (``question_tops``: ``{question id: top}``), summed."""
     return sum(
         (
             min(
-                _question_average([Decimal(str(s[q])) for s in score_maps if is_scored(s.get(q))]),
+                question_average([Decimal(str(s[q])) for s in score_maps if is_scored(s.get(q))]),
                 top,
             )
             for q, top in question_tops.items()
