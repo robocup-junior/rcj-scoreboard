@@ -116,14 +116,16 @@ class _FieldScope:
         """Whether the caller may change ``field``, from a league's page or the tournament's.
 
         Hosts and admins hold every capability tournament-wide. Anyone else needs it in every
-        league the field serves (a field with no league serves all of them), i.e. in every
-        league of the caller's sport at least.
+        league the field serves (a field with no league serves every league of its group), i.e.
+        in every league of the caller's sport at least.
         """
         if self.staff.everything:
             return True
         if Cap.TOURNAMENT_FIELDS_MANAGE not in self.staff.caps(getattr(self, "league", None)):
             return False
-        serves = {lg.pk for lg in field.leagues.all()} or {lg.pk for lg in self._tournament_leagues}
+        serves = {lg.pk for lg in field.leagues.all()} or {
+            lg.pk for lg in self._tournament_leagues if Field.group_for(lg) == field.group
+        }
         return serves <= self._controlled_league_ids
 
     def writable_leagues(self):
@@ -483,7 +485,12 @@ class TournamentFieldNamesView(
         error = self._check_add(state)
         if not error:
             allowed = self.writable_leagues()
-            pool = self._tournament_leagues if allowed is None else allowed
+            # These are soccer fields: only soccer leagues can play on them.
+            pool = [
+                lg
+                for lg in (self._tournament_leagues if allowed is None else allowed)
+                if Field.group_for(lg) == Field.Group.SOCCER
+            ]
             chosen = [lg for lg in pool if str(lg.pk) in set(state["leagues"])]
             if len(chosen) != len(set(state["leagues"])):
                 error = "Pick only leagues you manage."

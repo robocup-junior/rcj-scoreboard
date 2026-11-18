@@ -42,11 +42,16 @@ VIEWS = {"week": "Tournament", "day": "Day", "list": "List"}
 
 def may_write_field(staff, field, tournament) -> bool:
     """Whoever may change this table's times: hosts, or the fields capability in every league
-    the table serves (a table with no league serves all of them). The Fields pages' rule."""
+    the table serves (a table with no league serves every league of its group). The Fields
+    pages' rule."""
     if staff.everything:
         return True
     served = {league.pk for league in field.leagues.all()}
-    leagues = [lg for lg in tournament.leagues.all() if not served or lg.pk in served]
+    leagues = [
+        lg
+        for lg in tournament.leagues.all()
+        if (lg.pk in served if served else Field.group_for(lg) == field.group)
+    ]
     return bool(leagues) and all(Cap.TOURNAMENT_FIELDS_MANAGE in staff.caps(lg) for lg in leagues)
 
 

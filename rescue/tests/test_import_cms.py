@@ -559,3 +559,29 @@ def test_unresolvable_tile_type_is_reported(mongo_db):
 
     with pytest.raises(CommandError, match=str(missing)):
         _run_import(competition_id, TournamentFactory().slug, strict=True)
+
+
+@pytest.mark.parametrize("group", ["soccer", "room"])
+def test_a_cms_field_named_like_another_groups_location_stops_the_import(mongo_fixture, group):
+    tournament = TournamentFactory()
+    taken = Field.objects.create(
+        tournament=tournament, name="Field A", short_name="FA", group=group
+    )
+
+    with pytest.raises(CommandError, match="Field A"):
+        _run_import(mongo_fixture, tournament.slug)
+
+    assert list(Field.objects.filter(tournament=tournament)) == [taken]
+    assert not RescueRun.objects.filter(field=taken).exists()
+
+
+def test_a_cms_field_reuses_the_rescue_field_of_the_same_name(mongo_fixture):
+    tournament = TournamentFactory()
+    mine = Field.objects.create(
+        tournament=tournament, name="Field A", short_name="FA", group="rescue"
+    )
+
+    _run_import(mongo_fixture, tournament.slug)
+
+    assert list(Field.objects.filter(tournament=tournament)) == [mine]
+    assert RescueRun.objects.filter(field=mine).count() == 2

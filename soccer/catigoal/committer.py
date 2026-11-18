@@ -337,8 +337,21 @@ def commit_plan(plan, params, *, actor):
         )
     field_by_name = {}
     for pv in plan.fields:
+        clash = (
+            Field.objects.filter(tournament=tournament, name=pv.name)
+            .exclude(group=Field.Group.SOCCER)
+            .first()
+        )
+        if clash is not None:
+            raise ImportConflict(
+                f"The field {pv.name!r} has the name of a location in "
+                f"{clash.get_group_display()}; rename that location and import again."
+            )
         field_by_name[pv.name], _ = Field.objects.get_or_create(
-            tournament=tournament, name=pv.name, defaults=dict(short_name=pv.short_name)
+            tournament=tournament,
+            name=pv.name,
+            group=Field.Group.SOCCER,
+            defaults=dict(short_name=pv.short_name),
         )
     for pe in plan.stage_entries:
         StageEntry.objects.get_or_create(

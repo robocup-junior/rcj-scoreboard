@@ -1,10 +1,14 @@
 """Rescue fields become locations: each ``RescueField`` turns into a ``core.Field`` in the
 rescue group and its runs follow it. Every row is kept; the reverse rebuilds the old table."""
 
+import re
+
 import django.db.models.deletion
 from django.db import migrations, models
 
 SHORT = 20
+OLD_NAME = 80  # RescueField.name
+MARK = " (Rescue)"
 
 
 def _free(name, taken, limit):
@@ -26,7 +30,7 @@ def forward(apps, schema_editor):
         names = set(existing.values_list("name", flat=True))
         shorts = set(existing.values_list("short_name", flat=True))
         # A soccer field may already carry the name: keep both, mark the rescue one.
-        name = old.name if old.name not in names else _free(f"{old.name} (Rescue)", names, 120)
+        name = old.name if old.name not in names else _free(f"{old.name}{MARK}", names, 120)
         location = Field.objects.create(
             tournament_id=old.tournament_id,
             group="rescue",
@@ -40,10 +44,26 @@ def backward(apps, schema_editor):
     RescueField = apps.get_model("rescue", "RescueField")
     RescueRun = apps.get_model("rescue", "RescueRun")
     Field = apps.get_model("core", "Field")
-    for location in Field.objects.filter(group="rescue").order_by("pk"):
-        old = RescueField.objects.create(tournament_id=location.tournament_id, name=location.name)
+    # Every rescue location with runs (the runs need a RescueField again) or without leagues
+    # (made by this migration). Fields linked to rescue leagues were core fields before this
+    # migration (core 0075 grouped them): they are kept, only their runs move.
+    marked = re.compile(rf"{re.escape(MARK)}(?: \d+)?$")
+    locations = Field.objects.filter(
+        models.Q(leagues__isnull=True) | models.Q(rescue_runs__isnull=False), group="rescue"
+    ).distinct()
+    for location in locations.order_by("pk"):
+        taken = set(
+            RescueField.objects.filter(tournament_id=location.tournament_id).values_list(
+                "name", flat=True
+            )
+        )
+        old = RescueField.objects.create(
+            tournament_id=location.tournament_id,
+            name=_free(marked.sub("", location.name), taken, OLD_NAME),
+        )
         RescueRun.objects.filter(location_id=location.pk).update(field=old, location=None)
-        location.delete()
+        if not location.leagues.exists():
+            location.delete()
 
 
 class Migration(migrations.Migration):

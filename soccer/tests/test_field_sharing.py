@@ -317,21 +317,15 @@ def test_delete_pages_warn_that_a_multi_league_field_is_shared(host_client, leag
     )
 
 
-def test_form_lists_same_sport_leagues_and_groups_others_under_their_discipline(
-    host_client, tournament, league, vis
-):
+def test_form_lists_only_leagues_of_the_same_sport(host_client, tournament, league, vis):
     rescue = LeagueFactory(tournament=tournament, abbrev="RSC", league_type="rescue")
     html = host_client.get(_url("field_create", league)).content.decode()
-    before, _, after = html.partition('class="pl-title">Rescue')
-    assert "(VIS)" in before and "(RSC)" not in before
-    assert "(RSC)" in after
-    # Another sport's league is still assignable.
+    assert "(VIS)" in html and "(RSC)" not in html
+    # Another sport's league is not a choice: soccer fields serve soccer leagues only.
     response = host_client.post(_url("field_create", league), _data(league, rescue))
+    assert response.status_code == 400
+    assert "leagues" in response.context["form"].errors
+    assert not Field.objects.filter(name="Table 1").exists()
+    response = host_client.post(_url("field_create", league), _data(league, vis))
     assert response.status_code == 302
-    table = Field.objects.get(name="Table 1")
-    assert set(table.leagues.all()) == {league, rescue}
-    # Saved other-sport selections are visible and editable: ticked in their own group.
-    html = host_client.get(_url("field_detail", league, table)).content.decode()
-    assert f'value="{rescue.pk}" class="form-check-input" id="id_leagues_1" checked' in html or (
-        "(RSC)" in html and "checked" in html.split("(RSC)")[0].rsplit("<input", 1)[1]
-    )
+    assert set(Field.objects.get(name="Table 1").leagues.all()) == {league, vis}

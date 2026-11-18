@@ -1199,8 +1199,8 @@ class Field(models.Model):
 
     tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="fields")
     group = models.CharField(max_length=10, choices=Group.choices, default=Group.SOCCER)
-    name = models.CharField(max_length=120, help_text="Must contain a number, e.g. 'Field 1'.")
-    short_name = models.CharField(max_length=20, help_text="Must contain a number, e.g. 'F1'.")
+    name = models.CharField(max_length=120)
+    short_name = models.CharField(max_length=20)
     table_type = models.CharField(
         max_length=20,
         default=OTHER_TABLE_TYPE,
@@ -1249,6 +1249,18 @@ class Field(models.Model):
 
         return label_for(self)
 
+    #: The location group each league type plays in.
+    LEAGUE_GROUPS = {
+        League.Type.SOCCER: Group.SOCCER,
+        League.Type.RESCUE: Group.RESCUE,
+        League.Type.ONSTAGE: Group.OTHER,
+    }
+
+    @classmethod
+    def group_for(cls, league) -> str:
+        """The group of the locations ``league`` plays in."""
+        return cls.LEAGUE_GROUPS[league.league_type]
+
     @classmethod
     def usable_by(cls, league) -> models.QuerySet[Field]:
         """Locations of ``league``'s own group it may use: listing it, or listing no league.
@@ -1256,18 +1268,21 @@ class Field(models.Model):
         The one rule for the league's Fields page, the scheduler and auto-place.
         A field matches at most one ``leagues`` join row, so rows never repeat.
         """
-        if league.league_type not in cls.Group.values:
-            return cls.objects.none()
         return cls.objects.filter(
             models.Q(leagues=league) | models.Q(leagues__isnull=True),
             tournament_id=league.tournament_id,
-            group=league.league_type,
+            group=cls.group_for(league),
         )
 
     @classmethod
     def for_items(cls, tournament) -> models.QuerySet[Field]:
-        """Every location of ``tournament`` a calendar item may use, by group then name."""
-        return cls.objects.filter(tournament=tournament).order_by("group", "name", "pk")
+        """Every location of ``tournament`` a calendar item may use: by group (in ``Group``
+        order), then by name."""
+        rank = models.Case(
+            *(models.When(group=g, then=i) for i, g in enumerate(cls.Group.values)),
+            output_field=models.IntegerField(),
+        )
+        return cls.objects.filter(tournament=tournament).order_by(rank, "name", "pk")
 
     @classmethod
     def free_short_name(cls, tournament_id, name: str) -> str:

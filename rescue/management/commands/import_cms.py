@@ -425,20 +425,29 @@ def _import_ranking_configs(competition_doc, stages_by_code, stats):
 
 
 def _import_named(
-    collection, model, entity, competition_id, tournament, stats, *, strict, defaults=None
+    collection, model, entity, competition_id, tournament, stats, *, strict, group=None
 ):
     """CMS ``Round``/``Field`` (competition.js roundSchema/fieldSchema) ->
     RescueRound/rescue-group core.Field. Tournament-scoped, no league -- matches the
-    source exactly. ``defaults(name)`` gives the extra columns of a new row."""
+    source exactly. With ``group`` (fields) the row is looked up in that group only; a name
+    already used by a location of another group stops the import."""
     objs_by_id = {}
     for doc in collection.find({"competition": competition_id}):
         name = (doc.get("name") or "").strip()
         if not name:
             _handle_row_error(stats, strict, entity, f"{entity} {doc['_id']}: blank/missing name.")
             continue
-        obj, created = model.objects.get_or_create(
-            tournament=tournament, name=name, defaults=defaults(name) if defaults else {}
-        )
+        lookup, defaults = {"tournament": tournament, "name": name}, {}
+        if group is not None:
+            clash = model.objects.filter(**lookup).exclude(group=group).first()
+            if clash is not None:
+                raise CommandError(
+                    f"[{entity}] CMS field {name!r} has the name of a location in "
+                    f"{clash.get_group_display()}; rename that location and import again."
+                )
+            lookup["group"] = group
+            defaults["short_name"] = model.free_short_name(tournament.pk, name)
+        obj, created = model.objects.get_or_create(**lookup, defaults=defaults)
         _record_upsert(stats, entity, created)
         objs_by_id[doc["_id"]] = obj
     return objs_by_id
@@ -850,10 +859,7 @@ class Command(BaseCommand):
                 tournament,
                 stats,
                 strict=strict,
-                defaults=lambda name: {
-                    "group": Field.Group.RESCUE,
-                    "short_name": Field.free_short_name(tournament.pk, name),
-                },
+                group=Field.Group.RESCUE,
             )
             teams_by_id = _import_teams(
                 db, competition_id, tournament, leagues_by_code, stats, strict=strict

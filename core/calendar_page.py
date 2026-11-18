@@ -200,7 +200,9 @@ class CalendarData:
             for f in fields
         ]
 
-    def tables(self):
+    def tables(self, holding=frozenset()):
+        """The location columns the caller sees; ``holding`` (ids of locations a shown calendar
+        item sits on) are always kept, so no item points at a missing column."""
         from core.models import Field
         from core.views.calendar import may_write_field
 
@@ -214,10 +216,11 @@ class CalendarData:
         rescue_shown = any(lg.league_type == "rescue" for lg in self.visible)
         for field in self._fields:
             served = [lg.pk for lg in field.leagues.all()]
-            if served and not set(served) & self.visible_ids:
-                continue
-            if field.group == Field.Group.RESCUE and not rescue_shown:
-                continue
+            if field.pk not in holding:
+                if served and not set(served) & self.visible_ids:
+                    continue
+                if field.group == Field.Group.RESCUE and not rescue_shown:
+                    continue
             windows = defaultdict(list)
             for day in self.days:
                 spans = hours.windows(field, day)
@@ -544,10 +547,12 @@ class CalendarData:
     def build(self) -> dict:
         self._load_fields()
         leagues = self.leagues()
-        tables = self.tables()
+        events = self.events()
+        tables = self.tables(
+            holding={pk for e in events for pk in [*e["held"], e["table"]] if pk is not None}
+        )
         placed, unplaced = self.matches()
         runs = self.runs()
-        events = self.events()
         first, last = self.window(placed + runs, events, tables)
         can_add = Cap.TOURNAMENT_SETTINGS in self.staff.caps() or any(
             lg["editable"] for lg in leagues

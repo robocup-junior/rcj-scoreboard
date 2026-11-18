@@ -227,7 +227,19 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
         # An old code with no row stays a choice, so an edit never drops it silently.
         if self.instance.pk and self.instance.table_type not in dict(types):
             table_type.choices = [*types, (self.instance.table_type, self.instance.table_type)]
-        leagues = list(League.objects.filter(tournament_id=tournament.pk).order_by("order", "name"))
+        # A new location joins the group of the league whose Fields page it is made on (the
+        # tournament page makes soccer fields); only leagues playing in that group are offered.
+        if self.instance.pk is None:
+            self.instance.group = Field.group_for(league) if league else Field.Group.SOCCER
+        group = self.instance.group
+        leagues = [
+            lg
+            for lg in League.objects.filter(tournament_id=tournament.pk).order_by("order", "name")
+            if Field.group_for(lg) == group
+        ]
+        if group == Field.Group.SOCCER:
+            self.fields["name"].help_text = "Must contain a number, e.g. 'Field 1'."
+            self.fields["short_name"].help_text = "Must contain a number, e.g. 'F1'."
         if self.instance.pk is None:
             self.instance.tournament = tournament
             # A new table starts as its opening league's type, when that league names one.
@@ -239,7 +251,13 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
             current = list(self.instance.leagues.values_list("pk", flat=True))
         # A caller who controls only some leagues can neither add a field to the others nor
         # take it out of them: they are not offered (and a tampered POST gets "invalid choice").
-        offered = leagues if writable_leagues is None else writable_leagues
+        offered = (
+            leagues
+            if writable_leagues is None
+            else [lg for lg in writable_leagues if Field.group_for(lg) == group]
+        )
+        if writable_leagues is not None:
+            self.writable_leagues = offered
         self.all_league_pks = {lg.pk for lg in leagues}
         self.fields["leagues"].queryset = League.objects.filter(
             pk__in=[lg.pk for lg in offered]
