@@ -61,7 +61,7 @@ def test_a_pending_match_reads_as_to_be_decided(host_client, tournament, stage):
     assert (match["home"], match["away"]) == ("Round 3 pairing", "To be decided")
 
 
-def test_rescue_runs_are_read_only_and_link_to_the_stage_runs(host_client, tournament):
+def test_a_host_can_move_rescue_runs_and_they_link_to_the_stage_runs(host_client, tournament):
     from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
 
     rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
@@ -72,7 +72,7 @@ def test_rescue_runs_are_read_only_and_link_to_the_stage_runs(host_client, tourn
     (shown,) = [m for m in got["matches"] if m["kind"] == "run"]
     assert (shown["id"], shown["edit"], shown["table"], shown["dur"]) == (
         run.pk,
-        False,
+        True,
         field.pk,
         10,
     )
