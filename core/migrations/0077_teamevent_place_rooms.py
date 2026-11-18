@@ -82,6 +82,10 @@ def places_to_rooms(apps, schema_editor):
             note="Calendar item places became locations: each new name is a room.",
             migration="core.0077_teamevent_place_rooms",
         )
+    # Check the deferred foreign keys of the rows written above now: PostgreSQL refuses the
+    # ALTER TABLE that follows (the place column goes) while trigger events are pending.
+    if schema_editor.connection.vendor == "postgresql":
+        schema_editor.execute("SET CONSTRAINTS ALL IMMEDIATE")
 
 
 def rooms_to_places(apps, schema_editor):

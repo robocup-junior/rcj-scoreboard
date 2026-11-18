@@ -24,6 +24,13 @@ def _free(name, taken, limit):
     return value
 
 
+def _flush_constraints(schema_editor):
+    """Check the deferred foreign keys of the rows written above now: PostgreSQL refuses the
+    ALTER TABLE that follows in this migration while trigger events are pending."""
+    if schema_editor.connection.vendor == "postgresql":
+        schema_editor.execute("SET CONSTRAINTS ALL IMMEDIATE")
+
+
 def forward(apps, schema_editor):
     RescueField = apps.get_model("rescue", "RescueField")
     RescueRun = apps.get_model("rescue", "RescueRun")
@@ -51,6 +58,7 @@ def forward(apps, schema_editor):
             note="Rescue fields became locations in the one location list; runs follow them.",
             migration="rescue.0019_rescue_fields_become_locations",
         )
+    _flush_constraints(schema_editor)
 
 
 def backward(apps, schema_editor):
@@ -77,6 +85,7 @@ def backward(apps, schema_editor):
         RescueRun.objects.filter(location_id=location.pk).update(field=old, location=None)
         if not location.leagues.exists():
             location.delete()
+    _flush_constraints(schema_editor)
 
 
 class Migration(migrations.Migration):

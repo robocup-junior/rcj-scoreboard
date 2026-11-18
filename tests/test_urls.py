@@ -324,6 +324,7 @@ EXPECTED_GATES = {
         "tournament:field_delete_all",
         "tournament:field_edit",
         "tournament:field_edit_all",
+        "tournament:location_all",
     },
     "CapabilityRequiredMixin(TOURNAMENT_REFEREE_CONFLICT_REASONS; sport=soccer)": {
         "tournament:referee_conflict_reason",
