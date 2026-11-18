@@ -164,6 +164,24 @@ def test_a_weighted_interview_counts_and_a_team_without_score_is_incomplete(clie
     assert "no interview score" in rows["B"].incomplete
 
 
+def test_an_interview_that_stops_counting_leaves_the_weights_short_of_100(client, world):
+    from interviews.tests.factories import InterviewFactory
+
+    tournament, league, main, challenge, _a, _b = world
+    interview = InterviewFactory(league=league)
+    client.force_login(_staff(tournament, "rescue.committee"))
+    post = _weights_post(league, main, challenge, main="70", challenge="0", documents="20")
+    post["weight_interviews"] = "10"
+    client.post(_url(tournament), post, headers={"Accept": "application/json"})
+    interview.counts_toward_ranking = False
+    interview.save()
+
+    page = client.get(_url(tournament)).content.decode()
+
+    assert "Weights add up to 90%, must be 100%." in page
+    assert "Interviews (%)" not in page
+
+
 def test_the_runs_tab_sets_how_runs_count(client, world):
     tournament, league, main, _challenge, _a, _b = world
     client.force_login(_staff(tournament, "rescue.committee"))
