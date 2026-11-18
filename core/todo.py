@@ -202,6 +202,9 @@ class TodoContext:
             from documents import todo as documents_todo
 
             ctx.data["documents"] = documents_todo.load(ctx)
+            from interviews import todo as interviews_todo
+
+            ctx.data["interviews"] = interviews_todo.load(ctx)
         return ctx
 
     @property
@@ -237,6 +240,10 @@ def league_todo(league: League, *, ctx: TodoContext) -> list[TodoItem]:
         from documents import todo as documents_todo
 
         items += documents_todo.items(league, ctx)
+    if "interviews" in ctx.data:
+        from interviews import todo as interviews_todo
+
+        items += interviews_todo.items(league, ctx)
     return sorted(items, key=lambda item: item.phase)
 
 

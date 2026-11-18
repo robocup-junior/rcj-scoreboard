@@ -5,13 +5,15 @@ scoring and daily hours), the schedule template and each league's overrides, soc
 their configs and seed links, tables with their leagues and availability windows, event blocks,
 the inspection profile and checklist amendments, the saved mail texts (the document
 reminder), and the Rescue rounds, fields and run-counting settings, and each league's Ranking
-settings (the Overall parts, how documents count, the soccer Table 1 conversion). Dates map by
+settings (the Overall parts, how documents count, the soccer Table 1 conversion), and the
+interview templates and each league's interview (settings and rubric). Dates map by
 day index (the source's day 1 is the target's day 1); a window or block on
 a day the target does not have is dropped and reported.
 
 NEVER copied (a test pins this): teams and their contacts, referees, volunteers and their
 requests, staff roles, memberships, matches, runs, maps, submissions, sent mail, documents' uploaded
-content and anything else personal or recorded during the event. Rescue maps stay behind: they
+content, interview assignments, scores and comments, and anything else personal or recorded
+during the event. Rescue maps stay behind: they
 belong to a year's field layout (a separate "Save maps as" exists for them). Documents are not
 copied either (their deadlines need shifting by the start date).
 
@@ -35,6 +37,9 @@ from inspection.models import (
     InspectionPoint,
     LeagueInspection,
 )
+from interviews.models import Interview, InterviewTemplate
+from interviews.rubric import sync_interview_rubric
+from interviews.templates_lib import rubric_payload
 from rescue.league_provisioning import provision_rescue_league
 from rescue.models import RescueField, RescueLeagueConfig, RescueRankingConfig, RescueRound
 from soccer.models import (
@@ -123,6 +128,7 @@ def copy_setup(source, target) -> CopyReport:
     tables = _copy_tables(source, target, leagues, shift, report)
     _copy_blocks(source, target, leagues, tables, shift, report)
     _copy_inspection(source, target, leagues, report)
+    _copy_interviews(source, target, leagues, report)
     _copy_mail_texts(source, target, report)
     return report
 
@@ -408,6 +414,28 @@ def _copy_inspection(source, target, leagues, report) -> None:
             )
         )
         report.add("inspection points")
+
+
+def _copy_interviews(source, target, leagues, report) -> None:
+    """The tournament's interview templates and each league's interview with its settings and
+    rubric. Never assignments, scores or comments."""
+    templates: dict[int, InterviewTemplate] = {}
+    for template in InterviewTemplate.objects.filter(tournament=source).order_by("pk"):
+        templates[template.pk] = InterviewTemplate.objects.create(
+            **_values(template, tournament_id=target.pk)
+        )
+        report.add("interview templates")
+    for interview in Interview.objects.filter(league__in=list(leagues)).order_by("pk"):
+        copy = Interview.objects.create(
+            **_values(
+                interview,
+                skip={"league", "template"},
+                league_id=leagues[interview.league_id].pk,
+                template=templates.get(interview.template_id),
+            )
+        )
+        sync_interview_rubric(copy, rubric_payload(interview))
+        report.add("interviews")
 
 
 def _copy_mail_texts(source, target, report) -> None:
