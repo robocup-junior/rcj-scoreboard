@@ -1,0 +1,44 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load ui %}
+
+{% block tournament_heading %}My interviews{% endblock %}
+
+{% block tournament_content %}
+{% for card in cards %}
+  {% card title=card.interview.name subtitle=card.interview.league.abbrev collapsible=True remember=True id="interview-"|add:card.interview.pk|stringformat:"s" flush=True %}
+    {% card_pills %}<span class="pill {% if card.rows and card.done == card.rows|length %}ok{% else %}mute{% endif %}">{{ card.done }} of {{ card.rows|length }} done</span>{% endcard_pills %}
+    {% if card.next_row %}{% card_actions %}<a class="btn btn-sm btn-primary" href="{{ card.next_row.url }}">Next to score</a>{% endcard_actions %}{% endif %}
+    {% if card.rows %}
+      <div class="table-wrap">
+        <table class="table table-sm stack" aria-label="Teams to interview in {{ card.interview.name }}, {{ card.interview.league.abbrev }}">
+          <thead>
+            <tr><th scope="col">Team</th><th scope="col">Your score</th><th scope="col" class="text-end">Total</th><th scope="col" class="text-end"><span class="visually-hidden">Action</span></th></tr>
+          </thead>
+          <tbody>
+            {% for row in card.rows %}
+              <tr data-team="{{ row.team.pk }}">
+                <td data-label="Team">{{ row.team.name }}</td>
+                <td data-label="Your score">
+                  {% if row.state == "submitted" %}<span class="pill ok">Submitted</span>
+                  {% elif row.state == "in_progress" %}<span class="pill warn">In progress ({{ row.scored }} of {{ row.total }} scored)</span>
+                  {% else %}<span class="pill mute">Not started</span>{% endif %}
+                </td>
+                <td data-label="Total" class="text-end">{% if row.scored %}{{ row.points|floatformat:"-2" }} of {{ card.max_points|floatformat:"-2" }}{% else %}<span class="muted">&ndash;</span>{% endif %}</td>
+                <td data-label="" class="text-end">
+                  <a class="btn btn-sm{% if row.state == 'not_started' %} btn-primary{% endif %}" href="{{ row.url }}">{% if row.state == "submitted" %}View{% elif row.state == "in_progress" %}Continue{% else %}Start{% endif %}</a>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      {% card_empty "No team is left for you in this interview." %}
+    {% endif %}
+  {% endcard %}
+{% empty %}
+  {% card title="Nothing to interview yet" %}
+    {% card_empty "No teams are assigned to you in this tournament. Ask an organizer which teams you interview." %}
+  {% endcard %}
+{% endfor %}
+{% endblock %}

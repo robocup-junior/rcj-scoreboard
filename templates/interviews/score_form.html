@@ -1,0 +1,62 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static tz %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <a href="{{ back_url }}">My interviews</a>
+  <span class="sep">/</span>
+  <span class="cur">{{ team.name }}</span>
+{% endblock %}
+
+{% block tournament_heading %}Interview &middot; {{ team.name }}{% endblock %}
+
+{% block tournament_actions %}{% if can_write %}<button type="button" class="btn btn-sm btn-outline-danger" data-open-dialog="conflict-dialog">I have a conflict with this team</button>{% endif %}{% endblock %}
+
+{% block tournament_content %}
+<p class="muted">{{ interview.name }} &middot; {{ league.name }}. Only organizers see your scores and comments.</p>
+{% if can_write %}
+<dialog class="wizard-dialog" id="conflict-dialog" aria-labelledby="conflict-dialog-title">
+  <form method="post" action="{{ conflict_url }}">
+    {% csrf_token %}
+    <h2 class="h6" id="conflict-dialog-title">I have a conflict with {{ team.name }}</h2>
+    <p>You cannot undo this yourself. An organizer can clear it, and then this team returns to your list with your earlier scores.</p>
+    <label class="form-label" for="conflict-reason">Why? (organizers see this)</label>
+    <textarea class="form-control mb-2" id="conflict-reason" name="reason" rows="3" maxlength="300" required></textarea>
+    <div class="wizard-dialog-actions">
+      <button type="button" class="btn" data-close-dialog>Cancel</button>
+      <button type="submit" class="btn btn-danger">Declare conflict</button>
+    </div>
+  </form>
+</dialog>
+{% endif %}
+{% if review.submitted_at %}
+  <div class="alert" data-submitted>
+    You submitted this score on {% timezone tournament.timezone %}{{ review.submitted_at|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }}). A submitted score can no longer be changed.
+    {% if can_write %}
+      {% if review.reopen_requested_at %}
+        <span class="pill warn">Reopen requested</span> The organizers were told.
+      {% else %}
+        <form method="post" action="{{ ask_reopen_url }}" class="d-inline">{% csrf_token %}<button type="submit" class="btn btn-sm">Need a change? Ask an organizer to reopen it</button></form>
+      {% endif %}
+    {% endif %}
+  </div>
+{% endif %}
+{% include "documents/_review_scores.html" with save_url=save_url submit_url=submit_url version_id="" %}
+<div class="review-bar" data-review-bar>
+  <span class="review-nav">
+    {% if prev_url %}<a class="btn" href="{{ prev_url }}" rel="prev">Previous team</a>{% else %}<button type="button" class="btn" disabled>Previous team</button>{% endif %}
+    {% if next_url %}<a class="btn" href="{{ next_url }}" rel="next">Next team</a>{% else %}<button type="button" class="btn" disabled>Next team</button>{% endif %}
+  </span>
+  <span class="review-progress" data-review-progress>{{ scored }} of {{ total_questions }} scored</span>
+  {% if not review.submitted_at and can_write %}
+  <span class="muted small" data-autosave-status aria-live="polite">Every score is saved as you click it.</span>
+  <span class="review-submit">
+    <button type="button" class="btn{% if not next_unfinished_url %} btn-primary{% endif %}" data-review-submit>Submit</button>
+    {% if next_unfinished_url %}<button type="button" class="btn btn-primary" data-review-submit data-and-next>Submit and next team</button>{% endif %}
+  </span>
+  {% endif %}
+</div>
+<script src="{% static 'js/autosave.js' %}"></script>
+<script src="{% static 'js/review_form.js' %}"></script>
+<script src="{% static 'js/dialogs.js' %}"></script>
+{% endblock %}
