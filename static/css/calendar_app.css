@@ -3,7 +3,27 @@
 .cal2 [hidden] { display: none !important; }
 .cal2.sliced [data-slice-hide] { display: none !important; }
 .cal2-fulltoggle { margin-left: auto; }
-.cal2-bar, .cal2-filters, .cal2-legend { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; }
+.cal2-bar, .cal2-filters, .cal2-legend, .cal2-key { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; }
+/* Layout A (#553): one toolbar row; the rarely used tools sit in drop-downs and the ⋯ menu */
+.cal2-toolbar { gap: .4rem .6rem; }
+.cal2-toolbar .cal2-seg button { padding: .28rem .7rem; }
+.cal2-seglabel { align-self: center; padding: 0 .55rem; font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-2); border-right: 1px solid var(--line); }
+.cal2-add { margin-left: auto; background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.cal2-add:hover, .cal2-add:focus { background: var(--accent); border-color: var(--accent); color: #fff; filter: brightness(.93); }
+.cal2-drop { position: relative; }
+.cal2-drop > summary { cursor: pointer; list-style: none; border: 1px solid var(--line-2); border-radius: var(--bs-border-radius); padding: .28rem .7rem; background: var(--surface); white-space: nowrap; font-size: .9rem; }
+.cal2-drop > summary::-webkit-details-marker { display: none; }
+.cal2-drop > summary::after { content: " \25BE"; color: var(--ink-2); }
+.cal2-more > summary { font-weight: 700; padding: .28rem .6rem; }
+.cal2-more > summary::after { content: ""; }
+.cal2-dropbox { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; width: 22rem; display: grid; gap: .5rem; background: var(--surface); border: 1px solid var(--line-2); border-radius: 8px; padding: .6rem; box-shadow: 0 6px 20px rgba(0,0,0,.15); }
+.cal2-dropbox p { margin: 0; }
+.cal2-menu { left: auto; right: 0; width: 26rem; justify-items: start; }
+.cal2-menu .cal2-legend { gap: .3rem .8rem; }
+.cal2-people { font-size: .9rem; gap: .4rem .7rem; padding: .35rem .6rem; background: var(--surface-2); border-radius: var(--bs-border-radius); }
+.cal2-people .cal2-seg button { padding: .2rem .7rem; }
+.cal2-auto { width: auto; }
+.cal2-q { color: #b26a00; background: #fff3d6; border-radius: 3px; padding: 0 .2em; font-weight: 800; }
 .cal2-seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--bs-border-radius); overflow: hidden; background: var(--surface); }
 .cal2-seg button { border: 0; border-right: 1px solid var(--line); background: none; padding: .3rem .9rem; color: var(--ink-2); }
 .cal2-seg button:last-child { border-right: 0; }
@@ -18,12 +38,19 @@
 .cal2-chip[data-state="grey"] { background: var(--surface); color: var(--ink); opacity: .6; border-style: dashed; }
 .cal2-chip[data-state="hide"] { background: var(--danger-soft); color: var(--danger); text-decoration: line-through; opacity: .75; }
 .cal2-chip:focus-visible, .cal2 button:focus-visible, .cal2 [role="button"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.cal2-teams { position: relative; }
-.cal2-teams summary { cursor: pointer; border: 1px solid var(--line-2); border-radius: var(--bs-border-radius); padding: .15rem .7rem; background: var(--surface); list-style: none; }
-.cal2-teambox { position: absolute; z-index: 30; top: 2rem; left: 0; width: 20rem; background: var(--surface); border: 1px solid var(--line-2); border-radius: 8px; padding: .5rem; box-shadow: 0 6px 20px rgba(0,0,0,.15); }
+.cal2-teambox { width: 20rem; display: block; }
 .cal2-teambox input[type="search"] { width: 100%; margin-bottom: .3rem; }
 .cal2-teamlist { max-height: 11rem; overflow: auto; margin-bottom: .3rem; }
 .cal2-teamlist label { display: flex; gap: .4rem; align-items: center; margin: 0; padding: .05rem .2rem; }
+.cal2-legend, .cal2-key { font-size: .8rem; color: var(--ink-2); }
+.cal2-key { font-size: .74rem; gap: .2rem .9rem; }
+.cal2-key i { display: inline-block; width: 1.1rem; height: .7rem; vertical-align: -1px; margin-right: .3rem; border-radius: 2px; border: 1px solid var(--line-2); }
+.cal2-key .k-match { border-left: 3px solid hsl(350 55% 45%); background: hsl(350 70% 93%); }
+.cal2-key .k-run { border-left: 3px solid hsl(200 55% 45%); background: hsl(200 40% 95%); }
+.cal2-key .k-item { border-left: 3px solid hsl(260 25% 45%); background: hsl(260 25% 90%); }
+.cal2-key .k-missing { border: 1px solid #d49100; box-shadow: inset 0 0 0 1px #f0c35a; }
+.cal2-key .k-avoid { background: repeating-linear-gradient(135deg, rgba(0,0,0,.25) 0 3px, transparent 3px 6px); }
+.cal2-key .k-tta { border-style: dashed; border-color: var(--ink-2); }
 .cal2-legend { font-size: .8rem; color: var(--ink-2); }
 .cal2-legend i { display: inline-block; width: 1.4rem; height: .75rem; vertical-align: -1px; margin-right: .3rem; border-radius: 2px; }
 .lg-warn { background: repeating-linear-gradient(135deg, rgba(230,160,0,.55) 0 3px, transparent 3px 6px); border: 1px solid rgba(230,160,0,.6); }
@@ -37,7 +64,7 @@
 .cal2-host.areamode { cursor: crosshair; }
 .cal2-cal { display: flex; min-width: max-content; position: relative; }
 .cal2-gut { position: sticky; left: 0; z-index: 7; width: 46px; flex: none; background: var(--surface); border-right: 1px solid var(--line); }
-.cal2-ghd { position: sticky; top: 0; height: 56px; background: var(--surface); z-index: 8; border-bottom: 1px solid var(--line); }
+.cal2-ghd { position: sticky; top: 0; height: 76px; background: var(--surface); z-index: 8; border-bottom: 1px solid var(--line); }
 .cal2-gbody { position: relative; }
 
 .cal2-tick.first { transform: translateY(2px); }
@@ -45,17 +72,24 @@
 .cal2-dg { flex: none; border-right: 2px solid var(--ink-2); }
 .cal2-dhead { position: sticky; top: 0; z-index: 6; background: var(--surface); border-bottom: 1px solid var(--line); }
 .cal2-dtitle { height: 22px; padding: 2px 8px; font-weight: 600; font-size: .8rem; background: var(--emphasis-soft); }
-.cal2-lhead { display: grid; height: 34px; }
-.cal2-lh { border-left: 1px solid var(--line); font-size: .72rem; font-weight: 600; text-align: center; padding-top: 3px; overflow: hidden; white-space: nowrap; }
-.cal2-lh small { display: block; font-weight: 400; color: var(--ink-2); font-size: .6rem; }
+.cal2-grow { display: grid; height: 18px; }
+.cal2-gh { font-size: .6rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); padding: 3px 6px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-left: 1px solid var(--line); }
+.cal2-gh:first-child { border-left: 0; }
+.cal2-gh.gs, .cal2-lh.gs { border-left: 2px solid var(--ink-2); }
+.cal2-lhead { display: grid; height: 36px; }
+.cal2-lh { border-left: 1px solid var(--line); font-size: .72rem; font-weight: 600; text-align: center; padding: 2px 3px 0; overflow: hidden; line-height: 1.15; display: flex; flex-direction: column; align-items: center; }
+.cal2-lh > span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: normal; word-break: normal; hyphens: auto; }
+.cal2-lh small { display: block; font-weight: 400; color: var(--ink-2); font-size: .6rem; white-space: nowrap; }
+.cal2-lh.empty { font-weight: 400; color: var(--ink-2); font-size: .62rem; }
 .cal2-lh.test { background: repeating-linear-gradient(135deg, var(--hatch) 0 3px, transparent 3px 7px); }
-.cal2-lh.lane { text-align: left; padding-left: 6px; color: var(--ink-2); }
+.cal2-lh.lane { text-align: left; align-items: flex-start; padding-left: 6px; color: var(--ink-2); }
 .cal2-lh.coll { background: var(--surface-2); }
 .cal2-dbody { position: relative; }
 .cal2-gl { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line); height: 0; pointer-events: none; }
 .cal2-gl.hr { border-top-color: var(--line-2); }
 .cal2-lanebg { position: absolute; left: 0; top: 0; bottom: 0; background: var(--emphasis-soft); opacity: .35; }
 .cal2-col { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--line); }
+.cal2-col.gs { border-left: 2px solid var(--ink-2); }
 .cal2-col.test { background: repeating-linear-gradient(135deg, var(--hatch) 0 3px, transparent 3px 7px); opacity: .6; }
 .cal2-col.coll { background: repeating-linear-gradient(0deg, var(--surface-2) 0 4px, transparent 4px 8px); }
 .cal2-open { position: absolute; background: rgba(60, 170, 90, .12); pointer-events: none; }
@@ -63,14 +97,23 @@
 .cal2-m.problem { outline: 2px solid #c0392b; outline-offset: -2px; }
 .cal2-blk-link { pointer-events: auto !important; cursor: pointer; }
 .cal2-blk { position: absolute; z-index: 2; background: repeating-linear-gradient(45deg, rgba(120,120,120,.45) 0 3px, transparent 3px 6px); border: 1px solid rgba(120,120,120,.6); font-size: .6rem; overflow: hidden; pointer-events: none; padding: 0 2px; }
-.cal2-band { position: absolute; z-index: 1; pointer-events: none; display: flex; align-items: center; justify-content: center; text-align: center; overflow: hidden; font-weight: 700;
-  background: hsl(var(--eh) var(--es) 50% / .2); border-top: 1px solid hsl(var(--eh) var(--es) 40% / .8); border-bottom: 1px solid hsl(var(--eh) var(--es) 40% / .8); color: hsl(var(--eh) var(--es) 30%); }
-.cal2-band.big { font-size: 1.3rem; letter-spacing: .08em; text-transform: uppercase; }
+.cal2-band { position: absolute; z-index: 1; display: flex; align-items: center; justify-content: center; text-align: center; overflow: hidden; font-weight: 600; font-size: .78rem; cursor: grab; padding: 0 .5rem;
+  background: hsl(var(--eh) var(--es) 50% / .2); border: 1px solid hsl(var(--eh) var(--es) 40% / .8); border-left-width: 0; border-right-width: 0; color: hsl(var(--eh) var(--es) 28%); }
+.cal2-band > span { background: hsl(var(--eh) var(--es) 97% / .85); border-radius: 3px; padding: 0 .4rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.cal2-band.big { font-size: .85rem; letter-spacing: .02em; }
 .cal2-band.hatch { background: repeating-linear-gradient(135deg, hsl(var(--eh) var(--es) 50% / .28) 0 6px, transparent 6px 12px); }
 .cal2-band.avoid { background: repeating-linear-gradient(135deg, hsl(var(--eh) var(--es) 45% / .45) 0 4px, transparent 4px 8px); }
-.cal2-band.tta { background: radial-gradient(hsl(var(--eh) var(--es) 45% / .55) 1.2px, transparent 1.6px) 0 0 / 7px 7px; }
+.cal2-band.tta { background: hsl(var(--eh) var(--es) 50% / .12); border-style: dashed; border-width: 2px 0; }
 .cal2-band.light { opacity: .5; }
-.cal2-band small { display: block; font-size: .62rem; letter-spacing: 0; text-transform: none; }
+.cal2-band.sel { outline: 3px solid var(--accent); outline-offset: -3px; }
+.cal2-bandlbl { position: absolute; z-index: 4; pointer-events: none; display: flex; justify-content: center; font-size: .7rem; font-weight: 700; line-height: 1; }
+.cal2-bandlbl > span { background: hsl(var(--eh) var(--es) 96%); color: hsl(var(--eh) var(--es) 28%); border: 1px solid hsl(var(--eh) var(--es) 45% / .7); border-radius: 99px; padding: 2px .55rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: calc(100% - 8px); }
+.cal2-lh.narrow { font-size: .56rem; padding: 1px 1px 0; }
+.cal2-lh.narrow > span { overflow-wrap: anywhere; }
+.cal2 .cal2-card .cal2-q { display: inline; }
+.cal2-selbar .btn { white-space: nowrap; }
+.cal2-selbar.cal2-idle { visibility: hidden; }
+.cal2-band.draft { border-style: dashed; }
 .cal2-band.dim, .cal2-ev.dim, .cal2-m.dim, .cal2-gb.dim { opacity: .28; }
 .cal2-ev { position: absolute; z-index: 3; border-radius: 4px; overflow: hidden; cursor: grab; font-size: .66rem; line-height: 1.2; padding: 1px 3px;
   background: hsl(var(--eh) var(--es) 88%); border: 1px solid hsl(var(--eh) var(--es) 45%); color: var(--ink); }
@@ -80,18 +123,28 @@
 .cal2-ev.tta { background-image: radial-gradient(hsl(var(--eh) var(--es) 45% / .5) 1.2px, transparent 1.6px); background-size: 7px 7px; }
 .cal2-ev.fixed { cursor: pointer; }
 .cal2-ev b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Cards (layout A): a thin colour bar on the left by kind; line 1 time and code, line 2 the teams, line 3 the people */
+.cal2 .cal2-card { padding: 1px 4px 1px 5px; font-size: .68rem; line-height: 1.22; }
+.cal2-card > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal2 .cal2-card .c1 b { display: inline; font-weight: 700; }
+.cal2 .cal2-card .c1.solo > b { display: block; overflow: hidden; text-overflow: ellipsis; }
+.cal2 .cal2-card.tight { font-size: .6rem; line-height: 1.08; padding-top: 0; padding-bottom: 0; }
+.cal2-card .c3 { color: var(--ink-2); }
+.cal2-card .cal2-q { padding: 0 .15em; }
+.cal2-ev.cal2-card { border-left: 4px solid hsl(var(--eh) var(--es) 40%); }
+.cal2-card.short { border-color: #d49100; box-shadow: inset 0 0 0 1px #f0c35a; }
+.cal2-m.cal2-card.short { border-left-color: hsl(var(--lh) 55% 45%); }
 .cal2-sb { display: inline-block; font-size: .53rem; font-weight: 700; letter-spacing: .04em; border-radius: 3px; padding: 0 4px; background: var(--ink); color: #fff; white-space: nowrap; }
 .cal2-sb.k-league { background: var(--emphasis); }
 .cal2-sb.k-discipline { background: #3a6ea5; }
 .cal2-sb.k-team, .cal2-sb.k-group { background: hsl(var(--eh, 20) 55% 38%); }
 .cal2-m, .cal2-ev, .cal2-gb { -webkit-user-select: none; user-select: none; }
 .cal2-m { position: absolute; z-index: 3; border-radius: 4px; overflow: hidden; cursor: grab; padding: 1px 3px; font-size: .66rem; line-height: 1.2;
-  background: hsl(var(--lh) 70% 90%); border: 1px solid hsl(var(--lh) 55% 55%); border-left: 4px solid hsl(var(--lh) 55% 45%); }
+  background: hsl(var(--lh) 70% 92%); border: 1px solid hsl(var(--lh) 45% 70%); border-left: 4px solid hsl(var(--lh) 55% 45%); }
 .cal2-m.pend { border-style: dashed; border-left-style: solid; }
-.cal2-m.run { cursor: pointer; background: hsl(var(--lh) 40% 94%); }
+.cal2-m.k-run { cursor: grab; background: hsl(var(--lh) 40% 95%); }
+.cal2-m.k-item { background: hsl(var(--eh) var(--es) 90%); border-color: hsl(var(--eh) var(--es) 60%); border-left-color: hsl(var(--eh) var(--es) 40%); cursor: pointer; }
 .cal2-m.done { filter: saturate(.5); }
-.cal2-m .m1 { font-weight: 700; }
-.cal2-m .m2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cal2-m.sel, .cal2-ev.sel, .cal2-gb.sel { outline: 3px solid var(--accent); outline-offset: 1px; }
 .cal2-m.src, .cal2-ev.src, .cal2-gb.src { opacity: .35; }
 .cal2-gb { position: absolute; z-index: 3; border-radius: 6px; padding: 3px 6px; cursor: zoom-in; font-size: .66rem; line-height: 1.25; overflow: hidden;

@@ -72,8 +72,8 @@ def shift(world, referee, *, day, hour, minute=0):
 
 def count_data(world):
     response = world.client.get(
-        reverse("tournament:calendar_referees", kwargs={"slug": world.tournament.slug}),
-        {"mode": "count"},
+        reverse("tournament:calendar", kwargs={"slug": world.tournament.slug}),
+        {"by": "people", "mode": "count"},
     )
     assert response.status_code == 200
     embedded = re.search(

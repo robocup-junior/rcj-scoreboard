@@ -150,20 +150,23 @@ class _Api(CapabilityRequiredMixin, View):
 
 
 class CalendarDataView(_Api):
-    """The page's data again, for a refresh after a write (``schedule.view``)."""
+    """The page's data again, for a refresh after a write (``schedule.view``), with the page's
+    query string (Show by, filters)."""
 
     required_caps = Cap.SCHEDULE_VIEW
 
     def get(self, request, *args, **kwargs):
         from core.calendar_component import app_page_context, list_html
+        from core.views.calendar import show_by
 
-        data = build_calendar_data(self.tournament, self.staff)
+        data, list_data, _extra = show_by(self.tournament, self.staff, request.GET)
         context = app_page_context(
             self.tournament,
             self.staff,
             request.GET,
             self.url("tournament:calendar"),
             data=data,
+            list_data=list_data,
         )
         return json_reply({**data, "list_html": list_html(context, request)})
 

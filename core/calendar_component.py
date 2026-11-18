@@ -65,15 +65,26 @@ def first_day_of_stage(data: dict, stage_id: int) -> str:
 
 
 def app_page_context(
-    tournament, staff, get, return_to, *, stage=None, data=None, compact=False, slice=None
+    tournament,
+    staff,
+    get,
+    return_to,
+    *,
+    stage=None,
+    data=None,
+    list_data=None,
+    compact=False,
+    slice=None,
 ) -> dict:
     """The template context of the calendar component.
 
     ``stage`` (a ``core.models.Stage``) makes it an embed: no chips, other stages' matches
     faded, no state in the URL, and the first day shown is the stage's own. ``compact`` draws the
-    smaller grid without being an embed of a stage (the wizard's Breaks step).
+    smaller grid without being an embed of a stage (the wizard's Breaks step). ``list_data``
+    feeds the list view when the grid shows copies of the items (Show by People or Team).
     """
     data = data if data is not None else build_calendar_data(tournament, staff)
+    list_data = list_data if list_data is not None else data
     if slice is None:
         slice = Slice(toggle=True) if stage is not None else Slice()
     leagues = {lg["id"]: lg for lg in data["leagues"]}
@@ -102,7 +113,7 @@ def app_page_context(
         day = "tour"
     view = "list" if get.get("view") == "list" else "calendar"
     level = "blocks" if get.get("detail") == "blocks" else "every"
-    rows = list_days(data)
+    rows = list_days(list_data)
     for day_rows in rows:
         for row in day_rows["rows"]:
             if row["kind"] == "event":
@@ -118,8 +129,8 @@ def app_page_context(
     return {
         "data": data,
         # Publishing a cancelled event remains possible even though it cannot be dragged.
-        "can_publish": any(m["edit"] for m in [*data["matches"], *data["unplaced"]])
-        or any(e.get("publishable", False) for e in data["events"]),
+        "can_publish": any(m["edit"] for m in [*list_data["matches"], *list_data["unplaced"]])
+        or any(e.get("publishable", False) for e in list_data["events"]),
         "rows": rows,
         "rem_units": [name for name, _ in reminders.UNITS],
         "filters": state,
@@ -130,6 +141,7 @@ def app_page_context(
         "compact": compact or stage is not None,
         "slice": slice,
         "page_state": {"view": view, "level": level, "day": day, **state.as_dict()},
+        "by": data.get("by", "location"),
         "disciplines": [
             {**d, "chip": f"d:{d['key']}", "state": state.chip(f"d:{d['key']}")}
             for d in data["disciplines"]

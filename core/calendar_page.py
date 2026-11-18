@@ -19,6 +19,7 @@ from collections import defaultdict
 from django.urls import reverse
 
 from core import calendar_feed
+from core.calendar_filters import HIDE
 from core.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
 from core.models import OTHER_TABLE_TYPE, Field
 from core.numbering import natural_name_key
@@ -288,11 +289,178 @@ class CalendarData:
             "canAdd": can_add and not self.tournament.is_archived,
             "canPaint": any(t["paintable"] for t in tables),
             "urls": self.urls(),
+            "by": "location",
         }
 
 
 def build_calendar_data(tournament, staff) -> dict:
     return CalendarData(tournament, staff).build()
+
+
+# --- Show by People / Team (#553): the same items in other columns --------------------------
+
+#: Show by Team without a team filter shows this many teams; the page asks to filter for more.
+TEAM_COLUMNS = 12
+
+
+def event_cards(event) -> list[dict]:
+    """A calendar item as cards (one per day it runs) with the keys of a match card, so a
+    person's or a team's column draws it as it draws a match: read only, ``kind`` ``"item"``."""
+    leagues = event["scope"]["leagues"]
+    return [
+        {
+            "id": event["id"],
+            "kind": "item",
+            "code": event["name"],
+            "league": leagues[0] if leagues else None,
+            "stage": None,
+            "stageName": "",
+            "group": event["name"],
+            "groupKey": f"item-{event['id']}",
+            "home": "",
+            "away": "",
+            "homeTeam": None,
+            "awayTeam": None,
+            "pending": False,
+            "pub": event["pub"],
+            "version": 0,
+            "token": None,
+            "done": False,
+            "edit": False,
+            "url": event["url"],
+            "dur": seg["end"] - seg["start"],
+            "day": seg["day"],
+            "start": seg["start"],
+            "scope": event["scope"],
+            "colour": event["colour"],
+            "people": event["people"],
+            "copyOf": f"event:{event['id']}",
+        }
+        for seg in event["segments"]
+    ]
+
+
+class Copies:
+    """Read-only copies of items in other columns (a person, a team): each copy has its own
+    negative id and ``copyOf``, the key of the item it shows."""
+
+    def __init__(self):
+        self.items: list[dict] = []
+
+    def add(self, item, column, **extra) -> None:
+        self.items.append(
+            {
+                **item,
+                "id": -(len(self.items) + 1),
+                "table": column,
+                "edit": False,
+                "pending": False,
+                "copyOf": item.get("copyOf") or f"{item['kind']}:{item['id']}",
+                **extra,
+            }
+        )
+
+
+def column(key, name, group, group_label, *, leagues=(), windows=None, paint=None) -> dict:
+    """A column of the People or Team view, with the keys of a location column."""
+    return {
+        "id": key,
+        "name": name,
+        "short": name,
+        "group": group,
+        "groupLabel": group_label,
+        "badge": "",
+        "test": False,
+        "leagues": list(leagues),
+        "windows": windows or {},
+        "paintable": paint is not None,
+        "paintId": paint,
+        "digest": "",
+    }
+
+
+def band_events(events, columns, covers) -> list[dict]:
+    """The calendar items left after the cards: one for everyone is a band across every column,
+    one ``covers`` gives columns for a band across those, any other waits in the Calendar items
+    lane. None of them holds a column (its locations are not columns here)."""
+    ids = [c["id"] for c in columns]
+    out = []
+    for event in events:
+        tables = ids if event["scope"]["kind"] == "competition" else covers(event)
+        out.append({**event, "held": [], "tables": tables})
+    return out
+
+
+def team_view(data: dict, state) -> dict:
+    """The calendar with one column per team (``?by=team``): the teams of the leagues the
+    filters do not hide, or only the picked teams; without a team filter at most
+    ``TEAM_COLUMNS``, and ``teamNote`` says so. Matches, runs and the calendar items naming a
+    team are cards in its column; items for a league or a discipline are bands across its
+    teams."""
+    leagues = {
+        lg["id"]: lg
+        for lg in data["leagues"]
+        if HIDE not in (state.chip(f"d:{lg['discipline']}"), state.chip(f"l:{lg['id']}"))
+    }
+    order = {lid: index for index, lid in enumerate(leagues)}
+    teams = sorted(
+        (t for t in data["teams"] if t["league"] in leagues),
+        key=lambda t: (order[t["league"]], t["name"].casefold()),
+    )
+    note = ""
+    if state.teams:
+        teams = [t for t in teams if t["id"] in state.teams]
+    elif len(teams) > TEAM_COLUMNS:
+        note = (
+            f"Showing the first {TEAM_COLUMNS} of {len(teams)} teams. "
+            "Pick teams or hide leagues to see the others."
+        )
+        teams = teams[:TEAM_COLUMNS]
+    columns = [
+        column(
+            f"team:{t['id']}",
+            t["name"],
+            f"league:{t['league']}",
+            leagues[t["league"]]["name"],
+            leagues=[t["league"]],
+        )
+        for t in teams
+    ]
+    shown = {t["id"] for t in teams}
+    league_of = {t["id"]: t["league"] for t in teams}
+    copies = Copies()
+    for item in data["matches"]:
+        for team in (item["homeTeam"], item["awayTeam"]):
+            if team in shown:
+                copies.add(item, f"team:{team}")
+    rest = []
+    for event in data["events"]:
+        named = [t for t in event["scope"]["teams"] if t in shown]
+        if not named:
+            rest.append(event)
+        for team in named:
+            for card in event_cards(event):
+                copies.add(card, f"team:{team}")
+    discipline = {lg["id"]: lg["discipline"] for lg in data["leagues"]}
+
+    def covers(event):
+        scope = event["scope"]
+        return [
+            f"team:{t}"
+            for t in (x["id"] for x in teams)
+            if league_of[t] in scope["leagues"] or discipline[league_of[t]] in scope["disciplines"]
+        ]
+
+    return {
+        **data,
+        "by": "team",
+        "tables": columns,
+        "matches": copies.items,
+        "unplaced": [],
+        "events": band_events(rest, columns, covers),
+        "canPaint": False,
+        "teamNote": note,
+    }
 
 
 def hhmm(minutes: int) -> str:

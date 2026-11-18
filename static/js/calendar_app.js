@@ -70,8 +70,10 @@
     if (S.teams.size && !teamIds.some((t) => S.teams.has(t))) s.push(S.hideOthers ? 'hide' : 'grey');
     return worst(s);
   }
-  /* In an embed on a stage page, what is not that stage's own is faded (state 'grey'). */
-  const matchState = (m) => (STAGE != null && m.stage !== STAGE ? 'grey'
+  /* In an embed on a stage page, what is not that stage's own is faded (state 'grey'). A copy of
+     a calendar item in a person's or team's column (kind 'item') follows the item's scope. */
+  const matchState = (m) => (m.scope ? eventState(m) : !LG[m.league] ? 'show'
+    : STAGE != null && m.stage !== STAGE ? 'grey'
     : stateOf(LG[m.league].discipline, m.league, [m.homeTeam, m.awayTeam].filter(Boolean)));
   function covered(scope) {
     return D.teams.filter((t) => scope.teams.includes(t.id) || scope.leagues.includes(t.league) ||
@@ -98,14 +100,14 @@
   const snap = (t, g) => g.anchor + Math.round((t - g.anchor) / g.step) * g.step;
 
   /* ---- state in the URL ---- */
+  /* The query keys the server reads for Show by (core/views/calendar.py show_by). */
+  const BY_KEYS = { people: ['by', 'mode', 'league', 'experience', 'q', 'referee'], team: ['by'] };
   function syncUrl() {
     if (STAGE != null) return; // an embed keeps its state to itself; the page owns the URL
     const p = new URLSearchParams();
-    if (D.personMode) {
-      const current = new URLSearchParams(location.search);
-      for (const key of ['mode', 'league', 'experience', 'q', 'referee']) {
-        for (const value of current.getAll(key)) p.append(key, value);
-      }
+    const current = new URLSearchParams(location.search);
+    for (const key of BY_KEYS[D.by] || []) {
+      for (const value of current.getAll(key)) p.append(key, value);
     }
     p.set('view', S.view);
     if (S.level === 'blocks') p.set('detail', 'blocks');
@@ -203,6 +205,8 @@
   async function reload() {
     try {
       const url = new URL(D.urls.data, location.href);
+      // The page's query (Show by, its filters) shapes the data too.
+      new URLSearchParams(location.search).forEach((v, k) => url.searchParams.append(k, v));
       url.searchParams.set('next', location.pathname + location.search);
       const r = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
       if (r.ok) {
@@ -220,7 +224,8 @@
   const syncDayTabs = () => $$('[data-day-btn]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.dayBtn === S.day ? 'true' : 'false'));
   const shownDays = () => (S.day === 'tour' ? D.days : D.days.filter((d) => d.date === S.day));
   const Y = (min) => (min - D.from) * PXM;
-  let LW = 112; // the Events lane's width; 0 when a slice leaves the lane out
+  const LANE = 112; // the Calendar items lane's width when it is shown
+  let LW = 0; // the lane's width in this render: 0 unless an item on the shown days has no column to sit in
   /* ---- the slice (SLICE-7 a): an embed may show only some tables, no Events lane, Hours mode from the start;
      the "Full calendar" toggle (state in localStorage) shows everything and every toolbar ---- */
   const SLICE = {
@@ -235,29 +240,43 @@
   const sliced = () => SLICE.toggle && !S.full;
   const sliceTables = () => (sliced() && SLICE.tables ? D.tables.filter((t) => SLICE.tables.includes(t.id)) : D.tables);
   function applySlice() {
-    LW = sliced() && !SLICE.lane ? 0 : 112;
     root.classList.toggle('sliced', sliced());
     const b = $('[data-slice-btn]');
     if (b) { b.setAttribute('aria-pressed', S.full ? 'true' : 'false'); b.textContent = S.full ? 'Back to the slice' : 'Full calendar'; }
   }
+  /* A calendar item sits in the column of a location it holds, or is a band across the columns
+     of its scope; one with neither among the shown columns waits in the Calendar items lane. */
+  function inLane(e, ids) {
+    if ((e.held || []).some((t) => ids.has(t))) return false;
+    return !(hasBand(e) && !e.cancelled && (e.tables || []).some((t) => ids.has(t)));
+  }
+  const EMPTY_W = 56; // a column with nothing on the shown days: narrow, so the busy ones get the room
   function columns(days, hostW) {
-    const hidden = {}, visible = {};
-    if (S.level === 'every') {
-      for (const m of D.matches) {
-        if (m.table == null || !days.some((d) => d.date === m.day)) continue;
-        (matchState(m) === 'hide' ? hidden : visible)[m.table] = true;
-      }
+    const hidden = {}, visible = {}, busy = {};
+    const dates = new Set(days.map((d) => d.date));
+    for (const m of D.matches) {
+      if (m.table == null || !dates.has(m.day)) continue;
+      const st = matchState(m);
+      if (st !== 'hide') busy[m.table] = true;
+      if (S.level === 'every') (st === 'hide' ? hidden : visible)[m.table] = true;
     }
+    const evs = D.events.filter((e) => e.segments.some((s) => dates.has(s.day)) && eventState(e) !== 'hide');
+    for (const e of evs) for (const t of (e.held || [])) busy[t] = true;
     const shown = sliceTables();
-    const n = shown.length || 1;
-    const cw = days.length === 1
-      ? clamp(Math.floor((hostW - 50 - LW) / n), 70, 130)
-      : clamp(Math.floor((hostW - 50 - days.length * LW) / (days.length * n)), 38, 100);
-    let x = LW;
+    const coll = (t) => !!hidden[t.id] && !visible[t.id];
+    const ids = new Set(shown.filter((t) => !coll(t)).map((t) => t.id));
+    const laneOk = !(sliced() && !SLICE.lane);
+    LW = laneOk && (evs.some((e) => inLane(e, ids)) || PROP.items.some((p) => !(p.tables || []).length) || !shown.length) ? LANE : 0;
+    const empty = (t) => !busy[t.id] && !S.paint && !PROP.items.some((p) => (p.tables || []).includes(t.id));
+    const live = shown.filter((t) => !coll(t)), nEmpty = live.filter(empty).length, nFull = live.length - nEmpty;
+    const one = days.length === 1, ew = one ? EMPTY_W : 28;
+    const avail = (hostW - 50) / days.length - LW - (shown.length - live.length) * 12 - nEmpty * ew;
+    const cw = nFull ? clamp(Math.floor(avail / nFull), one ? 80 : 38, one ? 220 : 120) : 0;
+    let x = LW, prev = null;
     return shown.map((t) => {
-      const col = !!hidden[t.id] && !visible[t.id];
-      const w = col ? 12 : cw, g = { id: t.id, x, w, col };
-      x += w; return g;
+      const col = coll(t), w = col ? 12 : empty(t) ? Math.min(ew, cw || ew) : cw;
+      const g = { id: t.id, x, w, col, empty: !col && empty(t), gs: prev !== null && t.group !== prev };
+      prev = t.group; x += w; return g;
     });
   }
   function laneLayout(list) {
@@ -326,6 +345,38 @@
     }
     return runs;
   }
+  /* ---- a card: line 1 the time and the code or name, line 2 the teams, line 3 the people
+     (a seat nobody fills is an amber '?'). A short card shows the time and the teams, then the
+     people; a tiny one only its first line. ---- */
+  const ROLE_SHORT = { referee: 'Ref', 'rescue.judge': 'Judge' };
+  const missingSeats = (it) => (it.people || []).reduce((n, p) => n + p.missing, 0);
+  function teamsText(it) {
+    if (!it.scope) return it.home + (it.away ? ' - ' + it.away : '');
+    const sc = it.scope;
+    if (sc.teams.length) return sc.teams.map((t) => (TEAM[t] || { name: 'a team' }).name).join(', ');
+    return sc.kind === 'competition' ? '' : scopeText(sc);
+  }
+  function peopleLine(list) {
+    const out = [];
+    for (const p of list || []) {
+      if (!p.names.length && !p.missing) continue;
+      if (out.length) out.push(' · ');
+      const label = ROLE_SHORT[p.role] || (p.names.length ? '' : p.label);
+      if (label) out.push(label + ': ');
+      p.names.forEach((n, i) => { out.push((i ? ', ' : '') + n); });
+      for (let i = 0; i < p.missing; i++) out.push(p.names.length || i ? ', ' : '', h('b', { class: 'cal2-q', title: p.label + ': nobody yet' }, '?'));
+    }
+    return out.length ? out : null;
+  }
+  const peopleTitle = (list) => (list || []).filter((p) => p.names.length || p.missing)
+    .map((p) => ' · ' + p.label + ': ' + p.names.concat(Array(p.missing).fill('? (nobody yet)')).join(', ')).join('');
+  function cardBody(it, start, title, px) {
+    const tm = hhmm(start), teams = teamsText(it), ppl = peopleLine(it.people);
+    const line = (cls, ...kids) => h('div', { class: cls }, ...kids);
+    if (px < 17) return [line('c1', h('b', {}, tm), ' ', teams || title)];
+    if (px < 38) return [line('c1', h('b', {}, tm), ' ', teams || title), ppl ? line('c3', ...ppl) : teams ? line('c2', title) : null];
+    return [line('c1 solo', h('b', {}, tm + ' ' + title)), teams ? line('c2', teams) : null, ppl ? line('c3', ...ppl) : null];
+  }
 
   /* ---- rendering the grid ---- */
   const host = () => $('[data-calendar-host]');
@@ -390,18 +441,36 @@
     el.append(cal);
     el.scrollLeft = sl; el.scrollTop = st;
   }
+  /* Runs of neighbouring columns of one group (Soccer fields, Rooms, Referees...): the header above their names. */
+  function groupRuns(cols) {
+    const runs = [];
+    for (const c of cols) {
+      const t = TBL[c.id], last = runs[runs.length - 1];
+      if (last && last.group === t.group) last.n++; else runs.push({ group: t.group, label: t.groupLabel || '', n: 1 });
+    }
+    return runs;
+  }
   function renderDay(day, cols, total, height, league) {
     const g = h('div', { class: 'cal2-dg', style: 'width:' + total + 'px' });
     const test = (t) => TBL[t.id] && TBL[t.id].test;
+    const tpl = (LW ? LW + 'px ' : '') + cols.map((c) => c.w + 'px').join(' ');
+    let at = 0;
     g.append(h('div', { class: 'cal2-dhead' },
       h('div', { class: 'cal2-dtitle' }, day.full),
-      h('div', { class: 'cal2-lhead', style: 'grid-template-columns:' + LW + 'px ' + cols.map((c) => c.w + 'px').join(' ') },
+      h('div', { class: 'cal2-grow', style: 'grid-template-columns:' + tpl },
+        LW ? h('div', { class: 'cal2-gh' }) : null,
+        groupRuns(cols).map((r) => {
+          const span = cols.slice(at, at + r.n).reduce((a, c) => a + c.w, 0), first = at === 0;
+          at += r.n;
+          return h('div', { class: 'cal2-gh' + (first ? '' : ' gs'), style: 'grid-column:span ' + r.n, title: r.label }, span > 50 ? r.label : '');
+        })),
+      h('div', { class: 'cal2-lhead', style: 'grid-template-columns:' + tpl },
         LW ? h('div', { class: 'cal2-lh lane' }, 'Calendar items') : null,
         cols.map((c) => {
-          const t = TBL[c.id];
-          return h('div', { class: 'cal2-lh' + (test(c) ? ' test' : '') + (c.col ? ' coll' : ''),
+          const t = TBL[c.id], small = test(c) ? 'test' : t.badge;
+          return h('div', { class: 'cal2-lh' + (test(c) ? ' test' : '') + (c.col ? ' coll' : '') + (c.empty ? ' empty' : '') + (c.gs ? ' gs' : '') + (c.w < 60 ? ' narrow' : ''),
             title: c.col ? t.name + ': everything is hidden by the filter' : t.name + (test(c) ? ' (test field)' : '') },
-          c.col ? '' : t.short || t.name, c.col ? null : h('small', {}, test(c) ? 'test' : t.badge));
+          c.col ? '' : h('span', {}, t.short || t.name), c.col || !small ? null : h('small', {}, small));
         }))));
     const body = h('div', { class: 'cal2-dbody', 'data-day': day.date, style: 'height:' + height + 'px' });
     if (LW) body.append(h('div', { class: 'cal2-lanebg', style: 'width:' + LW + 'px' }));
@@ -413,88 +482,111 @@
     }
     for (const c of cols) {
       const t = TBL[c.id];
-      body.append(h('div', { class: 'cal2-col' + (test(c) ? ' test' : '') + (c.col ? ' coll' : ''), style: 'left:' + c.x + 'px;width:' + c.w + 'px' }));
+      body.append(h('div', { class: 'cal2-col' + (test(c) ? ' test' : '') + (c.col ? ' coll' : '') + (c.gs ? ' gs' : ''), style: 'left:' + c.x + 'px;width:' + c.w + 'px' }));
       if (c.col) continue;
       const spans = t.windows[day.date];
       if (Object.prototype.hasOwnProperty.call(t.windows, day.date)) { // closed outside the playing times
         const open = (spans || []).slice().sort((a, b) => a[0] - b[0]);
-        let at = D.from;
+        let from = D.from;
         for (const [a, b] of open) { // the field's available windows get a light green tint
           const lo = Math.max(a, D.from), hi = Math.min(b, D.to);
           if (hi > lo) body.append(h('div', { class: 'cal2-open', style: 'left:' + c.x + 'px;width:' + c.w + 'px;top:' + Y(lo) + 'px;height:' + (hi - lo) * PXM + 'px' }));
         }
         for (const [a, b] of open.concat([[D.to, D.to]])) {
-          if (a > at) body.append(h('div', { class: 'cal2-closed', style: 'left:' + c.x + 'px;width:' + c.w + 'px;top:' + Y(at) + 'px;height:' + (Math.min(a, D.to) - at) * PXM + 'px' }));
-          at = Math.max(at, b);
+          if (a > from) body.append(h('div', { class: 'cal2-closed', style: 'left:' + c.x + 'px;width:' + c.w + 'px;top:' + Y(from) + 'px;height:' + (Math.min(a, D.to) - from) * PXM + 'px' }));
+          from = Math.max(from, b);
         }
       }
     }
     const colOf = (id) => cols.find((c) => c.id === id);
+    const ids = new Set(cols.filter((c) => !c.col).map((c) => c.id));
     drawProposed(body, day, cols);
     const events = D.events.map((e) => ({ e, seg: e.segments.find((s) => s.day === day.date) }))
       .filter((x) => x.seg && eventState(x.e) !== 'hide');
-    for (const { e, seg } of events) { // a band across the tables of the event's scope
-      if (!hasBand(e) || e.cancelled) continue; // a cancelled item blocks nothing
-      const big = e.kind === 'lunch', teamOnly = ['team', 'group'].includes(e.scope.kind);
+    const evClass = (e) => labelClass(e) + (eventState(e) === 'grey' ? ' dim' : '') + (e.draft ? ' draft' : '') + (e.cancelled ? ' cancelled' : '') + (e.pub === 'changed' ? ' chg' : '') + (S.sel.has('event:' + e.id) ? ' sel' : '');
+    const evTitle = (e, seg) => e.name + ' · ' + scopeText(e.scope) + ' · ' + hhmm(seg.start) + '-' + hhmm(seg.end) + (e.info ? ' · info only' : '') + peopleTitle(e.people);
+    function wireEvent(el, e, seg) { // select, open; drag to another time (an item keeps its locations)
+      const ed = e.edit && e.segments.length === 1;
+      wireItem(el, 'event:' + e.id, e.url, !!e.url); // Cancelled items open for Reinstate, but never drag.
+      if (ed) {
+        el.setAttribute('draggable', 'true');
+        el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'event', obj: e, grab: x.clientY - el.getBoundingClientRect().top, dur: seg.end - seg.start, key: 'event:' + e.id }, el));
+        el.addEventListener('dragend', endDrag);
+      }
+      return el;
+    }
+    for (const { e, seg } of events) { // a band across the columns of the item's scope (lunch, a ceremony)
+      if (!hasBand(e) || e.cancelled || (e.held || []).some((t) => ids.has(t))) continue; // a cancelled item blocks nothing
+      const big = e.kind === 'lunch' || e.scope.kind === 'competition', teamOnly = ['team', 'group'].includes(e.scope.kind);
+      const words = [e.name, e.scope.kind === 'competition' ? 'everyone' : scopeText(e.scope)];
+      if (hasLabel(e, 'avoid')) words.push('Avoid'); else if (hasLabel(e, 'try')) words.push('Try to avoid');
       for (const run of bandRuns(e, cols)) {
-        body.append(h('div', { class: 'cal2-band ' + (big ? 'big' : 'hatch') + (teamOnly ? ' light' : '') + labelClass(e) + (eventState(e) === 'grey' ? ' dim' : ''),
-          title: e.name + ' · ' + hhmm(seg.start) + '-' + hhmm(seg.end),
-          style: eventStyle(e) + ';left:' + run.x + 'px;width:' + (run.end - run.x) + 'px;top:' + Y(seg.start) + 'px;height:' + (seg.end - seg.start) * PXM + 'px' },
-        h('div', {}, e.name, h('small', {}, scopeText(e.scope)))));
+        body.append(wireEvent(h('div', { class: 'cal2-band ' + (big ? 'big' : 'hatch') + (teamOnly ? ' light' : '') + evClass(e),
+          role: 'button', tabindex: '0', 'data-key': 'event:' + e.id, 'aria-label': words.join(', ') + ', ' + hhmm(seg.start) + ' to ' + hhmm(seg.end),
+          title: evTitle(e, seg),
+          style: eventStyle(e) + ';left:' + run.x + 'px;width:' + (run.end - run.x) + 'px;top:' + Y(seg.start) + 'px;height:' + (seg.end - seg.start) * PXM + 'px' }), e, seg));
+        // The words sit on the band's top edge, above the cards inside it.
+        body.append(h('div', { class: 'cal2-bandlbl', 'aria-hidden': 'true', style: eventStyle(e) + ';left:' + run.x + 'px;width:' + (run.end - run.x) + 'px;top:' + (Y(seg.start) - 8) + 'px' },
+          h('span', {}, words.join(' · '))));
       }
     }
-    for (const { e, seg } of events) { // the tables an event holds: a blocked range on each column
+    for (const { e, seg } of events) { // an item holding locations: a card in each of their columns
       for (const t of (e.held || [])) {
         const c = colOf(t);
         if (!c || c.col) continue;
-        const blk = h('div', { class: 'cal2-blk' + (e.kind === 'count' && e.url ? ' cal2-blk-link' : ''), title: e.kind === 'count' ? e.kindLabel : TBL[c.id].name + ': ' + e.name,
-          style: 'left:' + c.x + 'px;width:' + c.w + 'px;top:' + Y(seg.start) + 'px;height:' + (seg.end - seg.start) * PXM + 'px' }, c.w > 60 ? e.name : '');
-        if (e.kind === 'count' && e.url) { // a count block: click shows those referees, one column each
-          blk.setAttribute('role', 'link'); blk.tabIndex = 0;
-          blk.addEventListener('click', () => { location.href = e.url; });
-          blk.addEventListener('keydown', (x) => { if (x.key === 'Enter') location.href = e.url; });
+        const box = 'left:' + (c.x + 1) + 'px;width:' + (c.w - 2) + 'px;top:' + Y(seg.start) + 'px;height:' + ((seg.end - seg.start) * PXM - 1) + 'px';
+        if (e.kind === 'count') { // a count block: click shows those referees, one column each
+          const blk = h('div', { class: 'cal2-blk' + (e.url ? ' cal2-blk-link' : ''), title: e.kindLabel, style: box }, c.w > 60 ? e.name : '');
+          if (e.url) {
+            blk.setAttribute('role', 'link'); blk.tabIndex = 0;
+            blk.addEventListener('click', () => { location.href = e.url; });
+            blk.addEventListener('keydown', (x) => { if (x.key === 'Enter') location.href = e.url; });
+          }
+          body.append(blk);
+          continue;
         }
-        body.append(blk);
+        const px = (seg.end - seg.start) * PXM - 1;
+        body.append(wireEvent(h('div', { class: 'cal2-ev cal2-card' + (px < 30 ? ' tight' : '') + (missingSeats(e) ? ' short' : '') + (e.edit && e.segments.length === 1 ? '' : ' fixed') + evClass(e),
+          role: 'button', tabindex: '0', 'data-key': 'event:' + e.id,
+          'aria-label': e.name + (e.cancelled ? ' (cancelled)' : '') + ', ' + scopeText(e.scope) + ', ' + TBL[c.id].name + ', ' + hhmm(seg.start) + ' to ' + hhmm(seg.end) + peopleTitle(e.people),
+          title: evTitle(e, seg), style: eventStyle(e) + ';' + box },
+        e.cancelled ? h('span', { class: 'cal2-pill cx' }, 'Cancelled') : null, ...cardBody(e, seg.start, e.name, px)), e, seg));
       }
     }
-    const lay = laneLayout(events.map(({ e, seg }) => ({ k: e.id, s: seg.start, e: seg.end })));
-    for (const { e, seg } of (LW ? events : [])) {
+    const lane = events.filter(({ e }) => inLane(e, ids));
+    const lay = laneLayout(lane.map(({ e, seg }) => ({ k: e.id, s: seg.start, e: seg.end })));
+    for (const { e, seg } of (LW ? lane : [])) {
       const L = lay.get(e.id), w = (LW - 4) / L.n, ed = e.edit && e.segments.length === 1;
-      const el = h('div', { class: 'cal2-ev' + (ed ? '' : ' fixed') + labelClass(e) + (eventState(e) === 'grey' ? ' dim' : '') + (e.draft ? ' draft' : '') + (e.cancelled ? ' cancelled' : '') + (e.pub === 'changed' ? ' chg' : '') + (S.sel.has('event:' + e.id) ? ' sel' : ''),
-        role: 'button', tabindex: '0', 'data-key': 'event:' + e.id, draggable: ed ? 'true' : null,
+      const el = h('div', { class: 'cal2-ev' + (ed ? '' : ' fixed') + evClass(e),
+        role: 'button', tabindex: '0', 'data-key': 'event:' + e.id,
         'aria-label': e.name + (e.cancelled ? ' (cancelled)' : '') + ', ' + scopeText(e.scope) + ', ' + hhmm(seg.start) + ' to ' + hhmm(seg.end),
-        title: e.kind === 'count' ? e.kindLabel : e.name + ' · ' + scopeText(e.scope) + ' · ' + hhmm(seg.start) + '-' + hhmm(seg.end) + (e.info ? ' · info only' : ''),
+        title: e.kind === 'count' ? e.kindLabel : evTitle(e, seg),
         style: eventStyle(e) + ';left:' + (2 + L.i * w) + 'px;width:' + (w - 2) + 'px;top:' + Y(seg.start) + 'px;height:' + ((seg.end - seg.start) * PXM - 1) + 'px' },
       badge(e), h('b', {}, e.name), e.cancelled ? h('span', { class: 'cal2-pill cx' }, 'Cancelled') : '', h('span', { class: 'tm' }, hhmm(seg.start) + '-' + hhmm(seg.end)));
-      wireItem(el, 'event:' + e.id, e.url, !!e.url); // Cancelled items open for Reinstate, but never drag.
+      wireEvent(el, e, seg);
       if (e.kind === 'count' && e.url) { // a count block: click shows those referees, one column each
         el.addEventListener('click', () => { location.href = e.url; });
         el.style.cursor = 'pointer';
       }
-      if (ed) {
-        el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'event', obj: e, grab: x.offsetY, dur: seg.end - seg.start, key: 'event:' + e.id }, el));
-        el.addEventListener('dragend', endDrag);
-      }
       body.append(el);
     }
     const items = D.matches.filter((m) => m.day === day.date && m.table != null && matchState(m) !== 'hide' && colOf(m.table) && !colOf(m.table).col);
-    if (S.level === 'blocks') renderBlocks(body, items, cols, day);
-    else {
-      for (const m of items) {
-        const c = colOf(m.table), st = matchState(m);
-        const el = h('div', { 'data-pub': m.pub || null, class: 'cal2-m' + (m.problem ? ' problem' : '') + (m.done ? ' done' : '') + (m.pending ? ' pend' : '') + (m.kind === 'run' ? ' run' : '') + (S.sel.has(mkey(m)) ? ' sel' : '') + (st === 'grey' ? ' dim' : ''),
-          role: 'button', tabindex: '0', 'data-key': mkey(m), draggable: m.edit ? 'true' : null,
-          'aria-label': m.code + ', ' + m.home + (m.away ? ' versus ' + m.away : '') + ', ' + TBL[m.table].name + ' ' + hhmm(m.start) + pubNote(m, ', '),
-          title: m.code + ' · ' + m.home + (m.away ? ' - ' + m.away : '') + ' · ' + TBL[m.table].name + ' ' + hhmm(m.start) + pubNote(m, ' · ') + (m.problem ? ' · ' + m.problem : ''),
-          style: '--lh:' + hue(m) + ';left:' + (c.x + 1) + 'px;width:' + (c.w - (D.personMode ? 11 : 2)) + 'px;top:' + Y(m.start) + 'px;height:' + (m.dur * PXM - 1) + 'px' },
-        h('div', { class: 'm1' }, m.code), h('div', { class: 'm2' }, m.home + (m.away ? ' - ' + m.away : '')));
-        wireItem(el, mkey(m), m.url, !!m.url);
-        if (m.edit) {
-          el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'match', obj: m, grab: x.offsetY, dur: m.dur, key: mkey(m) }, el));
-          el.addEventListener('dragend', endDrag);
-        }
-        body.append(el);
+    if (S.level === 'blocks') renderBlocks(body, items.filter((m) => !m.scope), cols, day);
+    for (const m of S.level === 'blocks' ? items.filter((x) => x.scope) : items) {
+      const c = colOf(m.table), st = matchState(m), px = m.dur * PXM - 1;
+      const where = TBL[m.table].name, teams = teamsText(m);
+      const el = h('div', { 'data-pub': m.pub || null, class: 'cal2-m cal2-card k-' + m.kind + (px < 30 ? ' tight' : '') + (missingSeats(m) ? ' short' : '') + (m.problem ? ' problem' : '') + (m.done ? ' done' : '') + (m.pending ? ' pend' : '') + (S.sel.has(mkey(m)) ? ' sel' : '') + (st === 'grey' ? ' dim' : ''),
+        role: 'button', tabindex: '0', 'data-key': mkey(m), draggable: m.edit ? 'true' : null,
+        'aria-label': m.code + (teams ? ', ' + teams : '') + ', ' + where + ' ' + hhmm(m.start) + pubNote(m, ', ') + peopleTitle(m.people),
+        title: m.code + (teams ? ' · ' + teams : '') + ' · ' + where + ' ' + hhmm(m.start) + pubNote(m, ' · ') + (m.problem ? ' · ' + m.problem : '') + peopleTitle(m.people),
+        style: (m.scope ? eventStyle(m) + ';' : '') + '--lh:' + hue(m) + ';left:' + (c.x + 1) + 'px;width:' + (c.w - (D.by === 'people' ? 11 : 2)) + 'px;top:' + Y(m.start) + 'px;height:' + px + 'px' },
+      ...cardBody(m, m.start, m.code, px));
+      wireItem(el, mkey(m), m.url, !!m.url);
+      if (m.edit) {
+        el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'match', obj: m, grab: x.offsetY, dur: m.dur, key: mkey(m) }, el));
+        el.addEventListener('dragend', endDrag);
       }
+      body.append(el);
     }
     body.addEventListener('dragover', (x) => onOver(x, body));
     body.addEventListener('dragleave', (x) => { if (!body.contains(x.relatedTarget)) clearGhost(); });
@@ -695,6 +787,9 @@
     }
     const n = S.sel.size;
     $('[data-sel-count]').textContent = n ? n + ' selected' : 'Nothing selected';
+    // The selection's actions show only with a selection; the bar keeps its room, so the grid never jumps under a click.
+    $('[data-selbar]').classList.toggle('cal2-idle', n === 0);
+    $('[data-unplace-btn]').disabled = !unplaceable().length;
     const keys = selectable(), allOn = keys.length > 0 && keys.every((k) => S.sel.has(k));
     $('[data-select-all]').textContent = allOn ? 'Unselect all' : 'Select all';
     const ms = selection().filter((s) => s.kind === 'match' || s.kind === 'run');
@@ -771,7 +866,7 @@
       if (d.kind === 'event') {
         const ms = d.marks.marks.filter((m) => m.day === day).sort((a, b) => a.start - b.start);
         let run = null;
-        const flush = () => { if (run) { body.append(h('div', { class: 'cal2-mark amber', style: 'left:0;width:' + LW + 'px;top:' + Y(run.s) + 'px;height:' + (run.e - run.s) * PXM + 'px' })); run = null; } };
+        const flush = () => { if (run) { body.append(h('div', { class: 'cal2-mark amber', style: 'left:' + d.el.offsetLeft + 'px;width:' + d.el.offsetWidth + 'px;top:' + Y(run.s) + 'px;height:' + (run.e - run.s) * PXM + 'px' })); run = null; } };
         for (const m of ms) {
           const end = m.start + (d.dur || 5);
           if (run && m.start <= run.e) run.e = Math.max(run.e, end); else { flush(); run = { s: m.start, e: end }; }
@@ -804,7 +899,6 @@
       return { day, delta, start: d.top + delta, end: d.top + delta + d.dur };
     }
     if (d.kind === 'event') {
-      if (x >= LW) return null;
       const g = gridFor(selLeague(), day);
       const start = clamp(snap(D.from + (y - d.grab) / PXM, g), D.from, D.to - d.dur);
       return { day, start, end: start + d.dur, lane: true };
@@ -868,7 +962,7 @@
     if (d.kind === 'event') {
       const hit = d.idx && d.idx.get(t.day + '|' + t.start);
       if (hit) { cls = 'warn'; text += ' ' + hit.reasons[0]; }
-      ghost.style.cssText = 'left:2px;width:' + (LW - 4) + 'px;top:' + Y(t.start) + 'px;height:' + d.dur * PXM + 'px';
+      ghost.style.cssText = 'left:' + d.el.offsetLeft + 'px;width:' + d.el.offsetWidth + 'px;top:' + Y(t.start) + 'px;height:' + d.dur * PXM + 'px';
     } else if (t.over) {
       const o = t.over, oc = G.cols.find((c) => c.id === o.table);
       cls = 'swap'; text = 'Swap with ' + o.code + ' (' + hhmm(o.start) + ' ' + TBL[o.table].name + ')';
@@ -928,7 +1022,8 @@
     const r = body.getBoundingClientRect();
     if (e.target.closest('.cal2-ev, .cal2-m, .cal2-gb, .cal2-prop, .cal2-band, .cal2-blk')) return;
     const px = e.clientX - r.left;
-    const col = px >= LW && G ? G.cols.find((c) => !c.col && px >= c.x && px < c.x + c.w) : null; // CAL-A b: a drag on a table
+    // CAL-A b: a drag on a location's column draws an item held there (people and teams are no locations)
+    const col = px >= LW && G && D.by === 'location' ? G.cols.find((c) => !c.col && px >= c.x && px < c.x + c.w) : null;
     if (px >= LW && !col) return;
     e.preventDefault();
     const rowAt = (cy) => D.from + Math.round((cy - r.top) / PXM);
@@ -1041,10 +1136,10 @@
   }
   async function paintHours(tables, date, s, z, skipped) {
     const fd = new URLSearchParams();
-    tables.forEach((t) => fd.append('fields', t.id));
+    tables.forEach((t) => fd.append('fields', t.paintId != null ? t.paintId : t.id));
     (S.everyDay ? D.days.map((d) => d.date) : [date]).forEach((d) => fd.append('dates', d));
     fd.set('mode', S.hoursMode); fd.set('start', hhmm(s)); fd.set('end', hhmm(z));
-    fd.set('digests', JSON.stringify(Object.fromEntries(tables.map((t) => [t.id, t.digest]))));
+    fd.set('digests', JSON.stringify(Object.fromEntries(tables.map((t) => [t.paintId != null ? t.paintId : t.id, t.digest]))));
     const j = await sendHours(fd);
     if (!j) return;
     let msg = j.message;
@@ -1070,6 +1165,7 @@
     const b = $('[data-paint-btn]'); b.setAttribute('aria-pressed', on ? 'true' : 'false');
     $('[data-hours-bar]').hidden = !on;
     host().classList.toggle('paintmode', on);
+    if (S.view === 'calendar') renderGrid(); // empty columns widen while painting
     if (!on && S.zoom) { $('[data-hours-zoom]').checked = false; setZoom(false); }
   }
   function startArea(e, body) {
@@ -1216,6 +1312,8 @@
       b.setAttribute('aria-label', b.dataset.label + ': ' + { show: 'shown', grey: 'greyed out', hide: 'hidden' }[st] + '. Click to change.');
     }
     $('[data-team-summary]').textContent = 'Teams: ' + (S.teams.size ? S.teams.size + ' highlighted' : 'all');
+    const lc = $('[data-league-summary]'), changed = Object.keys(S.chips).length;
+    if (lc) lc.textContent = 'Leagues: ' + (changed ? changed + ' filtered' : 'all');
     $('[data-clear-filters]').disabled = !(Object.keys(S.chips).length || S.teams.size);
   }
   function applyList() {
@@ -1232,9 +1330,11 @@
         || (rows.length > 0 && shown === 0 && S.teams.size + Object.keys(S.chips).length > 0);
     }
   }
-  function counts() {
-    const ms = D.matches.filter((m) => matchState(m) !== 'hide').length;
-    const es = D.events.filter((e) => eventState(e) !== 'hide').length;
+  function counts() { // a copy in a person's or team's column counts once, as the item it shows
+    const shown = D.matches.filter((m) => matchState(m) !== 'hide');
+    const once = (list) => new Set(list.map((m) => m.copyOf || mkey(m)));
+    const ms = once(shown.filter((m) => !(m.copyOf || '').startsWith('event:'))).size;
+    const es = once(shown.filter((m) => (m.copyOf || '').startsWith('event:'))).size + D.events.filter((e) => eventState(e) !== 'hide').length;
     $('[data-count]').textContent = ms + ' match' + (ms === 1 ? '' : 'es') + ' · ' + es + ' calendar item' + (es === 1 ? '' : 's') + ' shown';
   }
   function setLevel(level) { S.level = level; renderAll(); }
@@ -1249,12 +1349,21 @@
     refreshSel(); syncUrl();
   }
 
+  /* Show by Team takes its columns from the filters: the server builds them again. */
+  function filtered() {
+    if (D.by === 'team') { syncUrl(); reload(); } else renderAll();
+  }
   function clearFilters(includeDay) {
     S.chips = {}; S.teams.clear(); S.hideOthers = false;
     if (includeDay === true) { S.day = 'tour'; syncDayTabs(); }
     $$('[data-team]').forEach((b) => { b.checked = false; }); $('[data-hide-others]').checked = false;
     const tl = $('.cal2-teambox [data-picklist]'); if (tl && tl.picklist) tl.picklist.refresh();
-    renderAll();
+    filtered();
+  }
+  /* The placed matches and runs of the selection that may be taken off the calendar. */
+  const unplaceable = () => selection().filter((s) => (s.kind === 'match' || s.kind === 'run') && s.item.edit && s.item.day);
+  async function unplaceSelected() {
+    for (const s of unplaceable()) if (!(await unplace(s.item))) break;
   }
 
   function wire() {
@@ -1264,14 +1373,14 @@
     $$('[data-chip]').forEach((b) => b.addEventListener('click', () => {
       const k = b.dataset.chip, n = { show: 'grey', grey: 'hide', hide: 'show' }[chip(k)];
       if (n === 'show') delete S.chips[k]; else S.chips[k] = n;
-      renderAll();
+      filtered();
     }));
     const teamList = $('.cal2-teambox [data-picklist]');
     if (teamList) teamList.addEventListener('picklist:change', (e) => {
       S.teams.clear(); e.detail.values.forEach((v) => S.teams.add(+v));
-      renderAll();
+      filtered();
     });
-    $('[data-hide-others]').addEventListener('change', (e) => { S.hideOthers = e.target.checked; renderAll(); });
+    $('[data-hide-others]').addEventListener('change', (e) => { S.hideOthers = e.target.checked; filtered(); });
     $('[data-clear-filters]').addEventListener('click', clearFilters);
     $('[data-select-all]').addEventListener('click', () => {
       const keys = selectable();
@@ -1281,7 +1390,7 @@
     $('[data-select-area]').addEventListener('click', () => { if (S.paint) setPaint(false); setArea(!S.area); });
     const paintBtn = $('[data-paint-btn]');
     if (paintBtn) {
-      if (!D.canPaint) { paintBtn.hidden = true; $('[data-paint-hint]').hidden = true; }
+      if (!D.canPaint) paintBtn.hidden = true;
       else {
         paintBtn.addEventListener('click', () => setPaint(!S.paint));
         $$('[data-hours-mode]').forEach((b) => b.addEventListener('click', () => {
@@ -1294,6 +1403,18 @@
       }
     }
     $('[data-shift-btn]').addEventListener('click', openShift);
+    $('[data-unplace-btn]').addEventListener('click', unplaceSelected);
+    $('[data-sel-clear]').addEventListener('click', () => { S.sel.clear(); refreshSel(); });
+    $$('[data-by-btn]').forEach((b) => b.addEventListener('click', () => { // Show by: the server builds other columns
+      const p = new URLSearchParams(location.search);
+      for (const key of BY_KEYS.people) p.delete(key);
+      if (b.dataset.byBtn !== 'location') p.set('by', b.dataset.byBtn);
+      location.search = p.toString();
+    }));
+    // One drop-down open at a time; a click elsewhere closes it.
+    const drops = $$('[data-drop]');
+    drops.forEach((d) => d.addEventListener('toggle', () => { if (d.open) drops.forEach((o) => { if (o !== d) o.open = false; }); }));
+    document.addEventListener('click', (e) => drops.forEach((d) => { if (d.open && !d.contains(e.target)) d.open = false; }));
     const remBtn = $('[data-rem-btn]');
     if (remBtn) {
       remBtn.addEventListener('click', () => remToggle(!REM.open));

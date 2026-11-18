@@ -1062,10 +1062,16 @@ class RescueRunOverviewView(CapabilityRequiredMixin, StageScopedMixin, TemplateV
         paginator = Paginator(runs, self.paginate_by)
         page = paginator.get_page(self.request.GET.get("page"))
         blocks = KIND.blocks(page.object_list)
+        from core import people
+
+        seated = people.run_people(self.tournament, [run.pk for run in page.object_list])
         for run in page.object_list:
             clearance = blocks.get(run.pk, [None])[0]
             run.inspection_pill = (
                 None if clearance is None else ("blocked" if clearance.blocked else "not inspected")
+            )
+            run.judges = ", ".join(
+                person.name for role, person in seated.get(run.pk, []) if role == people.JUDGE
             )
 
         ctx.update(

@@ -1,13 +1,14 @@
 """The tournament calendar page (#370, #553) and painting the locations' hours on it.
 
 The page is the calendar component (``core.calendar_component``) over the data of
-``core.calendar_page``; this view only adds the wizard's Breaks panel and the ``?tables=``
-slice of the Fields pages.
+``core.calendar_page``; this view adds Show by (``?by=location|people|team``), the wizard's
+Breaks panel and the ``?tables=`` slice of the Fields pages.
 """
 
 import datetime
 import json
 import zoneinfo
+from urllib.parse import urlencode
 
 from auditlog.models import LogEntry
 from django.contrib import messages
@@ -19,16 +20,64 @@ from django.views import View
 from django.views.generic import TemplateView
 
 from core import breaks_setup, wizard
+from core import referee_calendar as rc
 from core.archive_views import TournamentLockedPostMixin
 from core.audit import created_changes, log_bulk
 from core.availability import diff, paint
 from core.calendar_component import Slice, app_page_context
+from core.calendar_filters import parse
+from core.calendar_page import build_calendar_data, team_view
 from core.forms.calendar import RESTORE, CalendarPaintForm
 from core.hours import TournamentHours, tournament_days
 from core.mixins import CapabilityRequiredMixin
 from core.models import Field
 from core.nav import safe_next_url
-from core.roles import Cap
+from core.roles import Cap, Sport
+
+#: Show by: the columns of the calendar.
+SHOW_BY = ("location", "people", "team")
+
+
+def show_by(tournament, staff, get) -> tuple[dict, dict, dict]:
+    """``(data, list data, context)`` of the calendar for ``?by=`` in ``get``. Location is the
+    page's own data; People (``core.referee_calendar``) and Team (``core.calendar_page``) show
+    the same items in other columns, read only, while the list keeps the items once each."""
+    by = get.get("by") if get.get("by") in SHOW_BY else "location"
+    base = build_calendar_data(tournament, staff)
+    extra = {"by": by}
+    if by == "location":
+        return base, base, extra
+    if by == "team":
+        data = team_view(base, parse(get))
+        return data, base, extra
+    params = rc.params(tournament, get)
+    query = [("by", "people"), ("mode", rc.MODE_PER)]
+    query += [("league", pk) for pk in params["league_ids"]]
+    if params["experience"] != "any":
+        query.append(("experience", params["experience"]))
+    slug = {"slug": tournament.slug}
+    may = Cap.REFEREES_MANAGE in staff.caps(None, Sport.SOCCER) and not tournament.is_archived
+    data = rc.build_data(
+        tournament,
+        staff,
+        base=base,
+        may_paint=may,
+        per_url=reverse("tournament:calendar", kwargs=slug) + "?" + urlencode(query),
+        **params,
+    )
+    data["urls"] = {
+        **data["urls"],
+        "paint": reverse("tournament:calendar_referees_paint", kwargs=slug),
+    }
+    extra.update(
+        params=params,
+        referee_groups=rc.referee_choices(tournament),
+        referee_selected=params["only"] or [],
+        league_choices=list(tournament.leagues.order_by("order", "abbrev")),
+        experience_choices=rc.EXPERIENCE_CHOICES,
+    )
+    # The count view lists its blocks; per person, the list keeps each item once.
+    return data, data if params["mode"] == rc.MODE_COUNT else base, extra
 
 
 def may_write_field(staff, field, tournament) -> bool:
@@ -66,15 +115,19 @@ class CalendarView(CapabilityRequiredMixin, TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         in_wizard = wizard.on_step(self.request, self.tournament, "breaks")
+        data, list_data, extra = show_by(self.tournament, self.staff, self.request.GET)
         ctx.update(
             app_page_context(
                 self.tournament,
                 self.staff,
                 self.request.GET,
                 self.request.get_full_path(),
+                data=data,
+                list_data=list_data,
                 compact=in_wizard,
                 slice=self.table_slice(),
-            )
+            ),
+            **extra,
         )
         if in_wizard and Cap.TOURNAMENT_SETTINGS in self.staff.caps(None):
             ctx["breaks_lines"] = breaks_setup.lines(self.tournament)
