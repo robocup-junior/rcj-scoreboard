@@ -66,10 +66,10 @@ def test_private_tournament_404s_and_leaks_nothing(client, tournament, stage):
     assert tournament.name.encode() not in response.content
 
 
-def test_private_tournament_visible_to_signed_in_accounts(client_for, tournament, stage):
+def test_private_tournament_visible_to_its_people_only(client_for, tournament, stage):
     MatchFactory(stage=stage, home_team=TeamFactory(league=stage.league, name="Signed In"))
-    assert_access(client_for, schedule_url(tournament), anon=404, viewer=200, scorer=200)
-    assert "Signed In" in get_html(client_for("viewer"), schedule_url(tournament))
+    assert_access(client_for, schedule_url(tournament), anon=404, viewer=404, scorer=200)
+    assert "Signed In" in get_html(client_for("scorer"), schedule_url(tournament))
 
 
 @pytest.mark.audit_unlogged("test setup: a reported result skips the write path")

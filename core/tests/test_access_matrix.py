@@ -504,8 +504,8 @@ CAPABILITIES = {
 }
 
 
-# Pages anyone who may see the tournament opens: a visitor on a public one, any signed-in
-# account on a private one. Must match the views built on PublicOrMemberMixin, both ways.
+# Pages anyone who may see the tournament opens: anyone on a public one, a person linked to a
+# private one (Caller.sees). Must match the views built on PublicOrMemberMixin, both ways.
 PUBLIC = frozenset(
     {
         "tournament:dashboard",
@@ -878,6 +878,14 @@ class Caller:
     assigned_referee: bool = False
     site_admin: bool = False
     any_region_admin: bool = False
+
+    def sees(self, public: bool) -> bool:
+        """Whether the tournament shows: public, or the caller is linked to it (a seat, a
+        reviewer row or a referee record); admin rights elsewhere are no link."""
+        if public:
+            return True
+        linked = self.everything or self.roles or self.reviewer_rows or self.soccer_reviewer_rows
+        return not self.anonymous and bool(linked or self.referee_linked)
 
     def caps(self, sport: str | None) -> frozenset[Cap]:
         """Capabilities in a league of ``sport`` (``None``: anywhere in the tournament)."""
@@ -1334,7 +1342,7 @@ def _gate_outcome(
         if caller.everything or VIEW_AS_TEAM_CAPS & caller.caps(sport):
             return Outcome.ALLOW
         return Outcome.NOT_FOUND
-    if caller.anonymous and not public:
+    if not caller.sees(public):
         return Outcome.NOT_FOUND
     if klass == "public":
         inline = PUBLIC_POST.get(route.name) if method != "GET" else None
@@ -1532,7 +1540,7 @@ _WRONG_ABBREV_HANDLER_STATUS = {
 
 def _wrong_abbrev_expected(route, caller, method, *, public, sport):
     """Exact gate denial, otherwise the independently reviewed handler response."""
-    if caller.anonymous and not public:
+    if not caller.sees(public):
         return Outcome.NOT_FOUND
     if route.name in PUBLIC:
         return _WRONG_ABBREV_HANDLER_STATUS.get(route.name, {}).get(method, 404)

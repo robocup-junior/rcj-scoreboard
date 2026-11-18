@@ -88,11 +88,9 @@ class TestAccess:
         response = client.get(url)
         assert response["Location"] == f"{reverse('accounts:login')}?next={quote(url)}"
 
-    def test_private_tournament_is_hidden_and_closed(self, client_for, tournament):
-        # Outsiders cannot tell it exists; members see that requests are closed.
+    def test_private_tournament_is_hidden_from_strangers(self, client_for, tournament):
+        # Outsiders, signed in or not, cannot tell it exists.
         assert_access(client_for, _url(tournament), anon=404, viewer=404, referee=302, host=404)
-        response = client_for("viewer").get(_url(tournament))
-        assert b"not taking volunteer requests" in response.content
 
     @pytest.mark.parametrize("state", ["setting_off", "archived"])
     @pytest.mark.parametrize("method", ["get", "post"])
@@ -369,7 +367,7 @@ class TestDecide:
             method="post",
             data={"action": "deny"},
             anon=404,
-            viewer=403,
+            viewer=404,
             referee=302,  # Q11: referees decide too
             scorer=403,
             host=302,
@@ -849,7 +847,7 @@ class TestWhoMayDecide:
     )
     def test_roles(self, tournament, pending, role, allowed):
         response = self._as(tournament, role).post(_decide_url(pending), {"action": "approve"})
-        assert response.status_code == (302 if allowed else 403)
+        assert response.status_code == (302 if allowed else 404 if role == "viewer" else 403)
         pending.refresh_from_db()
         assert (pending.status == "approved") is allowed
 
@@ -876,7 +874,7 @@ class TestWhoMayDecide:
     def test_a_volunteer_of_another_tournament_may_not(self, tournament, pending):
         other = TournamentFactory()
         client = self._as(other, volunteer=True)
-        assert client.post(_decide_url(pending), {"action": "approve"}).status_code == 403
+        assert client.post(_decide_url(pending), {"action": "approve"}).status_code == 404
 
     def test_nobody_decides_their_own_request(self, tournament, pending):
         Volunteer.objects.create(

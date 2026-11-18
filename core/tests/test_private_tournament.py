@@ -1,10 +1,19 @@
-"""A private tournament is "login required": any signed-in account sees its public pages."""
+"""A private tournament shows only to the people linked to it; to anyone else it is a 404."""
 
 import pytest
 from django.urls import reverse
 
-from core.models import League, StaffGrant
-from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, UserFactory
+from core.models import League, StaffGrant, TeamContact
+from core.tests.factories import (
+    LeagueFactory,
+    StageFactory,
+    TeamFactory,
+    UserFactory,
+    VolunteerFactory,
+    VolunteerRequestFactory,
+)
+from documents.tests.factories import ReviewerFactory
+from soccer.tests.factories import RefereeFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -17,9 +26,9 @@ def world(tournament):
     rescue = LeagueFactory(
         tournament=tournament, abbrev="RL", name="Rescue Line", league_type=League.Type.RESCUE
     )
-    TeamFactory(league=soccer)
+    team = TeamFactory(league=soccer)
     StageFactory(league=soccer)
-    return {"slug": tournament.slug, "soccer": soccer, "rescue": rescue}
+    return {"slug": tournament.slug, "soccer": soccer, "rescue": rescue, "team": team}
 
 
 def _public_urls(world):
@@ -53,7 +62,19 @@ def test_anonymous_gets_not_found_everywhere(client, world):
         assert client.get(url).status_code == 404, url
 
 
-def test_signed_in_account_without_a_role_sees_every_public_page(client, world, tournament):
+def test_signed_in_account_without_a_link_gets_not_found_and_no_home_entry(
+    client, world, tournament
+):
+    client.force_login(UserFactory())
+
+    for url in [*_public_urls(world), *_internal_urls(world)]:
+        assert client.get(url).status_code == 404, url
+    assert tournament.name not in client.get("/").content.decode()
+
+
+def test_public_tournament_shows_to_every_signed_in_account(client, world, tournament):
+    tournament.is_public = True
+    tournament.save(update_fields=["is_public"])
     client.force_login(UserFactory())
 
     for url in _public_urls(world):
@@ -61,19 +82,40 @@ def test_signed_in_account_without_a_role_sees_every_public_page(client, world, 
     assert tournament.name in client.get("/").content.decode()
 
 
-def test_signed_in_account_without_a_role_is_refused_the_internal_pages(client, world):
-    client.force_login(UserFactory())
+LINKS = {
+    "committee": lambda w, user: StaffGrant.objects.create(
+        user=user, tournament=w["soccer"].tournament, role="soccer.committee"
+    ),
+    "judge": lambda w, user: StaffGrant.objects.create(
+        user=user, tournament=w["soccer"].tournament, role="rescue.judge"
+    ),
+    "reviewer": lambda w, user: ReviewerFactory(user=user, league=w["rescue"]),
+    "referee": lambda w, user: RefereeFactory(tournament=w["soccer"].tournament, user=user),
+    "team contact": lambda w, user: TeamContact.objects.create(
+        team=w["team"], email=user.email, kind="mentor"
+    ),
+    "volunteer": lambda w, user: VolunteerFactory(tournament=w["soccer"].tournament, user=user),
+    "pending request": lambda w, user: VolunteerRequestFactory(
+        tournament=w["soccer"].tournament, user=user
+    ),
+}
 
-    for url in _internal_urls(world):
-        assert client.get(url).status_code == 403, url
+
+@pytest.mark.parametrize("link", LINKS)
+def test_linked_person_sees_the_private_tournament(client, world, tournament, link):
+    user = UserFactory()
+    LINKS[link](world, user)
+    client.force_login(user)
+
+    for url in _public_urls(world):
+        assert client.get(url).status_code == 200, url
+    assert tournament.name in client.get("/").content.decode()
 
 
-def test_judge_keeps_the_public_pages_of_a_private_tournament(client, world, tournament):
+def test_judge_is_refused_the_internal_pages_of_a_private_tournament(client, world, tournament):
     judge = UserFactory()
     StaffGrant.objects.create(user=judge, tournament=tournament, role="rescue.judge")
     client.force_login(judge)
 
-    for url in _public_urls(world):
-        assert client.get(url).status_code == 200, url
     for url in _internal_urls(world):
         assert client.get(url).status_code == 403, url

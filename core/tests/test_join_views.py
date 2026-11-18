@@ -354,7 +354,7 @@ class TestJoinLinkActions:
             method="post",
             data={"action": "create", "label": "Referees"},
             anon=404,
-            viewer=403,
+            viewer=404,
             referee=403,
             scorer=403,
             host=302,

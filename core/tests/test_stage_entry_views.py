@@ -92,7 +92,7 @@ def test_host_only_endpoints(client_for, public_tournament, entry, name, method,
 
 
 def test_list_visibility(client_for, entry):
-    assert_access(client_for, _url("entry_list", entry.stage), anon=404, viewer=200, scorer=200)
+    assert_access(client_for, _url("entry_list", entry.stage), anon=404, viewer=404, scorer=200)
 
 
 @pytest.mark.parametrize(("role", "chrome"), [("anon", False), ("scorer", False), ("host", True)])
