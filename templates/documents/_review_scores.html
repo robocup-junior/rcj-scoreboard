@@ -1,17 +1,17 @@
 {% load document_tags %}
 {# The scores pane of a review form (``review_form.js``): a score bar per rubric question, a comment per block and an overall comment. #}
-{# Needs save_url, submit_url, questions, review, tournament and (optional) version_id. #}
+{# Needs save_url, submit_url, questions, review, tournament and (optional) version_id; optional wording: empty_text (no questions) and submit_title (the Submit pop-up). #}
 <div class="panel">
   <div class="panel-body">
     <label class="form-check form-switch d-flex justify-content-end gap-2 small muted mb-2">
       <input class="form-check-input" type="checkbox" role="switch" data-show-ranges checked>
       <span class="form-check-label">Show all range descriptions</span>
     </label>
-    <form{% if not review.submitted_at and not tournament.is_archived %} data-review-form data-save-url="{{ save_url }}" data-submit-url="{{ submit_url }}" data-version="{{ version_id }}"{% endif %} onsubmit="return false">
+    <form{% if not review.submitted_at and not tournament.is_archived %} data-review-form data-save-url="{{ save_url }}" data-submit-url="{{ submit_url }}" data-version="{{ version_id }}"{% if submit_title %} data-submit-title="{{ submit_title }}"{% endif %}{% endif %} onsubmit="return false">
       <fieldset class="border-0 p-0 m-0"{% if review.submitted_at or tournament.is_archived %} disabled{% endif %}>
       {% if not questions %}
         <div class="panel-empty">
-          This league has no review blocks configured yet.
+          {{ empty_text|default:"This league has no review blocks configured yet." }}
         </div>
       {% endif %}
       {% regroup questions by block as block_groups %}

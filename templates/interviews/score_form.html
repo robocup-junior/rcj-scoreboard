@@ -41,7 +41,7 @@
     {% endif %}
   </div>
 {% endif %}
-{% include "documents/_review_scores.html" with save_url=save_url submit_url=submit_url version_id="" %}
+{% include "documents/_review_scores.html" with save_url=save_url submit_url=submit_url version_id="" empty_text="This interview has no rubric yet." submit_title="Submit this interview score?" %}
 <div class="review-bar" data-review-bar>
   <span class="review-nav">
     {% if prev_url %}<a class="btn" href="{{ prev_url }}" rel="prev">Previous team</a>{% else %}<button type="button" class="btn" disabled>Previous team</button>{% endif %}

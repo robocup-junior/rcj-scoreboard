@@ -99,8 +99,8 @@
     return scale.indexOf(n) !== -1 ? n : null;
   }
 
-  /** What the Submit pop-up says. o: {missing: [{title, block_title}], progress: {scored, total}}
-   * -> {title, body, lines, action, cancel, blocked} */
+  /** What the Submit pop-up says. o: {missing: [{title, block_title}], progress: {scored, total},
+   * title (optional, the page's data-submit-title)} -> {title, body, lines, action, cancel, blocked} */
   function submitDialog(o) {
     if (o.missing.length) {
       return {
@@ -117,7 +117,7 @@
       };
     }
     return {
-      title: "Submit this review?",
+      title: o.title || "Submit this review?",
       body: ["An organizer can reopen it if you need a change."],
       lines: [],
       action: "Submit",
@@ -390,7 +390,7 @@
 
     // Asks with the pop-up; resolves true when the reviewer confirms (never when blocked).
     function askSubmit(missing) {
-      var ui = submitDialog({ missing: missing, progress: progress() });
+      var ui = submitDialog({ missing: missing, progress: progress(), title: form.dataset.submitTitle });
       var ask = root.rcj.dialog.ask({
         title: ui.title, body: ui.body, lines: ui.lines, action: ui.action, cancel: ui.cancel,
         tone: ui.blocked ? "red" : undefined, modal: true, actionDisabled: ui.blocked,
