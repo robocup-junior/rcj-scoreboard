@@ -20,12 +20,12 @@ from django.urls import reverse
 
 from core import calendar_feed
 from core.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
-from core.models import Field
+from core.models import OTHER_TABLE_TYPE, Field
 from core.numbering import natural_name_key
 from core.roles import Cap
 from core.team_event_models import TeamEvent
 
-#: Disciplines in the order they are listed everywhere (Rescue, OnStage, Soccer).
+#: Disciplines in the order they are listed everywhere (``TeamEvent.Discipline``).
 DISCIPLINES = [(value, label) for value, label in TeamEvent.Discipline.choices]
 DEFAULT_FROM = DEFAULT_DAY_START.hour * 60
 DEFAULT_TO = DEFAULT_DAY_END.hour * 60
@@ -123,14 +123,21 @@ class CalendarData:
 
         hours = self._hours()
         out = []
-        rescue_shown = any(lg.league_type == "rescue" for lg in self.visible)
+        # A location serving no league serves every league of its group: shown when the caller
+        # sees one of them, or may set its hours (before any league of its group exists). A
+        # group no league plays in (rooms) is shown to everyone.
+        sport_groups = set(Field.LEAGUE_GROUPS.values())
+        shown_groups = {Field.group_for(lg) for lg in self.visible}
         for field in self._fields:
             served = [lg.pk for lg in field.leagues.all()]
+            may_paint = None
             if field.pk not in holding:
                 if served and not set(served) & self.visible_ids:
                     continue
-                if field.group == Field.Group.RESCUE and not rescue_shown:
-                    continue
+                if not served and field.group in sport_groups and field.group not in shown_groups:
+                    may_paint = paintable(field)
+                    if not may_paint:
+                        continue
             windows = defaultdict(list)
             for day in self.days:
                 spans = hours.windows(field, day)
@@ -149,14 +156,14 @@ class CalendarData:
                     "groupLabel": field.get_group_display(),
                     "badge": (
                         field.get_table_type_display()
-                        if field.group == Field.Group.SOCCER and field.table_type != "other"
+                        if field.table_type != OTHER_TABLE_TYPE
                         else ""
                     ),
                     "test": bool(getattr(field, "is_test", False)),
                     "leagues": served,
                     "windows": dict(windows),
                     # Painting playing times (W-11): the page may offer it for this table.
-                    "paintable": paintable(field),
+                    "paintable": paintable(field) if may_paint is None else may_paint,
                     "digest": hours.digest(field),
                 }
             )
@@ -201,27 +208,6 @@ class CalendarData:
         last = min(1440, -(-high // 60) * 60)
         return first, max(last, first + 60)
 
-    def stages(self):
-        from core.models import Stage
-
-        out = []
-        for stage in Stage.objects.filter(league__in=self.visible).select_related("league"):
-            if stage.league.league_type != "soccer" or Cap.SCHEDULE_EDIT not in self.staff.caps(
-                stage.league
-            ):
-                continue
-            out.append(
-                {
-                    "id": stage.pk,
-                    "name": stage.name,
-                    "league": stage.league_id,
-                    "ripple": self._url(
-                        "soccer:stage_ripple", abbrev=stage.league.abbrev, pk=stage.pk
-                    ),
-                }
-            )
-        return out
-
     def urls(self):
         return {
             "data": self._url("tournament:calendar_data"),
@@ -243,9 +229,8 @@ class CalendarData:
             "moveColumn": self._url("tournament:calendar_move_column"),
         }
 
-    def feed(self) -> dict[str, list[dict]]:
-        """``{provider key: items}`` from every registered provider (``core.calendar_feed``)."""
-        ctx = calendar_feed.FeedContext(
+    def context(self) -> calendar_feed.FeedContext:
+        return calendar_feed.FeedContext(
             tournament=self.tournament,
             staff=self.staff,
             visible_leagues=self.visible,
@@ -253,12 +238,13 @@ class CalendarData:
             locations=self._fields_raw,
             days=self.days,
         )
-        return {provider.key: provider.items(ctx) for provider in calendar_feed.providers()}
 
     def build(self) -> dict:
         self._load_fields()
         leagues = self.leagues()
-        feed = self.feed()
+        ctx = self.context()
+        # ``{provider key: items}`` from every registered provider (``core.calendar_feed``).
+        feed = {provider.key: provider.items(ctx) for provider in calendar_feed.providers()}
         events = feed.pop("event", [])
         tables = self.tables(
             holding={pk for e in events for pk in [*e["held"], e["table"]] if pk is not None}
@@ -294,7 +280,7 @@ class CalendarData:
             "matches": placed,
             "unplaced": unplaced,
             "events": events,
-            "stages": self.stages(),
+            "stages": calendar_feed.stages(ctx),
             "canAdd": can_add and not self.tournament.is_archived,
             "canPaint": any(t["paintable"] for t in tables),
             "urls": self.urls(),

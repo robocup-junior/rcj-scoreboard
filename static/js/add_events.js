@@ -138,32 +138,15 @@
   form.addEventListener('change', (e) => { if (e.target && e.target.name === 'categories') { fromLines(); presetFromCategory(); } });
   fromLines();
 
-  /* People (#553): the seats of the first category show (the others are off and not sent);
-   * an "Add person" row lists the people holding the role it names. */
+  /* People (#553): one pick list per role; each role says how many people the first ticked
+   * category needs ("needs 2"). */
   const people = $('[data-people]');
-  function syncSeats() {
-    if (!people) return;
+  function syncNeeds() {
     const k = kindValue();
-    for (const block of $$('[data-people-for]', people)) {
-      const on = block.dataset.peopleFor === k;
-      block.hidden = !on;
-      for (const el of block.querySelectorAll('input, select')) el.disabled = !on;
+    for (const role of $$('[data-people-role]', people)) {
+      const n = JSON.parse(role.dataset.needs || '{}')[k];
+      $('[data-need-hint]', role).textContent = n ? 'needs ' + n : '';
     }
   }
-  function syncRow(row) {
-    const role = row.querySelector('[name="person_role"]').value, pick = row.querySelector('[name="person"]');
-    for (const o of pick.options) if (o.value) o.hidden = !!role && !(o.dataset.roles || '').split(' ').includes(role);
-    if (pick.selectedOptions[0] && pick.selectedOptions[0].hidden) pick.value = '';
-  }
-  if (people) {
-    form.addEventListener('change', (e) => { if (e.target && e.target.name === 'categories') syncSeats(); });
-    people.addEventListener('change', (e) => { const row = e.target.closest('[data-person-row]'); if (row && e.target.name === 'person_role') syncRow(row); });
-    $$('[data-person-row]', people).forEach(syncRow);
-    const add = $('[data-people-add]', people);
-    if (add) add.addEventListener('click', () => {
-      const rows = $$('[data-person-row]', people), copy = rows[rows.length - 1].cloneNode(true);
-      for (const s of copy.querySelectorAll('select')) s.value = '';
-      $('[data-people-extra]', people).append(copy); syncRow(copy);
-    });
-  }
+  if (people) form.addEventListener('change', (e) => { if (e.target && e.target.name === 'categories') syncNeeds(); });
 })();

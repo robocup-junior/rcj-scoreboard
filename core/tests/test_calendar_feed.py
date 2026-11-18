@@ -1,12 +1,17 @@
 """One feed for the calendar (#553): soccer's matches, rescue's runs and the calendar items come
 from their providers into one dataset; the classic page and its slot list are gone."""
 
+import datetime
 import re
 import zoneinfo
 
 import pytest
+from django.core.exceptions import ImproperlyConfigured
+from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
 from django.urls import reverse
 
+from core import calendar_feed
 from core.calendar_page import build_calendar_data
 from core.mixins import staff_snapshot
 from core.models import EventCategory, TeamEvent
@@ -92,12 +97,28 @@ def test_a_caller_without_staff_rights_gets_no_names(tournament, world):
 
 @pytest.mark.parametrize("query", ["classic=1", "pick=5", "classic=1&view=day&pick=5"])
 def test_the_old_classic_and_pick_links_open_the_calendar(host_client, tournament, world, query):
-    response = host_client.get(_url("calendar", tournament) + "?" + query)
-    assert response.status_code == 200
-    assert response.templates[0].name == "calendar/app.html"
-    html = response.content.decode()
-    assert 'id="cal-data"' in html
-    assert "Free slot" not in html and "Slots for" not in html
+    match, run, _interview = world
+    plain = host_client.get(_url("calendar", tournament))
+    old = host_client.get(_url("calendar", tournament) + "?" + query)
+    assert old.status_code == 200
+    assert old.context["data"] == plain.context["data"]  # the same calendar, nothing picked
+    shown = {(m["kind"], m["id"]) for m in old.context["data"]["matches"]}
+    assert {("match", match.pk), ("run", run.pk)} <= shown
+
+
+def test_a_second_keeper_of_a_league_types_grid_is_refused(host_client, tournament, world):
+    class Rival:
+        key = "rival"
+        grid_league_types = ("soccer",)
+
+        def items(self, ctx):
+            return []
+
+    with pytest.raises(ImproperlyConfigured):
+        calendar_feed.register(Rival())
+    assert "rival" not in {p.key for p in calendar_feed.providers()}
+    data = host_client.get(_url("calendar_data", tournament)).json()
+    assert all(lg["slot"] >= 1 for lg in data["leagues"])
 
 
 def _calendar_link(client, tournament, match):
@@ -126,3 +147,40 @@ def test_choose_on_the_calendar_opens_the_calendar_on_the_matchs_league_and_day(
     page = host_client.get(_calendar_link(host_client, tournament, waiting).replace("&amp;", "&"))
     assert page.context["day"] == "tour"
     assert page.context["filters"].chip(f"l:{other.pk}") == "hide"
+
+
+def _migrate(targets):
+    executor = MigrationExecutor(connection)
+    executor.loader.build_graph()
+    executor.migrate(targets)
+    return executor.loader.project_state(targets).apps
+
+
+@pytest.mark.django_db(transaction=True)
+def test_the_classic_pages_saved_view_and_league_are_dropped():
+    old = _migrate([("core", "0078_people_roles")])
+    try:
+        Tournament = old.get_model("core", "Tournament")
+        User = old.get_model("core", "User")
+        Pref = old.get_model("core", "UserPreference")
+        day = datetime.date(2030, 3, 14)
+        tournament = Tournament.objects.create(
+            name="T", slug="t-classic", region="germany", start_date=day, end_date=day
+        )
+        host = User.objects.create(email="host@example.test")
+        other = User.objects.create(email="other@example.test")
+        Pref.objects.create(
+            user=host, tournament=tournament, key="calendar", value={"view": "day", "league": "3"}
+        )
+        Pref.objects.create(user=host, tournament=tournament, key="teams", value={"league": "3"})
+        Pref.objects.create(user=other, tournament=tournament, key="calendar", value={"x": "1"})
+
+        new = _migrate([("core", "0079_drop_classic_calendar_filters")])
+
+        left = new.get_model("core", "UserPreference").objects.order_by("user_id", "key")
+        assert list(left.values_list("user_id", "key")) == [
+            (host.pk, "teams"),
+            (other.pk, "calendar"),
+        ]
+    finally:
+        _migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())

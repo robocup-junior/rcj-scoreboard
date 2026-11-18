@@ -43,29 +43,15 @@
       {% with pv=form.people_view %}
       <fieldset class="mb-3" data-people>
         <legend class="h6">People</legend>
-        <p class="text-muted small mb-2">Who runs it. Each seat lists the people holding that role; a seat left empty shows as missing. Staff only: teams and the public never see these names.</p>
+        <p class="text-muted small mb-2">Who runs it. Tick people under the role they have; fewer than the category needs show as missing. Staff only: teams and the public never see these names.</p>
         <input type="hidden" name="people_present" value="1">
-        {% for block in pv.blocks %}
-          <div data-people-for="{{ block.key }}"{% if not block.active %} hidden{% endif %}>
-            {% for seat in block.seats %}
-              <div class="d-flex gap-2 mb-1 align-items-center">
-                <input type="hidden" name="person_role" value="{{ seat.role }}"{% if not block.active %} disabled{% endif %}>
-                <label class="small text-nowrap" style="min-width:8em" for="seat-{{ block.key }}-{{ forloop.counter }}">{{ seat.label }}</label>
-                <select class="form-select form-select-sm" name="person" id="seat-{{ block.key }}-{{ forloop.counter }}"{% if not block.active %} disabled{% endif %}>
-                  <option value="">Nobody yet</option>
-                  {% for p in seat.options %}<option value="{{ p.key }}"{% if p.key == seat.value %} selected{% endif %}>{{ p.name }}</option>{% endfor %}
-                </select>
-              </div>
-            {% endfor %}
-          </div>
-        {% endfor %}
-        <div data-people-extra>
-          {% for row in pv.extras %}
-            {% include "team_events/_person_row.html" with row=row pv=pv %}
-          {% endfor %}
-          {% include "team_events/_person_row.html" with row=None pv=pv %}
-        </div>
-        <button type="button" class="btn btn-sm btn-outline-secondary" data-people-add>Add person</button>
+        {% for r in pv.needed %}{% include "team_events/_people_role.html" %}{% endfor %}
+        {% if pv.more %}
+          <details{% if pv.open_more %} open{% endif %}>
+            <summary class="small">Other roles</summary>
+            {% for r in pv.more %}{% include "team_events/_people_role.html" %}{% endfor %}
+          </details>
+        {% endif %}
       </fieldset>
       {% endwith %}
       <fieldset class="mb-3">

@@ -119,11 +119,11 @@ def _values(data, name) -> list:
 
 
 class _PeopleRows:
-    """The People rows (#553): one picker per seat the first category needs, then "Add person"
-    rows (any role, anyone holding it). Posted as parallel ``person_role`` / ``person`` lists
-    with ``people_present``; an empty seat is allowed and shows as missing. The people picked
-    are named in the audience (they have the item on their schedule) and carry their role
-    (``staff_roles`` in the service data)."""
+    """The People section (#553): one pick list per role, listing the people who hold it; the
+    roles a category needs come first. Posted as ``person`` = ``role|person key`` with
+    ``people_present``; fewer people than a category needs is allowed and shows as missing. The
+    people picked are named in the audience (they have the item on their schedule) and carry
+    their role (``staff_roles`` in the service data)."""
 
     def _setup_people(self, event=None):
         tournament = self.tournament
@@ -161,9 +161,10 @@ class _PeopleRows:
         self.people_role_choices = list(roles.items())
 
     def _posted_people(self) -> list[tuple[str, str]]:
-        return list(
-            zip(_values(self.data, "person_role"), _values(self.data, "person"), strict=False)
-        )
+        """``(role, person key)`` of the ticked ``person`` boxes (``role|key``)."""
+        return [
+            tuple(value.split("|", 1)) for value in _values(self.data, "person") if "|" in value
+        ]
 
     def _clean_people(self):
         if "people_present" not in self.data:
@@ -209,50 +210,42 @@ class _PeopleRows:
         return initial[0] if initial else ""
 
     def people_view(self) -> dict:
-        """What the template draws: a block of seats per category with needs (the first
-        category's shown), the extra rows, the role choices and everyone offered."""
+        """What the template draws: one pick list per role (``person`` = ``role|person key``).
+        ``needed``: the roles a category with needs asks for, the first category's first, with
+        ``needs`` per category (the script shows the count of the first ticked category);
+        ``more``: every other role someone holds, behind "Other roles"."""
         active = self._active_category()
         picked = self._posted_people() if self.is_bound else list(self.people_initial)
-        extras = [(role, key) for role, key in picked if key]
-        blocks = []
-        for key, needs in self.people_needs.items():
-            if not needs:
-                continue
-            seats = []
-            for need in needs:
-                for n in range(need["count"]):
-                    value = ""
-                    if key == active:
-                        for i, (role, person) in enumerate(extras):
-                            if role == need["role"]:
-                                value = person
-                                del extras[i]
-                                break
-                    label = need["label"] if need["count"] == 1 else f"{need['label']} {n + 1}"
-                    seats.append(
-                        {
-                            "role": need["role"],
-                            "label": label,
-                            "options": self.people_offers.get(need["role"], []),
-                            "value": value,
-                        }
-                    )
-            blocks.append({"key": key, "active": key == active, "seats": seats})
-        roles_of: dict[str, list[str]] = {}
-        names = {}
-        for role, offered in self.people_offers.items():
-            for person in offered:
-                roles_of.setdefault(person.key, []).append(role)
-                names[person.key] = person.name
-        everyone = sorted(
-            ({"key": k, "name": names[k], "roles": " ".join(r)} for k, r in roles_of.items()),
-            key=lambda p: (p["name"].lower(), p["key"]),
-        )
+        chosen = {f"{role}|{key}" for role, key in picked if key}
+        labels = dict(self.people_role_choices)
+        needs: dict[str, dict[str, int]] = {}
+        order = sorted(self.people_needs.items(), key=lambda kv: kv[0] != active)
+        for category, category_needs in order:
+            for need in category_needs:
+                needs.setdefault(need["role"], {})[category] = need["count"]
+
+        def role_view(role):
+            choices = [(f"{role}|{p.key}", p.name) for p in self.people_offers.get(role, [])]
+            return {
+                "role": role,
+                "label": labels.get(role) or people.role_label(role),
+                "id": "people-" + (role.replace(".", "-") or "staff"),
+                "needs": json.dumps(needs.get(role, {})),
+                "need_now": needs.get(role, {}).get(active, 0),
+                "choices": choices,
+                "selected": sorted(chosen & {value for value, _name in choices}),
+            }
+
+        needed = [role_view(role) for role in needs]
+        more = [
+            role_view(role)
+            for role, _label in self.people_role_choices
+            if role not in needs and self.people_offers.get(role)
+        ]
         return {
-            "blocks": blocks,
-            "extras": [{"role": role, "value": key} for role, key in extras],
-            "roles": self.people_role_choices,
-            "everyone": everyone,
+            "needed": needed,
+            "more": more,
+            "open_more": any(r["selected"] for r in more),
         }
 
 

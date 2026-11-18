@@ -89,6 +89,7 @@ def test_a_rescue_committee_sees_blocks_but_no_soccer_matches(client_for, tourna
     got = data(client_for("rescue.committee"), tournament)
     assert "Lunch break" in {e["name"] for e in got["events"]}
     assert got["matches"] == [] and got["unplaced"] == []
+    assert "Table 1" not in {t["name"] for t in got["tables"]}
 
 
 def test_edit_links_need_the_edit_capability(client_for, tournament, soccer_day):

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from core import people
 from core.calendar_feed import FeedContext, minutes, register
+from core.models import League, Stage
 from core.roles import Cap
 from soccer.models import Match, ScheduleTemplate, SoccerStageConfig
 from soccer.published import only_what_the_caller_may_see
@@ -53,6 +54,9 @@ def _referees_needed(ctx: FeedContext):
 
 class SoccerFeed:
     key = "match"
+    #: The tournament's schedule settings (kept here) set the slot and anchor of every league,
+    #: whatever its sport: calendar items snap to the selected league's grid.
+    grid_league_types = tuple(League.Type.values)
 
     def grid(self, league, opens) -> dict:
         anchors = {}
@@ -64,6 +68,26 @@ class SoccerFeed:
             "slot": max(1, int(league_slot(league).total_seconds() // 60)),
             "anchors": anchors,
         }
+
+    def stages(self, ctx: FeedContext) -> list[dict]:
+        """The soccer stages of the leagues whose schedule the caller edits, with their ripple
+        preview (the Shift dialog)."""
+        leagues = [
+            lg
+            for lg in ctx.visible_leagues
+            if lg.league_type == League.Type.SOCCER and Cap.SCHEDULE_EDIT in ctx.staff.caps(lg)
+        ]
+        if not leagues:
+            return []
+        return [
+            {
+                "id": stage.pk,
+                "name": stage.name,
+                "league": stage.league_id,
+                "ripple": ctx.url("soccer:stage_ripple", abbrev=stage.league.abbrev, pk=stage.pk),
+            }
+            for stage in Stage.objects.filter(league__in=leagues).select_related("league")
+        ]
 
     def items(self, ctx: FeedContext) -> list[dict]:
         rows = (

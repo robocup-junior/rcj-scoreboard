@@ -1,17 +1,16 @@
 """Where the calendar's items come from (#553): one provider per kind of item.
 
-``core.calendar_page`` builds the page from whatever is registered here and knows no sport.
+``core.calendar_page`` builds the page from whatever is registered here and names no sport.
 Each app registers its provider in ``AppConfig.ready()``: soccer's matches (``"match"``),
 rescue's runs (``"run"``), the calendar items (``"event"``, ``core.team_events_feed``).
 
-A provider has a ``key`` and ``items(ctx)``: a list of plain dicts the page's script reads. Every
-item carries ``kind``, ``table`` (the id of the location it is on, or ``None``), ``people``
-(``ctx.people``: empty for a caller who does not see the schedule), ``edit`` and ``token``,
-besides the keys of its own sort. Matches and runs go in the page's ``matches`` (one without a
-``day`` waits in the tray, ``unplaced``); calendar items go in ``events``.
+A provider has a ``key`` and ``items(ctx)``: a list of plain dicts the page's script reads (the
+keys: ``Provider``). Matches and runs go in the page's ``matches`` (one without a ``day`` waits
+in the tray, ``unplaced``); calendar items go in ``events``. ``people`` comes from
+``ctx.people``: empty for a caller who does not see the schedule.
 
-The provider that keeps the schedule settings also answers ``grid(league, opens)``: the league's
-slot and grid anchors (``league_grid``).
+Optional hooks give each league's grid (``league_grid``, one owner per league type) and the
+stages a caller may shift (``stages``).
 """
 
 from __future__ import annotations
@@ -22,6 +21,7 @@ from dataclasses import dataclass
 from functools import cached_property
 from typing import Any, Protocol
 
+from django.core.exceptions import ImproperlyConfigured
 from django.urls import reverse
 
 from core import people
@@ -33,6 +33,8 @@ def minutes(moment: datetime.datetime) -> int:
     return moment.hour * 60 + moment.minute
 
 
+# Frozen with ``cached_property``: the cache writes ``__dict__`` directly, which a frozen
+# dataclass allows; ``slots=True`` would remove ``__dict__`` and break it.
 @dataclass(frozen=True)
 class FeedContext:
     """One caller's view of one tournament, as every provider reads it."""
@@ -75,17 +77,51 @@ class FeedContext:
 
 
 class Provider(Protocol):
+    """A source of calendar items.
+
+    ``items(ctx)``: plain dicts. Every item has ``id``, ``kind``, ``table`` (location id or
+    ``None``), ``people``, ``edit`` and ``token``. A match or a run (any key but ``"event"``) also
+    has ``day`` (ISO date, or ``None`` while it waits in the tray), ``start`` (minutes after local
+    midnight, ``None`` in the tray), ``dur`` (minutes), ``league``, ``stage``, ``code``,
+    ``home``/``away``, ``homeTeam``/``awayTeam``, ``group``/``groupKey``, ``url``, ``version``,
+    ``pending``, ``done``. A calendar item has ``segments`` (``[{"day", "start", "end"}]``),
+    ``held`` and ``locations`` (location ids), ``scope`` and the keys the item card reads.
+
+    Optional hooks:
+
+    - ``grid_league_types`` and ``grid(league, opens)``: the slot and grid anchors of the leagues
+      of those types (``league_grid``). One provider per league type; ``register`` refuses a
+      second.
+    - ``stages(ctx)``: ``[{"id", "name", "league", "ripple"}]``, the stages whose matches the
+      caller may shift together (a ripple preview URL each).
+    """
+
     key: str
 
     def items(self, ctx: FeedContext) -> list[dict]: ...
 
 
 _providers: dict[str, Provider] = {}
+#: League type -> the provider that keeps that league type's grid.
+_grids: dict[str, Provider] = {}
 
 
 def register(provider: Provider) -> None:
-    """Add ``provider``; registering its key again replaces the earlier one."""
+    """Add ``provider``; registering its key again replaces the earlier one. Raises
+    ``ImproperlyConfigured`` when another provider keeps the grid of one of its league types."""
+    owned = tuple(getattr(provider, "grid_league_types", ()))
+    for league_type in owned:
+        owner = _grids.get(league_type)
+        if owner is not None and owner.key != provider.key:
+            raise ImproperlyConfigured(
+                f"The {owner.key!r} calendar provider keeps the grid of {league_type} leagues; "
+                f"{provider.key!r} cannot keep it too."
+            )
+    for league_type in [t for t, p in _grids.items() if p.key == provider.key]:
+        del _grids[league_type]
     _providers[provider.key] = provider
+    for league_type in owned:
+        _grids[league_type] = provider
 
 
 def providers() -> list[Provider]:
@@ -95,9 +131,18 @@ def providers() -> list[Provider]:
 
 def league_grid(league, opens: dict[str, list[datetime.time]]) -> dict:
     """``{"slot": minutes, "anchors": {day: minutes}}`` of ``league``, from the provider that
-    keeps the schedule settings; ``opens`` are the starts of its locations' hours per ISO day."""
-    for provider in providers():
-        grid = getattr(provider, "grid", None)
-        if grid is not None:
-            return grid(league, opens)
-    raise LookupError("No calendar provider keeps the leagues' grid.")
+    keeps its league type's grid; ``opens`` are the starts of its locations' hours per ISO day."""
+    owner = _grids.get(league.league_type)
+    if owner is None:
+        raise LookupError(f"No calendar provider keeps the grid of {league.league_type} leagues.")
+    return owner.grid(league, opens)
+
+
+def stages(ctx: FeedContext) -> list[dict]:
+    """The stages every provider with a ``stages`` hook offers (``Provider``)."""
+    return [
+        stage
+        for provider in providers()
+        if hasattr(provider, "stages")
+        for stage in provider.stages(ctx)
+    ]

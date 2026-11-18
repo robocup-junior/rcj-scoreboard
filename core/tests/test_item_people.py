@@ -52,11 +52,15 @@ def _volunteer(tournament, first, last, role_name=None, **kwargs):
     return volunteer
 
 
-def _seat(html, key, n):
-    """The option names of seat ``n`` of the category ``key`` on the form."""
-    found = re.search(rf'<select[^>]*id="seat-{key}-{n}"[^>]*>(.*?)</select>', html, re.S)
-    assert found, f"no seat {n} for {key}"
-    return re.findall(r"<option[^>]*>([^<]*)</option>", found.group(1))
+def _offered(html, role):
+    """The names the People pick list of ``role`` offers on the form."""
+    ids = re.findall(rf'value="{re.escape(role)}\|[^"]*"[^>]*id="([^"]+)"', html)
+    assert ids, f"no pick list for {role}"
+    return [re.search(rf'for="{i}">([^<]*)<', html).group(1) for i in ids]
+
+
+def _ticked(html, role, key):
+    return re.search(rf'value="{re.escape(role)}\|{key}"[^>]*checked', html) is not None
 
 
 def _need_interviewers(client, tournament, key, count):
@@ -86,8 +90,7 @@ def _add(client, tournament, people, key="presentation", **extra):
             "audience": ["everyone"],
             "items_json": json.dumps([item]),
             "people_present": "1",
-            "person_role": [role for role, _key in people],
-            "person": [person for _role, person in people],
+            "person": [f"{role}|{person}" for role, person in people if person],
             **extra,
         },
     )
@@ -111,9 +114,8 @@ def test_a_category_needing_two_interviewers_offers_two_seats_of_interviewers(
 
     html = host_client.get(_url("team_event_create", tournament) + "?kind=presentation")
     html = html.content.decode()
-    for n in (1, 2):
-        assert _seat(html, "presentation", n) == ["Nobody yet", "Ida Asker"]
-    assert "Interviewer 1" in html and "Interviewer 2" in html
+    assert _offered(html, "interviewer") == ["Ida Asker"]
+    assert re.search(r'id="people-interviewer-label">Interviewer <span[^>]*>needs 2<', html)
 
     response = _add(
         host_client, tournament, [("interviewer", f"user:{ida.user_id}"), ("interviewer", "")]
@@ -157,7 +159,8 @@ def test_an_added_person_keeps_their_role_and_an_edit_frees_the_seat(host_client
 
     edit_url = _url("team_event_edit", tournament, pk=event.pk)
     html = host_client.get(edit_url).content.decode()
-    assert re.search(rf'<option value="user:{ida.user_id}" selected>Ida Asker', html)
+    assert _ticked(html, "interviewer", f"user:{ida.user_id}")
+    assert _ticked(html, "usher", f"user:{usher.user_id}")
 
     day = tournament.start_date.isoformat()
     response = host_client.post(
@@ -170,8 +173,7 @@ def test_an_added_person_keeps_their_role_and_an_edit_frees_the_seat(host_client
                 [{"start": f"{day}T10:00", "end": f"{day}T10:30", "tables": []}]
             ),
             "people_present": "1",
-            "person_role": ["interviewer", "interviewer"],
-            "person": ["", f"user:{ida.user_id}"],
+            "person": [f"interviewer|user:{ida.user_id}"],
         },
     )
     assert response.status_code == 302, response.content.decode()[:2000]
@@ -260,8 +262,7 @@ def _edit(client, tournament, event, people, name="Talk", audience=("everyone",)
             "public_present": "1",
             "public": "1" if event.public else "",
             "people_present": "1",
-            "person_role": [role for role, _key in people],
-            "person": [person for _role, person in people],
+            "person": [f"{role}|{person}" for role, person in people if person],
         },
     )
 
@@ -363,7 +364,7 @@ def test_a_seated_volunteer_whose_role_was_taken_away_stays_seated(host_client, 
     VolunteerAssignment.objects.filter(volunteer=ida).delete()
 
     html = host_client.get(_url("team_event_edit", tournament, pk=event.pk)).content.decode()
-    assert re.search(rf'<option value="user:{ida.user_id}" selected>Ida Asker', html)
+    assert _ticked(html, "interviewer", f"user:{ida.user_id}")
     # Only the name changes: the posted seat is what the page drew.
     assert _edit(host_client, tournament, event, seat, name="Talk 2").status_code == 302
     assert _item(host_client, tournament, "Talk 2")["people"][0]["names"] == ["Ida Asker"]
