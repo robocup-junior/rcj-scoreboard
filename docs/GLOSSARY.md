@@ -64,6 +64,11 @@ How to write a Banned cell:
 | Public | A tick on a calendar item: also shown on the public calendar and the tournament home page. Independent of the publish state. Matches are always public. | - | VIS-2 |
 | Scheduling (Normal, Try to avoid, Avoid) | One three-state value on every calendar item: the scheduler places matches over "Try to avoid" only with a warning and never over "Avoid"; dropping by hand asks "anyway". | - | AUD-3, E |
 | Message type | What sort of message a row in Outgoing messages is (document link, reminder, schedule change e-mail, composed ...); several per message, as tags. | `Mail kind` | C2 1.7, MISC-2 |
+| location group | The headings that group the calendar's columns: Soccer fields, Rescue fields, Rooms, Other locations. | - | calendar ruling 2026-11-18 |
+| people needed | What a calendar item category says it needs: a role and how many. A missing seat shows as an amber `?` on the card and in the People view. | - | calendar ruling 2026-11-18 |
+| Show by | What the calendar's columns are: Location, People or Team. | - | calendar ruling 2026-11-18 |
+| Unplace | Take the selected matches and runs off the calendar; they wait under Matches without a time. | - | calendar ruling 2026-11-18 |
+| Unselect all | Clear the calendar's selection. | - | calendar ruling 2026-11-18 |
 
 ## Naming conflicts still open
 - "Cabinet" and "Shared files": the same thing has an organizer-facing and a team-facing name (MAT-6); the rename to Documents is a separate change.

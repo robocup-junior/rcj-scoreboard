@@ -303,6 +303,16 @@ The **site library page** (`documents:types`, `inspection:library`, site admins 
 
 The review page and the organizer's Open view put the team's document and the scoring column side by side (`templates/documents/review_form.html`, `static/js/review_layout.js`). From 992 px both panes scroll on their own with a draggable divider (arrow keys too); below that a `Document | Scores` tab bar replaces the divider and each tab keeps its scroll. The divider position and the last tab are per person (`localStorage`). A sticky `.review-bar` at the bottom carries previous/next, progress and Submit. Reuse the classes for any other "read a thing, fill a form" page; do not rebuild the split.
 
+### Calendar
+
+One calendar for every sport (`templates/calendar/_component.html`, `static/js/calendar_app.js`).
+
+- **Toolbar**: one row. Rarely used tools sit behind the `⋯` menu. Selection actions (Unplace, Unselect all, ...) appear only while something is selected.
+- **Columns**: "Show by" picks Location, People or Team. By location, columns are grouped under their location group (Soccer fields, Rescue fields, Rooms, Other locations).
+- **Card**: a color bar by kind (match, run, calendar item); time and code; the teams; a people line whose label comes from the data (Referees, Judges, Interviewers ...), with an amber `?` for each missing seat.
+- **Venue-wide calendar items** (lunch, ceremonies) are bands across the columns; their label never covers a card.
+- **Default view**: one day.
+
 ---
 
 ## 4. Buttons
