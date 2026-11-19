@@ -1,6 +1,6 @@
 // "Find your team" on the tournament page: turns the plain team <select> into a type-to-search
-// box. Focusing it lists every team, typing filters, arrows + Enter or the → button open the
-// team. Without JavaScript the select and the → button keep working (GET ?team=<pk>).
+// box. Focusing it lists every team, typing filters, a click or arrows + Enter fill the box with
+// the team; the → button (or Enter on a filled box) opens it. Without JavaScript the select and the → button keep working (GET ?team=<pk>).
 (function () {
   'use strict';
 
@@ -43,10 +43,14 @@
     var active = -1;
     var shown = [];
 
-    function go(team) {
+    function choose(team) {
       select.value = team.pk;
       input.value = team.label;
       close();
+    }
+
+    function go(team) {
+      choose(team);
       form.submit();
     }
 
@@ -88,7 +92,7 @@
           league.textContent = parts.slice(1).join(' · ');
           li.appendChild(league);
         }
-        li.addEventListener('mousedown', function (e) { e.preventDefault(); go(team); });
+        li.addEventListener('mousedown', function (e) { e.preventDefault(); choose(team); });
         list.appendChild(li);
       });
       if (!shown.length) {
@@ -117,7 +121,7 @@
         mark(Math.max(active - 1, 0));
       } else if (e.key === 'Enter') {
         e.preventDefault();
-        if (active >= 0 && shown[active]) go(shown[active]);
+        if (!list.hidden && active >= 0 && shown[active]) choose(shown[active]);
         else if (select.value) form.submit();
       } else if (e.key === 'Escape') {
         close();

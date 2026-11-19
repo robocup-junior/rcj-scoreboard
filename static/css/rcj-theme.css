@@ -2946,7 +2946,8 @@ fieldset:disabled .score-reset { display: none; }
 .team-finder-row { display: flex; gap: 8px; align-items: flex-start; }
 .team-finder-row > .form-select, .team-finder-box { flex: 1; min-width: 0; }
 .team-finder-box { position: relative; }
-.team-finder-go { flex: none; width: 42px; height: 42px; padding: 0; font-size: 20px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
+.team-finder-go { flex: none; width: 42px; height: 42px; padding: 0; line-height: 0; display: inline-flex; align-items: center; justify-content: center; }
+.team-finder-go svg { display: block; flex: none; }
 .team-finder-box .form-control { font-size: 15px; padding: 9px 12px; }
 .team-finder-results {
   list-style: none;

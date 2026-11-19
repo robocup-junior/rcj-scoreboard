@@ -174,7 +174,7 @@
         <option value="">Choose a team</option>
         {% for schedule_team in schedule_teams %}<option value="{{ schedule_team.pk }}">{{ schedule_team.name }} · {{ schedule_team.league.name }}</option>{% endfor %}
       </select>
-      <button class="btn btn-primary team-finder-go" type="submit" aria-label="Open the team's page" title="Open the team's page"><span aria-hidden="true">&rarr;</span></button>
+      <button class="btn btn-primary team-finder-go" type="submit" aria-label="Open the team's page" title="Open the team's page"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10h12M11 5l5 5-5 5"/></svg></button>
     </div>
   </form>
 </div>
