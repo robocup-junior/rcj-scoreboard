@@ -33,7 +33,7 @@
       <div class="sport-league-stages">
         <span class="pill mute">Teams {{ league.team_count }}</span>
         {% for stage in league.nav_stages %}
-          <a class="pill" href="{{ stage.nav_url }}">{{ stage.name }}</a>
+          {% if stage.nav_url %}<a class="pill" href="{{ stage.nav_url }}">{{ stage.name }}</a>{% else %}<span class="pill">{{ stage.name }}</span>{% endif %}
         {% empty %}
           <span class="muted">No stages yet.</span>
         {% endfor %}

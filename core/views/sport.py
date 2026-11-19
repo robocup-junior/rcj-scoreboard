@@ -41,7 +41,7 @@ class SportOverviewView(PublicOrMemberMixin, TemplateView):
             .prefetch_related(STAGES_PREFETCH)
         )
         for league in leagues:
-            link_stages(slug, league, self.staff.caps(league))
+            link_stages(slug, league, self.staff.caps(league), public=self.public_caller)
         sport = SPORTS_BY_KEY[self.sport]
         ctx["sport"] = sport
         caps = self.staff.caps(sport=self.sport)
