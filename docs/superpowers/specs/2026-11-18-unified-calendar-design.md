@@ -58,3 +58,10 @@ One calendar for every sport and league. Matches (soccer), runs (rescue), interv
 - **Calendar item page (add/edit):** redesigned as cards (What; When and where; People; Who it is for), one action row at the bottom left (Save, Cancel, Publish, Cancel the item, Delete), warnings in one box, and a small calendar showing only the item's nearby hours and columns that follows the time as it is edited.
 - **Match page:** "Choose on the calendar" removed; top-right buttons move to the bottom-left action row; sidebar highlights Schedule (not Enter results); same small calendar.
 - **Rescue run page:** new overview like the match page: time, field, map, judge; the team's day as a list; the small calendar; same action row.
+
+## Round 3 (user feedback 2026-11-19, on the demo)
+- **Calendar toolbar:** compact drop-downs (Day incl. Whole tournament, Calendar/List, Show by, Leagues, Teams). The former `⋯` actions become a row of normal buttons (Blocks/Every match, Select all, Select area, Hours…, Publish drafts, Calendar item categories, Calendar links, Default grid size). `⋯` becomes a small info button (eye/"i") holding only help texts and the legend.
+- **Publish:** the button shows a ▾ when it opens a menu; the "Publish selected" pop-up is centred and renders correctly.
+- **Item, run and match pages:** one column of cards. The small calendar sits inside "When and where" (time card on match/run pages); Checks and More below. Dragging in the small calendar updates Day/From/To (add and edit). Multiple times: all placed items show in the small calendar. One slot per team: the standard team pick list (grouped by league, search on top). New items start with no category. Run page: no "Judge this run" button.
+- **Fields & rooms:** same filter design as the calendar; Show is the grouped multi-pick list. From a sport's sidebar: only that sport's fields plus shared rooms/other locations. "Field types" button left of "+ Add fields". Adding fields is its own page with a calendar preview of the new fields.
+- **Field types page:** built-in Soccer 1v1, Soccer 2v2, Line, Maze (not deletable); add row on top; more space before Save / Back.
