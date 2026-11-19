@@ -37,7 +37,8 @@ from core.stage_summary import fixture_summaries
 from core.todo import TodoContext, build_panel, league_todo, next_step, stage_step
 from core.views.ordering import AppendOrderMixin, ReorderMixin
 from rescue.league_provisioning import provision_rescue_league
-from soccer import place_overrides, ranking, standings
+from rescue.ranking import compute_ranking
+from soccer import place_overrides, ranking, run_state, standings
 from soccer.format_suggestions import format_minutes, suggest_formats
 from soccer.models import (
     STAGE_TYPE_SINGLE_ELIM,
@@ -218,8 +219,13 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             ctx.update(self._format_suggestions_context())
         self._add_todo(ctx, todo_ctx, todo_items)
 
-        # Standings panel for the latest stage that has matches.
-        featured = next((s for s in reversed(stages) if s.fixture_summary), None)
+        # The standings panel: for visitors and people below the committee the stage being
+        # played (else the last completed one), published only; for staff the latest stage
+        # that has matches.
+        if ctx["public_view"]:
+            featured = self._public_featured(stages, ctx)
+        else:
+            featured = next((s for s in reversed(stages) if s.fixture_summary), None)
         if featured is not None:
             ctx["featured_stage"] = featured
             if featured.stage_type == STAGE_TYPE_SINGLE_ELIM:
@@ -292,6 +298,34 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
         else:
             ctx["upcoming_total"] = len(public_queue)
         return ctx
+
+    def _public_featured(self, stages, ctx):
+        """The soccer stage whose standings the public league page shows (same publication rule
+        as the Results panel); a rescue league puts its last disclosed ranking in ``ctx``."""
+        if self.league.league_type == League.Type.RESCUE:
+            disclosed_ids = set(
+                self.league.stages.filter(rescue_ranking_config__disclose=True).values_list(
+                    "pk", flat=True
+                )
+            )
+            shown = [s for s in stages if s.pk in disclosed_ids]
+            if shown:
+                stage = shown[-1]
+                rows, _mode, _best_n = compute_ranking(stage, config=stage.rescue_ranking_config)
+                ctx["rescue_featured_stage"] = stage
+                ctx["rescue_featured_rows"] = rows
+            return None
+        published_ids = set(
+            Match.objects.published()
+            .filter(stage__league=self.league, status__in=Match.REPORTED_STATUSES)
+            .values_list("stage_id", flat=True)
+        )
+        shown = [s for s in stages if s.pk in published_ids]
+        current = run_state.current_stage_for_league(self.league)
+        if current is not None and current.pk in published_ids:
+            return next(s for s in shown if s.pk == current.pk)
+        completed = [s for s in shown if s.fixture_summary and s.fixture_summary.is_complete]
+        return completed[-1] if completed else None
 
     def _published_results(self) -> list[tuple[str, str]]:
         """``(label, url)`` of what the committee has published: a soccer stage's standings

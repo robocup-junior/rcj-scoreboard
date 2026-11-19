@@ -160,13 +160,6 @@
     {% if "staff.grant" in nav_caps %}
       <li><span class="dash-task-icon" aria-hidden="true">⚿</span><a href="{% url 'tournament:staff_roles' slug=tournament.slug %}">Volunteer Accounts</a></li>
     {% endif %}
-    {% if nav_is_staff %}
-      <li><span class="dash-task-icon" aria-hidden="true">◎</span><span>
-        <a href="{% url 'tournament:league_list' slug=tournament.slug %}">Leagues</a> ·
-        <a href="{% url 'tournament:team_list_all' slug=tournament.slug %}">Teams</a> ·
-        <a href="{% url 'tournament:referee_list' slug=tournament.slug %}">Referees</a></span>
-        <span class="muted">every page of the tournament</span></li>
-    {% endif %}
   </ul>
 </div>
 {% endif %}

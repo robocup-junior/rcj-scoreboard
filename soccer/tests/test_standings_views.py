@@ -195,16 +195,6 @@ def test_selector_lists_stages_and_marks_current(client, public_tournament, leag
     assert "Playoffs" not in html
 
 
-def test_league_detail_links_to_standings(client, public_tournament, stage):
-    league = stage.league
-    detail = reverse(
-        "tournament:league_detail", kwargs={"slug": public_tournament.slug, "abbrev": league.abbrev}
-    )
-    html = client.get(detail).content.decode()
-    assert leaf_url(league) in html
-    assert stage_url(stage) in html
-
-
 def stage_action_url(name, stage, namespace="tournament"):
     league = stage.league
     return reverse(

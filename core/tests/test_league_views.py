@@ -258,7 +258,6 @@ def test_detail_lists_stages_in_order_with_links(client, public_tournament, leag
         kwargs={"slug": public_tournament.slug, "abbrev": "IR", "pk": groups.pk},
     )
     assert entries_url in body
-    assert _league_url("team_list", league) in body
 
 
 @pytest.mark.parametrize("with_fixtures", [False, True])
@@ -783,11 +782,8 @@ def test_next_swiss_round_is_hidden_from_non_hosts(client_for, swiss_after_round
     assert _next_round_link(stage) not in response.content.decode()
 
 
-@pytest.mark.parametrize(
-    ("role", "url_name"),
-    [("host", "soccer:stage_progress"), ("anon", "soccer:stage_standings")],
-)
-def test_stage_name_links_to_the_stage(client_for, public_tournament, stage, role, url_name):
+def test_stage_name_links_to_the_stage(client_for, public_tournament, stage):
+    role, url_name = "host", "soccer:stage_progress"
     url = reverse(
         url_name,
         kwargs={"slug": public_tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},

@@ -6,8 +6,9 @@ from django.urls import reverse
 from django.views.generic import TemplateView
 
 from core.mixins import LeagueScopedMixin, PublicOrMemberMixin, SoccerStageMixin, StageScopedMixin
-from core.models import Stage
+from core.models import League, Stage
 from core.roles import Cap
+from core.saved_filters import FilterState, count_label, leagues_cleaner
 from soccer import place_overrides, run_state
 from soccer.models import Match
 from soccer.overall_results import final_ranking_context
@@ -99,7 +100,38 @@ def _standings_context(league, stage, caps=frozenset()):
     return context
 
 
-class LeagueStandingsRedirectView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
+class _LeagueSwitchMixin:
+    """The filter bar's league pick list: ticking another soccer league opens its standings."""
+
+    def get(self, request, *args, **kwargs):
+        picked = leagues_cleaner(self.tournament, within=self._soccer_leagues().values("pk"))(
+            ",".join(request.GET.getlist("league"))
+        )
+        other = next((lg for lg in picked or () if lg.pk != self.league.pk), None)
+        if other is not None:
+            return redirect(
+                "soccer:league_standings", slug=self.tournament.slug, abbrev=other.abbrev
+            )
+        return super().get(request, *args, **kwargs)
+
+    def _soccer_leagues(self):
+        return League.objects.filter(
+            tournament=self.tournament, league_type=League.Type.SOCCER
+        ).order_by("order", "abbrev")
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        rows = ctx.get("overall_rows") or ()
+        ctx["standings_leagues"] = list(self._soccer_leagues())
+        ctx["standings_selected"] = [self.league.pk]
+        ctx["state"] = FilterState()
+        ctx["count_label"] = count_label(len(rows), len(rows), "team", filtered=False)
+        return ctx
+
+
+class LeagueStandingsRedirectView(
+    _LeagueSwitchMixin, PublicOrMemberMixin, LeagueScopedMixin, TemplateView
+):
     """Redirect to the league's current stage, or render the empty state when it has none."""
 
     template_name = "soccer/standings/host.html"
@@ -116,7 +148,9 @@ class LeagueStandingsRedirectView(PublicOrMemberMixin, LeagueScopedMixin, Templa
         )
 
 
-class StageStandingsView(PublicOrMemberMixin, SoccerStageMixin, StageScopedMixin, TemplateView):
+class StageStandingsView(
+    _LeagueSwitchMixin, PublicOrMemberMixin, SoccerStageMixin, StageScopedMixin, TemplateView
+):
     template_name = "soccer/standings/host.html"
 
     def get_context_data(self, **kwargs):

@@ -68,3 +68,50 @@ def test_rescue_results_are_the_disclosed_rankings(client, public_tournament):
 def test_committee_keeps_the_workspace(client_for, public_tournament):
     league = LeagueFactory(tournament=public_tournament, abbrev="SO", league_type="soccer")
     assert 'id="league-schedule"' not in _page(client_for("soccer.committee"), league)
+
+
+def test_visitor_sees_the_current_stage_standings_and_no_teams_fields_buttons(
+    client, public_tournament
+):
+    league = LeagueFactory(tournament=public_tournament, abbrev="SO", league_type="soccer")
+    done = StageFactory(league=league, name="Groups", order=1)
+    current = StageFactory(league=league, name="Second round", order=2)
+    report_match(MatchFactory(stage=done), 2, 1)
+    report_match(MatchFactory(stage=current), 3, 0)
+    MatchFactory(stage=current)
+    url = reverse(
+        "tournament:league_detail", kwargs={"slug": public_tournament.slug, "abbrev": "SO"}
+    )
+    html = client.get(url).content.decode()
+
+    panel = html.split('id="league-standings"')[1].split('<div class="meta-row">')[0]
+    assert "Second round" in panel and "Full standings" in panel
+    assert _standings(current) in panel
+    kwargs = {"slug": public_tournament.slug, "abbrev": "SO"}
+    for name in ("tournament:team_list", "tournament:field_list", "soccer:league_standings"):
+        assert reverse(name, kwargs=kwargs) not in html
+
+
+def test_full_standings_league_filter_opens_the_other_league(client, public_tournament):
+    first = LeagueFactory(tournament=public_tournament, abbrev="SO", league_type="soccer")
+    other = LeagueFactory(tournament=public_tournament, abbrev="LW", league_type="soccer")
+    stage = StageFactory(league=other, name="Pool")
+    report_match(MatchFactory(stage=stage), 1, 0)
+    url = reverse(
+        "soccer:league_standings", kwargs={"slug": public_tournament.slug, "abbrev": "SO"}
+    )
+    response = client.get(url, {"league": [first.pk, other.pk]}, follow=True)
+    assert response.redirect_chain[-1][0] == _standings(stage)
+    assert "Pool" in response.content.decode()
+
+
+def test_below_committee_dashboard_has_no_leagues_teams_referees_line(
+    client_for, public_tournament
+):
+    html = (
+        client_for("soccer.scorekeeper")
+        .get(reverse("tournament:dashboard", kwargs={"slug": public_tournament.slug}))
+        .content.decode()
+    )
+    tasks = html.split("data-my-tasks")[1].split("</ul>")[0]
+    assert reverse("tournament:referee_list", kwargs={"slug": public_tournament.slug}) not in tasks

@@ -161,6 +161,47 @@ UNLINKED_FOR_SPORT: dict[tuple[str, str], str] = {
 }
 
 
+# Callers below the committee with a staff role: the Dashboard's "Your tasks here" panel.
+_BELOW_COMMITTEE_STAFF = tuple(
+    f"{caller}-{world}"
+    for caller in (
+        "scorer",
+        "rescue.judge",
+        "rescue.inspector",
+        "rescue.reviewer",
+        "soccer.scorekeeper",
+        "soccer.inspector",
+        "soccer.reviewer",
+        "onstage.judge",
+        "onstage.reviewer",
+        "reviewer_row",
+    )
+    for world in ("public", "private")
+)
+# Everyone who gets the public league page (visitors and people below the committee).
+_PUBLIC_LEAGUE_CALLERS = (
+    "anon-public",
+    "inactive_host-public",
+    "inactive_superuser-public",
+    "foreign_admin-public",
+    "viewer-public",
+    "referee-public",
+    "referee-private",
+    "assigned_referee-public",
+    "assigned_referee-private",
+    *_BELOW_COMMITTEE_STAFF,
+)
+_TEAMS_FIELDS_REMOVED = (
+    _PUBLIC_LEAGUE_CALLERS,
+    "Teams and Fields buttons removed from the public league/dashboard view "
+    "(user decision 2026-11-19)",
+)
+_TASKS_LINE_REMOVED = (
+    _BELOW_COMMITTEE_STAFF,
+    "Leagues · Teams · Referees line removed from the public league/dashboard view "
+    "(user decision 2026-11-19)",
+)
+
 # route name -> (the test ids it is exempt for, the decision). Unlike ``UNLINKED`` this hides the
 # route for the named callers only, so a staff gap on the same route still fails.
 UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
@@ -177,10 +218,20 @@ UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
             "foreign_admin-public",
             "assigned_referee-private",
             "assigned_referee-public",
+            *_BELOW_COMMITTEE_STAFF,
         ),
         "GAP-league_list c (user, 2026-11-07): for visitors and non-staff, the Dashboard's "
-        "Leagues panel is the list; no link is added",
+        "Leagues panel is the list; no link is added. Leagues · Teams · Referees line removed "
+        "from the public league/dashboard view (user decision 2026-11-19)",
     ),
+    "tournament:team_list": _TEAMS_FIELDS_REMOVED,
+    "tournament:team_schedule": _TEAMS_FIELDS_REMOVED,
+    "tournament:field_list": _TEAMS_FIELDS_REMOVED,
+    "tournament:field_detail": _TEAMS_FIELDS_REMOVED,
+    "tournament:field_list_all": _TEAMS_FIELDS_REMOVED,
+    "tournament:team_list_all": _TASKS_LINE_REMOVED,
+    "tournament:referee_detail": _TASKS_LINE_REMOVED,
+    "tournament:referee_matches": _TASKS_LINE_REMOVED,
     "tournament:field_detail_all": (
         (
             "anon-public",

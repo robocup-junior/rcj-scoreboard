@@ -1,0 +1,6 @@
+{# The standings filter bar's control: tick another league to open its standings. Needs standings_leagues and standings_selected. #}
+{% load picklist_tags %}
+<div>
+  <label>League</label>
+  {% picklist "league" standings_leagues|league_choices selected=standings_selected popover="Leagues" id="fbar-league" %}
+</div>
