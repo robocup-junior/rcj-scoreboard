@@ -143,7 +143,7 @@ def test_rows_of_other_tournaments_are_never_reached(tournament, world):
 
 def test_the_live_list_and_the_tree_carry_counts(tournament, world):
     r = aud.resolve(tournament, {**aud.empty(), "disciplines": ["soccer"]})
-    assert r.lines[0].startswith("3 teams (1 members, 2 mentors)") and "2 referees" in r.lines[1]
+    assert r.lines[0].startswith("3 teams (1 member, 2 mentors)") and "2 referees" in r.lines[1]
     tree = aud.tree(tournament)
     assert (
         tree[0]["id"] == "everyone"

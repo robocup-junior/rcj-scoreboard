@@ -389,7 +389,8 @@ def resolve(
 
 def _contact_counts(names_of, counts: dict) -> str:
     """ "3 members, 2 mentors", then one more part for each other kind that reached someone."""
-    text = f"{counts['members']} members, {counts['mentors']} mentors"
+    members, mentors = counts["members"], counts["mentors"]
+    text = f"{members} member{'s' if members != 1 else ''}, {mentors} mentor{'s' if mentors != 1 else ''}"
     for key, number in counts["by_kind"].items():
         if key in ("member", "mentor") or not number:
             continue
