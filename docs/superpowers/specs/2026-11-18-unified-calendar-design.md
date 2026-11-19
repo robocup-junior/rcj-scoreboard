@@ -48,3 +48,13 @@ One calendar for every sport and league. Matches (soccer), runs (rescue), interv
 - Exact field names, migrations order, provider interface signature.
 - How the People and Team views lay out columns for large tournaments (collapse, filter).
 - Which existing tests change with the cutover (keep them input-to-output).
+
+## Round 2 (user feedback 2026-11-19)
+- **Responsive cards:** cards sit side by side only when they fit; on narrower screens (phones) they stack one below the other. Applies to every new page in this round.
+- **Calendar page:** "Calendar item categories" and "Calendar links" buttons move from the top right into the `⋯` menu (Calendar links page kept as is). League filter uses the same pick list as the Teams filter. Filters update in place (no page reload; URL kept in sync). The grid can be resized from its bottom-right corner. Shift dialog is centred; its Preview draws the moved items on the grid with Apply / Cancel, Cancel restores. Selection bar: equal-size buttons, one badge style. Tournament/league hours tint every location column, not only soccer fields.
+- **Categories page:** the add row first, then built-in categories, then custom ones.
+- **Fields:** "field" = competition surface with a type per sport (Soccer 1v1, Soccer 2v2, Rescue Line, Rescue Maze; hosts may add types); rooms are locations of group room. No "table" wording in the UI.
+- **Fields & rooms page:** one page (sidebar "Fields & rooms"), also in each sport's sidebar filtered to that sport; replaces rescue's old Fields page. Its calendar shows locations and venue-wide items only (no matches, runs or team items). Clicking a column header opens that location's panel (name, type, leagues, hours, Delete at the bottom); "+ Add fields" opens the same panel to add several numbered fields. No separate table.
+- **Calendar item page (add/edit):** redesigned as cards (What; When and where; People; Who it is for), one action row at the bottom left (Save, Cancel, Publish, Cancel the item, Delete), warnings in one box, and a small calendar showing only the item's nearby hours and columns that follows the time as it is edited.
+- **Match page:** "Choose on the calendar" removed; top-right buttons move to the bottom-left action row; sidebar highlights Schedule (not Enter results); same small calendar.
+- **Rescue run page:** new overview like the match page: time, field, map, judge; the team's day as a list; the small calendar; same action row.
