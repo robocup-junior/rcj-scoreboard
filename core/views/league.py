@@ -32,6 +32,7 @@ from core.mixins import (
 )
 from core.models import Field, League, StageEntry
 from core.roles import Cap
+from core.scopes import is_below_committee
 from core.stage_summary import fixture_summaries
 from core.todo import TodoContext, build_panel, league_todo, next_step, stage_step
 from core.views.ordering import AppendOrderMixin, ReorderMixin
@@ -43,7 +44,7 @@ from soccer.models import (
     Match,
     ScheduleTemplate,
 )
-from soccer.overall_results import final_ranking_context
+from soccer.overall_results import final_ranking_context, final_ranking_published
 from soccer.published import published_view
 from soccer.scoring import counted_note_context
 from soccer.services.advance import advance_state
@@ -159,6 +160,13 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
+        # Visitors and people below the committee first see the league's schedule and its
+        # published results; committee and above keep the workspace as it was.
+        ctx["public_view"] = not self.request.user.is_authenticated or is_below_committee(
+            self.staff
+        )
+        if ctx["public_view"]:
+            ctx["results"] = self._published_results()
         # EXISTS annotation gates the per-stage Unfreeze button without N+1 queries.
         stages = list(
             self.league.stages.select_related("soccer_config")
@@ -284,6 +292,26 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
         else:
             ctx["upcoming_total"] = len(public_queue)
         return ctx
+
+    def _published_results(self) -> list[tuple[str, str]]:
+        """``(label, url)`` of what the committee has published: a soccer stage's standings
+        once it has a published reported match, the final ranking once published; a rescue
+        stage's ranking once disclosed."""
+        league = self.league
+        stages = league.stages.order_by("order")
+        if league.league_type == League.Type.RESCUE:
+            return [
+                (f"{stage.name} ranking", self.url("rescue:stage_ranking", pk=stage.pk))
+                for stage in stages.filter(rescue_ranking_config__disclose=True)
+            ]
+        played = Match.objects.published().filter(status__in=Match.REPORTED_STATUSES)
+        results = [
+            (f"{stage.name} standings", self.url("soccer:stage_standings", pk=stage.pk))
+            for stage in stages.filter(Exists(played.filter(stage=OuterRef("pk"))))
+        ]
+        if final_ranking_published(league):
+            results.insert(0, ("Final ranking", self.url("soccer:league_standings")))
+        return results
 
     def _format_suggestions_context(self) -> dict:
         inputs = format_suggestion_inputs(self.league)

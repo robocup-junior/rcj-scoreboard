@@ -56,7 +56,6 @@
     {% if tournament.description %}<div class="pub-hero-desc">{{ tournament.description|linebreaksbr }}</div>{% endif %}
     <div class="pub-hero-links">
       <a href="{% url 'soccer:schedule' slug=tournament.slug %}">Full schedule →</a>
-      <a href="{% url 'tournament:field_list_all' slug=tournament.slug %}">Fields →</a>
     </div>
   </section>
 {% else %}{{ block.super }}{% endif %}{% endblock %}
@@ -165,7 +164,6 @@
       <li><span class="dash-task-icon" aria-hidden="true">◎</span><span>
         <a href="{% url 'tournament:league_list' slug=tournament.slug %}">Leagues</a> ·
         <a href="{% url 'tournament:team_list_all' slug=tournament.slug %}">Teams</a> ·
-        <a href="{% url 'tournament:field_list_all' slug=tournament.slug %}">Fields</a> ·
         <a href="{% url 'tournament:referee_list' slug=tournament.slug %}">Referees</a></span>
         <span class="muted">every page of the tournament</span></li>
     {% endif %}

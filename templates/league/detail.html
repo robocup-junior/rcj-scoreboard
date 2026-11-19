@@ -18,6 +18,23 @@
 {% endblock %}
 
 {% block tournament_content %}
+{% if public_view %}
+<div class="panel" id="league-schedule" aria-labelledby="league-schedule-title">
+  <div class="panel-head"><div class="panel-title" id="league-schedule-title">Schedule</div></div>
+  <div class="panel-body">
+    <p class="muted mb-1">The schedule for this league will appear here.</p>
+    <a href="{% url 'soccer:schedule' slug=tournament.slug %}?league={{ league.abbrev }}">Full schedule →</a>
+  </div>
+</div>
+{% if results %}
+<div class="panel" id="league-results" aria-labelledby="league-results-title">
+  <div class="panel-head"><div class="panel-title" id="league-results-title">Results</div></div>
+  <ul class="panel-body list-unstyled mb-0">
+    {% for label, url in results %}<li><a href="{{ url }}">{{ label }} →</a></li>{% endfor %}
+  </ul>
+</div>
+{% endif %}
+{% endif %}
 <div class="meta-row">
   {% if league.league_type == "soccer" %}
     <a class="btn"
