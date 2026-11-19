@@ -106,10 +106,12 @@
           {% if "league.configure" in caps %}<th style="width:26px"></th>{% endif %}
           <th style="width:48px">#</th>
           <th>Name</th>
-          <th>Type</th>
+          {% if not public_view %}<th>Type</th>{% endif %}
           <th>Status</th>
+          {% if not public_view %}
           <th>Fixtures</th>
           <th style="text-align:right">Actions</th>
+          {% endif %}
         </tr>
       </thead>
       <tbody id="stage-list"
@@ -122,19 +124,22 @@
             {% endif %}
             <td class="mono hide-sm" data-label="#" style="color:var(--mute)">{{ forloop.counter }}</td>
             <td class="stack-title" style="color:var(--ink);font-weight:500">
-              {% if stage.league_app == "rescue" %}
+              {% if public_view %}
+                {# The public view lists stages only: their pages are not public (user decision 2026-11-19). #}
+                {{ stage.name }}
+              {% elif stage.league_app == "rescue" %}
                 <a href="{% url 'rescue:stage' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ stage.name }}</a>
               {% elif "schedule.view" in caps %}
                 <a href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ stage.name }}</a>
-              {% elif public_view %}
-                {{ stage.name }}
               {% else %}
                 <a href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ stage.name }}</a>
               {% endif %}
             </td>
+            {% if not public_view %}
             <td data-label="Type">
               <span class="pill mute">{% if stage.stage_type == "single_elim" %}Knockout{% if stage.soccer_config.knockout_format != "bracket" %} · {{ stage.soccer_config.get_knockout_format_display }}{% endif %}{% else %}{{ stage.get_stage_type_display|default:stage.stage_type }}{% endif %}</span>
             </td>
+            {% endif %}
             <td data-label="Status" style="white-space:nowrap">
               {# Derived from fixture_summary: stage.status is never advanced by any view. #}
               {% if not stage.fixture_summary %}
@@ -151,6 +156,7 @@
                 <span class="pill mute" title="Every match in this stage was cancelled">No results</span>
               {% endif %}
             </td>
+            {% if not public_view %}
             <td data-label="Fixtures">
               {% if stage.fixture_summary %}
                 {% with summary=stage.fixture_summary %}
@@ -181,10 +187,8 @@
                     <a class="btn btn-sm"
                        href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Progress</a>
                   {% endif %}
-                  {% if not public_view %}
-                    <a class="btn btn-sm"
-                       href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Standings</a>
-                  {% endif %}
+                  <a class="btn btn-sm"
+                     href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Standings</a>
                   {% if stage.next_step %}
                     <a class="stage-step" style="font-weight:500;white-space:nowrap" href="{{ stage.next_step.url }}">{{ stage.next_step.title }} →</a>
                     {% if stage.next_step.step == "advance" and stage.advance_state and stage.advance_state.plan and stage.advance_state.plan.note %}<span class="muted" data-next-step-hint>{{ stage.advance_state.plan.note }}</span>{% endif %}
@@ -248,6 +252,7 @@
               </details>
               {% endif %}
             </td>
+            {% endif %}
           </tr>
         {% endfor %}
       </tbody>

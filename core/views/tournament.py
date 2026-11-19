@@ -293,11 +293,10 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
 
 
 def _league_public_url(slug, league) -> str | None:
-    """The league's page for visitors: soccer standings, the rescue league page; else none."""
-    if league.league_type == "soccer":
+    """The league's results for visitors: its standings (a rescue league: its last disclosed
+    ranking, through the same address); else none."""
+    if league.league_type in ("soccer", "rescue"):
         return reverse("soccer:league_standings", kwargs={"slug": slug, "abbrev": league.abbrev})
-    if league.league_type == "rescue":
-        return reverse("rescue:league", kwargs={"slug": slug, "abbrev": league.abbrev})
     return None
 
 

@@ -5,8 +5,8 @@ The URL resolver is walked, so a new route cannot ship without a decision:
 * a ``CapabilityRequiredMixin`` view is expected to admit exactly the callers that hold its
   reviewed ``CAPABILITIES`` policy (league sport, fixed sport, or tournament-wide),
   worked out here from ``core/roles.py``; the actual view declaration must match the policy;
-* a ``PublicOrMemberMixin`` view must be listed in ``PUBLIC``, so making a page public is a
-  visible, reviewed change;
+* a ``PublicOrMemberMixin`` view must be listed in ``PUBLIC`` (the public keep-list) or
+  ``MEMBERS`` (linked people only), so making a page public is a visible, reviewed change;
 * object-dependent views (assigned referee, reviewer rows, ...) are in ``EXCEPTIONS`` with their
   own rule, team-link and key views in ``TOKEN``, root-mounted routes in ``GLOBAL``;
 * any other route fails ``test_every_route_is_classified``, naming the route.
@@ -504,25 +504,14 @@ CAPABILITIES = {
 }
 
 
-# Pages anyone who may see the tournament opens: anyone on a public one, a person linked to a
-# private one (Caller.sees). Must match the views built on PublicOrMemberMixin, both ways.
+# The public keep-list: pages anyone who may see the tournament opens: anyone on a public one, a
+# person linked to a private one (Caller.sees). Must match core.mixins.PUBLIC_PAGES.
 PUBLIC = frozenset(
     {
         "tournament:dashboard",
-        "tournament:league_list",
         "tournament:league_detail",
-        "tournament:entry_list",
-        "tournament:team_list",
-        "tournament:team_list_all",
         "tournament:team_schedule",
         "tournament:team_follow",
-        "tournament:field_list",
-        "tournament:field_detail",
-        "tournament:field_list_all",
-        "tournament:field_detail_all",
-        "tournament:referee_list",
-        "tournament:referee_detail",
-        "tournament:referee_matches",
         "soccer:next_matches",
         "soccer:league_next_matches",
         "soccer:schedule",
@@ -530,10 +519,29 @@ PUBLIC = frozenset(
         "soccer:stage_standings",
         "rescue:landing",
         "soccer:landing",
-        "rescue:league",
-        "rescue:stage",
         "rescue:stage_ranking",
         "rescue:stage_ranking_print",
+    }
+)
+
+# The other PublicOrMemberMixin pages: for people linked to the tournament (a role, a referee or
+# reviewer record, ...: Caller.linked) whether it is public or not; the public gets a 404
+# (user decision 2026-11-19).
+MEMBERS = frozenset(
+    {
+        "tournament:league_list",
+        "tournament:entry_list",
+        "tournament:team_list",
+        "tournament:team_list_all",
+        "tournament:field_list",
+        "tournament:field_detail",
+        "tournament:field_list_all",
+        "tournament:field_detail_all",
+        "tournament:referee_list",
+        "tournament:referee_detail",
+        "tournament:referee_matches",
+        "rescue:league",
+        "rescue:stage",
     }
 )
 
@@ -879,13 +887,16 @@ class Caller:
     site_admin: bool = False
     any_region_admin: bool = False
 
-    def sees(self, public: bool) -> bool:
-        """Whether the tournament shows: public, or the caller is linked to it (a seat, a
-        reviewer row or a referee record); admin rights elsewhere are no link."""
-        if public:
-            return True
+    @property
+    def linked(self) -> bool:
+        """Linked to the tournament: a seat, a reviewer row or a referee record (or host / admin
+        rights over it); admin rights elsewhere are no link. Everyone else is the public."""
         linked = self.everything or self.roles or self.reviewer_rows or self.soccer_reviewer_rows
         return not self.anonymous and bool(linked or self.referee_linked)
+
+    def sees(self, public: bool) -> bool:
+        """Whether the tournament shows: public, or the caller is linked to it."""
+        return public or self.linked
 
     def caps(self, sport: str | None) -> frozenset[Cap]:
         """Capabilities in a league of ``sport`` (``None``: anywhere in the tournament)."""
@@ -1266,7 +1277,7 @@ def _scope_sport(route: Route, league_sport: str | None) -> str | None:
 
 
 def route_class(route: Route) -> str:
-    """``token`` / ``exception`` / ``public`` / ``capability``, or raise naming the route."""
+    """``token`` / ``exception`` / ``public`` / ``member`` / ``capability``, or raise naming it."""
     view = route.view
     assert view is not None, f"{route.label}: a function view; classify it in the matrix"
     if route.name in TOKEN:
@@ -1277,6 +1288,8 @@ def route_class(route: Route) -> str:
         return "exception"
     if route.name in PUBLIC:
         return "public"
+    if route.name in MEMBERS:
+        return "member"
     if route.name in CAPABILITIES:
         assert issubclass(view, CapabilityRequiredMixin), (
             f"{route.label}: pinned capability route lost CapabilityRequiredMixin"
@@ -1344,7 +1357,9 @@ def _gate_outcome(
         return Outcome.NOT_FOUND
     if not caller.sees(public):
         return Outcome.NOT_FOUND
-    if klass == "public":
+    if klass == "member" and not caller.linked:
+        return Outcome.NOT_FOUND  # closed to the public, on a public tournament too
+    if klass in ("public", "member"):
         inline = PUBLIC_POST.get(route.name) if method != "GET" else None
         if isinstance(inline, tuple):  # (cap, the sport it is read in)
             inline, sport = inline
@@ -1435,10 +1450,10 @@ def test_every_route_is_classified():
             continue
         view = route.view
         is_public_view = issubclass(view, PublicOrMemberMixin)
-        if is_public_view and klass != "public" and klass != "token":
-            problems.append(f"{route.label}: PublicOrMemberMixin view missing from PUBLIC")
-        if klass == "public" and not is_public_view:
-            problems.append(f"{route.label}: in PUBLIC but not a PublicOrMemberMixin view")
+        if is_public_view and klass not in ("public", "member", "token"):
+            problems.append(f"{route.label}: PublicOrMemberMixin view missing from PUBLIC/MEMBERS")
+        if klass in ("public", "member") and not is_public_view:
+            problems.append(f"{route.label}: in {klass.upper()} but not a PublicOrMemberMixin view")
         if klass == "capability" and view.required_caps is None:
             problems.append(f"{route.label}: CapabilityRequiredMixin view without required_caps")
         if (
@@ -1453,6 +1468,7 @@ def test_every_route_is_classified():
     names = {r.name for r in TOURNAMENT_ROUTES}
     for table, label in (
         (PUBLIC, "PUBLIC"),
+        (MEMBERS, "MEMBERS"),
         (TOKEN, "TOKEN"),
         (PORTAL, "PORTAL"),
         (set(EXCEPTIONS), "EXCEPTIONS"),
@@ -1533,7 +1549,8 @@ def test_tournament_routes_by_caller(kind, public, settings, tmp_path):
 # deliberately.
 _WRONG_ABBREV_HANDLER_STATUS = {
     "soccer:league_next_matches": {"GET": 200},  # an empty public display
-    "soccer:league_standings": {"GET": 200},  # an empty public league page
+    # Serves both sports: a rescue league redirects to its last disclosed ranking.
+    "soccer:league_standings": {"GET": 302},
     # robot_module_register is a soccer-only route: a rescue league's abbreviation is a 404.
 }
 
@@ -1542,7 +1559,9 @@ def _wrong_abbrev_expected(route, caller, method, *, public, sport):
     """Exact gate denial, otherwise the independently reviewed handler response."""
     if not caller.sees(public):
         return Outcome.NOT_FOUND
-    if route.name in PUBLIC:
+    if route.name in MEMBERS and not caller.linked:
+        return Outcome.NOT_FOUND
+    if route.name in PUBLIC | MEMBERS:
         return _WRONG_ABBREV_HANDLER_STATUS.get(route.name, {}).get(method, 404)
     if caller.anonymous:
         return Outcome.LOGIN

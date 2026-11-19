@@ -91,6 +91,20 @@ def own_tournament_ids(user_or_token) -> set[int]:
     return set(Tournament.objects.filter(_own_q(user)).values_list("pk", flat=True))
 
 
+def is_linked_to(user_or_token, slug: str) -> bool:
+    """The caller would see tournament ``slug`` were it private: a link
+    (:func:`own_tournament_ids`), an admin of its region or a site admin. Everyone else is the
+    public there."""
+    user = _resolve_principal(user_or_token)
+    if user is None:
+        return False
+    if user.is_superuser:
+        return True
+    return Tournament.objects.filter(
+        Q(region__in=_admin_regions(user)) | _own_q(user), slug=slug
+    ).exists()
+
+
 def _grant_label(role_key: str) -> str:
     role = ROLES.get(role_key)
     if role is None:

@@ -1,0 +1,60 @@
+"""The public (visitors, accounts with no role or link) opens only the public keep-list of a
+public tournament; everything else there is a 404 (user decision 2026-11-19)."""
+
+import pytest
+from django.urls import reverse
+
+from core.tests.test_access_matrix import build_world, new_client
+from rescue.constants import RESCUE_STAGE_TYPE_LINE
+
+pytestmark = pytest.mark.django_db
+
+
+def _urls(world):
+    slug = world.tournament.slug
+    so, rl = world.league["soccer"].abbrev, world.league["rescue"].abbrev
+    soccer_stage = world.stage["soccer"].pk
+    line = world.stage[RESCUE_STAGE_TYPE_LINE].pk
+    keep = [
+        reverse("tournament:dashboard", kwargs={"slug": slug}),
+        reverse("tournament:league_detail", kwargs={"slug": slug, "abbrev": so}),
+        reverse("soccer:landing", kwargs={"slug": slug}),
+        reverse("rescue:landing", kwargs={"slug": slug}),
+        reverse("soccer:schedule", kwargs={"slug": slug}),
+        reverse(
+            "tournament:team_schedule",
+            kwargs={"slug": slug, "abbrev": so, "team_pk": world.team["soccer"].pk},
+        ),
+        reverse("soccer:stage_standings", kwargs={"slug": slug, "abbrev": so, "pk": soccer_stage}),
+        reverse("rescue:stage_ranking", kwargs={"slug": slug, "abbrev": rl, "pk": line}),
+    ]
+    closed = [
+        reverse("tournament:entry_list", kwargs={"slug": slug, "abbrev": so, "pk": soccer_stage}),
+        reverse("rescue:stage", kwargs={"slug": slug, "abbrev": rl, "pk": line}),
+        reverse("tournament:team_list", kwargs={"slug": slug, "abbrev": so}),
+        reverse("tournament:field_detail_all", kwargs={"slug": slug, "pk": world.field.pk}),
+        reverse("tournament:referee_detail", kwargs={"slug": slug, "pk": world.referee.pk}),
+    ]
+    return keep, closed
+
+
+@pytest.mark.parametrize("kind", ["anon", "viewer"])
+def test_the_public_opens_only_the_keep_list(kind, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    world = build_world(True)
+    client = new_client(kind, world)
+    keep, closed = _urls(world)
+    assert {url: client.get(url).status_code for url in keep} == dict.fromkeys(keep, 200)
+    assert {url: client.get(url).status_code for url in closed} == dict.fromkeys(closed, 404)
+
+
+def test_a_linked_referee_keeps_the_pages_and_their_match(settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    world = build_world(True)
+    client = new_client("assigned_referee", world)
+    _keep, closed = _urls(world)
+    assert {url: client.get(url).status_code for url in closed} == dict.fromkeys(closed, 200)
+    match = reverse(
+        "soccer:match_edit", kwargs={"slug": world.tournament.slug, "number": world.match.number}
+    )
+    assert client.get(match).status_code == 200

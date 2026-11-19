@@ -46,7 +46,10 @@ def _call(view_cls, slug, user, method="get", **kwargs):
 @pytest.mark.parametrize(
     "probe, public, kind, outcome",
     [
-        (PublicProbe, True, "anon", 200),
+        # The probe is not on the public keep-list (PUBLIC_PAGES): only linked people open it.
+        (PublicProbe, True, "anon", 404),
+        (PublicProbe, True, "viewer", 404),
+        (PublicProbe, True, "scorer", 200),
         (PublicProbe, False, "anon", 404),
         (PublicProbe, False, "viewer", 404),
         (PublicProbe, False, "host", 200),
@@ -107,5 +110,5 @@ def test_host_dispatch_query_count(django_assert_num_queries):
 
 def test_public_anon_dispatch_query_count(django_assert_num_queries):
     tournament = TournamentFactory(is_public=True)
-    with django_assert_num_queries(2):
-        assert _call(PublicProbe, tournament.slug, AnonymousUser()).status_code == 200
+    with django_assert_num_queries(2), pytest.raises(Http404):
+        _call(PublicProbe, tournament.slug, AnonymousUser())

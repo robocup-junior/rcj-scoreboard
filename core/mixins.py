@@ -21,6 +21,7 @@ from core.roles import ROLES, Cap
 from core.scopes import (
     StaffSnapshot,
     is_linked_referee,
+    is_linked_to,
     staff_snapshot,
     tournaments_visible_to,
 )
@@ -76,6 +77,12 @@ class TournamentScopedMixin:
             is_linked_referee(user, self.tournament.slug)
             or self.tournament.volunteers.filter(user=user).exists()
         )
+
+    @cached_property
+    def public_caller(self) -> bool:
+        """No role or link here (``core.scopes.is_linked_to``): the caller is the public, who
+        opens only ``PUBLIC_PAGES``."""
+        return not is_linked_to(self.request.user, self.tournament.slug)
 
     def url_kwargs(self) -> dict:
         return {"slug": self.tournament.slug}
@@ -198,8 +205,30 @@ def refusing_late_archive(request, dispatch, *args, **kwargs):
         return archived_response(request, exc.tournament)
 
 
+# The tournament pages the public opens (visitors, and accounts with no role or link there):
+# URL names of ``PublicOrMemberMixin`` views. Every other such page is for linked people only.
+PUBLIC_PAGES = frozenset(
+    {
+        "tournament:dashboard",
+        "tournament:league_detail",
+        "tournament:team_schedule",  # Find your team
+        "tournament:team_follow",  # the team schedule's Follow form
+        "soccer:landing",
+        "rescue:landing",
+        "soccer:schedule",
+        "soccer:league_standings",
+        "soccer:stage_standings",
+        "rescue:stage_ranking",
+        "rescue:stage_ranking_print",
+        "soccer:next_matches",
+        "soccer:league_next_matches",
+    }
+)
+
+
 class PublicOrMemberMixin(TournamentScopedMixin):
-    """Anyone who can see the tournament.
+    """Anyone linked to the tournament (``core.scopes.is_linked_to``); the public too on the
+    pages of ``PUBLIC_PAGES``. Any other page answers the public with a 404.
 
     A view that also handles an unsafe method gates it by overriding
     ``check_write_permission`` (raise ``PermissionDenied``/``Http404``). It runs before the
@@ -212,6 +241,9 @@ class PublicOrMemberMixin(TournamentScopedMixin):
 
     def dispatch(self, request, *args, **kwargs):
         self.ensure_visible(request)
+        page = getattr(request.resolver_match, "view_name", None)
+        if page not in PUBLIC_PAGES and self.public_caller:
+            raise Http404
         method = request.method.lower()
         if (
             request.method not in _SAFE_METHODS

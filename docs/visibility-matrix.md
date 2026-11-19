@@ -10,6 +10,12 @@ this table and the code disagree.
 - **Published** is what teams see (team portal, My teams), what notifications and calendar
   feeds carry, and what the public schedule and public pages list. Whether *anonymous* visitors
   reach any of it is the tournament's own **"public" switch** (`Tournament.is_public`).
+- **The public** (visitors, and accounts with no role or link in the tournament) opens only the
+  public pages of a public tournament: dashboard, sport overviews, league page, standings and
+  disclosed rescue rankings, the full schedule, a team's schedule, the display, the volunteer
+  request and join pages (`core.mixins.PUBLIC_PAGES`). Every other page (stage pages, All
+  matches, team, field and referee pages, ...) answers them 404; people with a role or link
+  keep the pages their role needs (decided 2026-11-19).
 - **Per match.** `Match.visibility` and `Match.hide_placeholders`. Publishing or unpublishing a
   round or a stage is a bulk action over its matches (`soccer.publishing`); nothing is stored
   per round or stage. `Match.published_at` is the change marker (set on publish and republish,
