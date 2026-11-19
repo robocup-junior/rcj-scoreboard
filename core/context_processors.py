@@ -286,7 +286,9 @@ def nav(request):
     if section is not None:
         ctx["nav_section_key"] = section.key
     if staff_shell:
-        ctx["nav_crumbs"] = crumbs.trail(match, section, request.path, league, user)
+        ctx["nav_crumbs"] = crumbs.trail(
+            match, section, request.path, league, user, staff=ctx["nav_is_staff"]
+        )
         ctx["nav_show_results_desk"] = (
             Cap.RESULTS_ENTER in ctx["nav_soccer_caps"]
             and page_sport(league, ctx["nav_section_key"]) != League.Type.RESCUE
