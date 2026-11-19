@@ -320,7 +320,7 @@ def test_the_list_is_chronological_per_day_with_a_checkbox_per_row(host_client, 
     assert html.count("data-row-select") >= 3  # events and matches can be selected
     assert "Select all" in html and "Select area" in html
     assert "Clear selection" not in html  # Unselect all sits in the selection bar
-    assert "Hours&hellip;" in html and "Playing times" not in html and "Field hours" not in html
+    assert "Open &amp; closed times&hellip;" in html and "Hours&hellip;" not in html
     assert "Hold Ctrl or Cmd and click to select or unselect calendar items." in html
     assert html.index("Select all") < html.index(
         "Publish drafts"
@@ -554,6 +554,21 @@ def test_the_grid_size_is_kept_for_the_user(host_client, w):
     for raw in ('{"w": Infinity}', '{"h": NaN}'):
         assert host_client.post(url, raw, content_type="application/json").status_code == 400
     assert "style=" not in grid()
+
+
+def test_the_fields_and_rooms_grid_keeps_its_own_size(host_client, w):
+    url = reverse("tournament:calendar_grid_size", kwargs={"slug": w.t.slug})
+
+    def grid(name):
+        html = host_client.get(reverse(f"tournament:{name}", kwargs={"slug": w.t.slug})).content
+        return html.decode().split("data-calendar-host")[1].split(">")[0]
+
+    r = host_client.post(url + "?page=venue", {"h": 400}, content_type="application/json")
+    assert r.status_code == 200
+    assert 'style="height:400px;"' in grid("locations")
+    assert "style=" not in grid("calendar")  # the calendar keeps its own size
+    bad = host_client.post(url + "?page=nope", {"h": 400}, content_type="application/json")
+    assert bad.status_code == 400
 
 
 def test_every_location_column_is_tinted_with_its_effective_hours(host_client, w):

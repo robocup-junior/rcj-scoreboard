@@ -1216,7 +1216,7 @@
       const s = Math.min(a0, a1), z = Math.min(Math.max(a0, a1), 1435), cs = span();
       if (z - s < step) { toast('Drag over the hours you want to change.', 'bad'); return; }
       const tables = cs.map((c) => TBL[c.id]), mine = tables.filter((t) => t.paintable);
-      if (!mine.length) { toast('You may not change the Hours of ' + (tables.length > 1 ? 'these fields.' : tables[0].name + '.'), 'bad'); return; }
+      if (!mine.length) { toast('You may not change the open and closed times of ' + (tables.length > 1 ? 'these fields.' : tables[0].name + '.'), 'bad'); return; }
       paintHours(mine, day.date, s, z, tables.filter((t) => !t.paintable));
     };
     addEventListener('mousemove', mm); addEventListener('mouseup', mu);
@@ -1282,8 +1282,8 @@
     fd.set('digests', JSON.stringify(Object.fromEntries(tables.map((t) => [t.paintId != null ? t.paintId : t.id, t.digest]))));
     const j = await sendHours(fd);
     if (!j) return;
-    let msg = j.message;
-    if (j.stranded) msg += ' · ' + j.stranded + (j.stranded === 1 ? ' match or run' : ' matches or runs') + ' now sit outside the Hours of their field; they stay where they are';
+    let msg = 'Saved · ' + j.message;
+    if (j.stranded) msg += ' · ' + j.stranded + (j.stranded === 1 ? ' match or run' : ' matches or runs') + ' now sit outside the open times of their field; they stay where they are';
     if (skipped.length) msg += ' · not changed (not yours): ' + skipped.map((t) => t.name).join(', ');
     toast(msg, 'ok', () => undoHours(j.undo));
     if (j.stranded_from && Object.keys(j.stranded_from).length) await offerMove(j.stranded_from);
@@ -1316,7 +1316,7 @@
     if (!c || S.newCols) return;
     if (c.id !== S.col) { selectColumn(c.id); return; }
     if (TBL[c.id].paintable && !D.archived) startPaint(e, body, day, [c]);
-    else toast('You may not change the hours of ' + TBL[c.id].name + '.', 'bad');
+    else toast('You may not change the open and closed times of ' + TBL[c.id].name + '.', 'bad');
   }
   function showFromList(e) {
     S.picks = new Set(e.detail.values);
@@ -1710,7 +1710,6 @@
       }));
       $('[data-hours-every]').addEventListener('change', (e) => { S.everyDay = e.target.checked; });
       $('[data-hours-zoom]').addEventListener('change', (e) => setZoom(e.target.checked));
-      $('[data-hours-done]').addEventListener('click', () => setPaint(false));
       if (D.canPaint && new URLSearchParams(location.search).has('painting')) setPaint(true);
     }
     $('[data-shift-btn]').addEventListener('click', openShift);
@@ -1826,6 +1825,9 @@
       const n = picked().length;
       go.replaceChildren('Publish', ...(n ? [' ', h('span', { class: 'cal2-badge' }, String(n))] : []), ' ', h('span', { class: 'cal2-caret', 'aria-hidden': 'true' }, '\u25BE'));
       $$('[data-pub-verb]', menu).forEach((b) => { b.disabled = n === 0; });
+      // The placeholder settings only matter while a selected match still has an open side.
+      const openSide = picked().some((s) => s.kind === 'match' && s.item.pending);
+      $$('[data-pub-open-side]', menu).forEach((b) => { b.hidden = !openSide; });
     };
     root.addEventListener('rcj-calendar-selection', sync);
     go.addEventListener('click', (e) => { e.stopPropagation(); open(menu.hidden); });

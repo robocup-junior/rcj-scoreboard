@@ -1,5 +1,6 @@
-"""Calendar round 3 (#553): the toolbar's Day drop-down changes the grid in place, the info
-button holds the help and the legend, and the Publish pop-up sits inside the screen."""
+"""Calendar toolbar (#553, rounds 3 and 4): the Day drop-down changes the grid in place, the info
+button holds the help and the legend, the Publish pop-up sits inside the screen, open and closed
+times save each stroke, and Publish lists the public placeholder settings only when they apply."""
 
 import datetime as dt
 import re
@@ -84,16 +85,38 @@ def test_the_publish_popup_is_centred_inside_the_screen(host_page, smoke, size):
     expect(popup.locator('[data-pub-notice="now"]')).to_be_in_viewport()
 
 
-def test_hours_mode_ends_with_done(host_page, smoke):
+def test_each_open_and_closed_times_stroke_saves_at_once_and_the_button_ends_the_mode(
+    host_page, smoke
+):
+    from core.tests.factories import FieldFactory
+    from soccer.models import FieldHoursDay
+
     page = host_page
     page.set_viewport_size({"width": 1600, "height": 1000})
-    page.goto(f"/t/{smoke.tournament.slug}/calendar/?view=calendar")
-    page.locator("[data-paint-btn]").click()
+    t = smoke.tournament
+    t.day_starts_at, t.day_ends_at = dt.time(8), dt.time(18)  # a full day to paint on
+    t.save(update_fields=["day_starts_at", "day_ends_at"])
+    table = FieldFactory(tournament=t, name="Paint table")
+    page.goto(f"/t/{t.slug}/calendar/?view=calendar&day={t.start_date.isoformat()}")
+    button = page.get_by_role("button", name="Open & closed times…")
+    button.click()
     bar = page.locator("[data-hours-bar]")
     expect(bar).to_be_visible()
-    bar.get_by_role("button", name="Done").click()
+    expect(bar.get_by_role("button", name="Done")).to_have_count(0)
+
+    head = page.locator(".cal2-lh", has_text="Paint table").bounding_box()
+    body = page.locator(".cal2-dbody").first.bounding_box()
+    x = head["x"] + head["width"] / 2
+    page.mouse.move(x, body["y"] + 60)
+    page.mouse.down()
+    page.mouse.move(x, body["y"] + 180, steps=8)
+    page.mouse.up()
+    expect(page.locator("[data-toast]")).to_contain_text("Saved · Paint table: open")
+    assert FieldHoursDay.objects.filter(field=table).exists()
+
+    button.click()  # the same button ends the mode
     expect(bar).to_be_hidden()
-    expect(page.locator("[data-paint-btn]")).to_have_attribute("aria-pressed", "false")
+    expect(button).to_have_attribute("aria-pressed", "false")
 
 
 def test_default_grid_size_says_so(host_page, smoke):
@@ -140,3 +163,37 @@ def test_on_a_phone_the_tools_fold_behind_one_button(host_page, smoke):
     expect(select_area).to_be_visible()
     page.set_viewport_size({"width": 1600, "height": 1000})
     expect(page.locator("[data-tools-btn]")).to_be_hidden()
+
+
+def test_the_public_placeholder_settings_show_only_for_a_match_with_an_open_side(host_page, smoke):
+    from core.tests.factories import FieldFactory
+    from soccer.tests.factories import MatchFactory
+
+    page = host_page
+    page.set_viewport_size({"width": 1600, "height": 1000})
+    t = smoke.tournament
+    at = dt.datetime.combine(t.start_date, dt.time(10), tzinfo=zoneinfo.ZoneInfo(t.timezone))
+    field = FieldFactory(tournament=t, name="Final table")
+    known = MatchFactory(stage=smoke.stage, field=field, scheduled_start=at)
+    open_side = MatchFactory(
+        stage=smoke.stage,
+        field=field,
+        scheduled_start=at + dt.timedelta(hours=1),
+        away_team=None,
+        away_placeholder="Winner of SF1",
+    )
+    page.goto(f"/t/{t.slug}/calendar/?view=list&day={t.start_date.isoformat()}")
+    winner = page.get_by_role("menuitem", name="Public: show 'Winner of …'")
+    undecided = page.get_by_role("menuitem", name="Public: show 'Opponent to be decided'")
+
+    page.locator(f'[data-item="match:{known.pk}"] [data-row-select]').check()
+    page.locator("[data-pub-open]").click()
+    expect(page.get_by_role("menuitem", name="Publish the selected")).to_be_visible()
+    expect(winner).to_be_hidden()
+    expect(undecided).to_be_hidden()
+
+    page.keyboard.press("Escape")
+    page.locator(f'[data-item="match:{open_side.pk}"] [data-row-select]').check()
+    page.locator("[data-pub-open]").click()
+    expect(winner).to_be_visible()
+    expect(undecided).to_be_visible()

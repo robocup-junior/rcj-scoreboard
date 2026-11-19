@@ -14,7 +14,7 @@
   {% picklist "referee" referee_groups selected=referee_selected popover="Referees" noun="referees" id="ref-name" %}
   {% if params.q %}<input type="hidden" name="q" value="{{ params.q }}">{% endif %}
   <button class="btn btn-sm" type="submit">Show</button>
-  <span class="cal2-muted">{% if params.mode == 'per' %}Naming referees shows only them. Hours&hellip; paints a referee green (available) or red (not available).{% else %}A block's number is how many referees have hours then; referees on a shift still count.{% endif %}</span>
+  <span class="cal2-muted">{% if params.mode == 'per' %}Naming referees shows only them. Open &amp; closed times&hellip; paints a referee green (available) or red (not available).{% else %}A block's number is how many referees have hours then; referees on a shift still count.{% endif %}</span>
 </form>
 {% endif %}
 {% if data.teamNote %}<p class="cal2-note" data-team-note>{{ data.teamNote }}</p>{% endif %}

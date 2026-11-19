@@ -4,33 +4,39 @@
 .cal2.sliced [data-slice-hide] { display: none !important; }
 .cal2-fulltoggle { margin-left: auto; }
 .cal2-bar, .cal2-filters, .cal2-legend, .cal2-key { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; }
-/* Row 1: Day, Calendar / List, Show by, Leagues, Teams and + Add item; row 2: the tools as small
-   buttons of one height, ending in the info button (help and legend). */
-.cal2-toolbar { gap: .4rem .6rem; }
-.cal2-toolbar .cal2-seg button { padding: 0 .7rem; font-size: .9rem; }
-.cal2 .cal2-pick { width: auto; max-width: 100%; height: 2rem; padding: 0 1.8rem 0 .6rem; font-size: .9rem; background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 0h10L5 6z' fill='%236b6460'/%3E%3C/svg%3E") no-repeat right .6rem center / .55rem auto; }
-.cal2-toolbar .cal2-seg { height: 2rem; }
-.cal2-toolbar .cal2-drop > summary { height: 2rem; display: flex; align-items: center; }
-.cal2-tools { gap: .35rem; }
-.cal2-tools .btn, .cal2-tools .cal2-seg button { height: 1.85rem; display: inline-flex; align-items: center; padding: 0 .65rem; font-size: .82rem; line-height: 1; white-space: nowrap; }
+/* The filter card (round 4): the filters (Day, Calendar | List, Show by / Show, Leagues, Teams) on
+   the left, the tools on the right ending in + Add and the info button; every control one
+   normal button height. On a narrow screen the tools wrap below; on a phone they fold behind
+   "Tools". */
+.cal2-filtercard { --tb: 2.3rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1.5rem;
+  padding: .65rem .8rem; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+.cal2-toolbar, .cal2-tools { gap: .45rem; }
+.cal2-tools { justify-content: flex-end; margin-left: auto; }
+.cal2-filtercard .btn, .cal2-filtercard .cal2-seg button { height: var(--tb); display: inline-flex; align-items: center; padding: 0 .8rem; font-size: .92rem; line-height: 1; white-space: nowrap; }
+.cal2-filtercard .cal2-seg { height: var(--tb); }
+.cal2-filtercard .btn[aria-pressed="true"] { background: var(--emphasis); border-color: var(--emphasis); color: #fff; } /* a mode that is on: click again to end it */
+.cal2 .cal2-pick { width: auto; max-width: 100%; height: var(--tb, 2rem); padding: 0 1.9rem 0 .7rem; font-size: .92rem; background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 0h10L5 6z' fill='%236b6460'/%3E%3C/svg%3E") no-repeat right .65rem center / .55rem auto; }
+.cal2-filtercard .cal2-drop > summary { height: var(--tb); display: flex; align-items: center; padding: 0 .8rem; font-size: .92rem; }
 .cal2-toolset { display: contents; }
 .cal2-tools .cal2-toolsbtn { display: none; }
-/* On a phone the tools fold behind one "Tools" button (a list of full-width buttons); the info button stays beside it. */
+/* On a phone the tools fold behind one "Tools" button (a list of full-width buttons); + Add and the info button stay beside it. */
 @media (max-width: 640px) {
+  .cal2-tools { margin-left: 0; justify-content: flex-start; width: 100%; }
   .cal2-tools .cal2-toolsbtn { display: inline-flex; }
   .cal2-toolset { display: none; }
   .cal2-tools.open .cal2-toolset { display: grid; gap: .35rem; flex-basis: 100%; order: 3; }
   .cal2-toolset > .btn, .cal2-toolset > .cal2-seg { width: 100%; justify-content: center; }
   .cal2-toolset > .cal2-seg button { flex: 1; justify-content: center; }
+  .cal2-tools .cal2-add { margin-left: auto; }
 }
-.cal2-drop.cal2-info > summary { width: 1.85rem; height: 1.85rem; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font: italic 700 .95rem Georgia, serif; color: var(--ink-2); }
+.cal2-drop.cal2-info > summary { width: var(--tb, 2rem); height: var(--tb, 2rem); padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font: italic 700 1rem Georgia, serif; color: var(--ink-2); }
 .cal2-drop.cal2-info > summary::after { content: none; }
 /* The help popover hangs left from the info button, or right where that would leave the screen (calendar_app.js). */
 .cal2-dropbox.cal2-help { left: auto; right: 0; width: min(24rem, calc(100vw - 2rem)); }
 .cal2-dropbox.cal2-help.to-right { left: 0; right: auto; }
 .cal2-help .cal2-legend { gap: .3rem .8rem; }
 .cal2-seglabel { align-self: center; padding: 0 .55rem; font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-2); border-right: 1px solid var(--line); }
-.cal2-add { margin-left: auto; background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.cal2-add { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
 .cal2-add:hover, .cal2-add:focus { background: var(--accent); border-color: var(--accent); color: #fff; filter: brightness(.93); }
 .cal2-drop { position: relative; }
 .cal2-drop > summary { cursor: pointer; list-style: none; border: 1px solid var(--line-2); border-radius: var(--bs-border-radius); padding: .28rem .7rem; background: var(--surface); white-space: nowrap; font-size: .9rem; }
@@ -305,17 +311,10 @@
 .cal2-col.pick { z-index: 4; pointer-events: none; box-shadow: inset 0 0 0 2px var(--accent); }
 .cal2-venue .cal2-dbody { cursor: pointer; }
 .cal2-venue .paintmode .cal2-dbody { cursor: crosshair; }
-.loc-page { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
-.loc-cal { flex: 1 1 640px; min-width: 0; }
-.loc-panel { flex: 0 1 340px; min-width: 280px; margin: 0; }
-.loc-panel fieldset[disabled] { display: none; }
 .loc-preview { font-size: .85rem; color: var(--ink-2); }
-.loc-actions { display: flex; flex-wrap: wrap; gap: .5rem; padding: 12px 16px; border-top: 1px solid var(--line); }
-.loc-actions .loc-delete { margin-left: auto; color: #b3261e; border-color: #b3261e; }
-.loc-actions .loc-delete:hover { background: #fbe4e2; color: #8a1c14; }
-.cal2-tools .cal2-add { margin-left: 0; }
 /* The Add fields page (templates/locations/add.html): the calendar is a preview; the new columns are dashed. */
 .cal2-addpreview .cal2-tools { display: none; }
+.cal2-addpreview .cal2-filtercard { padding: 0; border: 0; background: none; } /* just the Day drop-down, no card */
 .cal2-addpreview .cal2-lhbtn, .cal2-addpreview .cal2-dbody { pointer-events: none; } /* nothing dragged or dropped here */
 .cal2-addpreview .cal2-pen { display: none; }
 .cal2-lh.cal2-lhnew { border: 1px dashed var(--accent); border-bottom: 0; background: var(--accent-soft); color: var(--accent); }
@@ -326,11 +325,9 @@
 @media (max-width: 640px) {
   .cal2-addpreview .cal2-host, .cal2-addpreview .cal2-host.cal2-resizable[style*="height"] { max-height: 22rem; }
 }
-/* Fields & rooms: the grid's box ends at its last column instead of leaving an empty area. */
-.cal2-venue .cal2-host { width: fit-content; max-width: 100%; }
-@media (max-width: 1000px) {
-  .loc-panel { flex: 1 1 100%; }
-}
+/* Fields & rooms: the grid's box ends at its last column instead of leaving an empty area, and
+   starts short (only the fields matter there); its grip resizes it like the calendar's. */
+.cal2-venue .cal2-host { width: fit-content; max-width: 100%; max-height: 28rem; }
 
 /* The small calendar (calendar/_mini.html): one day, a window of hours, a few columns. */
 .cal2-mini { gap: .4rem; }

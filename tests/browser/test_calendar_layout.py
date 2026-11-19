@@ -1,4 +1,4 @@
-"""Layout A (#553): one toolbar row above the grid, column headers grouped by kind of location,
+"""Layout A (#553): the filters in one row above the grid, column headers grouped by location kind,
 cards that name their people (an empty seat is an amber "?"), and the selection's actions only
 once something is selected."""
 
@@ -35,8 +35,8 @@ def test_layout_a_toolbar_groups_cards_and_selection(host_page, smoke):
 
     page.goto(f"/t/{t.slug}/calendar/?day={t.start_date.isoformat()}")
 
-    # One toolbar row, above the grid.
-    toolbar = page.locator('[role="toolbar"][aria-label="Calendar controls"]')
+    # The filters in one row of the filter card, above the grid.
+    toolbar = page.locator('[role="toolbar"][aria-label="Calendar filters"]')
     tops = toolbar.locator(":scope > *").evaluate_all(
         "els => els.filter((e) => e.offsetParent).map((e) => Math.round(e.getBoundingClientRect().top))"
     )
