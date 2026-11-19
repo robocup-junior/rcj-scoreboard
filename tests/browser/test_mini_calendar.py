@@ -118,8 +118,8 @@ def test_multiple_times_shows_every_planned_item_at_once(host_page, smoke, width
     expect(mini.locator(".cal2-prop")).to_have_count(4)
     items = json.loads(page.locator('[name="items_json"]').input_value())
     for day in sorted({i["start"][:10] for i in items}):
-        d = datetime.date.fromisoformat(day)
-        expect(mini).to_contain_text(f"{d:%A} {d.day} {d:%B}")
+        d = datetime.date.fromisoformat(day)  # in full, or short when the day is narrow
+        expect(mini).to_contain_text(re.compile(f"{d:%A} {d.day} {d:%B}|{d:%a} {d.day} {d:%b}"))
     # Each is draggable where it is: the last one 30 minutes later.
     page.wait_for_load_state("networkidle")
     last = mini.locator(".cal2-prop").filter(has_text="4/4")
@@ -129,6 +129,38 @@ def test_multiple_times_shows_every_planned_item_at_once(host_page, smoke, width
     expect(page.locator('[name="items_json"]')).to_have_value(
         re.compile(re.escape(f'"start":"{start:%Y-%m-%dT%H:%M}"'))
     )
+    # Dropped on another day's column, it moves to that day.
+    page.wait_for_load_state("networkidle")
+    first_day = mini.locator(f'.cal2-dbody[data-day="{items[0]["start"][:10]}"]')
+    first_day.scroll_into_view_if_needed()
+    target = first_day.bounding_box()
+    last.hover(position={"x": 10, "y": 5})
+    box = last.bounding_box()
+    page.mouse.down()
+    page.mouse.move(target["x"] + 20, box["y"] + 5, steps=8)
+    page.mouse.up()
+    moved = f'"start":"{items[0]["start"][:10]}T{start:%H:%M}"'
+    expect(page.locator('[name="items_json"]')).to_have_value(re.compile(re.escape(moved)))
+
+
+def test_a_proposed_item_on_a_match_sits_beside_it_and_checks_warn(host_page, smoke):
+    t = smoke.tournament
+    tz = zoneinfo.ZoneInfo(t.timezone)
+    match = smoke.matches[0]
+    match.scheduled_start = datetime.datetime.combine(t.start_date, datetime.time(10), tzinfo=tz)
+    match.save()
+    page = host_page
+    page.goto(
+        add_url(smoke)
+        + f"?date={t.start_date.isoformat()}&start=10:00&end=11:00&tables={match.field_id}"
+    )
+    mini = page.locator(".cal2-mini")
+    item, card = mini.locator(".cal2-prop"), mini.locator(".cal2-m").filter(has_text=match.code)
+    expect(item).to_have_count(1)
+    expect(card).to_have_count(1)
+    a, b = item.bounding_box(), card.bounding_box()
+    assert a["x"] >= b["x"] + b["width"] - 1 or b["x"] >= a["x"] + a["width"] - 1  # side by side
+    expect(page.locator("[data-proposed-warnings]")).to_contain_text(match.code)
 
 
 def test_picking_two_teams_plans_two_slots(host_page, smoke):

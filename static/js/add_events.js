@@ -19,7 +19,6 @@
   let useDrag = !!(day0 && start0);
   form.classList.add('js');
 
-  const vals = (n) => { const f = field(n); if (!f) return []; if (f.length && !f.tagName) return [...f].filter((x) => x.checked).map((x) => x.value); return [...f.options || []].filter((o) => o.selected).map((o) => o.value); };
   const checked = (n) => [...form.querySelectorAll('[name="' + n + '"]')].filter((x) => x.checked).map((x) => x.value);
   const audienceValues = () => [...new Set([...form.querySelectorAll('[data-audience-tree] input[type="checkbox"][name="audience"]')].filter((x) => x.checked).map((x) => x.value)
     .concat([...form.querySelectorAll('input[data-aud-contact]')].filter((x) => !x.disabled).map((x) => x.value)))];
@@ -33,7 +32,7 @@
   const slotTeams = () => (mode() === 'per_team' && slotTouched ? checked('slot_teams').map(Number) : null);
   function body() {
     const b = { mode: mode(), name: field('name').value, kind: kindValue(), categories: checked('categories'), length: val('length'), instances: val('instances'),
-      tables: vals('tables'), audience: audienceValues(), scheduling: val('scheduling') };
+      tables: checked('tables'), audience: audienceValues(), scheduling: val('scheduling') };
     const teams = slotTeams();
     if (teams) { delete b.audience; b.teams = teams; }
     if (useDrag) { b.day = day0; b.start = start0; }
@@ -148,7 +147,7 @@
     if (e <= s) { whenProblem('From must be before To.'); return; }
     whenProblem('');
     ++seq; // an answer still on its way is about the old time
-    const p = cal().proposed()[0] || { id: -1, name: field('name').value, tables: vals('tables').map(Number), team: null };
+    const p = cal().proposed()[0] || { id: -1, name: field('name').value, tables: checked('tables').map(Number), team: null };
     const item = Object.assign({}, p, { day: d, start: s, end: e });
     mini().show([item]);
     out.value = JSON.stringify([{ start: d + 'T' + hh(s), end: d + 'T' + hh(e), tables: item.tables || [], team: item.team || null, name: item.name || field('name').value }]);
@@ -170,7 +169,7 @@
   $$('[name="scheduling"]').forEach((e) => e.addEventListener('change', () => { syncMode(); schedule(); }));
   // A location ticked, unticked or cleared ("Clear" in the pick list fires picklist:change only).
   function tablesChanged() {
-    if (edit && cal()) mini().show(cal().proposed().map((p) => ({ ...p, tables: vals('tables').map(Number) })));
+    if (edit && cal()) mini().show(cal().proposed().map((p) => ({ ...p, tables: checked('tables').map(Number) })));
     schedule();
   }
   form.addEventListener('change', (e) => { if (e.target && e.target.name === 'tables') tablesChanged(); });
@@ -184,7 +183,7 @@
     const items = e.detail.items;
     if (items.length === 1) {
       const p = items[0], want = (p.tables || []).map(String), list = $('[data-loc-pick] [data-picklist]');
-      if (list && list.picklist && want.join() !== vals('tables').join()) { list.picklist.set(want); drawLocations(); }
+      if (list && list.picklist && want.join() !== checked('tables').join()) { list.picklist.set(want); drawLocations(); }
       if (!edit && mode() === 'once') { day0 = p.day; start0 = hh(p.start); useDrag = true; if (field('length')) field('length').value = String(p.end - p.start); }
     }
     reprobe();

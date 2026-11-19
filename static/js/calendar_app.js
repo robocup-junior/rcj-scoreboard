@@ -343,7 +343,8 @@
     const live = shown.filter((t) => !coll(t)), nEmpty = live.filter(empty).length, nFull = live.length - nEmpty;
     const one = days.length === 1, ew = one ? EMPTY_W : 28;
     const avail = (hostW - 50) / days.length - LW - (shown.length - live.length) * 12 - nEmpty * ew;
-    const cw = nFull ? clamp(Math.floor(avail / nFull), one ? (WINDOW ? 60 : 80) : 38, one ? 220 : 120) : 0;
+    // The small calendar's few columns fill its box (sideways scrolling only below the minimum).
+    const cw = nFull ? clamp(Math.floor(avail / nFull), WINDOW ? 60 : one ? 80 : 38, WINDOW ? Infinity : one ? 220 : 120) : 0;
     let x = LW, prev = null;
     return shown.map((t) => {
       const col = coll(t), w = col ? 12 : empty(t) ? Math.min(ew, cw || ew) : cw;
@@ -461,11 +462,13 @@
      {id, name, day, start, end, tables: [ids], level: 'ok'|'amber'|'red', reasons: []}. ---- */
   const PROP = { items: [] };
   const propChanged = () => window.dispatchEvent(new CustomEvent('rcj-proposed-change', { detail: { items: PROP.items.map((i) => Object.assign({}, i)) } }));
-  function drawProposed(body, day, cols) {
+  function drawProposed(body, day, cols, side) {
     const colOf = (id) => cols.find((c) => c.id === id);
     for (const p of PROP.items.filter((i) => i.day === day.date)) {
       const cs = (p.tables || []).map(colOf).filter((c) => c && !c.col);
-      const spots = cs.length ? cs.map((c) => ({ x: c.x, w: c.w, c })) : [{ x: 2, w: Math.max(LW - 4, 60), c: null }];
+      // In a column it shares the width with the cards it overlaps (side by side, never on top).
+      const slot = (c) => side.get('prop:' + p.id + ':' + c.id) || { i: 0, n: 1 };
+      const spots = cs.length ? cs.map((c) => ({ x: c.x + slot(c).i * c.w / slot(c).n, w: c.w / slot(c).n, c })) : [{ x: 2, w: Math.max(LW - 4, 60), c: null }];
       for (const sp of spots) {
         const rs = h('i', { class: 'cal2-prop-rs', title: 'Drag to change the length' });
         const el = h('div', { class: 'cal2-prop ' + (p.level || 'ok'), role: 'group', 'data-prop': p.id, tabindex: '0',
@@ -480,15 +483,20 @@
   function startPropDrag(e, p, body, cols, mode) {
     if (e.button !== 0) return;
     e.preventDefault(); e.stopPropagation();
-    const r = body.getBoundingClientRect(), y0 = e.clientY, s0 = p.start, e0 = p.end, dur = p.end - p.start;
+    const r = body.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY, s0 = p.start, e0 = p.end, dur = p.end - p.start;
     let moved = false;
     const mm = (x) => {
       const dm = Math.round((x.clientY - y0) / PXM / 5) * 5;
-      if (Math.abs(x.clientY - y0) > 2) moved = true;
+      if (Math.abs(x.clientY - y0) > 2 || Math.abs(x.clientX - x0) > 2) moved = true; // down or sideways (another column or day)
       if (mode === 'resize') p.end = Math.max(p.start + 5, Math.min(D.to, e0 + dm));
       else {
         p.start = Math.max(D.from, Math.min(D.to - dur, s0 + dm)); p.end = p.start + dur;
-        const col = cols.find((c) => !c.col && x.clientX - r.left >= c.x && x.clientX - r.left < c.x + c.w);
+        // Several days side by side: the day under the pointer is the item's day.
+        const under = G.days.length > 1 && [...host().querySelectorAll('.cal2-dbody[data-day]')]
+          .find((b) => { const q = b.getBoundingClientRect(); return x.clientX >= q.left && x.clientX < q.right; });
+        if (under) p.day = under.dataset.day;
+        const left = under ? under.getBoundingClientRect().left : r.left;
+        const col = cols.find((c) => !c.col && x.clientX - left >= c.x && x.clientX - left < c.x + c.w);
         if (col && (p.tables || []).length === 1) p.tables = [col.id];
       }
       renderGrid();
@@ -533,7 +541,7 @@
     const tpl = (LW ? LW + 'px ' : '') + cols.map((c) => c.w + 'px').join(' ');
     let at = 0;
     g.append(h('div', { class: 'cal2-dhead' },
-      h('div', { class: 'cal2-dtitle' }, day.full),
+      h('div', { class: 'cal2-dtitle' }, WINDOW && total < 180 && day.short ? day.short : day.full), // a narrow small-calendar day: "Sat 10 Apr"
       h('div', { class: 'cal2-grow', style: 'grid-template-columns:' + tpl },
         LW ? h('div', { class: 'cal2-gh' }) : null,
         groupRuns(cols).map((r) => {
@@ -584,9 +592,23 @@
     }
     const colOf = (id) => cols.find((c) => c.id === id);
     const ids = new Set(cols.filter((c) => !c.col).map((c) => c.id));
-    drawProposed(body, day, cols);
     const events = D.events.map((e) => ({ e, seg: e.segments.find((s) => s.day === day.date) }))
       .filter((x) => x.seg && eventState(x.e) !== 'hide');
+    const items = D.matches.filter((m) => m.day === day.date && m.table != null && matchState(m) !== 'hide' && colOf(m.table) && !colOf(m.table).col);
+    const cards = S.level === 'blocks' ? items.filter((x) => x.scope) : items;
+    // Cards at the same time in one column sit side by side (a double-booked person, a clash on a
+    // field, a proposed item on a match): one layout per column for matches, item cards and proposed items.
+    const side = new Map();
+    for (const c of cols) {
+      const mine = [
+        ...cards.filter((m) => m.table === c.id).map((m) => ({ k: m, s: m.start, e: m.start + m.dur })),
+        ...events.filter(({ e }) => e.kind !== 'count' && cardsIn(e).includes(c.id)).map(({ e, seg }) => ({ k: 'event:' + e.id + ':' + c.id, s: seg.start, e: seg.end })),
+        ...PROP.items.filter((p) => p.day === day.date && (p.tables || []).includes(c.id)).map((p) => ({ k: 'prop:' + p.id + ':' + c.id, s: p.start, e: p.end })),
+      ];
+      const lay = laneLayout(mine);
+      for (const x of mine) side.set(x.k, lay.get(x.k));
+    }
+    drawProposed(body, day, cols, side);
     const evClass = (e) => labelClass(e) + (eventState(e) === 'grey' ? ' dim' : '') + (e.draft ? ' draft' : '') + (e.cancelled ? ' cancelled' : '') + (e.pub === 'changed' ? ' chg' : '') + (S.sel.has('event:' + e.id) ? ' sel' : '');
     const evTitle = (e, seg) => e.name + ' · ' + scopeText(e.scope) + ' · ' + hhmm(seg.start) + '-' + hhmm(seg.end) + (e.info ? ' · info only' : '') + peopleTitle(e.people);
     function wireEvent(el, e, seg, from = null) { // select, open; drag to another time, and from a location's column to another location
@@ -637,7 +659,8 @@
       for (const t of cardsIn(e)) {
         const c = colOf(t);
         if (!c || c.col) continue;
-        const box = 'left:' + (c.x + 1) + 'px;width:' + (c.w - 2) + 'px;top:' + Y(seg.start) + 'px;height:' + ((seg.end - seg.start) * PXM - 1) + 'px';
+        const L = side.get('event:' + e.id + ':' + c.id) || { i: 0, n: 1 }, ew = (c.w - 2) / L.n;
+        const box = 'left:' + (c.x + 1 + L.i * ew) + 'px;width:' + ew + 'px;top:' + Y(seg.start) + 'px;height:' + ((seg.end - seg.start) * PXM - 1) + 'px';
         if (e.kind === 'count') { // a count block: click shows those referees, one column each
           const blk = h('div', { class: 'cal2-blk' + (e.url ? ' cal2-blk-link' : ''), title: e.kindLabel, style: box }, c.w > 60 ? e.name : '');
           if (e.url) {
@@ -673,16 +696,7 @@
       }
       body.append(el);
     }
-    const items = D.matches.filter((m) => m.day === day.date && m.table != null && matchState(m) !== 'hide' && colOf(m.table) && !colOf(m.table).col);
     if (S.level === 'blocks') renderBlocks(body, items.filter((m) => !m.scope), cols, day);
-    const cards = S.level === 'blocks' ? items.filter((x) => x.scope) : items;
-    // Cards at the same time in one column sit side by side (a double-booked person, a clash on a field).
-    const side = new Map();
-    for (const c of cols) {
-      const mine = cards.filter((m) => m.table === c.id);
-      const lay2 = laneLayout(mine.map((m, i) => ({ k: i, s: m.start, e: m.start + m.dur })));
-      mine.forEach((m, i) => side.set(m, lay2.get(i)));
-    }
     for (const m of cards) {
       // A copy in a person's or team's column stands for its item: selecting it selects the item.
       const key = realKey(m);
