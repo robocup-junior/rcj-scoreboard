@@ -24,9 +24,10 @@ def test_referee_only_audience_does_not_add_custom_contacts(host_client, tournam
         reverse("tournament:team_event_create", kwargs={"slug": tournament.slug}),
         {
             "name": "Referee briefing",
-            "kind": "interview",
+            "categories": ["interview"],
             "new_room": "Interview room",
             "when": "per_team",
+            "slot_teams": [team.pk],
             "length": 10,
             "audience": ["s:referees:soccer"],
             "items_json": json.dumps(

@@ -41,15 +41,16 @@ def test_event_save_refuses_an_archive_that_commits_while_it_waits(host_client, 
 
 
 def test_adding_several_events_refuses_a_late_archive(host_client, tournament, league):
-    team = TeamFactory(league=league)
+    team, other = TeamFactory(league=league), TeamFactory(league=league)
     day = tournament.start_date.isoformat()
     url = reverse("tournament:team_event_create", kwargs={"slug": tournament.slug})
     payload = {
         "name": "Interview",
-        "kind": "interview",
+        "categories": ["interview"],
         "when": "per_team",
         "length": 15,
-        "teams": [team.pk],
+        "teams": [team.pk, other.pk],
+        "slot_teams": [team.pk, other.pk],
         "items_json": json.dumps(
             [
                 {
@@ -62,7 +63,7 @@ def test_adding_several_events_refuses_a_late_archive(host_client, tournament, l
                     "start": f"{day}T10:15",
                     "end": f"{day}T10:30",
                     "tables": [],
-                    "team": team.pk,
+                    "team": other.pk,
                 },
             ]
         ),
