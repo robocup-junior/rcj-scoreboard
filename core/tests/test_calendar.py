@@ -113,9 +113,7 @@ def test_a_shared_location_serving_no_league_shows_for_every_committee(client_fo
     assert "Arena 1" in rescue and "Arena 1" not in soccer
 
 
-def test_soccer_and_rescue_fields_carry_their_field_type_badge_rooms_none(
-    host_client, tournament
-):
+def test_soccer_and_rescue_fields_carry_their_field_type_badge_rooms_none(host_client, tournament):
     from rescue.tests.factories import RescueFieldFactory
 
     FieldFactory(tournament=tournament, name="Field 9", table_type="1v1")

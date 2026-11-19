@@ -60,6 +60,37 @@ def test_ck_calitem_01_05_cancel_then_reinstate(host_page, smoke, item, screensh
     assert item.status == "scheduled"
 
 
+def test_the_status_line_follows_the_server_after_each_command(host_page, smoke, item):
+    """A published item: Cancel and Reinstate each swap in the server's status line in place
+    (its state, the Cancelled marker), without a reload."""
+    from core import publish_state
+    from core.team_events import publish_events
+
+    publish_events(smoke.tournament, [item])
+    page = host_page
+    edit(page, smoke, item)
+    page.evaluate("window.__noReload = true")
+    line = page.locator("[data-status-line]")
+    dialog = page.locator(".rcj-dialog")
+
+    page.get_by_role("link", name="Cancel the calendar item").click()
+    dialog.locator('[data-rcj="action"]').click()
+    expect(page.get_by_role("button", name="Reinstate the calendar item")).to_be_visible()
+    item.refresh_from_db()
+    assert item.status == "cancelled"
+    expect(line).to_have_attribute("data-state", publish_state.state(item))
+    expect(line.locator("[data-status-cancelled]")).to_be_visible()
+
+    page.get_by_role("button", name="Reinstate the calendar item").click()
+    dialog.locator('[data-rcj="action"]').click()
+    expect(page.get_by_role("link", name="Cancel the calendar item")).to_be_visible()
+    item.refresh_from_db()
+    assert item.status == "scheduled"
+    expect(line).to_have_attribute("data-state", publish_state.state(item))
+    expect(line.locator("[data-status-cancelled]")).to_be_hidden()
+    assert page.evaluate("window.__noReload") is True
+
+
 def test_ck_calitem_07_escape_and_red_delete_enter_only_closes(host_page, smoke, item):
     page = host_page
     edit(page, smoke, item)

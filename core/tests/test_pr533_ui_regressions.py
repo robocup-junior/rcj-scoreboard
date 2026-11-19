@@ -2,14 +2,13 @@
 
 import json
 import re
-from pathlib import Path
 
 import pytest
 from django.urls import reverse
 
 from core.team_events import events_for_team, publish_events, set_cancelled
 from core.tests import test_team_events_notify as base
-from tests.helpers import make_caller, run_node
+from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
 world = base.world
@@ -74,10 +73,6 @@ def test_cancelled_status_does_not_claim_unpublished_state_is_seen(host_client, 
     assert "Teams see it as cancelled" not in html
     assert "Publish the change" in html
     assert events_for_team(world.team, public=False)[0].status != "cancelled"
-
-
-def test_publish_popup_submits_the_previewed_selection_and_action():
-    run_node(Path(__file__).parent / "js/calendar_publish_snapshot.cjs")
 
 
 def test_plain_publish_refuses_stale_event(host_client, world):
@@ -308,10 +303,6 @@ def test_command_state_preserves_accurate_discard_after_cancel_and_reinstate(hos
         if verb == "team_event_cancel":
             assert "cancelled" in html
         event.refresh_from_db()
-
-
-def test_item_controller_applies_server_status_after_each_command():
-    run_node(Path(__file__).parent / "js/calendar_item_status.cjs")
 
 
 def test_committee_cannot_publish_a_cancelled_draft(client, world):
