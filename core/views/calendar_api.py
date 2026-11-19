@@ -135,8 +135,13 @@ class CalendarDataView(_Api):
         from core.calendar_component import app_page_context, list_html
         from core.views.calendar import show_by
 
-        data, list_data, extra = show_by(self.tournament, self.staff, request.GET)
-        if request.GET.get("venue"):
+        query = request.GET
+        if query.get("venue"):
+            # The Fields & rooms page shows locations only: Show by does not apply.
+            query = query.copy()
+            query.pop("by", None)
+        data, list_data, extra = show_by(self.tournament, self.staff, query)
+        if query.get("venue"):
             from core.calendar_page import venue_only
 
             data = list_data = venue_only(data)

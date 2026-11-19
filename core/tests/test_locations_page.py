@@ -339,3 +339,53 @@ def test_the_sidebar_and_the_sport_groups_link_the_page(
     assert f'href="{_page(tournament)}?sport=rescue"' in html
     assert f'href="{_page(tournament)}?sport=soccer"' in html
     assert "/rescue/fields/" not in html
+
+
+def test_a_committee_controlling_every_rescue_league_adds_any_league_fields(
+    rescue_committee, tournament, rescue_league
+):
+    data = {
+        "action": "add",
+        "group": "rescue",
+        "table_type": "line",
+        "prefix": "Line",
+        "count": "2",
+    }
+    assert rescue_committee.post(_page(tournament), data).status_code == 302
+    made = Field.objects.filter(tournament=tournament, group="rescue")
+    assert made.count() == 2 and not any(f.leagues.exists() for f in made)
+
+
+def test_add_refuses_a_name_that_differs_only_by_case(host_client, tournament):
+    FieldFactory(tournament=tournament, name="field 1", short_name="f1")
+    response = host_client.post(
+        _page(tournament),
+        {"action": "add", "group": "soccer", "table_type": "1v1", "prefix": "Field", "count": "1"},
+    )
+    assert response.status_code == 400
+    assert "already in use" in response.context["panel_data"]["panel"]["error"]
+    assert Field.objects.filter(tournament=tournament).count() == 1
+
+
+def test_an_unknown_action_is_refused(host_client, tournament):
+    field = FieldFactory(tournament=tournament, name="Field 1")
+    response = host_client.post(_page(tournament), {"action": "rename", "pk": field.pk})
+    assert response.status_code == 400
+
+
+def test_the_data_cut_drops_people_and_show_by_copies(host_client, tournament, league):
+    FieldFactory(tournament=tournament, name="Field 1")
+    url = host_client.get(_page(tournament)).context["data"]["urls"]["data"]
+    refreshed = host_client.get(url + "&by=team").json()
+    assert "base" not in refreshed and refreshed["by"] == "location"
+    assert [t["name"] for t in refreshed["tables"]] == ["Field 1"]
+    assert all(e["people"] == [] for e in refreshed["events"])
+
+
+@pytest.mark.parametrize(("role", "shown"), [("host", True), ("viewer", False)])
+def test_the_league_page_links_the_page_for_who_may_open_it(
+    client_for, tournament, league, role, shown
+):
+    url = reverse("tournament:league_detail", kwargs={"slug": tournament.slug, "abbrev": "IR"})
+    html = client_for(role).get(url).content.decode()
+    assert (f'href="{_page(tournament)}?sport=soccer"' in html) is shown

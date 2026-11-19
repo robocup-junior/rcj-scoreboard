@@ -1,8 +1,8 @@
 """The tournament calendar page (#370, #553) and painting the locations' hours on it.
 
 The page is the calendar component (``core.calendar_component``) over the data of
-``core.calendar_page``; this view adds Show by (``?by=location|people|team``), the wizard's
-Breaks panel and the ``?tables=`` slice of the Fields pages.
+``core.calendar_page``; this view adds Show by (``?by=location|people|team``) and the wizard's
+Breaks panel.
 """
 
 import datetime
@@ -25,7 +25,7 @@ from core import referee_calendar as rc
 from core.archive_views import TournamentLockedPostMixin
 from core.audit import created_changes, log_bulk
 from core.availability import diff, paint
-from core.calendar_component import Slice, app_page_context
+from core.calendar_component import app_page_context
 from core.calendar_filters import parse
 from core.calendar_page import build_calendar_data, team_view
 from core.forms.calendar import RESTORE, CalendarPaintForm
@@ -113,15 +113,6 @@ class CalendarView(CapabilityRequiredMixin, TemplateView):
     required_caps = Cap.SCHEDULE_VIEW
     template_name = "calendar/app.html"
 
-    def table_slice(self):
-        """``?tables=3`` (the field page's link): Hours mode with only those tables shown, and the
-        "Full calendar" switch to get everything back. ``None`` for the plain page."""
-        raw = self.request.GET.get("tables", "")
-        ids = tuple(int(x) for x in raw.split(",") if x.strip().isdigit())
-        if not ids:
-            return None
-        return Slice(tables=ids, events_lane=False, paint=True, toggle=True)
-
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         in_wizard = wizard.on_step(self.request, self.tournament, "breaks")
@@ -135,7 +126,6 @@ class CalendarView(CapabilityRequiredMixin, TemplateView):
                 data=data,
                 list_data=list_data,
                 compact=in_wizard,
-                slice=self.table_slice(),
             ),
             **extra,
         )

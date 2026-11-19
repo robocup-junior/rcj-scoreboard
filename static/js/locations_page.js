@@ -32,6 +32,8 @@
   let mode = null; // 'edit' | 'add' | null (closed)
   let prefixTouched = false;
   const digests = {}; // the hours each location had when the page loaded
+  let leaguesTouched = false; // the user ticked leagues: a type change no longer re-ticks them
+  let ticking = false; // our own pick-list changes are not the user's
 
   const off = (node, hidden) => { node.hidden = hidden; };
   function relayout() { requestAnimationFrame(() => { if (cal()) cal().relayout(); }); }
@@ -54,10 +56,26 @@
         box.disabled = !writable || !allowed.has(box.value);
         box.checked = ticked.includes(box.value);
       }
+      ticking = true;
       if (list && list.picklist) list.picklist.set(ticked);
+      ticking = false;
     }
     $$('[data-loc-typed-only]').forEach((n) => off(n, !typed));
     $$('[data-loc-soccer-only]').forEach((n) => off(n, group !== 'soccer'));
+  }
+
+  /* The leagues set to the chosen soccer type ("Other" ticks none), as the old field form did
+     (LF-05): on a new field until the user ticks leagues themselves, and with Reset at any time. */
+  function tickTypeLeagues(always) {
+    const group = mode === 'add' ? el.group.value : (LOC[el.pk.value] || {}).group;
+    if (group !== 'soccer' || (!always && mode !== 'add')) return;
+    const want = Object.entries(DATA.leagueTypes).filter(([, t]) => t === el.type.value).map(([pk]) => pk);
+    const fs = soccerLeagues;
+    ticking = true;
+    for (const box of fs.querySelectorAll('input[type="checkbox"][name="leagues"]')) if (!box.disabled) box.checked = want.includes(box.value);
+    const list = fs.querySelector('[data-picklist]');
+    if (list && list.picklist) list.picklist.set([...fs.querySelectorAll('input[name="leagues"]:checked')].map((b) => b.value));
+    ticking = false;
   }
 
   function showError(text) { el.error.textContent = text || ''; el.error.hidden = !text; }
@@ -78,7 +96,9 @@
       el.group.value = v.group && groups.includes(v.group) ? v.group : groups.includes(preset) ? preset : groups[0];
       prefixTouched = !!v.prefix;
       el.count.value = v.count || '1';
+      leaguesTouched = !!(v.leagues && v.leagues.length);
       setGroup(el.group.value, v.table_type, v.leagues, true);
+      if (!leaguesTouched) tickTypeLeagues();
       el.prefix.value = v.prefix || defaultPrefix();
       el.save.textContent = 'Add';
       el.save.hidden = false; el.del.hidden = true; el.cancel.textContent = 'Cancel';
@@ -156,11 +176,21 @@
   if (addBtn) addBtn.addEventListener('click', () => { if (cal()) cal().selectColumn(null); open('add'); });
   el.cancel.addEventListener('click', close);
   el.group.addEventListener('change', () => {
+    leaguesTouched = false;
     setGroup(el.group.value, null, [], true);
+    tickTypeLeagues();
     if (!prefixTouched) el.prefix.value = defaultPrefix();
     preview();
   });
-  el.type.addEventListener('change', () => { if (mode === 'add' && !prefixTouched) { el.prefix.value = defaultPrefix(); preview(); } });
+  el.type.addEventListener('change', () => {
+    if (mode !== 'add') return;
+    if (!leaguesTouched) tickTypeLeagues();
+    if (!prefixTouched) { el.prefix.value = defaultPrefix(); preview(); }
+  });
+  const soccerLeagues = form.querySelector('[data-loc-leagues="soccer"]');
+  soccerLeagues.addEventListener('picklist:change', () => { if (!ticking) leaguesTouched = true; });
+  soccerLeagues.addEventListener('change', (e) => { if (!ticking && e.target.name === 'leagues') leaguesTouched = true; });
+  form.querySelector('[data-loc-reset]').addEventListener('click', () => { leaguesTouched = false; tickTypeLeagues(true); });
   el.prefix.addEventListener('input', () => { prefixTouched = true; preview(); });
   el.count.addEventListener('input', preview);
   el.save.addEventListener('click', () => { el.action.value = mode === 'add' ? 'add' : 'save'; });

@@ -332,19 +332,21 @@ def type_line(table: dict) -> str:
 
 def venue_only(data: dict) -> dict:
     """The calendar data cut to the Fields & rooms page: every location column, the venue-wide
-    calendar items (``venue_wide``) and no matches, runs, teams or team items. Its refreshes
-    ask the data endpoint for the same cut (``?venue=1``)."""
+    calendar items (``venue_wide``, without the people running them) and no matches, runs, teams
+    or team items, and no Show by copies (``base``). Its refreshes ask the data endpoint for the
+    same cut (``?venue=1``)."""
     url = data["urls"]["data"]
     return {
-        **data,
+        **{k: v for k, v in data.items() if k != "base"},
         "tables": [{**t, "typeLine": type_line(t)} for t in data["tables"]],
         "matches": [],
         "unplaced": [],
-        "events": [e for e in data["events"] if venue_wide(e)],
+        "events": [{**e, "people": []} for e in data["events"] if venue_wide(e)],
         "teams": [],
         "stages": [],
         "canAdd": False,
         "venue": True,
+        "by": "location",
         "urls": {**data["urls"], "data": url if "venue=1" in url else f"{url}?venue=1"},
     }
 

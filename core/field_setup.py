@@ -52,6 +52,9 @@ def add_fields(
     field_types.ensure_code(tournament, table_type)
     for name in numbered_names(tournament, prefix, count):
         _check(name, derive_short_name(name))
+        # Names differ by more than case, as on a rename ("field 1" and "Field 1" are one place).
+        if tournament.fields.filter(name__iexact=name).exists():
+            raise NamesError(f"{name!r} is already in use; pick another name start.")
         field = Field.objects.create(
             tournament=tournament,
             group=group,

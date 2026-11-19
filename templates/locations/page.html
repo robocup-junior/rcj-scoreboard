@@ -55,7 +55,8 @@
         <fieldset class="mb-2" data-loc-leagues="soccer">
           <legend class="form-label mb-1">Leagues that play here</legend>
           {% picklist "leagues" soccer_leagues group="all" noun="leagues picked" id="loc-leagues-soccer" rows=6 %}
-          <p class="form-text mb-0">None picked: every soccer league may play here.</p>
+          <p class="form-text mb-0">None picked: every soccer league may play here. Choosing a type on new fields ticks the leagues set to it.</p>
+          <button type="button" class="btn btn-sm btn-outline-secondary mt-1" data-loc-reset>Reset to the type's leagues</button>
         </fieldset>
         <fieldset class="mb-2" data-loc-leagues="rescue">
           <legend class="form-label mb-1">Leagues that play here</legend>

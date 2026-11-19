@@ -16,8 +16,8 @@ the panel open on what was typed.
 from __future__ import annotations
 
 from django.contrib import messages
-from django.db import IntegrityError
-from django.http import QueryDict
+from django.db import IntegrityError, transaction
+from django.http import HttpResponseBadRequest, QueryDict
 from django.shortcuts import get_object_or_404, redirect
 from django.template.defaultfilters import pluralize
 from django.urls import reverse
@@ -156,11 +156,11 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
 
     def add_groups(self) -> list[dict]:
         """The groups the caller may add locations to: a field group needs control of one of
-        its leagues (a host: always); rooms need the fields capability tournament-wide."""
+        its leagues (a host: always); rooms, like their edits (``may_edit_location``), hosts."""
         out = []
         for group, label, prefix in ADD_GROUPS:
             if group == Field.Group.ROOM:
-                allowed = Cap.TOURNAMENT_FIELDS_MANAGE in self.staff.caps()
+                allowed = self.staff.everything
             else:
                 writable = self.writable_leagues(group)
                 allowed = writable is None or bool(writable)
@@ -228,6 +228,12 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
                     group: field_types.choices(self.tournament, group)
                     for group in Field.TYPED_GROUPS
                 },
+                # A soccer field's type ticks the leagues set to that type (LF-05).
+                "leagueTypes": {
+                    lg.pk: lg.table_type
+                    for lg in leagues
+                    if Field.group_for(lg) == Field.Group.SOCCER and lg.table_type
+                },
                 "writableLeagues": {
                     group: offered[f"{group}_writable"] for group in Field.TYPED_GROUPS
                 },
@@ -248,6 +254,8 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
         action = request.POST.get("action")
         if action == "add":
             return self._add(request)
+        if action not in ("save", "delete"):
+            return HttpResponseBadRequest("Unknown action.")
         location = get_object_or_404(
             Field.objects.prefetch_related("leagues"),
             pk=request.POST.get("pk") if str(request.POST.get("pk", "")).isdigit() else 0,
@@ -290,7 +298,8 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
                 form.add_error("name", f"{data['name']!r} is already in use; pick another name.")
             else:
                 try:
-                    form.save()
+                    with transaction.atomic():  # a savepoint: the page is shown again after
+                        form.save()
                 except IntegrityError:
                     form.add_error("name", "This name is already in use in this tournament.")
         if form.errors:
@@ -315,14 +324,15 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
         made = []
         if not error:
             try:
-                made = add_fields(
-                    self.tournament,
-                    prefix=state["prefix"],
-                    count=int(state["count"]),
-                    table_type=state["table_type"],
-                    leagues=chosen,
-                    group=state["group"],
-                )
+                with transaction.atomic():  # a savepoint: the page is shown again after
+                    made = add_fields(
+                        self.tournament,
+                        prefix=state["prefix"],
+                        count=int(state["count"]),
+                        table_type=state["table_type"],
+                        leagues=chosen,
+                        group=state["group"],
+                    )
             except NamesError as exc:
                 error = str(exc)
             except IntegrityError:
@@ -355,16 +365,14 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
         if state["table_type"] not in dict(field_types.choices(self.tournament, group)):
             return "Choose a field type.", []
         allowed = self.writable_leagues(group)
-        pool = (
-            [lg for lg in self.tournament.leagues.all() if Field.group_for(lg) == group]
-            if allowed is None
-            else allowed
-        )
+        group_leagues = [lg for lg in self.tournament.leagues.all() if Field.group_for(lg) == group]
+        pool = group_leagues if allowed is None else allowed
         wanted = set(state["leagues"])
         chosen = [lg for lg in pool if str(lg.pk) in wanted]
         if len(chosen) != len(wanted):
             return "Pick only leagues you manage.", []
-        if allowed is not None and not chosen:
+        # None picked is every league of the group: only for who controls all of them.
+        if not chosen and len(pool) < len(group_leagues):
             return "Pick a league you manage for the new fields.", []
         return "", chosen
 

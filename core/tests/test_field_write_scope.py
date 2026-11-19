@@ -143,8 +143,8 @@ def test_the_panel_offers_only_the_leagues_the_caller_controls(
     writable = page.context["panel_data"]["writableLeagues"]
     assert writable["soccer"] == [soccer_league.pk, tournament.leagues.get(abbrev="SV").pk]
     assert writable["rescue"] == []
-    # The test grants the fields capability tournament-wide, so rooms come with it.
-    assert [g["group"] for g in page.context["add_groups"]] == ["soccer", "room"]
+    # Rooms are hosts' (adding as editing), whatever capability a committee holds.
+    assert [g["group"] for g in page.context["add_groups"]] == ["soccer"]
 
 
 def test_add_cannot_take_a_foreign_league_but_can_take_its_own(
