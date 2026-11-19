@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from django.urls import reverse
 
 from core.models import League
-from core.sports import SPORTS_BY_KEY, page_sport, stage_url
+from core.sports import SPORTS_BY_KEY, owning_tool, page_sport, stage_url
 from documents.nav import DOCUMENTS_TAB_VIEWS
 from inspection.nav import INSPECTION_TAB_VIEWS
 
@@ -61,7 +61,7 @@ def trail(match, section, path, league) -> list[Crumb]:
     tool = None
     if sport is not None and sport.landing:
         crumbs.append(Crumb(sport.label, sport.url(slug)))
-        tool = next((t for t in sport.tools if t.owns(view_name, sport.key, sport.key)), None)
+        tool = owning_tool(sport, view_name, sport.key)
         if tool is not None:
             crumbs.append(Crumb(tool.label, tool.url(slug)))
     elif section is not None:

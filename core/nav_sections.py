@@ -58,6 +58,7 @@ _EXACT: dict[str, Section] = {
     "soccer:dashboard_jump_to_match": _RESULTS,
     "soccer:landing": _SOCCER,
     "soccer:schedule": _SOCCER,
+    "soccer:match_schedule": _SOCCER,  # the Schedule tool's page of one match
     "soccer:volunteers": _SOCCER,
 }
 

@@ -22,7 +22,7 @@ def _sub_tick_label(key: str, name: str) -> str:
 
 class AudienceTree(forms.Widget):
     """The widget behind :class:`AudienceField`. ``tournament`` and ``preview_url`` are set by the
-    form that owns the field (``AudienceField.bind``)."""
+    form that owns the field (``AudienceField.bind``); ``live_label`` heads the live list."""
 
     template_name = "widgets/audience_tree.html"
 
@@ -32,6 +32,7 @@ class AudienceTree(forms.Widget):
         self.tournament = None
         self.preview_url = ""
         self.directory = None
+        self.live_label = "This will notify:"
 
     def value_from_datadict(self, data, files, name):
         if not hasattr(data, "getlist"):
@@ -59,6 +60,7 @@ class AudienceTree(forms.Widget):
         widget["mode"] = self.mode
         widget["tree"] = tree
         widget["preview_url"] = self.preview_url
+        widget["live_label"] = self.live_label
         if self.mode == "full":
             widget["people"] = PickList(
                 choices=aud.people_choices(d),

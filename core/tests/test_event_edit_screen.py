@@ -2,6 +2,7 @@
 
 import datetime
 import json
+import re
 import zoneinfo
 
 import pytest
@@ -75,25 +76,31 @@ def test_the_edit_page_is_the_add_events_screen_with_one_item(host_client, tourn
         and items[0]["start"].endswith("T08:15")
         and items[0]["end"].endswith("T08:45")
     )
-    # No When block, no Day / Start / End inputs, one component, the event itself is hidden in it.
+    # No When block and no Day / Start / End form fields (the page's own Day and From-to inputs
+    # write items_json); the small calendar, with the event itself hidden in it.
     assert (
         "data-when" not in html and 'name="starts_at"' not in html and 'name="length"' not in html
     )
-    assert "Both days" not in html and "Whole tournament" in html
-    assert html.count('id="cal-app"') == 1 and f'data-hide-event="{briefing.pk}"' in html
+    assert "data-item-day" in html and "data-item-from" in html and "data-item-to" in html
+    assert html.count('id="cal-app"') == 1 and 'data-window="1"' in html
+    assert f'data-hide-item="event:{briefing.pk}"' in html
     assert "data-edit-line" in html and "Calendar</a> &rarr; Referee briefing" in html
+    # The cards, the checks beside them and one action row.
+    for card in ("What", "When and where", "People", "Who it is for", "Where it sits", "Checks"):
+        assert f">{card}</h2>" in html
+    actions = html[html.index('class="item-actions"') :]
+    assert actions.index(">Save</button>") < actions.index("Cancel the calendar item")
+    assert actions.index("Cancel the calendar item") < actions.index(">Delete</a>")
 
 
-def test_scheduling_is_a_segment_with_info_only_first_and_names_its_category(
+def test_scheduling_is_a_select_with_info_only_first_and_names_its_category(
     host_client, tournament, briefing
 ):
     html = host_client.get(url("team_event_edit", tournament, pk=briefing.pk)).content.decode()
-    segment = html[html.index("data-scheduling-segment") :]  # the categories list has labels too
-    order = [
-        segment.index(f">{word}</label>")
-        for word in ("Info only", "Normal", "Try to avoid", "Avoid")
-    ]
-    assert order == sorted(order)
+    select = re.search(r'<select name="scheduling".*?</select>', html, re.S).group(0)
+    order = [select.index(f">{word}</option>") for word in ("Info only", "Normal", "Try to avoid")]
+    assert order == sorted(order) and select.index(">Avoid</option>") > order[-1]
+    assert '<option value="" selected>Normal</option>' in select
     assert "data-from-scheduling" in html and "data-from-public" in html
     info = json.loads(
         html.split('id="category-info" type="application/json">')[1].split("</script>")[0]

@@ -1,7 +1,6 @@
 """Host scheduling controls with live previews and all-or-nothing batch shifts."""
 
 import zoneinfo
-from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.http import Http404, JsonResponse
@@ -50,14 +49,22 @@ def stage_schedule_url(stage):
     )
 
 
-def calendar_url(match):
-    """The calendar with only ``match``'s league shown, on the match's day when it has one."""
+def mini_for(match, staff) -> dict:
+    """The small calendar beside the match page: around the match's saved time and field (it
+    then follows the form), the match's own card hidden (the page draws it as the one to move)."""
+    from core.calendar_component import mini_context
+
     tournament = match.stage.league.tournament
-    query = {"league": match.stage.league_id}
+    where = {"held": [match.field_id] if match.field_id else []}
     if match.scheduled_start:
-        tz = zoneinfo.ZoneInfo(tournament.timezone)
-        query["day"] = match.scheduled_start.astimezone(tz).date().isoformat()
-    return reverse("tournament:calendar", kwargs={"slug": tournament.slug}) + "?" + urlencode(query)
+        start = match.scheduled_start.astimezone(zoneinfo.ZoneInfo(tournament.timezone))
+        minutes = start.hour * 60 + start.minute
+        where.update(
+            day=start.date().isoformat(),
+            start=minutes,
+            end=minutes + int(effective_match_duration(match).total_seconds() // 60),
+        )
+    return mini_context(tournament, staff, hide=f"match:{match.pk}", **where)
 
 
 def _change(form):
@@ -121,7 +128,8 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
                 else None,
                 return_url=safe_next_url(self.request) or stage_schedule_url(match.stage),
                 next_url=safe_next_url(self.request),
-                calendar_url=calendar_url(match),
+                slot_length=int(effective_match_duration(match).total_seconds() // 60),
+                **(mini_for(match, self.staff) if match.is_reschedulable else {}),
                 table_hours=table_hours(match.stage.league),
                 can_manage_referees=Cap.REFEREES_MANAGE in self.staff.caps(match.stage.league),
             ),

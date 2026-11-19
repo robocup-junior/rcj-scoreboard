@@ -57,6 +57,7 @@ class _EventFormBase(forms.Form):
             self.fields["audience"].bind(
                 tournament, reverse("tournament:audience_preview", kwargs={"slug": tournament.slug})
             )
+            self.fields["audience"].widget.live_label = "This will tell:"
 
 
 def _accept_legacy_kind(form):
@@ -274,7 +275,7 @@ class _EventFields(_PeopleRows, _EventFormBase):
             ("avoid", "Avoid"),
         ],
         required=False,
-        widget=forms.RadioSelect,
+        widget=forms.Select,
         help_text="Info only: nobody is busy, nothing warns. Try to avoid: matches are scheduled here "
         "only with a warning. Avoid: nothing is scheduled here.",
     )
@@ -316,9 +317,9 @@ class _EventFields(_PeopleRows, _EventFormBase):
 
 
 class EditEventForm(_EventFields):
-    """The edit screen: the Add events screen with one item (P-C16'). There are no Day, Start or
-    End fields: the event is dragged and resized on the calendar under the form, and
-    ``items_json`` carries its one item back. The reminders rows are the shared ones
+    """The calendar item page in edit mode: the Add page with one item (P-C16'). Its Day and
+    From-to are the page's own inputs (no form fields): they and a drag in the small calendar
+    write ``items_json``, which carries the one item back. The reminders rows are the shared ones
     (``evrem__value`` / ``evrem__unit`` before the start, ``evrem_at`` fixed times)."""
 
     items_json = forms.CharField(required=False, widget=forms.HiddenInput)
@@ -405,9 +406,9 @@ class EditEventForm(_EventFields):
 
 
 class AddEventsForm(_EventFields):
-    """The Add events screen (P-C16): one form for one event, several instances or a slot per
-    team. There are no Day, Start or End fields: the "When" choice places the items, and they
-    are dragged on the calendar under the form (``items_json`` carries them back)."""
+    """The Add calendar items page (P-C16): one form for one event, several instances or a slot
+    per team. The "When" choice places the items (once: also the page's Day and From-to inputs),
+    and they are dragged in the small calendar (``items_json`` carries them back)."""
 
     WHEN = [
         ("once", "Once"),
@@ -448,6 +449,10 @@ class AddEventsForm(_EventFields):
         )
         self.items = []
         self._setup_people()
+        if not self.is_bound:  # the Scheduling select starts on the category's default
+            self.initial.setdefault(
+                "scheduling", default_scheduling(tournament, self._active_category())
+            )
 
     def clean(self):
         cleaned = super().clean()

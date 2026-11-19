@@ -23,11 +23,17 @@
   // straight on the open column.
   const VENUE = !!root.dataset.venue;
   const SHOW_GROUPS = { soccer: ['soccer'], rescue: ['rescue'], rooms: ['room', 'other'] };
+  // The small calendar (calendar/_mini.html, mini_calendar.js): one day, a window of hours and a
+  // few columns ({day, from, to, tables, lane}, set by setWindow), the same cards, nothing to
+  // select or drag but the page's own item (the proposed layer). HIDE: that item's real card.
+  const WINDOW = !!root.dataset.window;
+  const HIDE = root.dataset.hideItem || '';
   const PXM_BASE = root.dataset.compact ? 1.1 : 1.5; // pixels per minute
   let PXM = PXM_BASE; // Hours mode can zoom in 3 times
   const CSRF = root.dataset.csrf;
   let D = JSON.parse(document.getElementById('cal-data').textContent);
   const INIT = JSON.parse(document.getElementById('cal-state').textContent);
+  let WIN = WINDOW ? INIT.window : null;
 
   const S = {
     view: INIT.view, level: INIT.level, day: INIT.day,
@@ -64,6 +70,7 @@
     LG = byId(D.leagues); TEAM = byId(D.teams); TBL = byId(D.tables); EVENT = byId(D.events.concat(realEvents()));
     MATCH = {};
     for (const m of realMatches()) MATCH[m.kind + ':' + m.id] = m;
+    if (WIN) { D.from = WIN.from; D.to = WIN.to; } // the small calendar draws its window only
   }
   function realMatches() { return D.base ? D.base.matches : D.matches.concat(D.unplaced || []); }
   function realEvents() { return D.base ? D.base.events : D.events; }
@@ -83,7 +90,7 @@
   }
   /* In an embed on a stage page, what is not that stage's own is faded (state 'grey'). A copy of
      a calendar item in a person's or team's column (kind 'item') follows the item's scope. */
-  const matchState = (m) => (m.scope ? eventState(m) : !LG[m.league] ? 'show'
+  const matchState = (m) => (HIDE && HIDE === mkey(m) ? 'hide' : m.scope ? eventState(m) : !LG[m.league] ? 'show'
     : STAGE != null && m.stage !== STAGE ? 'grey'
     : stateOf(LG[m.league].discipline, m.league, [m.homeTeam, m.awayTeam].filter(Boolean)));
   function covered(scope) {
@@ -91,7 +98,7 @@
       scope.disciplines.includes(LG[t.league].discipline));
   }
   function eventState(e) {
-    if (root.dataset.hideEvent && String(e.id) === root.dataset.hideEvent) return 'hide'; // the edit screen draws it as the proposed item
+    if (HIDE && HIDE === 'event:' + e.id) return 'hide'; // the page draws it as the proposed item
     const sc = e.scope;
     if (sc.kind === 'competition') return 'show';
     const teams = covered(sc);
@@ -114,7 +121,7 @@
   /* The query keys the server reads for Show by (core/views/calendar.py show_by). */
   const BY_KEYS = { people: ['by', 'mode', 'league', 'experience', 'q', 'referee'], team: ['by'] };
   function syncUrl() {
-    if (STAGE != null) return; // an embed keeps its state to itself; the page owns the URL
+    if (STAGE != null || WINDOW) return; // an embed keeps its state to itself; the page owns the URL
     const p = new URLSearchParams();
     const current = new URLSearchParams(location.search);
     for (const key of BY_KEYS[D.by] || []) {
@@ -222,7 +229,8 @@
   let reloads = 0;
   async function reload(query = null, push = false) {
     const mine = ++reloads;
-    const q = query || new URLSearchParams(location.search);
+    // The small calendar asks for its day's cut (core.calendar_page.window_only).
+    const q = query || (WINDOW ? new URLSearchParams({ window: S.day }) : new URLSearchParams(location.search));
     let ok = false, fresh = null;
     try {
       const url = new URL(D.urls.data, location.href);
@@ -235,10 +243,11 @@
     if (mine !== reloads) return null;
     if (ok) {
       D = fresh;
-      if (query) {
+      if (query && !WINDOW) {
         try { history[push ? 'pushState' : 'replaceState'](null, '', location.pathname + '?' + query.toString()); } catch (e) { /* ignore */ }
       }
-      if (typeof D.list_html === 'string') $('[data-list-host]').innerHTML = D.list_html;
+      const list = $('[data-list-host]');
+      if (list && typeof D.list_html === 'string') list.innerHTML = D.list_html;
       const bar = $('[data-by-bar]');
       if (bar && typeof D.by_html === 'string') {
         bar.innerHTML = D.by_html;
@@ -255,7 +264,9 @@
 
   /* ---- geometry ---- */
   const syncDayTabs = () => $$('[data-day-btn]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.dayBtn === S.day ? 'true' : 'false'));
-  const shownDays = () => (S.day === 'tour' ? D.days : D.days.filter((d) => d.date === S.day));
+  const shownDays = () => (S.day === 'tour' ? D.days
+    : WINDOW ? [D.days.find((d) => d.date === S.day) || { date: S.day, full: S.day }] // an item outside the tournament's days
+      : D.days.filter((d) => d.date === S.day));
   const Y = (min) => (min - D.from) * PXM;
   const LANE = 112; // the Calendar items lane's width when it is shown
   let LW = 0; // the lane's width in this render: 0 unless an item on the shown days has no column to sit in
@@ -270,8 +281,9 @@
   const sliceKey = 'rcj-calendar-full';
   S.full = false;
   try { S.full = !SLICE.toggle || localStorage.getItem(sliceKey) === '1'; } catch (e) { S.full = !SLICE.toggle; }
-  const sliced = () => SLICE.toggle && !S.full;
+  const sliced = () => WINDOW || (SLICE.toggle && !S.full);
   const sliceTables = () => {
+    if (WINDOW) return D.tables.filter((t) => WIN.tables.includes(t.id));
     const all = sliced() && SLICE.tables ? D.tables.filter((t) => SLICE.tables.includes(t.id)) : D.tables;
     return VENUE && S.show ? all.filter((t) => SHOW_GROUPS[S.show].includes(t.group)) : all;
   };
@@ -281,8 +293,10 @@
     if (b) { b.setAttribute('aria-pressed', S.full ? 'true' : 'false'); b.textContent = S.full ? 'Back to the slice' : 'Full calendar'; }
   }
   /* A calendar item sits in the column of a location it holds, or is a band across the columns
-     of its scope; one with neither among the shown columns waits in the Calendar items lane. */
+     of its scope; one with neither among the shown columns waits in the Calendar items lane. The
+     small calendar's lane holds only the items that hold no location (it has no columns then). */
   function inLane(e, ids) {
+    if (WINDOW) return !cardsIn(e).length;
     if (cardsIn(e).some((t) => ids.has(t))) return false;
     return !(hasBand(e) && !e.cancelled && (e.tables || []).some((t) => ids.has(t)));
   }
@@ -301,14 +315,17 @@
     const shown = sliceTables();
     const coll = (t) => !!hidden[t.id] && !visible[t.id];
     const ids = new Set(shown.filter((t) => !coll(t)).map((t) => t.id));
-    const laneOk = !(sliced() && !SLICE.lane);
-    LW = laneOk && (evs.some((e) => inLane(e, ids)) || PROP.items.some((p) => !(p.tables || []).length) || !shown.length) ? LANE : 0;
+    if (WINDOW) LW = WIN.lane ? (shown.length ? LANE : Math.max(LANE, hostW - 60)) : 0;
+    else {
+      const laneOk = !(sliced() && !SLICE.lane);
+      LW = laneOk && (evs.some((e) => inLane(e, ids)) || PROP.items.some((p) => !(p.tables || []).length) || !shown.length) ? LANE : 0;
+    }
     // On the Fields & rooms page every column is wide enough for its name: none is "empty".
     const empty = (t) => !VENUE && !busy[t.id] && !S.paint && !PROP.items.some((p) => (p.tables || []).includes(t.id));
     const live = shown.filter((t) => !coll(t)), nEmpty = live.filter(empty).length, nFull = live.length - nEmpty;
     const one = days.length === 1, ew = one ? EMPTY_W : 28;
     const avail = (hostW - 50) / days.length - LW - (shown.length - live.length) * 12 - nEmpty * ew;
-    const cw = nFull ? clamp(Math.floor(avail / nFull), one ? 80 : 38, one ? 220 : 120) : 0;
+    const cw = nFull ? clamp(Math.floor(avail / nFull), one ? (WINDOW ? 60 : 80) : 38, one ? 220 : 120) : 0;
     let x = LW, prev = null;
     return shown.map((t) => {
       const col = coll(t), w = col ? 12 : empty(t) ? Math.min(ew, cw || ew) : cw;
@@ -554,7 +571,7 @@
     const evClass = (e) => labelClass(e) + (eventState(e) === 'grey' ? ' dim' : '') + (e.draft ? ' draft' : '') + (e.cancelled ? ' cancelled' : '') + (e.pub === 'changed' ? ' chg' : '') + (S.sel.has('event:' + e.id) ? ' sel' : '');
     const evTitle = (e, seg) => e.name + ' · ' + scopeText(e.scope) + ' · ' + hhmm(seg.start) + '-' + hhmm(seg.end) + (e.info ? ' · info only' : '') + peopleTitle(e.people);
     function wireEvent(el, e, seg, from = null) { // select, open; drag to another time, and from a location's column to another location
-      const ed = e.edit && e.segments.length === 1;
+      const ed = e.edit && e.segments.length === 1 && !WINDOW;
       wireItem(el, 'event:' + e.id, e.url, !!e.url); // Cancelled items open for Reinstate, but never drag.
       if (ed) {
         el.setAttribute('draggable', 'true');
@@ -654,22 +671,24 @@
       const where = TBL[m.table].name, teams = teamsText(m);
       const inner = c.w - (D.by === 'people' ? 10 : 1), w = inner / L.n;
       const el = h('div', { 'data-pub': m.pub || null, class: 'cal2-m cal2-card k-' + m.kind + (px < 30 || w < 50 ? ' tight' : '') + (missingSeats(m) ? ' short' : '') + (m.problem ? ' problem' : '') + (m.done ? ' done' : '') + (m.pending ? ' pend' : '') + (S.sel.has(key) ? ' sel' : '') + (st === 'grey' ? ' dim' : ''),
-        role: 'button', tabindex: '0', 'data-key': key, draggable: m.edit ? 'true' : null,
+        role: 'button', tabindex: '0', 'data-key': key, draggable: m.edit && !WINDOW ? 'true' : null,
         'aria-label': m.code + (teams ? ', ' + teams : '') + ', ' + where + ' ' + hhmm(m.start) + pubNote(m, ', ') + peopleTitle(m.people),
         title: m.code + (teams ? ' · ' + teams : '') + ' · ' + where + ' ' + hhmm(m.start) + pubNote(m, ' · ') + (m.problem ? ' · ' + m.problem : '') + peopleTitle(m.people),
         style: (m.scope ? eventStyle(m) + ';' : '') + '--lh:' + hue(m) + ';left:' + (c.x + 1 + L.i * w) + 'px;width:' + (w - 1) + 'px;top:' + Y(m.start) + 'px;height:' + px + 'px' },
       ...cardBody(m, m.start, m.code, px, w));
       wireItem(el, key, m.url, !!m.url);
-      if (m.edit) {
+      if (m.edit && !WINDOW) {
         el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'match', obj: m, grab: x.offsetY, dur: m.dur, key }, el));
         el.addEventListener('dragend', endDrag);
       }
       body.append(el);
     }
-    body.addEventListener('dragover', (x) => onOver(x, body));
-    body.addEventListener('dragleave', (x) => { if (!body.contains(x.relatedTarget)) clearGhost(); });
-    body.addEventListener('drop', (x) => onDrop(x, body));
-    body.addEventListener('mousedown', (x) => (VENUE ? venueDown(x, body, day, cols) : S.paint ? startPaint(x, body, day, cols) : S.area ? startArea(x, body) : startDraw(x, body, day)));
+    if (!WINDOW) { // the small calendar's only drag is the page's own item (startPropDrag)
+      body.addEventListener('dragover', (x) => onOver(x, body));
+      body.addEventListener('dragleave', (x) => { if (!body.contains(x.relatedTarget)) clearGhost(); });
+      body.addEventListener('drop', (x) => onDrop(x, body));
+      body.addEventListener('mousedown', (x) => (VENUE ? venueDown(x, body, day, cols) : S.paint ? startPaint(x, body, day, cols) : S.area ? startArea(x, body) : startDraw(x, body, day)));
+    }
     g.append(body);
     return g;
   }
@@ -706,6 +725,7 @@
   }
   /* click, Ctrl/Cmd/Shift-click, Enter and Space on a calendar item */
   function wireItem(el, key, url, openable) {
+    if (WINDOW) return; // the small calendar's cards only show what is there
     const open = () => { if (url) location.href = url + (url.includes('?') ? '&' : '?') + 'next=' + encodeURIComponent(location.pathname + location.search); };
     el.addEventListener('click', (x) => {
       if (S.area) return;
@@ -1106,7 +1126,6 @@
   /* ---- drawing a new event in the Events lane; selecting an area ---- */
   function startDraw(e, body, day) {
     if (e.button !== 0 || !D.canAdd || D.archived || S.view !== 'calendar') return;
-    if (root.dataset.noDraw) return; // the Add events screen draws its own proposed items
     const r = body.getBoundingClientRect();
     if (e.target.closest('.cal2-ev, .cal2-m, .cal2-gb, .cal2-prop, .cal2-band, .cal2-bandlbl, .cal2-blk')) return;
     const px = e.clientX - r.left;
@@ -1529,6 +1548,7 @@
   }
   function setLevel(level) { S.level = level; renderAll(); }
   function renderAll() {
+    if (WINDOW) { renderGrid(); return; }
     $$('[data-view-btn]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.viewBtn === S.view ? 'true' : 'false'));
     $$('[data-level-btn]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.levelBtn === S.level ? 'true' : 'false'));
     $$('[data-calendar-only]').forEach((x) => { x.hidden = S.view !== 'calendar'; });
@@ -1708,6 +1728,13 @@
     setProposed(items) { PROP.items = items.map((i) => Object.assign({ tables: [], level: 'ok', reasons: [] }, i)); if (S.view === 'calendar') renderGrid(); },
     proposed: () => PROP.items.map((i) => Object.assign({}, i)),
     showDay(date) { if (S.day !== 'tour' && date && D.days.some((d) => d.date === date)) { S.day = date; syncDayTabs(); renderAll(); } },
+    /* The small calendar (mini_calendar.js): show {day, from, to, tables, lane}; another day's
+       data comes from the data endpoint first. */
+    setWindow(w) {
+      WIN = w; S.day = w.day;
+      if (D.window && D.window !== w.day) { reload(); return; }
+      index(); renderAll();
+    },
     /* The stage page's fixture cards start a drag of a match (placed or not) onto the grid. */
     dragMatch(e, key, el) {
       const m = MATCH[key];
@@ -1851,16 +1878,20 @@
     }
   })();
 
-  wire();
-  applySlice();
-  const sliceBtn = $('[data-slice-btn]');
-  if (sliceBtn) {
-    sliceBtn.addEventListener('click', () => {
-      S.full = !S.full;
-      try { localStorage.setItem(sliceKey, S.full ? '1' : '0'); } catch (e) { /* the choice just is not remembered */ }
-      applySlice(); renderAll();
-    });
+  if (WINDOW) {
+    let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { if (!S.drag) renderGrid(); }, 150); });
+  } else {
+    wire();
+    applySlice();
+    const sliceBtn = $('[data-slice-btn]');
+    if (sliceBtn) {
+      sliceBtn.addEventListener('click', () => {
+        S.full = !S.full;
+        try { localStorage.setItem(sliceKey, S.full ? '1' : '0'); } catch (e) { /* the choice just is not remembered */ }
+        applySlice(); renderAll();
+      });
+    }
+    if (SLICE.paint && D.canPaint && $('[data-paint-btn]')) setPaint(true);
   }
-  if (SLICE.paint && D.canPaint && $('[data-paint-btn]')) setPaint(true);
   renderAll();
 })();

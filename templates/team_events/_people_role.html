@@ -1,5 +1,8 @@
-{% load picklist_tags %}{# One role of the People section (core.forms.team_event._PeopleRows.people_view): its pick list of the people holding it. #}
-<div class="mb-2" data-people-role data-needs="{{ r.needs }}">
-  <div class="small fw-semibold" id="{{ r.id }}-label">{{ r.label }} <span class="text-muted fw-normal" data-need-hint>{% if r.need_now %}needs {{ r.need_now }}{% endif %}</span></div>
-  {% if r.choices %}{% picklist "person" r.choices selected=r.selected noun="picked" rows=5 id=r.id %}{% else %}<p class="text-muted small mb-0">Nobody holds this role yet.</p>{% endif %}
+{% load picklist_tags %}{# One role of the People card (core.forms.team_event._PeopleRows.people_view): a chip per person picked and an amber "? pick" chip per empty seat (static/js/add_events.js draws them), then the pick list of the people holding the role, which those chips open. #}
+<div class="item-role" data-people-role data-needs="{{ r.needs }}">
+  <div class="item-role-head" id="{{ r.id }}-label"><span class="fw-semibold">{{ r.label }}</span> <span class="text-muted" data-need-hint>{% if r.need_now %}needs {{ r.need_now }}{% endif %}</span></div>
+  {% if r.choices %}
+  <div class="item-chips" data-role-chips></div>
+  <details class="item-pick" data-role-pick><summary>Pick people</summary>{% picklist "person" r.choices selected=r.selected noun="picked" rows=5 id=r.id %}</details>
+  {% else %}<p class="text-muted small mb-0">Nobody holds this role yet.</p>{% endif %}
 </div>

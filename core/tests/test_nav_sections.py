@@ -27,6 +27,7 @@ pytestmark = pytest.mark.django_db
         ("soccer:stage_progress", "leagues"),
         ("soccer:stage_standings", "leagues"),
         ("soccer:match_edit", "results"),
+        ("soccer:match_schedule", "soccer"),
         ("rescue:landing", "rescue"),
         ("rescue:volunteers", "rescue"),
         ("soccer:landing", "soccer"),

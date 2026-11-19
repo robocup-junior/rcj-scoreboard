@@ -2,8 +2,6 @@
 from their providers into one dataset; the classic page and its slot list are gone."""
 
 import datetime
-import re
-import zoneinfo
 
 import pytest
 from django.core.exceptions import ImproperlyConfigured
@@ -17,19 +15,12 @@ from core.mixins import staff_snapshot
 from core.models import EventCategory, TeamEvent
 from core.publish_state import set_published
 from core.team_event_models import TeamEventUser
-from core.tests.factories import LeagueFactory, UserFactory
-from core.tests.test_calendar_app import league_pick
+from core.tests.factories import UserFactory
 from rescue.models import RunPerson
 from rescue.tests.factories import RescueRunFactory
 from rescue.tests.test_views import _run_stage
 from soccer.tests.factories import MatchRefereeFactory
-from soccer.tests.scheduling_helpers import (
-    at,
-    eligible_referee,
-    open_field,
-    pending_match,
-    scheduled_match,
-)
+from soccer.tests.scheduling_helpers import at, eligible_referee, open_field, scheduled_match
 
 pytestmark = pytest.mark.django_db
 
@@ -120,41 +111,6 @@ def test_a_second_keeper_of_a_league_types_grid_is_refused(host_client, tourname
     assert "rival" not in {p.key for p in calendar_feed.providers()}
     data = host_client.get(_url("calendar_data", tournament)).json()
     assert all(lg["slot"] >= 1 for lg in data["leagues"])
-
-
-def _calendar_link(client, tournament, match):
-    html = client.get(
-        reverse("soccer:match_schedule", kwargs={"slug": tournament.slug, "number": match.number})
-    ).content.decode()
-    return re.search(r'<a class="btn" href="([^"]*)">Choose on the calendar</a>', html).group(1)
-
-
-def test_choose_on_the_calendar_opens_the_calendar_on_the_matchs_league_and_day(
-    host_client, tournament, league, stage
-):
-    LeagueFactory(tournament=tournament, abbrev="OTH")  # hidden by the link's league filter
-    match = scheduled_match(
-        stage,
-        start=at(tournament, 23, 30).astimezone(zoneinfo.ZoneInfo("UTC")),
-        field=open_field(tournament),
-    )
-
-    def shown(m):
-        """(pressed day tab, Leagues pick list) of the calendar page the match's link opens."""
-        html = host_client.get(_calendar_link(host_client, tournament, m).replace("&amp;", "&"))
-        assert html.status_code == 200
-        text = html.content.decode()
-        day = re.search(r'data-day-btn="([^"]+)" aria-pressed="true"', text).group(1)
-        return day, league_pick(text)
-
-    day, leagues = shown(match)
-    assert day == tournament.start_date.isoformat()
-    assert leagues == ({league.pk}, True)
-
-    # A match without a time: the calendar opens on the tournament's first day, its league in front.
-    day, leagues = shown(pending_match(stage))
-    assert day == tournament.start_date.isoformat()
-    assert leagues == ({league.pk}, True)
 
 
 def _migrate(targets):

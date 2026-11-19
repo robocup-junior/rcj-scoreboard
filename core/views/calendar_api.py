@@ -125,7 +125,8 @@ class CalendarDataView(_Api):
     """The page's data again, for a refresh after a write or a change of Show by or the filters
     (``schedule.view``), with the page's query string: the same as the page opened with it, plus
     the list and the Show by bar as HTML. ``?venue=1`` is the Fields & rooms page's cut
-    (``core.calendar_page.venue_only``)."""
+    (``core.calendar_page.venue_only``); ``?window=<day>`` the small calendar's
+    (``core.calendar_page.window_only``: the data only)."""
 
     required_caps = Cap.SCHEDULE_VIEW
 
@@ -136,6 +137,11 @@ class CalendarDataView(_Api):
         from core.views.calendar import show_by
 
         query = request.GET
+        if query.get("window"):
+            from core.calendar_page import build_calendar_data, window_only
+
+            data = build_calendar_data(self.tournament, self.staff)
+            return json_reply(window_only(data, query["window"]))
         if query.get("venue"):
             # The Fields & rooms page shows locations only: Show by does not apply.
             query = query.copy()

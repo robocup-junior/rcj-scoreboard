@@ -41,11 +41,25 @@ class Tool:
     def url(self, slug: str) -> str:
         return reverse(self.url_name, kwargs={"slug": slug}) + self.query
 
-    def owns(self, view_name: str, page_sport: str | None = None, sport: str | None = None) -> bool:
-        """Whether the page is under the tool. A tool with a ``query`` is a page several sports
-        share, so it also needs the page to be about ``sport`` (its league or ``?sport=``)."""
+    def reach(self, view_name: str, page_sport: str | None = None, sport: str | None = None) -> int:
+        """How long the tool's longest prefix that ``view_name`` starts with is (0: the page is
+        not under the tool). A tool with a ``query`` is a page several sports share, so it also
+        needs the page to be about ``sport`` (its league or ``?sport=``)."""
+        if self.query and page_sport != sport:
+            return 0
         prefixes = self.prefixes + (self.more_prefixes() if self.more_prefixes else ())
-        return view_name.startswith(prefixes) and (not self.query or page_sport == sport)
+        return max((len(p) for p in prefixes if view_name.startswith(p)), default=0)
+
+
+def owning_tool(sport, view_name: str, page_sport: str | None = None) -> Tool | None:
+    """The sport's tool a page is under: the longest matching prefix wins (the match page
+    ``soccer:match_schedule`` is Schedule's, not Enter results' ``soccer:match_``)."""
+    reach, best = max(
+        ((tool.reach(view_name, page_sport, sport.key), tool) for tool in sport.tools),
+        key=lambda pair: pair[0],
+        default=(0, None),
+    )
+    return best if reach else None
 
 
 @dataclass(frozen=True)
@@ -186,7 +200,7 @@ SPORTS: tuple[Sport, ...] = (
                 "▤",
                 "Every soccer match by day, with fields and referees. Prints cleanly.",
                 "soccer:schedule",
-                ("soccer:schedule",),
+                ("soccer:schedule", "soccer:match_schedule"),
             ),
             _locations(League.Type.SOCCER),
             Tool(
@@ -248,13 +262,14 @@ def tool_links(
     sport: Sport, caps, *, slug: str, view_name: str = "", page_sport: str | None = None
 ) -> list[ToolLink]:
     """The sport's tools the caller may open, linked for this tournament."""
+    owner = owning_tool(sport, view_name, page_sport)
     return [
         ToolLink(
             tool.label,
             tool.icon,
             tool.description,
             tool.url(slug),
-            tool.owns(view_name, page_sport, sport.key),
+            tool is owner,
             tool.filter_key,
         )
         for tool in sport.tools

@@ -1,6 +1,7 @@
-// The edit page of a calendar item: Cancel, Reinstate and Delete (W3-A17). Each asks in the one
-// dialog (rcj.dialog) and then sends a command (rcj.command: the four answers). The buttons are
-// plain links and a form, so without JavaScript they use the old confirmation page and posts.
+// The calendar item page: Cancel, Reinstate and Delete in its action row (W3-A17). Each asks in
+// the one dialog (rcj.dialog) and then sends a command (rcj.command: the four answers). The
+// buttons are plain links and a submit button of a small form, so without JavaScript they use
+// the old confirmation page and posts.
 (function () {
   function init() {
   "use strict";
@@ -12,8 +13,9 @@
     reinstate: { title: "Reinstate this calendar item", action: "Reinstate the calendar item", warning: "reinstateWarning" },
     delete: { title: "Delete this calendar item", action: "Delete the calendar item", warning: "deleteWarning", danger: true },
   };
-  var cancelBtn = box.querySelector('a[data-item-cmd="cancel"]');
-  var reinstateForm = box.querySelector('form[data-item-cmd="reinstate"]');
+  var BADGE = { draft: "Draft", published: "Published", changed: "Changed" };
+  var cancelBtn = box.querySelector('[data-item-cmd="cancel"]');
+  var reinstateBtn = box.querySelector('[data-item-cmd="reinstate"]');
 
   function ask(cmd, opener) {
     var t = TEXT[cmd];
@@ -35,25 +37,42 @@
 
   function show(node, visible) { node.hidden = !visible; }
 
+  // The publish state the status line now says: the title's badge and the Publish button follow.
+  function followState() {
+    var line = document.querySelector("[data-status-line]");
+    if (!line) return;
+    var state = line.dataset.state;
+    var badge = document.querySelector("[data-state-badge]");
+    if (badge) {
+      badge.textContent = BADGE[state] || line.dataset.label;
+      badge.className = "badge item-state item-state-" + state;
+    }
+    var publish = box.querySelector("[data-item-publish]");
+    if (publish) {
+      publish.hidden = state === "published";
+      publish.textContent = state === "changed" ? "Publish the change" : "Publish";
+    }
+  }
+
   // The state of the item as the server last said it. The answers (ok and stale) go in through
-  // store.applyState; the screen follows it in place, so what is typed in the form above stays.
-  var store = window.rcj.store({ data: { item: { token: box.dataset.token, cancelled: !reinstateForm.hidden } } });
+  // store.applyState; the screen follows it in place, so what is typed in the form stays.
+  var store = window.rcj.store({ data: { item: { token: box.dataset.token, cancelled: !reinstateBtn.hidden } } });
   var focusAfter = false;
   store.subscribe(function (s) {
     var item = s.data && s.data.item;
     if (!item) return;
     box.dataset.token = item.token;
     show(cancelBtn, !item.cancelled);
-    show(reinstateForm, item.cancelled);
+    show(reinstateBtn, item.cancelled);
     var line = document.querySelector("[data-status-line]");
-    if (line && s.data.status_html) line.outerHTML = s.data.status_html;
-    if (focusAfter) (item.cancelled ? reinstateForm.querySelector("button") : cancelBtn).focus();
+    if (line && s.data.status_html) { line.outerHTML = s.data.status_html; followState(); }
+    if (focusAfter) (item.cancelled ? reinstateBtn : cancelBtn).focus();
   });
 
   function run(cmd, opener) {
     ask(cmd, opener).then(function (answer) {
       if (!answer.ok) return;
-      var url = (cmd === "reinstate" ? reinstateForm : box.querySelector('[data-item-cmd="' + cmd + '"]')).dataset.url;
+      var url = box.querySelector('[data-item-cmd="' + cmd + '"]').dataset.url;
       var payload = {};
       if (answer.ticks.leagues) payload.confirm_leagues = true;
       focusAfter = true;
@@ -68,16 +87,10 @@
   }
 
   box.addEventListener("click", function (event) {
-    var link = event.target.closest('a[data-item-cmd]');
-    if (!link) return;
+    var cmd = event.target.closest("[data-item-cmd]");
+    if (!cmd) return;
     event.preventDefault();
-    run(link.dataset.itemCmd, link);
-  });
-  box.addEventListener("submit", function (event) {
-    var form = event.target.closest("form[data-item-cmd]");
-    if (!form) return;
-    event.preventDefault();
-    run("reinstate", form.querySelector("button"));
+    run(cmd.dataset.itemCmd, cmd);
   });
   }
   if (document.readyState === "loading" || !window.rcj) document.addEventListener("DOMContentLoaded", init); else init();

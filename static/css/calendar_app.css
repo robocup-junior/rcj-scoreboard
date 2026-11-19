@@ -291,3 +291,50 @@
 @media (max-width: 1000px) {
   .loc-panel { flex: 1 1 100%; }
 }
+
+/* The small calendar (calendar/_mini.html): one day, a window of hours, a few columns. */
+.cal2-mini { gap: .4rem; }
+.cal2-mini .cal2-host { max-height: 26rem; }
+.cal2-mini .cal2-dbody { overflow: hidden; }
+.cal2-mini-cap { margin: 0; font-size: .85rem; font-weight: 600; }
+.cal2-mini-note { margin: 0; font-size: .78rem; }
+
+/* The calendar item and match pages: cards on the left, the small calendar and the checks on the
+   right when there is room for both (the right column keeps ~360px, the left takes the rest),
+   otherwise everything stacks; the action row is always last, at the left. */
+.item-page { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.item-main { flex: 999 1 540px; min-width: 0; display: grid; gap: 16px; }
+.item-side { flex: 1 1 360px; min-width: 0; display: grid; gap: 16px; }
+.item-actions { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding-top: 4px; }
+.item-page .panel { margin: 0; }
+.item-card .panel-title { text-transform: uppercase; letter-spacing: .05em; font-size: 12px; margin: 0; }
+.item-more > summary .text-muted { margin-right: auto; }
+.item-more:not([open]) > summary { border-bottom: 0; }
+.item-card .soccer-auto-place { padding: 14px 16px; border-top: 0; }
+.item-card .soccer-current { padding: 0; }
+.item-card .soccer-current dl > div:first-child { border-top: 0; padding-top: 0; }
+.item-checks .alert, .item-checks .soccer-error-summary, .item-checks .cal2-banner { margin: 0 0 .5rem; }
+.item-state { vertical-align: middle; font-size: .8rem; }
+.item-state-changed { background: var(--warn-soft); color: var(--warn); border-color: var(--warn); }
+.item-state-published { background: var(--ok-soft); color: var(--ok); }
+.item-when { display: grid; grid-template-columns: minmax(9rem, 1.4fr) minmax(6rem, 1fr) minmax(6rem, 1fr); gap: .5rem; }
+@media (max-width: 420px) { .item-when { grid-template-columns: 1fr 1fr; } .item-when > :first-child { grid-column: 1 / -1; } }
+.item-role + .item-role { margin-top: .6rem; }
+.item-role-head { font-size: .9rem; margin-bottom: .25rem; }
+
+/* Chips over a pick list: the picked ones filled (a category in its colour), the others plain,
+   the opener ("+ more", "? pick" for an empty seat) dashed. The list opens below them. */
+.item-chips { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; margin-bottom: .4rem; }
+.item-chip { --chip: var(--ink-2); border: 1px solid var(--line-2); background: var(--surface); color: var(--ink); border-radius: 999px; padding: .15rem .65rem; font-size: .82rem; line-height: 1.4; }
+.item-chip:hover { border-color: var(--chip); }
+.item-chip.on { background: color-mix(in srgb, var(--chip) 24%, var(--surface)); border-color: var(--chip); font-weight: 500; }
+.item-chip.loc { --chip: var(--accent); }
+.item-chip.add { border-style: dashed; color: var(--ink-2); }
+.item-chip.missing { border-color: var(--warn); color: var(--warn); background: var(--warn-soft); font-weight: 600; }
+.item-none { font-size: .82rem; color: var(--ink-2); }
+.item-pick { margin-bottom: .5rem; }
+.item-pick > summary { font-size: .85rem; color: var(--accent); cursor: pointer; }
+.js .item-pick > summary { display: none; }
+.js .item-pick[open] { border: 1px solid var(--line); border-radius: 6px; padding: .5rem .6rem; }
+.item-actions .btn-outline-danger { color: #b3261e; border-color: #b3261e; background: var(--surface); }
+.item-actions .btn-outline-danger:hover { background: #fbe4e2; color: #8a1c14; }
