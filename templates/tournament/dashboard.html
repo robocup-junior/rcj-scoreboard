@@ -372,7 +372,7 @@
     </div>
     <div class="panel-body">
       <p class="mb-2">
-        {{ tournament.name }} needs referees{% if league_cards %} and helpers for {% for league in league_cards %}{{ league.name }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}.
+        {{ tournament.name }} needs referees{% if league_cards %} and volunteers for {% for league in league_cards %}{{ league.name }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}.
         Scan the QR code or open the link, sign in and tell the organizers how you can help.
       </p>
       {% include "volunteer/_volunteer_link.html" %}

@@ -36,37 +36,43 @@ def public_t(tournament):
     return tournament
 
 
-@pytest.mark.parametrize("role", ["viewer", "referee", "anon"])
-def test_non_staff_see_no_admin_sidebar(client_for, public_t, role):
+@pytest.mark.parametrize("role", ["viewer", "referee", "soccer.scorekeeper", "anon"])
+def test_below_committee_see_no_admin_sidebar(client_for, public_t, role):
     body = _sidebar(_dash(client_for(role), public_t))
-    for entry in (">Dashboard<", ">Leagues<", ">Teams<", ">Fields<", "Volunteer Accounts"):
+    for entry in (">Leagues<", ">Teams<", ">Fields<", "Volunteer Accounts"):
         assert entry not in body, (role, entry)
 
 
-@pytest.mark.parametrize("role", ["host", "soccer.committee", "soccer.scorekeeper"])
-def test_staff_see_the_sidebar(client_for, public_t, role):
+@pytest.mark.parametrize("role", ["host", "soccer.committee"])
+def test_committee_and_host_see_the_sidebar(client_for, public_t, role):
     body = _sidebar(_dash(client_for(role), public_t))
     assert ">Teams<" in body and ">Fields<" in body
 
 
+_HERO = r'<section class="pub-hero"[^>]*>(.*?)</section>'
+_HEAD_ACTIONS = r'<div class="main-head-actions">(.*?)</div>'
+
+
 @pytest.mark.parametrize(
-    "role,visible",
+    "role,place",
     [
-        ("anon", True),
-        ("viewer", False),
-        ("referee", False),
-        ("host", True),
-        ("soccer.committee", True),
-        ("soccer.scorekeeper", True),
+        ("anon", _HERO),
+        ("viewer", _HERO),
+        ("referee", _HERO),
+        ("soccer.scorekeeper", _HERO),
+        ("host", _HEAD_ACTIONS),
+        ("soccer.committee", _HEAD_ACTIONS),
     ],
 )
-def test_dashboard_fields_button_for_visitors_and_staff_only(client_for, public_t, role, visible):
+def test_dashboard_links_the_fields(client_for, public_t, role, place):
+    """Visitors and people below the committee find Fields in the hero; the committee and the
+    host as a button in the page head."""
     caller = client_for(role)
     body = _dash(caller, public_t)
-    header = re.search(r'<div class="main-head-actions">(.*?)</div>', body, re.S)
-    assert header is not None
+    block = re.search(place, body, re.S)
+    assert block is not None
     fields_url = reverse("tournament:field_list_all", kwargs={"slug": public_t.slug})
-    assert (f'href="{fields_url}">Fields</a>' in header.group(1)) is visible
+    assert f'href="{fields_url}">Fields' in block.group(1)
     if role == "anon":
         assert _sidebar(body) == ""
         assert caller.get(fields_url).status_code == 200

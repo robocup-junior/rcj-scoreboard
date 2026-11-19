@@ -320,8 +320,9 @@ def test_dashboard_links_to_schedule_for_anonymous(client, public_tournament):
 
 
 def test_soccer_tools_link_to_schedule_and_mark_it_active(client_for, public_tournament, stage):
-    # The sidebar is staff-only; visitors reach the page from the dashboard button.
-    html = get_html(client_for("scorer"), schedule_url(public_tournament))
+    # The leagues tree is for the committee and up; the others reach the page from the
+    # dashboard's hero.
+    html = get_html(client_for("soccer.committee"), schedule_url(public_tournament))
     assert re.search(
         rf'class="side-tool active" href="{re.escape(schedule_url(public_tournament))}"', html
     )
