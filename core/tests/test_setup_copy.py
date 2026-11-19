@@ -246,7 +246,7 @@ def test_days_beyond_the_new_tournament_are_dropped_and_reported(source):
     assert target.team_events.count() == 1  # day 3's awards block is gone
     assert target.fields.get(group="soccer").availability.count() == 2
     assert any("calendar item block" in d for d in report.dropped)
-    assert any("table window" in d for d in report.dropped)
+    assert any("field window" in d for d in report.dropped)
     assert "Not copied" in report.summary()
 
 

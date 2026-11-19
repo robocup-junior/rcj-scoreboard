@@ -43,7 +43,7 @@
   }
 
   function names() {
-    var start = (prefix.value || "Table").trim() || "Table";
+    var start = (prefix.value || "Field").trim() || "Field";
     var n = parseInt(count.value, 10);
     if (!(n >= 1)) return [];
     var re = new RegExp("^" + start.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + " (\\d+)$");

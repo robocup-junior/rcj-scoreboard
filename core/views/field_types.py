@@ -1,4 +1,4 @@
-"""Fields -> Field types (LF-01): one table of the tournament's field types to rename, add and
+"""Fields -> Field types (LF-01): one list of the tournament's field types to rename, add and
 delete, laid out like the Calendar item categories page (AUD-2). Anyone who sees the Fields page
 reads it; the people who manage fields change it. A type in use is deleted only through the red
 confirmation, which says how many fields and leagues use it and where they go."""
@@ -34,6 +34,8 @@ class FieldTypesView(_TypesAccess, TemplateView):
             can_edit=not self.tournament.is_archived,
             error=kwargs.get("error", ""),
             new_name=kwargs.get("new_name", ""),
+            new_group=kwargs.get("new_group", FieldType.Group.SOCCER),
+            groups=FieldType.Group.choices,
         )
         return ctx
 
@@ -49,11 +51,19 @@ class FieldTypesView(_TypesAccess, TemplateView):
                     if f"name_{row.pk}" in post:
                         changed += field_types.rename_type(row, post[f"name_{row.pk}"])
                 if post.get("new_name", "").strip():
-                    field_types.add_type(self.tournament, post["new_name"])
+                    field_types.add_type(
+                        self.tournament,
+                        post["new_name"],
+                        post.get("new_group") or FieldType.Group.SOCCER,
+                    )
                     changed += 1
         except field_types.FieldTypeError as exc:
             return self.render_to_response(
-                self.get_context_data(error=str(exc), new_name=post.get("new_name", "")),
+                self.get_context_data(
+                    error=str(exc),
+                    new_name=post.get("new_name", ""),
+                    new_group=post.get("new_group", FieldType.Group.SOCCER),
+                ),
                 status=400,
             )
         messages.success(request, "Saved the field types." if changed else "Nothing changed.")
@@ -75,7 +85,7 @@ class FieldTypeDeleteView(_TypesAccess, TemplateView):
         ctx.update(
             type=row,
             use=field_types.use_of(row),
-            others=[(c, n) for c, n in field_types.choices(self.tournament) if c != row.code],
+            others=field_types.move_targets(row),
             error=kwargs.get("error", ""),
         )
         return ctx
@@ -93,7 +103,7 @@ class FieldTypeDeleteView(_TypesAccess, TemplateView):
             request,
             f"Deleted the field type {row.name}"
             + (
-                f"; moved {moved} to {dict(field_types.choices(self.tournament)).get(move_to, move_to)}."
+                f"; moved {moved} to {dict(field_types.label_map(self.tournament)).get(move_to, move_to)}."
                 if moved
                 else "."
             ),

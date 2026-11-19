@@ -1,5 +1,7 @@
 """Field types are editable rows (LF-01, TP-10, TP-11, DW7-L37)."""
 
+import re
+
 import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
@@ -15,15 +17,17 @@ def _url(name, tournament, **kwargs):
     return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
 
 
-def test_a_new_tournament_has_the_types_1v1_and_2v2_and_the_seed_is_logged(tournament):
-    assert list(tournament.field_types.values_list("code", "name")) == [
-        ("1v1", "1v1"),
-        ("2v2", "2v2"),
+def test_a_new_tournament_has_the_soccer_and_rescue_types_and_the_seed_is_logged(tournament):
+    assert list(tournament.field_types.values_list("code", "name", "group")) == [
+        ("1v1", "Soccer 1v1", "soccer"),
+        ("2v2", "Soccer 2v2", "soccer"),
+        ("line", "Line", "rescue"),
+        ("maze", "Maze", "rescue"),
     ]
     entries = LogEntry.objects.filter(
         content_type__model="fieldtype", additional_data__tournament_id=tournament.pk
     )
-    assert entries.count() == 2
+    assert entries.count() == 4
     assert all(e.additional_data.get("source") == "system" for e in entries)
 
 
@@ -109,3 +113,83 @@ def test_types_are_per_tournament():
     a, b = TournamentFactory(), TournamentFactory()
     field_types.add_type(a, "Only in A")
     assert "only-in-a" not in {t.code for t in field_types.types_of(b)}
+
+
+def _rescue_league(tournament, abbrev, subleague):
+    from rescue.models import RescueLeagueConfig
+
+    league = LeagueFactory(tournament=tournament, abbrev=abbrev, league_type=League.Type.RESCUE)
+    RescueLeagueConfig.objects.update_or_create(league=league, defaults={"subleague": subleague})
+    return league
+
+
+def _create(client, league, data):
+    url = reverse(
+        "tournament:field_create", kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev}
+    )
+    return client.get(url), client.post(url, {"scope": "listed", "leagues": [league.pk], **data})
+
+
+@pytest.mark.parametrize("code", ["1v1", "2v2", "other"])
+def test_a_soccer_league_creates_fields_of_each_soccer_type(host_client, league, code):
+    page, response = _create(
+        host_client, league, {"name": "Field 1", "short_name": "F1", "table_type": code}
+    )
+    html = page.content.decode()
+    assert "Soccer 1v1" in html and 'value="line"' not in html
+    assert response.status_code == 302
+    assert Field.objects.get(name="Field 1").table_type == code
+
+
+@pytest.mark.parametrize("code", ["line", "maze"])
+def test_a_rescue_league_creates_fields_of_each_rescue_type(host_client, tournament, code):
+    league = _rescue_league(tournament, "RL", "line")
+    page, response = _create(
+        host_client, league, {"name": "Arena A", "short_name": "A", "table_type": code}
+    )
+    html = page.content.decode()
+    assert 'value="maze"' in html and 'value="1v1"' not in html and 'value="other"' not in html
+    assert response.status_code == 302
+    field = Field.objects.get(name="Arena A")
+    assert (field.group, field.table_type) == ("rescue", code)
+
+
+def test_a_rescue_field_starts_as_its_leagues_discipline_and_refuses_soccer_types(
+    host_client, tournament
+):
+    league = _rescue_league(tournament, "RM", "maze_entry")
+    page, refused = _create(
+        host_client, league, {"name": "Arena B", "short_name": "B", "table_type": "1v1"}
+    )
+    assert re.search(r'value="maze"[^>]*checked', page.content.decode())
+    assert refused.status_code == 400 and not Field.objects.filter(name="Arena B").exists()
+    _page, made = _create(host_client, league, {"name": "Arena B", "short_name": "B"})
+    assert made.status_code == 302 and Field.objects.get(name="Arena B").table_type == "maze"
+
+
+def test_rooms_have_no_type(tournament):
+    room = Field.objects.create(
+        tournament=tournament, name="Hall", short_name="Hall", group=Field.Group.ROOM
+    )
+    assert room.table_type == ""
+
+
+def test_a_rescue_type_moves_only_to_another_rescue_type(tournament):
+    line = FieldType.objects.get(tournament=tournament, code="line")
+    FieldFactory(tournament=tournament, group=Field.Group.RESCUE, table_type="line")
+    assert field_types.move_targets(line) == [("maze", "Maze")]
+    with pytest.raises(field_types.FieldTypeError):
+        field_types.delete_type(line, move_to="1v1")
+    added = field_types.add_type(tournament, "Arena", "rescue")
+    assert added.group == "rescue"
+    assert ("arena", "Arena") not in field_types.choices(tournament)  # soccer choices
+
+
+def test_the_types_page_adds_a_rescue_type(host_client, tournament):
+    page = host_client.get(_url("field_types", tournament)).content.decode()
+    assert '<option value="rescue">Rescue</option>' in page
+    response = host_client.post(
+        _url("field_types", tournament), {"new_name": "Super team arena", "new_group": "rescue"}
+    )
+    assert response.status_code == 302
+    assert tournament.field_types.get(code="super-team-arena").group == "rescue"

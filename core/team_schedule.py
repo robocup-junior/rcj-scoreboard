@@ -183,7 +183,7 @@ def _event_rows(team, *, public):
 def _planned_rounds(team, *, public, include_results):
     """Swiss rounds planned ahead that the team will play in: a window, not an opponent.
 
-    "Round 3 · between 10:00 and 11:30, opponent and table to be decided". Without times
+    "Round 3 · between 10:00 and 11:30, opponent and field to be decided". Without times
     the round is listed as not yet scheduled.
     """
     from soccer.scheduling import effective_match_duration
@@ -208,7 +208,7 @@ def _planned_rounds(team, *, public, include_results):
             if m.status != Match.Status.CANCELLED and m.scheduled_start is not None
         ]
         label = f"Round {round_.index}"
-        title = f"Soccer {label.lower()}: opponent and table to be decided"
+        title = f"Soccer {label.lower()}: opponent and field to be decided"
         if not matches:
             appointments.append(
                 TeamAppointment(

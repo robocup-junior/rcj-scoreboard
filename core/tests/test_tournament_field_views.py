@@ -52,7 +52,7 @@ def test_list_shows_every_field_of_the_tournament_in_number_order(
     assert [f.name for f in fields] == ["Table 1", "Table 2", "Table 10"]
     html = response.content.decode()
     assert "Foreign 1" not in html
-    assert '<span class="badge text-bg-secondary">2v2</span>' in html
+    assert '<span class="badge text-bg-secondary">Soccer 2v2</span>' in html
     assert "Any league" in html
 
 

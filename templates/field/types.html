@@ -3,26 +3,28 @@
 {% block tournament_heading %}Field types{% endblock %}
 
 {% block tournament_content %}
-<p class="text-muted">The kinds of field this tournament plays on. A field has one type, and a league can name the type it plays on: new fields of that type start with the league ticked. "Other" is always there. The standard league list uses the types 1v1 and 2v2 by name; if you delete one and add a standard league, it comes back.</p>
+<p class="text-muted">The kinds of field this tournament plays on. Soccer fields and rescue fields each have one type of their own group; rooms and other locations have none. A league can name the type it plays on: new fields of that type start with the league ticked. "Other" (soccer) is always there. The standard league list uses Soccer 1v1 and Soccer 2v2; if you delete one and add a standard league, it comes back.</p>
 {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
 <form method="post">
   {% csrf_token %}
   <div class="table-responsive">
   <table class="table table-sm align-middle" aria-label="Field types">
-    <thead><tr><th>Name</th><th class="text-end">Fields</th><th class="text-end">Leagues</th><th></th></tr></thead>
+    <thead><tr><th>Name</th><th>Group</th><th class="text-end">Fields</th><th class="text-end">Leagues</th><th></th></tr></thead>
     <tbody>
       {% for row in rows %}
         <tr id="field-type-{{ row.t.code }}">
-          <td>{% if can_edit %}<input class="form-control form-control-sm" name="name_{{ row.t.pk }}" value="{{ row.t.name }}" maxlength="60" aria-label="Name of {{ row.t.name }}">{% else %}{{ row.t.name }}{% endif %}</td>
+          <td>{% if can_edit %}<input class="form-control form-control-sm" style="min-width:9rem" name="name_{{ row.t.pk }}" value="{{ row.t.name }}" maxlength="60" aria-label="Name of {{ row.t.name }}">{% else %}{{ row.t.name }}{% endif %}</td>
+          <td>{{ row.t.get_group_display }}</td>
           <td class="text-end">{{ row.use.fields }}</td>
           <td class="text-end">{{ row.use.leagues }}</td>
           <td>{% if can_edit and row.t.pk %}<a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:field_type_delete' slug=tournament.slug pk=row.t.pk %}">Delete</a>{% endif %}</td>
         </tr>
       {% endfor %}
-      <tr><td><span class="text-muted">Other</span> <span class="pill mute">built in</span></td><td></td><td></td><td></td></tr>
+      <tr><td><span class="text-muted">Other</span> <span class="pill mute">built in</span></td><td>Soccer</td><td></td><td></td><td></td></tr>
       {% if can_edit %}
         <tr class="table-light">
-          <td><input class="form-control form-control-sm" name="new_name" value="{{ new_name }}" maxlength="60" placeholder="Add a field type, e.g. Rescue line arena" aria-label="New field type"></td>
+          <td><input class="form-control form-control-sm" style="min-width:9rem" name="new_name" value="{{ new_name }}" maxlength="60" placeholder="Add a field type, e.g. Arena" aria-label="New field type"></td>
+          <td><select class="form-select form-select-sm" style="min-width:7rem" name="new_group" aria-label="Group of the new field type">{% for value, label in groups %}<option value="{{ value }}"{% if value == new_group %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></td>
           <td></td><td></td><td></td>
         </tr>
       {% endif %}

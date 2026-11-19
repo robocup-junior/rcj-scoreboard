@@ -22,7 +22,7 @@ How to write a Banned cell:
 | match, run, performance | Match (Soccer), run (Rescue), performance (OnStage). Established terms. A volunteer slot that is a match is called a match. | `game`, `games` | RUL-05, T-10, WD-03 |
 | fixtures | A generated set of matches. | - | RUL-06, T-10 |
 | Documents | What a team hands in, and the area around it (hand-in items). Possibly "team documentation". Renaming the Cabinet is a separate change that tags the Rescue people. | `Materials` | RUL-07, T-03, DO-01 |
-| field | The playing surface. | `pitch`, `playing field` | RUL-08, T-04 |
+| field | The playing surface: a soccer field or a rescue field. Never "table" in the UI. What kind it is: **field type** (Soccer 1v1, Soccer 2v2, Line, Maze, or a type the organizers add); rooms and other locations have no type. | `pitch`, `playing field`, `table type`, `table types` | RUL-08, T-04, field type ruling 2026-11-19 |
 | league (no type term) | There is no word for the type of a league (soccer, rescue, ...); describe it ("What does this league play?"). | `league type`, `type of league`, `sport type` | RUL-09, T-05 |
 | volunteers | People helping who are not team members. | `helpers`, `helper` | RUL-10, T-06 |
 | role | What someone does on site (Maze judge, Registration desk). | `job`, `jobs` | RUL-11, T-07 |

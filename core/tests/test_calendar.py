@@ -113,14 +113,18 @@ def test_a_shared_location_serving_no_league_shows_for_every_committee(client_fo
     assert "Arena 1" in rescue and "Arena 1" not in soccer
 
 
-def test_only_soccer_fields_carry_a_field_type_badge(host_client, tournament):
+def test_soccer_and_rescue_fields_carry_their_field_type_badge_rooms_none(
+    host_client, tournament
+):
     from rescue.tests.factories import RescueFieldFactory
 
-    FieldFactory(tournament=tournament, name="Table 9", table_type="1v1")
-    RescueFieldFactory(tournament=tournament, name="Arena 9", table_type="1v1")
+    FieldFactory(tournament=tournament, name="Field 9", table_type="1v1")
+    RescueFieldFactory(tournament=tournament, name="Arena 9", table_type="maze")
+    FieldFactory(tournament=tournament, name="Hall", group="room")
     badges = {t["name"]: t["badge"] for t in data(host_client, tournament)["tables"]}
-    assert badges["Table 9"] == "1v1"
-    assert badges["Arena 9"] == ""
+    assert badges["Field 9"] == "Soccer 1v1"
+    assert badges["Arena 9"] == "Maze"
+    assert badges.get("Hall", "") == ""
 
 
 def test_edit_links_need_the_edit_capability(client_for, tournament, soccer_day):

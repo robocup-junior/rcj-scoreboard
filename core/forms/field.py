@@ -210,28 +210,35 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
         if tournament is None:
             tournament = league.tournament
         self.tournament = tournament
-        # The choices are the tournament's field types (LF-01), then Other. A POST without a
-        # type keeps the stored one (a new field starts as Other).
-        types = field_types.choices(tournament)
-        table_type = self.fields["table_type"] = forms.ChoiceField(
-            label=self.fields["table_type"].label,
-            initial=self.fields["table_type"].initial,
-            choices=types,
-            required=False,
-            widget=forms.RadioSelect,
-        )
-        table_type.help_text = (
-            "Choosing a type on a new field ticks the leagues set to that type. "
-            "Types are edited under Field types."
-        )
-        # An old code with no row stays a choice, so an edit never drops it silently.
-        if self.instance.pk and self.instance.table_type not in dict(types):
-            table_type.choices = [*types, (self.instance.table_type, self.instance.table_type)]
         # A new location joins the group of the league whose Fields page it is made on (the
         # tournament page makes soccer fields); only leagues playing in that group are offered.
         if self.instance.pk is None:
             self.instance.group = Field.group_for(league) if league else Field.Group.SOCCER
         group = self.instance.group
+        # The choices are the tournament's field types of the group (LF-01), then Other for
+        # soccer. A POST without a type keeps the stored one. Rooms and other locations have
+        # no type.
+        if group in Field.TYPED_GROUPS:
+            types = field_types.choices(tournament, group)
+            table_type = self.fields["table_type"] = forms.ChoiceField(
+                label=self.fields["table_type"].label,
+                initial=self.fields["table_type"].initial,
+                choices=types,
+                required=False,
+                widget=forms.RadioSelect,
+            )
+            table_type.help_text = (
+                "Choosing a type on a new field ticks the leagues set to that type. "
+                "Types are edited under Field types."
+            )
+            # An old code with no row stays a choice, so an edit never drops it silently.
+            if self.instance.pk and self.instance.table_type not in dict(types):
+                table_type.choices = [
+                    *types,
+                    (self.instance.table_type, self.instance.table_type),
+                ]
+        else:
+            del self.fields["table_type"]
         leagues = [
             lg
             for lg in League.objects.filter(tournament_id=tournament.pk).order_by("order", "name")
@@ -242,10 +249,16 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
             self.fields["short_name"].help_text = "Must contain a number, e.g. 'F1'."
         if self.instance.pk is None:
             self.instance.tournament = tournament
-            # A new table starts as its opening league's type, when that league names one.
-            if league is not None and league.table_type and "table_type" not in self.initial:
-                self.instance.table_type = league.table_type
-                self.initial["table_type"] = league.table_type
+            # A new field starts as its opening league's type (a rescue league's discipline).
+            if (
+                league is not None
+                and group in Field.TYPED_GROUPS
+                and "table_type" not in self.initial
+            ):
+                code = field_types.default_for(league)
+                if code in dict(types):
+                    self.instance.table_type = code
+                    self.initial["table_type"] = code
             current = self.initial_league_pks(leagues, league)
         else:
             current = list(self.instance.leagues.values_list("pk", flat=True))

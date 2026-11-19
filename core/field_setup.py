@@ -26,7 +26,7 @@ def next_numbers(tournament, prefix: str, count: int) -> list[int]:
 
 
 def short_prefix(prefix: str) -> str:
-    return (prefix.strip()[:1] or "T").upper()
+    return (prefix.strip()[:1] or "F").upper()
 
 
 def create_table_batch(
@@ -54,7 +54,7 @@ def create_table_batch(
 
 # -- the names editor (wizard step "Fields and tables", and the tournament Fields page) ----------
 
-DEFAULT_PREFIX = "Table"
+DEFAULT_PREFIX = "Field"
 MAX_BULK = 60
 
 
@@ -63,7 +63,7 @@ class NamesError(Exception):
 
 
 def derive_short_name(name: str) -> str:
-    """ "Table 12" -> "T12": the first letter and every digit (a short name must hold a number)."""
+    """ "Field 12" -> "F12": the first letter and every digit (a short name must hold a number)."""
     digits = "".join(re.findall(r"\d+", name))
     initial = next((c for c in name if c.isalpha()), "")
     return f"{initial.upper()}{digits}"[:20] or digits[:20]
@@ -71,7 +71,7 @@ def derive_short_name(name: str) -> str:
 
 def existing_prefix(tournament) -> str:
     """The prefix to prefill when generating more: the most used "<prefix> <number>" among the
-    tournament's fields, else "Table"."""
+    tournament's fields, else "Field"."""
     counts: dict[str, int] = {}
     for name in tournament.fields.filter(group=Field.Group.SOCCER).values_list("name", flat=True):
         if m := re.match(r"^(.*\S)\s+\d+$", name):

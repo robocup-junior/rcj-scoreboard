@@ -43,7 +43,7 @@ STATE_LABELS = {
 FIELD_LABELS = {
     "start": "start time",
     "duration": "duration",
-    "field": "table",
+    "field": "field",
     "home_team": "home team",
     "away_team": "away team",
     "home_placeholder": "home placeholder",

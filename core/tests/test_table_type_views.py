@@ -22,8 +22,8 @@ def test_field_list_is_in_number_order_and_shows_the_type(host_client, league):
     page = host_client.get(_fields_url(league))
     assert [f.name for f in page.context["fields"]] == ["Table 1", "Table 2", "Table 10"]
     html = page.content.decode()
-    assert '<span class="badge text-bg-secondary">1v1</span>' in html
-    assert '<span class="badge text-bg-secondary">2v2</span>' in html
+    assert '<span class="badge text-bg-secondary">Soccer 1v1</span>' in html
+    assert '<span class="badge text-bg-secondary">Soccer 2v2</span>' in html
 
 
 def test_field_detail_shows_the_type(host_client, league):

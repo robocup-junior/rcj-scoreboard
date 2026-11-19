@@ -718,21 +718,26 @@ def validate_tiebreak_order(value):
         raise ValidationError("Each tiebreak criterion can be listed only once.")
 
 
-#: The types a tournament starts with (``FieldType`` rows, LF-01) and the built-in catch-all.
-#: ``League.table_type`` and ``Field.table_type`` hold a type's ``code``: the seeded 1v1 and 2v2,
-#: a type the organizers added, or ``"other"`` (no row; "Other" is always there).
-TABLE_TYPE_CHOICES = [("1v1", "1v1"), ("2v2", "2v2"), ("other", "Other")]
+#: ``League.table_type`` and ``Field.table_type`` hold a field type's ``code``: a seeded type
+#: (``core.field_types.SEED``), a type the organizers added, or ``"other"`` (soccer only; no
+#: row, "Other" is always there). Rooms and other locations have no type (``""``).
 OTHER_TABLE_TYPE = "other"
 
 
 class FieldType(models.Model):
-    """A kind of field a tournament plays on (LF-01): seeded 1v1 and 2v2, editable under Fields.
+    """A kind of field a tournament plays on (LF-01): seeded Soccer 1v1, Soccer 2v2 (soccer
+    fields) and Line, Maze (rescue fields), editable under Fields.
 
     Fields and leagues point to a type by its ``code`` (stable when the type is renamed). The
     standard league list in ``core.league_catalog`` stays in the code and names types by code
-    (TP-10); a league has at most one type and a field has one type (TP-11)."""
+    (TP-10); a league has at most one type and a field has one type of its own group (TP-11)."""
+
+    class Group(models.TextChoices):
+        SOCCER = "soccer", "Soccer"
+        RESCUE = "rescue", "Rescue"
 
     tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="field_types")
+    group = models.CharField(max_length=10, choices=Group.choices, default=Group.SOCCER)
     code = models.SlugField(max_length=20)
     name = models.CharField(max_length=60)
     order = models.PositiveSmallIntegerField(default=0)
@@ -1203,8 +1208,12 @@ class Field(models.Model):
     short_name = models.CharField(max_length=20)
     table_type = models.CharField(
         max_length=20,
+        blank=True,
         default=OTHER_TABLE_TYPE,
-        help_text="The code of one of the tournament's field types; Other for anything else.",
+        help_text=(
+            "The code of one of the tournament's field types of the field's group (Other for "
+            "any other soccer field); empty for rooms and other locations."
+        ),
     )
 
     leagues = models.ManyToManyField(
@@ -1258,8 +1267,21 @@ class Field(models.Model):
     #: Groups of shared venue spaces: a calendar item may use them whatever its league, so every
     #: caller sees them on the calendar.
     SHARED_GROUPS = frozenset({Group.ROOM, Group.OTHER})
-    #: Groups whose locations carry a field type (1v1, 2v2) worth a badge.
-    TYPED_GROUPS = frozenset({Group.SOCCER})
+    #: Groups whose locations carry a field type; rooms and other locations have none.
+    TYPED_GROUPS = frozenset({Group.SOCCER, Group.RESCUE})
+    #: The type a field of the group gets when none is given.
+    DEFAULT_TYPE = {Group.SOCCER: OTHER_TABLE_TYPE, Group.RESCUE: "line"}
+
+    def save(self, *args, **kwargs):
+        # A field's type follows its group: none for shared spaces, a group default otherwise
+        # (a soccer "Other" never sticks to a rescue field).
+        if self.group not in self.TYPED_GROUPS:
+            self.table_type = ""
+        elif not self.table_type or (
+            self.group == self.Group.RESCUE and self.table_type == OTHER_TABLE_TYPE
+        ):
+            self.table_type = self.DEFAULT_TYPE[self.group]
+        super().save(*args, **kwargs)
 
     @classmethod
     def group_for(cls, league) -> str:

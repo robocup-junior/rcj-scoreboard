@@ -135,7 +135,7 @@ def _copy_field_types(source, target, report) -> None:
         FieldType.objects.update_or_create(
             tournament=target,
             code=row.code,
-            defaults={"name": row.name, "order": row.order},
+            defaults={"name": row.name, "group": row.group, "order": row.order},
         )
         report.add("field types")
 
@@ -277,7 +277,7 @@ def _copy_tables(source, target, leagues, shift, report) -> dict:
             if date is not None:
                 FieldHoursDay.objects.get_or_create(field=copy, date=date)
     if dropped:
-        report.dropped.append(f"{dropped} table window(s) on days the new tournament does not have")
+        report.dropped.append(f"{dropped} field window(s) on days the new tournament does not have")
     return tables
 
 
