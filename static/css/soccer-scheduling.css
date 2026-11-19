@@ -1,7 +1,7 @@
 /* The event timetable and its editors use the existing RCJ theme. */
 .soccer-scheduling { container-type: inline-size; container-name: soccer-scheduling; --schedule-action: #c24814; --schedule-action-hover: #a53b0e; color: var(--ink); }
 .soccer-scheduling a:not(.btn), .soccer-scheduling .soccer-text-button { color: var(--schedule-action); }
-.soccer-scheduling .btn { min-height: 38px; justify-content: center; white-space: normal; }
+.soccer-scheduling .btn:not(.btn-link) { min-height: 38px; justify-content: center; white-space: normal; }
 .soccer-scheduling .btn-primary { background: var(--schedule-action); border-color: var(--schedule-action); color: white; }
 .soccer-scheduling .btn-primary:hover, .soccer-scheduling .btn-primary:focus { background: var(--schedule-action-hover); border-color: var(--schedule-action-hover); }
 .soccer-scheduling :is(a, button, input, select, summary):focus-visible { outline: 3px solid var(--schedule-action); outline-offset: 3px; box-shadow: none; }
@@ -68,10 +68,10 @@ a.soccer-status[data-status="unscheduled"]:hover { text-decoration-thickness: 2p
 .soccer-referees { min-width: 0; margin: 6px 0 20px; padding: 18px 0 0; border: 0; border-top: 1px solid var(--line); }
 .soccer-referees legend { float: none; width: auto; font-size: 13px; font-weight: 600; padding: 0; margin-bottom: 12px; }
 .soccer-optional { color: var(--ink-2); font-size: 11px; font-weight: 400; margin-left: 5px; }
-.soccer-referee-choices > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.soccer-referee-choices > div > div { min-width: 0; }
-.soccer-referee-choices label { display: flex; align-items: center; gap: 10px; min-height: 42px; margin: 0; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 5px; background: var(--surface); cursor: pointer; overflow-wrap: anywhere; }
-.soccer-referee-choices label:has(input:checked) { border-color: var(--schedule-action); background: var(--accent-soft); }
+/* The referees are the standard pick list; the ones picked are listed first, so none hides below. */
+.soccer-referee-choices .pl-scroll { display: flex; flex-direction: column; }
+.soccer-referee-choices [data-pl-row]:has(input:checked) { order: -1; }
+.soccer-referee-choices .pl-clear { border-color: transparent; background: transparent; color: var(--ink-2); }
 .soccer-referees .soccer-help { margin: 10px 0 0; }
 .soccer-preview { display: flex; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); margin: 0 0 20px; font-size: 12px; }
 .soccer-preview > div { min-width: 0; }
@@ -99,11 +99,9 @@ a.soccer-status[data-status="unscheduled"]:hover { text-decoration-thickness: 2p
 .soccer-match-identity > div { min-width: 0; }
 .soccer-match-identity h2 { font-size: 26px; line-height: 1.35; margin: 12px 0 0; overflow-wrap: anywhere; }
 .soccer-match-identity .soccer-fixture-code > span { font-family: Inter, sans-serif; margin-left: 10px; }
-.soccer-edit-main { min-width: 0; padding: 24px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 .soccer-match-mini { margin: 20px 0; }
-.soccer-section-heading { margin-bottom: 22px; }
-.soccer-section-heading h2, .soccer-current h2, .soccer-auto-place h2 { font-size: 15px; margin: 0 0 8px; }
-.soccer-section-heading p, .soccer-auto-place p { color: var(--ink-2); font-size: 12px; line-height: 1.7; margin: 0; max-width: 60ch; }
+.soccer-current h2, .soccer-auto-place h2 { font-size: 15px; margin: 0 0 8px; }
+.soccer-auto-place p { color: var(--ink-2); font-size: 12px; line-height: 1.7; margin: 0; max-width: 60ch; }
 .soccer-current { padding: 0 0 24px; }
 .soccer-current h2 { margin-bottom: 18px; }
 .soccer-current dl { margin: 0; }
@@ -122,7 +120,6 @@ a.soccer-status[data-status="unscheduled"]:hover { text-decoration-thickness: 2p
 @media (max-width: 1200px) {
   .soccer-timetable-head, .soccer-fixture-row { grid-template-columns: 32px 70px 74px minmax(130px, 1fr) 104px 78px; gap: 10px; padding-left: 16px; padding-right: 16px; }
   .soccer-slot-fields { grid-template-columns: minmax(0, 1fr); gap: 0; }
-  .soccer-referee-choices > div { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 900px) {
   .soccer-auto-place { border-top: 0; padding-top: 0; }
@@ -149,22 +146,14 @@ a.soccer-status[data-status="unscheduled"]:hover { text-decoration-thickness: 2p
   .soccer-editor-heading { display: block; }
   .soccer-editor-heading a { display: inline-flex; margin-top: 10px; }
   .soccer-slot-fields { grid-template-columns: minmax(0, 1fr); gap: 0; }
-  .soccer-scheduling .btn, .soccer-editor-actions .soccer-text-button { min-height: 44px; }
+  .soccer-scheduling .btn:not(.btn-link), .soccer-editor-actions .soccer-text-button { min-height: 44px; }
   .soccer-editor-actions .btn-primary { flex: 1 0 100%; }
   .soccer-match-identity { align-items: start; gap: 12px; margin-bottom: 20px; padding-bottom: 20px; }
   .soccer-match-identity h2 { font-size: 22px; margin-top: 10px; }
   .soccer-match-identity .soccer-fixture-code > span { display: block; margin: 7px 0 0; }
-  .soccer-edit-main { padding: 20px 16px; }
   .soccer-current { padding: 0 0 20px; }
   .soccer-auto-place { padding-top: 20px; border-top: 1px solid var(--line); }
 }
-/* The shared Django renderer places the checkbox beside its label. */
-.soccer-referee-choices .form-check { position: relative; display: flex; align-items: center; padding: 0; margin: 0; min-height: 44px; }
-.soccer-referee-choices .form-check-input { position: absolute; z-index: 1; left: 12px; top: 50%; transform: translateY(-50%); float: none; margin: 0; }
-.soccer-referee-choices .form-check-label { width: 100%; padding-left: 42px; min-height: 44px; }
-.soccer-referee-choices .form-check:has(input:checked) label { border-color: var(--schedule-action); background: var(--accent-soft); }
-.soccer-referee-choices .form-check-input:checked { background-color: var(--schedule-action); border-color: var(--schedule-action); }
-.soccer-referee-choices .form-check:focus-within label { outline: 3px solid var(--schedule-action); outline-offset: 2px; }
 
 .soccer-scheduling input[type="checkbox"] { border-color: var(--ink-2); }
 

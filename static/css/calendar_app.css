@@ -347,6 +347,14 @@
 .item-actions { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding-top: 4px; }
 .item-page .panel { margin: 0; }
 .item-page { max-width: 64rem; }
+/* Phones: the item, match and run pages give their inputs and the small calendar the width; the
+   cards reach closer to the screen edge and keep a narrow inner padding. */
+@media (max-width: 640px) {
+  .item-page { margin-inline: -16px; }
+  .item-page .panel { padding-left: 0; padding-right: 0; }
+  .item-page .panel-body { padding: 12px; }
+  .item-page .panel-head { padding: 10px 12px; }
+}
 .item-card .panel-title { text-transform: uppercase; letter-spacing: .05em; font-size: 12px; margin: 0; }
 .item-more > summary .text-muted { margin-right: auto; }
 .item-more:not([open]) > summary { border-bottom: 0; }

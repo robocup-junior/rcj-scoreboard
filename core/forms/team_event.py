@@ -438,7 +438,9 @@ class AddEventsForm(_EventFields):
         queryset=Team.objects.none(),
         required=False,
         label="Teams",
-        widget=PickList(group_by=team_league_group, noun="teams picked", rows=9),
+        widget=PickList(
+            group_by=team_league_group, noun="teams picked", noun_one="team picked", rows=9
+        ),
         help_text="Each team you pick gets its own slot.",
     )
     items_json = forms.CharField(required=False, widget=forms.HiddenInput)

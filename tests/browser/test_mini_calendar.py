@@ -181,7 +181,7 @@ def test_a_plan_request_that_gets_no_answer_says_so(host_page, smoke):
 
 
 def card(page, heading):
-    return page.locator(".item-card, .soccer-edit-main").filter(
+    return page.locator(".item-card").filter(
         has=page.get_by_role("heading", name=heading, exact=True)
     )
 
@@ -201,6 +201,10 @@ def assert_one_column(page, time_card, below):
     actions = page.locator(".item-actions").bounding_box()
     assert actions["y"] >= boxes[-1]["y"] + boxes[-1]["height"] - 1
     assert abs(actions["x"] - outer["x"]) < 2
+    # On a phone the cards give their inputs and the small calendar the width.
+    screen = page.viewport_size["width"]
+    if screen < 640:
+        assert outer["width"] >= screen - 32 and mini["width"] >= screen - 60
 
 
 @pytest.mark.parametrize("width", [1600, 390])
@@ -240,3 +244,24 @@ def test_the_item_match_and_run_pages_are_one_column(host_page, smoke, width):
     )
     expect(page.locator(".cal2-mini .cal2-prop")).to_have_count(1)
     assert_one_column(page, f"Run {run.pk}", ["Line Bot that day"])
+
+
+def test_the_match_page_lists_picked_referees_first(host_page, smoke):
+    from soccer.tests.factories import RefereeFactory
+
+    for name in ("Ann", "Ben", "Cid"):
+        RefereeFactory(tournament=smoke.tournament, first_name=name, last_name="Ref")
+    match = smoke.matches[0]
+    page = host_page
+    page.goto(
+        reverse(
+            "soccer:match_schedule",
+            kwargs={"slug": smoke.tournament.slug, "number": match.number},
+        )
+    )
+    rows = page.locator(".soccer-referee-choices [data-pl-row]")
+    cid, ann = rows.filter(has_text="Cid"), rows.filter(has_text="Ann")
+    assert cid.bounding_box()["y"] > ann.bounding_box()["y"]
+    cid.get_by_role("checkbox").check()
+    expect(page.locator(".soccer-referee-choices .pl-count")).to_have_text("1 referee selected")
+    assert cid.bounding_box()["y"] < ann.bounding_box()["y"]  # picked: listed first

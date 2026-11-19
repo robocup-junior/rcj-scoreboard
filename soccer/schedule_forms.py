@@ -47,7 +47,7 @@ class MatchScheduleForm(forms.Form):
     referees = forms.ModelMultipleChoiceField(
         queryset=Referee.objects.none(),
         required=False,
-        widget=PickList(noun="referees selected"),
+        widget=PickList(noun="referees selected", noun_one="referee selected"),
         help_text="Optional for manual scheduling. Selected referees must be available and eligible.",
     )
 

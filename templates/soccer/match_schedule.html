@@ -13,15 +13,18 @@
   {% if match.is_played %}<div class="soccer-error-summary" role="note" data-played-note data-level="red"><h2>Match already played</h2><p>{% warning_sentence "played_match" %} Saving a change to its time, field or referees asks for a stronger confirmation.</p></div>{% endif %}
   <div class="item-page">
     <div class="item-main">
-      <section class="soccer-edit-main" aria-labelledby="card-time">
-        <div class="soccer-section-heading"><h2 id="card-time">Time &amp; field</h2><p>Choose the new slot here or drag the match in the small calendar, then save when the schedule is clear.</p></div>
-        <form method="post" id="match-schedule-form" data-schedule-form action="{% url 'soccer:match_schedule' slug=tournament.slug number=match.number %}">
-          {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
-          {% include "soccer/_schedule_form.html" %}
-        </form>
-        <div hidden data-mini-bind data-start="#{{ form.scheduled_start.id_for_label }}" data-location="#{{ form.field.id_for_label }}" data-length="#{{ form.slot_minutes.id_for_label }}" data-name="{{ match.code }}" data-default-length="{{ slot_length }}"></div>
-        <div class="soccer-match-mini">{% include "calendar/_mini.html" %}</div>
-        {% include "soccer/_table_hours.html" %}
+      <section class="panel item-card" aria-labelledby="card-time">
+        <div class="panel-head"><h2 class="panel-title" id="card-time">Time &amp; field</h2></div>
+        <div class="panel-body">
+          <p class="soccer-help mt-0 mb-3">Choose the new slot here or drag the match in the small calendar, then save when the schedule is clear.</p>
+          <form method="post" id="match-schedule-form" data-schedule-form action="{% url 'soccer:match_schedule' slug=tournament.slug number=match.number %}">
+            {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+            {% include "soccer/_schedule_form.html" %}
+          </form>
+          <div hidden data-mini-bind data-start="#{{ form.scheduled_start.id_for_label }}" data-location="#{{ form.field.id_for_label }}" data-length="#{{ form.slot_minutes.id_for_label }}" data-name="{{ match.code }}" data-default-length="{{ slot_length }}"></div>
+          <div class="soccer-match-mini">{% include "calendar/_mini.html" %}</div>
+          {% include "soccer/_table_hours.html" %}
+        </div>
       </section>
       <section class="panel item-card" aria-labelledby="card-saved">
         <div class="panel-head"><h2 class="panel-title" id="card-saved">Currently saved</h2></div>
