@@ -821,6 +821,7 @@ class League(models.Model):
     table_type = models.CharField(
         max_length=20,
         blank=True,
+        verbose_name="field type",
         help_text=(
             "The kind of field this league plays on. New fields of that type start with this "
             "league ticked."
@@ -1210,6 +1211,7 @@ class Field(models.Model):
         max_length=20,
         blank=True,
         default=OTHER_TABLE_TYPE,
+        verbose_name="field type",
         help_text=(
             "The code of one of the tournament's field types of the field's group (Other for "
             "any other soccer field); empty for rooms and other locations."

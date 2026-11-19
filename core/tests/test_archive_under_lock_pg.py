@@ -162,14 +162,19 @@ def test_auto_seed_refuses_an_archive_that_commits_while_it_waits(stage):
     assert isinstance(exc, AutoSeedError) and "archived" in str(exc)
 
 
-@pytest.mark.parametrize(("plural", "model"), [("rounds", RescueRound), ("fields", Field)])
-def test_rescue_single_add_refuses_an_archive_that_commits_while_it_waits(
-    host_client, tournament, plural, model
-):
-    url = reverse(f"rescue:{plural}", kwargs={"slug": tournament.slug})
+def test_rescue_round_add_refuses_an_archive_that_commits_while_it_waits(host_client, tournament):
+    url = reverse("rescue:rounds", kwargs={"slug": tournament.slug})
     response = race(tournament, lambda: host_client.post(url, {"name": "Late 1"}))
     assert response.status_code == 423
-    assert not model.objects.filter(tournament=tournament).exists()
+    assert not RescueRound.objects.filter(tournament=tournament).exists()
+
+
+def test_adding_fields_refuses_an_archive_that_commits_while_it_waits(host_client, tournament):
+    url = reverse("tournament:locations", kwargs={"slug": tournament.slug})
+    data = {"action": "add", "group": "room", "prefix": "Late", "count": "1"}
+    response = race(tournament, lambda: host_client.post(url, data))
+    assert response.status_code == 423
+    assert not Field.objects.filter(tournament=tournament).exists()
 
 
 # -- Remaining write paths (the sweep after #401) ----------------------------------------
