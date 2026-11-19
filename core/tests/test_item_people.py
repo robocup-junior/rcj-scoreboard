@@ -209,7 +209,7 @@ def test_a_run_gets_its_judge_from_the_rescue_judges(host_client, tournament):
     )
     run = RescueRunFactory(stage=stage, start_time=start)
     url = reverse(
-        "rescue:stage_run_edit",
+        "rescue:stage_run",
         kwargs={
             "slug": tournament.slug,
             "abbrev": stage.league.abbrev,
@@ -229,10 +229,6 @@ def test_a_run_gets_its_judge_from_the_rescue_judges(host_client, tournament):
             "field": run.field_id,
             "map": run.map_id,
             "start_time": start.strftime("%Y-%m-%d %H:%M"),
-            "status": run.status,
-            "score": 0,
-            "time_seconds": 0,
-            "adjustment": 0,
             "judge": f"user:{judge.user_id}",
             "version": version,
         },

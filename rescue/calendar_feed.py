@@ -1,9 +1,10 @@
 """Rescue's runs on the calendar (#553): the ``"run"`` provider of ``core.calendar_feed``.
 
 A run with a start shows to a caller who holds ``Cap.SCHEDULE_VIEW`` in its league, on its
-rescue field, linking to its stage's runs. Runs are movable (user decision 2026-11-18, replacing
-D-RES-03-1): a caller with ``Cap.SCHEDULE_EDIT`` in the league drags them (``rescue.calendar_moves``)
-while the tournament is not archived; to that caller a run with no start waits in the tray.
+rescue field, opening its run page (``rescue.run_page``). Runs are movable (user decision
+2026-11-18, replacing D-RES-03-1): a caller with ``Cap.SCHEDULE_EDIT`` in the league drags them
+(``rescue.calendar_moves``) while the tournament is not archived; to that caller a run with no
+start waits in the tray.
 """
 
 from __future__ import annotations
@@ -92,7 +93,10 @@ class RescueFeed:
                 "done": run.status in (run.Status.SCORED, run.Status.SIGNED),
                 "edit": edit[run.stage.league_id] and not locked,
                 "url": ctx.url(
-                    "rescue:stage_runs", abbrev=run.stage.league.abbrev, pk=run.stage_id
+                    "rescue:stage_run",
+                    abbrev=run.stage.league.abbrev,
+                    pk=run.stage_id,
+                    run_pk=run.pk,
                 ),
                 "dur": int(run.length.total_seconds() // 60),
                 "people": ctx.people(people.RUN_NEEDS, seated.get(run.pk, [])),

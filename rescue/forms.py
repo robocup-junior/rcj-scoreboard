@@ -5,7 +5,6 @@ import json
 from django import forms
 from django.core.exceptions import ValidationError
 
-from core import people
 from core.csv_import import JSON_NUL_ERROR, ParsedImport, contains_nul, decode_upload
 from core.forms.datetime import localize_datetime_fields
 from core.models import Field, Stage, Team
@@ -30,7 +29,6 @@ from rescue.models import (
     RescueRankingConfig,
     RescueRound,
     RescueRun,
-    RunPerson,
 )
 from rescue.schedule_generator import SCHEDULE_MODE_FIXED_MAP, SCHEDULE_MODE_SCRAMBLED
 
@@ -625,26 +623,16 @@ class RescueMazeMapImportForm(forms.Form):
 
 
 class RescueRunForm(forms.ModelForm):
-    """Insert or edit a single run. Bulk scheduling should go through the
-    schedule generator (``RescueScheduleGeneratorForm``); this form remains
-    for one-off stragglers and edits from the run overview page."""
-
-    #: Read and shown in the tournament's timezone (see ``__init__``).
-    start_time = forms.DateTimeField(required=False)
-    #: Who judges the run (``RunPerson``): the people holding the Rescue judge role.
-    judge = forms.ChoiceField(
-        required=False, label="Judge", help_text="People holding the Rescue judge role."
-    )
-    field_order = ["round", "team", "field", "judge"]
+    """A run's result and its round, team and normalization group, from the run overview. Its
+    time, field, map and judge are set on the run page (``rescue.run_page``), which runs the
+    calendar's move check; bulk scheduling goes through the schedule generator
+    (``RescueScheduleGeneratorForm``)."""
 
     class Meta:
         model = RescueRun
         fields = [
             "round",
             "team",
-            "field",
-            "map",
-            "start_time",
             "normalization_group",
             "status",
             "score",
@@ -662,41 +650,12 @@ class RescueRunForm(forms.ModelForm):
         if stage.stage_type not in RUN_STAGE_TYPES:
             raise ValidationError("Runs are only available for Rescue Line/Maze/Simulation stages.")
         tournament = stage.league.tournament
-        localize_datetime_fields(self, tournament, "start_time")
         self.fields["round"].queryset = RescueRound.objects.filter(tournament=tournament).order_by(
             "name"
         )
         self.fields["round"].required = False
         self.fields["team"].queryset = stage.league.teams.order_by("name")
         self.fields["team"].required = False
-        self.fields["field"].queryset = Field.objects.filter(
-            tournament=tournament, group=Field.Group.RESCUE
-        ).order_by("name")
-        if stage.stage_type in MAP_STAGE_TYPES:
-            self.fields["map"].queryset = stage.rescue_maps.order_by("name")
-            self.fields["map"].required = True
-        else:
-            # Simulation has no map concept at all (source: models/simRun.js
-            # carries no ``map`` field) -- drop the field entirely rather
-            # than show an always-empty, always-irrelevant dropdown.
-            del self.fields["map"]
-        self._setup_judge(tournament)
-
-    def _setup_judge(self, tournament):
-        self.judge_row = (
-            RunPerson.objects.filter(run=self.instance, role=people.JUDGE).first()
-            if self.instance.pk
-            else None
-        )
-        choices = [("", "Nobody yet")]
-        choices += [(p.key, p.name) for p in people.candidates(tournament, people.JUDGE)]
-        if self.judge_row is not None:
-            key = f"user:{self.judge_row.user_id}"
-            self.fields["judge"].initial = key
-            if key not in dict(choices):  # no longer holds the role: still shown as picked
-                name = people.user_names(tournament, [self.judge_row.user_id])
-                choices.append((key, name.get(self.judge_row.user_id, key)))
-        self.fields["judge"].choices = choices
 
     def clean(self):
         cleaned = super().clean()
@@ -717,24 +676,7 @@ class RescueRunForm(forms.ModelForm):
 
     def save(self, commit=True):
         self.instance.stage = self.stage
-        run = super().save(commit=commit)
-        if commit:
-            self.save_judge(run)
-        return run
-
-    def save_judge(self, run):
-        """The picked judge replaces the run's judge (a form without the field keeps it)."""
-        if self.add_prefix("judge") not in self.data:
-            return
-        found = people.split_key(self.cleaned_data.get("judge") or "")
-        want = found[1] if found else None
-        for row in RunPerson.objects.filter(run=run, role=people.JUDGE):
-            if row.user_id == want:
-                want = None
-            else:
-                row.delete()
-        if want is not None:
-            RunPerson.objects.create(run=run, user_id=want, role=people.JUDGE)
+        return super().save(commit=commit)
 
 
 #: Schedule-mode choices for the generator, matching the source CMS exactly

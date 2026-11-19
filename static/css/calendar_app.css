@@ -322,6 +322,21 @@
 .item-role + .item-role { margin-top: .6rem; }
 .item-role-head { font-size: .9rem; margin-bottom: .25rem; }
 
+/* The Rescue run page (rescue/run.html): the kicker over the team name, the run card's fields
+   and action row, the team's day with the run highlighted. */
+.run-kicker { flex-basis: 100%; font-size: 12px; font-weight: 500; color: var(--ink-2); letter-spacing: .03em; margin-bottom: -6px; }
+.run-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
+.run-fields select, .run-fields input { max-width: 100%; }
+.run-actions { padding-top: 0; }
+.run-day { list-style: none; margin: 0; padding: 0; }
+.run-day-row { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr) auto; gap: .25rem .75rem; align-items: baseline; padding: .45rem .5rem; border-top: 1px solid var(--line); }
+.run-day-row:first-child { border-top: 0; }
+.run-day-row.is-current { background: var(--accent-soft); border-left: 3px solid var(--accent); border-radius: 4px; font-weight: 500; }
+.run-day-row.is-cancelled .run-day-what { text-decoration: line-through; color: var(--ink-2); }
+.run-day-time { font-family: 'Geist Mono', monospace; font-size: 13px; }
+.run-day-what { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 520px) { .run-day-row { grid-template-columns: 1fr auto; } .run-day-what { grid-column: 1 / -1; grid-row: 2; } }
+
 /* Chips over a pick list: the picked ones filled (a category in its colour), the others plain,
    the opener ("+ more", "? pick" for an empty seat) dashed. The list opens below them. */
 .item-chips { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; margin-bottom: .4rem; }

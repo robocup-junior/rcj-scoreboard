@@ -15,6 +15,7 @@ from rescue import (
     judging_maze,
     judging_simulation,
     ranking_page,
+    run_page,
     technical_challenge,
     views,
 )
@@ -100,6 +101,11 @@ urlpatterns = [
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/ranking/",
         views.RescueRankingView.as_view(),
         name="stage_ranking",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/rescue/runs/<int:run_pk>/",
+        run_page.RescueRunView.as_view(),
+        name="stage_run",
     ),
     path(
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/ranking/print/",

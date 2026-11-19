@@ -30,6 +30,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.http import Http404
 
+from core import people
 from core.api_replies import BadRequest, ask_confirm, json_reply, read_confirm, refuse
 from core.archive import TournamentArchived, lock_tournament
 from core.busy import holds
@@ -112,9 +113,11 @@ def _matches(tournament, start, end):
     return [m for m in rows if m.scheduled_start + effective_match_duration(m) > start]
 
 
-def evaluate_run_move(run, start, location, *, moving=()) -> RunVerdict:
+def evaluate_run_move(run, start, location, *, moving=(), judges=None) -> RunVerdict:
     """What moving ``run`` to ``start`` on ``location`` means. ``moving`` names the other runs
-    moving in the same request (a shift), which are not counted as in the way."""
+    moving in the same request (a shift), which are not counted as in the way. ``judges``
+    (``{user id: user}``) are the judges the run will have when the run page changes them;
+    by default the ones seated on it."""
     tournament = run.stage.league.tournament
     tz = zoneinfo.ZoneInfo(tournament.timezone)
     verdict = RunVerdict(played=run.status in PLAYED_STATUSES)
@@ -135,9 +138,14 @@ def evaluate_run_move(run, start, location, *, moving=()) -> RunVerdict:
         verdict.kinds.add(kind)
         verdict.soft.append(line)
 
-    users = {
-        seat.user_id: seat.user for seat in RunPerson.objects.filter(run=run).select_related("user")
-    }
+    users = (
+        judges
+        if judges is not None
+        else {
+            seat.user_id: seat.user
+            for seat in RunPerson.objects.filter(run=run).select_related("user")
+        }
+    )
     held = holds(
         tournament,
         start,
@@ -183,10 +191,17 @@ def _name(user) -> str:
     return user.get_full_name() or user.email or str(user)
 
 
-def commit_run_move(run, version: int, start, location) -> RescueRun:
+#: ``commit_run_move``'s default for the map and the judge: leave them as they are.
+KEEP = object()
+
+
+def commit_run_move(
+    run, version: int, start, location, *, rescue_map=KEEP, judge=KEEP
+) -> RescueRun:
     """Write the move under the tournament lock: ``Stale`` when the run changed since ``version``,
     ``TournamentArchived`` when the tournament was archived. ``start=None`` takes the run off the
-    calendar (the run form allows a run with no start); it keeps its field."""
+    calendar; it keeps its field. The run page also sets the ``rescue_map`` and the ``judge`` (a
+    user id, or ``None`` for nobody), in the same write."""
     with transaction.atomic():
         lock_tournament(run.stage.league.tournament_id)
         fresh = RescueRun.objects.select_for_update().get(pk=run.pk)
@@ -194,9 +209,38 @@ def commit_run_move(run, version: int, start, location) -> RescueRun:
             raise Stale(fresh)
         fresh.start_time = start
         fresh.field = location
+        if rescue_map is not KEEP:
+            fresh.map = rescue_map
         fresh.clean()
         fresh.save()
+        if judge is not KEEP:
+            for seat in RunPerson.objects.filter(run=fresh, role=people.JUDGE):
+                if seat.user_id == judge:
+                    judge = None
+                else:
+                    seat.delete()
+            if judge is not None:
+                RunPerson.objects.create(run=fresh, user_id=judge, role=people.JUDGE)
     return fresh
+
+
+def check_run_change(run, start, location, confirmed_kinds, *, judges=None):
+    """The calendar's and the run page's one check of a new start (``None``: off the calendar),
+    field and judges: ``(verdict, ask)``, ``ask`` the confirmation still missing
+    (``{"lines", "strong", "kinds"}``) or ``None``. Refused when ``verdict.refused``."""
+    if start is None:
+        verdict = RunVerdict(played=run.status in PLAYED_STATUSES)
+        if run.status == RescueRun.Status.CANCELLED:
+            verdict.refused.append("A cancelled run is not on the calendar.")
+    else:
+        verdict = evaluate_run_move(run, start, location, judges=judges)
+    if verdict.refused or not verdict.asks(confirmed_kinds):
+        return verdict, None
+    return verdict, {
+        "lines": verdict.lines,
+        "strong": verdict.played and PLAYED not in confirmed_kinds,
+        "kinds": verdict.kinds | set(confirmed_kinds) | ({PLAYED} if verdict.played else set()),
+    }
 
 
 # --- The "run" mover: the calendar endpoints' writes for runs ------------------------------
@@ -222,20 +266,14 @@ def _may_move(api, run) -> bool:
 def _write(request, run, version, start, location, confirm):
     """Evaluate and write one run's move (or, ``start=None``, its unplace): refused 400, asked
     409 (amber kinds; a played run red), else saved."""
-    if start is None:
-        verdict = RunVerdict(played=run.status in PLAYED_STATUSES)
-        if run.status == RescueRun.Status.CANCELLED:
-            verdict.refused.append("A cancelled run is not on the calendar.")
-    else:
-        verdict = evaluate_run_move(run, start, location)
+    verdict, ask = check_run_change(run, start, location, confirm["kinds"])
     if verdict.refused:
         return refuse(verdict.refused)
-    if verdict.asks(confirm["kinds"]):
-        played = verdict.played and PLAYED not in confirm["kinds"]
+    if ask:
         return ask_confirm(
-            [f"Run {run.pk}: {line}" for line in verdict.lines],
-            strong=played,
-            kinds=verdict.kinds | confirm["kinds"] | ({PLAYED} if verdict.played else set()),
+            [f"Run {run.pk}: {line}" for line in ask["lines"]],
+            strong=ask["strong"],
+            kinds=ask["kinds"],
         )
     try:
         commit_run_move(run, version, start, location)

@@ -55,6 +55,7 @@ EXPECTED_GATES = {
         "tournament:event_category_delete",
     },
     "CapabilityRequiredMixin(GET=SCHEDULE_VIEW, POST=SCHEDULE_EDIT)": {
+        "rescue:stage_run",
         "rescue:stage_runs",
         "rescue:stage_schedule",
         "tournament:team_event_list",

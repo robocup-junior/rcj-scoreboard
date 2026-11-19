@@ -1099,8 +1099,8 @@ def _posts_play_change(form) -> bool:
 
 
 def _run_as_posted(form, saved_status):
-    """The run as the validated ``form`` would save it, for the gate: the posted team and start
-    time, so a team or a day changed in the same POST as a score is gated too, at the run's
+    """The run as the validated ``form`` would save it, for the gate: the posted team, so a team
+    changed in the same POST as a score is gated too, at the run's
     ``saved_status``. A cancelled run the POST reopens is asked about as pending (cancelling
     skips the gate, playing again does not); a played run keeps its status, so correcting a
     result stays possible, and moving it to another team is not gated either."""
@@ -1114,7 +1114,8 @@ def _run_as_posted(form, saved_status):
 
 
 class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
-    """Edit one run's schedule/status/score fields from the run overview.
+    """Edit one run's result, round and team from the run overview (its time, field, map and
+    judge: the run page, ``rescue.run_page``).
 
     POST re-reads the run under a row lock and refuses a form opened before the
     run's last save (the hidden ``version``, see
