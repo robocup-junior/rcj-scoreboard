@@ -16,8 +16,8 @@ One user per role. Two of a kind only where a step needs the second one.
 | Reviewer | `make_caller("<sport>.reviewer", t)` | no |
 | Inspector | `make_caller("<sport>.inspector", t)` | no |
 | Judge | `make_caller("rescue.judge", t)` | no |
-| Scorekeeper | `make_caller("soccer.scorekeeper", t)` | no |
-| Interviewer A, B | staff accounts (`add_staff`) on the interview `TeamEvent` (`staff_users`) | yes: overlapping interviews, a staff member never double-booked |
+| Scorekeeper | `make_caller("soccer.scorekeeper", t)`; also the soccer interviewer | no |
+| Interviewer A, B | per league; in soccer the scorekeeper role (A = the scorekeeper above, B = a second scorekeeper), in rescue the judge; staffed on the league's interview `TeamEvent` (`staff_users`) | yes: overlapping interviews, a staff member never double-booked |
 | Referee A, B | `soccer.Referee` joined through `core:join_code` | yes: assignment across two fields, a conflict skips A and takes B, each sees only their own match |
 | Team | mentor `TeamContact` from the team import, logged in by email | no |
 
@@ -78,7 +78,8 @@ Replaces most of: `test_portal`, `test_documents_portal`, `test_documents_submis
 
 ### S4. Interviews and calendar
 
-1. Host plans per-team interviews (`tournament:event_plan`), staffed by interviewers A and B.
+1. Host plans per-team interviews per league (`tournament:event_plan`): the soccer league's
+   staffed by scorekeepers A and B, the rescue league's by the judge.
 2. Put A on two overlapping interviews: `staff_event` warning, confirm; a referee on an
    interview overlapping their match: `staff_refereeing` warning.
 3. Publish. Assert: teams see their slot on the portal schedule, each interviewer sees only
