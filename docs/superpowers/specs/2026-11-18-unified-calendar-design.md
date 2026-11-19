@@ -66,3 +66,14 @@ One calendar for every sport and league. Matches (soccer), runs (rescue), interv
 - **Item, run and match pages:** one column of cards. The small calendar sits inside "When and where" (time card on match/run pages); Checks and More below. Dragging in the small calendar updates Day/From/To (add and edit). Multiple times: all placed items show in the small calendar. One slot per team: the standard team pick list (grouped by league, search on top). New items start with no category. Run page: no "Judge this run" button.
 - **Fields & rooms:** same filter design as the calendar; Show is the grouped multi-pick list. From a sport's sidebar: only that sport's fields plus shared rooms/other locations. "Field types" button left of "+ Add fields". Adding fields is its own page with a calendar preview of the new fields.
 - **Field types page:** built-in Soccer 1v1, Soccer 2v2, Line, Maze (not deletable); add row on top; more space before Save / Back.
+
+## Round 4 (user feedback 2026-11-20, on the demo)
+- **Filter card (calendar and Fields & rooms):** the filter drop-downs and the tool buttons sit in one card: filters on the left, buttons on the right (wrapping below on narrow screens; phones keep "Tools ▾"). Toolbar buttons are a size larger (normal button size, not `btn-sm`).
+- **Hours… renamed** "Open & closed times…" so the name says what it does (it paints when a field or room is open or closed).
+- **No Done:** painting open/closed times saves each stroke at once (like a drag on the calendar), so the extra Done/Save step goes; the button toggles the mode off again.
+- **Fields & rooms page:** the grid is resizable (same grip and per-user size as the calendar) and starts shorter (only fields matter, not the day's items). Clicking a field opens its edit card **below** the grid, not beside it.
+- **Leagues that play here** (edit card and Add fields): the same compact "Leagues: all ▾" drop-down pick list as the calendar's filter, not an always-open list.
+- **Add fields = edit options:** the add page offers every option the edit card has (including the "More" ones such as a test field), applied to every new field.
+- **Multiple times:** the small calendar shows all placed items at once (every planned day, side by side as day groups), replacing the per-day buttons of round 3.
+- **Calendar item categories page:** more space between the card and Save / Back to Calendar.
+- **Publish ▾:** a menu of actions is right (user). The placeholder actions get clear names: "Public: show 'Opponent to be decided'" / "Public: show 'Winner of …'", listed only when a selected match still has an open side.
