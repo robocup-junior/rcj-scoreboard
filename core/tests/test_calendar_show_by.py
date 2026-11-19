@@ -157,7 +157,7 @@ def test_the_referee_calendar_address_opens_the_people_view(host_client, tournam
     response = host_client.get(_url("calendar_referees", tournament) + "?mode=count")
     assert response.status_code == 302
     html = host_client.get(response["Location"]).content.decode()
-    assert re.search(r'data-by-btn="people" aria-pressed="true"', html)
+    assert '<option value="people" selected>' in html
     assert re.search(r'name="mode" value="count" aria-pressed="true"', html)
     assert [t["name"] for t in _page_data(html)["tables"]] == ["Available"]
 

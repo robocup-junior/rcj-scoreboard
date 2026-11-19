@@ -32,7 +32,9 @@ def test_the_calendar_opens_on_today_or_the_first_day(
     def pressed(query=""):
         """The day tab the page shows pressed."""
         html = host_client.get(url + query).content.decode()
-        return re.search(r'data-day-btn="([^"]+)" aria-pressed="true"', html).group(1)
+        return re.search(
+            r'<option value="([^"]+)" selected>', html.split("data-day-select")[1].split("</select>")[0]
+        ).group(1)
 
     assert pressed() == (start + dt.timedelta(days=expected_offset)).isoformat()
     assert pressed("?day=tour") == "tour"
