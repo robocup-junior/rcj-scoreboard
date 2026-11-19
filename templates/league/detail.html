@@ -4,7 +4,7 @@
 {% block tournament_heading %}
   <span class="lg-code">{{ league.abbrev }}</span>
   {{ league.name }}
-  <span class="pill mute">order {{ league.order }}</span>
+  {% if "league.configure" in caps %}<span class="pill mute">order {{ league.order }}</span>{% endif %}
 {% endblock %}
 
 {% block tournament_actions %}

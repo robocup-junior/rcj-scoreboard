@@ -17,8 +17,8 @@
     </span>
     <span class="t-card-meta">
       <span class="mono">{% if t.start_date == t.end_date %}{{ t.start_date|date:"j M Y" }}{% elif t.start_date.year == t.end_date.year %}{{ t.start_date|date:"j M" }} – {{ t.end_date|date:"j M Y" }}{% else %}{{ t.start_date|date:"j M Y" }} – {{ t.end_date|date:"j M Y" }}{% endif %}</span>
-      <span aria-hidden="true">·</span>
-      <span>{{ t.get_region_display }}</span>
+      {% if t.region %}<span aria-hidden="true">·</span>
+      <span>{{ t.get_region_display }}</span>{% endif %}
     </span>
     {% if card.sports or card.teams %}
       <span class="t-card-chips">

@@ -1261,17 +1261,14 @@ dl.kv .desc { white-space: pre-wrap; line-height: 1.55; color: var(--ink-2); }
 }
 
 /* Public schedule: the progress table's card layout with its own columns. */
-.schedule-table th:nth-child(1), .schedule-table td:nth-child(1) { width: 64px; }
+.schedule-table th:nth-child(1), .schedule-table td:nth-child(1) { width: 104px; }
 .schedule-table th:nth-child(2), .schedule-table td:nth-child(2) { width: 110px; }
 .schedule-table th:nth-child(3), .schedule-table td:nth-child(3) { width: 170px; }
 .schedule-table th:nth-child(4), .schedule-table td:nth-child(4) { width: auto; }
 .schedule-table th:nth-child(5), .schedule-table td:nth-child(5) { width: 96px; }
 .schedule-table th:nth-child(6), .schedule-table td:nth-child(6) { width: 20%; }
 .schedule-table th:nth-child(7), .schedule-table td:nth-child(7) { width: 150px; }
-/* Lines the saved filter bar up with the day panels below it. */
-.schedule-filters { margin: 0 28px; }
 @media screen and (max-width: 760px) {
-  .schedule-filters { margin-left: 14px; margin-right: 14px; }
   /* The cards wrap long team names instead of the wide-table nowrap fallback. */
   .table-wrap .table.progress-table.schedule-table td { white-space: normal; }
 }
