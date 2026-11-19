@@ -1023,3 +1023,18 @@ def test_the_shift_preview_offers_the_colliding_matches_and_pulls_them_in(host_c
     assert not set(pulled["pullable"]) & {r["id"] for r in pulled["matches"]}
     w.m.refresh_from_db()
     assert w.m.scheduled_start == at(w.t, 9)
+
+
+def test_the_shift_preview_never_pulls_a_match_of_another_stage(host_client, w):
+    """y (D-F, another stage of the league) collides with m shifted to 09:50 (team D): it is
+    reported, but never offered nor pulled in; the shift stays within m's stage."""
+    other = StageFactory(league=w.league, name="Round 2", stage_type="round_robin")
+    y = play(other, w.t, (9, 50), open_field(w.t), w.teams["D"], w.teams["F"])
+    url = api("calendar_shift", w.t)
+    for extra in ({}, {"expand": True}):
+        j = post(host_client, url, shift_body(w, [w.m], 50, preview=True, **extra)).json()
+        assert y.pk not in j["pullable"]
+        assert y.pk not in {r["id"] for r in j["matches"]}
+        assert any(w.m.code in line for line in j["warnings"])
+    y.refresh_from_db()
+    assert y.scheduled_start == at(w.t, 9, 50)

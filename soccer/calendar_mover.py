@@ -163,7 +163,8 @@ def shift(api, request, body, minutes):
     stage = matches[0].stage
 
     def allowed(match):
-        return ripple.movable(match) and _may_move(api, match)
+        # Pulled along only within the shifted stage: the shift moves the matches of one stage.
+        return match.stage_id == stage.pk and ripple.movable(match) and _may_move(api, match)
 
     if body.get("preview") and body.get("expand"):
         # "Move the colliding matches too": the ripple page's expand, for the calendar's preview.

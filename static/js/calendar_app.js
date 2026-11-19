@@ -1688,7 +1688,18 @@
     root.addEventListener('rcj-calendar-selection', sync);
     go.addEventListener('click', (e) => { e.stopPropagation(); open(menu.hidden); });
     document.addEventListener('click', (e) => { if (!box.contains(e.target)) open(false); });
-    box.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menu.hidden) { e.stopPropagation(); open(false); go.focus(); } });
+    box.addEventListener('keydown', (e) => {
+      if (menu.hidden) return;
+      if (e.key === 'Escape') { e.stopPropagation(); open(false); go.focus(); return; }
+      // Arrow keys, Home and End move between the menu's items (disabled ones are skipped).
+      const items = $$('[role="menuitem"]:not([disabled])', menu);
+      if (!items.length || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+      e.preventDefault();
+      const at = items.indexOf(document.activeElement);
+      const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1
+        : (at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      items[next].focus();
+    });
     // D-V1-15: publishing changes or taking matches back says which matches it replaces.
     const names = (list) => (list.length > 8 ? list.slice(0, 8).map((s) => s.item.code || s.item.name).join(', ') + ` and ${list.length - 8} more`
       : list.map((s) => s.item.code || s.item.name).join(', '));
@@ -1770,8 +1781,10 @@
       } catch (err) {
         // A dropped connection must not leave the button dead.
         toast('Could not reach the server. Nothing was changed; try again.', 'bad');
+      } finally {
+        go.disabled = false; // sync() never enables it: it only sets the label and the menu
+        sync();
       }
-      sync();
     };
     sync();
     // calendar/?publish=event:3,match:7 (the old publish page, the event form's status line)
