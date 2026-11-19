@@ -236,8 +236,8 @@
   let reloads = 0;
   async function reload(query = null, push = false) {
     const mine = ++reloads;
-    // The small calendar asks for its day's cut (core.calendar_page.window_only).
-    const q = query || (WINDOW ? new URLSearchParams({ window: S.day }) : new URLSearchParams(location.search));
+    // The small calendar asks for its days' cut (core.calendar_page.window_only).
+    const q = query || (WINDOW ? new URLSearchParams({ window: winDays().join(',') }) : new URLSearchParams(location.search));
     let ok = false, fresh = null;
     try {
       const url = new URL(D.urls.data, location.href);
@@ -271,8 +271,9 @@
 
   /* ---- geometry ---- */
   const syncDaySelect = () => { const s = $('[data-day-select]'); if (s) s.value = S.day; };
+  const winDays = () => (WIN && WIN.days ? WIN.days : [S.day]); // the small calendar: its days side by side
   const shownDays = () => (S.day === 'tour' ? D.days
-    : WINDOW ? [D.days.find((d) => d.date === S.day) || { date: S.day, full: S.day }] // an item outside the tournament's days
+    : WINDOW ? winDays().map((day) => D.days.find((d) => d.date === day) || { date: day, full: day }) // an item outside the tournament's days
       : D.days.filter((d) => d.date === S.day));
   const Y = (min) => (min - D.from) * PXM;
   const LANE = 112; // the Calendar items lane's width when it is shown
@@ -332,7 +333,7 @@
     const shown = sliceTables();
     const coll = (t) => !!hidden[t.id] && !visible[t.id];
     const ids = new Set(shown.filter((t) => !coll(t)).map((t) => t.id));
-    if (WINDOW) LW = WIN.lane ? (shown.length ? LANE : Math.max(LANE, hostW - 60)) : 0;
+    if (WINDOW) LW = WIN.lane ? (shown.length ? LANE : Math.max(LANE, Math.floor((hostW - 60) / days.length))) : 0;
     else {
       const laneOk = !(sliced() && !SLICE.lane);
       LW = laneOk && (evs.some((e) => inLane(e, ids)) || PROP.items.some((p) => !(p.tables || []).length) || !shown.length) ? LANE : 0;
@@ -1773,11 +1774,11 @@
     setProposed(items) { PROP.items = items.map((i) => Object.assign({ tables: [], level: 'ok', reasons: [] }, i)); if (S.view === 'calendar') renderGrid(); },
     proposed: () => PROP.items.map((i) => Object.assign({}, i)),
     showDay(date) { if (S.day !== 'tour' && date && D.days.some((d) => d.date === date)) { S.day = date; syncDaySelect(); renderAll(); } },
-    /* The small calendar (mini_calendar.js): show {day, from, to, tables, lane}; another day's
-       data comes from the data endpoint first. */
+    /* The small calendar (mini_calendar.js): show {day, days?, from, to, tables, lane} (``days``:
+       several days side by side); other days' data comes from the data endpoint first. */
     setWindow(w) {
       WIN = w; S.day = w.day;
-      if (D.window && D.window !== w.day) { reload(); return; }
+      if (D.window && D.window !== winDays().join(',')) { reload(); return; }
       index(); renderAll();
     },
     /* The stage page's fixture cards start a drag of a match (placed or not) onto the grid. */

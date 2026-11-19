@@ -5,6 +5,7 @@ it shows every planned item, and "One slot per team" plans the teams picked in i
 import datetime
 import itertools
 import json
+import re
 import zoneinfo
 
 import pytest
@@ -104,24 +105,30 @@ def test_a_new_item_has_no_category_and_a_drag_fills_day_from_and_to(host_page, 
     assert items[0]["start"].endswith("T" + later)
 
 
-def test_multiple_times_shows_every_planned_item(host_page, smoke):
+@pytest.mark.parametrize("width", [1600, 390])
+def test_multiple_times_shows_every_planned_item_at_once(host_page, smoke, width):
     page = host_page
+    page.set_viewport_size({"width": width, "height": 900})
     page.goto(add_url(smoke))
     page.get_by_label("Multiple times").check()
     page.locator('input[name="instances"]').fill("4")
     expect(page.locator("[data-place-status]")).to_have_text("4 calendar items scheduled")
-    days = page.locator("[data-mini-days] button")
-    expect(days).to_have_count(3)  # the three tournament days
-    counts = [int(t.rsplit("·", 1)[1]) for t in days.all_text_contents()]
-    assert sum(counts) == 4
-    expect(days.first).to_have_attribute("aria-pressed", "true")
-    for n, button in enumerate(days.all()):
-        # From the keyboard: Enter shows that day and the focus stays on its button.
-        button.focus()
-        page.keyboard.press("Enter")
-        expect(button).to_have_attribute("aria-pressed", "true")
-        expect(button).to_be_focused()
-        expect(page.locator(".cal2-mini .cal2-prop")).to_have_count(counts[n])
+    # Every planned day side by side, every item drawn: no day to pick.
+    mini = page.locator(".cal2-mini")
+    expect(mini.locator(".cal2-prop")).to_have_count(4)
+    items = json.loads(page.locator('[name="items_json"]').input_value())
+    for day in sorted({i["start"][:10] for i in items}):
+        d = datetime.date.fromisoformat(day)
+        expect(mini).to_contain_text(f"{d:%A} {d.day} {d:%B}")
+    # Each is draggable where it is: the last one 30 minutes later.
+    page.wait_for_load_state("networkidle")
+    last = mini.locator(".cal2-prop").filter(has_text="4/4")
+    last.scroll_into_view_if_needed()
+    drag_down(page, last, 45)  # 1.5 px a minute
+    start = datetime.datetime.fromisoformat(items[3]["start"]) + datetime.timedelta(minutes=30)
+    expect(page.locator('[name="items_json"]')).to_have_value(
+        re.compile(re.escape(f'"start":"{start:%Y-%m-%dT%H:%M}"'))
+    )
 
 
 def test_picking_two_teams_plans_two_slots(host_page, smoke):
@@ -156,16 +163,7 @@ def test_scheduling_without_a_category_places_every_instance_under_the_typed_nam
     expect(page.locator("[data-check-error]")).to_be_hidden()
     items = json.loads(page.locator('[name="items_json"]').input_value())
     assert [i["name"] for i in items] == ["Lunch talk 1/2", "Lunch talk 2/2"]
-    # Both drawn: on one day together, or one button per day with the day's item.
-    days = page.locator("[data-mini-days] button")
-    shown = page.locator(".cal2-mini .cal2-prop")
-    if days.count():
-        for n, button in enumerate(days.all()):
-            button.click()
-            expect(shown).to_have_count(1)
-            expect(shown).to_contain_text(f"Lunch talk {n + 1}/2")
-    else:
-        expect(shown).to_have_count(2)
+    expect(page.locator(".cal2-mini .cal2-prop")).to_have_count(2)  # both drawn at once
 
 
 @pytest.mark.console_errors_ok("the plan request is aborted on purpose: the browser logs it")

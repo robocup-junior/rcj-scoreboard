@@ -351,18 +351,20 @@ def venue_only(data: dict) -> dict:
     }
 
 
-def window_only(data: dict, day: str) -> dict:
-    """The calendar data cut to the small calendar (``templates/calendar/_mini.html``): one day's
-    matches, runs and calendar items. Every column, league and team stays, so the window can
+def window_only(data: dict, days: str) -> dict:
+    """The calendar data cut to the small calendar (``templates/calendar/_mini.html``): the
+    matches, runs and calendar items of ``days`` (one day, or several comma-separated: the items
+    of "Multiple times" side by side). Every column, league and team stays, so the window can
     move to any location; no Show by copies (``base``). Its refreshes ask the data endpoint for
-    the same cut (``?window=<day>``)."""
+    the same cut (``?window=<days>``)."""
+    wanted = set(days.split(","))
     return {
         **{k: v for k, v in data.items() if k != "base"},
-        "matches": [m for m in data["matches"] if m["day"] == day],
+        "matches": [m for m in data["matches"] if m["day"] in wanted],
         "unplaced": [],
-        "events": [e for e in data["events"] if any(s["day"] == day for s in e["segments"])],
+        "events": [e for e in data["events"] if any(s["day"] in wanted for s in e["segments"])],
         "by": "location",
-        "window": day,
+        "window": days,
     }
 
 

@@ -79,8 +79,10 @@
     </tbody>
   </table>
   </div>
-  {% if can_edit %}<button class="btn btn-primary" type="submit">Save</button>{% endif %}
-  <a class="btn btn-outline-secondary" href="{% url 'tournament:calendar' slug=tournament.slug %}">Back to the calendar</a>
+  <div class="d-flex flex-wrap align-items-center gap-2 mt-4">
+    {% if can_edit %}<button class="btn btn-primary" type="submit">Save</button>{% endif %}
+    <a class="btn btn-outline-secondary" href="{% url 'tournament:calendar' slug=tournament.slug %}">Back to the calendar</a>
+  </div>
 </form>
 {% load static %}<script src="{% static 'js/category_delete.js' %}" defer></script>
 {% endblock %}
