@@ -490,6 +490,15 @@ class AddEventsForm(_EventFields):
                 None,
                 "Nothing is scheduled yet: use Schedule the calendar items, then adjust them on the calendar.",
             )
+        picked = cleaned.get("slot_teams")
+        if cleaned.get("when") == "per_team" and picked and self.items:
+            # One slot for each picked team, no other: what was planned must match the pick list.
+            slotted = sorted(i["team"].pk if i["team"] else 0 for i in self.items)
+            if slotted != sorted(t.pk for t in picked):
+                self.add_error(
+                    "slot_teams",
+                    "The slots do not match the teams picked: schedule the calendar items again.",
+                )
         return cleaned
 
     def batch_data(self) -> dict:

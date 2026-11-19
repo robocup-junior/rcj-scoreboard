@@ -45,7 +45,6 @@ class Params:
     teams: tuple = ()
     audience: dict | None = None
     exclude_event: int | None = None
-    skip: tuple = ()
     kind: str = "interview"
     scheduling: str = ""
 
@@ -103,7 +102,6 @@ def parse(tournament, body: dict) -> Params:
         exclude_event=int(body["exclude_event"])
         if str(body.get("exclude_event", "")).isdigit()
         else None,
-        skip=ints("skip"),
         kind=str(body.get("kind") or "interview")[:40],
         scheduling=body.get("scheduling")
         if body.get("scheduling") in ("info", "try", "avoid")
@@ -225,7 +223,7 @@ def place(tournament, params: Params) -> list[dict]:
             }
             for s in slots
         ]
-    teams = [t for t in scope_teams(tournament, params) if t.pk not in set(params.skip)]
+    teams = scope_teams(tournament, params)
     team_busy, table_busy = _busy(tournament, [t.pk for t in teams], [t.pk for t in tables])
     resources = [t.pk for t in tables] or [None]
     slots = event_planner.place_per_team(

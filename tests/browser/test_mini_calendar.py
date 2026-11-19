@@ -3,6 +3,7 @@ it follows the Day and From-to as they are typed, a drag there writes them back 
 it shows every planned item, and "One slot per team" plans the teams picked in its pick list."""
 
 import datetime
+import itertools
 import json
 import zoneinfo
 
@@ -115,8 +116,11 @@ def test_multiple_times_shows_every_planned_item(host_page, smoke):
     assert sum(counts) == 4
     expect(days.first).to_have_attribute("aria-pressed", "true")
     for n, button in enumerate(days.all()):
-        button.click()
+        # From the keyboard: Enter shows that day and the focus stays on its button.
+        button.focus()
+        page.keyboard.press("Enter")
         expect(button).to_have_attribute("aria-pressed", "true")
+        expect(button).to_be_focused()
         expect(page.locator(".cal2-mini .cal2-prop")).to_have_count(counts[n])
 
 
@@ -174,3 +178,65 @@ def test_a_plan_request_that_gets_no_answer_says_so(host_page, smoke):
     reached = "The server could not be reached. Try again in a moment."
     expect(page.locator("[data-place-status]")).to_have_text(reached)
     expect(page.locator("[data-check-error]")).to_have_text(reached)
+
+
+def card(page, heading):
+    return page.locator(".item-card, .soccer-edit-main").filter(
+        has=page.get_by_role("heading", name=heading, exact=True)
+    )
+
+
+def assert_one_column(page, time_card, below):
+    """The cards stack in one column, the small calendar inside the time card, the action row
+    under the last card at its left edge."""
+    boxes = [card(page, time_card).bounding_box()]
+    boxes += [card(page, name).bounding_box() for name in below]
+    for upper, lower in itertools.pairwise(boxes):
+        assert lower["y"] >= upper["y"] + upper["height"] - 1
+        assert abs(lower["x"] - upper["x"]) < 2
+    mini = page.locator("#cal-app").bounding_box()
+    outer = boxes[0]
+    assert outer["x"] <= mini["x"] and mini["x"] + mini["width"] <= outer["x"] + outer["width"]
+    assert outer["y"] <= mini["y"] and mini["y"] + mini["height"] <= outer["y"] + outer["height"]
+    actions = page.locator(".item-actions").bounding_box()
+    assert actions["y"] >= boxes[-1]["y"] + boxes[-1]["height"] - 1
+    assert abs(actions["x"] - outer["x"]) < 2
+
+
+@pytest.mark.parametrize("width", [1600, 390])
+def test_the_item_match_and_run_pages_are_one_column(host_page, smoke, width):
+    from core.tests.factories import TeamFactory
+    from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
+    from rescue.tests.test_views import _run_stage
+
+    page = host_page
+    page.set_viewport_size({"width": width, "height": 900})
+    slug = smoke.tournament.slug
+    page.goto(add_url(smoke))
+    expect(page.locator(".cal2-mini .cal2-prop")).to_have_count(1)
+    assert_one_column(page, "When and where", ["People", "Who it is for", "Checks"])
+
+    match = smoke.matches[0]
+    page.goto(reverse("soccer:match_schedule", kwargs={"slug": slug, "number": match.number}))
+    expect(page.locator(".cal2-mini .cal2-prop")).to_have_count(1)
+    assert_one_column(page, "Time & field", ["Currently saved"])
+
+    stage = _run_stage(smoke.tournament)
+    team = TeamFactory(league=stage.league, name="Line Bot")
+    tz = zoneinfo.ZoneInfo(smoke.tournament.timezone)
+    run = RescueRunFactory(
+        stage=stage,
+        team=team,
+        field=RescueFieldFactory(tournament=smoke.tournament, name="Line A"),
+        start_time=datetime.datetime.combine(
+            smoke.tournament.start_date, datetime.time(10), tzinfo=tz
+        ),
+    )
+    page.goto(
+        reverse(
+            "rescue:stage_run",
+            kwargs={"slug": slug, "abbrev": stage.league.abbrev, "pk": stage.pk, "run_pk": run.pk},
+        )
+    )
+    expect(page.locator(".cal2-mini .cal2-prop")).to_have_count(1)
+    assert_one_column(page, f"Run {run.pk}", ["Line Bot that day"])

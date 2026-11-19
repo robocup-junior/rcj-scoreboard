@@ -578,7 +578,6 @@ class EventPlanView(_PlanBase):
             {
                 "items": event_plan.as_json(self.tournament, items, rows),
                 "teams": teams,
-                "skipped": len(params.skip),
             }
         )
 

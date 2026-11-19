@@ -70,8 +70,10 @@
     const d = cal.data().days.find((x) => x.date === date);
     return d ? d[key] : date;
   }
+  // The buttons are drawn again on every change; the one that had focus gets it back.
   function drawDays(days, shown) {
     if (!dayBar) return;
+    const focused = dayBar.contains(document.activeElement) ? document.activeElement.dataset.miniDay : null;
     dayBar.hidden = days.length < 2;
     dayBar.replaceChildren(...(days.length < 2 ? [] : days.map((day) => {
       const n = last.filter((i) => i.day === day).length, b = document.createElement('button');
@@ -80,10 +82,11 @@
       b.setAttribute('aria-pressed', day === shown ? 'true' : 'false');
       b.dataset.miniDay = day;
       b.textContent = dayName(day, 'short') + ' · ' + n;
-      b.setAttribute('aria-label', dayName(day, 'full') + ': ' + n + ' item' + (n === 1 ? '' : 's'));
       b.addEventListener('click', () => { picked = day; show(last); });
       return b;
     })));
+    const again = focused && dayBar.querySelector('[data-mini-day="' + focused + '"]');
+    if (again) again.focus();
   }
 
   window.RCJMini = { show, windowFor };
