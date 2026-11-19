@@ -69,6 +69,9 @@ How to write a Banned cell:
 | Show by | What the calendar's columns are: Location, People or Team. | - | calendar ruling 2026-11-18 |
 | Unplace | Take the selected matches and runs off the calendar; they wait under Matches without a time. | - | calendar ruling 2026-11-18 |
 | Unselect all | Clear the calendar's selection. | - | calendar ruling 2026-11-18 |
+| field type | What kind a field is: Soccer 1v1, Soccer 2v2, Line, Maze, or a type the organizers add; set per sport. Rooms and other locations have none. | - | calendar round 2, 2026-11-19 |
+| Fields & rooms | The page (and its sidebar entry, per sport) where fields, rooms and other locations are added, renamed and deleted, with their field types, hours and venue-wide calendar items. | - | calendar round 2, 2026-11-19 |
+| small calendar | The window on a match's, run's or calendar item's page that shows where it sits among its neighbours; dragging in it changes its time. | - | calendar round 2, 2026-11-19 |
 
 ## Naming conflicts still open
 - "Cabinet" and "Shared files": the same thing has an organizer-facing and a team-facing name (MAT-6); the rename to Documents is a separate change.

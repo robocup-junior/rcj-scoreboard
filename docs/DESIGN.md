@@ -311,8 +311,13 @@ One calendar for every sport (`templates/calendar/_component.html`, `static/js/c
 - **Columns**: "Show by" picks Location, People or Team. By location, columns are grouped under their location group (Soccer fields, Rescue fields, Rooms, Other locations).
 - **Card**: a color bar by kind (match, run, calendar item); time and code; the teams; a people line whose label comes from the data (Referees, Judges, Interviewers ...), with an amber `?` for each missing seat.
 - **Venue-wide calendar items** (lunch, blocked, soft block, note) and items without a location are bands across the columns of their leagues' location groups (a whole-competition item: every column); a venue-wide item with a location names it in the band label, which never covers a card.
-- **Locations**: rooms and other locations are renamed and deleted on the tournament Fields page; a location still used by a calendar item, match or run is not deleted.
+- **Locations**: fields, rooms and other locations are added, renamed and deleted on the per-sport Fields & rooms page; a location still used by a calendar item, match or run is not deleted (with a clear message).
 - **Default view**: one day.
+- **Filters** update the calendar in place (no page reload); the URL, the back button and the saved filter state stay right.
+- **Publish** is one button with a menu, not a row of buttons.
+- **Small calendar** (`templates/calendar/_mini.html`, `static/js/mini_calendar.js`): on a match's, run's or calendar item's page, a window of the day around the item with its own location columns (a calendar items lane when it has none); dragging in it sets From-to.
+- **Responsive cards**: cards sit side by side only when they fit; on narrow screens and phones they stack below each other.
+- **Action row**: at the bottom left of the page, Save first, destructive actions last and red. No action buttons in the page's top right except navigation that already lives in the breadcrumb.
 
 ---
 
