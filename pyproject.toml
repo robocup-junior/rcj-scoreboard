@@ -52,7 +52,8 @@ DJANGO_SETTINGS_MODULE = "rcj_scoreboard.settings"
 # No --cov here: CI adds it, and in addopts it slows local runs and breaks --pdb.
 # tests/browser needs a real browser and runs via scripts/browser-tests.sh (which overrides
 # addopts), never in this default run.
-addopts = "--reuse-db --ignore=tests/browser"
+# Sweeps (see the marker) are deselected here; `-m sweep` runs only them, `-m ""` everything.
+addopts = "--reuse-db --ignore=tests/browser -m 'not sweep'"
 python_files = ["test_*.py"]
 testpaths = ["tests", "core/tests", "soccer/tests", "rescue/tests", "documents/tests", "inspection/tests"]
 markers = [
@@ -60,7 +61,7 @@ markers = [
     "ledger(*ids): ledger rows a browser test verifies (scripts/ledger-coverage.py joins them to the checklists)",
     "console_errors_ok(reason): a browser test whose page may log console errors",
     "slow: long end-to-end checks, skipped unless RUN_SLOW_TESTS=1 (e.g. the CatiGoal replay, #385)",
-    "sweep: exhaustive route sweeps and migration tests; set by conftest.py, CI runs them off the gate",
+    "sweep: exhaustive route sweeps and link crawls; set by conftest.py, run nightly by sweeps.yml",
 ]
 filterwarnings = [
     "error",

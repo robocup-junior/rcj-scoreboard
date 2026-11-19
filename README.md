@@ -123,21 +123,30 @@ stack (below).
 ## Tests and linting
 
 ```sh
-uv run pytest -n auto       # full suite, parallel
+uv run pytest -n auto       # the CI gate, parallel (sweeps deselected)
+uv run pytest -n auto -m sweep   # only the sweeps
 uv run ruff check .
 uv run ruff format --check .
 ```
 
 Pre-commit hooks (`.pre-commit-config.yaml`) run ruff and hygiene
 checks on every commit; CI (`.github/workflows/ci.yml`) runs the same
-gate on every push and PR. The exhaustive route sweeps and migration
-tests (marker `sweep`, set in `conftest.py`) run in a separate,
-non-blocking `sweeps` job; `pytest -m "not sweep"` matches the gate.
+gate on every push and PR. The exhaustive route sweeps and link crawls
+(marker `sweep`, set in `conftest.py`) are deselected by default and
+run nightly in `.github/workflows/sweeps.yml`; start that workflow by
+hand ("Run workflow", any branch) after changing routes, permissions
+or navigation. Running a sweep file directly needs `-m sweep`.
 
 Test settings notes: `[tool.pytest_env]` in `pyproject.toml` pins a
 test secret key, `testserver` host, and the plain static-files backend
 (the WhiteNoise manifest backend needs a `collectstatic` run that test
 environments don't have).
+
+Without `DATABASE_URL` the tests use SQLite in `test_db.sqlite3*` files
+(one per xdist worker), kept between runs by `--reuse-db`. New
+migrations apply on their own; add `--create-db` after editing or
+rolling back a migration, or when a flushed database misses
+data-migration rows.
 
 ### Browser smoke tests
 
