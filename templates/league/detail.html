@@ -23,7 +23,7 @@
   <div class="panel-head"><div class="panel-title" id="league-schedule-title">Schedule</div></div>
   <div class="panel-body">
     <p class="muted mb-1">The schedule for this league will appear here.</p>
-    <a href="{% url 'soccer:schedule' slug=tournament.slug %}?league={{ league.abbrev }}">Full schedule →</a>
+    {% if league.league_type == "soccer" %}<a href="{% url 'soccer:schedule' slug=tournament.slug %}?league={{ league.abbrev|urlencode }}">Full schedule →</a>{% endif %}
   </div>
 </div>
 {% include "league/_standings_panel.html" %}
@@ -32,7 +32,7 @@
   {% if not public_view %}
     {% if league.league_type == "soccer" %}
       <a class="btn"
-         href="{% url 'soccer:league_standings' slug=tournament.slug abbrev=league.abbrev %}?league={{ league.abbrev|urlencode }}">Standings</a>
+         href="{% url 'soccer:league_standings' slug=tournament.slug abbrev=league.abbrev %}">Standings</a>
     {% endif %}
     <a class="btn" href="{% url 'tournament:team_list' slug=tournament.slug abbrev=league.abbrev %}">Teams</a>
     <a class="btn" href="{% url 'tournament:field_list' slug=tournament.slug abbrev=league.abbrev %}">Fields</a>

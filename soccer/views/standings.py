@@ -1,5 +1,5 @@
-"""Standings: the full page (one card per league, soccer and rescue, chosen with the League
-filter) and a soccer stage's own table."""
+"""Standings: a league's full page (one card per stage with results, soccer and rescue) and a
+soccer stage's own table."""
 
 from django.db.models import Exists, Max, OuterRef
 from django.urls import reverse
@@ -7,18 +7,12 @@ from django.views.generic import TemplateView
 
 from core.mixins import LeagueScopedMixin, PublicOrMemberMixin, SoccerStageMixin, StageScopedMixin
 from core.models import League, Stage
-from core.picklists import league_filter_groups
 from core.roles import Cap
-from core.saved_filters import FilterSpec, count_label, filter_chips, resolve_filters
-from core.ui import tab_list
 from soccer import place_overrides, run_state
 from soccer.models import Match
-from soccer.overall_results import final_ranking_context, final_ranking_published
+from soccer.overall_results import final_ranking_context
 from soccer.published import only_what_the_caller_may_see
 from soccer.scoring import counted_note_context
-
-#: ``core.saved_filters`` key of the full standings page (one filter for both sports).
-STANDINGS_LIST = "standings"
 
 
 def shown_stages(staff, league) -> list:
@@ -37,28 +31,6 @@ def shown_stages(staff, league) -> list:
         [league],
     )
     return list(Stage.objects.filter(league=league).filter(Exists(reported)).order_by("order"))
-
-
-def stage_tabs(league, stages, active) -> list:
-    """``{% page_tabs %}`` items when the league has more than one stage to show: each opens
-    that stage's own table (soccer standings, rescue ranking)."""
-    if len(stages) < 2:
-        return []
-    if league.league_type == League.Type.RESCUE:
-        name = "rescue:stage_ranking"
-    else:
-        name = "soccer:stage_standings"
-    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev}
-    return tab_list(
-        active.pk if active else None,
-        [(s.pk, s.name, reverse(name, kwargs={**kwargs, "pk": s.pk})) for s in stages],
-    )
-
-
-def _default_stage(league, stages):
-    """The current stage when it has results to show, else the last stage that has."""
-    current = run_state.current_stage_for_league(league)
-    return current if current in stages else (stages[-1] if stages else None)
 
 
 def _standings_context(league, stage, caps=frozenset()):
@@ -131,79 +103,37 @@ def _standings_context(league, stage, caps=frozenset()):
     return context
 
 
-def _soccer_card(league, stage, stages, caps) -> dict:
-    return {
-        "league": league,
-        "caps": caps,
-        "tabs": stage_tabs(league, stages, stage),
-        **_standings_context(league, stage, caps),
-    }
-
-
-def _rescue_card(staff, league, stages) -> dict:
-    from rescue.views import _ranking_context
-
-    _config, ctx = _ranking_context(staff, league.tournament, stages[-1])
-    return {**ctx, "tabs": stage_tabs(league, stages, stages[-1])}
+def _soccer_card(league, stage, caps) -> dict:
+    return {"league": league, "caps": caps, **_standings_context(league, stage, caps)}
 
 
 class LeagueStandingsView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
-    """Every league with something published for the caller, one card each, narrowed by the
-    League filter (``?league=SIR&league=RL``; a league page links ``?league=<abbrev>``). The
-    league in the address only scopes the URL."""
+    """The league's standings of every stage with results the caller may see, one card per
+    stage in stage order; a soccer league's final ranking (the last stage's table, once it is
+    the final ranking) comes first instead of in its place."""
 
     template_name = "soccer/standings/full.html"
 
     def get_context_data(self, **kwargs):
-        tournament = self.tournament
-        offered = []  # (league, its stages with results the caller may see)
-        for league in tournament.leagues.filter(
-            league_type__in=(League.Type.SOCCER, League.Type.RESCUE)
-        ).order_by("order", "abbrev"):
-            stages = shown_stages(self.staff, league)
-            if stages or (
-                league.league_type == League.Type.SOCCER and final_ranking_published(league)
-            ):
-                offered.append((league, stages))
-        leagues = [lg for lg, _ in offered]
-        abbrevs = [lg.abbrev for lg in leagues]
+        league = self.league
+        stages = shown_stages(self.staff, league)
+        if league.league_type == League.Type.RESCUE:
+            from rescue.views import _ranking_context
 
-        def among(raw):
-            given = set(raw.split(","))
-            return [a for a in abbrevs if a in given] or None
-
-        spec = FilterSpec(key=STANDINGS_LIST, fields={"league": among}, multi=frozenset({"league"}))
-        state = resolve_filters(self.request, tournament, spec)
-        chosen = state.values.get("league") or []
-        cards = []
-        for league, stages in offered:
-            if chosen and league.abbrev not in chosen:
-                continue
-            if league.league_type == League.Type.RESCUE:
-                cards.append(_rescue_card(self.staff, league, stages))
-            else:
-                stage = _default_stage(league, stages)
-                cards.append(_soccer_card(league, stage, stages, self.staff.caps(league)))
-        active = (
-            {"league": ("League", [(a, a) for a in chosen], ",".join(chosen))} if chosen else {}
-        )
-        return super().get_context_data(
-            cards=cards,
-            league_groups=league_filter_groups(leagues, key="abbrev"),
-            selected_leagues=chosen,
-            state=state,
-            chips=filter_chips(spec, active, carry=state.carry),
-            count_label=count_label(len(cards), len(leagues), "league", filtered=bool(chosen)),
-            **kwargs,
-        )
+            cards = [_ranking_context(self.staff, league.tournament, s)[1] for s in stages]
+        else:
+            caps = self.staff.caps(league)
+            cards = [_soccer_card(league, s, caps) for s in stages]
+            final = [c for c in cards if c["is_final_table"]]
+            cards = final + [c for c in cards if not c["is_final_table"]]
+        return super().get_context_data(cards=cards, **kwargs)
 
 
 class StageStandingsView(PublicOrMemberMixin, SoccerStageMixin, StageScopedMixin, TemplateView):
-    """One soccer stage's table, with tabs to the league's other stages."""
+    """One soccer stage's table."""
 
     template_name = "soccer/standings/host.html"
 
     def get_context_data(self, **kwargs):
-        stages = shown_stages(self.staff, self.league)
-        card = _soccer_card(self.league, self.stage, stages, self.staff.caps(self.league))
+        card = _soccer_card(self.league, self.stage, self.staff.caps(self.league))
         return super().get_context_data(card=card, **kwargs)

@@ -1,5 +1,0 @@
-{# The public league page's standings panel foot: a link per published stage (stage_links) and the full standings page. #}
-<div class="panel-body">
-  {% if stage_links %}<ul class="list-unstyled mb-2">{% for label, url in stage_links %}<li><a href="{{ url }}">{{ label }} →</a></li>{% endfor %}</ul>{% endif %}
-  <a class="btn btn-sm" href="{% url 'soccer:league_standings' slug=tournament.slug abbrev=league.abbrev %}?league={{ league.abbrev|urlencode }}">Full standings</a>
-</div>

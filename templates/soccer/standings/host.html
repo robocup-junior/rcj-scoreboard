@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{# One soccer stage's standings (soccer.views.standings.StageStandingsView): the league's card with this stage's table. #}
+{# One soccer stage's standings (soccer.views.standings.StageStandingsView): the stage's card. #}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -13,7 +13,7 @@
 {% endblock %}
 
 {% block tournament_actions %}
-  <a class="btn btn-outline-secondary" href="{% url 'soccer:league_standings' slug=tournament.slug abbrev=league.abbrev %}?league={{ league.abbrev|urlencode }}">All standings</a>
+  <a class="btn btn-outline-secondary" href="{% url 'soccer:league_standings' slug=tournament.slug abbrev=league.abbrev %}">All standings</a>
 {% endblock %}
 
 {% block tournament_content %}

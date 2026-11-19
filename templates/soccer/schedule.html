@@ -3,11 +3,6 @@
 
 {% block title %}Schedule · {{ tournament.name }}{% endblock %}
 
-{% block topbar_crumbs_extra %}
-  <span class="sep">/</span>
-  <span class="cur">Schedule</span>
-{% endblock %}
-
 {# The active filters stay in the heading so a printed copy says what it covers. #}
 {% block tournament_heading %}
   {{ tournament.name }} · Schedule

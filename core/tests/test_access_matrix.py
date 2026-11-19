@@ -1549,7 +1549,7 @@ def test_tournament_routes_by_caller(kind, public, settings, tmp_path):
 # deliberately.
 _WRONG_ABBREV_HANDLER_STATUS = {
     "soccer:league_next_matches": {"GET": 200},  # an empty public display
-    # The full standings page shows every league, whichever abbreviation is in the address.
+    # The full standings page takes no stage: another league's abbreviation shows that league.
     "soccer:league_standings": {"GET": 200},
     # robot_module_register is a soccer-only route: a rescue league's abbreviation is a 404.
 }

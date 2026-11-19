@@ -9,7 +9,7 @@ from django.utils.formats import date_format
 from django.views.generic import TemplateView
 
 from core.mixins import PublicOrMemberMixin
-from core.models import tournament_tz
+from core.models import League, tournament_tz
 from core.numbering import natural_name_key
 from core.roles import Cap, Sport
 from core.saved_filters import FilterSpec, count_label, filter_chips, resolve_filters, sport_key
@@ -78,7 +78,10 @@ class ScheduleView(PublicOrMemberMixin, TemplateView):
     def get_context_data(self, **kwargs):
         tournament = self.tournament
         tz = tournament_tz(tournament)
-        leagues = list(tournament.leagues.order_by("order", "name"))
+        # The Soccer schedule: only soccer leagues are offered; another ?league= is ignored.
+        leagues = list(
+            tournament.leagues.filter(league_type=League.Type.SOCCER).order_by("order", "name")
+        )
         fields = sorted(tournament.fields.all(), key=natural_name_key)
         # Leagues by abbreviation, so the league page's ``?league=SO`` link keeps working.
         spec = FilterSpec(

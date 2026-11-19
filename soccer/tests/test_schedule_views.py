@@ -351,6 +351,15 @@ def test_league_up_next_links_to_its_filtered_schedule(client, public_tournament
     )
 
 
+def test_offers_only_soccer_leagues_and_names_the_page_once(client, public_tournament, stage):
+    MatchFactory(stage=stage, code="SO-1")
+    LeagueFactory(tournament=public_tournament, abbrev="RL", league_type="rescue")
+    html = get_html(client, schedule_url(public_tournament, league="RL"))
+    assert 'value="RL"' not in html and f'value="{stage.league.abbrev}"' in html
+    assert "SO-1" in html  # the foreign league is ignored, not an empty filter
+    assert html.count('<span class="cur">Schedule</span>') == 1
+
+
 def test_heading_names_the_active_filters_for_print(client, auckland, stage):
     field = FieldFactory(tournament=auckland, name="Field 05", short_name="F05")
     MatchFactory(stage=stage, scheduled_start=local(12, 9), field=field)

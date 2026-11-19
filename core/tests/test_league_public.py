@@ -27,8 +27,13 @@ def _standings(stage):
     return reverse("soccer:stage_standings", kwargs=kwargs)
 
 
+def _full(league):
+    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev}
+    return reverse("soccer:league_standings", kwargs=kwargs)
+
+
 @pytest.mark.parametrize("role", ["anon", "referee"])
-def test_standings_panel_links_only_published_stages(client_for, public_tournament, role):
+def test_standings_panel_heads_the_full_standings_link(client_for, public_tournament, role):
     league = LeagueFactory(tournament=public_tournament, abbrev="SO", league_type="soccer")
     played = StageFactory(league=league, name="Groups", order=1)
     hidden = StageFactory(league=league, name="Knockout", order=2)
@@ -36,10 +41,10 @@ def test_standings_panel_links_only_published_stages(client_for, public_tourname
     report_match(MatchFactory(stage=hidden, visibility="internal"), 1, 0)
 
     html = _page(client_for(role), league)
-    panel = html.split('id="league-standings"')[1]
-    assert "Groups standings" in panel and _standings(played) in panel
+    head = html.split('id="league-standings"')[1].split("<table")[0]
+    assert f'href="{_full(league)}"' in head and "Full standings" in head
+    assert _standings(played) not in html and "Groups standings" not in html
     assert _standings(hidden) not in html and "Final ranking" not in html
-    assert 'id="league-results"' not in html
 
 
 def test_published_final_ranking_heads_the_standings_panel(client, public_tournament):
@@ -53,7 +58,6 @@ def test_published_final_ranking_heads_the_standings_panel(client, public_tourna
 
     panel = _page(client, league).split('id="league-standings"')[1]
     assert "Final ranking" in panel and "Final stage" in panel
-    assert _standings(groups) in panel and _standings(final) in panel
 
 
 def test_no_standings_panel_until_something_is_published(client, public_tournament):
@@ -62,16 +66,11 @@ def test_no_standings_panel_until_something_is_published(client, public_tourname
     assert 'id="league-standings"' not in _page(client, league)
 
 
-def test_rescue_results_are_the_disclosed_rankings(client, public_tournament):
+def test_rescue_league_page_does_not_link_the_soccer_schedule(client, public_tournament):
     league = LeagueFactory(tournament=public_tournament, abbrev="RL", league_type="rescue")
-    shown = StageFactory(league=league, league_app="rescue", stage_type="line", name="Day 1")
-    kept = StageFactory(league=league, league_app="rescue", stage_type="line", name="Day 2")
-    RescueRankingConfig.objects.create(stage=shown, disclose=True)
-    RescueRankingConfig.objects.create(stage=kept, disclose=False)
     html = _page(client, league)
-    kwargs = {"slug": public_tournament.slug, "abbrev": "RL"}
-    assert reverse("rescue:stage_ranking", kwargs={**kwargs, "pk": shown.pk}) in html
-    assert reverse("rescue:stage_ranking", kwargs={**kwargs, "pk": kept.pk}) not in html
+    assert 'id="league-schedule"' in html
+    assert reverse("soccer:schedule", kwargs={"slug": public_tournament.slug}) not in html
 
 
 def test_committee_keeps_the_workspace(client_for, public_tournament):
@@ -95,50 +94,40 @@ def test_visitor_sees_the_current_stage_standings_and_no_teams_fields_buttons(
 
     panel = html.split('id="league-standings"')[1].split('<div class="meta-row">')[0]
     assert "Second round" in panel and "Full standings" in panel
-    assert _standings(current) in panel
     kwargs = {"slug": public_tournament.slug, "abbrev": "SO"}
     for name in ("tournament:team_list", "tournament:field_list"):
         assert reverse(name, kwargs=kwargs) not in html
 
 
-def _full_standings(client, tournament, **params):
-    url = reverse("soccer:league_standings", kwargs={"slug": tournament.slug, "abbrev": "SIR"})
-    response = client.get(url, params)
+def _full_standings(client, league):
+    response = client.get(_full(league))
     assert response.status_code == 200
     return response.content.decode()
 
 
-def test_full_standings_shows_a_card_per_chosen_league_across_sports(client, public_tournament):
-    soccer = LeagueFactory(tournament=public_tournament, abbrev="SIR", league_type="soccer")
-    report_match(MatchFactory(stage=StageFactory(league=soccer, name="Pool")), 1, 0)
-    rescue = LeagueFactory(tournament=public_tournament, abbrev="RL", league_type="rescue")
-    day1 = StageFactory(league=rescue, league_app="rescue", stage_type="line", name="Day 1")
-    RescueRankingConfig.objects.create(stage=day1, disclose=True)
-    other = LeagueFactory(tournament=public_tournament, abbrev="LW", league_type="soccer")
-    report_match(MatchFactory(stage=StageFactory(league=other, name="Other pool")), 1, 0)
+def test_full_standings_shows_every_published_stage_and_no_filter(client, public_tournament):
+    league = LeagueFactory(tournament=public_tournament, abbrev="SIR", league_type="soccer")
+    groups = StageFactory(league=league, name="Groups", order=1)
+    playoffs = StageFactory(league=league, name="Playoffs", order=2)
+    knockout = StageFactory(league=league, name="Knockout", order=3)
+    report_match(MatchFactory(stage=groups), 1, 0)
+    report_match(MatchFactory(stage=playoffs), 2, 0)
+    report_match(MatchFactory(stage=knockout, visibility="internal"), 3, 0)
 
-    html = _full_standings(client, public_tournament, league=["SIR", "RL"])
-    assert 'id="standings-SIR"' in html and "Pool" in html
-    assert 'id="standings-RL"' in html and "Day 1" in html
-    assert 'id="standings-LW"' not in html and 'value="LW"' in html
-    assert "2 of 3 leagues" in html
+    html = _full_standings(client, league)
+    assert html.index(">Groups<") < html.index(">Playoffs<")
+    assert "Knockout" not in html
+    assert 'class="fbar' not in html and 'role="tab"' not in html
 
 
-def test_full_standings_offers_only_what_is_published(client, public_tournament):
-    soccer = LeagueFactory(tournament=public_tournament, abbrev="SIR", league_type="soccer")
-    report_match(MatchFactory(stage=StageFactory(league=soccer, name="Groups", order=1)), 1, 0)
-    knockout = StageFactory(league=soccer, name="Knockout", order=2)
-    report_match(MatchFactory(stage=knockout, visibility="internal"), 2, 0)
-    internal = LeagueFactory(tournament=public_tournament, abbrev="EM", league_type="soccer")
-    report_match(MatchFactory(stage=StageFactory(league=internal), visibility="internal"), 1, 0)
-    rescue = LeagueFactory(tournament=public_tournament, abbrev="RL", league_type="rescue")
-    hidden = StageFactory(league=rescue, league_app="rescue", stage_type="line")
-    RescueRankingConfig.objects.create(stage=hidden, disclose=False)
+def test_full_standings_of_a_rescue_league_are_its_disclosed_rankings(client, public_tournament):
+    league = LeagueFactory(tournament=public_tournament, abbrev="RL", league_type="rescue")
+    for name, disclose in (("Day 1", True), ("Day 2", True), ("Day 3", False)):
+        stage = StageFactory(league=league, league_app="rescue", stage_type="line", name=name)
+        RescueRankingConfig.objects.create(stage=stage, disclose=disclose)
 
-    html = _full_standings(client, public_tournament)
-    assert 'id="standings-SIR"' in html and "Groups" in html and "Knockout" not in html
-    for abbrev in ("EM", "RL"):
-        assert f'value="{abbrev}"' not in html and f'id="standings-{abbrev}"' not in html
+    html = _full_standings(client, league)
+    assert "Day 1" in html and "Day 2" in html and "Day 3" not in html
 
 
 @pytest.mark.parametrize(("role", "button"), [("anon", "View"), ("soccer.committee", "Manage")])

@@ -166,8 +166,6 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
         ctx["public_view"] = not self.request.user.is_authenticated or is_below_committee(
             self.staff
         )
-        if ctx["public_view"]:
-            ctx["stage_links"] = self._published_stage_links()
         # EXISTS annotation gates the per-stage Unfreeze button without N+1 queries.
         stages = list(
             self.league.stages.select_related("soccer_config")
@@ -329,22 +327,6 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
         if current is not None and current.pk in published_ids:
             return next(s for s in shown if s.pk == current.pk)
         return shown[-1] if shown else None
-
-    def _published_stage_links(self) -> list[tuple[str, str]]:
-        """``(label, url)`` per published stage, below the standings panel: a soccer stage's
-        standings once it has a published reported match; a rescue stage's ranking once
-        disclosed."""
-        stages = self.league.stages.order_by("order")
-        if self.league.league_type == League.Type.RESCUE:
-            return [
-                (f"{stage.name} ranking", self.url("rescue:stage_ranking", pk=stage.pk))
-                for stage in stages.filter(rescue_ranking_config__disclose=True)
-            ]
-        played = Match.objects.published().filter(status__in=Match.REPORTED_STATUSES)
-        return [
-            (f"{stage.name} standings", self.url("soccer:stage_standings", pk=stage.pk))
-            for stage in stages.filter(Exists(played.filter(stage=OuterRef("pk"))))
-        ]
 
     def _format_suggestions_context(self) -> dict:
         inputs = format_suggestion_inputs(self.league)

@@ -81,14 +81,14 @@ def test_rescue_stage_404s_under_its_own_league(client_for, public_tournament, w
     assert client_for(who).get(stage_url(stage)).status_code == 404
 
 
-def test_full_page_shows_the_live_stage_table(client, public_tournament, league):
+def test_full_page_shows_every_stage_table(client, public_tournament, league):
     done = StageFactory(league=league, order=0, name="Groups")
     live = StageFactory(league=league, order=1, name="Knockout")
-    completed(done, *entered_teams(done, "A", "B"), 1, 0)
+    completed(done, *entered_teams(done, "Alfa", "Bravo"), 1, 0)
     completed(live, *entered_teams(live, "Cee", "Dee"), 1, 0)
     MatchFactory(stage=live)
     html = client.get(leaf_url(league)).content.decode()
-    assert "Cee" in html and f'href="{stage_url(done)}"' in html
+    assert html.index("Alfa") < html.index("Cee")
 
 
 def test_full_page_says_when_nothing_is_published(client, public_tournament, stage):
@@ -172,16 +172,15 @@ def test_multi_group_stage_renders_each_group_and_overall(client, public_tournam
         assert team.name in html
 
 
-def test_stage_tabs_open_the_other_stages_with_results(client, public_tournament, league):
+def test_stage_page_shows_only_its_own_table(client, public_tournament, league):
     seeding = StageFactory(league=league, order=0, name="Seeding")
     playoffs = StageFactory(league=league, order=1, name="Playoffs")
-    StageFactory(league=league, order=2, name="Finals")  # no results: no tab
     completed(seeding, *entered_teams(seeding, "Alpha", "Beta"), 1, 0)
     completed(playoffs, *entered_teams(playoffs, "Gamma", "Delta"), 2, 0)
 
     html = body(client, seeding)
     assert "Alpha" in html and "Gamma" not in html
-    assert f'href="{stage_url(playoffs)}"' in html and "Finals" not in html
+    assert f'href="{stage_url(playoffs)}"' not in html
 
 
 def stage_action_url(name, stage, namespace="tournament"):
