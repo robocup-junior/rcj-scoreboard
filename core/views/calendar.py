@@ -34,6 +34,7 @@ from core.mixins import CapabilityRequiredMixin
 from core.models import Field, UserPreference
 from core.nav import safe_next_url
 from core.roles import Cap, Sport
+from core.saved_filters import preferences
 
 #: Show by: the columns of the calendar.
 SHOW_BY = ("location", "people", "team")
@@ -131,7 +132,7 @@ class CalendarView(CapabilityRequiredMixin, TemplateView):
         )
         if in_wizard and Cap.TOURNAMENT_SETTINGS in self.staff.caps(None):
             ctx["breaks_lines"] = breaks_setup.lines(self.tournament)
-        ctx["grid_size"] = grid_size(self.request.user, self.tournament)
+        ctx["grid_size"] = grid_size(self.request, self.tournament)
         return ctx
 
 
@@ -139,13 +140,14 @@ class CalendarView(CapabilityRequiredMixin, TemplateView):
 GRID_SIZE_KEY = "calendar:grid"
 
 
-def grid_size(user, tournament) -> dict:
+def grid_size(request, tournament) -> dict:
     """The calendar grid's size this user dragged it to: ``{"w": px, "h": px}`` (either may be
-    missing), or ``{}``."""
-    if not user.is_authenticated:
+    missing), or ``{}``. From the request's one read of the user's preferences (the sidebar
+    shares it)."""
+    if not request.user.is_authenticated:
         return {}
-    row = UserPreference.objects.filter(user=user, tournament=tournament, key=GRID_SIZE_KEY).first()
-    value = row.value if row is not None and isinstance(row.value, dict) else {}
+    value = preferences(request, tournament.slug).get(GRID_SIZE_KEY)
+    value = value if isinstance(value, dict) else {}
     return {k: v for k, v in value.items() if k in ("w", "h") and isinstance(v, int)}
 
 

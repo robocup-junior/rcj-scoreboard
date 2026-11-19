@@ -37,7 +37,7 @@ def test_typing_the_time_moves_the_item_in_the_small_calendar(host_page, smoke, 
     mini = page.locator(".cal2-mini")
     moving = mini.locator(".cal2-prop")
     expect(moving).to_contain_text("10:00-10:30")
-    expect(mini.locator("[data-mini-caption]")).to_contain_text("08:30–12:00")
+    expect(mini.locator("[data-mini-caption]")).to_contain_text("08:30\u201312:00")
     expect(mini.locator(".cal2-lh")).to_contain_text(["Main hall"])
 
     # From first: 14:00 is after To (10:30), so the page says so and Save does not send.
@@ -53,7 +53,7 @@ def test_typing_the_time_moves_the_item_in_the_small_calendar(host_page, smoke, 
     page.locator("[data-item-to]").fill("14:30")
     expect(error).to_be_hidden()
     expect(moving).to_contain_text("14:00-14:30")
-    expect(mini.locator("[data-mini-caption]")).to_contain_text("12:30–16:00")
+    expect(mini.locator("[data-mini-caption]")).to_contain_text("12:30\u201316:00")
     # What is typed is what Save would send, at once (no wait for the server).
     items = json.loads(page.locator('[name="items_json"]').input_value())
     assert items[0]["start"].endswith("T14:00") and items[0]["end"].endswith("T14:30")

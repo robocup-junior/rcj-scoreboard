@@ -114,6 +114,20 @@ def resolve_filters(request, tournament, spec: FilterSpec) -> FilterState:
     return state
 
 
+def preferences(request, slug: str) -> dict:
+    """The signed-in user's preference rows in tournament ``slug`` (key -> value), read once per
+    request: the sidebar's filter dots (each render of the shell, the calendar's list included)
+    and the calendar's grid size share the one query. Read after the request's own saves."""
+    cache = request.__dict__.setdefault("_rcj_preferences", {})
+    if slug not in cache:
+        cache[slug] = dict(
+            UserPreference.objects.filter(user=request.user, tournament__slug=slug).values_list(
+                "key", "value"
+            )
+        )
+    return cache[slug]
+
+
 def clean_text(raw: str) -> str | None:
     """Cleaner for a free-text field: ``resolve_filters`` already stripped and dropped blanks."""
     return raw

@@ -22,11 +22,11 @@ from core.models import (
     Team,
     Tournament,
     TournamentMembership,
-    UserPreference,
     VolunteerRequest,
 )
 from core.nav_sections import SHARED_NAMESPACES, SHARED_VIEWS, resolve_section
 from core.roles import Cap
+from core.saved_filters import preferences
 from core.scopes import is_linked_referee, staff_snapshot, tournaments_visible_to
 from core.sports import STAGES_PREFETCH, page_sport, sport_tree
 from inspection.nav import sports_holding
@@ -184,13 +184,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
         league.nav_caps = snapshot.caps(league)
 
     # Rows are deleted when emptied, but check the value so a stray empty row never badges.
-    filtered_lists = {
-        key
-        for key, value in UserPreference.objects.filter(
-            user=user, tournament__slug=slug
-        ).values_list("key", "value")
-        if value
-    }
+    filtered_lists = {key for key, value in preferences(request, slug).items() if value}
     is_referee = is_linked_referee(user, slug)
     if snapshot.everything:
         # A host's snapshot skips reviewer rows, but a host may hold one.
