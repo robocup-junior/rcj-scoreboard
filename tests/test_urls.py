@@ -229,6 +229,7 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(SCHEDULE_VIEW)": {
         "tournament:locations",
+        "tournament:locations_add",
         "tournament:locations_old",
         "rescue:fields_old",
         "tournament:audience_preview",
