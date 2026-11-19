@@ -212,8 +212,8 @@ _TASKS_LINE_REMOVED = (
 )
 _STAGE_PAGES_UNLINKED = (
     _LINKED_PUBLIC_VIEW,
-    "the public view links the league's full standings, not a stage's own page: the sport "
-    "overview's stage pills and the full standings cards (user decision 2026-11-19)",
+    "without a stage page of their own (schedule.view: Progress) the sport overview's stage "
+    "pills link the league's full standings (user decision 2026-11-19)",
 )
 
 # route name -> (the test ids it is exempt for, the decision). Unlike ``UNLINKED`` this hides the
@@ -248,7 +248,6 @@ UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
     ),
     "rescue:stage": _STAGE_PAGES_UNLINKED,
     "rescue:stage_ranking": _STAGE_PAGES_UNLINKED,
-    "soccer:stage_progress": _STAGE_PAGES_UNLINKED,
     "soccer:stage_standings": _STAGE_PAGES_UNLINKED,
     "tournament:referee_list": (
         _LINKED_PUBLIC_VIEW,

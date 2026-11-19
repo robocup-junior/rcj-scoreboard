@@ -43,11 +43,11 @@ class SportOverviewView(PublicOrMemberMixin, TemplateView):
         )
         for league in leagues:
             league_caps = self.staff.caps(league)
-            if Cap.LEAGUE_CONFIGURE in league_caps:
+            if Cap.LEAGUE_CONFIGURE in league_caps or Cap.SCHEDULE_VIEW in league_caps:
                 link_stages(slug, league, league_caps)
             else:
-                # The public and roles below committee: a stage with results they may see links
-                # the league's full standings; the stage pages are the committee's.
+                # Anyone without a stage page of their own (the public, reviewers, inspectors,
+                # ...): a stage with results links the league's full standings.
                 full = reverse(
                     "soccer:league_standings", kwargs={"slug": slug, "abbrev": league.abbrev}
                 )
