@@ -105,6 +105,11 @@
       <span class="icon">✎</span><span>Enter results</span>
     </a>
   {% endif %}
+  {% if nav_low_role and "inspection.record" in nav_soccer_caps %}
+    <a class="side-item{% if nav_section_key == 'modules' %} active{% endif %}" href="{% url 'soccer:modules' slug=tournament.slug %}">
+      <span class="icon">📡</span><span>Modules</span>
+    </a>
+  {% endif %}
 
   {% if nav_sports and nav_is_staff and not nav_low_role %}
     <div class="side-sep"></div>
