@@ -191,7 +191,7 @@ def test_the_setup_is_copied_and_remapped(source):
     ]
     rescue = Field.objects.filter(tournament=target, group="rescue")
     assert list(rescue.values_list("name", flat=True)) == ["Arena 1"]
-    assert report.counts["leagues"] == 2 and report.counts["tables"] == 1
+    assert report.counts["leagues"] == 2 and report.counts["fields"] == 1
     assert report.dropped == []
 
 

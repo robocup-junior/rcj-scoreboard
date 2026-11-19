@@ -1,5 +1,5 @@
 // The "Add fields" form of the Fields page (templates/field/_names_editor.html).
-// 1. League chips: the type suggests the leagues set to that table type (green dashed, ticked);
+// 1. League chips: the type suggests the leagues set to that field type (green dashed, ticked);
 //    a chip the host clicked is theirs and stays when the type changes (ticks win).
 //    "Reset leagues to the type's" drops the host's ticks and goes back to the suggestion.
 // 2. A live line says what Add will create, numbered on from the highest number in use.

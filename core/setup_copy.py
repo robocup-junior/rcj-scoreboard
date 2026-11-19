@@ -259,7 +259,7 @@ def _copy_tables(source, target, leagues, shift, report) -> dict:
         copy.leagues.set([leagues[lg.pk] for lg in table.leagues.all() if lg.pk in leagues])
         report.add(
             {Field.Group.RESCUE: "rescue fields", Field.Group.ROOM: "rooms"}.get(
-                table.group, "tables"
+                table.group, "fields"
             )
         )
         for window in table.availability.all():

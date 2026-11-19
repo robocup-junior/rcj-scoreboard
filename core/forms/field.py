@@ -226,10 +226,19 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
                 choices=types,
                 required=False,
                 widget=forms.RadioSelect,
+                error_messages={
+                    "invalid_choice": (
+                        f"Choose one of the {group} field types: "
+                        f"{', '.join(name for _code, name in types)}."
+                    )
+                },
             )
+            # Only a soccer league names a field type, so only soccer types tick leagues.
             table_type.help_text = (
                 "Choosing a type on a new field ticks the leagues set to that type. "
                 "Types are edited under Field types."
+                if group == Field.Group.SOCCER
+                else "Types are edited under Field types."
             )
             # An old code with no row stays a choice, so an edit never drops it silently.
             if self.instance.pk and self.instance.table_type not in dict(types):
@@ -256,6 +265,8 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
                 and "table_type" not in self.initial
             ):
                 code = field_types.default_for(league)
+                if code not in dict(types) and group == Field.Group.RESCUE and types:
+                    code = types[0][0]  # the discipline's type was deleted: the first one
                 if code in dict(types):
                     self.instance.table_type = code
                     self.initial["table_type"] = code

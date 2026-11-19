@@ -45,7 +45,9 @@ def test_types_keep_their_codes_and_rescue_fields_get_line_or_maze():
     soccer = League.objects.create(
         tournament=t, name="S", abbrev="S", order=1, league_type="soccer", table_type="2v2"
     )
-    rescue = League.objects.create(tournament=t, name="R", abbrev="R", order=2, league_type="rescue")
+    rescue = League.objects.create(
+        tournament=t, name="R", abbrev="R", order=2, league_type="rescue"
+    )
     line = Stage.objects.create(
         league=rescue, name="L", order=1, league_app="rescue", stage_type="line"
     )
@@ -97,3 +99,68 @@ def test_types_keep_their_codes_and_rescue_fields_get_line_or_maze():
     assert Field.objects.get(pk=rmaze.pk).table_type == "other"
     assert Field.objects.get(pk=room.pk).table_type == "other"
     assert Field.objects.get(pk=f1v1.pk).table_type == "1v1"
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("at_leaf")
+def test_types_organizers_gave_rescue_fields_become_rescue_types():
+    old = _migrate(BEFORE)
+    Tournament = old.get_model("core", "Tournament")
+    Field = old.get_model("core", "Field")
+    FieldType = old.get_model("core", "FieldType")
+    t = Tournament.objects.create(
+        name="T", slug="t-ft-custom", region="germany", start_date=DAY, end_date=DAY
+    )
+    for i, (code, name) in enumerate(
+        (("1v1", "1v1"), ("2v2", "2v2"), ("maze", "Maze"), ("line", "Line"), ("arena", "Arena"))
+    ):
+        FieldType.objects.create(tournament=t, code=code, name=name, order=i * 10)
+
+    def field(name, group, table_type):
+        return Field.objects.create(
+            tournament=t, name=name, short_name=name, group=group, table_type=table_type
+        )
+
+    on_maze = field("R1", "rescue", "maze")  # "Maze" only rescue fields use
+    on_arena = field("R2", "rescue", "arena")  # a custom type only rescue fields use
+    on_line = field("R3", "rescue", "line")  # "Line" is also used by a soccer field
+    soccer_line = field("Field 1", "soccer", "line")
+
+    new = _migrate(AFTER)
+    Field = new.get_model("core", "Field")
+    FieldType = new.get_model("core", "FieldType")
+    rows = {r.code: (r.name, r.group) for r in FieldType.objects.filter(tournament_id=t.pk)}
+    assert rows == {
+        "1v1": ("Soccer 1v1", "soccer"),
+        "2v2": ("Soccer 2v2", "soccer"),
+        "maze": ("Maze", "rescue"),
+        "arena": ("Arena", "rescue"),
+        "line": ("Line", "soccer"),
+        "line-2": ("Line (rescue)", "rescue"),
+    }
+    types = dict(Field.objects.filter(tournament_id=t.pk).values_list("pk", "table_type"))
+    assert types[on_maze.pk] == "maze" and types[on_arena.pk] == "arena"
+    assert types[on_line.pk] == "line-2"  # never a soccer type on a rescue field
+    assert types[soccer_line.pk] == "line"
+    names = [
+        n.casefold()
+        for n in FieldType.objects.filter(tournament_id=t.pk).values_list("name", flat=True)
+    ]
+    assert len(names) == len(set(names))
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("at_leaf")
+def test_a_tournament_without_types_gets_all_four():
+    old = _migrate(BEFORE)
+    t = old.get_model("core", "Tournament").objects.create(
+        name="T", slug="t-ft-none", region="germany", start_date=DAY, end_date=DAY
+    )
+    old.get_model("core", "FieldType").objects.filter(tournament_id=t.pk).delete()
+    new = _migrate(AFTER)
+    codes = set(
+        new.get_model("core", "FieldType")
+        .objects.filter(tournament_id=t.pk)
+        .values_list("code", flat=True)
+    )
+    assert codes == {"1v1", "2v2", "line", "maze"}

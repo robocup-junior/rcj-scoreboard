@@ -1251,6 +1251,24 @@ class Field(models.Model):
     def __str__(self):
         return self.name
 
+    def save(self, *args, **kwargs):
+        # A field's type follows its group: none for shared spaces, Other for an untyped soccer
+        # field, and for a rescue field one of the rescue types (the first one when it names
+        # none or a soccer code).
+        if self.group not in self.TYPED_GROUPS:
+            self.table_type = ""
+        elif self.group == self.Group.SOCCER:
+            self.table_type = self.table_type or OTHER_TABLE_TYPE
+        else:
+            rescue = list(
+                FieldType.objects.filter(
+                    tournament_id=self.tournament_id, group=FieldType.Group.RESCUE
+                ).values_list("code", flat=True)
+            )
+            if self.table_type not in rescue:
+                self.table_type = rescue[0] if rescue else "line"
+        super().save(*args, **kwargs)
+
     def get_table_type_display(self) -> str:
         """The name of the field's type (a renamed or added type shows its own name). The map is
         read once per field instance; lists call ``core.field_types.attach_labels`` first."""
@@ -1269,19 +1287,6 @@ class Field(models.Model):
     SHARED_GROUPS = frozenset({Group.ROOM, Group.OTHER})
     #: Groups whose locations carry a field type; rooms and other locations have none.
     TYPED_GROUPS = frozenset({Group.SOCCER, Group.RESCUE})
-    #: The type a field of the group gets when none is given.
-    DEFAULT_TYPE = {Group.SOCCER: OTHER_TABLE_TYPE, Group.RESCUE: "line"}
-
-    def save(self, *args, **kwargs):
-        # A field's type follows its group: none for shared spaces, a group default otherwise
-        # (a soccer "Other" never sticks to a rescue field).
-        if self.group not in self.TYPED_GROUPS:
-            self.table_type = ""
-        elif not self.table_type or (
-            self.group == self.Group.RESCUE and self.table_type == OTHER_TABLE_TYPE
-        ):
-            self.table_type = self.DEFAULT_TYPE[self.group]
-        super().save(*args, **kwargs)
 
     @classmethod
     def group_for(cls, league) -> str:

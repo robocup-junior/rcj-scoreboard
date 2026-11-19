@@ -32,7 +32,7 @@
     {% endif %}
     <div class="ms-4 mt-1" data-field-leagues-list>
       {{ form.leagues }}
-      <button type="button" class="btn btn-link btn-sm p-0 mt-1" data-reset-to-type hidden>Reset to the type's leagues</button>
+      {% if form.instance.group == "soccer" %}<button type="button" class="btn btn-link btn-sm p-0 mt-1" data-reset-to-type hidden>Reset to the type's leagues</button>{% endif %}
       {% if form.leagues.help_text %}<div class="form-text">{{ form.leagues.help_text }}</div>{% endif %}
       {% if form.leagues.errors %}
         <span id="{{ form.leagues.auto_id }}_errors" class="invalid-feedback d-block">

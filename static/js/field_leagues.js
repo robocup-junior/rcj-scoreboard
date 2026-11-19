@@ -2,7 +2,7 @@
 // 1. While "Any league" is chosen the league checkboxes are greyed out. Without this
 //    script the server ignores any boxes left ticked under "Any league" and stores an
 //    empty set.
-// 2. On a new field, choosing a table type ticks the leagues set to that type (their
+// 2. On a new field, choosing a field type ticks the leagues set to that type (their
 //    checkboxes carry data-table-type) and switches to "Only the leagues ticked below".
 //    An edit never changes the host's ticks.
 // 3. "Reset to the type's leagues" (new field and edit): sets the ticks to the leagues of the

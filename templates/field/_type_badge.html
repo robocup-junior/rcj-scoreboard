@@ -1,2 +1,2 @@
-{# The table type of ``field``: a badge for 1v1 / 2v2, plain muted text for Other. #}
-{% if field.table_type == "other" %}<span class="text-muted">Other</span>{% else %}<span class="badge text-bg-secondary">{{ field.get_table_type_display }}</span>{% endif %}
+{# The field type of ``field``: a badge for a type, plain muted text for Other, nothing for a room. #}
+{% if field.table_type == "other" %}<span class="text-muted">Other</span>{% elif field.table_type %}<span class="badge text-bg-secondary">{{ field.get_table_type_display }}</span>{% endif %}

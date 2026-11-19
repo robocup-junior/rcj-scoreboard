@@ -193,3 +193,17 @@ def test_the_types_page_adds_a_rescue_type(host_client, tournament):
     )
     assert response.status_code == 302
     assert tournament.field_types.get(code="super-team-arena").group == "rescue"
+
+
+def test_a_rescue_field_falls_back_to_the_first_rescue_type(tournament):
+    field_types.delete_type(FieldType.objects.get(tournament=tournament, code="line"))
+    field = FieldFactory(tournament=tournament, group=Field.Group.RESCUE, table_type="1v1")
+    assert field.table_type == "maze"
+
+
+def test_a_rescue_field_form_names_the_rescue_types_when_refusing(host_client, tournament):
+    league = _rescue_league(tournament, "RX", "line")
+    _page, refused = _create(
+        host_client, league, {"name": "Arena C", "short_name": "C", "table_type": "2v2"}
+    )
+    assert "Choose one of the rescue field types: Line, Maze." in refused.content.decode()
