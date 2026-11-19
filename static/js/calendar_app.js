@@ -923,7 +923,7 @@
     const n = S.sel.size;
     // One badge style for every count in the bar: "[57] selected", "Publish [49]".
     $('[data-sel-count]').replaceChildren(...(n ? [h('span', { class: 'cal2-badge' }, String(n)), ' selected'] : ['Nothing selected']));
-    // The selection's actions show only with a selection; the bar keeps its room, so the grid never jumps under a click.
+    // The selection's actions show only with a selection; without one the bar takes no room.
     $('[data-selbar]').classList.toggle('cal2-idle', n === 0);
     $('[data-unplace-btn]').disabled = !unplaceable().length;
     const ms = selection().filter((s) => s.kind === 'match' || s.kind === 'run');

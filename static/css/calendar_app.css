@@ -156,8 +156,7 @@
 .cal2-pubmenu > button:hover, .cal2-pubmenu > a:hover, .cal2-pubmenu > :focus-visible { background: var(--surface-2); }
 .cal2-pubmenu > button:disabled { color: var(--ink-2); opacity: .6; }
 .cal2-shiftwarn { flex-basis: 100%; margin: 0; padding-left: 1.1rem; max-height: 6.5rem; overflow: auto; }
-.cal2-selbar.cal2-idle { visibility: hidden; }
-@media (max-width: 600px) { .cal2-selbar.cal2-idle { display: none; } } /* on a phone its wrapped rows would leave a gap */
+.cal2-selbar.cal2-idle { display: none; } /* nothing selected: no empty band; the bar pushes the grid down when it appears */
 .cal2-badge { display: inline-block; min-width: 1.4em; padding: .1em .45em; border-radius: 99px; background: var(--ink); color: var(--surface); font-size: .78em; font-weight: 700; line-height: 1.3; text-align: center; }
 .btn-primary .cal2-badge { background: #fff; color: var(--bs-primary, #6b0f1a); }
 .cal2-band.draft { border-style: dashed; }
