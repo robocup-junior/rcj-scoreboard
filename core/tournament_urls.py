@@ -109,6 +109,7 @@ field_patterns = [
 
 tournament_field_patterns = [
     path("", locations.LocationsView.as_view(), name="locations"),
+    path("add/", locations.FieldsAddView.as_view(), name="locations_add"),
     path("new/", _old_fields, name="locations_old"),
     path("names/", _old_fields, name="locations_old"),
     path("<int:pk>/", _old_fields, name="locations_old"),

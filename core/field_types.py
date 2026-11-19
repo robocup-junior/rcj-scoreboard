@@ -2,11 +2,12 @@
 
 A type belongs to a group: soccer fields or rescue fields (rooms and other locations have no
 type). A tournament starts with Soccer 1v1, Soccer 2v2, Line and Maze (``ensure``: when it is
-created, in the migrations for existing ones, and wherever the types are written). The
-organizers rename, add and delete types under Fields; a field or league points to its type by the
-type's ``code``. "Other" is the built-in soccer catch-all and has no row. The standard league
-list (``core.league_catalog``) stays in the code and names a type by code; ``ensure_code`` puts a
-deleted standard type back when a catalog league needs it.
+created, in the migrations for existing ones, and wherever the types are written). These four
+are built in (``BUILT_IN``): never renamed or deleted. The organizers add, rename and delete
+their own types under Fields; a field or league points to its type by the type's ``code``.
+"Other" is the built-in soccer catch-all and has no row. The standard league list
+(``core.league_catalog``) stays in the code and names a type by code; ``ensure_code`` puts a
+missing standard type back when a catalog league needs it.
 """
 
 from __future__ import annotations
@@ -34,6 +35,8 @@ SEED = (
     ("maze", "Maze", RESCUE),
 )
 OTHER_LABEL = "Other"
+#: The seeded types: built in, so their name stays and they are never deleted.
+BUILT_IN = frozenset(code for code, _name, _group in SEED)
 
 
 class FieldTypeError(Exception):
@@ -199,6 +202,10 @@ def add_type(tournament, name: str, group: str = SOCCER) -> FieldType:
 
 
 def rename_type(row: FieldType, name: str) -> bool:
+    if row.code in BUILT_IN:
+        if name.strip() != row.name:
+            raise FieldTypeError(f"{row.name} is built in; its name stays.")
+        return False
     name = _clean_name(row.tournament, name, exclude=row)
     if name == row.name:
         return False
@@ -217,6 +224,8 @@ def delete_type(row: FieldType, *, move_to: str | None = None) -> int:
     """Delete ``row``. Fields and leagues of this type move to ``move_to`` (another type of the
     same group, or "other" for soccer); in use without a place to move to is refused. Returns the
     rows moved. Each moved row is saved on its own (audit)."""
+    if row.code in BUILT_IN:
+        raise FieldTypeError(f"{row.name} is built in and cannot be deleted.")
     use = use_of(row)
     targets = dict(move_targets(row))
     if use and not targets:

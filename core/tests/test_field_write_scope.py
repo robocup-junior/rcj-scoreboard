@@ -150,14 +150,13 @@ def test_the_panel_offers_only_the_leagues_the_caller_controls(
 def test_add_cannot_take_a_foreign_league_but_can_take_its_own(
     soccer_client, tournament, soccer_league, rescue_league
 ):
-    add = {"action": "add", "group": "soccer", "table_type": "1v1", "prefix": "Table", "count": "1"}
-    response = soccer_client.post(
-        _page(tournament), {**add, "leagues": [soccer_league.pk, rescue_league.pk]}
-    )
+    add = {"group": "soccer", "table_type": "1v1", "prefix": "Table", "count": "1"}
+    url = reverse("tournament:locations_add", kwargs={"slug": tournament.slug})
+    response = soccer_client.post(url, {**add, "leagues": [soccer_league.pk, rescue_league.pk]})
     assert response.status_code == 400
-    assert response.context["panel_data"]["panel"]["error"] == "Pick only leagues you manage."
+    assert response.context["error"] == "Pick only leagues you manage."
     assert not Field.objects.filter(tournament=tournament).exists()
-    response = soccer_client.post(_page(tournament), {**add, "leagues": [soccer_league.pk]})
+    response = soccer_client.post(url, {**add, "leagues": [soccer_league.pk]})
     assert response.status_code == 302
     assert list(Field.objects.get(name="Table 1").leagues.all()) == [soccer_league]
 

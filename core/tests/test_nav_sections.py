@@ -35,6 +35,7 @@ pytestmark = pytest.mark.django_db
         ("soccer:ranking_overall", "soccer"),
         ("rescue:ranking_overall", "rescue"),
         ("tournament:locations", "fields"),
+        ("tournament:locations_add", "fields"),
         ("tournament:field_types", "fields"),
         ("inspection:team", "inspection"),
         ("soccer:results_entry", "results"),

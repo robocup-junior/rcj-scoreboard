@@ -3,14 +3,18 @@
 The calendar shows the locations as columns and only the venue-wide calendar items (ceremonies,
 lunch, avoid and try-to-avoid blocks); no matches, runs or team items
 (``core.calendar_page.venue_only``). A click on a column header opens that location's panel
-(name, type, leagues, hours, Save / Cancel / Delete); "+ Add fields" opens the same panel to add
-several numbered fields or rooms at once. ``?sport=soccer|rescue|rooms`` is the Show filter; a
-sport's sidebar entry opens the page with it.
+(name, type, leagues, hours, Save / Cancel / Delete). The toolbar's Show is a grouped pick list
+(``?show=``: leagues of the soccer and rescue fields, Rooms, Other locations). ``?sport=soccer|
+rescue|rooms`` is a sport's sidebar entry: only that sport's leagues are in Show and only its
+fields, the rooms and the other locations are shown.
+
+"+ Add fields" is its own page (``fields/add/``, ``FieldsAddView``): what to add, and the venue
+calendar of the chosen day with the new columns drawn next to their group's.
 
 Reading needs ``schedule.view`` (the calendar's own gate). A write is per location:
-``may_edit_location``. Every POST is one form of the panel (``action`` = ``save``, ``add`` or
-``delete``) and runs under the tournament lock. A refused save or add shows the page again with
-the panel open on what was typed.
+``may_edit_location``. Every POST of the page is one form of the panel (``action`` = ``save`` or
+``delete``); the add page posts its own form. Both run under the tournament lock; a refused save
+or add shows the page again with what was typed.
 """
 
 from __future__ import annotations
@@ -35,14 +39,17 @@ from core.mixins import CapabilityRequiredMixin
 from core.models import Field, League
 from core.roles import Cap
 from core.views.calendar import may_write_field
+from core.widgets import PickGroup
 
-#: The Show filter (``?sport=``): every location, or one group. "rooms" also shows the other
-#: locations (a stage, a hall).
+#: A sport's sidebar entry (``?sport=``): the groups shown. The shared venue spaces (rooms and
+#: other locations) are always there.
 SHOW_GROUPS = {
-    "soccer": (Field.Group.SOCCER,),
-    "rescue": (Field.Group.RESCUE,),
+    "soccer": (Field.Group.SOCCER, Field.Group.ROOM, Field.Group.OTHER),
+    "rescue": (Field.Group.RESCUE, Field.Group.ROOM, Field.Group.OTHER),
     "rooms": (Field.Group.ROOM, Field.Group.OTHER),
 }
+#: The Show pick list's field groups: a location of these is picked by the leagues it serves.
+_SHOW_FIELDS = ((Field.Group.SOCCER, "Soccer fields"), (Field.Group.RESCUE, "Rescue fields"))
 #: What "+ Add fields" may add, with the name start it suggests.
 ADD_GROUPS = (
     (Field.Group.SOCCER, "Soccer field", DEFAULT_PREFIX),
@@ -50,7 +57,7 @@ ADD_GROUPS = (
     (Field.Group.ROOM, "Room", "Interview room"),
 )
 #: The query keys a POST carries back to the page (its filters).
-_KEPT = ("sport", "day")
+_KEPT = ("sport", "show", "day")
 #: How many users of a location the delete refusal names before "and N more".
 _NAMED = 5
 
@@ -168,15 +175,41 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
                 out.append({"group": group, "label": label, "prefix": prefix})
         return out
 
-    def get_context_data(self, panel=None, **kwargs):
-        ctx = super().get_context_data(**kwargs)
+    def show_list(self, leagues, preset: str) -> tuple[list, list[str]]:
+        """The Show pick list and what is picked (``?show=``): the leagues of each field group
+        (``"soccer:<pk>"``: the fields serving it), then Rooms and Other locations. A sport's
+        sidebar entry (``preset``) lists only its own leagues."""
+        offered = SHOW_GROUPS.get(preset) or tuple(Field.Group.values)
+        groups = []
+        for group, label in _SHOW_FIELDS:
+            items = [
+                (f"{group}:{lg.pk}", f"{lg.name} ({lg.abbrev})")
+                for lg in leagues
+                if Field.group_for(lg) == group
+            ]
+            if group in offered and items:
+                groups.append((PickGroup(label), items))
+        groups.append((PickGroup("Rooms"), [("rooms", "Rooms")]))
+        groups.append((PickGroup("Other locations"), [("other", "Other locations")]))
+        values = {value for _g, items in groups for value, _label in items}
+        picked = [v for v in self.request.GET.get("show", "").split(",") if v in values]
+        return groups, picked
+
+    def calendar_context(self, preset: str) -> dict:
+        """The venue calendar (``venue_only``) with the sport preset ``preset``."""
         data = venue_only(build_calendar_data(self.tournament, self.staff))
         page = app_page_context(
             self.tournament, self.staff, self.request.GET, self.request.get_full_path(), data=data
         )
-        show = self.show()
         page["view"] = page["page_state"]["view"] = "calendar"
-        page["page_state"]["show"] = show
+        page["page_state"]["show"] = preset
+        return {**page, "venue": True, "show": preset, "data": data}
+
+    def get_context_data(self, panel=None, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        show = self.show()
+        page = self.calendar_context(show)
+        data = page["data"]
         shown = {t["id"] for t in data["tables"]}
         fields = [
             f for f in Field.for_items(self.tournament).prefetch_related("leagues") if f.pk in shown
@@ -209,16 +242,13 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
             offered[f"{group}_writable"] = (
                 [lg.pk for lg in mine] if writable is None else [lg.pk for lg in writable]
             )
+        show_groups, show_picked = self.show_list(leagues, show)
+        add_url = reverse("tournament:locations_add", kwargs={"slug": self.tournament.slug})
         ctx.update(page)
         ctx.update(
-            venue=True,
-            show=show,
-            show_choices=[
-                ("", "All locations"),
-                ("soccer", "Soccer fields"),
-                ("rescue", "Rescue fields"),
-                ("rooms", "Rooms"),
-            ],
+            show_groups=show_groups,
+            show_picked=show_picked,
+            add_url=f"{add_url}?sport={show}" if show else add_url,
             add_groups=[] if locked else self.add_groups(),
             soccer_leagues=offered[Field.Group.SOCCER],
             rescue_leagues=offered[Field.Group.RESCUE],
@@ -237,9 +267,6 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
                 "writableLeagues": {
                     group: offered[f"{group}_writable"] for group in Field.TYPED_GROUPS
                 },
-                "addGroups": [] if locked else self.add_groups(),
-                "usedNames": list(self.tournament.fields.values_list("name", flat=True)),
-                "maxBulk": MAX_BULK,
                 "panel": panel,
                 "selected": self.request.GET.get("location", ""),
             },
@@ -252,8 +279,6 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
 
     def locked_post(self, request, *args, **kwargs):
         action = request.POST.get("action")
-        if action == "add":
-            return self._add(request)
         if action not in ("save", "delete"):
             return HttpResponseBadRequest("Unknown action.")
         location = get_object_or_404(
@@ -311,8 +336,94 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
         messages.success(request, f"Saved {form.instance.name}.")
         return redirect(self.page_url(post))
 
-    def _add(self, request):
+    def _delete(self, request, location):
+        used = uses_of(location)
+        if used:
+            messages.error(
+                request,
+                f"{location.name} is not deleted: it is used by {' and '.join(used)}. "
+                "Move them to another location first.",
+            )
+            query = self.page_url(request.POST)
+            sep = "&" if "?" in query else "?"
+            return redirect(f"{query}{sep}location={location.pk}")
+        name = location.name
+        location.delete()
+        messages.success(request, f"Deleted {name}.")
+        return redirect(self.page_url(request.POST))
+
+
+class FieldsAddView(LocationsView):
+    """``fields/add/``: add several numbered fields or rooms of one group. A card with what to
+    add (group, type, name start, how many, leagues) and under it the venue calendar of the
+    chosen day with the new columns drawn, dashed, next to their group's (``locations_add.js``).
+    Save adds them and goes back to Fields & rooms (on the same ``?sport=``); Cancel goes back."""
+
+    template_name = "locations/add.html"
+    #: The group "+ Add fields" starts with, by the sport preset it was opened from.
+    PRESET_GROUP = {
+        "soccer": Field.Group.SOCCER,
+        "rescue": Field.Group.RESCUE,
+        "rooms": Field.Group.ROOM,
+    }
+
+    def get(self, request, *args, **kwargs):
+        # Nothing to add (an archive, or a caller who may add nothing): the Fields & rooms page.
+        if self.tournament.is_archived or not self.add_groups():
+            return redirect(self.page_url(request.GET))
+        return super().get(request, *args, **kwargs)
+
+    def get_context_data(self, values=None, error="", **kwargs):
+        ctx = super(LocationsView, self).get_context_data(**kwargs)
+        groups = self.add_groups()
+        allowed = [g["group"] for g in groups]
+        preset = self.show()
+        state = dict(values or {})
+        if state.get("group") not in allowed:
+            start = self.PRESET_GROUP.get(preset)
+            state["group"] = start if start in allowed else allowed[0]
+        leagues = list(self.tournament.leagues.order_by("order", "name"))
+        offered, writable = {}, {}
+        for group in Field.TYPED_GROUPS:
+            mine = [lg for lg in leagues if Field.group_for(lg) == group]
+            offered[group] = [(lg.pk, f"{lg.name} ({lg.abbrev})") for lg in mine]
+            pool = self.writable_leagues(group)
+            writable[group] = [lg.pk for lg in (mine if pool is None else pool)]
+        ctx.update(self.calendar_context(preset), add_preview=True)
+        ctx.update(
+            values=state,
+            error=error,
+            add_groups=groups,
+            soccer_leagues=offered[Field.Group.SOCCER],
+            rescue_leagues=offered[Field.Group.RESCUE],
+            cancel_url=self.page_url(self.request.GET),
+            add_data={
+                "groups": groups,
+                "values": state,
+                "types": {
+                    group: field_types.choices(self.tournament, group)
+                    for group in Field.TYPED_GROUPS
+                },
+                # A soccer field's type ticks the leagues set to that type (LF-05).
+                "leagueTypes": {
+                    lg.pk: lg.table_type
+                    for lg in leagues
+                    if Field.group_for(lg) == Field.Group.SOCCER and lg.table_type
+                },
+                "writableLeagues": writable,
+                "groupLabels": dict(Field.Group.choices),
+                "usedNames": list(self.tournament.fields.values_list("name", flat=True)),
+                "maxBulk": MAX_BULK,
+            },
+            max_bulk=MAX_BULK,
+        )
+        return ctx
+
+    def locked_post(self, request, *args, **kwargs):
         post = request.POST
+        if not self.add_groups():
+            messages.error(request, "You may not add fields or rooms.")
+            return redirect(self.page_url(post))
         state = {
             "group": post.get("group", ""),
             "table_type": post.get("table_type", ""),
@@ -338,7 +449,9 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
             except IntegrityError:
                 error = "A name is already in use in this tournament. Try another name start."
         if error:
-            return self._refused(request, {"mode": "add", "values": state, "error": error})
+            response = self.render_to_response(self.get_context_data(values=state, error=error))
+            response.status_code = 400
+            return response
         names = ", ".join(f.name for f in made[:8])
         if len(made) > 8:
             names += f" and {len(made) - 8} more"
@@ -375,22 +488,6 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
         if not chosen and len(pool) < len(group_leagues):
             return "Pick a league you manage for the new fields.", []
         return "", chosen
-
-    def _delete(self, request, location):
-        used = uses_of(location)
-        if used:
-            messages.error(
-                request,
-                f"{location.name} is not deleted: it is used by {' and '.join(used)}. "
-                "Move them to another location first.",
-            )
-            query = self.page_url(request.POST)
-            sep = "&" if "?" in query else "?"
-            return redirect(f"{query}{sep}location={location.pk}")
-        name = location.name
-        location.delete()
-        messages.success(request, f"Deleted {name}.")
-        return redirect(self.page_url(request.POST))
 
 
 class OldFieldsPageView(CapabilityRequiredMixin, View):

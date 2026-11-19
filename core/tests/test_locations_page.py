@@ -24,6 +24,11 @@ def _page(tournament, **query):
     return url + ("?" + "&".join(f"{k}={v}" for k, v in query.items()) if query else "")
 
 
+def _add_page(tournament, **query):
+    url = reverse("tournament:locations_add", kwargs={"slug": tournament.slug})
+    return url + ("?" + "&".join(f"{k}={v}" for k, v in query.items()) if query else "")
+
+
 def _messages(response):
     return [str(m) for m in get_messages(response.wsgi_request)]
 
@@ -63,7 +68,7 @@ def test_the_rescue_entry_adds_three_numbered_line_fields(
     assert [g["group"] for g in page.context["add_groups"]] == ["rescue"]
 
     response = rescue_committee.post(
-        _page(tournament, sport="rescue"),
+        _add_page(tournament, sport="rescue"),
         {
             "action": "add",
             "group": "rescue",
@@ -87,7 +92,7 @@ def test_the_rescue_entry_adds_three_numbered_line_fields(
     assert _messages(response) == ["Added 3 fields (Line 1, Line 2, Line 3)."]
     # A second batch numbers on.
     rescue_committee.post(
-        _page(tournament),
+        _add_page(tournament),
         {
             "action": "add",
             "group": "rescue",
@@ -105,7 +110,7 @@ def test_a_committee_adds_only_its_own_sports_fields_and_no_rooms(
 ):
     for group, table_type in (("soccer", "1v1"), ("room", "")):
         response = rescue_committee.post(
-            _page(tournament),
+            _add_page(tournament),
             {
                 "action": "add",
                 "group": group,
@@ -116,13 +121,13 @@ def test_a_committee_adds_only_its_own_sports_fields_and_no_rooms(
             },
         )
         assert response.status_code == 400
-        assert response.context["panel_data"]["panel"]["error"].startswith("Choose what to add")
+        assert response.context["error"].startswith("Choose what to add")
     assert not Field.objects.filter(tournament=tournament).exists()
 
 
 def test_the_host_adds_rooms_without_a_type_or_leagues(host_client, tournament):
     response = host_client.post(
-        _page(tournament),
+        _add_page(tournament),
         {
             "action": "add",
             "group": "room",
@@ -139,9 +144,9 @@ def test_the_host_adds_rooms_without_a_type_or_leagues(host_client, tournament):
     ]
 
 
-def test_a_refused_add_shows_the_panel_again_with_what_was_typed(host_client, tournament, league):
+def test_a_refused_add_shows_the_page_again_with_what_was_typed(host_client, tournament, league):
     response = host_client.post(
-        _page(tournament),
+        _add_page(tournament),
         {
             "action": "add",
             "group": "soccer",
@@ -152,10 +157,8 @@ def test_a_refused_add_shows_the_panel_again_with_what_was_typed(host_client, to
         },
     )
     assert response.status_code == 400
-    panel = response.context["panel_data"]["panel"]
-    assert panel["mode"] == "add"
-    assert panel["values"]["prefix"] == "Field"
-    assert panel["error"] == "How many: enter a number from 1 to 60."
+    assert response.context["values"]["prefix"] == "Field"
+    assert response.context["error"] == "How many: enter a number from 1 to 60."
     assert not Field.objects.exists()
 
 
@@ -351,7 +354,7 @@ def test_a_committee_controlling_every_rescue_league_adds_any_league_fields(
         "prefix": "Line",
         "count": "2",
     }
-    assert rescue_committee.post(_page(tournament), data).status_code == 302
+    assert rescue_committee.post(_add_page(tournament), data).status_code == 302
     made = Field.objects.filter(tournament=tournament, group="rescue")
     assert made.count() == 2 and not any(f.leagues.exists() for f in made)
 
@@ -359,11 +362,11 @@ def test_a_committee_controlling_every_rescue_league_adds_any_league_fields(
 def test_add_refuses_a_name_that_differs_only_by_case(host_client, tournament):
     FieldFactory(tournament=tournament, name="field 1", short_name="f1")
     response = host_client.post(
-        _page(tournament),
+        _add_page(tournament),
         {"action": "add", "group": "soccer", "table_type": "1v1", "prefix": "Field", "count": "1"},
     )
     assert response.status_code == 400
-    assert "already in use" in response.context["panel_data"]["panel"]["error"]
+    assert "already in use" in response.context["error"]
     assert Field.objects.filter(tournament=tournament).count() == 1
 
 
@@ -389,3 +392,47 @@ def test_the_league_page_links_the_page_for_who_may_open_it(
     url = reverse("tournament:league_detail", kwargs={"slug": tournament.slug, "abbrev": "IR"})
     html = client_for(role).get(url).content.decode()
     assert (f'href="{_page(tournament)}?sport=soccer"' in html) is shown
+
+
+def test_a_sports_entry_lists_only_its_leagues_and_the_shared_spaces_in_show(
+    host_client, tournament, league, rescue_league
+):
+    def shown(**query):
+        groups = host_client.get(_page(tournament, **query)).context["show_groups"]
+        return {str(g): [v for v, _label in items] for g, items in groups}
+
+    assert shown() == {
+        "Soccer fields": [f"soccer:{league.pk}"],
+        "Rescue fields": [f"rescue:{rescue_league.pk}"],
+        "Rooms": ["rooms"],
+        "Other locations": ["other"],
+    }
+    assert shown(sport="rescue") == {
+        "Rescue fields": [f"rescue:{rescue_league.pk}"],
+        "Rooms": ["rooms"],
+        "Other locations": ["other"],
+    }
+    page = host_client.get(_page(tournament, sport="rescue", show=f"rescue:{rescue_league.pk}"))
+    assert page.context["show_picked"] == [f"rescue:{rescue_league.pk}"]
+    html = page.content.decode()
+    assert f'href="{_add_page(tournament, sport="rescue")}"' in html
+    assert html.index(">Field types<") < html.index(">+ Add fields<")
+
+
+def test_the_add_page_starts_on_the_sports_group_and_cancel_goes_back(
+    host_client, tournament, rescue_league
+):
+    page = host_client.get(_add_page(tournament, sport="rescue"))
+    assert page.status_code == 200
+    assert page.context["values"]["group"] == "rescue"
+    assert page.context["cancel_url"] == _page(tournament, sport="rescue")
+    assert "data-loc-group" not in host_client.get(_page(tournament)).content.decode()
+
+
+def test_the_add_page_sends_who_may_add_nothing_back(tournament, rescue_league):
+    client = Client()
+    client.force_login(make_caller("scorer", tournament))
+    response = client.get(_add_page(tournament, sport="rescue"))
+    assert response.status_code == 302 and response.url == _page(tournament, sport="rescue")
+    client.post(_add_page(tournament), {"group": "room", "prefix": "Hall", "count": "1"})
+    assert not Field.objects.filter(tournament=tournament).exists()

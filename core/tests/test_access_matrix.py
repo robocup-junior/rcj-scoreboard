@@ -345,6 +345,8 @@ CAPABILITIES = {
     "tournament:join_warning_done": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     # The Fields & rooms page: who sees the schedule opens it; each save checks the location.
     "tournament:locations": CapabilityRule(Cap.SCHEDULE_VIEW, None),
+    # Add fields: the same gate; a caller who may add nothing is refused in the view.
+    "tournament:locations_add": CapabilityRule(Cap.SCHEDULE_VIEW, None),
     # The old Fields pages redirect there, behind the same gate.
     "tournament:locations_old": CapabilityRule(Cap.SCHEDULE_VIEW, None),
     "rescue:fields_old": CapabilityRule(Cap.SCHEDULE_VIEW, None),

@@ -24,3 +24,59 @@ def test_renaming_a_field_from_its_column_header(host_page, smoke):
     expect(page.locator(".cal2-lhbtn", has_text="Field 7")).to_have_count(0)
     field.refresh_from_db()
     assert field.name == "Pitch 7"
+
+
+def test_a_sports_entry_hides_the_other_sports_fields_and_keeps_the_rooms(host_page, smoke):
+    from core.models import Field, League
+    from core.tests.factories import LeagueFactory
+
+    page = host_page
+    page.set_viewport_size({"width": 1600, "height": 1000})
+    tournament = smoke.tournament
+    rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type=League.Type.RESCUE)
+    FieldFactory(tournament=tournament, name="Pitch 9", short_name="P9").leagues.set([smoke.league])
+    FieldFactory(tournament=tournament, name="Line 9", short_name="L9", group=Field.Group.RESCUE)
+    FieldFactory(tournament=tournament, name="Hall 9", short_name="H9", group=Field.Group.ROOM)
+    day = tournament.start_date.isoformat()
+
+    page.goto(f"/t/{tournament.slug}/fields/?sport=rescue&day={day}")
+    heads = page.locator(".cal2-lhbtn")
+    expect(heads.filter(has_text="Line 9")).to_have_count(1)
+    expect(heads.filter(has_text="Hall 9")).to_have_count(1)
+    expect(heads.filter(has_text="Pitch 9")).to_have_count(0)
+    page.locator(".cal2-shows > summary").click()
+    expect(page.locator("#cal2-show input[name=show]")).to_have_count(3)  # RL, Rooms, Other
+
+    page.goto(f"/t/{tournament.slug}/fields/?day={day}")
+    page.locator(".cal2-shows > summary").click()
+    page.locator(f'#cal2-show input[value="soccer:{smoke.league.pk}"]').check()
+    expect(heads.filter(has_text="Pitch 9")).to_have_count(1)
+    expect(heads.filter(has_text="Hall 9")).to_have_count(0)
+    expect(page.locator("[data-show-summary]")).to_have_text(f"Show: {smoke.league.abbrev}")
+    assert rescue.pk
+
+
+def test_the_add_page_previews_the_new_columns_then_saves_them(host_page, smoke):
+    from core.models import Field
+
+    page = host_page
+    page.set_viewport_size({"width": 1600, "height": 1000})
+    tournament = smoke.tournament
+    FieldFactory(tournament=tournament, name="Arena 1", short_name="A1").leagues.set([smoke.league])
+    page.goto(f"/t/{tournament.slug}/fields/?sport=soccer&day={tournament.start_date.isoformat()}")
+    page.locator("[data-add-fields]").click()
+    page.wait_for_url("**/fields/add/**")
+
+    page.locator("[data-loc-prefix]").fill("Arena")
+    page.locator("[data-loc-count]").fill("3")
+    new = page.locator(".cal2-lhnew")
+    expect(new).to_have_count(3)
+    expect(new.first).to_contain_text("Arena 2 (new)")
+    expect(page.locator(".cal2-lhbtn", has_text="Arena 1")).to_have_count(1)
+    assert not Field.objects.filter(tournament=tournament, name="Arena 2").exists()
+
+    page.locator("[data-loc-save]").click()
+    page.wait_for_url("**/fields/?**")
+    assert "sport=soccer" in page.url
+    names = set(Field.objects.filter(tournament=tournament).values_list("name", flat=True))
+    assert {"Arena 2", "Arena 3", "Arena 4"} <= names

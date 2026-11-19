@@ -116,10 +116,13 @@ def _locations_url(tournament):
     return reverse("tournament:locations", kwargs={"slug": tournament.slug})
 
 
+def _add_url(tournament):
+    return reverse("tournament:locations_add", kwargs={"slug": tournament.slug})
+
+
 def _add_data(league, prefix="Field"):
-    """The "+ Add fields" panel's POST: one numbered soccer field for ``league``."""
+    """The Add fields page's POST: one numbered soccer field for ``league``."""
     return {
-        "action": "add",
         "group": "soccer",
         "table_type": "1v1",
         "prefix": prefix,
@@ -143,14 +146,14 @@ def _save_data(field, league, name, **extra):
 def test_field_create_refuses_an_archive_after_dispatch(
     host_client, league, archive_after_dispatch
 ):
-    response = host_client.post(_locations_url(league.tournament), _add_data(league))
+    response = host_client.post(_add_url(league.tournament), _add_data(league))
     _assert_locked_page(response)
     assert not Field.objects.exists()
 
 
 def test_field_create_still_writes_when_live(host_client, league, monkeypatch):
     monkeypatch.setattr("core.mixins.archive_lock", lambda *args, **kwargs: None)
-    response = host_client.post(_locations_url(league.tournament), _add_data(league))
+    response = host_client.post(_add_url(league.tournament), _add_data(league))
     assert response.status_code == 302
     assert Field.objects.filter(name="Field 1").exists()
 
@@ -452,14 +455,8 @@ def test_update_conflicts_refuses_an_archive_after_the_check(tournament):
 def test_tournament_field_create_refuses_an_archive_after_dispatch(
     host_client, tournament, archive_after_dispatch
 ):
-    data = {
-        "action": "add",
-        "group": "soccer",
-        "table_type": "1v1",
-        "prefix": "Table",
-        "count": "1",
-    }
-    _assert_locked_page(host_client.post(_locations_url(tournament), data))
+    data = {"group": "soccer", "table_type": "1v1", "prefix": "Table", "count": "1"}
+    _assert_locked_page(host_client.post(_add_url(tournament), data))
     assert not Field.objects.exists()
 
 

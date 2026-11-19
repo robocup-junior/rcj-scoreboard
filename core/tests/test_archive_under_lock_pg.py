@@ -170,8 +170,8 @@ def test_rescue_round_add_refuses_an_archive_that_commits_while_it_waits(host_cl
 
 
 def test_adding_fields_refuses_an_archive_that_commits_while_it_waits(host_client, tournament):
-    url = reverse("tournament:locations", kwargs={"slug": tournament.slug})
-    data = {"action": "add", "group": "room", "prefix": "Late", "count": "1"}
+    url = reverse("tournament:locations_add", kwargs={"slug": tournament.slug})
+    data = {"group": "room", "prefix": "Late", "count": "1"}
     response = race(tournament, lambda: host_client.post(url, data))
     assert response.status_code == 423
     assert not Field.objects.filter(tournament=tournament).exists()

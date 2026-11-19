@@ -1,18 +1,20 @@
 {% load static picklist_tags %}
 <link rel="stylesheet" href="{% static 'css/calendar_app.css' %}">
 {# The calendar component (page and fixtures embed). Context: see core.calendar_component.app_page_context; embed_stage names the stage of an embed; venue is the Fields & rooms page (core.views.locations: locations and venue-wide items, a Show filter, "+ Add fields"). #}
-<div class="cal2{% if embed_stage %} cal2-embed{% endif %}{% if venue %} cal2-venue{% endif %}" id="cal-app" data-csrf="{{ csrf_token }}" data-view="{{ view }}" data-level="{{ level }}" data-day="{{ day }}"{% if venue %} data-venue="1"{% endif %}{% if embed_stage %} data-stage="{{ embed_stage }}"{% endif %}{% if compact %} data-compact="1"{% endif %}{% if slice.toggle %} data-slice-toggle="1"{% endif %}{% if slice.tables is not None %} data-slice-tables="{{ slice.tables_csv }}"{% endif %}{% if not slice.events_lane %} data-slice-lane="0"{% endif %}{% if slice.paint %} data-slice-paint="1"{% endif %}{% if grid_size is not None %} data-grid-size-url="{% url 'tournament:calendar_grid_size' slug=tournament.slug %}"{% endif %}>
+<div class="cal2{% if embed_stage %} cal2-embed{% endif %}{% if venue %} cal2-venue{% endif %}{% if add_preview %} cal2-addpreview{% endif %}" id="cal-app" data-csrf="{{ csrf_token }}" data-view="{{ view }}" data-level="{{ level }}" data-day="{{ day }}"{% if venue %} data-venue="1"{% endif %}{% if embed_stage %} data-stage="{{ embed_stage }}"{% endif %}{% if compact %} data-compact="1"{% endif %}{% if slice.toggle %} data-slice-toggle="1"{% endif %}{% if slice.tables is not None %} data-slice-tables="{{ slice.tables_csv }}"{% endif %}{% if not slice.events_lane %} data-slice-lane="0"{% endif %}{% if slice.paint %} data-slice-paint="1"{% endif %}{% if grid_size is not None %} data-grid-size-url="{% url 'tournament:calendar_grid_size' slug=tournament.slug %}"{% endif %}>
   <div class="cal2-bar cal2-toolbar" role="toolbar" aria-label="Calendar controls">
     <select class="form-select form-select-sm cal2-pick" data-day-select aria-label="Day" title="The day the calendar shows">
       {% for d in data.days %}<option value="{{ d.date }}"{% if day == d.date %} selected{% endif %}>{{ d.full }}</option>{% endfor %}
       <option value="tour"{% if day == "tour" %} selected{% endif %}>Whole tournament</option>
     </select>
-    {% if venue %}
-    <label class="cal2-seg cal2-show"><span class="cal2-seglabel">Show</span>
-      <select class="form-select form-select-sm" data-show-select aria-label="Show">
-        {% for value, label in show_choices %}<option value="{{ value }}"{% if value == show %} selected{% endif %}>{{ label }}</option>{% endfor %}
-      </select>
-    </label>
+    {% if venue and show_groups %}
+    <details class="cal2-drop cal2-shows" data-drop>
+      <summary data-show-summary>Show: all</summary>
+      <div class="cal2-dropbox cal2-teambox">
+        {% picklist "show" show_groups selected=show_picked group="all" noun="picked" id="cal2-show" rows=12 %}
+        <p class="cal2-muted">None picked shows every location{% if show %} of this sport, the rooms and the other locations{% endif %}. A league shows the fields it plays on.</p>
+      </div>
+    </details>
     {% endif %}
     <div class="cal2-seg" role="group" aria-label="View" data-venue-hide>
       <button type="button" data-view-btn="calendar" aria-pressed="{% if view == 'calendar' %}true{% else %}false{% endif %}">Calendar</button>
@@ -45,10 +47,10 @@
     </details>
     {% if slice.toggle %}<button type="button" class="btn btn-sm cal2-fulltoggle" data-slice-btn aria-pressed="false" title="Show every field, the Calendar items lane and all the toolbars">Full calendar</button>{% endif %}
     {% if data.canAdd and not embed_stage %}<a class="btn btn-sm btn-primary cal2-add" href="{{ data.urls.eventNew }}?next={{ return_to|urlencode }}">+ Add item</a>{% endif %}
-    {% if venue and add_groups %}<button type="button" class="btn btn-sm btn-primary cal2-add" data-add-fields>+ Add fields</button>{% endif %}
   </div>
 
   <div class="cal2-bar cal2-tools" role="toolbar" aria-label="Calendar tools">
+    {% if venue and add_groups and add_url %}<a class="btn btn-sm cal2-add" href="{{ add_url }}" data-add-fields>+ Add fields</a>{% endif %}
     {% if venue and can_types %}<a class="btn btn-sm" href="{% url 'tournament:field_types' slug=tournament.slug %}">Field types</a>{% endif %}
     <div class="cal2-seg" role="group" aria-label="Detail" data-calendar-only data-venue-hide>
       <button type="button" data-level-btn="blocks" aria-pressed="{% if level == 'blocks' %}true{% else %}false{% endif %}" title="One block per league and round">Blocks</button>

@@ -1,7 +1,9 @@
 """Fields -> Field types (LF-01): one list of the tournament's field types to rename, add and
 delete, laid out like the Calendar item categories page (AUD-2). Anyone who sees the Fields page
-reads it; the people who manage fields change it. A type in use is deleted only through the red
-confirmation, which says how many fields and leagues use it and where they go."""
+reads it; the people who manage fields change it. The built-in types (Soccer 1v1, Soccer 2v2, Line,
+Maze: ``field_types.BUILT_IN``) keep their name and are never deleted. A type in use is deleted
+only through the red confirmation, which says how many fields and leagues use it and where they
+go."""
 
 from django.contrib import messages
 from django.db import transaction
@@ -23,7 +25,11 @@ class FieldTypesView(_TypesAccess, TemplateView):
 
     def rows(self):
         return [
-            {"t": t, "use": field_types.use_of(t) if t.pk else field_types.Use(0, 0)}
+            {
+                "t": t,
+                "use": field_types.use_of(t) if t.pk else field_types.Use(0, 0),
+                "built_in": t.code in field_types.BUILT_IN,
+            }
             for t in field_types.types_of(self.tournament)
         ]
 
@@ -48,7 +54,7 @@ class FieldTypesView(_TypesAccess, TemplateView):
         try:
             with transaction.atomic():
                 for row in FieldType.objects.filter(tournament=self.tournament):
-                    if f"name_{row.pk}" in post:
+                    if f"name_{row.pk}" in post and row.code not in field_types.BUILT_IN:
                         changed += field_types.rename_type(row, post[f"name_{row.pk}"])
                 if post.get("new_name", "").strip():
                     field_types.add_type(
@@ -78,6 +84,13 @@ class FieldTypeDeleteView(_TypesAccess, TemplateView):
 
     def get_object(self):
         return get_object_or_404(FieldType, pk=self.kwargs["pk"], tournament=self.tournament)
+
+    def get(self, request, *args, **kwargs):
+        row = self.get_object()
+        if row.code in field_types.BUILT_IN:  # its POST is refused too (delete_type)
+            messages.error(request, f"{row.name} is built in and cannot be deleted.")
+            return redirect("tournament:field_types", slug=self.tournament.slug)
+        return super().get(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)

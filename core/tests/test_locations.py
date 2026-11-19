@@ -69,11 +69,9 @@ def test_a_soccer_field_still_needs_a_number(host_client, tournament, league, na
 def test_adding_in_a_sports_group_makes_locations_of_its_own_kind(host_client, tournament, sport):
     league = LeagueFactory(tournament=tournament, abbrev="LG", league_type=sport)
     code = "1v1" if sport == "soccer" else "line"
-    response = _panel(
-        host_client,
-        tournament,
+    response = host_client.post(
+        reverse("tournament:locations_add", kwargs={"slug": tournament.slug}),
         {
-            "action": "add",
             "group": sport,
             "table_type": code,
             "prefix": "Arena",

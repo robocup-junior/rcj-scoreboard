@@ -22,7 +22,8 @@
   // clickable column headers (the page's panel listens to "rcj-calendar-column"), and Hours painted
   // straight on the open column.
   const VENUE = !!root.dataset.venue;
-  const SHOW_GROUPS = { soccer: ['soccer'], rescue: ['rescue'], rooms: ['room', 'other'] };
+  // A sport's sidebar entry (?sport=): its fields plus the shared rooms and other locations.
+  const SHOW_GROUPS = { soccer: ['soccer', 'room', 'other'], rescue: ['rescue', 'room', 'other'], rooms: ['room', 'other'] };
   // The small calendar (calendar/_mini.html, mini_calendar.js): one day, a window of hours and a
   // few columns ({day, from, to, tables, lane}, set by setWindow), the same cards, nothing to
   // select or drag but the page's own item (the proposed layer). HIDE: that item's real card.
@@ -40,6 +41,10 @@
     chips: Object.assign({}, INIT.chips), teams: new Set(INIT.teams), hideOthers: !!INIT.hideOthers,
     sel: new Set(), area: false, paint: false, hoursMode: 'available', everyDay: false, zoom: false, drag: null,
     show: SHOW_GROUPS[INIT.show] ? INIT.show : '', col: null,
+    // The Show pick list (?show=): "soccer:<league>" / "rescue:<league>" (the fields serving it),
+    // "rooms", "other". Empty: every location. newCols: the add page's new columns ({group, tables}).
+    picks: new Set(VENUE ? (new URLSearchParams(location.search).get('show') || '').split(',').filter(Boolean) : []),
+    newCols: null,
   };
   const ORDER = { show: 0, grey: 1, hide: 2 };
   const bulk = [];
@@ -67,7 +72,7 @@
   function index() {
     // Show by People/Team draws copies of the items; selecting, the list, publishing, tokens and
     // the filters work on the real ones (D.base).
-    LG = byId(D.leagues); TEAM = byId(D.teams); TBL = byId(D.tables); EVENT = byId(D.events.concat(realEvents()));
+    LG = byId(D.leagues); TEAM = byId(D.teams); TBL = byId(D.tables.concat(S.newCols ? S.newCols.tables : [])); EVENT = byId(D.events.concat(realEvents()));
     MATCH = {};
     for (const m of realMatches()) MATCH[m.kind + ':' + m.id] = m;
     if (WIN) { D.from = WIN.from; D.to = WIN.to; } // the small calendar draws its window only
@@ -137,6 +142,7 @@
     [...S.teams].forEach((t) => p.append('team', t));
     if (S.hideOthers) p.set('others', 'hide');
     if (VENUE && S.show) p.set('sport', S.show);
+    if (VENUE && S.picks.size) p.set('show', [...S.picks].join(','));
     if (VENUE && S.col != null) p.set('location', S.col);
     try { history.replaceState(null, '', location.pathname + '?' + p.toString()); } catch (e) { /* ignore */ }
   }
@@ -285,7 +291,17 @@
   const sliceTables = () => {
     if (WINDOW) return D.tables.filter((t) => WIN.tables.includes(t.id));
     const all = sliced() && SLICE.tables ? D.tables.filter((t) => SLICE.tables.includes(t.id)) : D.tables;
-    return VENUE && S.show ? all.filter((t) => SHOW_GROUPS[S.show].includes(t.group)) : all;
+    if (S.newCols) return all.filter((t) => t.group === S.newCols.group).concat(S.newCols.tables);
+    return VENUE ? all.filter((t) => (!S.show || SHOW_GROUPS[S.show].includes(t.group)) && showPicked(t)) : all;
+  };
+  /* The Show pick list: a room or other location by its own entry, a field by a picked league it
+     serves (a field listing no league serves every league of its group). */
+  const showPicked = (t) => {
+    if (!S.picks.size) return true;
+    if (t.group === 'room') return S.picks.has('rooms');
+    if (t.group === 'other') return S.picks.has('other');
+    const ids = [...S.picks].filter((v) => v.startsWith(t.group + ':')).map((v) => +v.split(':')[1]);
+    return ids.length > 0 && (!t.leagues.length || t.leagues.some((l) => ids.includes(l)));
   };
   function applySlice() {
     root.classList.toggle('sliced', sliced());
@@ -527,7 +543,8 @@
         LW ? h('div', { class: 'cal2-lh lane' }, 'Calendar items') : null,
         cols.map((c) => {
           const t = TBL[c.id], small = VENUE ? [t.typeLine, test(c) ? 'test' : ''].filter(Boolean).join(' · ') : test(c) ? 'test' : t.badge;
-          const cls = 'cal2-lh' + (test(c) ? ' test' : '') + (c.col ? ' coll' : '') + (c.gs ? ' gs' : '') + (c.w < 40 ? ' narrow' : '');
+          const cls = 'cal2-lh' + (test(c) ? ' test' : '') + (c.col ? ' coll' : '') + (c.gs ? ' gs' : '') + (c.w < 40 ? ' narrow' : '') + (t.proposed ? ' cal2-lhnew' : '');
+          if (t.proposed) return h('div', { class: cls, title: t.name + ': added when you save' }, h('span', {}, t.name), h('small', {}, t.typeLine || 'new'));
           if (VENUE && !c.col) { // a button: opens the location's panel
             return h('button', { type: 'button', class: cls + ' cal2-lhbtn' + (S.col === c.id ? ' pick' : ''), 'aria-pressed': S.col === c.id ? 'true' : 'false',
               title: 'Open ' + t.name + ': name, type, leagues, hours', onclick: () => selectColumn(c.id) },
@@ -547,7 +564,7 @@
     }
     for (const c of cols) {
       const t = TBL[c.id];
-      body.append(h('div', { class: 'cal2-col' + (test(c) ? ' test' : '') + (c.col ? ' coll' : '') + (c.empty ? ' empty' : '') + (c.gs ? ' gs' : '') + (VENUE && S.col === c.id ? ' pick' : ''), style: 'left:' + c.x + 'px;width:' + c.w + 'px' }));
+      body.append(h('div', { class: 'cal2-col' + (test(c) ? ' test' : '') + (c.col ? ' coll' : '') + (c.empty ? ' empty' : '') + (c.gs ? ' gs' : '') + (t.proposed ? ' cal2-colnew' : '') + (VENUE && S.col === c.id ? ' pick' : ''), style: 'left:' + c.x + 'px;width:' + c.w + 'px' }));
       if (c.col) continue;
       const spans = t.windows[day.date];
       if (Object.prototype.hasOwnProperty.call(t.windows, day.date)) { // closed outside the playing times
@@ -1278,16 +1295,26 @@
     if (e.button !== 0 || S.view !== 'calendar' || e.target.closest('.cal2-ev, .cal2-band, .cal2-bandlbl, .cal2-blk')) return;
     const x = e.clientX - body.getBoundingClientRect().left;
     const c = cols.find((k) => !k.col && x >= k.x && x < k.x + k.w);
-    if (!c) return;
+    if (!c || S.newCols) return;
     if (c.id !== S.col) { selectColumn(c.id); return; }
     if (TBL[c.id].paintable && !D.archived) startPaint(e, body, day, [c]);
     else toast('You may not change the hours of ' + TBL[c.id].name + '.', 'bad');
   }
-  function setShow(value) {
-    S.show = SHOW_GROUPS[value] ? value : '';
+  function showFromList(e) {
+    S.picks = new Set(e.detail.values);
+    showSummary();
     if (S.col != null && !sliceTables().some((t) => t.id === S.col)) selectColumn(null);
     else renderAll();
-    root.dispatchEvent(new CustomEvent('rcj-calendar-show', { detail: { show: S.show } }));
+  }
+  function showSummary() {
+    const s = $('[data-show-summary]');
+    if (!s) return;
+    const names = [...S.picks].map((v) => {
+      const box = $('#cal2-show input[value="' + CSS.escape(v) + '"]');
+      const label = box && $('label[for="' + box.id + '"]');
+      return label ? label.textContent.trim().replace(/^.*\(([^)]+)\)$/, '$1') : v;
+    });
+    s.textContent = 'Show: ' + (!names.length ? 'all' : names.length <= 3 ? names.join(', ') : names.length + ' picked');
   }
   function setPaint(on) {
     S.paint = on;
@@ -1626,8 +1653,8 @@
   }
 
   function wire() {
-    const showSelect = $('[data-show-select]');
-    if (showSelect) showSelect.addEventListener('change', () => setShow(showSelect.value));
+    const showList = $('.cal2-shows [data-picklist]');
+    if (showList) { showList.addEventListener('picklist:change', showFromList); showSummary(); }
     $$('[data-view-btn]').forEach((b) => b.addEventListener('click', () => { if (S.view === b.dataset.viewBtn) return; pushNav(); S.view = b.dataset.viewBtn; renderAll(); }));
     $$('[data-level-btn]').forEach((b) => b.addEventListener('click', () => setLevel(b.dataset.levelBtn)));
     const daySelect = $('[data-day-select]');
@@ -1745,7 +1772,8 @@
     state: (key) => (MATCH[key] ? matchState(MATCH[key]) : null),
     /* The Fields & rooms page's panel: open a column (null: none) without the column event, and lay the grid out again after the panel changed its width. */
     selectColumn: (id) => selectColumn(id, true),
-    show: () => S.show,
+    /* The add page (locations/add.html): draw new columns ({id, name, ...}) after the existing ones of their group; null: none. */
+    setProposedColumns(group, tables) { S.newCols = group ? { group, tables } : null; index(); renderAll(); },
     relayout: () => { if (S.view === 'calendar') renderGrid(); },
   };
 

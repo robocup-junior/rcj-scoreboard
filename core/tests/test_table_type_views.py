@@ -30,8 +30,8 @@ def test_field_detail_shows_the_type(host_client, league):
 
 def test_create_stores_the_table_type(host_client, league):
     response = host_client.post(
-        _fields_url(league),
-        {"action": "add", "group": "soccer", "table_type": "1v1", "prefix": "Table", "count": "1"},
+        reverse("tournament:locations_add", kwargs={"slug": league.tournament.slug}),
+        {"group": "soccer", "table_type": "1v1", "prefix": "Table", "count": "1"},
     )
     assert response.status_code == 302
     assert league.tournament.fields.get(name="Table 1").table_type == "1v1"

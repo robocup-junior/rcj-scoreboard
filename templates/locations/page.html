@@ -3,8 +3,8 @@
 {% comment %}
   The Fields & rooms page (core.views.locations.LocationsView): the calendar in venue-only mode
   (location columns and venue-wide calendar items) and one panel beside it, under it on a phone.
-  A click on a column header opens that location in the panel; "+ Add fields" opens it to add
-  several numbered fields or rooms. static/js/locations_page.js fills the panel from #loc-data.
+  A click on a column header opens that location in the panel ("+ Add fields" is its own page,
+  locations/add.html). static/js/locations_page.js fills the panel from #loc-data.
 {% endcomment %}
 {% block page_title %}Fields &amp; rooms · {% endblock %}
 {% block tournament_heading %}Fields &amp; rooms{% endblock %}
@@ -18,19 +18,13 @@
       <input type="hidden" name="action" value="save" data-loc-action>
       <input type="hidden" name="pk" value="" data-loc-pk>
       <input type="hidden" name="sport" value="{{ show }}" data-loc-keep="sport">
+      <input type="hidden" name="show" value="{{ request.GET.show }}" data-loc-keep="show">
       <input type="hidden" name="day" value="{{ day }}" data-loc-keep="day">
       <div class="panel-head"><h2 class="panel-title h6 m-0" id="loc-panel-title" data-loc-title>Field</h2></div>
       <div class="panel-body loc-body">
         <div class="alert alert-danger" role="alert" data-loc-error hidden></div>
 
-        <div class="mb-2" data-loc-add-only>
-          <label class="form-label" for="loc-group">Add</label>
-          <select class="form-select form-select-sm" id="loc-group" name="group" data-loc-group>
-            {% for g in add_groups %}<option value="{{ g.group }}">{{ g.label }}s</option>{% endfor %}
-          </select>
-        </div>
-
-        <div class="mb-2" data-loc-edit-only>
+        <div class="mb-2">
           <label class="form-label" for="loc-name">Name</label>
           <input class="form-control form-control-sm" id="loc-name" name="name" maxlength="120" data-loc-name>
         </div>
@@ -41,21 +35,10 @@
           {% if can_types %}<p class="form-text mb-0"><a href="{% url 'tournament:field_types' slug=tournament.slug %}">Field types</a> are added and renamed on their own page.</p>{% endif %}
         </div>
 
-        <div class="row g-2 mb-2" data-loc-add-only>
-          <div class="col-7">
-            <label class="form-label" for="loc-prefix">Name start</label>
-            <input class="form-control form-control-sm" id="loc-prefix" name="prefix" maxlength="100" data-loc-prefix>
-          </div>
-          <div class="col-5">
-            <label class="form-label" for="loc-count">How many</label>
-            <input class="form-control form-control-sm" id="loc-count" name="count" type="number" min="1" max="{{ panel_data.maxBulk }}" value="1" data-loc-count>
-          </div>
-        </div>
-
         <fieldset class="mb-2" data-loc-leagues="soccer">
           <legend class="form-label mb-1">Leagues that play here</legend>
           {% picklist "leagues" soccer_leagues group="all" noun="leagues picked" id="loc-leagues-soccer" rows=6 %}
-          <p class="form-text mb-0">None picked: every soccer league may play here. Choosing a type on new fields ticks the leagues set to it.</p>
+          <p class="form-text mb-0">None picked: every soccer league may play here.</p>
           <button type="button" class="btn btn-sm btn-outline-secondary mt-1" data-loc-reset>Reset to the type's leagues</button>
         </fieldset>
         <fieldset class="mb-2" data-loc-leagues="rescue">
@@ -64,15 +47,13 @@
           <p class="form-text mb-0">None picked: every rescue league may play here.</p>
         </fieldset>
 
-        <p class="loc-preview mb-2" data-loc-add-only data-loc-preview aria-live="polite"></p>
-
-        <div class="mb-2" data-loc-edit-only>
+        <div class="mb-2">
           <div class="form-label mb-1">Hours</div>
           <p class="mb-1" data-loc-hours></p>
           <p class="form-text mb-0" data-loc-paint>Paint on the calendar to change: drag over this column, Open or Closed as set above the calendar.</p>
         </div>
 
-        <details class="mb-2" data-loc-edit-only data-loc-more>
+        <details class="mb-2" data-loc-more>
           <summary class="form-label">More</summary>
           <label class="form-label mt-1" for="loc-short">Short name</label>
           <input class="form-control form-control-sm" id="loc-short" name="short_name" maxlength="20" data-loc-short>

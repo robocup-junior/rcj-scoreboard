@@ -183,6 +183,7 @@ LOCKED = frozenset(
         "inspection:checklists",
         "inspection:checklist_edit",
         "tournament:locations",
+        "tournament:locations_add",
         "tournament:calendar_grid_size",
         "tournament:edit",
         "tournament:schedule_settings",
@@ -941,6 +942,10 @@ VALID_WRITES = {
     "tournament:stage_autoplace_confirm": (_referees_needed, {}),
     "tournament:team_create": (_team_with_a_contact, {}),
     "tournament:locations": (_field_for_any_league, {}),
+    "tournament:locations_add": (
+        lambda w: {"group": "soccer", "table_type": "1v1", "prefix": "Late", "count": "1"},
+        {},
+    ),
     "tournament:mail_compose": (lambda w: _mail_to_a_mentor(w), {}),
     "tournament:team_follow": (_follow_a_team, {}),
     "tournament:my_notifications": (lambda w: _host_is_a_contact(w), {}),
