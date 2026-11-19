@@ -277,6 +277,9 @@
 .cal2-lhbtn:hover, .cal2-lhbtn:focus-visible { background: var(--accent-soft); }
 .cal2-lhbtn.pick { box-shadow: inset 0 0 0 2px var(--accent); background: var(--accent-soft); }
 .cal2-pen { font-style: normal; font-weight: 400; color: var(--ink-2); }
+.cal2-lh > .cal2-lhname { display: flex; align-items: baseline; gap: .2em; max-width: 100%; white-space: nowrap; -webkit-line-clamp: none; }
+.cal2-lhname > b { font-weight: inherit; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cal2-lhname > .cal2-pen { flex: none; }
 .cal2-col.pick { z-index: 4; pointer-events: none; box-shadow: inset 0 0 0 2px var(--accent); }
 .cal2-venue .cal2-dbody { cursor: pointer; }
 .cal2-venue .paintmode .cal2-dbody { cursor: crosshair; }

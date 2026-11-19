@@ -531,7 +531,7 @@
           if (VENUE && !c.col) { // a button: opens the location's panel
             return h('button', { type: 'button', class: cls + ' cal2-lhbtn' + (S.col === c.id ? ' pick' : ''), 'aria-pressed': S.col === c.id ? 'true' : 'false',
               title: 'Open ' + t.name + ': name, type, leagues, hours', onclick: () => selectColumn(c.id) },
-            h('span', {}, t.name, h('i', { class: 'cal2-pen', 'aria-hidden': 'true' }, ' ✎')), small ? h('small', {}, small) : null);
+            h('span', { class: 'cal2-lhname' }, h('b', { title: t.name }, t.name), h('i', { class: 'cal2-pen', 'aria-hidden': 'true' }, '✎')), small ? h('small', {}, small) : null);
           }
           return h('div', { class: cls,
             title: c.col ? t.name + ': everything is hidden by the filter' : t.name + (test(c) ? ' (test field)' : '') },

@@ -8,50 +8,50 @@
   {% csrf_token %}
   {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
   <div class="table-responsive">
-  <table class="table table-sm align-middle" aria-label="Calendar item categories">
+  <table class="table table-sm align-middle cat-table" aria-label="Calendar item categories">
     <thead>
       <tr><th>Label</th><th>Color</th><th>Default audience</th><th>Scheduling</th><th>Public</th><th>People needed</th><th class="text-end">Items</th><th>Reminders</th><th></th></tr>
     </thead>
     <tbody>
       {% if can_edit %}
         <tr class="table-light">
-          <td><input class="form-control form-control-sm" name="new_label" value="{{ new.new_label|default:'' }}" maxlength="60" placeholder="Add a category" aria-label="New category"></td>
-          <td><input type="color" name="new_colour" value="#808080" aria-label="Color of the new category"> <label class="small"><input type="checkbox" name="new_auto" value="1" checked> automatic</label></td>
-          <td>{% for w in who_values %}<label class="me-2 small"><input type="checkbox" name="new_who" value="{{ w }}"> {{ w }}</label>{% endfor %}</td>
-          <td><select class="form-select form-select-sm" name="new_scheduling" aria-label="Scheduling of the new category">{% for value, label in scheduling_choices %}<option value="{{ value }}"{% if value == "" %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></td>
-          <td><input type="checkbox" name="new_public" value="1" aria-label="The new category is public"></td>
-          <td><div class="d-flex gap-1">
+          <td class="cat-label"><input class="form-control form-control-sm" name="new_label" value="{{ new.new_label|default:'' }}" maxlength="60" placeholder="Add a category" aria-label="New category"></td>
+          <td data-label="Color"><input type="color" name="new_colour" value="#808080" aria-label="Color of the new category"> <label class="small"><input type="checkbox" name="new_auto" value="1" checked> automatic</label></td>
+          <td data-label="Default audience">{% for w in who_values %}<label class="me-2 small"><input type="checkbox" name="new_who" value="{{ w }}"> {{ w }}</label>{% endfor %}</td>
+          <td data-label="Scheduling"><select class="form-select form-select-sm" name="new_scheduling" aria-label="Scheduling of the new category">{% for value, label in scheduling_choices %}<option value="{{ value }}"{% if value == "" %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></td>
+          <td data-label="Public"><input type="checkbox" name="new_public" value="1" aria-label="The new category is public"></td>
+          <td data-label="People needed"><div class="d-flex gap-1">
             <input class="form-control form-control-sm" name="new_need_label" value="{{ new.new_need_label|default:'' }}" maxlength="60" placeholder="Role, e.g. Interviewer" aria-label="Role the new category needs">
             <input class="form-control form-control-sm" style="width:4.5em" type="number" min="0" max="20" name="new_need_count" value="{{ new.new_need_count|default:'' }}" aria-label="How many for the new category">
           </div></td>
-          <td></td><td></td><td></td>
+          <td data-label="Items"></td><td data-label="Reminders"></td><td class="cat-del"></td>
         </tr>
       {% endif %}
       {% for row in rows %}
         {% with c=row.c %}
         <tr id="category-{{ c.key }}">
-          <td>
+          <td class="cat-label">
             {% if can_edit %}<input class="form-control form-control-sm" name="label_{{ c.pk }}" value="{{ c.label }}" maxlength="60" aria-label="Label of {{ c.label }}">{% else %}{{ c.label }}{% endif %}
             {% if c.built_in %}<span class="pill mute">built in</span>{% endif %}
           </td>
-          <td>
+          <td data-label="Color">
             {% if can_edit %}
               <input type="color" name="colour_{{ c.pk }}" value="{{ c.colour|default:'#808080' }}" aria-label="Color of {{ c.label }}">
               <label class="small"><input type="checkbox" name="auto_{{ c.pk }}" value="1"{% if not c.colour %} checked{% endif %}> automatic</label>
             {% else %}{% if c.colour %}<span style="display:inline-block;width:1em;height:1em;background:{{ c.colour }}"></span>{% else %}automatic{% endif %}{% endif %}
           </td>
-          <td>
+          <td data-label="Default audience">
             {% for w in who_values %}
               <label class="me-2 small"><input type="checkbox" name="who_{{ c.pk }}" value="{{ w }}"{% if w in c.who %} checked{% endif %}{% if not can_edit %} disabled{% endif %}> {{ w }}</label>
             {% endfor %}
           </td>
-          <td>
+          <td data-label="Scheduling">
             <select class="form-select form-select-sm" name="scheduling_{{ c.pk }}" aria-label="Scheduling of {{ c.label }}"{% if not can_edit %} disabled{% endif %}>
               {% for value, label in scheduling_choices %}<option value="{{ value }}"{% if value == c.default_scheduling %} selected{% endif %}>{{ label }}</option>{% endfor %}
             </select>
           </td>
-          <td><input type="checkbox" name="public_{{ c.pk }}" value="1" aria-label="{{ c.label }} is public"{% if c.default_public %} checked{% endif %}{% if not can_edit %} disabled{% endif %}></td>
-          <td>
+          <td data-label="Public"><input type="checkbox" name="public_{{ c.pk }}" value="1" aria-label="{{ c.label }} is public"{% if c.default_public %} checked{% endif %}{% if not can_edit %} disabled{% endif %}></td>
+          <td data-label="People needed">
             {% if c.key == "match" %}<span class="small text-muted">Referees: the league's setting</span>
             {% elif c.key == "shift" %}<span class="small text-muted">none</span>
             {% elif can_edit %}
@@ -69,9 +69,9 @@
               {% for need in c.needs %}{{ need.label }} &times; {{ need.count }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="text-muted">none</span>{% endfor %}
             {% endif %}
           </td>
-          <td class="text-end">{{ row.count }}</td>
-          <td>{% if row.reminders %}{{ row.reminders }}{% else %}<span class="text-muted">no reminders set</span>{% endif %}</td>
-          <td>{% if can_edit and row.deletable %}<a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:event_category_delete' slug=tournament.slug pk=c.pk %}"
+          <td data-label="Items" class="text-end">{{ row.count }}</td>
+          <td data-label="Reminders">{% if row.reminders %}{{ row.reminders }}{% else %}<span class="text-muted">no reminders set</span>{% endif %}</td>
+          <td class="cat-del">{% if can_edit and row.deletable %}<a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:event_category_delete' slug=tournament.slug pk=c.pk %}"
                data-category-delete data-label="{{ c.label }}" data-count="{{ row.count }}" data-others="{{ row.others_json }}">Delete</a>{% endif %}</td>
         </tr>
         {% endwith %}

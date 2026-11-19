@@ -2908,3 +2908,15 @@ fieldset:disabled .score-reset { display: none; }
 .sort-button { all: unset; cursor: pointer; font: inherit; color: inherit; }
 .sort-button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .sort-arrow { display: inline-block; min-width: 1em; margin-left: .25em; font-size: .75em; }
+
+/* Calendar item categories (team_events/categories.html): a table on wide screens, one stacked card per category below 900px. */
+@media (max-width: 899.98px) {
+  .cat-table, .cat-table tbody, .cat-table tr, .cat-table td { display: block; width: 100%; }
+  .cat-table thead { display: none; }
+  .cat-table tr { border: 1px solid var(--line); border-radius: 8px; padding: .5rem .75rem; margin-bottom: .75rem; }
+  .cat-table td { border: 0; padding: .25rem 0; text-align: left !important; }
+  .cat-table td:empty { display: none; }
+  .cat-table td[data-label]::before { content: attr(data-label); display: block; font-size: .75rem; font-weight: 600; color: var(--ink-2); }
+  .cat-table td.cat-label { display: flex; align-items: center; gap: .5rem; font-weight: 600; }
+  .cat-table td.cat-del { text-align: right !important; }
+}
