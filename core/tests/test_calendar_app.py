@@ -125,9 +125,8 @@ def test_every_event_day_is_in_the_data_for_a_long_tournament(host_client, w):
     data = data_of(host_client.get(page(w.t)))
     assert len(data["days"]) == 6
     html = host_client.get(page(w.t)).content.decode()
-    assert (
-        html.count("data-day-btn=") == 7 and "Whole tournament" in html
-    )  # six days and the whole event
+    day_menu = html.split("data-day-select")[1].split("</select>")[0]
+    assert day_menu.count("<option") == 7 and "Whole tournament" in day_menu  # six days and the whole event
 
 
 def test_grid_lines_follow_each_leagues_slot_length(host_client, w):
@@ -323,7 +322,7 @@ def test_the_list_is_chronological_per_day_with_a_checkbox_per_row(host_client, 
     assert first_event < order.index(f"match:{w.m1.pk}") < order.index(f"match:{w.m2.pk}")
     assert html.count("data-row-select") >= 3  # events and matches can be selected
     assert "Select all" in html and "Select area" in html
-    assert "Clear selection" not in html  # Select all toggles to Unselect all instead
+    assert "Clear selection" not in html  # Unselect all sits in the selection bar
     assert "Hours&hellip;" in html and "Playing times" not in html and "Field hours" not in html
     assert "Hold Ctrl or Cmd and click to select or unselect calendar items." in html
     assert html.index("Select all") < html.index(
@@ -533,9 +532,9 @@ def test_a_table_serving_no_league_is_under_every_leagues_band(host_client, w):
 # --- round 2: the page's toolbar, the grid's size, the hours tint ---------------------------
 
 
-def test_categories_and_links_are_in_the_more_menu_not_the_page_header(host_client, w):
+def test_categories_and_links_are_in_the_tools_row_not_the_page_header(host_client, w):
     html = host_client.get(page(w.t)).content.decode()
-    menu = html.split('class="cal2-dropbox cal2-menu"')[1].split("</details>")[0]
+    menu = html.split('class="cal2-bar cal2-tools"')[1].split('class="cal2-drop cal2-info"')[0]
     for name in ("event_categories", "ical_links"):
         href = reverse(f"tournament:{name}", kwargs={"slug": w.t.slug})
         assert f'href="{href}"' in menu

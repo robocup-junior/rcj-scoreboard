@@ -263,7 +263,7 @@
   }
 
   /* ---- geometry ---- */
-  const syncDayTabs = () => $$('[data-day-btn]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.dayBtn === S.day ? 'true' : 'false'));
+  const syncDayTabs = () => { const s = $('[data-day-select]'); if (s) s.value = S.day; };
   const shownDays = () => (S.day === 'tour' ? D.days
     : WINDOW ? [D.days.find((d) => d.date === S.day) || { date: S.day, full: S.day }] // an item outside the tournament's days
       : D.days.filter((d) => d.date === S.day));
@@ -891,8 +891,6 @@
     // The selection's actions show only with a selection; the bar keeps its room, so the grid never jumps under a click.
     $('[data-selbar]').classList.toggle('cal2-idle', n === 0);
     $('[data-unplace-btn]').disabled = !unplaceable().length;
-    const keys = selectable(), allOn = keys.length > 0 && keys.every((k) => S.sel.has(k));
-    $('[data-select-all]').textContent = allOn ? 'Unselect all' : 'Select all';
     const ms = selection().filter((s) => s.kind === 'match' || s.kind === 'run');
     const stages = new Set(ms.map((s) => s.item.stage));
     // Shift: matches of one stage (they shift together, with the preview on the grid), or runs (each on its own field); never both.
@@ -1552,7 +1550,8 @@
     $$('[data-view-btn]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.viewBtn === S.view ? 'true' : 'false'));
     $$('[data-level-btn]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.levelBtn === S.level ? 'true' : 'false'));
     $$('[data-calendar-only]').forEach((x) => { x.hidden = S.view !== 'calendar'; });
-    $$('[data-by-btn]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.byBtn === (D.by || 'location') ? 'true' : 'false'));
+    const bySelect = $('[data-by-select]');
+    if (bySelect) bySelect.value = D.by || 'location';
     const paintBtn = $('[data-paint-btn]');
     if (paintBtn && !D.canPaint) paintBtn.hidden = true; // People: the referees' hours; Team: none
     host().hidden = S.view !== 'calendar';
@@ -1631,7 +1630,8 @@
     if (showSelect) showSelect.addEventListener('change', () => setShow(showSelect.value));
     $$('[data-view-btn]').forEach((b) => b.addEventListener('click', () => { if (S.view === b.dataset.viewBtn) return; pushNav(); S.view = b.dataset.viewBtn; renderAll(); }));
     $$('[data-level-btn]').forEach((b) => b.addEventListener('click', () => setLevel(b.dataset.levelBtn)));
-    $$('[data-day-btn]').forEach((b) => b.addEventListener('click', () => { if (S.day === b.dataset.dayBtn) return; pushNav(); S.day = b.dataset.dayBtn; syncDayTabs(); renderAll(); }));
+    const daySelect = $('[data-day-select]');
+    if (daySelect) daySelect.addEventListener('change', () => { if (S.day === daySelect.value) return; pushNav(); S.day = daySelect.value; renderAll(); });
     // Back and Forward: the page as that entry's URL says (a full load; the entries are the page's own).
     if (STAGE == null) addEventListener('popstate', () => { location.reload(); });
     const leagues = leagueList();
@@ -1644,11 +1644,7 @@
     });
     $('[data-hide-others]').addEventListener('change', (e) => { S.hideOthers = e.target.checked; filtered(); });
     $('[data-clear-filters]').addEventListener('click', clearFilters);
-    $('[data-select-all]').addEventListener('click', () => {
-      const keys = selectable();
-      if (keys.length && keys.every((k) => S.sel.has(k))) S.sel.clear(); else keys.forEach((k) => S.sel.add(k));
-      refreshSel();
-    });
+    $('[data-select-all]').addEventListener('click', () => { selectable().forEach((k) => S.sel.add(k)); refreshSel(); });
     $('[data-select-area]').addEventListener('click', () => { if (S.paint) setPaint(false); setArea(!S.area); });
     const paintBtn = $('[data-paint-btn]');
     if (paintBtn) { // shown while the columns may be painted (renderAll): Show by changes that in place
@@ -1667,13 +1663,14 @@
     $('[data-shift-pull]').addEventListener('click', pullColliding);
     $('[data-unplace-btn]').addEventListener('click', unplaceSelected);
     $('[data-sel-clear]').addEventListener('click', () => { S.sel.clear(); refreshSel(); });
-    $$('[data-by-btn]').forEach((b) => b.addEventListener('click', () => {
-      if (b.dataset.byBtn === (D.by || 'location')) return;
+    const bySelect = $('[data-by-select]');
+    if (bySelect) bySelect.addEventListener('change', () => {
+      if (bySelect.value === (D.by || 'location')) return;
       const p = new URLSearchParams(location.search);
       for (const key of BY_KEYS.people) p.delete(key);
-      if (b.dataset.byBtn !== 'location') p.set('by', b.dataset.byBtn);
+      if (bySelect.value !== 'location') p.set('by', bySelect.value);
       showBy(p);
-    }));
+    });
     root.addEventListener('submit', (e) => { // the People filters apply in place too
       const form = e.target.closest('[data-people-form]');
       if (!form) return;
@@ -1685,8 +1682,7 @@
     const drops = $$('[data-drop]');
     drops.forEach((d) => d.addEventListener('toggle', () => { if (d.open) drops.forEach((o) => { if (o !== d) o.open = false; }); }));
     document.addEventListener('click', (e) => drops.forEach((d) => { if (d.open && !d.contains(e.target)) d.open = false; }));
-    // Choosing an action in the ⋯ menu closes it; Escape closes any drop-down and returns to its button.
-    $$('.cal2-menu button, .cal2-menu a').forEach((b) => b.addEventListener('click', () => { b.closest('details').open = false; }));
+    // Escape closes any drop-down and returns to its button.
     addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
       const d = drops.find((x) => x.open);
@@ -1763,7 +1759,7 @@
     const open = (on) => { menu.hidden = !on; go.setAttribute('aria-expanded', on ? 'true' : 'false'); if (on) { const f = $('[role="menuitem"]:not([disabled])', menu); if (f) f.focus(); } };
     const sync = () => {
       const n = picked().length;
-      go.replaceChildren('Publish', ...(n ? [' ', h('span', { class: 'cal2-badge' }, String(n))] : []));
+      go.replaceChildren('Publish', ...(n ? [' ', h('span', { class: 'cal2-badge' }, String(n))] : []), ' ', h('span', { class: 'cal2-caret', 'aria-hidden': 'true' }, '\u25BE'));
       $$('[data-pub-verb]', menu).forEach((b) => { b.disabled = n === 0; });
     };
     root.addEventListener('rcj-calendar-selection', sync);
@@ -1826,7 +1822,7 @@
       $$('[data-pub-notice]', dlg).forEach((btn) => { btn.onclick = () => close(btn.dataset.pubNotice); });
       $('[data-pub-cancel]').onclick = () => close(null);
       dlg.oncancel = (e) => { e.preventDefault(); close(null); };
-      dlg.classList.add('cal2-semi'); dlg.show();
+      dlg.showModal();
       $('[data-pub-notice="batch"]').focus();
     }
     /* A slice of the tables the highlighted matches are on, an hour either side. */

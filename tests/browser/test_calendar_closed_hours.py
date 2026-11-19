@@ -20,7 +20,7 @@ def test_a_closed_day_is_shaded_on_that_day_and_not_on_the_unset_day(host_page, 
 
     for day in (0, 1):
         date = t.start_date + dt.timedelta(days=day)
-        page.get_by_role("button", name=f"{date:%a} {date.day} {date:%b}", exact=True).click()
+        page.locator("[data-day-select]").select_option(date.isoformat())
         shading = page.locator(f'.cal2-dbody[data-day="{date.isoformat()}"] .cal2-closed')
         if day != closed_day:
             expect(page.locator(f'.cal2-dbody[data-day="{date.isoformat()}"]')).to_be_visible()

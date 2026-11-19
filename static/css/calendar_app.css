@@ -4,9 +4,19 @@
 .cal2.sliced [data-slice-hide] { display: none !important; }
 .cal2-fulltoggle { margin-left: auto; }
 .cal2-bar, .cal2-filters, .cal2-legend, .cal2-key { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; }
-/* Layout A (#553): one toolbar row; the rarely used tools sit in drop-downs and the ⋯ menu */
+/* Row 1: Day, Calendar / List, Show by, Leagues, Teams and + Add item; row 2: the tools as small
+   buttons of one height, ending in the info button (help and legend). */
 .cal2-toolbar { gap: .4rem .6rem; }
-.cal2-toolbar .cal2-seg button { padding: .28rem .7rem; }
+.cal2-toolbar .cal2-seg button { padding: 0 .7rem; font-size: .9rem; }
+.cal2-pick { width: auto; max-width: 100%; height: 2rem; padding-top: 0; padding-bottom: 0; font-size: .9rem; }
+.cal2-toolbar .cal2-seg { height: 2rem; }
+.cal2-toolbar .cal2-drop > summary { height: 2rem; display: flex; align-items: center; }
+.cal2-tools { gap: .35rem; }
+.cal2-tools > .btn, .cal2-tools .cal2-seg button { height: 1.85rem; display: inline-flex; align-items: center; padding: 0 .65rem; font-size: .82rem; line-height: 1; white-space: nowrap; }
+.cal2-drop.cal2-info > summary { width: 1.85rem; height: 1.85rem; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font: italic 700 .95rem Georgia, serif; color: var(--ink-2); }
+.cal2-drop.cal2-info > summary::after { content: none; }
+.cal2-help { left: auto; right: 0; width: 24rem; }
+.cal2-help .cal2-legend { gap: .3rem .8rem; }
 .cal2-seglabel { align-self: center; padding: 0 .55rem; font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-2); border-right: 1px solid var(--line); }
 .cal2-add { margin-left: auto; background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
 .cal2-add:hover, .cal2-add:focus { background: var(--accent); border-color: var(--accent); color: #fff; filter: brightness(.93); }
@@ -14,18 +24,15 @@
 .cal2-drop > summary { cursor: pointer; list-style: none; border: 1px solid var(--line-2); border-radius: var(--bs-border-radius); padding: .28rem .7rem; background: var(--surface); white-space: nowrap; font-size: .9rem; }
 .cal2-drop > summary::-webkit-details-marker { display: none; }
 .cal2-drop > summary::after { content: " \25BE"; color: var(--ink-2); }
-.cal2-more > summary { font-weight: 700; padding: .28rem .6rem; }
 .cal2-drop > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.cal2-more > summary::after { content: ""; }
 .cal2-dropbox { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; width: 22rem; display: grid; gap: .5rem; background: var(--surface); border: 1px solid var(--line-2); border-radius: 8px; padding: .6rem; box-shadow: 0 6px 20px rgba(0,0,0,.15); }
 .cal2-dropbox p { margin: 0; }
-.cal2-menu { left: auto; right: 0; width: 26rem; justify-items: start; }
-.cal2-menu .cal2-legend { gap: .3rem .8rem; }
+.cal2-caret { font-size: .8em; opacity: .85; }
 /* On a phone every drop-down spans the screen under its button instead of running off an edge. */
 @media (max-width: 600px) {
   .cal2-drop { position: static; }
-  .cal2-dropbox, .cal2-menu { position: absolute; left: .5rem; right: .5rem; top: auto; width: auto; margin-top: 4px; max-height: 70vh; overflow: auto; }
-  .cal2-toolbar { position: relative; }
+  .cal2-dropbox { position: absolute; left: .5rem; right: .5rem; top: auto; width: auto; margin-top: 4px; max-height: 70vh; overflow: auto; }
+  .cal2-toolbar, .cal2-tools { position: relative; }
 }
 .cal2-people { font-size: .9rem; gap: .4rem .7rem; padding: .35rem .6rem; background: var(--surface-2); border-radius: var(--bs-border-radius); }
 .cal2-people .cal2-seg button { padding: .2rem .7rem; }
@@ -207,7 +214,7 @@
 .cal2-banner.warn { background: var(--warn-soft); color: var(--warn); border: 1px solid var(--warn); }
 .cal2-banner.bad { background: #fbe4e2; color: #8a1c14; border: 1px solid #b3261e; }
 .cal2-banner.info { background: rgba(45,111,224,.12); border: 1px solid #2d6fe0; }
-.cal2-actions { display: flex; gap: .5rem; justify-content: flex-end; margin-top: .8rem; }
+.cal2-actions { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: flex-end; margin-top: .8rem; }
 .cal2-toast { position: fixed; bottom: 1.2rem; left: 50%; transform: translateX(-50%); z-index: 99; padding: .55rem 1rem; border-radius: 8px; max-width: 90vw; color: #fff; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
 .cal2-toast.ok { background: var(--ok); }
 .cal2-toast.bad { background: #b3261e; }
@@ -234,10 +241,12 @@
 /* Painting playing times (W-11) */
 .cal2-host.paintmode { cursor: crosshair; }
 .cal2-need { color: #b00020; font-weight: 600; }
-#cal2-publish { max-width: 38rem; }
+/* The Publish pop-up: a modal, centred on the screen, scrolling inside when it is taller. */
+#cal2-publish { max-width: 38rem; max-height: calc(100vh - 2rem); overflow: auto; box-shadow: 0 12px 40px rgba(0,0,0,.3); }
+#cal2-publish h3 { font-size: 1.15rem; margin: 0 0 .5rem; }
 .cal2-pubrow { display: flex; align-items: center; gap: .5rem; margin: .25rem 0; }
-.cal2-pubname { flex: 0 0 5rem; font-size: .8rem; }
-.cal2-pubtrack { position: relative; flex: 1; height: 1.6rem; background: #f1f1f1; border-radius: 3px; }
+.cal2-pubname { flex: 0 0 5rem; font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal2-pubtrack { position: relative; flex: 1; min-width: 0; height: 1.6rem; background: #f1f1f1; border-radius: 3px; overflow: hidden; }
 .cal2-pubm { position: absolute; top: 2px; bottom: 2px; background: #cfd8e3; border-radius: 2px; font-size: .7rem; overflow: hidden; padding: 0 2px; }
 .cal2-pubm.hot { background: #d9534f; color: #fff; outline: 2px solid #8a1f1b; }
 
@@ -310,6 +319,7 @@
 .item-side { flex: 1 1 360px; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .item-actions { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding-top: 4px; }
 .item-page .panel { margin: 0; }
+.item-page { max-width: 64rem; }
 .item-card .panel-title { text-transform: uppercase; letter-spacing: .05em; font-size: 12px; margin: 0; }
 .item-more > summary .text-muted { margin-right: auto; }
 .item-more:not([open]) > summary { border-bottom: 0; }

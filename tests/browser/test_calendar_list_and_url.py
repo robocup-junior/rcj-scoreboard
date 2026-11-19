@@ -27,9 +27,9 @@ def at(tournament, day, hour, minute=0):
     )
 
 
-def day_tab(page, tournament, day):
+def pick_day(page, tournament, day):
     date = tournament.start_date + dt.timedelta(days=day)
-    return page.get_by_role("button", name=f"{date:%a} {date.day} {date:%b}", exact=True)
+    page.locator("[data-day-select]").select_option(date.isoformat())
 
 
 def query_of(page):
@@ -72,7 +72,7 @@ def test_referee_calendar_keeps_repeated_filters_when_the_view_changes(host_page
     assert {key: found.get(key) for key in expected} == expected
     assert "q" in expected or "q" not in found
 
-    day_tab(page, t, 1).click()
+    pick_day(page, t, 1)
     expect(page).to_have_url(re.compile(r"[?&]day="))
     found = query_of(page)
     assert {key: found.get(key) for key in expected} == expected
@@ -124,7 +124,7 @@ def test_list_day_tab_shows_only_that_day_and_whole_tournament_shows_every_day(
     for row in rows(1):
         expect(row).to_be_hidden()
 
-    day_tab(page, t, day).click()
+    pick_day(page, t, day)
     other = 1 - day
     expect(section(day)).to_be_visible()
     expect(section(other)).to_be_hidden()
@@ -134,7 +134,7 @@ def test_list_day_tab_shows_only_that_day_and_whole_tournament_shows_every_day(
     for row in rows(other):
         expect(row).to_be_hidden()
 
-    page.get_by_role("button", name="Whole tournament", exact=True).click()
+    page.locator("[data-day-select]").select_option("tour")
     for d in (0, 1, 2):
         expect(section(d)).to_be_visible()
     for d in (0, 1):

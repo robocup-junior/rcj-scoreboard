@@ -1,6 +1,6 @@
-"""The calendar's publish pop-up (MAIL-C a) publishes what it previewed: the selection may
-change while the pop-up is open (it is not modal), and confirming still publishes the items
-the preview listed. A ``?publish=`` link opens the pop-up, also for a cancelled item."""
+"""The calendar's publish pop-up (MAIL-C a) publishes what it previewed: should the selection
+change while the (modal) pop-up is open, confirming still publishes the items the preview
+listed. A ``?publish=`` link opens the pop-up, also for a cancelled item."""
 
 import datetime as dt
 import time
@@ -49,9 +49,9 @@ def test_confirming_publishes_what_the_preview_showed_not_the_new_selection(host
     expect(popup).to_contain_text("Publish 1 change")
     expect(popup).to_contain_text("Briefing A")
 
-    # The pop-up is not modal: the selection changes to B before the confirmation.
-    box(a).uncheck()
-    box(b).check()
+    # The selection changes to B under the (modal) pop-up before the confirmation.
+    box(a).evaluate("e => e.click()")
+    box(b).evaluate("e => e.click()")
     expect(page.locator("[data-sel-count]")).to_have_text("1 selected")
     popup.locator('[data-pub-notice="none"]').click()
 

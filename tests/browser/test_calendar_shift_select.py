@@ -87,7 +87,7 @@ def test_shift_click_across_two_days_in_the_whole_tournament_view(
     right = place(smoke, tables["B"], 1, 10)  # day 2, right of y: outside
     left = place(smoke, tables["A"], 0, 10)  # day 1, left of x: outside
     page.goto(f"/t/{t.slug}/calendar/")
-    page.get_by_role("button", name="Whole tournament", exact=True).click()
+    page.locator("[data-day-select]").select_option("tour")
 
     first, second = (x, y) if anchor_first else (y, x)
     card(page, first).click()

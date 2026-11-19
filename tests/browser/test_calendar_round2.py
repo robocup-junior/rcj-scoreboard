@@ -53,8 +53,8 @@ def test_league_pick_list_and_show_by_change_the_page_in_place(host_page, smoke)
     # Show by Team comes from the server (the data endpoint), still in place.
     page.locator("[data-league-summary]").click()  # close the drop-down
     page.locator('[data-view-btn="calendar"]').click()
-    page.locator('[data-by-btn="team"]').click()
-    expect(page.locator('[data-by-btn="team"]')).to_have_attribute("aria-pressed", "true")
+    page.locator("[data-by-select]").select_option("team")
+    expect(page.locator("[data-by-select]")).to_have_value("team")
     expect(page).to_have_url(re.compile(r"by=team"))
     assert page.evaluate("window.__noReload") == 1
 
