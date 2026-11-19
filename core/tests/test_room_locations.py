@@ -198,41 +198,35 @@ def test_a_band_without_a_location_covers_the_groups_of_its_leagues(
     assert {columns[t] for t in lunch["tables"]} == banded
 
 
-# --- Rooms and other locations on the tournament Fields page ---------------------------------
+# --- Rooms and other locations on the Fields & rooms page --------------------------------
 
 
 def _locations_post(client, tournament, location, **data):
-    url = reverse("tournament:location_all", kwargs={"slug": tournament.slug, "pk": location.pk})
-    return client.post(url, data, follow=True)
+    return client.post(_url("locations", tournament), {"pk": location.pk, **data}, follow=True)
 
 
 def test_the_fields_page_renames_and_deletes_rooms(host_client, tournament):
     room = FieldFactory(tournament=tournament, group="room", name="Rom B", short_name="Rom B")
     other = FieldFactory(tournament=tournament, group="other", name="Stage", short_name="Stage")
-    page = host_client.get(_url("field_list_all", tournament)).content.decode()
-    assert "Rooms and other locations" in page and "Rom B" in page and "Stage" in page
+    page = host_client.get(_url("locations", tournament))
+    names = {loc["name"] for loc in page.context["panel_data"]["locations"]}
+    assert {"Rom B", "Stage"} <= names
 
-    renamed = _locations_post(host_client, tournament, room, action="rename", name=" Room  B ")
-    assert "Renamed Rom B to Room B." in renamed.content.decode()
+    renamed = _locations_post(host_client, tournament, room, action="save", name=" Room  B ")
+    assert "Saved Room B." in renamed.content.decode()
     room.refresh_from_db()
     assert room.name == "Room B"
-    taken = _locations_post(host_client, tournament, room, action="rename", name="stage")
-    assert "already in use" in taken.content.decode()
+    taken = _locations_post(host_client, tournament, room, action="save", name="stage")
+    assert "already in use" in taken.context["panel_data"]["panel"]["error"]
     room.refresh_from_db()
     assert room.name == "Room B"
 
     assert _add(host_client, tournament, tables=[room.pk]).status_code == 302
     kept = _locations_post(host_client, tournament, room, action="delete")
-    assert "Room B is not deleted: it is used by 1 calendar item." in kept.content.decode()
+    assert "Room B is not deleted: it is used by 1 calendar item (Interview)." in (
+        kept.content.decode()
+    )
     assert Field.objects.filter(pk=room.pk).exists()
     gone = _locations_post(host_client, tournament, other, action="delete")
     assert "Deleted Stage." in gone.content.decode()
     assert not Field.objects.filter(pk=other.pk).exists()
-
-
-def test_a_soccer_field_is_not_renamed_through_the_locations_route(host_client, tournament):
-    pitch = FieldFactory(tournament=tournament, name="Pitch")
-    response = _locations_post(host_client, tournament, pitch, action="rename", name="X")
-    assert response.status_code == 404
-    pitch.refresh_from_db()
-    assert pitch.name == "Pitch"

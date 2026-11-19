@@ -148,11 +148,6 @@ def test_archived_tournaments_cannot_be_painted(host_client, tournament, table):
     assert windows(table) == [(T(9), T(10))]
 
 
-def test_the_field_page_links_to_the_calendar_on_that_table(host_client, tournament, table):
-    url = reverse("tournament:field_detail_all", kwargs={"slug": tournament.slug, "pk": table.pk})
-    assert f"?tables={table.pk}" in host_client.get(url).content.decode()
-
-
 def test_the_calendar_page_shows_only_the_asked_for_table_in_hours_mode(
     host_client, tournament, table
 ):

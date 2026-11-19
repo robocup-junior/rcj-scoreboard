@@ -46,13 +46,13 @@ def test_non_staff_see_no_admin_sidebar(client_for, public_t, role):
 @pytest.mark.parametrize("role", ["host", "soccer.committee", "soccer.scorekeeper"])
 def test_staff_see_the_sidebar(client_for, public_t, role):
     body = _sidebar(_dash(client_for(role), public_t))
-    assert ">Teams<" in body and ">Fields<" in body
+    assert ">Teams<" in body and ">Fields &amp; rooms<" in body
 
 
 @pytest.mark.parametrize(
     "role,visible",
     [
-        ("anon", True),
+        ("anon", False),
         ("viewer", False),
         ("referee", False),
         ("host", True),
@@ -60,16 +60,16 @@ def test_staff_see_the_sidebar(client_for, public_t, role):
         ("soccer.scorekeeper", True),
     ],
 )
-def test_dashboard_fields_button_for_visitors_and_staff_only(client_for, public_t, role, visible):
+def test_dashboard_fields_button_for_who_sees_the_schedule(client_for, public_t, role, visible):
+    """The Fields & rooms page is a calendar of the venue: it needs ``schedule.view``."""
     caller = client_for(role)
     body = _dash(caller, public_t)
     header = re.search(r'<div class="main-head-actions">(.*?)</div>', body, re.S)
     assert header is not None
-    fields_url = reverse("tournament:field_list_all", kwargs={"slug": public_t.slug})
-    assert (f'href="{fields_url}">Fields</a>' in header.group(1)) is visible
+    fields_url = reverse("tournament:locations", kwargs={"slug": public_t.slug})
+    assert (f'href="{fields_url}">Fields &amp; rooms</a>' in header.group(1)) is visible
     if role == "anon":
         assert _sidebar(body) == ""
-        assert caller.get(fields_url).status_code == 200
 
 
 def test_sidebar_team_count_includes_every_league(client_for, public_t):

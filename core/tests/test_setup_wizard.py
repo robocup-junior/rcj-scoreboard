@@ -68,7 +68,7 @@ def test_the_old_addresses_redirect_into_the_wizard_steps(host_client, started):
     expected = {
         "setup_leagues": _url("league_select", started),
         "setup_days": _url("calendar", started),
-        "setup_venue": _url("field_list_all", started),
+        "setup_venue": _url("locations", started),
         "setup_plans": _url("stage_series", started),
         "setup_people": _url("staff_roles", started),
         "setup_review": _url("dashboard", started) + "#todo",
@@ -210,7 +210,7 @@ def test_continue_walks_the_settings_page_of_each_league_in_turn(host_client, st
     assert response["Location"] == _url("league_edit", started, abbrev="SV")
     assert "lset" not in _fresh(started).setup_wizard["steps"]
     response = _move(host_client, started, "continue", step="lset", league="SV")
-    assert response["Location"] == _url("field_list_all", started)
+    assert response["Location"] == _url("locations", started)
     assert _fresh(started).setup_wizard["steps"]["lset"] == "done"
 
 

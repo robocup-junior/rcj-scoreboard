@@ -20,7 +20,7 @@ def _get(client, name, tournament, **kwargs):
     ("name", "kwargs"),
     [
         ("edit", {}),
-        ("field_list_all", {}),
+        ("locations", {}),
         ("referee_list", {}),
         ("calendar", {}),
         ("league_create", {}),

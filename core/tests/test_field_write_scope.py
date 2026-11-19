@@ -66,7 +66,9 @@ def _field(tournament, *leagues, name="Table 1", group="soccer"):
 
 def _save(client, field, *leagues, **extra):
     data = {"action": "save", "pk": field.pk, "name": field.name, "table_type": "1v1"}
-    return client.post(_page(field.tournament), {**data, "leagues": [lg.pk for lg in leagues], **extra})
+    return client.post(
+        _page(field.tournament), {**data, "leagues": [lg.pk for lg in leagues], **extra}
+    )
 
 
 def _locations(client, tournament):
@@ -149,7 +151,9 @@ def test_add_cannot_take_a_foreign_league_but_can_take_its_own(
     soccer_client, tournament, soccer_league, rescue_league
 ):
     add = {"action": "add", "group": "soccer", "table_type": "1v1", "prefix": "Table", "count": "1"}
-    response = soccer_client.post(_page(tournament), {**add, "leagues": [soccer_league.pk, rescue_league.pk]})
+    response = soccer_client.post(
+        _page(tournament), {**add, "leagues": [soccer_league.pk, rescue_league.pk]}
+    )
     assert response.status_code == 400
     assert response.context["panel_data"]["panel"]["error"] == "Pick only leagues you manage."
     assert not Field.objects.filter(tournament=tournament).exists()

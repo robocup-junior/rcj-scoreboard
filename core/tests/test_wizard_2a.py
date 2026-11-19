@@ -33,58 +33,42 @@ def _at(tournament, step):
 # -- Fields and tables ------------------------------------------------------------------------
 
 
-def test_the_fields_page_shows_the_names_editor_with_the_existing_fields(host_client, started):
+def test_the_fields_page_shows_the_existing_fields_in_the_wizard(host_client, started):
     FieldFactory(tournament=started, name="Table 1", short_name="T1")
     FieldFactory(tournament=started, name="Table 2", short_name="T2")
     _at(started, "tables")
-    html = host_client.get(_url("field_list_all", started)).content.decode()
-    assert "data-field-names" in html and 'value="Table 1"' in html and 'value="Table 2"' in html
-    assert 'value="Table"' in html  # an existing prefix is prefilled for the next batch
-    assert "data-wizard-bar" in html
+    page = host_client.get(_url("locations", started))
+    names = {loc["name"] for loc in page.context["panel_data"]["locations"]}
+    assert {"Table 1", "Table 2"} <= names
+    assert "data-wizard-bar" in page.content.decode()
 
 
-def test_the_editor_is_the_same_component_inside_and_outside_the_wizard(host_client, started):
+def test_the_panel_is_the_same_component_inside_and_outside_the_wizard(host_client, started):
     FieldFactory(tournament=started, name="Table 1", short_name="T1")
     wizard.close(started)
-    plain = host_client.get(_url("field_list_all", started)).content.decode()
+    plain = host_client.get(_url("locations", started)).content.decode()
     _at(started, "tables")
-    inside = host_client.get(_url("field_list_all", started)).content.decode()
+    inside = host_client.get(_url("locations", started)).content.decode()
     assert "data-wizard-bar" not in plain and "data-wizard-bar" in inside
 
-    def editor(html):
+    def panel(html):
         html = re.sub(r'name="csrfmiddlewaretoken" value="[^"]+"', "", html)
-        return html[
-            html.index("data-field-names") : html.index(
-                "</section>", html.index("data-field-names")
-            )
-        ]
+        start = html.index("data-loc-panel")
+        return html[start : html.index("</aside>", start)]
 
-    assert editor(plain) == editor(inside)
+    assert panel(plain) == panel(inside)
 
 
-def test_the_fields_list_comes_before_the_editor(host_client, started):
+def test_the_calendar_comes_before_the_panel(host_client, started):
     FieldFactory(tournament=started, name="Table 1", short_name="T1")
-    html = host_client.get(_url("field_list_all", started)).content.decode()
-    assert html.index('id="fields-list"') < html.index("<table") < html.index("data-field-names")
-    # The Add fields form sits below the list, and the Hours calendar under that (FIELDS-2).
-    assert html.index("data-field-names") < html.index("data-add-fields") < html.index("cal-app")
+    html = host_client.get(_url("locations", started)).content.decode()
+    assert html.index("cal-app") < html.index("data-loc-panel")
 
 
 def test_the_service_numbers_on_from_the_highest_in_use(started):
     FieldFactory(tournament=started, name="Table 9", short_name="T9")
     assert field_setup.numbered_names(started, "Table", 2) == ["Table 10", "Table 11"]
-    assert field_setup.numbered_names(started, "Table", 2, pending=["Table 12"]) == [
-        "Table 13",
-        "Table 14",
-    ]
-    assert field_setup.existing_prefix(started) == "Table"
     assert field_setup.derive_short_name("Court 12") == "C12"
-
-
-def test_names_editor_access(client_for, tournament):
-    url = _url("field_names_all", tournament)
-    assert_access(client_for, url, method="post", anon=404, viewer=403, scorer=403, host=302)
-    assert client_for("host").get(url).status_code == 302
 
 
 # -- Teams --------------------------------------------------------------------------------------
@@ -279,7 +263,7 @@ def test_the_stages_step_goes_to_the_series_page(started):
 
 def test_skip_asks_before_leaving_a_page_with_unsaved_changes(host_client, started):
     _at(started, "tables")
-    html = host_client.get(_url("field_list_all", started)).content.decode()
+    html = host_client.get(_url("locations", started)).content.decode()
     at = html.index('value="skip"')
     skip = html[html.rindex("<form", 0, at) : at]
     assert "data-wizard-guard" in skip and "data-wizard-skip" in skip
@@ -372,7 +356,7 @@ def test_a_change_builds_on_the_stored_state_not_a_stale_copy(started):
 def test_close_is_guarded_and_every_move_names_its_save_button(host_client, started):
     # V5-21 (and the save-every-form script of V5-20).
     _at(started, "tables")
-    html = host_client.get(_url("field_list_all", started)).content.decode()
+    html = host_client.get(_url("locations", started)).content.decode()
     bar = html[html.index("data-wizard-bar") : html.index("<dialog")]
     for action, label in (
         ("back", "Save and go back"),

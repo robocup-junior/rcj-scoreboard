@@ -1,7 +1,5 @@
 """Field types are editable rows (LF-01, TP-10, TP-11, DW7-L37)."""
 
-import re
-
 import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
@@ -93,10 +91,12 @@ def test_the_views_gate_edit_and_delete_through_the_red_page(host_client, tourna
     assert not FieldType.objects.filter(pk=row.pk).exists()
 
 
-def test_a_field_form_offers_the_tournament_types(host_client, tournament):
+def test_the_panel_offers_the_tournament_types(host_client, tournament):
     field_types.add_type(tournament, "Rescue line arena")
-    html = host_client.get(_url("field_create_all", tournament)).content.decode()
-    assert 'value="rescue-line-arena"' in html and "Rescue line arena" in html
+    page = host_client.get(_url("locations", tournament))
+    assert ("rescue-line-arena", "Rescue line arena") in page.context["panel_data"]["types"][
+        "soccer"
+    ]
 
 
 def test_a_standard_league_brings_back_a_deleted_standard_type(tournament):
@@ -123,20 +123,25 @@ def _rescue_league(tournament, abbrev, subleague):
     return league
 
 
-def _create(client, league, data):
-    url = reverse(
-        "tournament:field_create", kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev}
-    )
-    return client.get(url), client.post(url, {"scope": "listed", "leagues": [league.pk], **data})
+def _add(client, league, code, prefix="Field"):
+    """The panel ("+ Add fields") of the Fields & rooms page and one new field of ``code``."""
+    url = _url("locations", league.tournament)
+    data = {
+        "action": "add",
+        "group": Field.group_for(league),
+        "table_type": code,
+        "prefix": prefix,
+        "count": "1",
+        "leagues": [league.pk],
+    }
+    return client.get(url), client.post(url, data)
 
 
 @pytest.mark.parametrize("code", ["1v1", "2v2", "other"])
 def test_a_soccer_league_creates_fields_of_each_soccer_type(host_client, league, code):
-    page, response = _create(
-        host_client, league, {"name": "Field 1", "short_name": "F1", "table_type": code}
-    )
-    html = page.content.decode()
-    assert "Soccer 1v1" in html and 'value="line"' not in html
+    page, response = _add(host_client, league, code)
+    soccer = dict(page.context["panel_data"]["types"]["soccer"])
+    assert soccer["1v1"] == "Soccer 1v1" and "line" not in soccer
     assert response.status_code == 302
     assert Field.objects.get(name="Field 1").table_type == code
 
@@ -144,27 +149,20 @@ def test_a_soccer_league_creates_fields_of_each_soccer_type(host_client, league,
 @pytest.mark.parametrize("code", ["line", "maze"])
 def test_a_rescue_league_creates_fields_of_each_rescue_type(host_client, tournament, code):
     league = _rescue_league(tournament, "RL", "line")
-    page, response = _create(
-        host_client, league, {"name": "Arena A", "short_name": "A", "table_type": code}
-    )
-    html = page.content.decode()
-    assert 'value="maze"' in html and 'value="1v1"' not in html and 'value="other"' not in html
+    page, response = _add(host_client, league, code, prefix="Arena")
+    rescue = dict(page.context["panel_data"]["types"]["rescue"])
+    assert "maze" in rescue and "1v1" not in rescue and "other" not in rescue
     assert response.status_code == 302
-    field = Field.objects.get(name="Arena A")
+    field = Field.objects.get(name="Arena 1")
     assert (field.group, field.table_type) == ("rescue", code)
 
 
-def test_a_rescue_field_starts_as_its_leagues_discipline_and_refuses_soccer_types(
-    host_client, tournament
-):
+def test_a_rescue_field_refuses_soccer_types(host_client, tournament):
     league = _rescue_league(tournament, "RM", "maze_entry")
-    page, refused = _create(
-        host_client, league, {"name": "Arena B", "short_name": "B", "table_type": "1v1"}
-    )
-    assert re.search(r'value="maze"[^>]*checked', page.content.decode())
-    assert refused.status_code == 400 and not Field.objects.filter(name="Arena B").exists()
-    _page, made = _create(host_client, league, {"name": "Arena B", "short_name": "B"})
-    assert made.status_code == 302 and Field.objects.get(name="Arena B").table_type == "maze"
+    _page, refused = _add(host_client, league, "1v1", prefix="Arena")
+    assert refused.status_code == 400 and not Field.objects.filter(name="Arena 1").exists()
+    _page, made = _add(host_client, league, "maze", prefix="Arena")
+    assert made.status_code == 302 and Field.objects.get(name="Arena 1").table_type == "maze"
 
 
 def test_rooms_have_no_type(tournament):
@@ -201,9 +199,19 @@ def test_a_rescue_field_falls_back_to_the_first_rescue_type(tournament):
     assert field.table_type == "maze"
 
 
-def test_a_rescue_field_form_names_the_rescue_types_when_refusing(host_client, tournament):
+def test_a_rescue_field_save_names_the_rescue_types_when_refusing(host_client, tournament):
     league = _rescue_league(tournament, "RX", "line")
-    _page, refused = _create(
-        host_client, league, {"name": "Arena C", "short_name": "C", "table_type": "2v2"}
+    field = FieldFactory(tournament=tournament, name="Arena C", group=Field.Group.RESCUE)
+    refused = host_client.post(
+        _url("locations", tournament),
+        {
+            "action": "save",
+            "pk": field.pk,
+            "name": "Arena C",
+            "table_type": "2v2",
+            "leagues": [league.pk],
+        },
     )
-    assert "Choose one of the rescue field types: Line, Maze." in refused.content.decode()
+    assert refused.status_code == 400
+    error = refused.context["panel_data"]["panel"]["error"]
+    assert "Choose one of the rescue field types: Line, Maze." in error

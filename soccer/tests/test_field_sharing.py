@@ -154,8 +154,12 @@ def test_the_refusal_survives_a_corrupt_stored_timezone(tournament, league, vis,
     table = Field.objects.get(pk=table.pk)
 
     form = FieldForm(
-        {"name": table.name, "short_name": table.short_name, "scope": "listed",
-         "leagues": [league.pk]},
+        {
+            "name": table.name,
+            "short_name": table.short_name,
+            "scope": "listed",
+            "leagues": [league.pk],
+        },
         instance=table,
         tournament=table.tournament,
     )
@@ -218,7 +222,12 @@ def test_only_field_managers_may_share_a_field(client_for, tournament, league, v
     url = _page(tournament)
     # Readers of the schedule reach the page, but their save is refused with a message.
     assert_access(
-        client_for, url, method="post", data=_data(table, league, vis), anon=404, viewer=403,
+        client_for,
+        url,
+        method="post",
+        data=_data(table, league, vis),
+        anon=404,
+        viewer=403,
         scorer=302,
     )
     assert list(table.leagues.all()) == [league]

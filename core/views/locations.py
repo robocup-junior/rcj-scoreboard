@@ -179,9 +179,7 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
         page["page_state"]["show"] = show
         shown = {t["id"] for t in data["tables"]}
         fields = [
-            f
-            for f in Field.for_items(self.tournament).prefetch_related("leagues")
-            if f.pk in shown
+            f for f in Field.for_items(self.tournament).prefetch_related("leagues") if f.pk in shown
         ]
         field_types.attach_labels(fields)
         hours = TournamentHours(self.tournament, fields)
@@ -271,7 +269,7 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
         post = request.POST
         leagues = post.getlist("leagues")
         data = {
-            "name": post.get("name", ""),
+            "name": " ".join(post.get("name", "").split()),
             "short_name": post.get("short_name", "") or location.short_name,
             "table_type": post.get("table_type", ""),
             "feature_table": post.get("feature_table", ""),
@@ -285,11 +283,16 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
             tournament=self.tournament,
             writable_leagues=self.writable_leagues(),
         )
+        # Names differ by more than case (a room "Stage" and a "stage" would be one place).
+        taken = Field.objects.filter(tournament=self.tournament, name__iexact=data["name"])
         if form.is_valid():
-            try:
-                form.save()
-            except IntegrityError:
-                form.add_error("name", "This name is already in use in this tournament.")
+            if taken.exclude(pk=location.pk).exists():
+                form.add_error("name", f"{data['name']!r} is already in use; pick another name.")
+            else:
+                try:
+                    form.save()
+                except IntegrityError:
+                    form.add_error("name", "This name is already in use in this tournament.")
         if form.errors:
             text = " ".join(str(m) for errors in form.errors.values() for m in errors)
             values = {k: v for k, v in data.items() if k != "scope"}
@@ -388,6 +391,7 @@ class OldFieldsPageView(CapabilityRequiredMixin, View):
 
     required_caps = Cap.SCHEDULE_VIEW
     sport = None  # rescue's old page passes "rescue"
+    http_method_names = ["get", "head", "options"]
 
     def get(self, request, slug, pk=None, abbrev=None):
         query = QueryDict(mutable=True)
@@ -401,5 +405,3 @@ class OldFieldsPageView(CapabilityRequiredMixin, View):
             query["location"] = pk
         url = reverse("tournament:locations", kwargs={"slug": slug})
         return redirect(f"{url}?{query.urlencode()}" if query else url)
-
-    post = get

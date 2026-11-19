@@ -25,6 +25,10 @@ def _rescue_stage(tournament):
     return StageFactory(league=_rescue_league(tournament), league_app="rescue", stage_type="line")
 
 
+def _panel(client, tournament, data):
+    return client.post(reverse("tournament:locations", kwargs={"slug": tournament.slug}), data)
+
+
 @pytest.mark.parametrize(
     ("name", "short"),
     [("Line A", "Line A"), ("Maze arena by the main stage", "Maze arena by the ma")],
@@ -33,46 +37,52 @@ def test_a_rescue_field_without_a_number_is_a_column_under_rescue_fields(
     host_client, tournament, name, short
 ):
     _rescue_stage(tournament)
-    response = host_client.post(
-        reverse("rescue:fields", kwargs={"slug": tournament.slug}), {"name": name}
+    field = RescueFieldFactory(tournament=tournament, name="Line 1", short_name="L1")
+    response = _panel(
+        host_client,
+        tournament,
+        {"action": "save", "pk": field.pk, "name": name, "short_name": short, "table_type": "line"},
     )
     assert response.status_code == 302
 
-    page = host_client.get(reverse("rescue:fields", kwargs={"slug": tournament.slug}))
-    assert name in page.content.decode()
     column = next(t for t in _calendar_data(host_client, tournament)["tables"] if t["name"] == name)
     assert (column["groupLabel"], column["short"]) == ("Rescue fields", short)
 
 
 @pytest.mark.parametrize(("name", "short"), [("Main", "M"), ("Centre court", "CC")])
 def test_a_soccer_field_still_needs_a_number(host_client, tournament, league, name, short):
-    url = reverse(
-        "tournament:field_create", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}
+    field = FieldFactory(tournament=tournament, name="Field 1", short_name="F1")
+    response = _panel(
+        host_client,
+        tournament,
+        {"action": "save", "pk": field.pk, "name": name, "short_name": short, "table_type": "1v1"},
     )
-    response = host_client.post(url, {"name": name, "short_name": short, "scope": "any"})
     assert response.status_code == 400
-    assert "Field name must contain a number." in response.content.decode()
-    assert "Field short name must contain a number." in response.content.decode()
-    assert not tournament.fields.exists()
+    error = response.context["panel_data"]["panel"]["error"]
+    assert "Field name must contain a number." in error
+    assert "Field short name must contain a number." in error
+    field.refresh_from_db()
+    assert field.name == "Field 1"
 
 
 @pytest.mark.parametrize("sport", ["soccer", "rescue"])
-def test_a_league_fields_page_makes_locations_of_its_own_kind(host_client, tournament, sport):
+def test_adding_in_a_sports_group_makes_locations_of_its_own_kind(host_client, tournament, sport):
     league = LeagueFactory(tournament=tournament, abbrev="LG", league_type=sport)
-    kwargs = {"slug": tournament.slug, "abbrev": league.abbrev}
-    response = host_client.post(
-        reverse("tournament:field_create", kwargs=kwargs),
-        {"name": "Arena", "short_name": "AR", "scope": "any"},
+    code = "1v1" if sport == "soccer" else "line"
+    response = _panel(
+        host_client,
+        tournament,
+        {
+            "action": "add",
+            "group": sport,
+            "table_type": code,
+            "prefix": "Arena",
+            "count": "1",
+            "leagues": [league.pk],
+        },
     )
-    listed = host_client.get(reverse("tournament:field_list", kwargs=kwargs)).content.decode()
-    if sport == "soccer":
-        assert response.status_code == 400
-        assert "Field name must contain a number." in response.content.decode()
-        assert not tournament.fields.exists()
-    else:
-        assert response.status_code == 302
-        assert tournament.fields.get(name="Arena").group == "rescue"
-        assert "Arena" in listed
+    assert response.status_code == 302
+    assert tournament.fields.get(name="Arena 1").group == sport
 
 
 def test_a_run_sits_on_its_rescue_field_not_on_a_soccer_table_with_the_same_id(
@@ -80,8 +90,7 @@ def test_a_run_sits_on_its_rescue_field_not_on_a_soccer_table_with_the_same_id(
 ):
     soccer_table = FieldFactory(tournament=tournament, name="Field 1")
     stage = _rescue_stage(tournament)
-    host_client.post(reverse("rescue:fields", kwargs={"slug": tournament.slug}), {"name": "Line A"})
-    line_a = tournament.fields.get(name="Line A")
+    line_a = RescueFieldFactory(tournament=tournament, name="Line A")
     start = datetime.datetime.combine(
         tournament.start_date, datetime.time(10), tzinfo=tournament_tz(tournament)
     )

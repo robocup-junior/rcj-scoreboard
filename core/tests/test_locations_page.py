@@ -54,7 +54,9 @@ def _save(client, field, *leagues, **values):
     return client.post(_page(field.tournament), data)
 
 
-def test_the_rescue_entry_adds_three_numbered_line_fields(rescue_committee, tournament, rescue_league):
+def test_the_rescue_entry_adds_three_numbered_line_fields(
+    rescue_committee, tournament, rescue_league
+):
     page = rescue_committee.get(_page(tournament, sport="rescue"))
     assert page.status_code == 200
     assert page.context["show"] == "rescue"
@@ -86,8 +88,14 @@ def test_the_rescue_entry_adds_three_numbered_line_fields(rescue_committee, tour
     # A second batch numbers on.
     rescue_committee.post(
         _page(tournament),
-        {"action": "add", "group": "rescue", "table_type": "line", "prefix": "Line", "count": "1",
-         "leagues": [rescue_league.pk]},
+        {
+            "action": "add",
+            "group": "rescue",
+            "table_type": "line",
+            "prefix": "Line",
+            "count": "1",
+            "leagues": [rescue_league.pk],
+        },
     )
     assert Field.objects.filter(name="Line 4").exists()
 
@@ -98,8 +106,14 @@ def test_a_committee_adds_only_its_own_sports_fields_and_no_rooms(
     for group, table_type in (("soccer", "1v1"), ("room", "")):
         response = rescue_committee.post(
             _page(tournament),
-            {"action": "add", "group": group, "table_type": table_type, "prefix": "Field",
-             "count": "2", "leagues": [league.pk]},
+            {
+                "action": "add",
+                "group": group,
+                "table_type": table_type,
+                "prefix": "Field",
+                "count": "2",
+                "leagues": [league.pk],
+            },
         )
         assert response.status_code == 400
         assert response.context["panel_data"]["panel"]["error"].startswith("Choose what to add")
@@ -109,19 +123,33 @@ def test_a_committee_adds_only_its_own_sports_fields_and_no_rooms(
 def test_the_host_adds_rooms_without_a_type_or_leagues(host_client, tournament):
     response = host_client.post(
         _page(tournament),
-        {"action": "add", "group": "room", "table_type": "1v1", "prefix": "Interview room",
-         "count": "2"},
+        {
+            "action": "add",
+            "group": "room",
+            "table_type": "1v1",
+            "prefix": "Interview room",
+            "count": "2",
+        },
     )
     assert response.status_code == 302
     rooms = list(Field.objects.filter(group="room").order_by("name"))
-    assert [(r.name, r.table_type) for r in rooms] == [("Interview room 1", ""), ("Interview room 2", "")]
+    assert [(r.name, r.table_type) for r in rooms] == [
+        ("Interview room 1", ""),
+        ("Interview room 2", ""),
+    ]
 
 
 def test_a_refused_add_shows_the_panel_again_with_what_was_typed(host_client, tournament, league):
     response = host_client.post(
         _page(tournament),
-        {"action": "add", "group": "soccer", "table_type": "1v1", "prefix": "Field", "count": "0",
-         "leagues": [league.pk]},
+        {
+            "action": "add",
+            "group": "soccer",
+            "table_type": "1v1",
+            "prefix": "Field",
+            "count": "0",
+            "leagues": [league.pk],
+        },
     )
     assert response.status_code == 400
     panel = response.context["panel_data"]["panel"]
@@ -166,7 +194,9 @@ def test_deleting_an_unused_field_takes_its_hours_along(host_client, tournament,
     field = FieldFactory(tournament=tournament, name="Field 9")
     window = FieldAvailabilityFactory(field=field)
 
-    response = host_client.post(_page(tournament, sport="soccer"), {"action": "delete", "pk": field.pk, "sport": "soccer"})
+    response = host_client.post(
+        _page(tournament, sport="soccer"), {"action": "delete", "pk": field.pk, "sport": "soccer"}
+    )
 
     assert response.status_code == 302
     assert response.url == _page(tournament, sport="soccer")
@@ -186,7 +216,10 @@ def test_deleting_a_used_location_is_refused_and_names_what_uses_it(
     room = FieldFactory(tournament=tournament, name="Room 1", group="room")
     start = at(tournament, 12)
     lunch = TeamEvent.objects.create(
-        tournament=tournament, name="Lunch", kind="lunch", starts_at=start,
+        tournament=tournament,
+        name="Lunch",
+        kind="lunch",
+        starts_at=start,
         ends_at=start + datetime.timedelta(hours=1),
     )
     lunch.fields.set([room])
@@ -214,7 +247,10 @@ def test_the_calendar_shows_locations_and_venue_wide_items_only(host_client, tou
     start = at(tournament, 12)
     for name, kind in (("Lunch", "lunch"), ("Opening", "ceremony"), ("Team photo", "other")):
         event = TeamEvent.objects.create(
-            tournament=tournament, name=name, kind=kind, starts_at=start,
+            tournament=tournament,
+            name=name,
+            kind=kind,
+            starts_at=start,
             ends_at=start + datetime.timedelta(hours=1),
         )
         if name == "Team photo":
@@ -224,7 +260,10 @@ def test_the_calendar_shows_locations_and_venue_wide_items_only(host_client, tou
     data = page.context["data"]
     assert data["matches"] == [] and data["unplaced"] == [] and data["teams"] == []
     assert sorted(e["name"] for e in data["events"]) == ["Lunch", "Opening"]
-    assert {t["name"]: t["typeLine"] for t in data["tables"]} == {"Field 1": "1v1", "Room 1": "room"}
+    assert {t["name"]: t["typeLine"] for t in data["tables"]} == {
+        "Field 1": "1v1",
+        "Room 1": "room",
+    }
     assert room.pk in {t["id"] for t in data["tables"]}
     # A refresh asks for the same cut.
     refreshed = host_client.get(data["urls"]["data"]).json()
@@ -291,7 +330,9 @@ def test_the_old_fields_pages_open_the_new_page(host_client, tournament, league,
     assert response.url == _page(tournament) + query.format(pk=field.pk)
 
 
-def test_the_sidebar_and_the_sport_groups_link_the_page(host_client, tournament, league, rescue_league):
+def test_the_sidebar_and_the_sport_groups_link_the_page(
+    host_client, tournament, league, rescue_league
+):
     html = host_client.get(_page(tournament)).content.decode()
     assert f'href="{_page(tournament)}"' in html
     assert ">Fields &amp; rooms<" in html

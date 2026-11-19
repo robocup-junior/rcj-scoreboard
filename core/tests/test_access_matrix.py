@@ -348,6 +348,8 @@ CAPABILITIES = {
     # The old Fields pages redirect there, behind the same gate.
     "tournament:locations_old": CapabilityRule(Cap.SCHEDULE_VIEW, None),
     "rescue:fields_old": CapabilityRule(Cap.SCHEDULE_VIEW, None),
+    # The calendar grid's size, kept per user (a POST from the calendar page).
+    "tournament:calendar_grid_size": CapabilityRule(Cap.SCHEDULE_VIEW, None),
     "tournament:referee_create": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "soccer:referee_plan": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "soccer:referee_plan_preview": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),

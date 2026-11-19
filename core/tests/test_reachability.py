@@ -521,21 +521,6 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
         "W3-E9",
         "a signed-out visitor may open a referee's schedule; it is linked from the referee's page, which they cannot reach",
     ),
-    "tournament:field_detail_all": (
-        (
-            "viewer-private",
-            "viewer-public",
-            "referee-private",
-            "referee-public",
-            "foreign_admin-private",
-            "foreign_admin-public",
-            "assigned_referee-private",
-            "assigned_referee-public",
-        ),
-        "GAP-field_detail_all",
-        "",
-        "signed-in participants may open a field's page but have no Fields entry (GAP-field_detail_all, open)",
-    ),
     "tournament:setup_modules": (
         (
             "host-private",
