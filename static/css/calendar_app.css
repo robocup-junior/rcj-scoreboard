@@ -226,7 +226,7 @@
 .cal2-banner.warn { background: var(--warn-soft); color: var(--warn); border: 1px solid var(--warn); }
 .cal2-banner.bad { background: #fbe4e2; color: #8a1c14; border: 1px solid #b3261e; }
 .cal2-banner.info { background: rgba(45,111,224,.12); border: 1px solid #2d6fe0; }
-.cal2-actions { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: flex-end; margin-top: .8rem; }
+.cal2-actions { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: flex-start; margin-top: .8rem; }
 .cal2-toast { position: fixed; bottom: 1.2rem; left: 50%; transform: translateX(-50%); z-index: 99; padding: .55rem 1rem; border-radius: 8px; max-width: 90vw; color: #fff; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
 .cal2-toast.ok { background: var(--ok); }
 .cal2-toast.bad { background: #b3261e; }

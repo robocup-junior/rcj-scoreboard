@@ -167,10 +167,10 @@
       <ul class="cal2-small" data-pub-others></ul>
       <p class="cal2-small cal2-muted" data-pub-note></p>
       <div class="cal2-actions">
-        <button type="button" class="btn" data-pub-cancel>Cancel</button>
-        <button type="button" class="btn" data-pub-notice="none">Publish, don't notify</button>
-        <button type="button" class="btn" data-pub-notice="batch">Publish, wait for batching</button>
         <button type="button" class="btn btn-primary" data-pub-notice="now">Publish and notify now</button>
+        <button type="button" class="btn" data-pub-notice="batch">Publish, wait for batching</button>
+        <button type="button" class="btn" data-pub-notice="none">Publish, don't notify</button>
+        <button type="button" class="btn" data-pub-cancel>Cancel</button>
       </div>
     </form>
   </dialog>
@@ -185,8 +185,8 @@
       <p class="cal2-muted">The preview draws the shifted items on the calendar; nothing is saved until you apply it.</p>
       <p class="cal2-error" data-shift-error role="alert" hidden></p>
       <div class="cal2-actions">
-        <button type="button" class="btn" data-shift-no>Cancel</button>
         <button type="button" class="btn btn-primary" data-shift-go>Preview the shift</button>
+        <button type="button" class="btn" data-shift-no>Cancel</button>
       </div>
     </form>
   </dialog>
@@ -216,8 +216,8 @@
     <div class="cal2-actions">
       <button type="button" class="btn btn-primary" data-rem-do="replace">Replace reminders with these</button>
       <button type="button" class="btn" data-rem-do="add">Add these to the existing reminders</button>
-      <button type="button" class="btn btn-danger" data-rem-do="remove">Remove all reminders</button>
       <button type="button" class="btn" data-rem-close>Close</button>
+      <button type="button" class="btn btn-danger" data-rem-do="remove">Remove all reminders</button>
     </div>
     <p class="cal2-error" data-rem-error role="alert" hidden></p>
   </dialog>
