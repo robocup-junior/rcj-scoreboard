@@ -220,8 +220,20 @@ class TestFilters:
         assert self.shown(client, schedule_url(auckland, **params)) == set(self.CODES)
 
     def test_no_match_shows_empty_state(self, client, auckland, matches):
-        html = get_html(client, schedule_url(auckland, league="NOPE"))
+        html = get_html(client, schedule_url(auckland, league="VIS", date="2026-06-13"))
         assert "No matches match these filters." in html
+
+    def test_bar_counts_and_remembers_a_members_choice_only(
+        self, client, client_for, auckland, matches
+    ):
+        html = get_html(client, schedule_url(auckland, league="VIS"))
+        assert "2 of 4 matches" in html and "Clear filters" in html
+        assert self.shown(client, schedule_url(auckland)) == set(self.CODES)
+        viewer = client_for("viewer")
+        get_html(viewer, schedule_url(auckland, league="VIS"))
+        html = get_html(viewer, schedule_url(auckland))
+        assert "Showing your saved filter" in html
+        assert {code for code in self.CODES if code in html} == {"VIS-D1", "VIS-TBD"}
 
     def test_pick_lists_list_options_and_tick_the_active_ones(self, client, auckland, matches):
         url = schedule_url(auckland, league="VIS", date="2026-06-13", field=matches["f1"].pk)
@@ -234,7 +246,7 @@ class TestFilters:
 
         assert ticked("league", "VIS") and not ticked("league", auckland.leagues.first().abbrev)
         assert ticked("field", matches["f1"].pk) and not ticked("field", matches["f2"].pk)
-        assert re.search(r'<input type="date" name="date"[^>]*value="2026-06-13"', html)
+        assert re.search(r'<input[^>]*name="date"[^>]*value="2026-06-13"', html)
 
     def test_several_leagues_and_fields_combine(self, client, auckland, matches):
         f1, f2 = matches["f1"].pk, matches["f2"].pk

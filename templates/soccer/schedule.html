@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load tz picklist_tags %}
+{% load tz %}
 
 {% block title %}Schedule · {{ tournament.name }}{% endblock %}
 
@@ -11,9 +11,9 @@
 {# The active filters stay in the heading so a printed copy says what it covers. #}
 {% block tournament_heading %}
   {{ tournament.name }} · Schedule
-  {% for abbrev in filter_leagues %}<span class="lg-code">{{ abbrev }}</span>{% endfor %}
-  {% if filter_date %}<span class="text-muted">{{ filter_date|date:"D j M" }}</span>{% endif %}
-  {% for f in fields %}{% if f.pk in filter_field_ids %}<span class="text-muted">{{ f.name }}</span>{% endif %}{% endfor %}
+  {% for abbrev in filters.league %}<span class="lg-code">{{ abbrev }}</span>{% endfor %}
+  {% if filters.date %}<span class="text-muted">{{ filters.date|date:"D j M" }}</span>{% endif %}
+  {% for f in fields %}{% if f.pk in filters.field %}<span class="text-muted">{{ f.name }}</span>{% endif %}{% endfor %}
 {% endblock %}
 
 {% block tournament_actions %}
@@ -24,23 +24,9 @@
 {% endblock %}
 
 {% block tournament_content %}
-  <form method="get" class="schedule-filters d-print-none" role="search" aria-label="Filter the schedule" data-auto-submit>
-    <div class="inline-form">
-      <span class="text-muted">League</span>
-      {% picklist "league" league_pick selected=filter_leagues popover="Leagues" id="schedule-league" %}
-    </div>
-    <div class="inline-form">
-      <span class="text-muted">Field</span>
-      {% picklist "field" field_pick selected=filter_field_ids popover="Fields" id="schedule-field" %}
-    </div>
-    <label class="inline-form">
-      <span class="text-muted">Day</span>
-      <input type="date" name="date" class="form-control form-control-sm"
-             value="{% if filter_date %}{{ filter_date|date:'Y-m-d' }}{% endif %}">
-    </label>
-    <button type="submit" class="btn btn-sm">Filter</button>
-    {% if active_filters %}<a class="btn btn-sm btn-link" href="{% url 'soccer:schedule' slug=tournament.slug %}">Clear</a>{% endif %}
-  </form>
+  <div class="schedule-filters d-print-none">
+    {% include "_saved_filter_bar.html" with controls="soccer/_schedule_filter_controls.html" live=1 %}
+  </div>
 
   {% timezone display_tz %}
   {% for day, matches in day_groups %}
@@ -99,7 +85,7 @@
   {% empty %}
     <div class="panel">
       <div class="panel-empty">
-        {% if active_filters %}No matches match these filters.{% else %}No matches scheduled yet.{% endif %}
+        {% if filters %}No matches match these filters.{% else %}No matches scheduled yet.{% endif %}
       </div>
     </div>
   {% endfor %}

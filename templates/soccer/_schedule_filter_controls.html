@@ -1,0 +1,15 @@
+{# The filters of the public schedule, inside templates/_saved_filter_bar.html. Leagues go by abbreviation (?league=SO). #}
+{% load picklist_tags %}
+<div>
+  <label>League</label>
+  {% picklist "league" league_pick selected=filters.league popover="Leagues" id="fbar-league" %}
+</div>
+<div>
+  <label>Field</label>
+  {% picklist "field" field_pick selected=filters.field popover="Fields" id="fbar-field" %}
+</div>
+<div>
+  <label for="fbar-date">Day</label>
+  <input id="fbar-date" name="date" type="date" class="form-control form-control-sm{% if filters.date %} set{% endif %}"
+         value="{{ filters.date|date:'Y-m-d' }}">
+</div>
