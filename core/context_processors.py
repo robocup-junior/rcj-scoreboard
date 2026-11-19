@@ -74,8 +74,10 @@ def _shared_page_sport(request, match, league) -> str | None:
     """The sport of a documents, Cabinet, inspection or Fields & rooms page: its ``?sport=``, else
     the sport of the league its URL names (``league``, already found; a team folder: the team's
     league); None for a page about the whole tournament."""
+    # A resolver match may carry no view name (a namespace-only match): no shared view then.
+    view_name = getattr(match, "view_name", None)
     if match is None or (
-        match.namespace not in SHARED_NAMESPACES and match.view_name not in SHARED_VIEWS
+        match.namespace not in SHARED_NAMESPACES and view_name not in SHARED_VIEWS
     ):
         return None
     sport = request.GET.get("sport") or match.kwargs.get("sport")
