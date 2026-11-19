@@ -79,7 +79,7 @@ def test_the_edit_page_is_the_add_events_screen_with_one_item(host_client, tourn
     # No When block and no Day / Start / End form fields (the page's own Day and From-to inputs
     # write items_json); the small calendar, with the event itself hidden in it.
     assert (
-        "data-when" not in html and 'name="starts_at"' not in html and 'name="length"' not in html
+        "data-when>" not in html and 'name="starts_at"' not in html and 'name="length"' not in html
     )
     assert "data-item-day" in html and "data-item-from" in html and "data-item-to" in html
     assert html.count('id="cal-app"') == 1 and 'data-window="1"' in html

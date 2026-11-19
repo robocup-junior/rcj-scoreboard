@@ -19,7 +19,9 @@
   const root = document.getElementById('cal-app');
   if (!root || !root.dataset.window || !window.RCJCalendar) return;
   const cal = window.RCJCalendar;
-  const MARGIN = 90, COLUMNS = 4;
+  const MARGIN = 90, COLUMNS = 4, MIN_COLUMN = 64, GUTTER = 50;
+  // As many columns as fit the box (never fewer than the item's own): no column is cut off.
+  const fits = () => Math.max(1, Math.floor(((root.querySelector('[data-calendar-host]') || root).clientWidth - GUTTER) / MIN_COLUMN));
   const caption = root.querySelector('[data-mini-caption]');
   const pad = (n) => String(n).padStart(2, '0');
   const hhmm = (m) => pad(Math.floor(m / 60)) + ':' + pad(m % 60);
@@ -35,7 +37,7 @@
       const same = order.filter((id) => group[id] === group[own[0]]), at = same.indexOf(own[0]);
       const away = (id) => [Math.abs(same.indexOf(id) - at), same.indexOf(id) < at ? 1 : 0];
       const near = same.filter((id) => !held.has(id)).sort((a, b) => away(a)[0] - away(b)[0] || away(a)[1] - away(b)[1]);
-      const keep = new Set(own.concat(near.slice(0, Math.max(0, COLUMNS - own.length))));
+      const keep = new Set(own.concat(near.slice(0, Math.max(0, Math.min(COLUMNS, fits()) - own.length))));
       cols = order.filter((id) => keep.has(id));
     }
     const s = Math.min(...today.map((i) => i.start)), e = Math.max(...today.map((i) => i.end));

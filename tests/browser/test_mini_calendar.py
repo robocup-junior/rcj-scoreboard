@@ -40,16 +40,30 @@ def test_typing_the_time_moves_the_item_in_the_small_calendar(host_page, smoke, 
     expect(mini.locator("[data-mini-caption]")).to_contain_text("08:30–12:00")
     expect(mini.locator(".cal2-lh")).to_contain_text(["Main hall"])
 
-    page.locator("[data-item-to]").fill("14:30")
+    # From first: 14:00 is after To (10:30), so the page says so and Save does not send.
     page.locator("[data-item-from]").fill("14:00")
+    error = page.locator("[data-when-error]")
+    expect(error).to_have_text("From must be before To.")
+    page.get_by_role("button", name="Save", exact=True).click()
+    expect(error).to_be_visible()
+    assert "/edit/" in page.url
+    item.refresh_from_db()
+    assert item.starts_at.astimezone(zoneinfo.ZoneInfo(smoke.tournament.timezone)).hour == 10
+
+    page.locator("[data-item-to]").fill("14:30")
+    expect(error).to_be_hidden()
     expect(moving).to_contain_text("14:00-14:30")
     expect(mini.locator("[data-mini-caption]")).to_contain_text("12:30–16:00")
+    # What is typed is what Save would send, at once (no wait for the server).
     items = json.loads(page.locator('[name="items_json"]').input_value())
     assert items[0]["start"].endswith("T14:00") and items[0]["end"].endswith("T14:30")
 
-    # A drag of 30 minutes down in the small calendar writes the new time back.
+    # A drag of 30 minutes down in the small calendar writes the new time back. Wait for the
+    # warnings check first: its answer draws the item again.
+    page.wait_for_timeout(500)  # the check waits 400 ms after the last keystroke
+    page.wait_for_load_state("networkidle")
+    moving.hover(position={"x": 10, "y": 5})
     box = moving.bounding_box()
-    page.mouse.move(box["x"] + 10, box["y"] + 5)
     page.mouse.down()
     page.mouse.move(box["x"] + 10, box["y"] + 5 + 45, steps=6)  # 1.5 px a minute
     page.mouse.up()

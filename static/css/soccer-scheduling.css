@@ -97,7 +97,6 @@ a.soccer-status[data-status="unscheduled"]:hover { text-decoration-thickness: 2p
 .soccer-match-identity > div { min-width: 0; }
 .soccer-match-identity h2 { font-size: 26px; line-height: 1.35; margin: 12px 0 0; overflow-wrap: anywhere; }
 .soccer-match-identity .soccer-fixture-code > span { font-family: Inter, sans-serif; margin-left: 10px; }
-.soccer-edit-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(225px, 280px); gap: 32px; align-items: start; }
 .soccer-edit-main { min-width: 0; padding: 24px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 .soccer-section-heading { margin-bottom: 22px; }
 .soccer-section-heading h2, .soccer-current h2, .soccer-auto-place h2 { font-size: 15px; margin: 0 0 8px; }
@@ -119,13 +118,10 @@ a.soccer-status[data-status="unscheduled"]:hover { text-decoration-thickness: 2p
 .soccer-empty p { color: var(--ink-2); max-width: 48ch; margin: 0 auto 22px; }
 @media (max-width: 1200px) {
   .soccer-timetable-head, .soccer-fixture-row { grid-template-columns: 32px 70px 74px minmax(130px, 1fr) 104px 78px; gap: 10px; padding-left: 16px; padding-right: 16px; }
-  .soccer-edit-layout { gap: 24px; grid-template-columns: minmax(0, 1fr) 225px; }
   .soccer-slot-fields { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .soccer-referee-choices > div { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 900px) {
-  .soccer-edit-layout { grid-template-columns: minmax(0, 1fr); }
-  .soccer-edit-aside { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; }
   .soccer-auto-place { border-top: 0; padding-top: 0; }
   .soccer-slot-fields { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 20px; }
 }
@@ -156,7 +152,6 @@ a.soccer-status[data-status="unscheduled"]:hover { text-decoration-thickness: 2p
   .soccer-match-identity h2 { font-size: 22px; margin-top: 10px; }
   .soccer-match-identity .soccer-fixture-code > span { display: block; margin: 7px 0 0; }
   .soccer-edit-main { padding: 20px 16px; }
-  .soccer-edit-aside { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .soccer-current { padding: 0 0 20px; }
   .soccer-auto-place { padding-top: 20px; border-top: 1px solid var(--line); }
 }

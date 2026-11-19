@@ -303,15 +303,15 @@
    right when there is room for both (the right column keeps ~360px, the left takes the rest),
    otherwise everything stacks; the action row is always last, at the left. */
 .item-page { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
-.item-main { flex: 999 1 540px; min-width: 0; display: grid; gap: 16px; }
-.item-side { flex: 1 1 360px; min-width: 0; display: grid; gap: 16px; }
+.item-main { flex: 999 1 540px; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.item-side { flex: 1 1 360px; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .item-actions { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding-top: 4px; }
 .item-page .panel { margin: 0; }
 .item-card .panel-title { text-transform: uppercase; letter-spacing: .05em; font-size: 12px; margin: 0; }
 .item-more > summary .text-muted { margin-right: auto; }
 .item-more:not([open]) > summary { border-bottom: 0; }
 .item-card .soccer-auto-place { padding: 14px 16px; border-top: 0; }
-.item-card .soccer-current { padding: 0; }
+.item-card .soccer-current { padding: 0 2px; }
 .item-card .soccer-current dl > div:first-child { border-top: 0; padding-top: 0; }
 .item-checks .alert, .item-checks .soccer-error-summary, .item-checks .cal2-banner { margin: 0 0 .5rem; }
 .item-state { vertical-align: middle; font-size: .8rem; }

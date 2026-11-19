@@ -417,6 +417,7 @@ class TeamEventUpdateView(_EventObjectMixin, _ScreenMixin, _EventAccessMixin, Te
             "rows": reminders.rows(eff.befores),
             "at": [reminders_describe.local_iso(m, tz) for m in eff.fixed_times],
             "befores": eff.befores,
+            "own": eff.rule is not None and eff.level == "item",
         }
 
     def item_box(self) -> dict:
@@ -471,6 +472,7 @@ class TeamEventUpdateView(_EventObjectMixin, _ScreenMixin, _EventAccessMixin, Te
             status_line=self.status_line(),
             item_box=self.item_box(),
             reminder_now=now["text"],
+            reminder_own=now.get("own", False),
             reminder_rows=rows,
             reminder_at=at,
             reminder_units=[name for name, _ in reminders.UNITS],

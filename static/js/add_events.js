@@ -63,24 +63,35 @@
   }
   const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   function editLine(i) {
-    const d = new Date(i.day + 'T12:00:00');
-    return WEEKDAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + hh(i.s) + '–' + hh(i.e) + ' · or drag or resize it in the small calendar';
+    const d = new Date(i.day + 'T12:00:00'), names = cal() ? cal().data().tables : [];
+    const where = (i.tables || []).map((t) => (names.find((x) => x.id === +t) || {}).name).filter(Boolean);
+    return WEEKDAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + hh(i.s) + '–' + hh(i.e)
+      + ' · ' + (where.length ? where.join(', ') : 'no location') + ' · or drag or resize it in the small calendar';
   }
   function fromCalendar() { // the user dragged or resized something
     return cal().proposed().map((p) => ({ name: p.name, start: p.day + 'T' + hh(p.start), end: p.day + 'T' + hh(p.end), tables: p.tables, team: p.team || null }));
   }
+  // A placement or a check the server could not answer says so in the Checks box.
+  const checkError = $('[data-check-error]');
+  function failed(text) { if (checkError) { checkError.textContent = text || ''; checkError.hidden = !text; } }
   async function place() {
     const my = ++seq, status = $('[data-place-status]'); status.textContent = 'Placing…';
     const r = await post(form.dataset.planUrl, body());
     if (my !== seq) return;
-    if (r.status !== 200) { status.textContent = r.json.error || 'Could not schedule the calendar items.'; return; }
+    if (r.status !== 200) {
+      const text = r.json.error || 'Could not schedule the calendar items.';
+      status.textContent = text; failed(text); return;
+    }
+    failed('');
     renderTeams(r.json.teams); show(r.json.items);
     if (mode() !== 'once') useDrag = false;
   }
   async function reprobe() {
     const items = fromCalendar(), my = ++seq;
     const r = await post(form.dataset.probeUrl, Object.assign(body(), { items }));
-    if (my !== seq || r.status !== 200) return;
+    if (my !== seq) return;
+    if (r.status !== 200) { failed('The warnings could not be checked: ' + (r.json.error || 'the server answered ' + r.status + '.') + ' Saving checks again.'); return; }
+    failed('');
     show(r.json.items);
   }
   function renderTeams(teams) {
@@ -99,25 +110,35 @@
   }
   const schedule = () => { clearTimeout(timer); timer = setTimeout(edit ? reprobe : place, 400); };
 
-  /* The Day and From-to of a single item: typing moves it (edit: at once, then the checks; add:
-     the server places it there), and the item's place fills them in. */
+  /* The Day and From-to of a single item: what is typed is what Save sends (items_json is
+     written at once; only the warnings wait for the server), the small calendar follows, and
+     the item's place fills them in. From not before To says so and blocks Save. */
   const dayIn = $('[data-item-day]'), fromIn = $('[data-item-from]'), toIn = $('[data-item-to]');
-  const setIn = (el, v) => { if (el && document.activeElement !== el && el.value !== v) el.value = v; };
-  function fillWhen(i) { setIn(dayIn, i.day); setIn(fromIn, hh(i.s)); setIn(toIn, hh(i.e)); }
+  const whenError = $('[data-when-error]');
+  let whenBad = false;
+  const setIn = (el, v) => { if (el && el.value !== v) el.value = v; };
+  function fillWhen(i) { setIn(dayIn, i.day); setIn(fromIn, hh(i.s)); setIn(toIn, hh(i.e)); whenProblem(''); }
+  function whenProblem(text) {
+    whenBad = !!text;
+    if (whenBad) { ++seq; clearTimeout(timer); } // no answer may overwrite what is being typed
+    if (whenError) { whenError.textContent = text; whenError.hidden = !text; }
+    for (const el of [dayIn, fromIn, toIn]) if (el) el.classList.toggle('is-invalid', !!text);
+  }
   function typedWhen() {
     const d = dayIn.value, s = minutes(fromIn.value), e = minutes(toIn.value);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || s == null || e == null || e <= s) return;
-    if (edit) {
-      const p = cal().proposed()[0] || { id: -1, name: field('name').value, tables: vals('tables').map(Number) };
-      mini().show([Object.assign({}, p, { day: d, start: s, end: e })]);
-      schedule();
-      return;
-    }
-    day0 = d; start0 = hh(s); useDrag = true;
-    if (field('length')) field('length').value = String(e - s);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || s == null || e == null) { whenProblem('Give a day, a From and a To.'); return; }
+    if (e <= s) { whenProblem('From must be before To.'); return; }
+    whenProblem('');
+    ++seq; // an answer still on its way is about the old time
+    const p = cal().proposed()[0] || { id: -1, name: field('name').value, tables: vals('tables').map(Number), team: null };
+    const item = Object.assign({}, p, { day: d, start: s, end: e });
+    mini().show([item]);
+    out.value = JSON.stringify([{ start: d + 'T' + hh(s), end: d + 'T' + hh(e), tables: item.tables || [], team: item.team || null, name: item.name || field('name').value }]);
+    const line = $('[data-edit-line]'); if (line) line.textContent = editLine({ day: d, s, e, tables: item.tables });
+    if (!edit) { day0 = d; start0 = hh(s); useDrag = true; if (field('length')) field('length').value = String(e - s); }
     schedule();
   }
-  for (const el of [dayIn, fromIn, toIn]) if (el) el.addEventListener('input', typedWhen);
+  for (const el of [dayIn, fromIn, toIn]) if (el) { el.addEventListener('input', typedWhen); el.addEventListener('change', typedWhen); }
 
   function syncMode() {
     const m = mode();
@@ -129,12 +150,14 @@
   form.addEventListener('change', (e) => { if (e.target && e.target.name === 'categories') { syncMode(); schedule(); } });
   $$('[name="when"]').forEach((e) => e.addEventListener('change', () => { useDrag = false; syncMode(); schedule(); }));
   $$('[name="scheduling"]').forEach((e) => e.addEventListener('change', () => { syncMode(); schedule(); }));
-  form.addEventListener('change', (e) => {
-    if (e.target && e.target.name === 'tables') {
-      if (edit && cal()) mini().show(cal().proposed().map((p) => ({ ...p, tables: vals('tables').map(Number) })));
-      skip.clear(); schedule();
-    }
-  });
+  // A location ticked, unticked or cleared ("Clear" in the pick list fires picklist:change only).
+  function tablesChanged() {
+    if (edit && cal()) mini().show(cal().proposed().map((p) => ({ ...p, tables: vals('tables').map(Number) })));
+    skip.clear(); schedule();
+  }
+  form.addEventListener('change', (e) => { if (e.target && e.target.name === 'tables') tablesChanged(); });
+  const locList = $('[data-loc-pick] [data-picklist]');
+  if (locList) locList.addEventListener('picklist:change', (e) => { if (!e.detail || e.detail.name === 'tables') tablesChanged(); });
   const tree = $('[data-audience-tree]');
   if (tree) for (const ev of ['change', 'picklist:change']) tree.addEventListener(ev, () => { skip.clear(); schedule(); });
   const placeBtn = $('[data-place]'); if (placeBtn) placeBtn.addEventListener('click', () => { useDrag = false; place(); });
@@ -149,6 +172,7 @@
     reprobe();
   });
   form.addEventListener('submit', (e) => {
+    if (whenBad) { e.preventDefault(); if (whenError) { whenError.scrollIntoView({ block: 'center' }); } (fromIn || dayIn).focus(); return; }
     if (!out.value || out.value === '[]') { e.preventDefault(); const st = $('[data-place-status]'); if (st) st.textContent = 'Schedule the calendar items first.'; }
   });
   syncMode();

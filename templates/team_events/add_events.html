@@ -56,12 +56,13 @@
           <span class="small text-muted" data-place-status role="status"></span>
         </fieldset>
         {% endif %}
-        <div class="mb-3" data-when-once>
+        <div class="mb-3 mt-3" data-when-once>
           <div class="item-when">
             <div><label class="form-label" for="item-day">Day</label><input type="date" class="form-control" id="item-day" data-item-day></div>
             <div><label class="form-label" for="item-from">From</label><input type="time" class="form-control" id="item-from" step="300" data-item-from></div>
             <div><label class="form-label" for="item-to">To</label><input type="time" class="form-control" id="item-to" step="300" data-item-to></div>
           </div>
+          <div class="invalid-feedback d-block" data-when-error role="alert" hidden></div>
           {% if edit %}<p class="form-text mt-1 mb-0" data-edit-line aria-live="polite"></p>{% endif %}
         </div>
         <div class="mb-3">
@@ -129,10 +130,12 @@
         {% include "_error_summary.html" %}
         {% include "team_events/_warnings.html" %}
         <div class="cal2-banner warn" data-proposed-warnings hidden><strong data-proposed-count></strong><ul class="mb-0"></ul></div>
+        <p class="text-danger small mb-2" data-check-error role="alert" hidden></p>
         <p class="text-muted small mb-0" data-checks-none{% if form.errors or warnings or foreign_leagues or service_errors %} hidden{% endif %}>No warnings.</p>
       </div>
     </section>
-    <details class="panel item-card item-more"{% if form.grid_after.errors or form.custom_start.errors or form.staff.errors %} open{% endif %}>
+    {# Open when it holds something: an error, a staff note, a grid restart, the item's own reminders. #}
+    <details class="panel item-card item-more"{% if form.grid_after.errors or form.custom_start.errors or form.staff.errors or form.staff.value or edit and form.custom_start.value or reminder_own %} open{% endif %}>
       <summary class="panel-head"><span class="panel-title">More</span> <span class="text-muted small">grid after an Avoid, staff note{% if edit %}, reminders{% endif %}</span></summary>
       <div class="panel-body">
         {% include "tournament/_form_field.html" with field=form.grid_after %}
