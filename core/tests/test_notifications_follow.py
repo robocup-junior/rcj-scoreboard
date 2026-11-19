@@ -209,9 +209,31 @@ def test_the_follow_form_shows_only_when_enabled(client, world):
             "team_pk": world.team.pk,
         },
     )
-    assert b"Follow this team by email" in client.get(page).content
+    assert b"Follow this team" in client.get(page).content
     set_follow(False)
-    assert b"Follow this team by email" not in client.get(page).content
+    assert b"Follow this team" not in client.get(page).content
+
+
+def test_a_signed_in_person_follows_and_stops_with_one_click(client, world, django_user_model):
+    page = reverse(
+        "tournament:team_schedule",
+        kwargs={
+            "slug": world.tournament.slug,
+            "abbrev": world.league.abbrev,
+            "team_pk": world.team.pk,
+        },
+    )
+    client.force_login(django_user_model.objects.create_user("Ref@example.test"))
+    assert b"Notify me about this team" in client.get(page).content
+
+    response = client.post(world.url, {"action": "follow"}, follow=True)
+    assert TeamFollow.objects.get(email="ref@example.test").active
+    assert b"You get notifications for this team" in response.content
+    assert not OutboundEmail.objects.exists()
+
+    response = client.post(world.url, {"action": "stop"}, follow=True)
+    assert not TeamFollow.objects.get().active
+    assert b"Notify me about this team" in response.content
 
 
 def test_archiving_deletes_follows_and_item_state(world):

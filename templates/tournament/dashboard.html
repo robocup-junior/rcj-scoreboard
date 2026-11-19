@@ -168,14 +168,14 @@
 <div class="panel team-finder" aria-labelledby="finder-title">
   <div class="panel-head"><div class="panel-title" id="finder-title">Find your team</div></div>
   <form method="get" class="panel-body team-finder-form" data-team-finder>
-    <div class="flex-grow-1">
-      <label class="form-label" for="schedule-team">Team</label>
+    <label class="form-label" for="schedule-team">Team name</label>
+    <div class="team-finder-row">
       <select id="schedule-team" class="form-select" name="team" required>
         <option value="">Choose a team</option>
         {% for schedule_team in schedule_teams %}<option value="{{ schedule_team.pk }}">{{ schedule_team.name }} · {{ schedule_team.league.name }}</option>{% endfor %}
       </select>
+      <button class="btn btn-primary team-finder-go" type="submit" aria-label="Open the team's page" title="Open the team's page"><span aria-hidden="true">&rarr;</span></button>
     </div>
-    <button class="btn btn-primary" type="submit">Show schedule</button>
   </form>
 </div>
 <script src="{% static 'js/team_finder.js' %}" defer></script>

@@ -2942,8 +2942,11 @@ fieldset:disabled .score-reset { display: none; }
 .dash-task-icon { width: 18px; color: var(--accent); text-align: center; flex: none; }
 
 .team-finder { border-color: rgba(242, 98, 35, .35); }
-.team-finder-form { display: flex; gap: 8px; align-items: flex-end; }
+.team-finder-form { display: block; }
+.team-finder-row { display: flex; gap: 8px; align-items: flex-start; }
+.team-finder-row > .form-select, .team-finder-box { flex: 1; min-width: 0; }
 .team-finder-box { position: relative; }
+.team-finder-go { flex: none; width: 42px; height: 42px; padding: 0; font-size: 20px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
 .team-finder-box .form-control { font-size: 15px; padding: 9px 12px; }
 .team-finder-results {
   list-style: none;
@@ -2999,6 +3002,5 @@ fieldset:disabled .score-reset { display: none; }
 @media screen and (max-width: 760px) {
   .pub-hero { margin: 14px 14px 0; padding: 20px 18px 18px; }
   .pub-hero h1 { font-size: 23px; }
-  .team-finder-form { flex-direction: column; align-items: stretch; }
   .event-item { flex-direction: column; gap: 4px; }
 }

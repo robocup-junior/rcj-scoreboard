@@ -1,5 +1,6 @@
 // "Find your team" on the tournament page: turns the plain team <select> into a type-to-search
-// box. Without JavaScript the select and its Show button keep working (GET ?team=<pk>).
+// box. Focusing it lists every team, typing filters, arrows + Enter or the → button open the
+// team. Without JavaScript the select and the → button keep working (GET ?team=<pk>).
 (function () {
   'use strict';
 
@@ -20,7 +21,7 @@
     input.type = 'text';
     input.className = 'form-control';
     input.id = select.id;
-    input.placeholder = 'Type a team name';
+    input.placeholder = 'Type or pick a team';
     input.autocomplete = 'off';
     input.setAttribute('role', 'combobox');
     input.setAttribute('aria-autocomplete', 'list');
@@ -38,8 +39,6 @@
     select.hidden = true;
     select.required = false;
     select.parentNode.insertBefore(box, select);
-    var button = form.querySelector('button[type="submit"]');
-    if (button) button.hidden = true;
 
     var active = -1;
     var shown = [];
@@ -55,7 +54,6 @@
       list.hidden = true;
       input.setAttribute('aria-expanded', 'false');
       input.removeAttribute('aria-activedescendant');
-      active = -1;
     }
 
     function mark(index) {
@@ -71,9 +69,9 @@
 
     function render() {
       var words = norm(input.value).split(/\s+/).filter(Boolean);
-      shown = words.length ? teams.filter(function (t) {
+      shown = teams.filter(function (t) {
         return words.every(function (w) { return t.key.indexOf(w) !== -1; });
-      }).slice(0, 50) : [];
+      });
       list.textContent = '';
       shown.forEach(function (team, i) {
         var li = document.createElement('li');
@@ -93,34 +91,45 @@
         li.addEventListener('mousedown', function (e) { e.preventDefault(); go(team); });
         list.appendChild(li);
       });
-      if (words.length && !shown.length) {
+      if (!shown.length) {
         var none = document.createElement('li');
         none.className = 'team-finder-none';
         none.textContent = 'No team matches';
         list.appendChild(none);
       }
-      list.hidden = !words.length;
-      input.setAttribute('aria-expanded', words.length ? 'true' : 'false');
+      list.hidden = false;
+      input.setAttribute('aria-expanded', 'true');
       active = -1;
-      if (shown.length) mark(0);
+      if (shown.length && words.length) mark(0);
     }
 
-    input.addEventListener('input', render);
+    input.addEventListener('input', function () { select.value = ''; render(); });
+    input.addEventListener('focus', render);
+    input.addEventListener('click', function () { if (list.hidden) render(); });
     input.addEventListener('blur', close);
-    input.addEventListener('focus', function () { if (input.value) render(); });
     input.addEventListener('keydown', function (e) {
-      if (e.key === 'ArrowDown' && shown.length) {
+      if (e.key === 'ArrowDown') {
         e.preventDefault();
-        mark(Math.min(active + 1, shown.length - 1));
+        if (list.hidden) render();
+        if (shown.length) mark(Math.min(active + 1, shown.length - 1));
       } else if (e.key === 'ArrowUp' && shown.length) {
         e.preventDefault();
         mark(Math.max(active - 1, 0));
       } else if (e.key === 'Enter') {
         e.preventDefault();
         if (active >= 0 && shown[active]) go(shown[active]);
+        else if (select.value) form.submit();
       } else if (e.key === 'Escape') {
         close();
       }
+    });
+    // The → button: open the chosen team, else the highlighted or only match, else show the list.
+    form.addEventListener('submit', function (e) {
+      if (select.value) return;
+      e.preventDefault();
+      var pick = shown[active] || (shown.length === 1 && shown[0]);
+      if (pick && input.value.trim()) go(pick);
+      else input.focus();
     });
   }
 
