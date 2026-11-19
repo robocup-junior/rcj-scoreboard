@@ -136,25 +136,26 @@ class CalendarView(CapabilityRequiredMixin, TemplateView):
         return ctx
 
 
-#: The ``UserPreference`` key of the grid's size on the calendar page.
-GRID_SIZE_KEY = "calendar:grid"
+#: The ``UserPreference`` key of the grid's size, per page: the calendar and Fields & rooms.
+GRID_SIZE_KEYS = {"calendar": "calendar:grid", "venue": "locations:grid"}
 
 
-def grid_size(request, tournament) -> dict:
-    """The calendar grid's size this user dragged it to: ``{"w": px, "h": px}`` (either may be
-    missing), or ``{}``. From the request's one read of the user's preferences (the sidebar
-    shares it)."""
+def grid_size(request, tournament, page: str = "calendar") -> dict:
+    """The grid's size this user dragged it to on ``page`` (a ``GRID_SIZE_KEYS`` key):
+    ``{"w": px, "h": px}`` (either may be missing), or ``{}``. From the request's one read of
+    the user's preferences (the sidebar shares it)."""
     if not request.user.is_authenticated:
         return {}
-    value = preferences(request, tournament.slug).get(GRID_SIZE_KEY)
+    value = preferences(request, tournament.slug).get(GRID_SIZE_KEYS[page])
     value = value if isinstance(value, dict) else {}
     return {k: v for k, v in value.items() if k in ("w", "h") and isinstance(v, int)}
 
 
 class CalendarGridSizeView(CapabilityRequiredMixin, View):
     """POST ``{"w": px, "h": px}``: the size the grid was dragged to, kept for this user (a
-    ``null`` side goes back to the default). Personal, so not audited. An archived tournament
-    refuses it like every POST (423): the size is then just not remembered."""
+    ``null`` side goes back to the default); ``?page=venue`` keeps the Fields & rooms page's
+    own size. Personal, so not audited. An archived tournament refuses it like every POST
+    (423): the size is then just not remembered."""
 
     required_caps = Cap.SCHEDULE_VIEW
     http_method_names = ["post"]
@@ -174,7 +175,10 @@ class CalendarGridSizeView(CapabilityRequiredMixin, View):
         if not all(math.isfinite(v) for v in sides.values()):
             return JsonResponse({"error": "Sizes are numbers of pixels."}, status=400)
         size = {k: max(200, min(int(v), 20000)) for k, v in sides.items()}
-        identity = {"user": request.user, "tournament": self.tournament, "key": GRID_SIZE_KEY}
+        key = GRID_SIZE_KEYS.get(request.GET.get("page", "calendar"))
+        if key is None:
+            return JsonResponse({"error": "Unknown page."}, status=400)
+        identity = {"user": request.user, "tournament": self.tournament, "key": key}
         if size:
             UserPreference.objects.update_or_create(**identity, defaults={"value": size})
         else:
