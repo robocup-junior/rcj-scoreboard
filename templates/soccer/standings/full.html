@@ -1,0 +1,23 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load ui %}{# The full standings page (soccer.views.standings.LeagueStandingsView): the League filter, then one card per league. #}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <span class="cur">Standings</span>
+{% endblock %}
+
+{% block page_title %}Standings · {% endblock %}
+{% block tournament_heading %}Standings{% endblock %}
+
+{% block tournament_content %}
+  {% include "_saved_filter_bar.html" with controls="soccer/standings/_filter_controls.html" live=1 %}
+  {% for c in cards %}
+    {% if c.league.league_type == "rescue" %}
+      {% include "soccer/standings/_rescue_card.html" %}
+    {% else %}
+      {% include "soccer/standings/_soccer_card.html" %}
+    {% endif %}
+  {% empty %}
+    {% card title="Standings" flush=True %}{% card_empty "Nothing published yet. Standings appear here once results are published." %}{% endcard %}
+  {% endfor %}
+{% endblock %}

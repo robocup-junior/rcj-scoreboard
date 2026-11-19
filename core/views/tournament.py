@@ -1,6 +1,7 @@
 """Home page plus tournament dashboard / create / edit / delete / archive views."""
 
 from datetime import datetime
+from urllib.parse import quote
 
 from django.contrib import messages
 from django.db import IntegrityError, transaction
@@ -293,10 +294,10 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
 
 
 def _league_public_url(slug, league) -> str | None:
-    """The league's results for visitors: its standings (a rescue league: its last disclosed
-    ranking, through the same address); else none."""
+    """The league's results for visitors: the full standings page showing its card; else none."""
     if league.league_type in ("soccer", "rescue"):
-        return reverse("soccer:league_standings", kwargs={"slug": slug, "abbrev": league.abbrev})
+        url = reverse("soccer:league_standings", kwargs={"slug": slug, "abbrev": league.abbrev})
+        return f"{url}?league={quote(league.abbrev)}"
     return None
 
 

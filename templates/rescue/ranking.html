@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load ui %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -8,11 +9,12 @@
 {% block tournament_heading %}{{ stage.name }} &middot; Ranking{% endblock %}
 
 {% block tournament_actions %}
+  <a class="btn btn-outline-secondary" href="{% url 'soccer:league_standings' slug=tournament.slug abbrev=league.abbrev %}?league={{ league.abbrev|urlencode }}">All standings</a>
   <a class="btn btn-outline-secondary" href="{% url 'rescue:stage_ranking_print' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}" target="_blank" rel="noopener">Print / Export PDF</a>
 {% endblock %}
 
 {% block tournament_content %}
-{% include "_saved_filter_bar.html" with controls="soccer/standings/_league_filter.html" chips=None live=1 %}
+{% if stage_tabs %}{% page_tabs stage_tabs label="Stages of "|add:league.abbrev %}{% endif %}
 {% if "league.configure" in caps %}
 <div class="panel">
   <div class="panel-head"><div class="panel-title">Disclosure</div></div>

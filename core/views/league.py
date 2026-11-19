@@ -167,7 +167,7 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             self.staff
         )
         if ctx["public_view"]:
-            ctx["results"] = self._published_results()
+            ctx["stage_links"] = self._published_stage_links()
         # EXISTS annotation gates the per-stage Unfreeze button without N+1 queries.
         stages = list(
             self.league.stages.select_related("soccer_config")
@@ -300,8 +300,9 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
         return ctx
 
     def _public_featured(self, stages, ctx):
-        """The soccer stage whose standings the public league page shows (same publication rule
-        as the Results panel); a rescue league puts its last disclosed ranking in ``ctx``."""
+        """The soccer stage whose table the public league page shows: the last stage once the
+        final ranking is published, else the stage being played when it has published results,
+        else the last one that has; a rescue league puts its last disclosed ranking in ``ctx``."""
         if self.league.league_type == League.Type.RESCUE:
             disclosed_ids = set(
                 self.league.stages.filter(rescue_ranking_config__disclose=True).values_list(
@@ -315,6 +316,9 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
                 ctx["rescue_featured_stage"] = stage
                 ctx["rescue_featured_rows"] = rows
             return None
+        if stages and final_ranking_published(self.league):
+            ctx["final_ranking_shown"] = True
+            return stages[-1]
         published_ids = set(
             Match.objects.published()
             .filter(stage__league=self.league, status__in=Match.REPORTED_STATUSES)
@@ -324,28 +328,23 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
         current = run_state.current_stage_for_league(self.league)
         if current is not None and current.pk in published_ids:
             return next(s for s in shown if s.pk == current.pk)
-        completed = [s for s in shown if s.fixture_summary and s.fixture_summary.is_complete]
-        return completed[-1] if completed else None
+        return shown[-1] if shown else None
 
-    def _published_results(self) -> list[tuple[str, str]]:
-        """``(label, url)`` of what the committee has published: a soccer stage's standings
-        once it has a published reported match, the final ranking once published; a rescue
-        stage's ranking once disclosed."""
-        league = self.league
-        stages = league.stages.order_by("order")
-        if league.league_type == League.Type.RESCUE:
+    def _published_stage_links(self) -> list[tuple[str, str]]:
+        """``(label, url)`` per published stage, below the standings panel: a soccer stage's
+        standings once it has a published reported match; a rescue stage's ranking once
+        disclosed."""
+        stages = self.league.stages.order_by("order")
+        if self.league.league_type == League.Type.RESCUE:
             return [
                 (f"{stage.name} ranking", self.url("rescue:stage_ranking", pk=stage.pk))
                 for stage in stages.filter(rescue_ranking_config__disclose=True)
             ]
         played = Match.objects.published().filter(status__in=Match.REPORTED_STATUSES)
-        results = [
+        return [
             (f"{stage.name} standings", self.url("soccer:stage_standings", pk=stage.pk))
             for stage in stages.filter(Exists(played.filter(stage=OuterRef("pk"))))
         ]
-        if final_ranking_published(league):
-            results.insert(0, ("Final ranking", self.url("soccer:league_standings")))
-        return results
 
     def _format_suggestions_context(self) -> dict:
         inputs = format_suggestion_inputs(self.league)

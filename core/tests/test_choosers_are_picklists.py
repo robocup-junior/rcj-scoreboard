@@ -191,7 +191,6 @@ NOT_ENTITY: dict[str, str] = {
             "setup/stage_series.html:{{ prefix }}size": "size of a stage",
             "soccer/_match_referees.html:role": "Main / Assistant / Reserve; W3-A16 removes it (FLD-6 b)",
             "soccer/_publish_split.html:verb": "what to do with the ticked matches",
-            "soccer/standings/host.html:stage": "a stage, not an entity of the list",
             "soccer/standings/_qualify_override.html:qualifies": "yes / no / automatic",
             "stage/autoplace_confirm.html:round": "a round of a stage",
             "team_events/categories.html:new_scheduling": "how a category is scheduled",

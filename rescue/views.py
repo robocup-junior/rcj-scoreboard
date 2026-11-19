@@ -76,7 +76,7 @@ from rescue.models import (
 from rescue.ranking import compute_ranking
 from rescue.run_writes import lock_run, run_version
 from rescue.schedule_generator import generate_schedule
-from soccer.views.standings import switch_context, switch_redirect
+from soccer.views.standings import stage_tabs
 
 _SESSION_PREVIEW_KEY = "rescue_schedule_preview"
 
@@ -1318,16 +1318,13 @@ class RescueRankingView(PublicOrMemberMixin, StageScopedMixin, TemplateView):
     def get(self, request, *args, **kwargs):
         stage = _require_run_stage(_require_rescue_stage(self.stage))
         stages = ranking_stages(self.staff, stage.league)
-        switched = switch_redirect(request, stage.league, stage, stages, "rescue:stage_ranking")
-        if switched is not None:
-            return switched
         config, ctx = _ranking_context(self.staff, self.tournament, stage)
         caps = self.staff.caps(stage.league)
         ctx["caps"] = caps
         ctx["config_form"] = (
             RescueDiscloseForm(instance=config) if Cap.LEAGUE_CONFIGURE in caps else None
         )
-        ctx.update(switch_context(stage.league, stages, ctx["rows"]))
+        ctx["stage_tabs"] = stage_tabs(stage.league, stages, stage)
         return render(request, self.template_name, ctx)
 
     def check_write_permission(self):

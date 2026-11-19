@@ -28,29 +28,38 @@ def _standings(stage):
 
 
 @pytest.mark.parametrize("role", ["anon", "referee"])
-def test_soccer_results_show_only_what_is_published(client_for, public_tournament, role):
+def test_standings_panel_links_only_published_stages(client_for, public_tournament, role):
     league = LeagueFactory(tournament=public_tournament, abbrev="SO", league_type="soccer")
     played = StageFactory(league=league, name="Groups", order=1)
     hidden = StageFactory(league=league, name="Knockout", order=2)
     report_match(MatchFactory(stage=played), 2, 1)
     report_match(MatchFactory(stage=hidden, visibility="internal"), 1, 0)
-    client = client_for(role)
 
-    html = _page(client, league)
-    assert "Schedule" in html and "Results" in html
-    assert _standings(played) in html
-    assert _standings(hidden) not in html
-    assert "Final ranking" not in html
+    html = _page(client_for(role), league)
+    panel = html.split('id="league-standings"')[1]
+    assert "Groups standings" in panel and _standings(played) in panel
+    assert _standings(hidden) not in html and "Final ranking" not in html
+    assert 'id="league-results"' not in html
 
+
+def test_published_final_ranking_heads_the_standings_panel(client, public_tournament):
+    league = LeagueFactory(tournament=public_tournament, abbrev="SO", league_type="soccer")
+    groups = StageFactory(league=league, name="Groups", order=1)
+    final = StageFactory(league=league, name="Final stage", order=2)
+    report_match(MatchFactory(stage=groups), 2, 1)
+    report_match(MatchFactory(stage=final), 1, 0)
     league.final_ranking_published_at = timezone.now()
     league.save(update_fields=["final_ranking_published_at"])
-    assert "Final ranking" in _page(client, league)
+
+    panel = _page(client, league).split('id="league-standings"')[1]
+    assert "Final ranking" in panel and "Final stage" in panel
+    assert _standings(groups) in panel and _standings(final) in panel
 
 
-def test_no_results_panel_until_something_is_published(client, public_tournament):
+def test_no_standings_panel_until_something_is_published(client, public_tournament):
     league = LeagueFactory(tournament=public_tournament, abbrev="SO", league_type="soccer")
     MatchFactory(stage=StageFactory(league=league))
-    assert 'id="league-results"' not in _page(client, league)
+    assert 'id="league-standings"' not in _page(client, league)
 
 
 def test_rescue_results_are_the_disclosed_rankings(client, public_tournament):
@@ -88,52 +97,48 @@ def test_visitor_sees_the_current_stage_standings_and_no_teams_fields_buttons(
     assert "Second round" in panel and "Full standings" in panel
     assert _standings(current) in panel
     kwargs = {"slug": public_tournament.slug, "abbrev": "SO"}
-    for name in ("tournament:team_list", "tournament:field_list", "soccer:league_standings"):
+    for name in ("tournament:team_list", "tournament:field_list"):
         assert reverse(name, kwargs=kwargs) not in html
 
 
-def test_full_standings_league_filter_opens_the_other_league(client, public_tournament):
-    LeagueFactory(tournament=public_tournament, abbrev="SO", league_type="soccer")
-    other = LeagueFactory(tournament=public_tournament, abbrev="LW", league_type="soccer")
-    stage = StageFactory(league=other, name="Pool")
-    report_match(MatchFactory(stage=stage), 1, 0)
-    url = reverse(
-        "soccer:league_standings", kwargs={"slug": public_tournament.slug, "abbrev": "SO"}
-    )
-    response = client.get(url, {"league": "LW"}, follow=True)
-    assert response.redirect_chain[-1][0] == _standings(stage)
-    assert "Pool" in response.content.decode()
+def _full_standings(client, tournament, **params):
+    url = reverse("soccer:league_standings", kwargs={"slug": tournament.slug, "abbrev": "SIR"})
+    response = client.get(url, params)
+    assert response.status_code == 200
+    return response.content.decode()
 
 
-def test_full_standings_league_filter_opens_a_rescue_ranking_and_back(client, public_tournament):
-    LeagueFactory(tournament=public_tournament, abbrev="SO", league_type="soccer")
+def test_full_standings_shows_a_card_per_chosen_league_across_sports(client, public_tournament):
+    soccer = LeagueFactory(tournament=public_tournament, abbrev="SIR", league_type="soccer")
+    report_match(MatchFactory(stage=StageFactory(league=soccer, name="Pool")), 1, 0)
     rescue = LeagueFactory(tournament=public_tournament, abbrev="RL", league_type="rescue")
     day1 = StageFactory(league=rescue, league_app="rescue", stage_type="line", name="Day 1")
-    hidden = StageFactory(league=rescue, league_app="rescue", stage_type="line", name="Day 2")
     RescueRankingConfig.objects.create(stage=day1, disclose=True)
-    RescueRankingConfig.objects.create(stage=hidden, disclose=False)
-    kwargs = {"slug": public_tournament.slug}
-    url = reverse("soccer:league_standings", kwargs={**kwargs, "abbrev": "SO"})
+    other = LeagueFactory(tournament=public_tournament, abbrev="LW", league_type="soccer")
+    report_match(MatchFactory(stage=StageFactory(league=other, name="Other pool")), 1, 0)
 
-    response = client.get(url, {"league": "RL"}, follow=True)
-    ranking = reverse("rescue:stage_ranking", kwargs={**kwargs, "abbrev": "RL", "pk": day1.pk})
-    assert response.redirect_chain[-1][0] == ranking
-    html = response.content.decode()
-    assert 'value="SO"' in html and "Day 2" not in html
-
-    back = client.get(ranking, {"league": "SO"})
-    assert back.url == url
+    html = _full_standings(client, public_tournament, league=["SIR", "RL"])
+    assert 'id="standings-SIR"' in html and "Pool" in html
+    assert 'id="standings-RL"' in html and "Day 1" in html
+    assert 'id="standings-LW"' not in html and 'value="LW"' in html
+    assert "2 of 3 leagues" in html
 
 
-def test_rescue_league_with_nothing_disclosed_says_so(client, public_tournament):
+def test_full_standings_offers_only_what_is_published(client, public_tournament):
+    soccer = LeagueFactory(tournament=public_tournament, abbrev="SIR", league_type="soccer")
+    report_match(MatchFactory(stage=StageFactory(league=soccer, name="Groups", order=1)), 1, 0)
+    knockout = StageFactory(league=soccer, name="Knockout", order=2)
+    report_match(MatchFactory(stage=knockout, visibility="internal"), 2, 0)
+    internal = LeagueFactory(tournament=public_tournament, abbrev="EM", league_type="soccer")
+    report_match(MatchFactory(stage=StageFactory(league=internal), visibility="internal"), 1, 0)
     rescue = LeagueFactory(tournament=public_tournament, abbrev="RL", league_type="rescue")
-    StageFactory(league=rescue, league_app="rescue", stage_type="line")
-    url = reverse(
-        "soccer:league_standings", kwargs={"slug": public_tournament.slug, "abbrev": "RL"}
-    )
-    response = client.get(url)
-    assert response.status_code == 200
-    assert "Nothing published yet" in response.content.decode()
+    hidden = StageFactory(league=rescue, league_app="rescue", stage_type="line")
+    RescueRankingConfig.objects.create(stage=hidden, disclose=False)
+
+    html = _full_standings(client, public_tournament)
+    assert 'id="standings-SIR"' in html and "Groups" in html and "Knockout" not in html
+    for abbrev in ("EM", "RL"):
+        assert f'value="{abbrev}"' not in html and f'id="standings-{abbrev}"' not in html
 
 
 @pytest.mark.parametrize(("role", "button"), [("anon", "View"), ("soccer.committee", "Manage")])

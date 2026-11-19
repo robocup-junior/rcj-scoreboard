@@ -1,0 +1,13 @@
+{% load ui %}{# One rescue league's card on the full standings page (soccer.views.standings._rescue_card as c): the stage tabs, then the last disclosed stage's ranking. #}
+{% with league=c.league %}
+{% card title=league.abbrev subtitle=league.name id="standings-"|add:league.abbrev flush=True %}
+  {% if not c.disclose %}{% card_pills %}<span class="pill mute">Not publicly disclosed</span>{% endcard_pills %}{% endif %}
+  {% if c.tabs %}
+    <div class="panel-body pb-0">{% page_tabs c.tabs label="Stages of "|add:league.abbrev %}</div>
+  {% else %}
+    <div class="panel-subhead">Stage · <span class="mono">{{ c.stage.name }}</span></div>
+  {% endif %}
+  <div class="panel-subhead">Ranking <span class="muted">&middot; {{ c.mode_label }}, best {{ c.best_n }}</span></div>
+  {% include "rescue/_ranking_table.html" with rows=c.rows only %}
+{% endcard %}
+{% endwith %}
