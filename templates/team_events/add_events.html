@@ -4,7 +4,7 @@
 {% block tournament_heading %}{% if edit %}{{ event.name }} <span class="badge item-state item-state-{{ status_line.state }}" data-state-badge>{% if status_line.state == "changed" %}Changed{% else %}{{ status_line.label }}{% endif %}</span>{% else %}Add calendar items{% endif %}{% endblock %}
 
 {% block tournament_content %}
-{# The calendar item page (core.views.team_event): four cards on the left (What; When and where; People; Who it is for), the small calendar and every check on the right, one action row at the bottom left. The columns sit side by side when they fit, else everything stacks in that order. static/js/add_events.js places and draws the items. #}
+{# The calendar item page (core.views.team_event): one column of cards (What; When and where, with the small calendar; People; Who it is for; Checks; More), one action row at the bottom left. static/js/add_events.js places and draws the items. #}
 {% if edit %}
   <nav class="small text-muted mb-2" aria-label="Breadcrumb">
     <a href="{% url 'tournament:calendar' slug=tournament.slug %}">Calendar</a> &rarr; {{ event.name }} ({{ event.get_kind_display }}) &rarr; Edit
@@ -17,7 +17,7 @@
   {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
   {% if leagues_confirmed %}<input type="hidden" name="confirm_leagues" value="1">{% endif %}
   <input type="hidden" name="public_present" value="1">
-  {% if edit %}<input type="hidden" name="reminders_present" value="1">{% else %}{{ form.skip_teams }}{% endif %}
+  {% if edit %}<input type="hidden" name="reminders_present" value="1">{% endif %}
   {{ form.items_json }}
 
   <div class="item-main">
@@ -47,11 +47,13 @@
             <div class="col-6 col-md-4" data-when-field="length">{% include "tournament/_form_field.html" with field=form.length %}</div>
             <div class="col-6 col-md-4" data-when-field="instances">{% include "tournament/_form_field.html" with field=form.instances %}</div>
           </div>
-          <div data-slot-teams hidden>
-            <p class="small mb-1"><strong data-slot-count></strong> Untick a team to leave it out.</p>
-            <div data-slot-list class="d-flex flex-wrap gap-2"></div>
+          <div class="mt-2" data-slot-teams hidden>
+            <div class="mb-1 form-label" id="slot-teams-label">{{ form.slot_teams.label }}</div>
+            <p class="small mb-1"><strong data-slot-count></strong> {{ form.slot_teams.help_text }}</p>
+            <div role="group" aria-labelledby="slot-teams-label" data-slot-pick>{{ form.slot_teams }}</div>
+            {% if form.slot_teams.errors %}<div class="invalid-feedback d-block">{{ form.slot_teams.errors|join:" " }}</div>{% endif %}
           </div>
-          <p class="text-muted small mb-1">The calendar items are scheduled for you and drawn in the small calendar; drag them there to the time and location you want, and drag the bottom edge to change a length. Every one is added as a draft.</p>
+          <p class="text-muted small mb-1 mt-2">The calendar items are scheduled for you and drawn in the small calendar; drag them there to the time and location you want, and drag the bottom edge to change a length. Every one is added as a draft.</p>
           <button type="button" class="btn btn-outline-primary btn-sm" data-place>Schedule the calendar items</button>
           <span class="small text-muted" data-place-status role="status"></span>
         </fieldset>
@@ -65,6 +67,7 @@
           <div class="invalid-feedback d-block" data-when-error role="alert" hidden></div>
           {% if edit %}<p class="form-text mt-1 mb-0" data-edit-line aria-live="polite"></p>{% endif %}
         </div>
+        <div class="mb-3">{% include "calendar/_mini.html" %}</div>
         <div class="mb-3">
           <label class="form-label" for="{{ form.scheduling.id_for_label }}">{{ form.scheduling.label }}</label>
           {{ form.scheduling }}
@@ -117,13 +120,6 @@
         <div class="form-text">{{ form.public.help_text }}</div>
       </div>
     </section>
-  </div>
-
-  <aside class="item-side" aria-label="Where it sits and checks">
-    <section class="panel item-card" aria-labelledby="card-where">
-      <div class="panel-head"><h2 class="panel-title" id="card-where">Where it sits</h2></div>
-      <div class="panel-body">{% include "calendar/_mini.html" %}</div>
-    </section>
     <section class="panel item-card item-checks" aria-labelledby="card-checks" data-checks>
       <div class="panel-head"><h2 class="panel-title" id="card-checks">Checks</h2></div>
       <div class="panel-body">
@@ -152,7 +148,7 @@
         {% endif %}
       </div>
     </details>
-  </aside>
+  </div>
 
   <div class="item-actions"{% if edit %} data-item-box data-name="{{ item_box.name }}" data-token="{{ item_box.token }}" data-lead="{{ item_box.lead }}" data-foreign="{{ item_box.foreign }}" data-cancel-warning="{{ item_box.cancel_warning }}" data-reinstate-warning="{{ item_box.reinstate_warning }}" data-delete-warning="{{ item_box.delete_warning }}"{% endif %}>
     <button type="submit" class="btn btn-primary">{% if edit %}Save{% else %}Add calendar items{% endif %}</button>

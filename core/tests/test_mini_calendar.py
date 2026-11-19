@@ -125,9 +125,12 @@ def test_the_match_page_is_under_schedule_with_the_small_calendar(host_client, t
     assert state["window"]["tables"][0] == field.pk and not state["window"]["lane"]
     assert f'data-hide-item="match:{match.pk}"' in html
     assert 'data-mini-bind data-start="#' in html
-    # One action row, after the small calendar: Save first.
+    # One column: the small calendar inside "Time & field", the saved schedule below it, then
+    # one action row with Save first.
+    time_card, saved = html.index('id="card-time"'), html.index('id="card-saved"')
+    assert time_card < html.index('id="cal-app"') < saved < html.index('class="item-actions')
+    assert "item-side" not in html
     actions = html[html.index('class="item-actions') :]
-    assert html.index('id="cal-app"') < html.index('class="item-actions')
     assert actions.index(">Save</button>") < actions.index("Check conflicts")
 
 

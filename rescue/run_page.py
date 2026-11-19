@@ -38,13 +38,6 @@ from rescue.calendar_moves import (
 from rescue.models import MAP_STAGE_TYPES, RescueRun, RunPerson
 from rescue.views import _require_rescue_stage, _require_run_stage
 
-#: The judge screen of each stage type.
-JUDGE_SCREENS = {
-    "line": "rescue:stage_run_judge_line",
-    "maze": "rescue:stage_run_judge_maze",
-    "simulation": "rescue:stage_run_judge_simulation",
-}
-
 #: The status badge's colour (``.pill`` variants).
 STATUS_PILL = {
     RescueRun.Status.PENDING: "mute",
@@ -311,20 +304,6 @@ class RescueRunView(CapabilityRequiredMixin, StageScopedMixin, View):
     def render_page(self, run, form, *, errors=(), ask=None, stale=False, status=200):
         league = run.stage.league
         caps = self.staff.caps(league)
-        judge_screen = JUDGE_SCREENS.get(run.stage.stage_type)
-        judge_url = (
-            reverse(
-                judge_screen,
-                kwargs={
-                    "slug": self.tournament.slug,
-                    "abbrev": league.abbrev,
-                    "pk": run.stage_id,
-                    "run_pk": run.pk,
-                },
-            )
-            if judge_screen and Cap.RESULTS_ENTER in caps
-            else None
-        )
         return render(
             self.request,
             self.template_name,
@@ -336,7 +315,6 @@ class RescueRunView(CapabilityRequiredMixin, StageScopedMixin, View):
                 "form": form,
                 "status_pill": STATUS_PILL.get(run.status, "mute"),
                 "can_edit": Cap.SCHEDULE_EDIT in caps and not self.tournament.is_archived,
-                "judge_url": judge_url,
                 "errors": list(errors),
                 "ask": ask,
                 "ask_kinds": sorted(ask["kinds"]) if ask else [],

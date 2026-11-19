@@ -100,6 +100,7 @@ a.soccer-status[data-status="unscheduled"]:hover { text-decoration-thickness: 2p
 .soccer-match-identity h2 { font-size: 26px; line-height: 1.35; margin: 12px 0 0; overflow-wrap: anywhere; }
 .soccer-match-identity .soccer-fixture-code > span { font-family: Inter, sans-serif; margin-left: 10px; }
 .soccer-edit-main { min-width: 0; padding: 24px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+.soccer-match-mini { margin: 20px 0; }
 .soccer-section-heading { margin-bottom: 22px; }
 .soccer-section-heading h2, .soccer-current h2, .soccer-auto-place h2 { font-size: 15px; margin: 0 0 8px; }
 .soccer-section-heading p, .soccer-auto-place p { color: var(--ink-2); font-size: 12px; line-height: 1.7; margin: 0; max-width: 60ch; }

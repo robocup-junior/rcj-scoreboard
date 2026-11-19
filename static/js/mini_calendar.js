@@ -2,10 +2,12 @@
  * component in window mode around the page's own item.
  *
  * RCJMini.show(items) draws the items ({id, name, day, start, end, tables, level, reasons}; minutes)
- * as the proposed layer and moves the window to them: the first item's day, MARGIN minutes before
- * and after, the items' location columns plus their nearest neighbours of the same group up to
- * COLUMNS, or the Calendar items lane for an item without a location. The server opens it with the
- * same rule (mini_window): keep the two in step. Dragging an item there fires
+ * as the proposed layer and moves the window to them: one day (the first item's, or the day the
+ * user picked while it still holds an item), MARGIN minutes before and after that day's items, their
+ * location columns plus their nearest neighbours of the same group up to COLUMNS, or the Calendar
+ * items lane for an item without a location. Items on several days get one button per day with
+ * its count above the grid ([data-mini-days]); a button shows that day. The server opens it with
+ * the same rule (mini_window): keep the two in step. Dragging an item there fires
  * "rcj-proposed-change" (calendar_app.js) with the moved items; the page writes them back into
  * its inputs.
  *
@@ -22,12 +24,12 @@
   const MARGIN = 90, COLUMNS = 4, MIN_COLUMN = 64, GUTTER = 50;
   // As many columns as fit the box (never fewer than the item's own): no column is cut off.
   const fits = () => Math.max(1, Math.floor(((root.querySelector('[data-calendar-host]') || root).clientWidth - GUTTER) / MIN_COLUMN));
-  const caption = root.querySelector('[data-mini-caption]');
+  const caption = root.querySelector('[data-mini-caption]'), dayBar = root.querySelector('[data-mini-days]');
   const pad = (n) => String(n).padStart(2, '0');
   const hhmm = (m) => pad(Math.floor(m / 60)) + ':' + pad(m % 60);
 
-  function windowFor(items) {
-    const day = items[0].day, today = items.filter((i) => i.day === day);
+  function windowFor(items, day = items[0].day) {
+    const today = items.filter((i) => i.day === day);
     const tables = cal.data().tables, order = tables.map((t) => t.id);
     const group = Object.fromEntries(tables.map((t) => [t.id, t.group]));
     const held = new Set(today.flatMap((i) => i.tables || []));
@@ -50,20 +52,38 @@
     };
   }
 
+  let last = [], picked = '';
   function show(items) {
+    last = items;
     cal.setProposed(items);
+    const days = [...new Set(items.map((i) => i.day))].sort(), day = days.includes(picked) ? picked : days[0];
+    drawDays(days, day);
     if (!items.length) {
       if (caption) caption.textContent = 'Nothing placed yet: give it a day and a time.';
       return;
     }
-    const w = windowFor(items);
+    const w = windowFor(items, day);
     cal.setWindow(w);
-    if (caption) {
-      const d = cal.data().days.find((x) => x.date === w.day);
-      const elsewhere = items.filter((i) => i.day !== w.day).length;
-      caption.textContent = (d ? d.full : w.day) + ' · ' + hhmm(w.from) + '–' + hhmm(w.to)
-        + (elsewhere ? ' · ' + elsewhere + ' more on other days' : '');
-    }
+    if (caption) caption.textContent = dayName(w.day, 'full') + ' · ' + hhmm(w.from) + '–' + hhmm(w.to);
+  }
+  function dayName(date, key) {
+    const d = cal.data().days.find((x) => x.date === date);
+    return d ? d[key] : date;
+  }
+  function drawDays(days, shown) {
+    if (!dayBar) return;
+    dayBar.hidden = days.length < 2;
+    dayBar.replaceChildren(...(days.length < 2 ? [] : days.map((day) => {
+      const n = last.filter((i) => i.day === day).length, b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn btn-sm ' + (day === shown ? 'btn-primary' : 'btn-outline-secondary');
+      b.setAttribute('aria-pressed', day === shown ? 'true' : 'false');
+      b.dataset.miniDay = day;
+      b.textContent = dayName(day, 'short') + ' · ' + n;
+      b.setAttribute('aria-label', dayName(day, 'full') + ': ' + n + ' item' + (n === 1 ? '' : 's'));
+      b.addEventListener('click', () => { picked = day; show(last); });
+      return b;
+    })));
   }
 
   window.RCJMini = { show, windowFor };

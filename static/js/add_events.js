@@ -1,5 +1,5 @@
 /* The calendar item page (P-C16; add and edit): the form places the items, the small calendar
- * beside it (mini_calendar.js) draws them as a proposed layer, the user drags and resizes them
+ * in "When and where" (mini_calendar.js) draws them as a proposed layer, the user drags and resizes them
  * there or types the Day and From-to, and Save sends them back as items_json. Placing is done by
  * the server (core/event_plan.py): one request per change. The cards draw their choices as chips
  * over the form's own pick lists (categories, locations, people, who it is for). */
@@ -12,7 +12,7 @@
   const val = (n) => (field(n) ? field(n).value : '');
   const out = field('items_json');
   const CSRF = form.querySelector('[name=csrfmiddlewaretoken]').value;
-  let timer = 0, seq = 0, skip = new Set();
+  let timer = 0, seq = 0;
   // Where a single item is pinned (a drag on a table, the Day and From typed, a drag in the small
   // calendar): the server places it exactly there until "Schedule the calendar items" is pressed.
   let day0 = form.dataset.prefillDay || '', start0 = form.dataset.prefillStart || '';
@@ -26,10 +26,16 @@
   // The event categories are a pick list of checkboxes; the first ticked one gives the defaults.
   const kindValue = () => checked('categories')[0] || '';
   const mode = () => (edit ? 'once' : checked('when')[0] || 'once');
+  // One slot per team: the teams picked in the Teams pick list. Until the user picks there, the
+  // teams of "Who it is for" are planned and ticked in it.
+  const slotPick = $('[data-slot-pick] [data-picklist]');
+  let slotTouched = checked('slot_teams').length > 0, slotSync = false;
+  const slotTeams = () => (mode() === 'per_team' && slotTouched ? checked('slot_teams').map(Number) : null);
   function body() {
     const b = { mode: mode(), name: field('name').value, kind: kindValue(), categories: checked('categories'), length: val('length'), instances: val('instances'),
-      tables: vals('tables'), audience: audienceValues(),
-      skip: [...skip], scheduling: val('scheduling') };
+      tables: vals('tables'), audience: audienceValues(), scheduling: val('scheduling') };
+    const teams = slotTeams();
+    if (teams) { delete b.audience; b.teams = teams; }
     if (useDrag) { b.day = day0; b.start = start0; }
     if (edit && excludeEvent) b.exclude_event = +excludeEvent;
     return b;
@@ -75,15 +81,21 @@
   const checkError = $('[data-check-error]');
   function failed(text) { if (checkError) { checkError.textContent = text || ''; checkError.hidden = !text; } }
   async function place() {
-    const my = ++seq, status = $('[data-place-status]'); status.textContent = 'Placing…';
-    const r = await post(form.dataset.planUrl, body());
+    const my = ++seq, status = $('[data-place-status]');
+    const payload = body();
+    if (payload.teams && !payload.teams.length) { // no team picked: nothing to plan (no teams would mean every team)
+      failed(''); countSlots(); show([]); status.textContent = 'Pick the teams that each get a slot.'; return;
+    }
+    status.textContent = 'Placing…';
+    const r = await post(form.dataset.planUrl, payload);
     if (my !== seq) return;
     if (r.status !== 200) {
       const text = r.json.error || 'Could not schedule the calendar items.';
       status.textContent = text; failed(text); return;
     }
     failed('');
-    renderTeams(r.json.teams); show(r.json.items);
+    syncTeams(r.json.teams); show(r.json.items);
+    if (mode() === 'per_team' && !r.json.items.length) status.textContent = 'Pick the teams that each get a slot.';
     if (mode() !== 'once') useDrag = false;
   }
   async function reprobe() {
@@ -94,20 +106,19 @@
     failed('');
     show(r.json.items);
   }
-  function renderTeams(teams) {
-    const box = $('[data-slot-teams]'), list = $('[data-slot-list]');
-    if (!box) return;
-    box.hidden = mode() !== 'per_team';
-    list.replaceChildren();
-    if (!teams || !teams.length) { $('[data-slot-count]').textContent = ''; return; }
-    for (const t of teams) {
-      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !skip.has(t.id); cb.dataset.slotTeam = t.id;
-      cb.addEventListener('change', () => { cb.checked ? skip.delete(t.id) : skip.add(t.id); field('skip_teams').value = [...skip].join(','); schedule(); });
-      const l = document.createElement('label'); l.className = 'small'; l.append(cb, ' ' + t.league + ' · ' + t.name); list.append(l);
+  // Before the user picks, the Teams pick list shows the teams "Who it is for" planned.
+  function syncTeams(teams) {
+    if (mode() === 'per_team' && !slotTouched && slotPick && slotPick.picklist) {
+      slotSync = true; slotPick.picklist.set((teams || []).map((t) => t.id)); slotSync = false;
     }
-    const n = teams.length - skip.size;
-    $('[data-slot-count]').textContent = n + ' team' + (n === 1 ? '' : 's') + ' → ' + n + ' slot' + (n === 1 ? '' : 's') + '.';
+    countSlots();
   }
+  function countSlots() {
+    const count = $('[data-slot-count]'); if (!count) return;
+    const n = checked('slot_teams').length;
+    count.textContent = n + ' team' + (n === 1 ? '' : 's') + ' → ' + n + ' slot' + (n === 1 ? '' : 's') + '.';
+  }
+  if (slotPick) slotPick.addEventListener('picklist:change', () => { if (slotSync) return; slotTouched = true; countSlots(); schedule(); });
   const schedule = () => { clearTimeout(timer); timer = setTimeout(edit ? reprobe : place, 400); };
 
   /* The Day and From-to of a single item: what is typed is what Save sends (items_json is
@@ -153,13 +164,13 @@
   // A location ticked, unticked or cleared ("Clear" in the pick list fires picklist:change only).
   function tablesChanged() {
     if (edit && cal()) mini().show(cal().proposed().map((p) => ({ ...p, tables: vals('tables').map(Number) })));
-    skip.clear(); schedule();
+    schedule();
   }
   form.addEventListener('change', (e) => { if (e.target && e.target.name === 'tables') tablesChanged(); });
   const locList = $('[data-loc-pick] [data-picklist]');
   if (locList) locList.addEventListener('picklist:change', (e) => { if (!e.detail || e.detail.name === 'tables') tablesChanged(); });
   const tree = $('[data-audience-tree]');
-  if (tree) for (const ev of ['change', 'picklist:change']) tree.addEventListener(ev, () => { skip.clear(); schedule(); });
+  if (tree) for (const ev of ['change', 'picklist:change']) tree.addEventListener(ev, schedule);
   const placeBtn = $('[data-place]'); if (placeBtn) placeBtn.addEventListener('click', () => { useDrag = false; place(); });
   // A drag in the small calendar: a single item's location follows into the Location pick list.
   window.addEventListener('rcj-proposed-change', (e) => {

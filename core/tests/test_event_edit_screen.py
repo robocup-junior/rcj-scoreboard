@@ -85,9 +85,15 @@ def test_the_edit_page_is_the_add_events_screen_with_one_item(host_client, tourn
     assert html.count('id="cal-app"') == 1 and 'data-window="1"' in html
     assert f'data-hide-item="event:{briefing.pk}"' in html
     assert "data-edit-line" in html and "Calendar</a> &rarr; Referee briefing" in html
-    # The cards, the checks beside them and one action row.
-    for card in ("What", "When and where", "People", "Who it is for", "Where it sits", "Checks"):
-        assert f">{card}</h2>" in html
+    # One column of cards in this order, the small calendar inside "When and where", then one
+    # action row.
+    cards = ["What", "When and where", "People", "Who it is for", "Checks", "More"]
+    page_form = html[html.index('id="add-events-form"') :]
+    at = [page_form.index(f">{card}</") for card in cards]
+    assert at == sorted(at) and "item-side" not in page_form
+    when = page_form[at[1] : at[2]]
+    assert 'id="cal-app"' in when and "data-item-day" in when
+    assert page_form.index("item-actions") > at[-1]
     actions = html[html.index('class="item-actions"') :]
     assert actions.index(">Save</button>") < actions.index("Cancel the calendar item")
     assert actions.index("Cancel the calendar item") < actions.index(">Delete</a>")

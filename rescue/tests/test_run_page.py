@@ -116,6 +116,18 @@ def test_the_page_lists_the_teams_day_in_time_order(host_client, w):
     assert f'data-hide-item="run:{w.run.pk}"' in html
 
 
+def test_one_column_the_small_calendar_in_the_run_card_and_no_judge_button(host_client, w):
+    html = host_client.get(page_url(w.run)).content.decode()
+    form = html[html.index('id="run-form"') :]
+    run_card, day_card = form.index('id="card-run"'), form.index('id="card-day"')
+    # The small calendar sits in the run card, the team's day below it, the action row last.
+    assert run_card < form.index('id="cal-app"') < day_card < form.index("item-actions")
+    assert "item-side" not in html
+    actions = form[form.index("item-actions") :]
+    assert ">Save</button>" in actions and ">Cancel</a>" in actions
+    assert "Judge this run" not in html
+
+
 def test_saving_a_new_time_and_field_moves_the_run(host_client, host, w):
     w.t.timezone = "Asia/Tokyo"
     w.t.save()

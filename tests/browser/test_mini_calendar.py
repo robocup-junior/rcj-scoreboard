@@ -1,5 +1,6 @@
-"""The small calendar beside the calendar item page (round 2, #553): it follows the Day and
-From-to as they are typed, and a drag there writes them back."""
+"""The small calendar in the calendar item page's "When and where" card (rounds 2 and 3, #553):
+it follows the Day and From-to as they are typed, a drag there writes them back (add and edit),
+it shows every planned item, and "One slot per team" plans the teams picked in its pick list."""
 
 import datetime
 import json
@@ -69,3 +70,70 @@ def test_typing_the_time_moves_the_item_in_the_small_calendar(host_page, smoke, 
     page.mouse.up()
     expect(page.locator("[data-item-from]")).to_have_value("14:30")
     expect(page.locator("[data-item-to]")).to_have_value("15:00")
+
+
+def add_url(smoke):
+    return reverse("tournament:team_event_create", kwargs={"slug": smoke.tournament.slug})
+
+
+def drag_down(page, card, px):
+    card.hover(position={"x": 10, "y": 5})
+    box = card.bounding_box()
+    page.mouse.down()
+    page.mouse.move(box["x"] + 10, box["y"] + 5 + px, steps=6)
+    page.mouse.up()
+
+
+def test_a_new_item_has_no_category_and_a_drag_fills_day_from_and_to(host_page, smoke):
+    page = host_page
+    page.goto(add_url(smoke))
+    expect(page.locator('input[name="categories"]:checked')).to_have_count(0)
+    moving = page.locator(".item-card .cal2-mini .cal2-prop")
+    expect(moving).to_have_count(1)
+    expect(page.locator("[data-place-status]")).to_have_text("1 calendar item scheduled")
+    page.wait_for_load_state("networkidle")
+    start = page.locator("[data-item-from]").input_value()
+    h, m = (int(x) for x in start.split(":"))
+    later = f"{h + (m + 30) // 60:02d}:{(m + 30) % 60:02d}"
+    drag_down(page, moving, 45)  # 1.5 px a minute: 30 minutes later
+    expect(page.locator("[data-item-from]")).to_have_value(later)
+    to = page.locator("[data-item-to]").input_value()
+    assert int(to[:2]) * 60 + int(to[3:]) - (h * 60 + m + 30) == 60
+    items = json.loads(page.locator('[name="items_json"]').input_value())
+    assert items[0]["start"].endswith("T" + later)
+
+
+def test_multiple_times_shows_every_planned_item(host_page, smoke):
+    page = host_page
+    page.goto(add_url(smoke))
+    page.get_by_label("Multiple times").check()
+    page.locator('input[name="instances"]').fill("4")
+    expect(page.locator("[data-place-status]")).to_have_text("4 calendar items scheduled")
+    days = page.locator("[data-mini-days] button")
+    expect(days).to_have_count(3)  # the three tournament days
+    counts = [int(t.rsplit("·", 1)[1]) for t in days.all_text_contents()]
+    assert sum(counts) == 4
+    expect(days.first).to_have_attribute("aria-pressed", "true")
+    for n, button in enumerate(days.all()):
+        button.click()
+        expect(button).to_have_attribute("aria-pressed", "true")
+        expect(page.locator(".cal2-mini .cal2-prop")).to_have_count(counts[n])
+
+
+def test_picking_two_teams_plans_two_slots(host_page, smoke):
+    from core.tests.factories import TeamFactory
+
+    for name in ("Alpha", "Bravo", "Charlie"):
+        TeamFactory(league=smoke.league, name=name)
+    page = host_page
+    page.goto(add_url(smoke))
+    page.get_by_label("One slot per team").check()
+    pick = page.locator("[data-slot-pick]")
+    expect(pick.locator(".pl-search")).to_be_visible()  # the standard pick list: search on top
+    expect(pick).to_contain_text("Smoke League")  # grouped by league
+    pick.get_by_label("Alpha").check()
+    pick.get_by_label("Charlie").check()
+    expect(page.locator("[data-slot-count]")).to_have_text("2 teams → 2 slots.")
+    expect(page.locator("[data-place-status]")).to_have_text("2 calendar items scheduled")
+    items = json.loads(page.locator('[name="items_json"]').input_value())
+    assert sorted(i["name"] for i in items) == ["Calendar item: Alpha", "Calendar item: Charlie"]

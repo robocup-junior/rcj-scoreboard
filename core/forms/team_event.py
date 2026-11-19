@@ -12,10 +12,10 @@ from core import people
 from core.event_categories import categories_of, default_scheduling
 from core.forms.audience import AudienceField
 from core.forms.datetime import TournamentDateTimeField
-from core.models import Field, StaffGrant, TournamentMembership, User, Volunteer
+from core.models import Field, StaffGrant, Team, TournamentMembership, User, Volunteer
 from core.numbering import natural_name_key
 from core.team_event_models import AVOID, VENUE_KINDS, TeamEvent
-from core.widgets import PickList
+from core.widgets import PickList, team_league_group
 
 
 def staff_users_for(tournament):
@@ -261,8 +261,8 @@ class _EventFields(_PeopleRows, _EventFormBase):
     categories = forms.MultipleChoiceField(
         label="Calendar item category",
         choices=(),
-        initial=[TeamEvent.Kind.INTERVIEW],
         widget=PickList(noun="categories selected", rows=8),
+        error_messages={"required": "Tick at least one calendar item category."},
         help_text="Tick every category that fits. The first one in the list gives the color and "
         "the defaults.",
     )
@@ -434,7 +434,13 @@ class AddEventsForm(_EventFields):
     instances = forms.IntegerField(
         label="Instances", min_value=1, max_value=60, initial=2, required=False
     )
-    skip_teams = forms.CharField(required=False, widget=forms.HiddenInput)
+    slot_teams = forms.ModelMultipleChoiceField(
+        queryset=Team.objects.none(),
+        required=False,
+        label="Teams",
+        widget=PickList(group_by=team_league_group, noun="teams picked", rows=9),
+        help_text="Each team you pick gets its own slot.",
+    )
     items_json = forms.CharField(required=False, widget=forms.HiddenInput)
 
     def __init__(self, *args, tournament, leagues, can_global, **kwargs):
@@ -446,6 +452,11 @@ class AddEventsForm(_EventFields):
         self.fields["categories"].choices = _category_choices(tournament)
         self.fields["categories"].widget.attrs["data-scheduling-defaults"] = json.dumps(
             {c.key: c.default_scheduling for c in categories_of(tournament)}
+        )
+        self.fields["slot_teams"].queryset = (
+            Team.objects.filter(league__tournament=tournament)
+            .select_related("league")
+            .order_by("league__order", "league__abbrev", "name", "pk")
         )
         self.items = []
         self._setup_people()
@@ -461,6 +472,8 @@ class AddEventsForm(_EventFields):
         self._clean_people()
         if cleaned.get("when") == "multiple" and not cleaned.get("instances"):
             self.add_error("instances", "How many instances?")
+        if cleaned.get("when") == "per_team" and not cleaned.get("slot_teams"):
+            self.add_error("slot_teams", "Pick the teams that each get a slot.")
         raw = cleaned.get("items_json") or ""
         try:
             parsed = json.loads(raw) if raw else []

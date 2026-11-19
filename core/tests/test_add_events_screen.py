@@ -2,6 +2,7 @@
 
 import datetime
 import json
+import re
 
 import pytest
 from django.urls import reverse
@@ -144,6 +145,7 @@ def test_saving_adds_every_item_as_a_draft_in_one_series(host_client, tournament
             "when": "per_team",
             "length": 10,
             "audience": [f"l:teams:{league.pk}"],
+            "slot_teams": [t.pk for t in teams[:3]],
             "items_json": json.dumps(items),
         },
     )
@@ -235,3 +237,50 @@ def test_an_avoid_period_is_red_on_a_proposed_item(host_client, tournament, leag
         host_client, "event_probe", tournament, {"leagues": [league.pk], "items": [item]}
     ).json()["items"]
     assert probed[0]["level"] == "red" and "Avoid period" in probed[0]["reasons"][0]
+
+
+def test_a_new_item_starts_with_no_category_and_saving_asks_for_one(host_client, tournament):
+    page = host_client.get(url("team_event_create", tournament))
+    assert page.context["form"]["categories"].value() in (None, [])
+    html = page.content.decode()
+    assert not re.search(r'<input[^>]*name="categories"[^>]*checked', html)
+    day = tournament.start_date.isoformat()
+    item = {"start": f"{day}T10:00", "end": f"{day}T11:00", "tables": [], "team": None}
+    response = host_client.post(
+        url("team_event_create", tournament),
+        {
+            "name": "Talk",
+            "when": "once",
+            "length": 60,
+            "audience": ["everyone"],
+            "items_json": json.dumps([item]),
+        },
+    )
+    assert response.status_code == 400
+    assert b"Tick at least one calendar item category." in response.content
+    assert not TeamEvent.objects.exists()
+
+
+def test_one_slot_per_team_offers_every_team_by_league_and_needs_a_pick(
+    host_client, tournament, league, teams
+):
+    html = host_client.get(url("team_event_create", tournament)).content.decode()
+    pick = html[html.index("data-slot-pick") :]
+    pick = pick[: pick.index("</fieldset>")]
+    assert "data-picklist" in pick and league.abbrev in pick
+    assert all(t.name in pick for t in teams)
+    day = tournament.start_date.isoformat()
+    item = {"start": f"{day}T10:00", "end": f"{day}T10:10", "tables": [], "team": teams[0].pk}
+    response = host_client.post(
+        url("team_event_create", tournament),
+        {
+            "name": "Interview",
+            "categories": ["interview"],
+            "when": "per_team",
+            "length": 10,
+            "audience": [f"l:teams:{league.pk}"],
+            "items_json": json.dumps([item]),
+        },
+    )
+    assert response.status_code == 400
+    assert b"Pick the teams that each get a slot." in response.content
