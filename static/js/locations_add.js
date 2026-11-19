@@ -103,6 +103,20 @@
       typeLine: [typeLine, test ? 'test' : ''].filter(Boolean).join(' · '), badge: '', test, leagues,
       windows: {}, paintable: false, digest: '', proposed: true,
     })));
+    requestAnimationFrame(showNew);
+  }
+
+  /* Scroll the preview so the new columns are in view: as many existing ones of the group beside
+     them as fit, but the first new column never hides under the time gutter. */
+  function showNew() {
+    const host = document.querySelector('[data-calendar-host]');
+    const heads = host ? [...host.querySelectorAll('.cal2-lhnew')] : [];
+    if (!heads.length) return;
+    const box = host.getBoundingClientRect();
+    const x = (node, side) => node.getBoundingClientRect()[side] - box.left + host.scrollLeft;
+    const gutter = (host.querySelector('.cal2-gut') || { offsetWidth: 0 }).offsetWidth;
+    const first = x(heads[0], 'left') - gutter, last = x(heads[heads.length - 1], 'right');
+    host.scrollLeft = Math.max(0, Math.min(first, last - host.clientWidth));
   }
 
   /* --- wiring --- */

@@ -93,7 +93,9 @@
     el.cancel.textContent = writable ? 'Cancel' : 'Close';
     el.del.dataset.confirmButton = 'Delete ' + loc.name + '? Its painted times go with it. A field or room still used by a match, run or calendar item is not deleted.';
     card.hidden = false;
-    requestAnimationFrame(() => card.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+    fitWidth();
+    // After the calendar redrew the picked column (and moved focus to its header).
+    setTimeout(() => card.scrollIntoView({ block: 'start', behavior: 'smooth' }), 80);
   }
 
   function close() {
@@ -109,6 +111,14 @@
 
   /* --- wiring --- */
   leagues.wire(form);
+  /* The card is as wide as the grid above it (which ends at its last column, or where it was
+     dragged to). */
+  function fitWidth() {
+    const host = app.querySelector('[data-calendar-host]');
+    if (host) card.style.maxWidth = host.offsetWidth + 'px';
+  }
+  const gridHost = app.querySelector('[data-calendar-host]');
+  if (gridHost) new ResizeObserver(() => { if (!card.hidden) fitWidth(); }).observe(gridHost);
   app.addEventListener('rcj-calendar-column', (e) => {
     const id = e.detail.id;
     if (id == null) { if (shown) { shown = false; card.hidden = true; } return; }
