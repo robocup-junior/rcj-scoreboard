@@ -1,6 +1,5 @@
 {% load ui %}{# One rescue stage's ranking card on the league's full standings page (rescue.views._ranking_context as c). #}
 {% card title=c.stage.name flush=True %}
-  {% card_actions %}<a class="btn btn-sm" href="{% url 'rescue:stage_ranking' slug=tournament.slug abbrev=c.league.abbrev pk=c.stage.pk %}">Open ranking</a>{% endcard_actions %}
   {% if not c.disclose %}{% card_pills %}<span class="pill mute">Not publicly disclosed</span>{% endcard_pills %}{% endif %}
   <div class="panel-subhead">Ranking <span class="muted">&middot; {{ c.mode_label }}, best {{ c.best_n }}</span></div>
   {% include "rescue/_ranking_table.html" with rows=c.rows only %}

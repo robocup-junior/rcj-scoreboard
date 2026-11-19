@@ -14,7 +14,7 @@
     {% if league.league_type == "rescue" %}
       {% include "soccer/standings/_rescue_card.html" %}
     {% else %}
-      {% include "soccer/standings/_soccer_card.html" with open_link=True %}
+      {% include "soccer/standings/_soccer_card.html" %}
     {% endif %}
   {% empty %}
     {% card title="Standings" flush=True %}{% card_empty "Nothing published yet. Standings appear here once results are published." %}{% endcard %}

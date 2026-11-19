@@ -246,14 +246,17 @@ def test_ranking_view_hides_undisclosed_ranking_from_anonymous_on_public_tournam
     assert resp.status_code == 404
 
 
-def test_ranking_view_shows_disclosed_ranking_to_anonymous(client):
+def test_ranking_view_shows_disclosed_ranking_to_linked_people_not_the_public(client):
     tournament = TournamentFactory(is_public=True)
     stage = _run_stage(tournament)
     RescueRankingConfig.objects.create(stage=stage, disclose=True)
     team = TeamFactory(league=stage.league, name="PublicTeam")
     _played_run(stage=stage, team=team, score=10)
+    url = _stage_ranking_url(tournament, stage.league, stage)
 
-    resp = client.get(_stage_ranking_url(tournament, stage.league, stage))
+    assert client.get(url).status_code == 404
+    client.force_login(_staff(tournament, "rescue.judge"))
+    resp = client.get(url)
     assert resp.status_code == 200
     assert b"PublicTeam" in resp.content
 
@@ -306,14 +309,17 @@ def _stage_ranking_print_url(tournament, league, stage):
     )
 
 
-def test_ranking_print_view_shows_disclosed_ranking_to_anonymous(client):
+def test_ranking_print_view_shows_disclosed_ranking_to_linked_people_not_the_public(client):
     tournament = TournamentFactory(is_public=True)
     stage = _run_stage(tournament)
     RescueRankingConfig.objects.create(stage=stage, disclose=True)
     team = TeamFactory(league=stage.league, name="PublicTeam")
     _played_run(stage=stage, team=team, score=10)
+    url = _stage_ranking_print_url(tournament, stage.league, stage)
 
-    resp = client.get(_stage_ranking_print_url(tournament, stage.league, stage))
+    assert client.get(url).status_code == 404
+    client.force_login(_staff(tournament, "rescue.judge"))
+    resp = client.get(url)
     assert resp.status_code == 200
     assert b"PublicTeam" in resp.content
     # standalone document: no app shell/sidebar chrome leaking in.

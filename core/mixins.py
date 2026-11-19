@@ -217,9 +217,6 @@ PUBLIC_PAGES = frozenset(
         "rescue:landing",
         "soccer:schedule",
         "soccer:league_standings",
-        "soccer:stage_standings",
-        "rescue:stage_ranking",
-        "rescue:stage_ranking_print",
         "soccer:next_matches",
         "soccer:league_next_matches",
     }

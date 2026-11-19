@@ -105,18 +105,20 @@ def _full_standings(client, league):
     return response.content.decode()
 
 
-def test_full_standings_shows_every_published_stage_and_no_filter(client, public_tournament):
+def test_full_standings_shows_every_stage_with_a_result_and_no_filter(client, public_tournament):
+    """Standings are never gated by visibility: an internal result shows its stage too."""
     league = LeagueFactory(tournament=public_tournament, abbrev="SIR", league_type="soccer")
     groups = StageFactory(league=league, name="Groups", order=1)
     playoffs = StageFactory(league=league, name="Playoffs", order=2)
     knockout = StageFactory(league=league, name="Knockout", order=3)
+    StageFactory(league=league, name="Finals", order=4)
     report_match(MatchFactory(stage=groups), 1, 0)
     report_match(MatchFactory(stage=playoffs), 2, 0)
     report_match(MatchFactory(stage=knockout, visibility="internal"), 3, 0)
 
     html = _full_standings(client, league)
-    assert html.index(">Groups<") < html.index(">Playoffs<")
-    assert "Knockout" not in html
+    assert html.index(">Groups<") < html.index(">Playoffs<") < html.index(">Knockout<")
+    assert ">Finals<" not in html
     assert 'class="fbar' not in html and 'role="tab"' not in html
 
 
@@ -149,3 +151,20 @@ def test_below_committee_dashboard_has_no_leagues_teams_referees_line(
     )
     tasks = html.split("data-my-tasks")[1].split("</ul>")[0]
     assert reverse("tournament:referee_list", kwargs={"slug": public_tournament.slug}) not in tasks
+
+
+def test_overview_stage_pills_link_the_league_full_standings(client, public_tournament):
+    league = LeagueFactory(tournament=public_tournament, abbrev="SO", league_type="soccer")
+    played = StageFactory(league=league, name="Round robin", order=1)
+    StageFactory(league=league, name="Knockout", order=2)
+    report_match(MatchFactory(stage=played), 2, 1)
+    rescue = LeagueFactory(tournament=public_tournament, abbrev="RL", league_type="rescue")
+    day = StageFactory(league=rescue, league_app="rescue", stage_type="line", name="Day 1")
+    RescueRankingConfig.objects.create(stage=day, disclose=True)
+    slug = public_tournament.slug
+
+    soccer = client.get(reverse("soccer:landing", kwargs={"slug": slug})).content.decode()
+    assert f'<a class="pill" href="{_full(league)}">Round robin</a>' in soccer
+    assert '<span class="pill">Knockout</span>' in soccer
+    rescue_html = client.get(reverse("rescue:landing", kwargs={"slug": slug})).content.decode()
+    assert f'<a class="pill" href="{_full(rescue)}">Day 1</a>' in rescue_html

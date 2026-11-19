@@ -48,7 +48,10 @@ def host(client, public_tournament):
 def test_final_ranking_is_internal_until_a_host_publishes(client, public_tournament, league, host):
     stage = _finished_stage(public_tournament, league)
     page, publish = _urls(stage)
-    assert "Final ranking" not in client.get(page).content.decode()
+    full = reverse(
+        "soccer:league_standings", kwargs={"slug": public_tournament.slug, "abbrev": league.abbrev}
+    )
+    assert "Final ranking" not in client.get(full).content.decode()
 
     client.force_login(host)
     html = client.get(page).content.decode()
@@ -58,7 +61,7 @@ def test_final_ranking_is_internal_until_a_host_publishes(client, public_tournam
     assert league.final_ranking_published_at is not None
 
     client.logout()
-    html = client.get(page).content.decode()
+    html = client.get(full).content.decode()
     assert "Final ranking" in html and "Publish final ranking" not in html
 
     client.force_login(host)

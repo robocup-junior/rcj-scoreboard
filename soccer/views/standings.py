@@ -11,24 +11,19 @@ from core.roles import Cap
 from soccer import place_overrides, run_state
 from soccer.models import Match
 from soccer.overall_results import final_ranking_context
-from soccer.published import only_what_the_caller_may_see
 from soccer.scoring import counted_note_context
 
 
 def shown_stages(staff, league) -> list:
     """The league's stages with results ``staff`` may see, in order: a soccer stage with a
-    reported match the caller may see (published, or any for schedule editors), a rescue stage
-    whose ranking the caller may see (disclosed, or any for the committee)."""
+    reported match (standings are never gated by visibility, ``core.visibility``), a rescue
+    stage whose ranking the caller may see (disclosed, or any for the committee)."""
     if league.league_type == League.Type.RESCUE:
         from rescue.views import ranking_stages
 
         return ranking_stages(staff, league)
-    reported = only_what_the_caller_may_see(
-        Match.objects.filter(
-            stage=OuterRef("pk"), is_bye=False, status__in=Match.REPORTED_STATUSES
-        ),
-        staff,
-        [league],
+    reported = Match.objects.filter(
+        stage=OuterRef("pk"), is_bye=False, status__in=Match.REPORTED_STATUSES
     )
     return list(Stage.objects.filter(league=league).filter(Exists(reported)).order_by("order"))
 

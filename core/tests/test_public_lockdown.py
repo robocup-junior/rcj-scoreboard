@@ -25,10 +25,12 @@ def _urls(world):
             "tournament:team_schedule",
             kwargs={"slug": slug, "abbrev": so, "team_pk": world.team["soccer"].pk},
         ),
-        reverse("soccer:stage_standings", kwargs={"slug": slug, "abbrev": so, "pk": soccer_stage}),
-        reverse("rescue:stage_ranking", kwargs={"slug": slug, "abbrev": rl, "pk": line}),
+        reverse("soccer:league_standings", kwargs={"slug": slug, "abbrev": so}),
     ]
     closed = [
+        reverse("soccer:stage_standings", kwargs={"slug": slug, "abbrev": so, "pk": soccer_stage}),
+        reverse("rescue:stage_ranking", kwargs={"slug": slug, "abbrev": rl, "pk": line}),
+        reverse("rescue:stage_ranking_print", kwargs={"slug": slug, "abbrev": rl, "pk": line}),
         reverse("tournament:entry_list", kwargs={"slug": slug, "abbrev": so, "pk": soccer_stage}),
         reverse("rescue:stage", kwargs={"slug": slug, "abbrev": rl, "pk": line}),
         reverse("tournament:team_list", kwargs={"slug": slug, "abbrev": so}),

@@ -516,11 +516,8 @@ PUBLIC = frozenset(
         "soccer:league_next_matches",
         "soccer:schedule",
         "soccer:league_standings",
-        "soccer:stage_standings",
         "rescue:landing",
         "soccer:landing",
-        "rescue:stage_ranking",
-        "rescue:stage_ranking_print",
     }
 )
 
@@ -542,11 +539,15 @@ MEMBERS = frozenset(
         "tournament:referee_matches",
         "rescue:league",
         "rescue:stage",
+        "soccer:stage_standings",
+        "rescue:stage_ranking",
+        "rescue:stage_ranking_print",
     }
 )
 
-# Public pages whose POST is gated inline on a capability in the page's league (they do not use
-# ``required_caps``). Anyone lacking it, a visitor included, gets a 403. A value may be
+# PublicOrMemberMixin pages whose POST is gated inline on a capability in the page's league
+# (they do not use ``required_caps``). Anyone lacking it, a visitor included, gets a 403 (or the
+# 404 of a closed page). A value may be
 # ``(cap, sport)`` when the cap is read in one sport.
 PUBLIC_POST = {
     "rescue:stage_ranking": Cap.LEAGUE_CONFIGURE,

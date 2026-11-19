@@ -1,9 +1,8 @@
-{% load ui %}{# One soccer stage's standings card (soccer.views.standings._soccer_card as c): the stage's table or ranking; open_link adds a link to the stage's own page. #}
+{% load ui %}{# One soccer stage's standings card (soccer.views.standings._soccer_card as c): the stage's table or ranking. #}
 {% with league=c.league stage=c.stage run_state=c.run_state %}
 {% card title=stage.name flush=True %}
-  {% if open_link or c.can_publish_overall and c.final_ready and not tournament.is_archived %}{% card_actions %}
-    {% if c.can_publish_overall and c.final_ready and not tournament.is_archived %}{% include "soccer/standings/_publish_final.html" with league=league final_ready=c.final_ready final_published=c.final_published can_publish_overall=c.can_publish_overall unpublished_ranking_change=c.unpublished_ranking_change %}{% endif %}
-    {% if open_link %}<a class="btn btn-sm" href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Open standings</a>{% endif %}
+  {% if c.can_publish_overall and c.final_ready and not tournament.is_archived %}{% card_actions %}
+    {% include "soccer/standings/_publish_final.html" with league=league final_ready=c.final_ready final_published=c.final_published can_publish_overall=c.can_publish_overall unpublished_ranking_change=c.unpublished_ranking_change %}
   {% endcard_actions %}{% endif %}
   {% if c.last_updated_at %}{% card_pills %}<span class="muted small">Updated {{ c.last_updated_at|timesince }} ago</span>{% endcard_pills %}{% endif %}
   {% if run_state %}

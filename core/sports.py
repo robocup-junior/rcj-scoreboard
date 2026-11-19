@@ -264,12 +264,11 @@ def page_sport(league, section_key) -> str | None:
     return league.league_type if league is not None else _SECTION_SPORT.get(section_key)
 
 
-def stage_url(slug: str, league, stage, league_caps, *, public: bool = False) -> str | None:
-    """A stage's own page: rescue's stage page; soccer's Progress (staff) or Standings. None
-    for a rescue stage and the public (``core.mixins.PUBLIC_PAGES`` has no rescue stage page)."""
+def stage_url(slug: str, league, stage, league_caps) -> str:
+    """A stage's own page: rescue's stage page; soccer's Progress (staff) or Standings."""
     kwargs = {"slug": slug, "abbrev": league.abbrev, "pk": stage.pk}
     if stage.league_app == "rescue":
-        return None if public else reverse("rescue:stage", kwargs=kwargs)
+        return reverse("rescue:stage", kwargs=kwargs)
     name = "soccer:stage_progress" if Cap.SCHEDULE_VIEW in league_caps else "soccer:stage_standings"
     return reverse(name, kwargs=kwargs)
 
@@ -278,10 +277,10 @@ def stage_url(slug: str, league, stage, league_caps, *, public: bool = False) ->
 STAGES_PREFETCH = Prefetch("stages", queryset=Stage.objects.order_by("order"), to_attr="nav_stages")
 
 
-def link_stages(slug: str, league, league_caps, *, public: bool = False) -> None:
-    """Give each of the league's ``nav_stages`` the ``nav_url`` of its own page (or None)."""
+def link_stages(slug: str, league, league_caps) -> None:
+    """Give each of the league's ``nav_stages`` the ``nav_url`` of its own page."""
     for stage in league.nav_stages:
-        stage.nav_url = stage_url(slug, league, stage, league_caps, public=public)
+        stage.nav_url = stage_url(slug, league, stage, league_caps)
 
 
 # A stage's own pages: either one marks the stage's sidebar link (and ends its topbar crumb),

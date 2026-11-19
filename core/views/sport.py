@@ -21,6 +21,7 @@ from core.sports import (
     reorder_sports,
     tool_links,
 )
+from soccer.views.standings import shown_stages
 
 
 class SportOverviewView(PublicOrMemberMixin, TemplateView):
@@ -41,7 +42,18 @@ class SportOverviewView(PublicOrMemberMixin, TemplateView):
             .prefetch_related(STAGES_PREFETCH)
         )
         for league in leagues:
-            link_stages(slug, league, self.staff.caps(league), public=self.public_caller)
+            league_caps = self.staff.caps(league)
+            if Cap.LEAGUE_CONFIGURE in league_caps:
+                link_stages(slug, league, league_caps)
+            else:
+                # The public and roles below committee: a stage with results they may see links
+                # the league's full standings; the stage pages are the committee's.
+                full = reverse(
+                    "soccer:league_standings", kwargs={"slug": slug, "abbrev": league.abbrev}
+                )
+                shown = {stage.pk for stage in shown_stages(self.staff, league)}
+                for stage in league.nav_stages:
+                    stage.nav_url = full if stage.pk in shown else None
         sport = SPORTS_BY_KEY[self.sport]
         ctx["sport"] = sport
         caps = self.staff.caps(sport=self.sport)

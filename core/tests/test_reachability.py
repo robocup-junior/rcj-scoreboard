@@ -210,6 +210,11 @@ _TASKS_LINE_REMOVED = (
     "Leagues · Teams · Referees line removed from the public league/dashboard view "
     "(user decision 2026-11-19)",
 )
+_STAGE_PAGES_UNLINKED = (
+    _LINKED_PUBLIC_VIEW,
+    "the public view links the league's full standings, not a stage's own page: the sport "
+    "overview's stage pills and the full standings cards (user decision 2026-11-19)",
+)
 
 # route name -> (the test ids it is exempt for, the decision). Unlike ``UNLINKED`` this hides the
 # route for the named callers only, so a staff gap on the same route still fails.
@@ -241,6 +246,10 @@ UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
         "the dashboard's Results link of a Rescue league opens its ranking; the Rescue league "
         "page link removed from the public view (user decision 2026-11-19)",
     ),
+    "rescue:stage": _STAGE_PAGES_UNLINKED,
+    "rescue:stage_ranking": _STAGE_PAGES_UNLINKED,
+    "soccer:stage_progress": _STAGE_PAGES_UNLINKED,
+    "soccer:stage_standings": _STAGE_PAGES_UNLINKED,
     "tournament:referee_list": (
         _LINKED_PUBLIC_VIEW,
         "Referees card removed from the public sport overview (user decision 2026-11-19)",

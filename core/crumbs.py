@@ -37,8 +37,8 @@ def find_league(match, leagues=None):
 
 def _stage_crumb(slug, league, pk, user) -> Crumb | None:
     """The league's stage ``pk``; its link is the one the sidebar gave it (``nav_url``), or
-    the public one for a league the sidebar did not load. The public opens no rescue stage
-    page (``core.mixins.PUBLIC_PAGES``): its crumb is not linked."""
+    the staff one for a league the sidebar did not load. The public opens no stage page
+    (``core.mixins.PUBLIC_PAGES``): its crumb is not linked."""
     stages = getattr(league, "nav_stages", None)
     stage = (
         next((st for st in stages if st.pk == pk), None)
@@ -47,7 +47,7 @@ def _stage_crumb(slug, league, pk, user) -> Crumb | None:
     )
     if stage is None:
         return None
-    if stage.league_app == "rescue" and not is_linked_to(user, slug):
+    if not is_linked_to(user, slug):
         return Crumb(stage.name, None)
     return Crumb(stage.name, getattr(stage, "nav_url", None) or stage_url(slug, league, stage, ()))
 
