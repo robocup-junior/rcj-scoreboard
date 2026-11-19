@@ -1,12 +1,12 @@
-"""Sharing a field between leagues from the app's field form (#377)."""
+"""Sharing a field between leagues from the Fields & rooms panel (#377)."""
 
 import datetime
 
 import pytest
 from auditlog.models import LogEntry
-from django.contrib.messages import get_messages
 from django.urls import reverse
 
+from core.forms.field import FieldForm
 from core.models import Field, Tournament
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory
 from soccer import scheduling
@@ -20,28 +20,33 @@ from tests.helpers import assert_access
 pytestmark = pytest.mark.django_db
 
 
-def _url(name, league, field=None):
-    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev}
-    if field is not None:
-        kwargs["pk"] = field.pk
-    return reverse(f"tournament:{name}", kwargs=kwargs)
+def _page(tournament):
+    return reverse("tournament:locations", kwargs={"slug": tournament.slug})
 
 
-def _data(*leagues, name="Table 1", short_name="T1", **extra):
-    scope = (
-        {"scope": "listed", "leagues": [lg.pk for lg in leagues]} if leagues else {"scope": "any"}
-    )
-    return {"name": name, "short_name": short_name, **scope, **extra}
+def _data(field, *leagues, name=None, **extra):
+    return {
+        "action": "save",
+        "pk": field.pk,
+        "name": name or field.name,
+        "short_name": field.short_name,
+        "table_type": field.table_type,
+        "leagues": [lg.pk for lg in leagues],
+        **extra,
+    }
+
+
+def _save(client, field, *leagues, **extra):
+    return client.post(_page(field.tournament), _data(field, *leagues, **extra))
+
+
+def _error(response) -> str:
+    return response.context["panel_data"]["panel"]["error"]
 
 
 @pytest.fixture
 def vis(tournament):
     return LeagueFactory(tournament=tournament, abbrev="VIS", name="Vision")
-
-
-@pytest.fixture
-def sir(tournament):
-    return LeagueFactory(tournament=tournament, abbrev="SIR", name="Soccer Infrared")
 
 
 def _played(match):
@@ -58,22 +63,15 @@ def _shared_table(league, *leagues, name="Table 1"):
     return field
 
 
-def test_a_field_shared_from_the_form_serves_both_leagues(host_client, tournament, league, vis):
-    LeagueFactory(tournament=tournament, abbrev="SIR")  # not ticked: must not see the field
-    response = host_client.post(_url("field_create", league), _data(league, vis))
-    assert response.status_code == 302
-    table = Field.objects.get(name="Table 1")
+def test_a_field_shared_from_the_panel_serves_both_leagues(host_client, tournament, league, vis):
+    sir = LeagueFactory(tournament=tournament, abbrev="SIR")  # not ticked: must not use the field
+    table = FieldFactory(tournament=tournament, name="Table 1")
+    table.leagues.set([league])
+    assert _save(host_client, table, league, vis).status_code == 302
     assert set(table.leagues.all()) == {league, vis}
     FieldAvailabilityFactory(field=table, starts_at=datetime.time(9), ends_at=datetime.time(12))
-
-    for lg in (league, vis):
-        page = host_client.get(_url("field_list", lg))
-        assert [f.name for f in page.context["fields"]] == ["Table 1"]
-        html = page.content.decode()
-        assert ">Shared</span>" in html
-        assert '<span title="Infrared">IR</span>, <span title="Vision">VIS</span>' in html
-    sir = tournament.leagues.get(abbrev="SIR")
-    assert not host_client.get(_url("field_list", sir)).context["fields"]
+    assert list(Field.usable_by(league)) == [table] == list(Field.usable_by(vis))
+    assert not Field.usable_by(sir).exists()
 
     # Auto-place puts each league's match on it, back to back.
     matches = []
@@ -90,24 +88,11 @@ def test_a_field_shared_from_the_form_serves_both_leagues(host_client, tournamen
     assert matches[0].scheduled_start != matches[1].scheduled_start
 
 
-def test_any_league_from_the_form_stores_an_empty_set(host_client, tournament, league, vis):
-    response = host_client.post(_url("field_create", league), _data())
-    assert response.url == _url("field_list", league)
-    table = Field.objects.get(name="Table 1")
+def test_no_league_picked_stores_an_empty_set(host_client, tournament, league, vis):
+    table = _shared_table(league)
+    assert _save(host_client, table).status_code == 302
     assert not table.leagues.exists()
-    for lg in (league, vis):
-        html = host_client.get(_url("field_list", lg)).content.decode()
-        assert "Table 1" in html
-        assert "Any league" in html
-
-
-def test_create_form_pre_ticks_the_current_league(host_client, league, vis):
-    html = host_client.get(_url("field_create", league)).content.decode()
-    assert "Leagues that play here" in html
-    assert f'value="{league.pk}" class="form-check-input" id="id_leagues_0" checked' in html
-    assert (
-        f'value="{vis.pk}" class="form-check-input" id="id_leagues_1" data-table-type="">' in html
-    )
+    assert set(Field.usable_by(league)) == {table} == set(Field.usable_by(vis))
 
 
 def test_removing_a_league_with_unplayed_matches_is_refused(host_client, tournament, league, vis):
@@ -117,16 +102,15 @@ def test_removing_a_league_with_unplayed_matches_is_refused(host_client, tournam
     second = scheduled_match(stage, field=table, start=at(tournament, 10))
     played = _played(scheduled_match(stage, field=table, start=at(tournament, 11)))
 
-    response = host_client.post(_url("field_edit", league, table), _data(league))
+    response = _save(host_client, table, league)
 
     assert response.status_code == 400
-    [error] = response.context["form"].errors["leagues"]
+    error = _error(response)
     assert error.startswith("VIS still has 2 unplayed matches on this field: ")
     assert first.code in error and second.code in error
     assert played.code not in error
     assert "keep VIS ticked" in error
     assert set(table.leagues.all()) == {league, vis}
-    assert "Not saved" in response.content.decode()
 
 
 def test_the_refusal_lists_ten_matches_then_counts_the_rest(host_client, tournament, league, vis):
@@ -139,9 +123,8 @@ def test_the_refusal_lists_ten_matches_then_counts_the_rest(host_client, tournam
             start=at(tournament, 8 + hour // 2) + datetime.timedelta(minutes=30 * (hour % 2)),
         )
 
-    response = host_client.post(_url("field_edit", league, table), _data(league))
+    error = _error(_save(host_client, table, league))
 
-    [error] = response.context["form"].errors["leagues"]
     assert error.startswith("VIS still has 11 unplayed matches on this field: ")
     assert "and 1 more" in error
 
@@ -150,37 +133,35 @@ def test_the_refusal_names_a_match_without_a_kickoff(host_client, tournament, le
     table = _shared_table(league, vis)
     match = pending_match(StageFactory(league=vis), field=table)
 
-    response = host_client.post(_url("field_edit", league, table), _data(league))
-
-    [error] = response.context["form"].errors["leagues"]
-    assert f"{match.code} (no kickoff yet)" in error
+    assert f"{match.code} (no kickoff yet)" in _error(_save(host_client, table, league))
 
 
 def test_a_bye_does_not_block_removing_a_league(host_client, tournament, league, vis):
     table = _shared_table(league, vis)
     scheduled_match(StageFactory(league=vis), field=table, is_bye=True, away_team=None)
 
-    response = host_client.post(_url("field_edit", league, table), _data(league))
-
-    assert response.status_code == 302
+    assert _save(host_client, table, league).status_code == 302
     assert set(table.leagues.all()) == {league}
 
 
 @pytest.mark.parametrize("stored", ["Not/A/Real_Zone", ""])
-def test_the_refusal_survives_a_corrupt_stored_timezone(
-    host_client, tournament, league, vis, stored
-):
+def test_the_refusal_survives_a_corrupt_stored_timezone(tournament, league, vis, stored):
     """The match labels use the UTC fallback of ``tournament_tz``, not a 500."""
     table = _shared_table(league, vis)
     blocking = scheduled_match(StageFactory(league=vis), field=table, start=at(tournament, 9))
     with unlogged_writes("test data: a corrupt stored timezone"):
         Tournament.objects.filter(pk=tournament.pk).update(timezone=stored)
+    table = Field.objects.get(pk=table.pk)
 
-    response = host_client.post(_url("field_edit", league, table), _data(league))
+    form = FieldForm(
+        {"name": table.name, "short_name": table.short_name, "scope": "listed",
+         "leagues": [league.pk]},
+        instance=table,
+        tournament=table.tournament,
+    )
 
-    assert response.status_code == 400
-    [error] = response.context["form"].errors["leagues"]
-    assert f"{blocking.code} (" in error
+    assert not form.is_valid()
+    assert f"{blocking.code} (" in form.errors["leagues"][0]
     assert set(table.leagues.all()) == {league, vis}
 
 
@@ -189,9 +170,9 @@ def test_narrowing_an_any_league_field_checks_every_league_it_drops(
 ):
     table = FieldFactory(tournament=tournament, name="Table 1")
     match = scheduled_match(StageFactory(league=vis), field=table)
-    response = host_client.post(_url("field_edit", league, table), _data(league))
+    response = _save(host_client, table, league)
     assert response.status_code == 400
-    assert match.code in response.context["form"].errors["leagues"][0]
+    assert match.code in _error(response)
     assert not table.leagues.exists()
 
 
@@ -204,37 +185,8 @@ def test_removing_a_league_whose_matches_are_played_or_elsewhere_is_allowed(
     _played(scheduled_match(stage, field=table))
     scheduled_match(stage, field=other)
     scheduled_match(StageFactory(league=league), field=table)  # IR stays ticked
-    response = host_client.post(_url("field_edit", league, table), _data(league))
-    assert response.status_code == 302
+    assert _save(host_client, table, league).status_code == 302
     assert list(table.leagues.all()) == [league]
-
-
-def test_unticking_the_current_league_says_where_the_field_went(host_client, league, vis, sir):
-    table = _shared_table(league, vis)
-    response = host_client.post(_url("field_edit", league, table), _data(vis, sir))
-    assert response.url == _url("field_list", league)
-    [message] = get_messages(response.wsgi_request)
-    in_order = ", ".join(lg.abbrev for lg in sorted([vis, sir], key=lambda lg: lg.order))
-    assert str(message) == (
-        "Table 1 no longer plays in IR, so it is not listed here any more. "
-        f"Find it on the Fields pages of {in_order}."
-    )
-    assert host_client.get(_url("field_list", league)).context["fields"] == []
-    assert host_client.get(_url("field_list", vis)).context["fields"] == [table]
-
-
-def test_creating_a_field_for_other_leagues_returns_to_next(host_client, league, vis):
-    data = _data(vis, next="/back/to/autoplace/")
-    response = host_client.post(_url("field_create", league), data)
-    assert response.url == "/back/to/autoplace/"
-    [message] = get_messages(response.wsgi_request)
-    assert "not listed on IR's Fields page" in str(message)
-
-
-def test_edit_form_warns_that_unticking_hides_the_field_here(host_client, league, vis):
-    table = _shared_table(league, vis)
-    html = host_client.get(_url("field_detail", league, table)).content.decode()
-    assert "Unticking IR takes this field off IR&#x27;s Fields page" in html
 
 
 def test_league_changes_are_audit_logged_and_shown_in_activity(
@@ -243,10 +195,8 @@ def test_league_changes_are_audit_logged_and_shown_in_activity(
     table = _shared_table(league)
     LogEntry.objects.all().delete()
 
-    assert (
-        host_client.post(_url("field_edit", league, table), _data(league, vis)).status_code == 302
-    )
-    assert host_client.post(_url("field_edit", league, table), _data()).status_code == 302
+    assert _save(host_client, table, league, vis).status_code == 302
+    assert _save(host_client, table).status_code == 302
 
     changes = [
         e.changes_dict["leagues"]
@@ -263,14 +213,16 @@ def test_league_changes_are_audit_logged_and_shown_in_activity(
     assert f"removed {league}" in html.content.decode()
 
 
-def test_only_field_managers_may_share_a_field(client_for, league, vis):
+def test_only_field_managers_may_share_a_field(client_for, tournament, league, vis):
     table = _shared_table(league)
-    url = _url("field_edit", league, table)
+    url = _page(tournament)
+    # Readers of the schedule reach the page, but their save is refused with a message.
     assert_access(
-        client_for, url, method="post", data=_data(league, vis), anon=404, viewer=403, scorer=403
+        client_for, url, method="post", data=_data(table, league, vis), anon=404, viewer=403,
+        scorer=302,
     )
     assert list(table.leagues.all()) == [league]
-    assert client_for("region_admin").post(url, _data(league, vis)).status_code == 302
+    assert client_for("region_admin").post(url, _data(table, league, vis)).status_code == 302
     assert set(table.leagues.all()) == {league, vis}
 
 
@@ -284,7 +236,7 @@ def test_an_archive_that_lands_after_dispatch_still_refuses_the_edit(
     tournament.is_archived = True
     tournament.save()
 
-    response = host_client.post(_url("field_edit", league, table), _data(league, name="Moved"))
+    response = _save(host_client, table, league, name="Moved 1")
 
     assert response.status_code == 423
     table.refresh_from_db()
@@ -292,40 +244,11 @@ def test_an_archive_that_lands_after_dispatch_still_refuses_the_edit(
     assert set(table.leagues.all()) == {league, vis}
 
 
-def test_redirect_message_is_singular_for_one_league(host_client, league, vis):
-    table = _shared_table(league, vis)
-    response = host_client.post(_url("field_edit", league, table), _data(vis))
-    [message] = get_messages(response.wsgi_request)
-    assert str(message).endswith("Find it on the Fields page of VIS.")
-
-
-def test_edit_help_on_an_any_league_field_explains_only_these_leagues(host_client, league):
-    table = FieldFactory(tournament=league.tournament, name="Any 1")
-    html = host_client.get(_url("field_detail", league, table)).content.decode()
-    assert "Unticking IR" not in html
-    assert "Choosing Only the leagues ticked below without IR takes this field off" in html
-
-
-def test_delete_pages_warn_that_a_multi_league_field_is_shared(host_client, league, vis):
-    table = _shared_table(league, vis)
-    warning = host_client.get(_url("field_delete", league, table)).context["confirm_warning"]
-    assert "This field is shared by IR, VIS. Deleting it removes it for all of them." in warning
-    table.leagues.set([league])
-    assert (
-        "shared"
-        not in host_client.get(_url("field_delete", league, table)).context["confirm_warning"]
-    )
-
-
-def test_form_lists_only_leagues_of_the_same_sport(host_client, tournament, league, vis):
+def test_a_soccer_field_takes_soccer_leagues_only(host_client, tournament, league, vis):
     rescue = LeagueFactory(tournament=tournament, abbrev="RSC", league_type="rescue")
-    html = host_client.get(_url("field_create", league)).content.decode()
-    assert "(VIS)" in html and "(RSC)" not in html
-    # Another sport's league is not a choice: soccer fields serve soccer leagues only.
-    response = host_client.post(_url("field_create", league), _data(league, rescue))
+    table = _shared_table(league)
+    response = _save(host_client, table, league, rescue)
     assert response.status_code == 400
-    assert "leagues" in response.context["form"].errors
-    assert not Field.objects.filter(name="Table 1").exists()
-    response = host_client.post(_url("field_create", league), _data(league, vis))
-    assert response.status_code == 302
-    assert set(Field.objects.get(name="Table 1").leagues.all()) == {league, vis}
+    assert "valid choice" in _error(response)
+    assert list(table.leagues.all()) == [league]
+    assert _save(host_client, table, league, vis).status_code == 302

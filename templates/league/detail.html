@@ -24,7 +24,7 @@
        href="{% url 'soccer:league_standings' slug=tournament.slug abbrev=league.abbrev %}">Standings</a>
   {% endif %}
   <a class="btn" href="{% url 'tournament:team_list' slug=tournament.slug abbrev=league.abbrev %}">Teams</a>
-  <a class="btn" href="{% url 'tournament:field_list' slug=tournament.slug abbrev=league.abbrev %}">Fields</a>
+  {% if league.league_type == "soccer" or league.league_type == "rescue" %}<a class="btn" href="{% url 'tournament:locations' slug=tournament.slug %}?sport={{ league.league_type }}">Fields &amp; rooms</a>{% endif %}
   {% if can_cabinet %}
     <a class="btn" href="{% url 'cabinet:league' slug=tournament.slug abbrev=league.abbrev %}">Cabinet</a>
   {% endif %}

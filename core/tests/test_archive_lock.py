@@ -85,10 +85,10 @@ READ_ONLY = frozenset(
         "tournament:stage_autoplace_report",
         "tournament:team_list",
         "tournament:team_list_all",
-        "tournament:field_list",
-        "tournament:field_list_all",
         "tournament:referee_list",
         "tournament:referee_matches",
+        "tournament:locations_old",
+        "rescue:fields_old",
         "tournament:my_matches",
         "tournament:mail_sent_log",
         "tournament:mail_outgoing",
@@ -182,8 +182,7 @@ LOCKED = frozenset(
         "documents:tournament_type_update",
         "inspection:checklists",
         "inspection:checklist_edit",
-        "tournament:field_detail",
-        "tournament:field_detail_all",
+        "tournament:locations",
         "tournament:edit",
         "tournament:schedule_settings",
         "tournament:referee_plan_settings",
@@ -239,16 +238,8 @@ LOCKED = frozenset(
         "tournament:team_delete",
         "tournament:team_import",
         "tournament:team_import_confirm",
-        "tournament:field_create",
-        "tournament:field_edit",
-        "tournament:field_delete",
-        "tournament:field_create_all",
         "tournament:field_types",
         "tournament:field_type_delete",
-        "tournament:field_names_all",
-        "tournament:field_edit_all",
-        "tournament:field_delete_all",
-        "tournament:location_all",
         "tournament:referee_create",
         "tournament:referee_past_events",
         "tournament:referee_detail",
@@ -297,8 +288,6 @@ LOCKED = frozenset(
         "soccer:module_delete",
         "rescue:rounds",
         "rescue:round_delete",
-        "rescue:fields",
-        "rescue:field_delete",
         "rescue:stage_create",
         "rescue:stage_maps",
         "rescue:stage_map_editor",
@@ -858,9 +847,15 @@ def _team_with_a_contact(world):
 
 
 def _field_for_any_league(world):
-    # The field form (#377) also sets the field's leagues: from SO only to any league.
+    # The Fields & rooms panel (#377) also sets the field's leagues: from SO only to any league.
     field = world.field
-    return {"name": field.name, "short_name": field.short_name, "scope": "any"}
+    return {
+        "action": "save",
+        "pk": field.pk,
+        "name": field.name,
+        "short_name": field.short_name,
+        "table_type": field.table_type,
+    }
 
 
 def _referees_needed(world):
@@ -943,8 +938,7 @@ VALID_WRITES = {
     "tournament:entry_bulk_update": (_seed_one_entry, {}),
     "tournament:stage_autoplace_confirm": (_referees_needed, {}),
     "tournament:team_create": (_team_with_a_contact, {}),
-    "tournament:field_edit": (_field_for_any_league, {}),
-    "tournament:field_edit_all": (_field_for_any_league, {}),
+    "tournament:locations": (_field_for_any_league, {}),
     "tournament:mail_compose": (lambda w: _mail_to_a_mentor(w), {}),
     "tournament:team_follow": (_follow_a_team, {}),
     "tournament:my_notifications": (lambda w: _host_is_a_contact(w), {}),
@@ -1006,9 +1000,6 @@ _OPEN_TO_VISITORS = {"tournament:team_follow"}
 # A page that is a form for its writer: an empty POST is a validation error, not a redirect.
 _FORM_PAGES = {"tournament:referee_detail"}
 
-# An empty POST to these answers with the form's own 400 instead of a redirect: the page is the
-# edit form of the field (DET-1).
-_EMPTY_POST_OK = {"tournament:field_detail": 400, "tournament:field_detail_all": 400}
 
 _PUBLIC_WRITES = sorted(
     r.name
@@ -1036,5 +1027,5 @@ def test_a_public_write_keeps_its_403_when_archived(name, public, settings, tmp_
         snapshot = Snapshot(tmp_path)
         assert request(visitor, "post", url).status_code == 403
         assert snapshot.changes() == []
-        expected = 400 if name in _FORM_PAGES else _EMPTY_POST_OK.get(name, 302)
+        expected = 400 if name in _FORM_PAGES else 302
         assert request(writer, "post", url).status_code == (423 if archived else expected)

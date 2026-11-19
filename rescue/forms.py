@@ -92,25 +92,6 @@ class RescueRoundForm(_TournamentNamedForm):
         return RescueRound._meta.get_field("slot_minutes").default if value is None else value
 
 
-class RescueFieldForm(_TournamentNamedForm):
-    """Add a tournament-wide rescue field (e.g. "Line A"): a location in the rescue group,
-    shared by every Rescue league/stage in the tournament."""
-
-    noun = "Field"
-
-    class Meta:
-        model = Field
-        fields = ["name"]
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.instance.group = Field.Group.RESCUE
-
-    def save(self, commit=True):
-        self.instance.short_name = Field.free_short_name(self.tournament.pk, self.instance.name)
-        return super().save(commit=commit)
-
-
 class RescueMapCreateForm(forms.ModelForm):
     """Name a brand-new map. Creation is deliberately bound to the Map
     Editor: this form only exists so 'Create a new map' can mint a row and

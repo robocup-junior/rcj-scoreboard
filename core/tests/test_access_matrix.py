@@ -338,19 +338,16 @@ CAPABILITIES = {
     "tournament:team_import_confirm": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:team_import_template": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:team_import_example": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
-    "tournament:field_create": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
-    "tournament:field_edit": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
-    "tournament:field_delete": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
-    "tournament:field_create_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:field_types": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:field_type_delete": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
-    "tournament:field_names_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:stage_series": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:join_settings": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:join_warning_done": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
-    "tournament:field_edit_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
-    "tournament:field_delete_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
-    "tournament:location_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
+    # The Fields & rooms page: who sees the schedule opens it; each save checks the location.
+    "tournament:locations": CapabilityRule(Cap.SCHEDULE_VIEW, None),
+    # The old Fields pages redirect there, behind the same gate.
+    "tournament:locations_old": CapabilityRule(Cap.SCHEDULE_VIEW, None),
+    "rescue:fields_old": CapabilityRule(Cap.SCHEDULE_VIEW, None),
     "tournament:referee_create": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "soccer:referee_plan": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "soccer:referee_plan_preview": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
@@ -453,7 +450,6 @@ CAPABILITIES = {
     "rescue:volunteers": CapabilityRule(Cap.VOLUNTEERS_MANAGE, RESCUE),
     "rescue:rounds": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:round_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
-    "rescue:fields": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "cabinet:browse": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "cabinet:everyone": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "cabinet:sport": CapabilityRule(Cap.TEAM_RESOURCES, None),
@@ -485,7 +481,6 @@ CAPABILITIES = {
     "rescue:ranking_overall": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:ranking_runs": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:ranking_documents": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
-    "rescue:field_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:stage_create": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_maps": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_map_editor": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
@@ -517,10 +512,6 @@ PUBLIC = frozenset(
         "tournament:team_list_all",
         "tournament:team_schedule",
         "tournament:team_follow",
-        "tournament:field_list",
-        "tournament:field_detail",
-        "tournament:field_list_all",
-        "tournament:field_detail_all",
         "tournament:referee_list",
         "tournament:referee_detail",
         "tournament:referee_matches",
@@ -545,9 +536,6 @@ PUBLIC_POST = {
     "rescue:stage_ranking": Cap.LEAGUE_CONFIGURE,
     # The referee page is the edit form for whoever holds referees.manage (DET-1).
     "tournament:referee_detail": (Cap.REFEREES_MANAGE, SOCCER),
-    # One page per field (DET-1): everyone who may see the tournament reads it, a save needs this.
-    "tournament:field_detail": Cap.TOURNAMENT_FIELDS_MANAGE,
-    "tournament:field_detail_all": Cap.TOURNAMENT_FIELDS_MANAGE,
 }
 
 # Views that, once the gate lets a caller in, look up an object named in the POST body and 404
@@ -558,6 +546,7 @@ EMPTY_POST_404 = frozenset(
         "soccer:robot_module_attach",  # module_pk
         "inspection:team",  # robot
         "inspection:robot_clear",  # robot
+        "tournament:locations",  # pk
         "inspection:robot_rename",  # robot
         "documents:teams",  # team_pk
         "documents:review_reopen",  # reviewer
@@ -1137,8 +1126,7 @@ _PK_KINDS = [
     ("/volunteers/<int:pk>/", "volunteer"),
     ("/stages/<int:pk>/", "stage"),
     ("/teams/<int:pk>/", "team"),
-    ("/fields/locations/<int:pk>/", "location"),
-    ("/rescue/fields/<int:pk>/", "rescue_field"),
+    ("/fields/locations/<int:pk>/", "field"),
     ("/fields/<int:pk>/", "field"),
     ("/referees/<int:pk>/", "referee"),
     ("/rounds/<int:pk>/", "rescue_round"),
@@ -1166,8 +1154,6 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
         return {
             "stage": world.stage[stage_kind],
             "team": world.team[sport],
-            "rescue_field": world.rescue_field,
-            "location": world.room,
             "field": world.rescue_field if sport == RESCUE else world.field,
             "referee": world.referee,
             "rescue_round": world.rescue_round,

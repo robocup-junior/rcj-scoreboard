@@ -17,8 +17,7 @@ class FieldLeaguePicker(PickList):
     """League pick list for the field form, grouped by discipline.
 
     ``first_group`` (the opening league's discipline) is listed first. Every league stays a valid
-    choice. The checkboxes of the chosen table type are ticked by ``static/js/field_leagues.js``
-    (create only), which reads ``data-table-type`` from each box.
+    choice. Each checkbox carries ``data-table-type``, the league's field type.
     """
 
     def create_option(self, name, value, label, selected, index, subindex=None, attrs=None):
@@ -41,10 +40,10 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
     still has that league's unplayed matches on it is refused: those matches
     would sit on a field their own league can no longer pick or see.
 
-    ``tournament`` is the field's tournament; ``league`` is the page it was opened from, if
-    any (the tournament-level Fields page has none). On create the form pre-ticks that league
-    and every league whose ``table_type`` equals the field's; an edit never changes the ticks
-    it shows.
+    ``tournament`` is the field's tournament; ``league`` the league a new field is made for, if
+    any. On create the form pre-ticks that league and every league whose ``table_type`` equals
+    the field's; an edit never changes the ticks it shows. The Fields & rooms page
+    (``core.views.locations``) saves an existing location through it.
     """
 
     pinned_field = "tournament"
@@ -210,8 +209,8 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
         if tournament is None:
             tournament = league.tournament
         self.tournament = tournament
-        # A new location joins the group of the league whose Fields page it is made on (the
-        # tournament page makes soccer fields); only leagues playing in that group are offered.
+        # A new location joins the group of the league it is made for (soccer without one);
+        # only leagues playing in that group are offered.
         if self.instance.pk is None:
             self.instance.group = Field.group_for(league) if league else Field.Group.SOCCER
         group = self.instance.group
@@ -300,17 +299,6 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
         self.fields["leagues"].widget.first_group = League.Type(sport).label
         self.fields["scope"].initial = LISTED_LEAGUES if current else ANY_LEAGUE
         self.fields["leagues"].initial = current
-        if self.instance.pk is not None and league is not None:
-            if league.pk in current:
-                self.fields["leagues"].help_text = (
-                    f"Unticking {league.abbrev} takes this field off {league.abbrev}'s Fields "
-                    "page; it stays listed for the leagues still ticked."
-                )
-            elif not current:
-                self.fields["leagues"].help_text = (
-                    f"Choosing Only the leagues ticked below without {league.abbrev} takes "
-                    f"this field off {league.abbrev}'s Fields page."
-                )
 
     def clean_table_type(self):
         return self.cleaned_data["table_type"] or self.instance.table_type

@@ -1,17 +1,24 @@
 {% load static picklist_tags %}
 <link rel="stylesheet" href="{% static 'css/calendar_app.css' %}">
-{# The calendar component (page and fixtures embed). Context: see core.calendar_component.app_page_context; embed_stage names the stage of an embed. #}
-<div class="cal2{% if embed_stage %} cal2-embed{% endif %}" id="cal-app" data-csrf="{{ csrf_token }}" data-view="{{ view }}" data-level="{{ level }}" data-day="{{ day }}"{% if no_draw %} data-no-draw="1"{% endif %}{% if hide_event %} data-hide-event="{{ hide_event }}"{% endif %}{% if embed_stage %} data-stage="{{ embed_stage }}"{% endif %}{% if compact %} data-compact="1"{% endif %}{% if slice.toggle %} data-slice-toggle="1"{% endif %}{% if slice.tables is not None %} data-slice-tables="{{ slice.tables_csv }}"{% endif %}{% if not slice.events_lane %} data-slice-lane="0"{% endif %}{% if slice.paint %} data-slice-paint="1"{% endif %}{% if grid_size is not None %} data-grid-size-url="{% url 'tournament:calendar_grid_size' slug=tournament.slug %}"{% endif %}>
+{# The calendar component (page and fixtures embed). Context: see core.calendar_component.app_page_context; embed_stage names the stage of an embed; venue is the Fields & rooms page (core.views.locations: locations and venue-wide items, a Show filter, "+ Add fields"). #}
+<div class="cal2{% if embed_stage %} cal2-embed{% endif %}{% if venue %} cal2-venue{% endif %}" id="cal-app" data-csrf="{{ csrf_token }}" data-view="{{ view }}" data-level="{{ level }}" data-day="{{ day }}"{% if venue %} data-venue="1"{% endif %}{% if no_draw %} data-no-draw="1"{% endif %}{% if hide_event %} data-hide-event="{{ hide_event }}"{% endif %}{% if embed_stage %} data-stage="{{ embed_stage }}"{% endif %}{% if compact %} data-compact="1"{% endif %}{% if slice.toggle %} data-slice-toggle="1"{% endif %}{% if slice.tables is not None %} data-slice-tables="{{ slice.tables_csv }}"{% endif %}{% if not slice.events_lane %} data-slice-lane="0"{% endif %}{% if slice.paint %} data-slice-paint="1"{% endif %}{% if grid_size is not None %} data-grid-size-url="{% url 'tournament:calendar_grid_size' slug=tournament.slug %}"{% endif %}>
   <div class="cal2-bar cal2-toolbar" role="toolbar" aria-label="Calendar controls">
     <div class="cal2-seg" role="group" aria-label="Day" data-day-tabs>
       {% for d in data.days %}<button type="button" data-day-btn="{{ d.date }}" aria-pressed="{% if day == d.date %}true{% else %}false{% endif %}" title="{{ d.full }}">{{ d.short }}</button>{% endfor %}
       <button type="button" data-day-btn="tour" aria-pressed="{% if day == "tour" %}true{% else %}false{% endif %}" title="Every day of the tournament, side by side">Whole tournament</button>
     </div>
-    <div class="cal2-seg" role="group" aria-label="View">
+    {% if venue %}
+    <label class="cal2-seg cal2-show"><span class="cal2-seglabel">Show</span>
+      <select class="form-select form-select-sm" data-show-select aria-label="Show">
+        {% for value, label in show_choices %}<option value="{{ value }}"{% if value == show %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </label>
+    {% endif %}
+    <div class="cal2-seg" role="group" aria-label="View" data-venue-hide>
       <button type="button" data-view-btn="calendar" aria-pressed="{% if view == 'calendar' %}true{% else %}false{% endif %}">Calendar</button>
       <button type="button" data-view-btn="list" aria-pressed="{% if view == 'list' %}true{% else %}false{% endif %}">List</button>
     </div>
-    {% if not embed_stage %}
+    {% if not embed_stage and not venue %}
     <div class="cal2-seg" role="group" aria-label="Show by" data-calendar-only{% if slice.toggle %} data-slice-hide{% endif %}>
       <span class="cal2-seglabel">Show by</span>
       <button type="button" data-by-btn="location" aria-pressed="{% if by == 'location' %}true{% else %}false{% endif %}" title="One column per field, room and other location">Location</button>
@@ -19,7 +26,7 @@
       <button type="button" data-by-btn="team" aria-pressed="{% if by == 'team' %}true{% else %}false{% endif %}" title="One column per team; pick teams or leagues to keep it small">Team</button>
     </div>
     {% endif %}
-    <details class="cal2-drop cal2-leagues" data-drop{% if slice.toggle %} data-slice-hide{% endif %}>
+    <details class="cal2-drop cal2-leagues" data-drop data-venue-hide{% if slice.toggle %} data-slice-hide{% endif %}>
       <summary data-league-summary>Leagues: all</summary>
       <div class="cal2-dropbox cal2-teambox">
         {% picklist "leagues" league_groups selected=league_picked group="all" option_attrs=league_attrs noun="leagues picked" id="cal2-leagues" rows=9 %}
@@ -28,7 +35,7 @@
         <button type="button" class="btn btn-sm" data-clear-filters>Clear filters</button>
       </div>
     </details>
-    <details class="cal2-drop cal2-teams" data-drop{% if slice.toggle %} data-slice-hide{% endif %}>
+    <details class="cal2-drop cal2-teams" data-drop data-venue-hide{% if slice.toggle %} data-slice-hide{% endif %}>
       <summary data-team-summary>Teams: all</summary>
       <div class="cal2-dropbox cal2-teambox">
         {% picklist "teams" team_groups selected=team_picked group="all" option_attrs=team_attrs noun="teams highlighted" id="cal2-teams" rows=9 %}
@@ -38,6 +45,12 @@
     <details class="cal2-drop cal2-more" data-drop>
       <summary aria-label="More calendar tools" title="More: detail, selecting, hours, legend">&#8943;</summary>
       <div class="cal2-dropbox cal2-menu">
+        {% if venue %}
+        {% if can_types %}<a class="btn btn-sm" href="{% url 'tournament:field_types' slug=tournament.slug %}">Field types</a>{% endif %}
+        <p class="cal2-muted">Click a column's name to open that field or room: rename it, change its type and leagues, or delete it. With it open, drag over its column to paint its hours.</p>
+        <p class="cal2-muted">Only calendar items about the whole venue show here (ceremonies, lunch, avoid and try-to-avoid blocks); matches, runs and team items are on the Calendar page.</p>
+        {% endif %}
+        <div{% if venue %} hidden{% endif %}>
         <div class="cal2-seg" role="group" aria-label="Detail" data-calendar-only>
           <button type="button" data-level-btn="blocks" aria-pressed="{% if level == 'blocks' %}true{% else %}false{% endif %}" title="One block per league and round">Blocks</button>
           <button type="button" data-level-btn="every" aria-pressed="{% if level == 'every' %}true{% else %}false{% endif %}" title="Every match">Every match</button>
@@ -63,15 +76,17 @@
         </div>
         <p class="cal2-muted">Drag matches, runs and calendar items. Drag on a column to draw a new calendar item there. Enter or a double click opens an item, Space selects it.</p>
         <p class="cal2-muted">Grid lines follow the slot length of the league you have selected (only one league shown); otherwise 15 minutes.</p>
+        </div>
       </div>
     </details>
     {% if slice.toggle %}<button type="button" class="btn btn-sm cal2-fulltoggle" data-slice-btn aria-pressed="false" title="Show every field, the Calendar items lane and all the toolbars">Full calendar</button>{% endif %}
     {% if data.canAdd and not embed_stage %}<a class="btn btn-sm btn-primary cal2-add" href="{{ data.urls.eventNew }}?next={{ return_to|urlencode }}">+ Add item</a>{% endif %}
+    {% if venue and add_groups %}<button type="button" class="btn btn-sm btn-primary cal2-add" data-add-fields>+ Add fields</button>{% endif %}
   </div>
 
   <div data-by-bar>{% include "calendar/_by_bar.html" %}</div>
 
-  <div class="cal2-bar cal2-selbar cal2-idle" role="toolbar" aria-label="Selection" data-selbar>
+  <div class="cal2-bar cal2-selbar cal2-idle" role="toolbar" aria-label="Selection" data-selbar data-venue-hide>
     <strong class="cal2-count" data-sel-count role="status" aria-live="polite">Nothing selected</strong>
     <span class="cal2-bulk" data-bulk-actions>
       {% if can_publish %}<span class="cal2-pub" data-calendar-publish>
@@ -97,7 +112,7 @@
     </div>
     <label class="cal2-small"><input type="checkbox" data-hours-every> Every day</label>
     <label class="cal2-small"><input type="checkbox" data-hours-zoom> Zoom (5-minute steps, otherwise 15)</label>
-    <span class="cal2-muted cal2-hint">Drag over one or more columns.{% if not breaks_lines %} Hours never prevent scheduling outside them; you can always override.{% endif %}</span>
+    <span class="cal2-muted cal2-hint">{% if venue %}Drag over the open field's or room's column.{% else %}Drag over one or more columns.{% endif %}{% if not breaks_lines %} Hours never prevent scheduling outside them; you can always override.{% endif %}</span>
   </div>
 
   <div class="cal2-bar cal2-shiftbar" role="toolbar" aria-label="Shift preview" data-shift-bar hidden>
@@ -114,10 +129,10 @@
 
   <div class="cal2-key">
     <span class="cal2-key" aria-label="Legend" data-calendar-only>
-      <span><i class="k-match"></i>match</span>
-      <span><i class="k-run"></i>run</span>
+      <span data-venue-hide><i class="k-match"></i>match</span>
+      <span data-venue-hide><i class="k-run"></i>run</span>
       <span><i class="k-item"></i>calendar item</span>
-      <span><i class="k-missing"></i><b class="cal2-q">?</b> a seat nobody fills yet</span>
+      <span data-venue-hide><i class="k-missing"></i><b class="cal2-q">?</b> a seat nobody fills yet</span>
       <span><i class="k-avoid"></i>avoid</span>
       <span><i class="k-tta"></i>try to avoid</span>
     </span>

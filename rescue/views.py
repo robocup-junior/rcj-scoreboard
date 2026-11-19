@@ -49,7 +49,6 @@ from rescue.constants import (
 from rescue.forms import (
     RescueCsvImportForm,
     RescueDiscloseForm,
-    RescueFieldForm,
     RescueMapCreateForm,
     RescueMapEditorForm,
     RescueMapImportForm,
@@ -171,55 +170,6 @@ class RescueRoundDeleteView(CapabilityRequiredMixin, View):
         else:
             messages.success(request, "Round deleted.")
         return redirect("rescue:rounds", slug=self.tournament.slug)
-
-
-class RescueFieldListView(CapabilityRequiredMixin, TemplateView):
-    """Tournament-wide Field management (Common -> Fields card target)."""
-
-    required_caps = Cap.LEAGUE_CONFIGURE
-    capability_sport = Sport.RESCUE
-
-    template_name = "rescue/fields.html"
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["tournament"] = self.tournament
-        ctx["fields"] = Field.objects.filter(
-            tournament=self.tournament, group=Field.Group.RESCUE
-        ).order_by("name")
-        ctx["form"] = kwargs.get("form") or RescueFieldForm(tournament=self.tournament)
-        return ctx
-
-    def post(self, request, *args, **kwargs):
-        # Re-checks the archive on the locked tournament row (#213).
-        with transaction.atomic():
-            try:
-                lock_tournament(self.tournament.pk)
-            except TournamentArchived as exc:
-                return archived_response(request, exc.tournament)
-            form = RescueFieldForm(request.POST, tournament=self.tournament)
-            if form.is_valid():
-                form.save()
-                messages.success(request, "Field added.")
-                return redirect("rescue:fields", slug=self.tournament.slug)
-        return self.render_to_response(self.get_context_data(form=form), status=400)
-
-
-class RescueFieldDeleteView(CapabilityRequiredMixin, View):
-    required_caps = Cap.LEAGUE_CONFIGURE
-    capability_sport = Sport.RESCUE
-
-    def post(self, request, *args, **kwargs):
-        field = get_object_or_404(
-            Field, pk=kwargs["pk"], tournament=self.tournament, group=Field.Group.RESCUE
-        )
-        try:
-            field.delete()
-        except ProtectedError:
-            messages.error(request, "Fields used by a run cannot be deleted.")
-        else:
-            messages.success(request, "Field deleted.")
-        return redirect("rescue:fields", slug=self.tournament.slug)
 
 
 class RescueLeagueLandingView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):

@@ -1,0 +1,300 @@
+"""The Fields & rooms page (``core.views.locations``): the locations on a venue-only calendar and
+one panel to add, rename, retype, re-league and delete them."""
+
+import datetime
+
+import pytest
+from django.contrib.messages import get_messages
+from django.test import Client
+from django.urls import reverse
+
+from core.models import Field, TeamEvent
+from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TeamFactory
+from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
+from soccer.models import FieldAvailability
+from soccer.tests.factories import FieldAvailabilityFactory
+from soccer.tests.scheduling_helpers import at, scheduled_match
+from tests.helpers import assert_access, make_caller
+
+pytestmark = pytest.mark.django_db
+
+
+def _page(tournament, **query):
+    url = reverse("tournament:locations", kwargs={"slug": tournament.slug})
+    return url + ("?" + "&".join(f"{k}={v}" for k, v in query.items()) if query else "")
+
+
+def _messages(response):
+    return [str(m) for m in get_messages(response.wsgi_request)]
+
+
+@pytest.fixture
+def rescue_league(tournament):
+    return LeagueFactory(
+        tournament=tournament, abbrev="RL", name="Rescue Line", league_type="rescue"
+    )
+
+
+@pytest.fixture
+def rescue_committee(tournament):
+    client = Client()
+    client.force_login(make_caller("rescue.committee", tournament))
+    return client
+
+
+def _save(client, field, *leagues, **values):
+    data = {
+        "action": "save",
+        "pk": field.pk,
+        "name": field.name,
+        "table_type": field.table_type,
+        "leagues": [lg.pk for lg in leagues],
+        **values,
+    }
+    return client.post(_page(field.tournament), data)
+
+
+def test_the_rescue_entry_adds_three_numbered_line_fields(rescue_committee, tournament, rescue_league):
+    page = rescue_committee.get(_page(tournament, sport="rescue"))
+    assert page.status_code == 200
+    assert page.context["show"] == "rescue"
+    assert [g["group"] for g in page.context["add_groups"]] == ["rescue"]
+
+    response = rescue_committee.post(
+        _page(tournament, sport="rescue"),
+        {
+            "action": "add",
+            "group": "rescue",
+            "table_type": "line",
+            "prefix": "Line",
+            "count": "3",
+            "leagues": [rescue_league.pk],
+            "sport": "rescue",
+        },
+    )
+
+    assert response.status_code == 302
+    assert response.url == _page(tournament, sport="rescue")
+    made = list(Field.objects.filter(tournament=tournament).order_by("name"))
+    assert [(f.name, f.short_name, f.group, f.table_type) for f in made] == [
+        ("Line 1", "L1", "rescue", "line"),
+        ("Line 2", "L2", "rescue", "line"),
+        ("Line 3", "L3", "rescue", "line"),
+    ]
+    assert all(list(f.leagues.all()) == [rescue_league] for f in made)
+    assert _messages(response) == ["Added 3 fields (Line 1, Line 2, Line 3)."]
+    # A second batch numbers on.
+    rescue_committee.post(
+        _page(tournament),
+        {"action": "add", "group": "rescue", "table_type": "line", "prefix": "Line", "count": "1",
+         "leagues": [rescue_league.pk]},
+    )
+    assert Field.objects.filter(name="Line 4").exists()
+
+
+def test_a_committee_adds_only_its_own_sports_fields_and_no_rooms(
+    rescue_committee, tournament, league, rescue_league
+):
+    for group, table_type in (("soccer", "1v1"), ("room", "")):
+        response = rescue_committee.post(
+            _page(tournament),
+            {"action": "add", "group": group, "table_type": table_type, "prefix": "Field",
+             "count": "2", "leagues": [league.pk]},
+        )
+        assert response.status_code == 400
+        assert response.context["panel_data"]["panel"]["error"].startswith("Choose what to add")
+    assert not Field.objects.filter(tournament=tournament).exists()
+
+
+def test_the_host_adds_rooms_without_a_type_or_leagues(host_client, tournament):
+    response = host_client.post(
+        _page(tournament),
+        {"action": "add", "group": "room", "table_type": "1v1", "prefix": "Interview room",
+         "count": "2"},
+    )
+    assert response.status_code == 302
+    rooms = list(Field.objects.filter(group="room").order_by("name"))
+    assert [(r.name, r.table_type) for r in rooms] == [("Interview room 1", ""), ("Interview room 2", "")]
+
+
+def test_a_refused_add_shows_the_panel_again_with_what_was_typed(host_client, tournament, league):
+    response = host_client.post(
+        _page(tournament),
+        {"action": "add", "group": "soccer", "table_type": "1v1", "prefix": "Field", "count": "0",
+         "leagues": [league.pk]},
+    )
+    assert response.status_code == 400
+    panel = response.context["panel_data"]["panel"]
+    assert panel["mode"] == "add"
+    assert panel["values"]["prefix"] == "Field"
+    assert panel["error"] == "How many: enter a number from 1 to 60."
+    assert not Field.objects.exists()
+
+
+def test_renaming_retyping_and_re_leaguing_a_field(host_client, tournament, league):
+    vis = LeagueFactory(tournament=tournament, abbrev="VIS")
+    field = FieldFactory(tournament=tournament, name="Field 1", short_name="F1", table_type="1v1")
+    field.leagues.set([league])
+
+    response = _save(host_client, field, league, vis, name="Pitch 1", table_type="2v2")
+
+    assert response.status_code == 302
+    assert _messages(response) == ["Saved Pitch 1."]
+    field.refresh_from_db()
+    assert (field.name, field.short_name, field.table_type) == ("Pitch 1", "F1", "2v2")
+    assert set(field.leagues.all()) == {league, vis}
+    # No league picked: every league of the group.
+    assert _save(host_client, field).status_code == 302
+    assert not field.leagues.exists()
+
+
+def test_a_refused_save_shows_the_panel_again_with_the_reason(host_client, tournament, league):
+    FieldFactory(tournament=tournament, name="Field 2", short_name="F2")
+    field = FieldFactory(tournament=tournament, name="Field 1", short_name="F1")
+
+    response = _save(host_client, field, name="Main")
+
+    assert response.status_code == 400
+    panel = response.context["panel_data"]["panel"]
+    assert (panel["mode"], panel["id"], panel["values"]["name"]) == ("edit", field.pk, "Main")
+    assert "Field name must contain a number." in panel["error"]
+    field.refresh_from_db()
+    assert field.name == "Field 1"
+
+
+def test_deleting_an_unused_field_takes_its_hours_along(host_client, tournament, league):
+    field = FieldFactory(tournament=tournament, name="Field 9")
+    window = FieldAvailabilityFactory(field=field)
+
+    response = host_client.post(_page(tournament, sport="soccer"), {"action": "delete", "pk": field.pk, "sport": "soccer"})
+
+    assert response.status_code == 302
+    assert response.url == _page(tournament, sport="soccer")
+    assert _messages(response) == ["Deleted Field 9."]
+    assert not Field.objects.filter(pk=field.pk).exists()
+    assert not FieldAvailability.objects.filter(pk=window.pk).exists()
+
+
+def test_deleting_a_used_location_is_refused_and_names_what_uses_it(
+    host_client, tournament, league, rescue_league
+):
+    field = FieldFactory(tournament=tournament, name="Field 1")
+    match = scheduled_match(StageFactory(league=league), field=field, start=at(tournament, 9))
+    line = RescueFieldFactory(tournament=tournament, name="Line A")
+    stage = StageFactory(league=rescue_league, league_app="rescue", stage_type="line")
+    run = RescueRunFactory(stage=stage, field=line, team=TeamFactory(league=rescue_league))
+    room = FieldFactory(tournament=tournament, name="Room 1", group="room")
+    start = at(tournament, 12)
+    lunch = TeamEvent.objects.create(
+        tournament=tournament, name="Lunch", kind="lunch", starts_at=start,
+        ends_at=start + datetime.timedelta(hours=1),
+    )
+    lunch.fields.set([room])
+
+    for location, used in (
+        (field, f"1 match ({match.code})"),
+        (line, f"1 run ({run.team.name})"),
+        (room, "1 calendar item (Lunch)"),
+    ):
+        response = host_client.post(_page(tournament), {"action": "delete", "pk": location.pk})
+        assert response.status_code == 302
+        assert response.url == _page(tournament) + f"?location={location.pk}"
+        assert _messages(response)[-1:] == [
+            f"{location.name} is not deleted: it is used by {used}. "
+            "Move them to another location first."
+        ]
+        assert Field.objects.filter(pk=location.pk).exists()
+
+
+def test_the_calendar_shows_locations_and_venue_wide_items_only(host_client, tournament, league):
+    field = FieldFactory(tournament=tournament, name="Field 1", table_type="1v1")
+    scheduled_match(StageFactory(league=league), field=field, start=at(tournament, 9))
+    room = FieldFactory(tournament=tournament, name="Room 1", group="room")
+    team = TeamFactory(league=league, name="Robo One")
+    start = at(tournament, 12)
+    for name, kind in (("Lunch", "lunch"), ("Opening", "ceremony"), ("Team photo", "other")):
+        event = TeamEvent.objects.create(
+            tournament=tournament, name=name, kind=kind, starts_at=start,
+            ends_at=start + datetime.timedelta(hours=1),
+        )
+        if name == "Team photo":
+            event.teams.set([team])
+
+    page = host_client.get(_page(tournament))
+    data = page.context["data"]
+    assert data["matches"] == [] and data["unplaced"] == [] and data["teams"] == []
+    assert sorted(e["name"] for e in data["events"]) == ["Lunch", "Opening"]
+    assert {t["name"]: t["typeLine"] for t in data["tables"]} == {"Field 1": "1v1", "Room 1": "room"}
+    assert room.pk in {t["id"] for t in data["tables"]}
+    # A refresh asks for the same cut.
+    refreshed = host_client.get(data["urls"]["data"]).json()
+    assert refreshed["venue"] and refreshed["matches"] == []
+    assert sorted(e["name"] for e in refreshed["events"]) == ["Lunch", "Opening"]
+
+
+def test_the_panel_says_where_the_hours_come_from(host_client, tournament, league):
+    painted = FieldFactory(tournament=tournament, name="Field 1")
+    FieldAvailabilityFactory(field=painted, date=tournament.start_date)
+    FieldFactory(tournament=tournament, name="Field 2")
+    FieldFactory(tournament=tournament, name="Room 1", group="room")
+
+    notes = {
+        loc["name"]: loc["hours"]
+        for loc in host_client.get(_page(tournament)).context["panel_data"]["locations"]
+    }
+
+    assert notes["Field 1"] == "Painted on the calendar for 1 day."
+    assert notes["Field 2"].startswith("From its leagues: ")
+    assert notes["Room 1"].startswith("From the tournament: ")
+
+
+def test_a_committee_reads_other_locations_but_cannot_change_them(
+    rescue_committee, tournament, rescue_league
+):
+    room = FieldFactory(tournament=tournament, name="Room 1", group="room")
+    line = RescueFieldFactory(tournament=tournament, name="Line A")
+    locations = {
+        loc["name"]: loc["writable"]
+        for loc in rescue_committee.get(_page(tournament)).context["panel_data"]["locations"]
+    }
+    assert locations == {"Line A": True, "Room 1": False}
+
+    response = _save(rescue_committee, room, name="Room 2")
+    assert _messages(response) == ["You may not change Room 1."]
+    room.refresh_from_db()
+    assert room.name == "Room 1"
+    assert _save(rescue_committee, line, rescue_league, name="Line B").status_code == 302
+    line.refresh_from_db()
+    assert line.name == "Line B"
+
+
+def test_page_access(client_for, tournament, league):
+    assert_access(client_for, _page(tournament), anon=404, viewer=403, scorer=200, host=200)
+
+
+@pytest.mark.parametrize(
+    ("old", "query"),
+    [
+        ("/fields/new/", ""),
+        ("/fields/{pk}/", "?location={pk}"),
+        ("/fields/{pk}/edit/", "?location={pk}"),
+        ("/leagues/IR/fields/", "?sport=soccer"),
+        ("/leagues/IR/fields/{pk}/", "?sport=soccer&location={pk}"),
+        ("/rescue/fields/", "?sport=rescue"),
+    ],
+)
+def test_the_old_fields_pages_open_the_new_page(host_client, tournament, league, old, query):
+    field = FieldFactory(tournament=tournament)
+    base = f"/t/{tournament.slug}"
+    response = host_client.get(base + old.format(pk=field.pk))
+    assert response.status_code == 302
+    assert response.url == _page(tournament) + query.format(pk=field.pk)
+
+
+def test_the_sidebar_and_the_sport_groups_link_the_page(host_client, tournament, league, rescue_league):
+    html = host_client.get(_page(tournament)).content.decode()
+    assert f'href="{_page(tournament)}"' in html
+    assert ">Fields &amp; rooms<" in html
+    assert f'href="{_page(tournament)}?sport=rescue"' in html
+    assert f'href="{_page(tournament)}?sport=soccer"' in html
+    assert "/rescue/fields/" not in html

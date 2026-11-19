@@ -107,7 +107,7 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
         phase=PHASE_SETUP,
         title="Rescue fields",
         hint=f"{data.fields} field{'s' if data.fields != 1 else ''} so far.",
-        url=reverse("rescue:fields", kwargs={"slug": slug}),
+        url=reverse("tournament:locations", kwargs={"slug": slug}) + "?sport=rescue",
         cap=Cap.TOURNAMENT_SETTINGS,  # host-only here: other sports' committees get a 403 there
         required=True,
         due=ctx.event_start,

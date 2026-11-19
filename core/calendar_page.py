@@ -297,6 +297,58 @@ def build_calendar_data(tournament, staff) -> dict:
     return CalendarData(tournament, staff).build()
 
 
+# --- the Fields & rooms page (``core.views.locations``): locations and venue-wide items --------
+
+#: Calendar item categories that concern the whole venue whoever they are for.
+VENUE_ITEM_KINDS = frozenset({"ceremony", "award"})
+
+
+def venue_wide(event: dict) -> bool:
+    """A calendar item about the venue, not about teams: one for everyone, a venue kind (lunch,
+    a block), an avoid or try-to-avoid block, or a ceremony; never one naming teams."""
+    from core.team_event_models import AVOID, TRY_TO_AVOID
+
+    scope = event["scope"]
+    if scope["teams"]:
+        return False
+    return (
+        scope["kind"] == "competition"
+        or event["venue"]
+        or event["scheduling"] in (AVOID, TRY_TO_AVOID)
+        or event["kind"] in VENUE_ITEM_KINDS
+    )
+
+
+def type_line(table: dict) -> str:
+    """The small type line under a column header on the Fields & rooms page: the field type
+    without its sport ("1v1", "Line"), "room" for a room."""
+    if table["group"] == Field.Group.ROOM:
+        return "room"
+    words = table["badge"].split(" ", 1)
+    if len(words) == 2 and words[0].casefold() in (Field.Group.SOCCER, Field.Group.RESCUE):
+        return words[1]
+    return table["badge"]
+
+
+def venue_only(data: dict) -> dict:
+    """The calendar data cut to the Fields & rooms page: every location column, the venue-wide
+    calendar items (``venue_wide``) and no matches, runs, teams or team items. Its refreshes
+    ask the data endpoint for the same cut (``?venue=1``)."""
+    url = data["urls"]["data"]
+    return {
+        **data,
+        "tables": [{**t, "typeLine": type_line(t)} for t in data["tables"]],
+        "matches": [],
+        "unplaced": [],
+        "events": [e for e in data["events"] if venue_wide(e)],
+        "teams": [],
+        "stages": [],
+        "canAdd": False,
+        "venue": True,
+        "urls": {**data["urls"], "data": url if "venue=1" in url else f"{url}?venue=1"},
+    }
+
+
 # --- Show by People / Team (#553): the same items in other columns --------------------------
 
 #: Show by Team without a team filter shows this many teams; the page asks to filter for more.

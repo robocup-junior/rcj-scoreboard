@@ -1296,9 +1296,7 @@ class Field(models.Model):
     @property
     def rename_page(self) -> str:
         """Where a host renames this location (named by the importers' clash messages)."""
-        if self.group == self.Group.RESCUE:
-            return "the Rescue Fields page"
-        return "the tournament's Fields page"
+        return "the Fields & rooms page"
 
     @classmethod
     def usable_by(cls, league) -> models.QuerySet[Field]:

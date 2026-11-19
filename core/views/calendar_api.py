@@ -124,7 +124,8 @@ class _Api(CapabilityRequiredMixin, View):
 class CalendarDataView(_Api):
     """The page's data again, for a refresh after a write or a change of Show by or the filters
     (``schedule.view``), with the page's query string: the same as the page opened with it, plus
-    the list and the Show by bar as HTML."""
+    the list and the Show by bar as HTML. ``?venue=1`` is the Fields & rooms page's cut
+    (``core.calendar_page.venue_only``)."""
 
     required_caps = Cap.SCHEDULE_VIEW
 
@@ -135,6 +136,10 @@ class CalendarDataView(_Api):
         from core.views.calendar import show_by
 
         data, list_data, extra = show_by(self.tournament, self.staff, request.GET)
+        if request.GET.get("venue"):
+            from core.calendar_page import venue_only
+
+            data = list_data = venue_only(data)
         context = app_page_context(
             self.tournament,
             self.staff,

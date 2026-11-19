@@ -18,6 +18,11 @@
   const $ = (s, r = root) => r.querySelector(s);
   const $$ = (s, r = root) => [...r.querySelectorAll(s)];
   const STAGE = root.dataset.stage ? +root.dataset.stage : null; // an embed on a stage page
+  // The Fields & rooms page: location columns and venue-wide items only, a Show filter by group,
+  // clickable column headers (the page's panel listens to "rcj-calendar-column"), and Hours painted
+  // straight on the open column.
+  const VENUE = !!root.dataset.venue;
+  const SHOW_GROUPS = { soccer: ['soccer'], rescue: ['rescue'], rooms: ['room', 'other'] };
   const PXM_BASE = root.dataset.compact ? 1.1 : 1.5; // pixels per minute
   let PXM = PXM_BASE; // Hours mode can zoom in 3 times
   const CSRF = root.dataset.csrf;
@@ -28,6 +33,7 @@
     view: INIT.view, level: INIT.level, day: INIT.day,
     chips: Object.assign({}, INIT.chips), teams: new Set(INIT.teams), hideOthers: !!INIT.hideOthers,
     sel: new Set(), area: false, paint: false, hoursMode: 'available', everyDay: false, zoom: false, drag: null,
+    show: SHOW_GROUPS[INIT.show] ? INIT.show : '', col: null,
   };
   const ORDER = { show: 0, grey: 1, hide: 2 };
   const bulk = [];
@@ -123,6 +129,8 @@
     if (grey.length) p.set('grey', grey.join(','));
     [...S.teams].forEach((t) => p.append('team', t));
     if (S.hideOthers) p.set('others', 'hide');
+    if (VENUE && S.show) p.set('sport', S.show);
+    if (VENUE && S.col != null) p.set('location', S.col);
     try { history.replaceState(null, '', location.pathname + '?' + p.toString()); } catch (e) { /* ignore */ }
   }
 
@@ -263,7 +271,10 @@
   S.full = false;
   try { S.full = !SLICE.toggle || localStorage.getItem(sliceKey) === '1'; } catch (e) { S.full = !SLICE.toggle; }
   const sliced = () => SLICE.toggle && !S.full;
-  const sliceTables = () => (sliced() && SLICE.tables ? D.tables.filter((t) => SLICE.tables.includes(t.id)) : D.tables);
+  const sliceTables = () => {
+    const all = sliced() && SLICE.tables ? D.tables.filter((t) => SLICE.tables.includes(t.id)) : D.tables;
+    return VENUE && S.show ? all.filter((t) => SHOW_GROUPS[S.show].includes(t.group)) : all;
+  };
   function applySlice() {
     root.classList.toggle('sliced', sliced());
     const b = $('[data-slice-btn]');
@@ -292,7 +303,8 @@
     const ids = new Set(shown.filter((t) => !coll(t)).map((t) => t.id));
     const laneOk = !(sliced() && !SLICE.lane);
     LW = laneOk && (evs.some((e) => inLane(e, ids)) || PROP.items.some((p) => !(p.tables || []).length) || !shown.length) ? LANE : 0;
-    const empty = (t) => !busy[t.id] && !S.paint && !PROP.items.some((p) => (p.tables || []).includes(t.id));
+    // On the Fields & rooms page every column is wide enough for its name: none is "empty".
+    const empty = (t) => !VENUE && !busy[t.id] && !S.paint && !PROP.items.some((p) => (p.tables || []).includes(t.id));
     const live = shown.filter((t) => !coll(t)), nEmpty = live.filter(empty).length, nFull = live.length - nEmpty;
     const one = days.length === 1, ew = one ? EMPTY_W : 28;
     const avail = (hostW - 50) / days.length - LW - (shown.length - live.length) * 12 - nEmpty * ew;
@@ -497,8 +509,14 @@
       h('div', { class: 'cal2-lhead', style: 'grid-template-columns:' + tpl },
         LW ? h('div', { class: 'cal2-lh lane' }, 'Calendar items') : null,
         cols.map((c) => {
-          const t = TBL[c.id], small = test(c) ? 'test' : t.badge;
-          return h('div', { class: 'cal2-lh' + (test(c) ? ' test' : '') + (c.col ? ' coll' : '') + (c.gs ? ' gs' : '') + (c.w < 40 ? ' narrow' : ''),
+          const t = TBL[c.id], small = VENUE ? [t.typeLine, test(c) ? 'test' : ''].filter(Boolean).join(' · ') : test(c) ? 'test' : t.badge;
+          const cls = 'cal2-lh' + (test(c) ? ' test' : '') + (c.col ? ' coll' : '') + (c.gs ? ' gs' : '') + (c.w < 40 ? ' narrow' : '');
+          if (VENUE && !c.col) { // a button: opens the location's panel
+            return h('button', { type: 'button', class: cls + ' cal2-lhbtn' + (S.col === c.id ? ' pick' : ''), 'aria-pressed': S.col === c.id ? 'true' : 'false',
+              title: 'Open ' + t.name + ': name, type, leagues, hours', onclick: () => selectColumn(c.id) },
+            h('span', {}, t.name, h('i', { class: 'cal2-pen', 'aria-hidden': 'true' }, ' ✎')), small ? h('small', {}, small) : null);
+          }
+          return h('div', { class: cls,
             title: c.col ? t.name + ': everything is hidden by the filter' : t.name + (test(c) ? ' (test field)' : '') },
           c.col ? '' : h('span', {}, t.short || t.name), c.col || !small ? null : h('small', {}, small));
         }))));
@@ -512,7 +530,7 @@
     }
     for (const c of cols) {
       const t = TBL[c.id];
-      body.append(h('div', { class: 'cal2-col' + (test(c) ? ' test' : '') + (c.col ? ' coll' : '') + (c.empty ? ' empty' : '') + (c.gs ? ' gs' : ''), style: 'left:' + c.x + 'px;width:' + c.w + 'px' }));
+      body.append(h('div', { class: 'cal2-col' + (test(c) ? ' test' : '') + (c.col ? ' coll' : '') + (c.empty ? ' empty' : '') + (c.gs ? ' gs' : '') + (VENUE && S.col === c.id ? ' pick' : ''), style: 'left:' + c.x + 'px;width:' + c.w + 'px' }));
       if (c.col) continue;
       const spans = t.windows[day.date];
       if (Object.prototype.hasOwnProperty.call(t.windows, day.date)) { // closed outside the playing times
@@ -651,7 +669,7 @@
     body.addEventListener('dragover', (x) => onOver(x, body));
     body.addEventListener('dragleave', (x) => { if (!body.contains(x.relatedTarget)) clearGhost(); });
     body.addEventListener('drop', (x) => onDrop(x, body));
-    body.addEventListener('mousedown', (x) => (S.paint ? startPaint(x, body, day, cols) : S.area ? startArea(x, body) : startDraw(x, body, day)));
+    body.addEventListener('mousedown', (x) => (VENUE ? venueDown(x, body, day, cols) : S.paint ? startPaint(x, body, day, cols) : S.area ? startArea(x, body) : startDraw(x, body, day)));
     g.append(body);
     return g;
   }
@@ -1229,6 +1247,31 @@
     S.zoom = on; PXM = PXM_BASE * (on ? 3 : 1);
     if (S.view === 'calendar') renderGrid();
   }
+  /* ---- the Fields & rooms page (VENUE): open a column, paint its hours, filter the groups ---- */
+  function selectColumn(id, quiet) {
+    S.col = id != null && TBL[id] ? id : null;
+    const paintable = S.col != null && !!TBL[S.col].paintable && !D.archived;
+    $('[data-hours-bar]').hidden = !paintable;
+    host().classList.toggle('paintmode', paintable);
+    if (!quiet) root.dispatchEvent(new CustomEvent('rcj-calendar-column', { detail: { id: S.col } }));
+    renderAll();
+  }
+  /* A press on a column: another column opens it; the open one paints its hours (Open / Closed as set in the Hours bar). */
+  function venueDown(e, body, day, cols) {
+    if (e.button !== 0 || S.view !== 'calendar' || e.target.closest('.cal2-ev, .cal2-band, .cal2-bandlbl, .cal2-blk')) return;
+    const x = e.clientX - body.getBoundingClientRect().left;
+    const c = cols.find((k) => !k.col && x >= k.x && x < k.x + k.w);
+    if (!c) return;
+    if (c.id !== S.col) { selectColumn(c.id); return; }
+    if (TBL[c.id].paintable && !D.archived) startPaint(e, body, day, [c]);
+    else toast('You may not change the hours of ' + TBL[c.id].name + '.', 'bad');
+  }
+  function setShow(value) {
+    S.show = SHOW_GROUPS[value] ? value : '';
+    if (S.col != null && !sliceTables().some((t) => t.id === S.col)) selectColumn(null);
+    else renderAll();
+    root.dispatchEvent(new CustomEvent('rcj-calendar-show', { detail: { show: S.show } }));
+  }
   function setPaint(on) {
     S.paint = on;
     if (on && S.area) setArea(false);
@@ -1477,6 +1520,11 @@
   function counts() { // a copy in a person's or team's column counts once, as the item it shows
     const ms = realMatches().filter((m) => m.day && matchState(m) !== 'hide').length;
     const es = realEvents().filter((e) => eventState(e) !== 'hide').length;
+    if (VENUE) {
+      const n = sliceTables().length;
+      $('[data-count]').textContent = n + ' location' + (n === 1 ? '' : 's') + ' · ' + es + ' calendar item' + (es === 1 ? '' : 's') + ' shown';
+      return;
+    }
     $('[data-count]').textContent = ms + ' match' + (ms === 1 ? '' : 'es') + ' · ' + es + ' calendar item' + (es === 1 ? '' : 's') + ' shown';
   }
   function setLevel(level) { S.level = level; renderAll(); }
@@ -1559,6 +1607,8 @@
   }
 
   function wire() {
+    const showSelect = $('[data-show-select]');
+    if (showSelect) showSelect.addEventListener('change', () => setShow(showSelect.value));
     $$('[data-view-btn]').forEach((b) => b.addEventListener('click', () => { if (S.view === b.dataset.viewBtn) return; pushNav(); S.view = b.dataset.viewBtn; renderAll(); }));
     $$('[data-level-btn]').forEach((b) => b.addEventListener('click', () => setLevel(b.dataset.levelBtn)));
     $$('[data-day-btn]').forEach((b) => b.addEventListener('click', () => { if (S.day === b.dataset.dayBtn) return; pushNav(); S.day = b.dataset.dayBtn; syncDayTabs(); renderAll(); }));
@@ -1670,6 +1720,10 @@
     setSelected(key, on) { on ? S.sel.add(key) : S.sel.delete(key); refreshSel(); },
     isSelected: (key) => S.sel.has(key),
     state: (key) => (MATCH[key] ? matchState(MATCH[key]) : null),
+    /* The Fields & rooms page's panel: open a column (null: none) without the column event, and lay the grid out again after the panel changed its width. */
+    selectColumn: (id) => selectColumn(id, true),
+    show: () => S.show,
+    relayout: () => { if (S.view === 'calendar') renderGrid(); },
   };
 
   /* ---- the Publish button (step 8): publish, make internal or the placeholders of the selection ---- */

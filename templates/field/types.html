@@ -30,6 +30,6 @@
   </table>
   </div>
   {% if can_edit %}<button class="btn btn-primary" type="submit">Save</button>{% endif %}
-  <a class="btn btn-outline-secondary" href="{% url 'tournament:field_list_all' slug=tournament.slug %}">Back to Fields</a>
+  <a class="btn btn-outline-secondary" href="{% url 'tournament:locations' slug=tournament.slug %}">Back to Fields &amp; rooms</a>
 </form>
 {% endblock %}

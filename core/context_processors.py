@@ -25,7 +25,7 @@ from core.models import (
     UserPreference,
     VolunteerRequest,
 )
-from core.nav_sections import SHARED_NAMESPACES, resolve_section
+from core.nav_sections import SHARED_NAMESPACES, SHARED_VIEWS, resolve_section
 from core.roles import Cap
 from core.scopes import is_linked_referee, staff_snapshot, tournaments_visible_to
 from core.sports import STAGES_PREFETCH, page_sport, sport_tree
@@ -71,10 +71,12 @@ _EMPTY_NAV = {
 
 
 def _shared_page_sport(request, match, league) -> str | None:
-    """The sport of a documents, Cabinet or inspection page: its ``?sport=``, else the sport of
-    the league its URL names (``league``, already found; a team folder: the team's league); None
-    for a page about the whole tournament."""
-    if match is None or match.namespace not in SHARED_NAMESPACES:
+    """The sport of a documents, Cabinet, inspection or Fields & rooms page: its ``?sport=``, else
+    the sport of the league its URL names (``league``, already found; a team folder: the team's
+    league); None for a page about the whole tournament."""
+    if match is None or (
+        match.namespace not in SHARED_NAMESPACES and match.view_name not in SHARED_VIEWS
+    ):
         return None
     sport = request.GET.get("sport") or match.kwargs.get("sport")
     if sport in League.Type.values:

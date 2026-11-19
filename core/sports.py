@@ -130,6 +130,19 @@ def _ranking(sport: str) -> Tool:
     )
 
 
+def _locations(sport: str) -> Tool:
+    """The Fields & rooms page opened on the sport's fields (``?sport=``)."""
+    return Tool(
+        "Fields & rooms",
+        "📍",
+        f"The {League.Type(sport).label} fields and the rooms, on the calendar.",
+        "tournament:locations",
+        ("tournament:locations",),
+        Cap.LEAGUE_CONFIGURE,
+        query=f"?sport={sport}",
+    )
+
+
 # Rescue, OnStage, Soccer: the order the sidebar, pickers and filters list the sports in.
 SPORTS: tuple[Sport, ...] = (
     Sport(
@@ -146,14 +159,7 @@ SPORTS: tuple[Sport, ...] = (
                 ("rescue:round",),
                 Cap.LEAGUE_CONFIGURE,
             ),
-            Tool(
-                "Fields",
-                "📍",
-                "The arenas rescue runs are played on.",
-                "rescue:fields",
-                ("rescue:field",),
-                Cap.LEAGUE_CONFIGURE,
-            ),
+            _locations(League.Type.RESCUE),
             _inspection(League.Type.RESCUE),
             _ranking(League.Type.RESCUE),
             *_document_tools(League.Type.RESCUE),
@@ -182,6 +188,7 @@ SPORTS: tuple[Sport, ...] = (
                 "soccer:schedule",
                 ("soccer:schedule",),
             ),
+            _locations(League.Type.SOCCER),
             Tool(
                 "Referees",
                 "🚩",
