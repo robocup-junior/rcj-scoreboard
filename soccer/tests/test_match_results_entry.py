@@ -682,8 +682,8 @@ def test_topbar_jump_wires_the_ctrl_k_shortcut(scorer_client, tournament):
 
 def test_topbar_jump_skips_next_on_a_post_rendered_page(host_client, tournament, league):
     # A page re-rendered by a POST may sit on a POST-only URL; a miss goes to the grid.
-    url = reverse("tournament:locations", kwargs={"slug": tournament.slug})
-    response = host_client.post(url, {"action": "add"})
+    url = reverse("tournament:locations_add", kwargs={"slug": tournament.slug})
+    response = host_client.post(url, {"group": "", "count": ""})  # nothing to add: shown again
     topbar = _topbar_of(response)
 
     assert response.status_code == 400

@@ -961,7 +961,8 @@ def test_native_conflict_check_keeps_edits_without_saving(host_client, stage):
 def test_match_schedule_page_says_time_not_kickoff(host_client, stage):
     pending = pending_match(stage)
     page = host_client.get(url(pending)).content.decode()
-    assert "<h2>Time &amp; field</h2>" in page
+    seen = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", page))
+    assert " Time &amp; field " in seen  # the time card's heading
     assert "<dt>Time</dt>" in page
     assert "Time, field and referees are checked as you edit." in page
     assert "Automatically choose a time, field and referees" in page

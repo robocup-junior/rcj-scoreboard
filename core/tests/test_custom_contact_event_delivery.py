@@ -111,8 +111,9 @@ def test_per_team_add_events_form_keeps_custom_coach_audience(
         reverse("tournament:team_event_create", kwargs={"slug": tournament.slug}),
         {
             "name": "Coaches only",
-            "kind": "interview",
+            "categories": ["interview"],
             "when": "per_team",
+            "slot_teams": [team.pk for team in teams],
             "length": 10,
             "new_room": "Interview room",
             "audience": ["s:teams:soccer", *(["c:soccer:coach"] if coach_only else [])],
