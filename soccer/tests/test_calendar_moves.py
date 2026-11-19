@@ -1007,3 +1007,19 @@ def test_a_race_under_the_lock_answers_in_the_one_stale_shape_with_the_state(
     body = r.json()
     assert body["stale"] is True and "changed since you loaded the page" in body["message"]
     assert body["state"]["matches"] is not None
+
+
+def test_the_shift_preview_offers_the_colliding_matches_and_pulls_them_in(host_client, w):
+    """The calendar's Shift preview: m shifted 50 minutes meets x (team C); the preview names x as
+    one to pull along, and ``expand`` adds it until nothing new collides. Nothing is written."""
+    url = api("calendar_shift", w.t)
+    first = post(host_client, url, shift_body(w, [w.m], 50, preview=True))
+    assert first.status_code == 200, first.content
+    j = first.json()
+    assert w.x.pk in j["pullable"] and [r["id"] for r in j["matches"]] == [w.m.pk]
+    assert j["warnings"] and j["levels"][str(w.m.pk)] == "red"
+    pulled = post(host_client, url, shift_body(w, [w.m], 50, preview=True, expand=True)).json()
+    assert {r["id"] for r in pulled["matches"]} >= {w.m.pk, w.x.pk}
+    assert not set(pulled["pullable"]) & {r["id"] for r in pulled["matches"]}
+    w.m.refresh_from_db()
+    assert w.m.scheduled_start == at(w.t, 9)

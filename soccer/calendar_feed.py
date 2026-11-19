@@ -77,8 +77,8 @@ class SoccerFeed:
         }
 
     def stages(self, ctx: FeedContext) -> list[dict]:
-        """The soccer stages of the leagues whose schedule the caller edits, with their ripple
-        preview (the Shift dialog)."""
+        """The soccer stages of the leagues whose schedule the caller edits (the Shift dialog
+        shifts matches of one of them)."""
         leagues = [
             lg
             for lg in ctx.visible_leagues
@@ -87,12 +87,7 @@ class SoccerFeed:
         if not leagues:
             return []
         return [
-            {
-                "id": stage.pk,
-                "name": stage.name,
-                "league": stage.league_id,
-                "ripple": ctx.url("soccer:stage_ripple", abbrev=stage.league.abbrev, pk=stage.pk),
-            }
+            {"id": stage.pk, "name": stage.name, "league": stage.league_id}
             for stage in Stage.objects.filter(league__in=leagues).select_related("league")
         ]
 

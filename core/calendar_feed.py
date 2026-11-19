@@ -93,8 +93,8 @@ class Provider(Protocol):
     - ``grid_league_types`` and ``grid(league, opens)``: the slot and grid anchors of the leagues
       of those types (``league_grid``). One provider per league type; ``register`` refuses a
       second.
-    - ``stages(ctx)``: ``[{"id", "name", "league", "ripple"}]``, the stages whose matches the
-      caller may shift together (a ripple preview URL each).
+    - ``stages(ctx)``: ``[{"id", "name", "league"}]``, the stages whose matches the caller may
+      shift together.
     """
 
     key: str

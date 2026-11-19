@@ -556,6 +556,10 @@ def test_the_grid_size_is_kept_for_the_user(host_client, w):
     # Back to the default size: nothing is kept.
     host_client.post(url, {"w": None, "h": None}, content_type="application/json")
     assert "style=" not in grid()
+    # Not a number of pixels (JSON's Infinity / NaN): refused, nothing kept.
+    for raw in ('{"w": Infinity}', '{"h": NaN}'):
+        assert host_client.post(url, raw, content_type="application/json").status_code == 400
+    assert "style=" not in grid()
 
 
 def test_every_location_column_is_tinted_with_its_effective_hours(host_client, w):

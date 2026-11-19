@@ -7,6 +7,7 @@ Breaks panel and the ``?tables=`` slice of the Fields pages.
 
 import datetime
 import json
+import math
 import zoneinfo
 from urllib.parse import urlencode
 
@@ -160,8 +161,8 @@ def grid_size(user, tournament) -> dict:
 
 class CalendarGridSizeView(CapabilityRequiredMixin, View):
     """POST ``{"w": px, "h": px}``: the size the grid was dragged to, kept for this user (a
-    ``null`` side goes back to the default). Personal, so not audited and allowed on an
-    archived tournament."""
+    ``null`` side goes back to the default). Personal, so not audited. An archived tournament
+    refuses it like every POST (423): the size is then just not remembered."""
 
     required_caps = Cap.SCHEDULE_VIEW
     http_method_names = ["post"]
@@ -173,11 +174,14 @@ class CalendarGridSizeView(CapabilityRequiredMixin, View):
             return JsonResponse({"error": "Not JSON."}, status=400)
         if not isinstance(body, dict):
             return JsonResponse({"error": "Not an object."}, status=400)
-        size = {
-            k: max(200, min(int(v), 20000))
+        sides = {
+            k: v
             for k, v in body.items()
             if k in ("w", "h") and isinstance(v, (int, float)) and not isinstance(v, bool)
         }
+        if not all(math.isfinite(v) for v in sides.values()):
+            return JsonResponse({"error": "Sizes are numbers of pixels."}, status=400)
+        size = {k: max(200, min(int(v), 20000)) for k, v in sides.items()}
         identity = {"user": request.user, "tournament": self.tournament, "key": GRID_SIZE_KEY}
         if size:
             UserPreference.objects.update_or_create(**identity, defaults={"value": size})

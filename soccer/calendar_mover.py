@@ -161,11 +161,28 @@ def shift(api, request, body, minutes):
     if len(stages) != 1:
         raise BadRequest("Select matches of one stage.")
     stage = matches[0].stage
-    result = ripple.preview(stage, selection, minutes)
+
+    def allowed(match):
+        return ripple.movable(match) and _may_move(api, match)
+
+    if body.get("preview") and body.get("expand"):
+        # "Move the colliding matches too": the ripple page's expand, for the calendar's preview.
+        selection, result = ripple.expand(stage, selection, minutes, allowed=allowed)
+    else:
+        result = ripple.preview(stage, selection, minutes)
     if result.errors:
         return refuse(result.errors, stale=False)
     if body.get("preview"):
-        return json_reply({"ok": True, "levels": _levels_by_match(result)})
+        return json_reply(
+            {
+                "ok": True,
+                "levels": _levels_by_match(result),
+                # The shift as previewed (``expand`` adds to it) and what it could still pull in.
+                "matches": [{"id": pk, "version": v} for pk, v in selection.items()],
+                "pullable": [m.pk for m in result.pullable if m.pk not in selection and allowed(m)],
+                "warnings": [f"{c.match.code}: {c.message}" for c in result.collisions],
+            }
+        )
     raw = body.get("confirm")
     raw = raw if isinstance(raw, dict) else {}
     # A move of published matches requires an explicit acknowledgement as well as

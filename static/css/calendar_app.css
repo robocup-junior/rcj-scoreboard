@@ -122,10 +122,15 @@
 .cal2-lh.narrow { font-size: .56rem; padding: 1px 1px 0; }
 .cal2-lh.narrow > span { overflow-wrap: anywhere; }
 .cal2 .cal2-card .cal2-q { display: inline; }
-/* The selection bar: every control the same height, one badge style for every count. */
-.cal2-selbar .btn, .cal2-selbar .form-select { white-space: nowrap; height: 2rem; min-width: 6.5rem; display: inline-flex; align-items: center; justify-content: center; gap: .35rem; padding: 0 .7rem; font-size: .85rem; line-height: 1; }
-.cal2-selbar .form-select { min-width: 9rem; justify-content: flex-start; padding-right: 2rem; }
-.cal2-selbar .btn-group > .btn { min-width: 0; }
+/* The selection bar: every button the same size, one badge style for every count. */
+.cal2-selbar > .btn, .cal2-bulk > .btn, .cal2-pub > .btn { white-space: nowrap; height: 2rem; width: 7.5rem; display: inline-flex; align-items: center; justify-content: center; gap: .35rem; padding: 0 .5rem; font-size: .85rem; line-height: 1; }
+.cal2-pub { position: relative; display: inline-flex; }
+.cal2-pubmenu { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; display: grid; min-width: 16rem; background: var(--surface); border: 1px solid var(--line-2); border-radius: 8px; padding: .3rem; box-shadow: 0 6px 20px rgba(0,0,0,.15); }
+.cal2-pubmenu[hidden] { display: none; }
+.cal2-pubmenu > button, .cal2-pubmenu > a { text-align: left; background: none; border: 0; border-radius: 5px; padding: .35rem .6rem; font-size: .88rem; color: var(--ink); text-decoration: none; }
+.cal2-pubmenu > button:hover, .cal2-pubmenu > a:hover, .cal2-pubmenu > :focus-visible { background: var(--surface-2); }
+.cal2-pubmenu > button:disabled { color: var(--ink-2); opacity: .6; }
+.cal2-shiftwarn { flex-basis: 100%; margin: 0; padding-left: 1.1rem; max-height: 6.5rem; overflow: auto; }
 .cal2-selbar.cal2-idle { visibility: hidden; }
 @media (max-width: 600px) { .cal2-selbar.cal2-idle { display: none; } } /* on a phone its wrapped rows would leave a gap */
 .cal2-badge { display: inline-block; min-width: 1.4em; padding: .1em .45em; border-radius: 99px; background: var(--ink); color: var(--surface); font-size: .78em; font-weight: 700; line-height: 1.3; text-align: center; }

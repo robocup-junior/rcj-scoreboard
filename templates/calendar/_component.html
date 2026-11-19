@@ -74,8 +74,17 @@
   <div class="cal2-bar cal2-selbar cal2-idle" role="toolbar" aria-label="Selection" data-selbar>
     <strong class="cal2-count" data-sel-count role="status" aria-live="polite">Nothing selected</strong>
     <span class="cal2-bulk" data-bulk-actions>
-      {% if can_publish %}{% include "soccer/_publish_split.html" with verb_id="cal2-publish-verb" button_id="cal2-publish-selected" calendar=True %}{% endif %}
-      <button type="button" class="btn btn-sm" data-shift-btn disabled title="Move the selected matches earlier or later, with a preview of what it collides with">Shift&hellip;</button>
+      {% if can_publish %}<span class="cal2-pub" data-calendar-publish>
+        <button type="button" class="btn btn-sm btn-primary" data-pub-open aria-haspopup="menu" aria-expanded="false">Publish</button>
+        <span class="cal2-pubmenu" role="menu" aria-label="Publish" data-pub-menu hidden>
+          <button type="button" role="menuitem" data-pub-verb="publish">Publish the selected</button>
+          <button type="button" role="menuitem" data-pub-verb="unpublish">Make the selected internal</button>
+          <button type="button" role="menuitem" data-pub-verb="hide_placeholders">Hide the placeholders of the selected</button>
+          <button type="button" role="menuitem" data-pub-verb="show_placeholders">Show the placeholders of the selected</button>
+          {% if data.canAdd %}<a role="menuitem" href="{{ data.urls.publishDrafts }}">Publish all drafts&hellip;</a>{% endif %}
+        </span>
+      </span>{% endif %}
+      <button type="button" class="btn btn-sm" data-shift-btn disabled title="Move the selected matches or runs earlier or later; the preview draws them on the calendar first">Shift&hellip;</button>
     </span>
     {% if data.canAdd %}<button type="button" class="btn btn-sm" data-rem-btn title="Set the reminders of the selected items, or of everything like them">Reminders&hellip;</button>{% endif %}
     <button type="button" class="btn btn-sm" data-unplace-btn disabled title="Take the selected matches and runs off the calendar (they wait under Matches without a time)">Unplace</button>
@@ -95,8 +104,10 @@
   <div class="cal2-bar cal2-shiftbar" role="toolbar" aria-label="Shift preview" data-shift-bar hidden>
     <strong data-shift-text></strong>
     <span class="cal2-muted">The dashed outlines show where they would go. Nothing is saved yet.</span>
+    <button type="button" class="btn btn-sm" data-shift-pull hidden title="Add the matches this shift collides with to it, until it collides with no other match">Move the colliding matches too</button>
     <button type="button" class="btn btn-sm btn-primary" data-shift-apply>Apply</button>
     <button type="button" class="btn btn-sm" data-shift-cancel>Cancel</button>
+    <ul class="cal2-small cal2-shiftwarn" data-shift-warnings hidden></ul>
   </div>
 
   <div class="cal2-host{% if grid_size is not None %} cal2-resizable{% endif %}" data-calendar-host{% if view != "calendar" %} hidden{% endif %}{% if grid_size %} style="{% if grid_size.w %}width:{{ grid_size.w }}px;{% endif %}{% if grid_size.h %}height:{{ grid_size.h }}px;{% endif %}"{% endif %}></div>
