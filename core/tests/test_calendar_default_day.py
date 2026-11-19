@@ -33,7 +33,8 @@ def test_the_calendar_opens_on_today_or_the_first_day(
         """The day the Day drop-down shows chosen."""
         html = host_client.get(url + query).content.decode()
         return re.search(
-            r'<option value="([^"]+)" selected>', html.split("data-day-select")[1].split("</select>")[0]
+            r'<option value="([^"]+)" selected>',
+            html.split("data-day-select")[1].split("</select>")[0],
         ).group(1)
 
     assert shown_day() == (start + dt.timedelta(days=expected_offset)).isoformat()

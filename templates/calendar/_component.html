@@ -50,8 +50,8 @@
   </div>
 
   <div class="cal2-bar cal2-tools" role="toolbar" aria-label="Calendar tools">
-    {% if venue and add_groups and add_url %}<a class="btn btn-sm cal2-add" href="{{ add_url }}" data-add-fields>+ Add fields</a>{% endif %}
     {% if venue and can_types %}<a class="btn btn-sm" href="{% url 'tournament:field_types' slug=tournament.slug %}">Field types</a>{% endif %}
+    {% if venue and add_groups and add_url %}<a class="btn btn-sm cal2-add" href="{{ add_url }}" data-add-fields>+ Add fields</a>{% endif %}
     {% if not venue %}<button type="button" class="btn btn-sm cal2-toolsbtn" data-tools-btn aria-expanded="false" aria-controls="cal2-toolset">Tools <span class="cal2-caret" aria-hidden="true">&#9662;</span></button>{% endif %}
     <div class="cal2-toolset" id="cal2-toolset">
     <div class="cal2-seg" role="group" aria-label="Detail" data-calendar-only data-venue-hide>
