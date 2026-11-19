@@ -42,12 +42,20 @@ def numbered_names(tournament, prefix: str, count: int) -> list[str]:
 
 
 def add_fields(
-    tournament, *, prefix: str, count: int, table_type: str, leagues, group=Field.Group.SOCCER
+    tournament,
+    *,
+    prefix: str,
+    count: int,
+    table_type: str,
+    leagues,
+    group=Field.Group.SOCCER,
+    is_test: bool = False,
+    feature_table: bool = False,
 ) -> list[Field]:
     """Create ``count`` locations "<prefix> N" of ``group`` and ``table_type`` for ``leagues``
-    (none: any league of the group), numbered on from the highest number in use. Raises
-    ``NamesError`` for a name that is not valid. The caller holds the tournament lock in its
-    transaction."""
+    (none: any league of the group), numbered on from the highest number in use, each a test
+    or feature field when asked. Raises ``NamesError`` for a name that is not valid. The caller
+    holds the tournament lock in its transaction."""
     leagues = list(leagues)
     made = []
     field_types.ensure_code(tournament, table_type)
@@ -62,6 +70,8 @@ def add_fields(
             name=name,
             short_name=derive_short_name(name),
             table_type=table_type,
+            is_test=is_test,
+            feature_table=feature_table,
         )
         if leagues:
             field.leagues.set(leagues)

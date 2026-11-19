@@ -33,6 +33,7 @@
     for (const box of fs.querySelectorAll('input[type="checkbox"][name="leagues"]')) box.checked = ticked.includes(box.value);
     const list = fs.querySelector('[data-picklist]');
     if (list && list.picklist) list.picklist.set(ticked);
+    window.RCJLocLeagues.sync(fs.querySelector('[data-loc-leagues-drop]'));
     ticking = false;
   }
 
@@ -51,6 +52,10 @@
       for (const box of fs.querySelectorAll('input[type="checkbox"][name="leagues"]')) box.disabled = !allowed.has(box.value);
       setLeagues(fs, (leagues || []).map(String));
     }
+    // The More options as on the edit card: Test field for typed fields, Feature field for soccer.
+    for (const n of form.querySelectorAll('[data-loc-typed-only]')) n.hidden = !typed;
+    for (const n of form.querySelectorAll('[data-loc-soccer-only]')) n.hidden = group !== 'soccer';
+    form.querySelector('[data-loc-more]').hidden = !typed;
   }
 
   /* The leagues set to the chosen soccer type ("Other" ticks none). */
@@ -89,11 +94,14 @@
     const shown = list.length > 6 ? list.slice(0, 5).concat(['…', list[list.length - 1]]) : list;
     el.preview.textContent = 'Creates ' + shown.join(', ') + '.';
     if (!cal()) return;
-    const typeLine = TYPED.includes(group) && el.type.selectedIndex >= 0 ? el.type.options[el.type.selectedIndex].text : '';
+    const typed = TYPED.includes(group);
+    const typeLine = typed && el.type.selectedIndex >= 0 ? el.type.options[el.type.selectedIndex].text : '';
+    const test = typed && form.querySelector('[data-loc-test]').checked;
     const leagues = pickedLeagues();
     cal().setProposedColumns(group, list.map((name, i) => ({
       id: 'new-' + i, name: name + ' (new)', short: name, group, groupLabel: DATA.groupLabels[group] || '',
-      typeLine, badge: '', test: false, leagues, windows: {}, paintable: false, digest: '', proposed: true,
+      typeLine: [typeLine, test ? 'test' : ''].filter(Boolean).join(' · '), badge: '', test, leagues,
+      windows: {}, paintable: false, digest: '', proposed: true,
     })));
   }
 
@@ -110,6 +118,8 @@
     if (!prefixTouched) el.prefix.value = defaultPrefix();
     preview();
   });
+  window.RCJLocLeagues.wire(form);
+  form.querySelector('[data-loc-test]').addEventListener('change', preview);
   for (const fs of form.querySelectorAll('[data-loc-leagues]')) {
     const touched = () => { if (!ticking) { leaguesTouched = true; preview(); } };
     fs.addEventListener('picklist:change', touched);

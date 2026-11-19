@@ -432,3 +432,30 @@ def test_the_add_page_sends_who_may_add_nothing_back(tournament, rescue_league):
     assert response.status_code == 302 and response.url == _page(tournament, sport="rescue")
     client.post(_add_page(tournament), {"group": "room", "prefix": "Hall", "count": "1"})
     assert not Field.objects.filter(tournament=tournament).exists()
+
+
+def test_add_applies_the_edit_cards_more_options_to_every_new_field(
+    host_client, tournament, league, rescue_league
+):
+    data = {"table_type": "1v1", "prefix": "Pitch", "count": "2", "is_test": "on"}
+    response = host_client.post(
+        _add_page(tournament), {**data, "group": "soccer", "feature_table": "on"}
+    )
+    assert response.status_code == 302
+    made = Field.objects.filter(tournament=tournament, name__startswith="Pitch")
+    assert [(f.is_test, f.feature_table) for f in made] == [(True, True), (True, True)]
+    # As on the edit card: a feature field is a soccer field, a room is never a test field.
+    rescue = {
+        **data,
+        "group": "rescue",
+        "table_type": "line",
+        "prefix": "Lane",
+        "feature_table": "on",
+    }
+    host_client.post(_add_page(tournament), rescue)
+    lane = Field.objects.get(tournament=tournament, name="Lane 1")
+    assert (lane.is_test, lane.feature_table) == (True, False)
+    host_client.post(
+        _add_page(tournament), {**data, "group": "room", "prefix": "Hall", "count": "1"}
+    )
+    assert not Field.objects.get(tournament=tournament, name="Hall 1").is_test

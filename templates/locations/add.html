@@ -1,14 +1,16 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static picklist_tags %}
+{% load static %}
 {% comment %}
   Add fields (core.views.locations.FieldsAddView): one column of cards. What to add (group, type,
-  name start, how many, leagues), then the venue calendar of the chosen day with the new columns
-  drawn dashed next to their group's (static/js/locations_add.js). One action row at the bottom left.
+  name start, how many, leagues, and the edit card's More options, applied to every new field),
+  then the venue calendar of the chosen day with the new columns drawn dashed next to their
+  group's (static/js/locations_add.js). One action row at the bottom left.
 {% endcomment %}
 {% block page_title %}Add fields &middot; {% endblock %}
 {% block tournament_heading %}Add fields{% endblock %}
 
 {% block tournament_content %}
+<link rel="stylesheet" href="{% static 'css/locations.css' %}">
 <div class="item-page loc-add" data-loc-add>
   <div class="item-main">
     <section class="panel item-card" aria-labelledby="card-add">
@@ -23,35 +25,33 @@
           <div class="row g-2 mb-2">
             <div class="col-sm-6">
               <label class="form-label" for="loc-group">Group</label>
-              <select class="form-select form-select-sm" id="loc-group" name="group" data-loc-group>
+              <select class="form-select" id="loc-group" name="group" data-loc-group>
                 {% for g in add_groups %}<option value="{{ g.group }}"{% if g.group == values.group %} selected{% endif %}>{{ g.label }}s</option>{% endfor %}
               </select>
             </div>
             <div class="col-sm-6" data-loc-type-row>
               <label class="form-label" for="loc-type">Type</label>
-              <select class="form-select form-select-sm" id="loc-type" name="table_type" data-loc-type></select>
+              <select class="form-select" id="loc-type" name="table_type" data-loc-type></select>
             </div>
           </div>
           <div class="row g-2 mb-2">
             <div class="col-8 col-sm-6">
               <label class="form-label" for="loc-prefix">Name start</label>
-              <input class="form-control form-control-sm" id="loc-prefix" name="prefix" maxlength="100" value="{{ values.prefix|default:'' }}" data-loc-prefix>
+              <input class="form-control" id="loc-prefix" name="prefix" maxlength="100" value="{{ values.prefix|default:'' }}" data-loc-prefix>
             </div>
             <div class="col-4 col-sm-6">
               <label class="form-label" for="loc-count">How many</label>
-              <input class="form-control form-control-sm" id="loc-count" name="count" type="number" min="1" max="{{ max_bulk }}" value="{{ values.count|default:'1' }}" data-loc-count>
+              <input class="form-control" id="loc-count" name="count" type="number" min="1" max="{{ max_bulk }}" value="{{ values.count|default:'1' }}" data-loc-count>
             </div>
           </div>
-          <fieldset class="mb-2" data-loc-leagues="soccer">
-            <legend class="form-label mb-1">Leagues that play here</legend>
-            {% picklist "leagues" soccer_leagues group="all" noun="leagues picked" id="loc-leagues-soccer" rows=6 %}
-            <p class="form-text mb-0">None picked: every soccer league may play here. Choosing a type ticks the leagues set to it.</p>
-          </fieldset>
-          <fieldset class="mb-2" data-loc-leagues="rescue">
-            <legend class="form-label mb-1">Leagues that play here</legend>
-            {% picklist "leagues" rescue_leagues group="all" noun="leagues picked" id="loc-leagues-rescue" rows=6 %}
-            <p class="form-text mb-0">None picked: every rescue league may play here.</p>
-          </fieldset>
+          {% include "locations/_leagues.html" with sport="soccer" choices=soccer_leagues id="loc-leagues-soccer" note="Choosing a type ticks the leagues set to it." only %}
+          {% include "locations/_leagues.html" with sport="rescue" choices=rescue_leagues id="loc-leagues-rescue" only %}
+          <details class="mb-2" data-loc-more{% if values.is_test or values.feature_table %} open{% endif %}>
+            <summary class="form-label">More</summary>
+            <p class="form-text mt-1">Short names are made from the names (Field 3 &rarr; F3); change one later on the field's card.</p>
+            <label class="form-check" data-loc-typed-only><input class="form-check-input" type="checkbox" name="is_test" value="on" data-loc-test{% if values.is_test %} checked{% endif %}> Test field <span class="form-text">(automatic scheduling never uses it)</span></label>
+            <label class="form-check" data-loc-soccer-only><input class="form-check-input" type="checkbox" name="feature_table" value="on" data-loc-feature{% if values.feature_table %} checked{% endif %}> Feature field <span class="form-text">(a Swiss round's top match is placed here)</span></label>
+          </details>
           <p class="loc-preview mb-0" data-loc-preview aria-live="polite"></p>
         </form>
       </div>
@@ -71,5 +71,6 @@
   </div>
 </div>
 {{ add_data|json_script:"loc-add-data" }}
+<script src="{% static 'js/locations_leagues.js' %}" defer></script>
 <script src="{% static 'js/locations_add.js' %}" defer></script>
 {% endblock %}

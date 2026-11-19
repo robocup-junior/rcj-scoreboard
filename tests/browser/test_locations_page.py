@@ -1,5 +1,5 @@
-"""The Fields & rooms page (#553): a column header opens the location's panel, and a rename saved
-there shows in the header."""
+"""The Fields & rooms page (#553): a column header opens the location's edit card below the grid,
+and a rename saved there shows in the header."""
 
 from playwright.sync_api import expect
 
@@ -17,6 +17,14 @@ def test_renaming_a_field_from_its_column_header(host_page, smoke):
     panel = page.locator("[data-loc-panel]")
     expect(panel).to_be_visible()
     expect(page.locator("[data-loc-title]")).to_have_text("Field 7")
+    # The card sits below the grid, and its leagues are the compact drop-down naming the picks.
+    grid = page.locator("[data-calendar-host]").bounding_box()
+    assert panel.bounding_box()["y"] >= grid["y"] + grid["height"]
+    drop = panel.locator('[data-loc-leagues="soccer"] summary')
+    expect(drop).to_have_text(f"Leagues: {smoke.league.abbrev}")
+    drop.click()
+    panel.get_by_role("button", name="Clear").click()
+    expect(drop).to_have_text("Leagues: every soccer league")
     page.locator("[data-loc-name]").fill("Pitch 7")
     page.locator("[data-loc-save]").click()
 
@@ -24,6 +32,7 @@ def test_renaming_a_field_from_its_column_header(host_page, smoke):
     expect(page.locator(".cal2-lhbtn", has_text="Field 7")).to_have_count(0)
     field.refresh_from_db()
     assert field.name == "Pitch 7"
+    assert not field.leagues.exists()  # none picked: every soccer league plays here
 
 
 def test_a_sports_entry_hides_the_other_sports_fields_and_keeps_the_rooms(host_page, smoke):

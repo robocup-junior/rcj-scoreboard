@@ -1,11 +1,12 @@
-/* The Fields & rooms page's panel (templates/locations/page.html, core/views/locations.py).
+/* The Fields & rooms page's edit card (templates/locations/page.html, core/views/locations.py).
  *
  * The calendar (calendar_app.js in venue mode) says which column was clicked with the
- * "rcj-calendar-column" event; this file opens that location in the panel: name, type (the
- * group's types; none for rooms), leagues (the group's pick list; none for rooms), where its
- * hours come from, and Save / Cancel / Delete. The panel is one plain form: the server saves and
- * shows the page again (on a refusal with the panel open on what was typed, #loc-data "panel").
- * "+ Add fields" is its own page (locations/add.html, locations_add.js).
+ * "rcj-calendar-column" event; this file opens that location in the card below the calendar:
+ * name, type (the group's types; none for rooms), leagues (the group's compact Leagues drop-down,
+ * locations_leagues.js; none for rooms), where its open and closed times come from (painting them
+ * on the calendar saves each stroke at once), and Save / Cancel / Delete. The card is one plain
+ * form: the server saves and shows the page again (on a refusal with the card open on what was
+ * typed, #loc-data "panel"). "+ Add fields" is its own page (locations/add.html, locations_add.js).
  */
 (() => {
   'use strict';
@@ -14,8 +15,8 @@
   if (!page || !app) return;
   const DATA = JSON.parse(document.getElementById('loc-data').textContent);
   const LOC = Object.fromEntries(DATA.locations.map((l) => [l.id, l]));
-  const panel = page.querySelector('[data-loc-panel]');
-  const form = panel.querySelector('[data-loc-form]');
+  const card = page.querySelector('[data-loc-panel]');
+  const form = card.querySelector('[data-loc-form]');
   const $ = (s) => form.querySelector(s);
   const $$ = (s) => [...form.querySelectorAll(s)];
   const el = {
@@ -26,32 +27,35 @@
     save: $('[data-loc-save]'), cancel: $('[data-loc-cancel]'), del: $('[data-loc-delete]'),
   };
   const cal = () => window.RCJCalendar;
+  const leagues = window.RCJLocLeagues;
   const TYPED = ['soccer', 'rescue'];
-  let shown = false; // the panel shows a location
-  const digests = {}; // the hours each location had when the page loaded
+  let shown = false; // the card shows a location
+  const digests = {}; // the times each location had when the page loaded
 
   const off = (node, hidden) => { node.hidden = hidden; };
-  function relayout() { requestAnimationFrame(() => { if (cal()) cal().relayout(); }); }
 
-  /* The type select and the leagues pick list follow the group. */
-  function setGroup(group, type, leagues, writable) {
+  /* Tick ``ticked`` in a group's leagues drop-down and name them on its button. */
+  function setLeagues(fs, ticked) {
+    for (const box of fs.querySelectorAll('input[type="checkbox"][name="leagues"]')) box.checked = ticked.includes(box.value);
+    const list = fs.querySelector('[data-picklist]');
+    if (list && list.picklist) list.picklist.set(ticked);
+    leagues.sync(fs.querySelector('[data-loc-leagues-drop]'));
+  }
+
+  /* The type select and the leagues drop-down follow the group. */
+  function setGroup(group, type, picked, writable) {
     const typed = TYPED.includes(group);
     off(el.typeRow, !typed);
     el.type.disabled = !typed;
     el.type.replaceChildren(...(typed ? DATA.types[group] : []).map(([code, label]) => new Option(label, code)));
     if (typed) el.type.value = type && DATA.types[group].some(([c]) => c === type) ? type : DATA.types[group][0][0];
-    const ticked = (leagues || []).map(String);
     for (const fs of $$('[data-loc-leagues]')) {
       const mine = fs.dataset.locLeagues === group;
       fs.disabled = !mine; // a disabled fieldset is neither shown nor sent
       if (!mine) continue;
-      const list = fs.querySelector('[data-picklist]');
       const allowed = new Set((DATA.writableLeagues[group] || []).map(String));
-      for (const box of fs.querySelectorAll('input[type="checkbox"][name="leagues"]')) {
-        box.disabled = !writable || !allowed.has(box.value);
-        box.checked = ticked.includes(box.value);
-      }
-      if (list && list.picklist) list.picklist.set(ticked);
+      for (const box of fs.querySelectorAll('input[type="checkbox"][name="leagues"]')) box.disabled = !writable || !allowed.has(box.value);
+      setLeagues(fs, (picked || []).map(String));
     }
     $$('[data-loc-typed-only]').forEach((n) => off(n, !typed));
     $$('[data-loc-soccer-only]').forEach((n) => off(n, group !== 'soccer'));
@@ -63,9 +67,7 @@
     if ((LOC[el.pk.value] || {}).group !== 'soccer') return;
     const want = Object.entries(DATA.leagueTypes).filter(([, t]) => t === el.type.value).map(([pk]) => pk);
     const fs = form.querySelector('[data-loc-leagues="soccer"]');
-    for (const box of fs.querySelectorAll('input[type="checkbox"][name="leagues"]')) if (!box.disabled) box.checked = want.includes(box.value);
-    const list = fs.querySelector('[data-picklist]');
-    if (list && list.picklist) list.picklist.set([...fs.querySelectorAll('input[name="leagues"]:checked')].map((b) => b.value));
+    setLeagues(fs, [...fs.querySelectorAll('input[name="leagues"]')].filter((b) => !b.disabled && want.includes(b.value)).map((b) => b.value));
   }
 
   function showError(text) { el.error.textContent = text || ''; el.error.hidden = !text; }
@@ -84,25 +86,20 @@
     setGroup(loc.group, v.table_type || loc.type, v.leagues || loc.leagues, writable);
     el.hours.textContent = loc.hours;
     el.paint.textContent = writable && hoursPaintable(loc.id)
-      ? 'Paint on the calendar to change: drag over this column, Open or Closed as set above the calendar.'
-      : 'Only organizers change the hours.';
+      ? 'Drag over this column on the calendar to paint when it is open or closed; each stroke is saved at once.'
+      : 'Only organizers change the open and closed times.';
     for (const input of [el.name, el.type, el.short, el.test, el.feature]) input.disabled = !writable || (input === el.type && !TYPED.includes(loc.group));
     el.save.hidden = !writable; el.del.hidden = !writable;
     el.cancel.textContent = writable ? 'Cancel' : 'Close';
-    el.del.dataset.confirmButton = 'Delete ' + loc.name + '? Its painted hours go with it. A field or room still used by a match, run or calendar item is not deleted.';
-    const wasHidden = panel.hidden;
-    panel.hidden = false;
-    if (wasHidden) relayout();
-    else el.name.focus({ preventScroll: true });
-    // Stacked under the calendar (a phone): bring it into view.
-    requestAnimationFrame(() => { if (panel.getBoundingClientRect().top > innerHeight * 0.8) panel.scrollIntoView({ block: 'start', behavior: 'smooth' }); });
+    el.del.dataset.confirmButton = 'Delete ' + loc.name + '? Its painted times go with it. A field or room still used by a match, run or calendar item is not deleted.';
+    card.hidden = false;
+    requestAnimationFrame(() => card.scrollIntoView({ block: 'start', behavior: 'smooth' }));
   }
 
   function close() {
     shown = false;
-    panel.hidden = true;
+    card.hidden = true;
     if (cal()) cal().selectColumn(null);
-    relayout();
   }
 
   function hoursPaintable(id) {
@@ -111,15 +108,16 @@
   }
 
   /* --- wiring --- */
+  leagues.wire(form);
   app.addEventListener('rcj-calendar-column', (e) => {
     const id = e.detail.id;
-    if (id == null) { if (shown) { shown = false; panel.hidden = true; relayout(); } return; }
+    if (id == null) { if (shown) { shown = false; card.hidden = true; } return; }
     if (LOC[id]) open(LOC[id]);
   });
-  app.addEventListener('rcj-calendar-reload', (e) => { // painted hours: the note no longer says where they come from
+  app.addEventListener('rcj-calendar-reload', (e) => { // painted times: the note no longer says where they come from
     if (!shown) return;
     const t = e.detail.data.tables.find((x) => String(x.id) === el.pk.value);
-    if (t && digests[t.id] !== undefined && t.digest !== digests[t.id]) el.hours.textContent = 'Changed on the calendar just now.';
+    if (t && digests[t.id] !== undefined && t.digest !== digests[t.id]) el.hours.textContent = 'Painted on the calendar just now (saved).';
   });
   const addLink = app.querySelector('a[data-add-fields]');
   if (addLink) addLink.addEventListener('click', () => { // the page's Day and Show as they are now

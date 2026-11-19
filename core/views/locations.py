@@ -2,17 +2,19 @@
 
 The calendar shows the locations as columns and only the venue-wide calendar items (ceremonies,
 lunch, avoid and try-to-avoid blocks); no matches, runs or team items
-(``core.calendar_page.venue_only``). A click on a column header opens that location's panel
-(name, type, leagues, hours, Save / Cancel / Delete). The toolbar's Show is a grouped pick list
-(``?show=``: leagues of the soccer and rescue fields, Rooms, Other locations). ``?sport=soccer|
-rescue|rooms`` is a sport's sidebar entry: only that sport's leagues are in Show and only its
-fields, the rooms and the other locations are shown.
+(``core.calendar_page.venue_only``); its grid keeps its own per-user size (``grid_size``
+"venue"). A click on a column header opens that location's edit card below the grid (name,
+type, leagues, open and closed times, More, Save / Cancel / Delete). The toolbar's Show is a
+grouped pick list (``?show=``: leagues of the soccer and rescue fields, Rooms, Other locations).
+``?sport=soccer|rescue|rooms`` is a sport's sidebar entry: only that sport's leagues are in Show
+and only its fields, the rooms and the other locations are shown.
 
-"+ Add fields" is its own page (``fields/add/``, ``FieldsAddView``): what to add, and the venue
-calendar of the chosen day with the new columns drawn next to their group's.
+"+ Add fields" is its own page (``fields/add/``, ``FieldsAddView``): what to add (with the edit
+card's More options for every new field), and the venue calendar of the chosen day with the new
+columns drawn next to their group's.
 
 Reading needs ``schedule.view`` (the calendar's own gate). A write is per location:
-``may_edit_location``. Every POST of the page is one form of the panel (``action`` = ``save`` or
+``may_edit_location``. Every POST of the page is the edit card's form (``action`` = ``save`` or
 ``delete``); the add page posts its own form. Both run under the tournament lock; a refused save
 or add shows the page again with what was typed.
 """
@@ -38,7 +40,7 @@ from core.hours import TournamentHours
 from core.mixins import CapabilityRequiredMixin
 from core.models import Field, League
 from core.roles import Cap
-from core.views.calendar import may_write_field
+from core.views.calendar import grid_size, may_write_field
 from core.widgets import PickGroup
 
 #: A sport's sidebar entry (``?sport=``): the groups shown. The shared venue spaces (rooms and
@@ -131,7 +133,7 @@ def uses_of(field) -> list[str]:
 
 
 class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, TemplateView):
-    """``fields/``: the Fields & rooms page and its panel's POSTs."""
+    """``fields/``: the Fields & rooms page and its edit card's POSTs."""
 
     required_caps = Cap.SCHEDULE_VIEW
     template_name = "locations/page.html"
@@ -274,6 +276,7 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
             },
             can_types=Cap.TOURNAMENT_FIELDS_MANAGE in self.staff.caps(),
             page_url=self.page_url(self.request.GET),
+            grid_size=grid_size(self.request, self.tournament, "venue"),
         )
         return ctx
 
@@ -432,7 +435,14 @@ class FieldsAddView(LocationsView):
             "prefix": " ".join(post.get("prefix", "").split()),
             "count": post.get("count", "").strip(),
             "leagues": post.getlist("leagues"),
+            # The edit card's More options, for every new field: as there, a test field is a
+            # soccer or rescue field and a feature field a soccer one.
+            "is_test": bool(post.get("is_test")),
+            "feature_table": bool(post.get("feature_table")),
         }
+        group = state["group"]
+        state["is_test"] &= group in Field.TYPED_GROUPS
+        state["feature_table"] &= group == Field.Group.SOCCER
         error, chosen = self._check_add(state)
         made = []
         if not error:
@@ -445,6 +455,8 @@ class FieldsAddView(LocationsView):
                         table_type=state["table_type"],
                         leagues=chosen,
                         group=state["group"],
+                        is_test=state["is_test"],
+                        feature_table=state["feature_table"],
                     )
             except NamesError as exc:
                 error = str(exc)
