@@ -147,4 +147,3 @@ def test_the_match_page_queries_stay_flat_with_more_matches(host_client, tournam
     for _ in range(6):
         scheduled_match(stage, field=field)
     assert queries() <= few
-
