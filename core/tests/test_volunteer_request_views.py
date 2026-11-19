@@ -733,7 +733,8 @@ class TestTournamentPage:
             "soccer:league_standings", kwargs={"slug": public_tournament.slug, "abbrev": "IR"}
         )
         assert league.name in html
-        assert html.index(f'href="{league_url}"') < html.index('id="volunteer-title"')
+        # The league card opens the full standings on its own card (?league=IR).
+        assert html.index(f'href="{league_url}?league=IR"') < html.index('id="volunteer-title"')
 
     @pytest.mark.parametrize("state", ["private", "setting_off", "archived"])
     def test_hidden_while_requests_are_closed(self, client_for, public_tournament, state):

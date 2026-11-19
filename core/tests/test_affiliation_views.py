@@ -55,8 +55,8 @@ def team(league):
 @pytest.mark.parametrize(
     "role, sees",
     [
-        ("anon", False),
-        ("viewer", False),
+        # The team lists are not public (core.mixins.PUBLIC_PAGES): a linked referee is the low role.
+        ("referee", False),
         ("soccer.inspector", False),
         ("soccer.scorekeeper", True),
         ("soccer.committee", True),
@@ -105,8 +105,7 @@ def test_public_tournament_pages_do_not_show_the_affiliation(
 @pytest.mark.parametrize(
     "role, sees",
     [
-        ("anon", False),
-        ("viewer", False),
+        ("referee", False),
         ("soccer.scorekeeper", False),
         ("soccer.committee", True),
         ("host", True),

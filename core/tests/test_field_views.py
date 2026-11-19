@@ -57,9 +57,12 @@ def test_read_views_of_a_private_tournament_are_hidden_from_strangers(client_for
         assert_access(client_for, url, anon=404, viewer=404, scorer=200, host=200)
 
 
-def test_read_views_public_to_anon(client, public_tournament, league, field):
+def test_read_views_are_for_linked_people_not_the_public(
+    client_for, public_tournament, league, field
+):
     for url in (_url("field_list", league), _url("field_detail", league, field)):
-        response = client.get(url)
+        assert_access(client_for, url, anon=404, viewer=404)
+        response = client_for("referee").get(url)
         assert response.status_code == 200
         assert b"Main Pitch" in response.content
 

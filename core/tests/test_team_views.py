@@ -3,7 +3,7 @@
 import pytest
 from django.urls import reverse
 
-from core.models import StaffGrant, Team
+from core.models import StaffGrant, Team, TeamContact
 from core.tests.factories import (
     LeagueFactory,
     StageEntryFactory,
@@ -46,7 +46,8 @@ def test_list_access_private(client_for, league, team):
 
 @pytest.mark.parametrize(
     "role, sees_members, sees_host_chrome",
-    [("anon", False, False), ("scorer", False, False), ("host", True, True)],
+    # Not a public page (core.mixins.PUBLIC_PAGES): a linked referee is the low role.
+    [("referee", False, False), ("scorer", False, False), ("host", True, True)],
 )
 def test_list_gates_member_fields_and_host_chrome(
     client_for, public_tournament, league, team, role, sees_members, sees_host_chrome
@@ -109,9 +110,9 @@ def test_list_all_empty_state_links_hosts_to_the_next_step(client_for, tournamen
     assert not any(f'href="{target}"' in scorer_body for target in targets)
 
 
-def test_list_all_public_anon_hides_member_fields(client_for, public_tournament, league, team):
+def test_list_all_low_role_hides_member_fields(client_for, public_tournament, league, team):
     url = reverse("tournament:team_list_all", kwargs={"slug": public_tournament.slug})
-    body = client_for("anon").get(url).content
+    body = client_for("referee").get(url).content
     assert b"Goner" in body
     assert b"Parent Name" not in body
 
@@ -306,14 +307,16 @@ def test_lists_link_every_team_row_to_its_schedule_for_staff(
         assert f'href="{schedule}">Public team schedule</a>' in " ".join(body.split())
 
 
-@pytest.mark.parametrize("role", ["anon", "viewer"])
 @pytest.mark.parametrize("name", ["team_list", "team_list_all"])
-def test_lists_keep_visitors_on_the_team_name_link(
-    client_for, public_tournament, league, team, role, name
-):
-    """Visitors get no Schedule button and no Actions column; the name links to the schedule."""
+def test_lists_keep_non_staff_on_the_team_name_link(client, public_tournament, league, team, name):
+    """A linked non-staff caller (a team contact: the public gets a 404 here,
+    core.mixins.PUBLIC_PAGES) gets no Schedule button and no Actions column; the name links to
+    the schedule."""
+    user = UserFactory()
+    TeamContact.objects.create(team=team, email=user.email, kind="mentor")
+    client.force_login(user)
     url = _url(name, league) if name == "team_list" else _tournament_url(name, league)
-    body = client_for(role).get(url).content.decode()
+    body = client.get(url).content.decode()
     assert SCHEDULE_BUTTON.decode() not in body
     assert ">Actions</th>" not in body
     assert f'href="{_url("team_schedule", league, team_pk=team.pk)}"' in body
