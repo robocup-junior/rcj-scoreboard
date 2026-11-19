@@ -137,3 +137,40 @@ def test_picking_two_teams_plans_two_slots(host_page, smoke):
     expect(page.locator("[data-place-status]")).to_have_text("2 calendar items scheduled")
     items = json.loads(page.locator('[name="items_json"]').input_value())
     assert sorted(i["name"] for i in items) == ["Calendar item: Alpha", "Calendar item: Charlie"]
+
+
+def test_scheduling_without_a_category_places_every_instance_under_the_typed_name(host_page, smoke):
+    page = host_page
+    page.goto(add_url(smoke))
+    expect(page.locator("[data-place-status]")).to_have_text("1 calendar item scheduled")
+    expect(page.locator('input[name="categories"]:checked')).to_have_count(0)
+    page.locator('input[name="name"]').fill("Lunch talk")
+    page.get_by_label("Multiple times").check()
+    page.locator('input[name="instances"]').fill("2")
+    page.get_by_role("button", name="Schedule the calendar items").click()
+    expect(page.locator("[data-place-status]")).to_have_text("2 calendar items scheduled")
+    expect(page.locator("[data-check-error]")).to_be_hidden()
+    items = json.loads(page.locator('[name="items_json"]').input_value())
+    assert [i["name"] for i in items] == ["Lunch talk 1/2", "Lunch talk 2/2"]
+    # Both drawn: on one day together, or one button per day with the day's item.
+    days = page.locator("[data-mini-days] button")
+    shown = page.locator(".cal2-mini .cal2-prop")
+    if days.count():
+        for n, button in enumerate(days.all()):
+            button.click()
+            expect(shown).to_have_count(1)
+            expect(shown).to_contain_text(f"Lunch talk {n + 1}/2")
+    else:
+        expect(shown).to_have_count(2)
+
+
+@pytest.mark.console_errors_ok("the plan request is aborted on purpose: the browser logs it")
+def test_a_plan_request_that_gets_no_answer_says_so(host_page, smoke):
+    page = host_page
+    page.goto(add_url(smoke))
+    expect(page.locator("[data-place-status]")).to_have_text("1 calendar item scheduled")
+    page.route("**/calendar/events/plan/", lambda route: route.abort())
+    page.get_by_role("button", name="Schedule the calendar items").click()
+    reached = "The server could not be reached. Try again in a moment."
+    expect(page.locator("[data-place-status]")).to_have_text(reached)
+    expect(page.locator("[data-check-error]")).to_have_text(reached)

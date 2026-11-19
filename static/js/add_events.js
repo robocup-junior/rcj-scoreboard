@@ -40,8 +40,15 @@
     if (edit && excludeEvent) b.exclude_event = +excludeEvent;
     return b;
   }
+  // A request that gets no answer (offline, the server restarting) reads as a failed one, never
+  // as a "Placing…" that stays.
   async function post(url, payload) {
-    const r = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF, Accept: 'application/json' }, body: JSON.stringify(payload) });
+    let r;
+    try {
+      r = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF, Accept: 'application/json' }, body: JSON.stringify(payload) });
+    } catch (e) {
+      return { status: 0, json: { error: 'The server could not be reached. Try again in a moment.' } };
+    }
     let j = {}; try { j = await r.json(); } catch (e) { j = { error: 'The server answered ' + r.status + '.' }; }
     return { status: r.status, json: j };
   }
@@ -89,7 +96,7 @@
     status.textContent = 'Placing…';
     const r = await post(form.dataset.planUrl, payload);
     if (my !== seq) return;
-    if (r.status !== 200) {
+    if (r.status !== 200 || !Array.isArray(r.json.items)) {
       const text = r.json.error || 'Could not schedule the calendar items.';
       status.textContent = text; failed(text); return;
     }
@@ -102,7 +109,7 @@
     const items = fromCalendar(), my = ++seq;
     const r = await post(form.dataset.probeUrl, Object.assign(body(), { items }));
     if (my !== seq) return;
-    if (r.status !== 200) { failed('The warnings could not be checked: ' + (r.json.error || 'the server answered ' + r.status + '.') + ' Saving checks again.'); return; }
+    if (r.status !== 200 || !Array.isArray(r.json.items)) { failed('The warnings could not be checked: ' + (r.json.error || 'the server answered ' + r.status + '.') + ' Saving checks again.'); return; }
     failed('');
     show(r.json.items);
   }
