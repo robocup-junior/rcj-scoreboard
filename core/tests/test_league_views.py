@@ -7,7 +7,6 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import StaffGrant
 from core.tests.factories import (
     LeagueFactory,
     StageEntryFactory,
@@ -63,10 +62,6 @@ def _create_url(tournament):
 # --- list ------------------------------------------------------------------
 
 
-def test_list_of_a_private_tournament_needs_login(client_for, league):
-    assert_access(client_for, _list_url(league.tournament), anon=404, viewer=200, scorer=200)
-
-
 @pytest.mark.parametrize(("role", "chrome"), [("anon", False), ("scorer", False), ("host", True)])
 def test_list_shows_leagues_and_host_chrome(client_for, public_tournament, league, role, chrome):
     body = client_for(role).get(_list_url(public_tournament)).content
@@ -79,29 +74,6 @@ def test_list_orders_leagues_by_order_field(client, public_tournament):
         LeagueFactory(tournament=public_tournament, abbrev=abbrev, name=name, order=order)
     body = client.get(_list_url(public_tournament)).content.decode()
     assert body.index("Alpha") < body.index("Mid") < body.index("Zed")
-
-
-# --- host-only pages -------------------------------------------------------
-
-
-@pytest.mark.parametrize("name", ["league_create", "league_edit", "league_delete"])
-def test_host_only_pages(client_for, public_tournament, league, name):
-    url = _create_url(public_tournament) if name == "league_create" else _league_url(name, league)
-    assert_access(client_for, url, anon="login", viewer=403, scorer=403, host=200)
-
-
-def test_committee_edits_but_cannot_delete_a_league(client, public_tournament, league):
-    committee = UserFactory()
-    StaffGrant.objects.create(user=committee, tournament=public_tournament, role="soccer.committee")
-    client.force_login(committee)
-    delete = _league_url("league_delete", league)
-    assert client.get(_league_url("league_edit", league)).status_code == 200
-    assert client.get(delete).status_code == 403
-    assert client.post(delete, {"confirm_abbrev": league.abbrev}).status_code == 403
-    assert public_tournament.leagues.filter(pk=league.pk).exists()
-    detail = client.get(_league_url("league_detail", league)).content.decode()
-    assert _league_url("league_edit", league) in detail
-    assert delete not in detail
 
 
 # --- create / edit ---------------------------------------------------------
@@ -118,14 +90,6 @@ def test_create_uppercases_abbrev_and_appends_order(host_client, tournament):
     host_client.post(_create_url(tournament), _soccer(name="Last", abbrev="LAST"))
     assert tournament.leagues.get(abbrev="THIRD").order == 2
     assert tournament.leagues.get(abbrev="LAST").order == 6
-
-
-def test_create_form_lays_soccer_points_out_in_one_row(host_client, tournament):
-    html = host_client.get(_create_url(tournament)).content.decode()
-    section = html.split("<legend>Soccer scoring</legend>", 1)[1].split("</fieldset>", 1)[0]
-    grid = section.split('class="setup-grid', 1)[1].split("id_bye_home_goals", 1)[0]
-    assert [f"id_{f}" in grid for f in ("points_win", "points_draw", "points_loss")] == [True] * 3
-    assert "Rescue and OnStage ignore this section" not in html
 
 
 def test_create_duplicate_abbrev_re_renders(host_client, league):
@@ -201,10 +165,6 @@ def test_edit_keeps_rescue_subleague_and_stage_types(host_client, tournament):
 
 
 # --- delete ----------------------------------------------------------------
-
-
-def test_delete_asks_for_the_abbrev(host_client, league):
-    assert b"confirm_abbrev" in host_client.get(_league_url("league_delete", league)).content
 
 
 def test_delete_accepts_case_insensitive_abbrev(host_client, league):

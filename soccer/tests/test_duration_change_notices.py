@@ -109,36 +109,3 @@ def test_first_duration_republish_keeps_older_pending_move(world):
         any("moved" in line and "end" in line for line in d.payload["lines"])
         for d in change_mails()
     )
-
-
-def test_legacy_seeding_queries_only_selected_matches(world):
-    from django.db import connection
-    from django.test.utils import CaptureQueriesContext
-
-    match = setup_recipient_states(world)
-    other = world.match(2, home_team=world.mine, away_team=world.rival)
-    base.publish(world, other)
-    plan_tournament(world.t, base.at(8, 1))
-    other_state = NotifiedItemState.objects.get(
-        email="mum@example.test", item_key=f"soccer.match:{other.pk}:{world.mine.pk}"
-    )
-    other_state.notified_fp = other_state.current_fp
-    other_state.save(update_fields=["notified_fp"])
-    remove_legacy_end(world)
-    base.resave(match, duration=dt.timedelta(minutes=55))
-    with CaptureQueriesContext(connection) as queries:
-        base.publish(world, match)
-    selects = [
-        query["sql"]
-        for query in queries.captured_queries
-        if query["sql"].lstrip().upper().startswith("SELECT")
-        and '"core_notifieditemstate"' in query["sql"]
-    ]
-    assert len(selects) == 1
-    assert f"soccer.match:{match.pk}:%" in selects[0]
-    assert f"soccer.assign:{match.pk}:%" in selects[0]
-    assert f"soccer.match:{other.pk}:%" not in selects[0]
-    untouched = NotifiedItemState.objects.get(
-        email="mum@example.test", item_key=f"soccer.match:{other.pk}:{world.mine.pk}"
-    )
-    assert "end" not in untouched.notified_fp

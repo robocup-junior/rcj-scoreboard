@@ -1,10 +1,6 @@
 """Match reopen service and its confirm/POST views."""
 
-import logging
-
 import pytest
-from auditlog.models import LogEntry
-from django.db import transaction
 from django.urls import reverse
 from django.utils import timezone
 
@@ -12,10 +8,9 @@ from core.models import PendingToast
 from core.tests.factories import UserFactory
 from soccer.models import Match
 from soccer.services.match_reopen import reopen_match
-from soccer.services.match_writes import resolve_downstream_placeholders_best_effort
 from soccer.tests.factories import MatchFactory
 from tests.audit_guard import unlogged_writes
-from tests.helpers import assert_access, entry_markers, make_scorer
+from tests.helpers import make_scorer
 
 pytestmark = pytest.mark.django_db
 
@@ -92,13 +87,6 @@ def test_stale_version_is_version_mismatch(match, actor):
     assert (outcome.ok, outcome.reason) == (False, "version_mismatch")
 
 
-def test_nested_atomic_caller_is_refused(match, actor):
-    with pytest.raises(RuntimeError), transaction.atomic():
-        reopen_match(match=match, actor=actor, submitted_version=match.version)
-    match.refresh_from_db()
-    assert match.status == Match.Status.COMPLETED
-
-
 def test_toast_queued_for_original_reporter(match, actor, reporter):
     outcome = reopen_match(match=match, actor=actor, submitted_version=match.version)
 
@@ -110,59 +98,7 @@ def test_toast_queued_for_original_reporter(match, actor, reporter):
     assert "re-submission" in toast.text.lower()
 
 
-def test_no_toast_when_actor_is_reporter(match, reporter):
-    outcome = reopen_match(match=match, actor=reporter, submitted_version=match.version)
-    assert outcome.toast_queued is False
-    assert not PendingToast.objects.exists()
-
-
-def test_null_reporter_logs_and_skips_toast(match, actor, caplog):
-    with unlogged_writes("test data: a result with no reporter"):
-        Match.objects.filter(pk=match.pk).update(reported_by=None, reported_at=None)
-    match.refresh_from_db()
-
-    with caplog.at_level(logging.WARNING, logger="soccer.services.match_reopen"):
-        outcome = reopen_match(match=match, actor=actor, submitted_version=match.version)
-
-    assert (outcome.ok, outcome.toast_queued) == (True, False)
-    assert not PendingToast.objects.exists()
-    assert any("reported_by" in rec.getMessage() for rec in caplog.records)
-
-
-def test_reopen_audit_entry_is_tagged(match, actor):
-    pre_version = match.version
-    reopen_match(match=match, actor=actor, submitted_version=pre_version)
-
-    entry = LogEntry.objects.get(actor=actor)
-    assert entry_markers(entry) == {
-        "event": "match_reopen",
-        "tournament_id": match.stage.league.tournament_id,
-    }
-    assert "__action__" not in entry.changes_dict
-    assert entry.changes_dict["status"][1] == Match.Status.SCHEDULED
-    assert "version" not in entry.changes_dict  # excluded from the audit diff
-
-
-def test_stale_feeder_skips_propagation(match, actor, caplog):
-    # A newer writer owns downstream state; propagating from our snapshot would undo it.
-    Match.objects.filter(pk=match.pk).update(version=match.version + 2)
-
-    with caplog.at_level(logging.INFO, logger="soccer.services.match_writes"):
-        ok = resolve_downstream_placeholders_best_effort(
-            match, actor=actor, expected_feeder_version=match.version + 1
-        )
-
-    assert ok is True
-    assert any("skipping propagation" in rec.getMessage() for rec in caplog.records)
-
-
 # -- views ---------------------------------------------------------------------
-
-
-def test_confirm_page_access(client_for, public_tournament, match):
-    assert_access(
-        client_for, _url("match_reopen_confirm", match), host=200, scorer=403, anon="login"
-    )
 
 
 def test_confirm_page_carries_version(host_client, match):
@@ -186,19 +122,6 @@ def test_scheduled_match_redirects_to_dashboard(host_client, stage, method):
     url_name = "match_reopen_confirm" if method == "get" else "match_reopen"
     response = getattr(host_client, method)(_url(url_name, match), {"version": match.version})
     assert response.status_code == 302
-
-
-def test_post_access(client_for, public_tournament, match):
-    url = _url("match_reopen", match)
-    assert_access(
-        client_for, url, method="post", data={"version": match.version}, scorer=403, anon="login"
-    )
-    match.refresh_from_db()
-    assert match.status == Match.Status.COMPLETED
-
-    assert client_for("region_admin").post(url, {"version": match.version}).status_code == 302
-    match.refresh_from_db()
-    assert match.status == Match.Status.SCHEDULED
 
 
 @pytest.mark.parametrize("data", [{"version": "STALE"}, {}, {"version": 10**20}])

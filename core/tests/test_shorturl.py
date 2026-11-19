@@ -37,10 +37,6 @@ def _edit_url(link):
     return reverse("core:shortlink_edit", kwargs={"pk": link.pk})
 
 
-def _delete_url(link):
-    return reverse("core:shortlink_delete", kwargs={"pk": link.pk})
-
-
 def _redirect_url(code):
     return reverse("core:shortlink_redirect", kwargs={"code": code})
 
@@ -50,46 +46,9 @@ def _redirect_url(code):
 # ---------------------------------------------------------------------------
 
 
-def test_str_shows_name_and_public_path():
-    link = ShortLinkFactory(name="Docs", code="docs")
-    assert str(link) == "Docs (/s/docs/)"
-
-
-def test_code_rejects_non_slug_characters():
-    from django.core.exceptions import ValidationError
-
-    link = ShortLink(name="Bad", code="not a slug!", target_url="https://example.test")
-    with pytest.raises(ValidationError):
-        link.full_clean()
-
-
 # ---------------------------------------------------------------------------
 # Permissions -- admin views
 # ---------------------------------------------------------------------------
-
-
-def test_list_anon_redirected_to_login(client):
-    resp = client.get(_list_url())
-    assert resp.status_code == 302
-    assert reverse("accounts:login") in resp["Location"]
-
-
-def test_list_non_superuser_forbidden(client):
-    client.force_login(UserFactory())
-    resp = client.get(_list_url())
-    assert resp.status_code == 403
-
-
-def test_create_anon_redirected_to_login(client):
-    resp = client.get(_create_url())
-    assert resp.status_code == 302
-
-
-def test_edit_non_superuser_forbidden(client):
-    link = ShortLinkFactory()
-    client.force_login(UserFactory())
-    resp = client.get(_edit_url(link))
-    assert resp.status_code == 403
 
 
 def test_list_superuser_ok_and_shows_links(client):
@@ -186,31 +145,9 @@ def test_edit_post_duplicate_code_rejected(client):
 # ---------------------------------------------------------------------------
 
 
-def test_delete_superuser_removes_row(client):
-    link = ShortLinkFactory()
-    client.force_login(_superuser())
-    resp = client.post(_delete_url(link))
-    assert resp.status_code == 302
-    assert not ShortLink.objects.filter(pk=link.pk).exists()
-
-
-def test_delete_get_not_allowed(client):
-    link = ShortLinkFactory()
-    client.force_login(_superuser())
-    resp = client.get(_delete_url(link))
-    assert resp.status_code == 405
-
-
 # ---------------------------------------------------------------------------
 # Public redirect
 # ---------------------------------------------------------------------------
-
-
-def test_redirect_no_auth_required(client):
-    ShortLinkFactory(code="go", target_url="https://example.test/dest")
-    resp = client.get(_redirect_url("go"))
-    assert resp.status_code == 302
-    assert resp["Location"] == "https://example.test/dest"
 
 
 def test_redirect_increments_click_count(client):

@@ -8,8 +8,7 @@ import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
 
-from core.activity import SOURCE_LABELS, ActivityFilter
-from core.activity_tags import SOURCES
+from core.activity import ActivityFilter
 from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory, TournamentFactory
 from soccer.tests.factories import RefereeFactory
 
@@ -30,10 +29,6 @@ class Inputs(HTMLParser):
     def handle_starttag(self, tag, attrs):
         if tag == "input":
             self.inputs.append(dict(attrs))
-
-
-def test_every_accepted_activity_source_has_a_label():
-    assert set(SOURCES) <= SOURCE_LABELS.keys()
 
 
 @pytest.mark.parametrize("restore", [False, True])

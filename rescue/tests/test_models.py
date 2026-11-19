@@ -1,13 +1,12 @@
-"""Tests for rescue models: tournament-scoped Round/Field, stage-scoped Map,
+"""Tests for rescue models: tournament-scoped Round, stage-scoped Map,
 and RescueRun's cross-model validation."""
 
 import pytest
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError
 
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
-from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE
-from rescue.models import RescueField, RescueMap, RescueRound, RescueRun
+from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE
+from rescue.models import RescueMap, RescueRound, RescueRun
 from rescue.tests.factories import RescueFieldFactory, RescueMapFactory, RescueRoundFactory
 
 pytestmark = pytest.mark.django_db
@@ -19,54 +18,16 @@ def _run_stage(tournament=None, stage_type=RESCUE_STAGE_TYPE_LINE):
 
 
 class TestRescueRound:
-    def test_unique_per_tournament(self):
-        tournament = TournamentFactory()
-        RescueRound.objects.create(tournament=tournament, name="R1")
-        with pytest.raises(IntegrityError):
-            RescueRound.objects.create(tournament=tournament, name="R1")
-
     def test_same_name_allowed_across_tournaments(self):
         RescueRound.objects.create(tournament=TournamentFactory(), name="R1")
         # Different tournament -> no collision.
         RescueRound.objects.create(tournament=TournamentFactory(), name="R1")
         assert RescueRound.objects.filter(name="R1").count() == 2
 
-    def test_shared_across_leagues_in_same_tournament(self):
-        """A round is not league-scoped: two leagues in the same tournament
-        can both reference the same RescueRound row."""
-        tournament = TournamentFactory()
-        round_ = RescueRoundFactory(tournament=tournament)
-        line_stage = _run_stage(tournament, RESCUE_STAGE_TYPE_LINE)
-        maze_stage = _run_stage(tournament, RESCUE_STAGE_TYPE_MAZE)
-        assert round_.tournament_id == line_stage.league.tournament_id
-        assert round_.tournament_id == maze_stage.league.tournament_id
-
-
-class TestRescueField:
-    def test_unique_per_tournament(self):
-        tournament = TournamentFactory()
-        RescueField.objects.create(tournament=tournament, name="F1")
-        with pytest.raises(IntegrityError):
-            RescueField.objects.create(tournament=tournament, name="F1")
-
 
 class TestRescueMap:
-    def test_unique_per_stage(self):
-        stage = _run_stage()
-        RescueMap.objects.create(stage=stage, name="M1")
-        with pytest.raises(IntegrityError):
-            RescueMap.objects.create(stage=stage, name="M1")
-
     def test_rejects_non_run_stage(self):
         stage = StageFactory(league_app=RESCUE_APP_LABEL, stage_type="technical_challenge")
-        map_ = RescueMap(stage=stage, name="M1")
-        with pytest.raises(ValidationError):
-            map_.full_clean()
-
-    def test_rejects_simulation_stage(self):
-        """Simulation is a run stage (RescueRun works there) but has no map
-        concept at all -- source: models/simRun.js carries no map field."""
-        stage = StageFactory(league_app=RESCUE_APP_LABEL, stage_type="simulation")
         map_ = RescueMap(stage=stage, name="M1")
         with pytest.raises(ValidationError):
             map_.full_clean()

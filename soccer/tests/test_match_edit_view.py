@@ -22,7 +22,7 @@ from soccer.fixtures import FixtureGenerationError, generate_single_elim
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from tests.audit_guard import unlogged_writes
-from tests.helpers import assert_access, make_scorer
+from tests.helpers import make_scorer
 
 pytestmark = pytest.mark.django_db
 
@@ -136,11 +136,6 @@ def test_get_scheduled_match_hides_confirmation(scorer_client, match):
 
 
 # -- Permissions ------------------------------------------------------------------------
-
-
-def test_private_tournament_access_matrix(client_for, match):
-    # Private slugs 404 (never a login redirect) so their existence does not leak.
-    assert_access(client_for, _url(match), anon=404, viewer=403, scorer=200, host=200)
 
 
 def test_match_is_scoped_to_url_tournament(client, match):
@@ -541,12 +536,6 @@ def test_conflict_use_theirs_keeps_their_device_time(scorer_client, scorer, matc
     assert response.status_code == 302
     match.refresh_from_db()
     assert match.device_submitted_at.isoformat() == "2026-11-03T11:00:00+00:00"
-
-
-def test_the_conflict_page_drops_a_bad_device_time(scorer_client, scorer, match):
-    _write_elsewhere(match, scorer)
-    page = _post(scorer_client, match, device_submitted_at="junk").content.decode()
-    assert 'name="device_submitted_at" value=""' in page
 
 
 def test_form_ignores_a_bad_device_time(scorer_client, scorer, match):

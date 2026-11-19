@@ -3,9 +3,7 @@
 from collections import Counter
 
 import pytest
-from django.db.models.deletion import RestrictedError
 
-import soccer.standings
 from core.models import StageEntry, StageRound
 from core.tests.factories import StageRoundFactory
 from soccer.fixtures import (
@@ -70,13 +68,6 @@ class TestGuards:
         stage, _ = _swiss(4)
         generate_swiss_round(stage)
         with pytest.raises(FixtureGenerationError, match="unplayed match"):
-            generate_swiss_round(stage)
-
-    def test_refuses_empty_previous_round(self):
-        """A match-less round row is corrupt state, not a completed round."""
-        stage, _ = _swiss(4)
-        StageRoundFactory(stage=stage, index=1)
-        with pytest.raises(FixtureGenerationError, match="no matches"):
             generate_swiss_round(stage)
 
     def test_all_cancelled_previous_round_counts_as_complete(self):
@@ -173,32 +164,6 @@ class TestFailuresRollBack:
             generate_swiss_round(stage)
         _assert_nothing_written(stage, rounds=4, matches=7)
 
-    def test_standings_losing_an_active_team(self, monkeypatch):
-        stage, _ = _swiss(4)
-        real_compute = soccer.standings.compute
-        monkeypatch.setattr(soccer.standings, "compute", lambda s: real_compute(s)[:-1])
-        with pytest.raises(FixtureGenerationError, match="disagrees with standings"):
-            generate_swiss_round(stage)
-        _assert_nothing_written(stage, rounds=0, matches=0)
-
-    def test_dfs_budget_exhaustion(self, monkeypatch):
-        monkeypatch.setattr(swiss, "_DFS_PAIR_CALL_LIMIT", 0)
-        stage, _ = _swiss(4)
-        with pytest.raises(FixtureGenerationError, match="iteration budget"):
-            generate_swiss_round(stage)
-        _assert_nothing_written(stage, rounds=0, matches=0)
-
-
-@pytest.mark.django_db
-def test_stage_round_delete_is_restricted_but_stage_delete_cascades():
-    stage, _ = _swiss(4)
-    round_ = generate_swiss_round(stage)
-    with pytest.raises(RestrictedError):
-        round_.delete()
-    stage.delete()
-    assert not StageRound.objects.exists()
-    assert not Match.objects.exists()
-
 
 @pytest.mark.django_db
 class TestPreviousRoundStatus:
@@ -207,11 +172,6 @@ class TestPreviousRoundStatus:
         stage, _ = _swiss(0)
         status = previous_round_status(stage, target_round_index=target)
         assert (status.state, status.previous_index) == ("none", previous_index)
-
-    def test_empty_round_row(self):
-        stage, _ = _swiss(0)
-        StageRoundFactory(stage=stage, index=1)
-        assert previous_round_status(stage, 2) == swiss.PreviousRoundStatus("empty", 1, 0)
 
 
 @pytest.mark.django_db

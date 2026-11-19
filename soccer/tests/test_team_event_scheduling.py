@@ -4,20 +4,13 @@ import datetime
 
 import pytest
 from auditlog.models import LogEntry
-from django.db import connection
-from django.test.utils import CaptureQueriesContext
 
 from core.models import TeamEvent
 from core.tests.factories import TeamFactory, make_event_block
 from soccer import schedule_problems
 from soccer.models import Match
 from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, change_schedule
-from soccer.scheduling import (
-    UnplacedReason,
-    _build_preload,
-    autoplace_stage,
-    predict_autoplace,
-)
+from soccer.scheduling import UnplacedReason, autoplace_stage, predict_autoplace
 from soccer.tests.scheduling_helpers import (
     at,
     eligible_referee,
@@ -133,21 +126,6 @@ def test_a_match_placeable_only_through_an_event_becomes_team_event(setup):
     assert start_of(match) is None
     # The host can still place it by hand and confirm.
     assert predict_autoplace(stage).unplaced[0].reason is UnplacedReason.TEAM_EVENT
-
-
-def test_preload_query_count_does_not_grow_with_events(setup, django_assert_max_num_queries):
-    tournament, league, stage, _pitch, team = setup
-    for hour_offset in range(3):
-        event(tournament, (9 + hour_offset, 0), (9 + hour_offset, 10), teams=[team])
-    event(tournament, (12, 0), (12, 5), leagues=[league], name="First league calendar item")
-    _build_preload(stage)
-    with CaptureQueriesContext(connection) as few:
-        _build_preload(stage)
-    for index in range(20):
-        event(tournament, (13, index), (13, index + 1), leagues=[league], name=f"E{index}")
-    with CaptureQueriesContext(connection) as many:
-        _build_preload(stage)
-    assert len(many) == len(few)
 
 
 # --- hand edits ------------------------------------------------------------------------

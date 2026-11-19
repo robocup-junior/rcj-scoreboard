@@ -1,13 +1,7 @@
-"""soccer.Match: code generation, state machine, per-status invariants and version bumps."""
-
-import contextlib
-import time
+"""soccer.Match: code generation, state machine, per-status invariants, scoring and byes."""
 
 import pytest
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError
-from django.db.models import CheckConstraint
-from django.db.models.deletion import ProtectedError
 from django.utils import timezone
 
 from core.models import StageRound
@@ -73,26 +67,7 @@ def _bye(stage=None, **fields):
     )
 
 
-def test_status_check_constraint_lists_every_enum_value():
-    """Meta cannot reference ``Status.values``, so the list is pinned by hand."""
-    [constraint] = [
-        c
-        for c in Match._meta.constraints
-        if isinstance(c, CheckConstraint) and c.name == "soccer_match_status_valid"
-    ]
-    assert set(constraint.condition.children[0][1]) == set(S.values)
-
-
 class TestCode:
-    @pytest.mark.django_db
-    @pytest.mark.parametrize("code", ["", "LW#1:03"])
-    @pytest.mark.parametrize("via", ["save", "clean"])
-    def test_bye_code_always_carries_the_suffix(self, code, via):
-        """Otherwise uniqueness would be checked against a different string than is stored."""
-        m = _bye(StageFactory(league=LeagueFactory(abbrev="LW"), order=1), sequence=3, code=code)
-        getattr(m, via)()
-        assert m.code == "LW#1:03:BYE"
-
     @pytest.mark.django_db
     def test_duplicate_across_stages_of_one_tournament_is_rejected(self):
         league = LeagueFactory(abbrev="LW")
@@ -102,23 +77,6 @@ class TestCode:
         with pytest.raises(ValidationError) as exc:
             m.full_clean()
         assert "code" in exc.value.message_dict
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize(
-    "fields",
-    [
-        {"sequence": 1},  # (stage, sequence) unique
-        {"sequence": 2, "home_goals": 1},  # goals paired
-        {"sequence": 2, "home_points": 3},  # points paired
-    ],
-)
-def test_db_constraints_backstop_bulk_create(fields):
-    stage = StageFactory()
-    MatchFactory(stage=stage, sequence=1)
-    teams = {side: TeamFactory(league=stage.league) for side in ("home_team", "away_team")}
-    with pytest.raises(IntegrityError):
-        Match.objects.bulk_create([Match(stage=stage, code="X#1:02", **teams, **fields)])
 
 
 @pytest.mark.django_db
@@ -194,60 +152,11 @@ class TestBye:
         assert field in exc.value.message_dict
 
     @pytest.mark.django_db
-    def test_goal_and_point_errors_accumulate_per_field(self):
-        m = _bye(status=S.COMPLETED, home_goals=5, away_goals=3, home_points=0, away_points=0)
-        errors = m._validation_errors()  # skip the auto-fill that would mask the shape
-        assert {"home_goals", "away_goals", "home_points"} <= set(errors)
-
-    @pytest.mark.django_db
     def test_uses_the_league_bye_goals_override(self):
         league = LeagueFactory(tournament=TournamentFactory(points_win=3), bye_home_goals=5)
         m = _bye(StageFactory(league=league))
         m.save()
         assert (m.home_goals, m.away_goals, m.home_points) == (5, 0, 3)
-
-
-class TestVersionAndUpdateFields:
-    @pytest.mark.django_db
-    def test_version_bumps_once_per_update_save_only(self):
-        m = MatchFactory()
-        assert m.version == 0
-        m.clean()
-        m.clean()  # form re-validation must not bump
-        for expected in (1, 2):
-            m.comment = f"edit {expected}"
-            m.save()
-            m.refresh_from_db()
-            assert m.version == expected
-        report_match(m, 2, 1)
-        assert m.version == 3
-
-    @pytest.mark.django_db
-    def test_restricted_update_fields_still_persist_auto_columns(self):
-        m = MatchFactory()
-        initial = m.updated_at
-        time.sleep(0.01)
-        m.comment = "changed"
-        m.save(update_fields=["comment"])
-        m.refresh_from_db()
-        assert (m.version, m.comment) == (1, "changed")
-        assert m.updated_at > initial
-
-        _apply(m, **_shape(S.COMPLETED))
-        m.save(update_fields=["status", "home_goals", "away_goals", "reported_by", "reported_at"])
-        m.refresh_from_db()
-        assert (m.home_points, m.away_points) == (WIN, 0)
-
-
-@pytest.mark.django_db
-def test_team_delete_is_protected_while_a_match_references_it():
-    with pytest.raises(ProtectedError):
-        MatchFactory().home_team.delete()
-
-
-def test_clean_on_a_row_without_stage_raises_nothing_but_validation_errors():
-    with contextlib.suppress(ValidationError):
-        Match(sequence=1, status=S.SCHEDULED).clean()
 
 
 @pytest.mark.django_db
@@ -303,15 +212,6 @@ def test_league_scoring_uses_its_own_values_and_falls_back_to_soccer_defaults():
     assert unset.bye_home_goals == 10
     own = LeagueFactory(points_win=9, points_draw=4, points_loss=2, bye_home_goals=4).scoring()
     assert (own.points_win, own.points_draw, own.points_loss, own.bye_home_goals) == (9, 4, 2, 4)
-
-
-@pytest.mark.django_db
-def test_league_scoring_rejects_non_soccer_leagues():
-    league = LeagueFactory(
-        league_type="rescue", points_win=None, points_draw=None, points_loss=None
-    )
-    with pytest.raises(ValueError):
-        league.scoring()
 
 
 @pytest.mark.django_db

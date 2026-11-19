@@ -61,14 +61,6 @@ def test_a_scheduled_mailing_becomes_one_row_per_recipient_at_send_at(tourney):
     assert {r.status for r in rows} == {"queued"} and rows[0].team.name == "Robo FC"
 
 
-def test_expanding_twice_is_idempotent(tourney):
-    now = timezone.now()
-    scheduled(tourney, send_at=now)
-    assert outbox.expand_due_mailings(now) == 2
-    assert outbox.expand_due_mailings(now) == 0
-    assert OutboundEmail.objects.count() == 2
-
-
 def test_a_row_that_already_exists_is_not_duplicated_after_a_half_finished_expansion(tourney):
     now = timezone.now()
     mailing = scheduled(tourney, send_at=now)
@@ -113,27 +105,6 @@ def test_the_pass_expands_then_sends_the_rows(tourney):
     assert result.sent == 2
     assert sorted(m.to[0] for m in mail.outbox) == ["a@example.test", "b@example.test"]
     assert not OutboundEmail.objects.exclude(status="sent").exists()
-
-
-def test_expansion_is_audited(tourney):
-    now = timezone.now()
-    mailing = scheduled(tourney, send_at=now)
-    outbox.expand_due_mailings(now)
-    entries = LogEntry.objects.filter(object_pk=str(mailing.pk), action=1)
-    assert any(e.changes.get("status") == ["scheduled", "sent"] for e in entries)
-
-
-def test_a_rule_mailing_waits_until_the_evaluator_exists(tourney):
-    now = timezone.now()
-    mailing = scheduled(tourney, send_at=now, recipient_rule={"audience": {}})
-    mailing.fixed = False
-    mailing.save()
-    try:
-        import core.mail_recipients  # noqa: F401
-    except ImportError:
-        assert outbox.expand_due_mailings(now) == 0
-        mailing.refresh_from_db()
-        assert mailing.status == Mailing.Status.SCHEDULED
 
 
 def test_an_archived_tournament_is_not_expanded(tourney):

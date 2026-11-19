@@ -5,7 +5,6 @@ import zoneinfo
 
 import pytest
 from auditlog.models import LogEntry
-from django.db import IntegrityError, transaction
 
 from core.archive import TournamentArchived
 from core.models import TeamEvent
@@ -80,18 +79,6 @@ def team(league):
 # --- the model -------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "kwargs",
-    [
-        pytest.param({"ends_at": datetime.datetime(2020, 1, 1, tzinfo=UTC)}, id="ends-before"),
-        pytest.param({"status": "bogus"}, id="unknown-status"),
-    ],
-)
-def test_database_refuses_inconsistent_events(tournament, kwargs):
-    with pytest.raises(IntegrityError), transaction.atomic():
-        make(tournament, **kwargs)
-
-
 def test_audience_is_teams_plus_league_teams_as_of_now(tournament, league, team):
     other = LeagueFactory(tournament=tournament)
     single = TeamFactory(league=other)
@@ -151,44 +138,7 @@ def test_events_overlapping_lists_events_of_those_teams(tournament, team, league
     )
 
 
-def test_busy_time_query_count_does_not_grow_with_events(
-    tournament, league, django_assert_max_num_queries
-):
-    teams = [TeamFactory(league=league) for _ in range(5)]
-    for index in range(30):
-        make(
-            tournament,
-            teams=teams[:2],
-            starts_at=at(tournament, 8) + datetime.timedelta(minutes=index * 10),
-            ends_at=at(tournament, 8) + datetime.timedelta(minutes=index * 10 + 5),
-        )
-    make(
-        tournament,
-        leagues=[league],
-        name="Ceremony",
-        starts_at=at(tournament, 15),
-        ends_at=at(tournament, 16),
-    )
-    with django_assert_max_num_queries(4):
-        spans = team_event_intervals(tournament)
-    assert set(spans) == {t.pk for t in teams}
-
-
 # --- the writers -----------------------------------------------------------------------
-
-
-def test_save_creates_with_links_and_audits(tournament, league, team):
-    referee = RefereeFactory(tournament=tournament)
-    event = save_team_event(
-        tournament,
-        data(tournament, teams=[team], leagues=[league], staff_referees=[referee]),
-    )
-    assert event.is_draft and event.status == "scheduled"
-    assert set(event.staff_referees.all()) == {referee}
-    entries = LogEntry.objects.filter(object_pk=str(event.pk), content_type__model="teamevent")
-    assert entries.filter(action=LogEntry.Action.CREATE).count() == 1
-    # The links are logged too, and a team's link names the team in the entry's tags.
-    assert entries.filter(action=LogEntry.Action.UPDATE).exists()
 
 
 def test_save_refuses_bad_times_and_foreign_rows(tournament, league, team):

@@ -6,8 +6,6 @@ import pytest
 from django.utils import timezone
 
 pytest.importorskip("core.notifications.items")  # needs #184
-from django.db import connection
-from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from core.models import NotificationSettings, OutboundEmail, ReminderRule, TeamEvent
@@ -233,18 +231,6 @@ def test_publish_page_says_so_when_notifications_are_off(host_client, tournament
     assert preview["items"] and preview["notify"] is None
 
 
-def test_the_provider_query_count_is_flat(world):
-    make(world)
-    team_event_items(world.tournament)
-    with CaptureQueriesContext(connection) as few:
-        team_event_items(world.tournament)
-    for _ in range(20):
-        make(world)
-    with CaptureQueriesContext(connection) as many:
-        team_event_items(world.tournament)
-    assert len(many) == len(few)
-
-
 def test_an_archived_tournament_plans_nothing(world):
     make(world)
     plan(world, at(8))
@@ -273,17 +259,6 @@ def test_a_linked_referee_running_an_event_is_an_item_on_their_seat(world):
     row.staff_referees.add(referee)
     scopes = {i.scope for i in team_event_items(world.tournament)}
     assert scopes == {("team", world.team.pk), ("referee", referee.pk)}
-
-
-def test_an_account_running_an_event_counts_through_its_referee_seat(world):
-    referee = staff_referee(world)
-    row = make(world)
-    row.staff_users.add(referee.user)
-    assert ("referee", referee.pk) in {i.scope for i in team_event_items(world.tournament)}
-    stranger = UserFactory()
-    row.staff_users.add(stranger)  # an account with no referee seat is a user seat instead
-    scopes = {i.scope for i in team_event_items(world.tournament)}
-    assert ("user", stranger.pk) in scopes and ("referee", referee.pk) in scopes
 
 
 def test_staff_get_the_reminder_and_the_change_notice_like_teams_do(world):

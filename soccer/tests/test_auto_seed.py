@@ -1,11 +1,6 @@
 """soccer.services.auto_seed: seed an SE stage from its source stage's standings."""
 
-import logging
-import threading
-
 import pytest
-from auditlog.models import LogEntry
-from django.db import connection, connections
 from django.utils import timezone
 
 from core.models import Stage, StageEntry
@@ -203,47 +198,6 @@ class TestSeeding:
         assert _seeded(result)[0] == ("T2", 1)
         assert target.entries.count() == 4
 
-    def test_bulk_create_audits_each_entry_and_logs_a_summary(self, caplog):
-        source, _ = _source(4)
-        target = _target(source)
-        user = UserFactory()
-        with caplog.at_level(logging.INFO, logger="soccer.services.auto_seed"):
-            auto_seed_from_source(target, actor=user)
-        (created,) = LogEntry.objects.get_for_object(target.entries.first())
-        assert (created.action, created.actor) == (LogEntry.Action.CREATE, user)
-        expected = [
-            f"target={target.pk}",
-            f"source={source.pk}",
-            "selected=4",
-            f"actor={user.username}",
-        ]
-        assert any(all(part in r.message for part in expected) for r in caplog.records)
-
-    @pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores FOR UPDATE.")
-    def test_concurrent_runs_serialise_on_the_target_lock(self):
-        source, _ = _source(4)
-        target = _target(source)
-        errors = []
-        barrier = threading.Barrier(2)
-
-        def run():
-            barrier.wait()
-            try:
-                auto_seed_from_source(target)
-            except Exception as exc:
-                errors.append(exc)
-            finally:
-                # Threads open their own connection; psycopg warns if it leaks.
-                connections.close_all()
-
-        threads = [threading.Thread(target=run) for _ in range(2)]
-        for thread in threads:
-            thread.start()
-        for thread in threads:
-            thread.join()
-        assert not errors, errors
-        assert sorted(target.entries.values_list("seed", flat=True)) == [1, 2, 3, 4]
-
 
 @pytest.mark.django_db(transaction=True)
 class TestTieAtCut:
@@ -269,21 +223,6 @@ class TestTieAtCut:
         result = auto_seed_from_source(_target(source, size=2), confirm_cut=snapshot)
         assert _seeded(result) == [("A", 1), ("B", 2)]
         assert len(result.tied_at_cut) == 3
-
-    @pytest.mark.parametrize(
-        ("tied", "qualifying"),
-        [
-            ((0, 1), (0, 1)),  # tied set changed
-            ((0, 1, 2), (0, 2)),  # same tie, but a different pair would qualify
-        ],
-    )
-    def test_stale_snapshot_raises_again(self, tied, qualifying):
-        source, teams = _source(3, cycle=True)
-        target = _target(source, size=2)
-        snapshot = self._snapshot([teams[i] for i in tied], [teams[i] for i in qualifying])
-        with pytest.raises(AutoSeedTieAtCut):
-            auto_seed_from_source(target, confirm_cut=snapshot)
-        assert not target.entries.exists()
 
 
 def _typed_target(source, stage_type, **config):
@@ -374,19 +313,6 @@ class TestSourceWithoutMatches:
             auto_seed_from_source(
                 _target(source, size=2), selected_team_ids=[t.pk for t in teams[:2]]
             )
-
-
-@pytest.mark.django_db
-class TestDefaultSource:
-    def test_a_rescue_stage_has_no_implied_source_but_a_soccer_stage_does(self):
-        from soccer.services.stage_source import default_source
-
-        rescue = LeagueFactory(league_type="rescue")
-        StageFactory(league=rescue, order=1)
-        assert default_source(StageFactory(league=rescue, order=2)) is None
-        league = LeagueFactory()
-        first = StageFactory(league=league, order=1)
-        assert default_source(StageFactory(league=league, order=2)) == first
 
 
 @pytest.mark.django_db

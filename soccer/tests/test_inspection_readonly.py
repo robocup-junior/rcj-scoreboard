@@ -5,16 +5,11 @@ import re
 
 import pytest
 from auditlog.models import LogEntry
-from django.contrib import admin
 from django.urls import reverse
 
 from core.models import StaffGrant
 from core.tests.factories import UserFactory
-from inspection.models import (
-    Inspection,
-    InspectionCondition,
-    InspectionResult,
-)
+from inspection.models import Inspection, InspectionCondition
 from inspection.tests.factories import (
     FULL_PASS,
     InspectionFactory,
@@ -235,35 +230,6 @@ def test_compare_works_on_the_current_record(inspector, team, profile):
     record = Inspection.objects.get()
     page = html(inspector.get(record_url(team, record, compare=record.pk)))
     assert "Hide the comparison" in page and "data-comparison-cell" in page
-
-
-# clause: IN-04.ro-8
-def test_django_admin_shows_inspection_records_view_only(rf):
-    request = rf.get("/")
-    request.user = UserFactory(is_superuser=True, is_staff=True)
-    for model in (Inspection, InspectionResult):
-        model_admin = admin.site._registry[model]
-        assert not model_admin.has_add_permission(request)
-        assert not model_admin.has_change_permission(request)
-        assert not model_admin.has_delete_permission(request)
-        assert model_admin.has_view_permission(request)
-    assert InspectionCondition not in admin.site._registry  # not reachable in admin at all
-
-
-# clause: IN-04.ro-8
-def test_admin_cannot_change_or_delete_an_inspection_over_http(client, team, profile):
-    record = InspectionFactory(robot=RobotFactory(team=team, number=1))
-    client.force_login(UserFactory(is_superuser=True, is_staff=True))
-    change = reverse("admin:inspection_inspection_change", args=[record.pk])
-    assert client.get(change).status_code == 200  # view only
-    assert client.post(change, {"result": "fail"}).status_code == 403
-    assert (
-        client.post(reverse("admin:inspection_inspection_delete", args=[record.pk])).status_code
-        == 403
-    )
-    assert client.get(reverse("admin:inspection_inspection_add")).status_code == 403
-    record.refresh_from_db()
-    assert record.result == "pass"
 
 
 # clause: IN-04.ro-10

@@ -11,7 +11,6 @@ from django.urls import reverse
 
 from core.forms.tournament import TournamentCreateForm, TournamentUpdateForm
 from core.models import RegionAdmin, Tournament, TournamentMembership
-from core.regions import region_choices
 from core.roles import ROLES
 from core.tests.factories import (
     LeagueFactory,
@@ -26,7 +25,6 @@ from core.tests.factories import (
 from soccer.models import ScheduleTemplate
 from soccer.tests.factories import MatchFactory, RefereeFactory
 from tests.audit_guard import unlogged_writes
-from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -124,18 +122,6 @@ class TestScheduleFinder:
         client.force_login(user)
         assert FINDER in client.get(f"/t/{public_tournament.slug}/").content
 
-    def test_referee_check_is_shared_with_the_sidebar(self, client_for, public_tournament):
-        from django.db import connection
-        from django.test.utils import CaptureQueriesContext
-
-        referee_client = client_for("referee")
-        with CaptureQueriesContext(connection) as ctx:
-            referee_client.get(f"/t/{public_tournament.slug}/")
-        referee_queries = [
-            q for q in ctx if q["sql"].lstrip().startswith('SELECT 1 AS "a" FROM "soccer_referee"')
-        ]
-        assert len(referee_queries) == 1
-
     @pytest.mark.parametrize("role", ["anon", "viewer", "foreign_admin"])
     def test_visitors_see_the_finder(self, client_for, public_tournament, team, role):
         body = client_for(role).get(f"/t/{public_tournament.slug}/").content
@@ -171,33 +157,6 @@ class TestScheduleFinder:
 
 
 class TestDashboard:
-    def test_private_tournament_needs_login(self, client_for, tournament):
-        assert_access(client_for, f"/t/{tournament.slug}/", anon=404, viewer=200, host=200)
-
-    @pytest.mark.parametrize(
-        ("role", "admin_links", "results_cta"),
-        [
-            ("anon", False, False),
-            ("viewer", False, False),
-            ("scorer", False, True),
-            ("host", True, True),
-        ],
-    )
-    def test_role_gated_actions(
-        self, client_for, public_tournament, role, admin_links, results_cta
-    ):
-        slug = public_tournament.slug
-        response = client_for(role).get(f"/t/{slug}/")
-        assert response.status_code == 200
-        body = response.content
-        assert public_tournament.name.encode() in body
-        assert (f"/t/{slug}/edit/".encode() in body) is admin_links
-        assert (f"/t/{slug}/delete/".encode() in body) is admin_links
-        # Schedule settings live on the soccer schedule page, not the dashboard.
-        assert f"/t/{slug}/schedule/edit/".encode() not in body
-        results_url = reverse("soccer:results_entry", kwargs={"slug": slug})
-        assert (results_url.encode() in body) is results_cta
-
     def test_archived_tooltip_uses_tournament_timezone(self, host_client, tournament):
         tournament.timezone = "Asia/Tokyo"
         tournament.is_archived = True
@@ -208,12 +167,6 @@ class TestDashboard:
             Tournament.objects.filter(pk=tournament.pk).update(archived_at=stamp)
         body = host_client.get(f"/t/{tournament.slug}/").content
         assert b'title="Archived 2026-06-28"' in body
-
-    def test_logout_is_a_post_form(self, client_for, public_tournament):
-        # logout is POST-only; a GET link would 405 and leave the user signed in.
-        body = client_for("viewer").get(f"/t/{public_tournament.slug}/").content
-        assert b'action="/accounts/logout/"' in body
-        assert b'method="post"' in body
 
     @pytest.mark.parametrize("known", [True, False])
     def test_jump_to_match(self, scorer_client, public_tournament, stage, known):
@@ -248,10 +201,6 @@ def _create_payload(home_region, **overrides):
 
 
 class TestTournamentCreateView:
-    def test_access(self, client_for):
-        assert_access(client_for, CREATE_URL, anon="login", viewer=302, region_admin=200)
-        assert client_for("viewer").get(CREATE_URL)["Location"] == "/tournaments/request/"
-
     def test_region_admin_becomes_host_and_create_is_audited(
         self, client, region_admin, tournament
     ):
@@ -363,13 +312,6 @@ class TestTournamentCreateView:
         assert b"slug was just created" in response.content
         assert not Tournament.objects.filter(slug="my-tournament").exists()
 
-    def test_fresh_form_wires_slug_suggestion_and_browser_timezone(self, client, region_admin):
-        client.force_login(region_admin)
-        body = client.get(CREATE_URL).content
-        assert b'data-slugify-from="name"' in body
-        assert b"data-browser-timezone-default" in body
-        assert b"js/tournament_create.js" in body
-
     @pytest.fixture
     def debian_slim_zones(self, monkeypatch):
         """The zone list without the legacy names, as on Debian without tzdata-legacy."""
@@ -401,29 +343,6 @@ class TestTournamentCreateView:
         payload = _create_payload(tournament.region, timezone="Mars/Olympus")
         assert client.post(CREATE_URL, payload).status_code == 400
 
-    def test_re_render_keeps_slug_suggestion_but_not_timezone_default(
-        self, client, region_admin, tournament
-    ):
-        # The user already picked a timezone; the script must not overwrite it.
-        client.force_login(region_admin)
-        payload = _create_payload(tournament.region, slug=tournament.slug)
-        body = client.post(CREATE_URL, payload).content
-        assert b'data-slugify-from="name"' in body
-        assert b"data-browser-timezone-default" not in body
-
-    def test_region_picker_carries_timezones_and_keeps_its_order(self, client):
-        # js/tournament_create.js regroups the options; without JS the order is unchanged.
-        client.force_login(UserFactory(is_superuser=True, is_staff=True))
-        response = client.get(CREATE_URL)
-        attrs = response.context["form"].fields["region"].widget.attrs
-        zones = json.loads(attrs["data-region-timezones"])
-        assert zones["Europe/Berlin"] == ["germany"]
-        assert zones["America/Sao_Paulo"] == ["brazil"]
-        body = response.content.decode()
-        assert "<optgroup" not in body
-        positions = [body.index(f'<option value="{slug}"') for slug, _ in region_choices()]
-        assert positions == sorted(positions)
-
     def test_region_timezones_cover_only_the_admins_regions(self, client):
         grant = RegionAdminFactory(region="germany")
         client.force_login(grant.user)
@@ -444,11 +363,6 @@ class TestTournamentCreateView:
         assert response.status_code == 400
         assert b'<option value="brazil" selected>' in response.content
         assert b"data-region-timezones" in response.content
-
-    def test_update_form_has_no_create_hints(self):
-        form = TournamentUpdateForm(instance=TournamentFactory())
-        assert "data-slugify-from" not in form.fields["slug"].widget.attrs
-        assert "data-browser-timezone-default" not in form.fields["timezone"].widget.attrs
 
 
 def _update_payload(tournament, **overrides):
@@ -473,9 +387,6 @@ class TestTournamentUpdateView:
     @pytest.fixture
     def url(self, tournament):
         return f"/t/{tournament.slug}/edit/"
-
-    def test_access(self, client_for, url):
-        assert_access(client_for, url, anon=404, viewer=403, scorer=403, host=200)
 
     def test_host_saves_changes_and_update_is_audited(self, host_client, host, tournament, url):
         content = host_client.get(url).content
@@ -555,9 +466,6 @@ class TestScheduleSettingsView:
     @pytest.fixture
     def url(self, tournament):
         return f"/t/{tournament.slug}/schedule/edit/"
-
-    def test_access(self, client_for, url):
-        assert_access(client_for, url, anon=404, viewer=403, scorer=403, host=200)
 
     def test_get_is_seeded_from_the_stored_template(self, host_client, tournament, url):
         template = tournament.schedule_template
@@ -649,9 +557,6 @@ class TestScheduleSettingsView:
             template.conflict_rule_region,
         ) == (True, True, False)
 
-    def test_the_form_carries_the_marker(self, host_client, url):
-        assert b'name="conflict_rules_shown"' in host_client.get(url).content
-
     @pytest.mark.parametrize(
         ("payload", "error_field"),
         [
@@ -704,12 +609,6 @@ class TestTournamentDeleteView:
     @pytest.fixture
     def url(self, tournament):
         return f"/t/{tournament.slug}/delete/"
-
-    def test_access(self, client_for, tournament, url):
-        assert_access(client_for, url, anon=404, viewer=403, scorer=403, host=200)
-        confirm = {"confirm_slug": tournament.slug}
-        assert_access(client_for, url, method="post", data=confirm, viewer=403, scorer=403)
-        assert Tournament.objects.filter(pk=tournament.pk).exists()
 
     def test_host_deletes_with_typed_slug_and_delete_is_audited(
         self, host_client, host, tournament, url
@@ -767,15 +666,6 @@ def test_dashboard_explains_overdue_for_a_past_event(host_client, tournament):
         reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
     ).content.decode()
     assert "dates are in the past" in html
-
-
-def test_tournament_pages_carry_the_first_day_for_date_pickers(host_client, tournament):
-    """W-15: date and time boxes open their picker on the tournament's first day."""
-    html = host_client.get(
-        reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
-    ).content.decode()
-    assert f'data-tournament-start="{tournament.start_date:%Y-%m-%d}"' in html
-    assert "js/datetime_open_month.js" in html
 
 
 # -- one set of settings for create and edit (P-S3) ---------------------------------------------

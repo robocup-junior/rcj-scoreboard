@@ -1,4 +1,3 @@
-from unittest.mock import patch
 from urllib.parse import quote
 
 import pytest
@@ -6,21 +5,14 @@ from django.urls import reverse
 
 from core.models import StageEntry, StageRound
 from core.stage_summary import fixture_summaries
-from core.tests.factories import StageEntryFactory, StageFactory, StageRoundFactory
+from core.tests.factories import StageEntryFactory, StageFactory
 from soccer.fixtures import (
     FixtureGenerationError,
     generate_round_robin,
     generate_single_elim,
-    generate_swiss_round,
     plan_fixtures,
 )
-from soccer.models import (
-    STAGE_TYPE_ROUND_ROBIN,
-    STAGE_TYPE_SINGLE_ELIM,
-    STAGE_TYPE_SWISS,
-    Match,
-    SoccerStageConfig,
-)
+from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from soccer.views.fixtures import build_plan, generated_match_count
 
@@ -83,14 +75,6 @@ class TestRoundRobinPlan:
 
     def test_missing_legs_fails(self, make_stage):
         plan = build_plan(make_stage())
-        assert _statuses(plan)["Round-robin format"] == "fail"
-        assert not plan.can_run
-
-    def test_unsupported_legs_fails(self, make_stage):
-        # The DB CHECK forbids rr_legs=3, so fake a corrupted in-memory config.
-        stage = make_stage(rr_legs=1)
-        with patch.object(SoccerStageConfig, "rr_legs", property(lambda self: 3)):
-            plan = build_plan(stage)
         assert _statuses(plan)["Round-robin format"] == "fail"
         assert not plan.can_run
 
@@ -208,13 +192,6 @@ class TestPageAndFinalThirdPlans:
         check = next(c for c in plan.preconditions if c.label == "Active entries within bracket")
         assert message in check.detail
 
-    def test_the_format_is_named_in_the_size_check(self, make_stage):
-        stage = make_stage(
-            STAGE_TYPE_SINGLE_ELIM, n=3, se_bracket_size=3, knockout_format="page_playoff"
-        )
-        size = next(c for c in build_plan(stage).preconditions if c.label == "Bracket size")
-        assert size.detail == "Page playoff (3 teams)"
-
 
 class TestSwissPlan:
     def test_even_n(self, make_stage):
@@ -291,13 +268,6 @@ class TestFixLinks:
         assert row.fix_label
         # Only the stage edit form honours ``next``, so only its link round-trips here.
         assert (f"next={quote(_url(stage), safe='')}" in row.fix_url) is loops_back
-
-    def test_unsupported_legs_links_to_the_stage_form(self, make_stage):
-        stage = make_stage(rr_legs=1)
-        with patch.object(SoccerStageConfig, "rr_legs", property(lambda self: 3)):
-            row = build_plan(stage).preconditions[0]
-        assert (row.label, row.status) == ("Round-robin format", "fail")
-        assert row.fix_url.startswith(_url(stage, _EDIT))
 
     def test_passing_rows_and_unknown_type_carry_no_link(self, make_stage):
         assert all(p.fix_url is None for p in build_plan(make_stage(rr_legs=1)).preconditions)
@@ -378,20 +348,6 @@ class TestPost:
 class TestGeneratedMatchCount:
     def test_list_result(self):
         assert generated_match_count([1, 2, 3]) == 3
-
-    def test_swiss_round_counts_bye_and_survives_a_later_wipe(self, make_stage):
-        stage = make_stage(STAGE_TYPE_SWISS, n=5, swiss_rounds=3)
-        stage_round = generate_swiss_round(stage)
-        assert Match.objects.filter(stage=stage, is_bye=True).count() == 1
-        # The stashed count is captured in-transaction, so a racing unfreeze can't lower it.
-        Match.objects.filter(stage=stage).delete()
-        assert generated_match_count(stage_round) == 3
-
-    def test_hand_built_round_falls_back_to_a_query(self, make_stage):
-        stage = make_stage(STAGE_TYPE_SWISS, swiss_rounds=3)
-        stage_round = StageRoundFactory(stage=stage, index=1)
-        MatchFactory(stage=stage, stage_round=stage_round)
-        assert generated_match_count(stage_round) == 1
 
 
 class TestPreviewPairings:

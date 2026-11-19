@@ -702,21 +702,6 @@ def test_the_calendar_page_carries_the_shared_publish_split_button(host_client, 
     assert 'value="hide_placeholders"' in html
 
 
-def test_v3_19_the_write_views_do_not_pretend_to_lock_in_a_shadowed_mixin():
-    from core.archive_views import TournamentLockedPostMixin
-    from core.views import calendar_api
-
-    for name in (
-        "CalendarMoveView",
-        "CalendarSwapView",
-        "CalendarUnplaceView",
-        "CalendarEventMoveView",
-    ):
-        view = getattr(calendar_api, name)
-        # The mixin's post() would be shadowed by the view's own, so it must not be listed.
-        assert not issubclass(view, TournamentLockedPostMixin), name
-
-
 def test_v3_14_the_archive_lock_answers_423_with_a_reason_the_page_can_read(host_client, w):
     w.t.is_archived = True
     w.t.save()

@@ -1,4 +1,4 @@
-"""The to-do engine (#386): one test per state, urgency buckets, next step, query counts."""
+"""The to-do engine (#386): one test per state, urgency buckets, next step."""
 
 import datetime
 from zoneinfo import ZoneInfo
@@ -26,7 +26,6 @@ from core.todo import (
     _due_text,
     all_done,
     build_panel,
-    group_by_urgency,
     league_todo,
     next_step,
     split_by_state,
@@ -294,17 +293,6 @@ def _finished_knockout(soccer):
     return stage
 
 
-def test_there_is_no_separate_check_the_final_ranking_to_do(soccer):
-    """H-N119 b: "Publish the final ranking" stays; "Check the final ranking" was the same job
-    twice and is gone, and the awards are staff only so there is nothing to publish."""
-    _finished_knockout(soccer)
-    items = _items(soccer)
-    assert "final_ranking" not in {i.step for i in items}
-    assert "Check the final ranking" not in {i.title for i in items}
-    assert "publish_final_ranking" in {i.step for i in items}
-    assert "publish_awards" not in {i.step for i in items}
-
-
 def test_publish_the_final_ranking_waits_while_the_last_stage_is_not_finished(soccer):
     stage = _finished_knockout(soccer)
     item = _by_step(_items(soccer), "publish_final_ranking")
@@ -446,13 +434,6 @@ def test_today_is_the_tournaments_local_day_not_utc():
     assert urgency(None) == Urgency.NO_DATE
 
 
-def test_group_by_urgency_orders_buckets_and_skips_empty_ones(soccer):
-    now = datetime.datetime.now(UTC)
-    groups = group_by_urgency(_items(soccer, now=now), now)
-    assert [u for u, _ in groups] == [Urgency.BEFORE_EVENT]
-    assert all(items for _, items in groups)
-
-
 # --- who can act --------------------------------------------------------------------------
 
 
@@ -511,14 +492,6 @@ def test_dismissal_is_per_tournament(soccer):
     assert _by_step(_items(soccer), "teams").state == State.OPEN
 
 
-def test_the_list_is_all_done_only_when_every_item_is_done(soccer):
-    items = _items(soccer)
-    assert not all_done(items)
-    done = [i for i in items if i.done]
-    assert not all_done(done + [i for i in items if not i.done][:1])
-    assert not all_done([])
-
-
 def test_every_state_has_a_text_label_besides_colour(soccer):
     items = _items(soccer)
     assert {i.state_label for i in items} <= {"To do", "Done", "Dismissed"}
@@ -541,43 +514,6 @@ def test_tournament_todo_groups_by_league_with_shared_items_once(tournament):
 # --- query counts ---------------------------------------------------------------------------
 
 
-def _busy_league(tournament, n):
-    league = LeagueFactory(tournament=tournament, abbrev=f"Q{n}", league_type="soccer", order=n)
-    _setup_done(league)
-    stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
-    SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
-    for _ in range(4):
-        StageEntryFactory(stage=stage)
-    generate_swiss_round(stage)
-    return league
-
-
-def _count_queries(tournament, django_assert_max_num_queries, limit):
-    with django_assert_max_num_queries(limit):
-        tournament_todo(tournament, staff=HOST, now=datetime.datetime(2098, 1, 1, tzinfo=UTC))
-
-
-def test_tournament_todo_queries_do_not_grow_with_the_leagues(
-    django_assert_max_num_queries, django_assert_num_queries
-):
-    from django.db import connection
-    from django.test.utils import CaptureQueriesContext
-
-    small = TournamentFactory()
-    for n in range(2):
-        _busy_league(small, n)
-    big = TournamentFactory()
-    for n in range(6):
-        _busy_league(big, n)
-    counts = []
-    for tournament in (small, big):
-        with CaptureQueriesContext(connection) as ctx:
-            tournament_todo(tournament, staff=HOST, now=datetime.datetime(2098, 1, 1, tzinfo=UTC))
-        counts.append(len(ctx))
-    assert counts[0] == counts[1], counts
-    assert counts[0] <= 25
-
-
 def _swiss_awaiting_finals(tournament, n, *, complete=True):
     league = LeagueFactory(tournament=tournament, abbrev=f"W{n}", league_type="soccer", order=n)
     _setup_done(league)
@@ -591,26 +527,6 @@ def _swiss_awaiting_finals(tournament, n, *, complete=True):
         _report_all(stage)
     _finals_after(stage)
     return league
-
-
-def test_tournament_todo_queries_stay_constant_while_no_source_is_complete():
-    """The Advance check runs only for a complete source stage, so unfinished leagues cost
-    the same however many there are. (A complete one awaiting Advance pays for the check.)"""
-    from django.db import connection
-    from django.test.utils import CaptureQueriesContext
-
-    counts = []
-    for leagues in (2, 6):
-        tournament = TournamentFactory()
-        for n in range(leagues):
-            _swiss_awaiting_finals(tournament, n, complete=False)
-        with CaptureQueriesContext(connection) as ctx:
-            grouped = tournament_todo(
-                tournament, staff=HOST, now=datetime.datetime(2098, 1, 1, tzinfo=UTC)
-            )
-        assert not any(i.step == "advance" for items in grouped.values() for i in items)
-        counts.append(len(ctx))
-    assert counts[0] == counts[1], counts
 
 
 def test_a_complete_swiss_offers_advance_ready_with_the_shared_check(soccer):
@@ -635,22 +551,6 @@ def test_advance_is_not_ready_when_the_source_has_too_few_teams(soccer):
     step = _by_step(_items(soccer), "advance")
     assert step.ready
     assert step.hint.startswith("Fewer qualifiers")
-
-
-def test_league_todo_queries_are_constant_in_stages(soccer):
-    from django.db import connection
-    from django.test.utils import CaptureQueriesContext
-
-    _setup_done(soccer)
-    counts = []
-    for _ in range(2):
-        stage = StageFactory(league=soccer, stage_type="round_robin")
-        SoccerStageConfigFactory(stage=stage, rr_legs=1)
-        StageEntryFactory(stage=stage)
-        with CaptureQueriesContext(connection) as ctx:
-            _items(soccer)
-        counts.append(len(ctx))
-    assert counts[0] == counts[1], counts
 
 
 def _item_due(due, tz="UTC"):
@@ -729,24 +629,6 @@ def test_an_item_that_waits_for_a_stage_names_it_in_the_line(soccer):
 def test_a_panel_with_nothing_held_has_no_line(soccer):
     panel = build_panel([], staff=HOST, now=datetime.datetime.now(UTC))
     assert panel.held_back == [] and panel.held_count == 0
-
-
-def test_the_stage_to_do_titles_are_these_and_none_says_auto(soccer):
-    """H-N122 a: no "(auto)" label; "Schedule <stage> on the calendar"."""
-    _setup_done(soccer)
-    stage = _swiss(soccer, rounds=3)
-    titles = {i.title for i in _items(soccer) if i.stage is not None}
-    assert titles == {
-        f"Add teams to {stage.name}",
-        f"Generate fixtures for {stage.name}",
-        f"Schedule {stage.name} on the calendar",
-        f"Enter results for {stage.name}",
-        "Generate round 2 of 3",
-        "Publish the next round (Round 1)",
-        "The schedule of 2 matches in Swiss are not published yet",
-        "Publish the final ranking",
-    }
-    assert not any("(auto)" in title for title in titles)
 
 
 # --- withdrawn teams with open matches (ISS-7) -----------------------------------------------

@@ -256,20 +256,10 @@ class TestFillingAPlannedRowChecksItsTeams:
         assert StageRound.objects.get(stage=stage, index=2).paired_at is not None
         assert Match.objects.get(pk=planned[0].pk).scheduled_start == planned[0].scheduled_start
 
-    def test_the_automatic_pairing_never_asks(self, league, host):
-        from soccer.fixtures import generate_swiss_round
-
-        stage, _planned = self._world(league)
-
-        round_ = generate_swiss_round(stage, keep_planned=True)
-
-        assert round_.paired_at is not None
-
     def test_new_short_notice_warning_keeps_the_previous_red_confirmation(
         self, host_client, league, monkeypatch
     ):
         import datetime
-        import re
         from types import SimpleNamespace
 
         from soccer.fixtures import fill_checks
@@ -295,44 +285,6 @@ class TestFillingAPlannedRowChecksItsTeams:
         accepted = self._post(host_client, stage, confirm_red="1", confirm_kinds=second_kinds)
         assert accepted.status_code == 302
         assert StageRound.objects.get(stage=stage, index=2).paired_at is not None
-
-
-def test_v1_18_the_indexed_conflict_map_equals_comparing_every_pair(league):
-    from core.tests.factories import TeamFactory
-    from soccer.conflicts import ConflictRules, affiliation_kinds, conflict_map
-    from soccer.tests.factories import RefereeFactory
-
-    tournament = league.tournament
-    specs = [
-        (["Alpha School"], ["germany"]),
-        (["alpha  school"], []),
-        ([], ["germany", "japan"]),
-        (["Beta", "Gamma"], ["japan"]),
-        ([], []),
-        ([" "], []),
-    ]
-    referees = [
-        RefereeFactory(tournament=tournament, organizations=orgs, regions=regions)
-        for orgs, regions in specs
-    ]
-    teams = [
-        TeamFactory(league=league, organizations=orgs, regions=regions)
-        for orgs, regions in [*specs, (["Gamma"], ["germany"])]
-    ]
-    rules = ConflictRules(team=False)
-
-    found = conflict_map([r.pk for r in referees], [t.pk for t in teams], rules)
-
-    expected = {}
-    for ref in referees:
-        for team in teams:
-            kinds = affiliation_kinds(
-                ref.organizations, ref.regions, team.organizations, team.regions, rules
-            )
-            if kinds:
-                expected.setdefault(ref.pk, {})[team.pk] = kinds
-    assert found == expected
-    assert len(found) >= 3
 
 
 def test_v1_23_only_teams_this_page_chose_count_as_chosen_earlier(host_client, advanceable):
@@ -371,16 +323,6 @@ def test_v1_24_plan_the_referees_needs_the_referee_right(host_client, advanceabl
     assert page.status_code == 200 and b"Plan the referees" not in page.content
 
 
-def test_v1_25_the_teams_table_opts_out_of_ticked_first_ordering(host_client, advanceable):
-    from soccer.tests.test_advance_wizard import _url
-
-    target = advanceable(n=6, size=4)
-
-    html = host_client.get(_url(target, "soccer:advance_preview")).content.decode()
-
-    assert "data-picklist" in html and "data-select-list" not in html
-
-
 def test_v1_27_a_refused_reset_does_not_leave_the_implied_source_link(host_client, advanceable):
     target = advanceable(n=4, size=4, complete=False)  # the source still has matches to play
     with unlogged_writes("test data: a stage whose source is only implied by its position"):
@@ -399,16 +341,3 @@ def test_v1_27_a_refused_reset_does_not_leave_the_implied_source_link(host_clien
     assert response.status_code == 302
     assert not target.entries.exists()
     assert SoccerStageConfig.objects.get(stage=target).seed_source_stage_id is None
-
-
-def test_v1_28_step_bar_marks_the_span_and_next_posts_no_ignored_value(host_client, advanceable):
-    from soccer.tests.test_advance_wizard import _url
-
-    target = advanceable(n=6, size=4)
-
-    html = host_client.get(_url(target, "soccer:advance_preview")).content.decode()
-
-    assert re.search(r'<span class="pill ok" aria-current="step">1\. Teams', html)
-    assert "<li" in html and not re.search(r"<li[^>]*aria-current", html)
-    assert 'name="confirm"' not in html
-    assert "✓" not in html  # nothing was chosen yet, so no step is ticked

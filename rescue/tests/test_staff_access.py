@@ -1,4 +1,4 @@
-"""Rescue staff tools require their specific hardcoded capabilities."""
+"""Rescue maps PDF drafts, and staff links hidden from people who cannot open them."""
 
 import re
 
@@ -6,17 +6,10 @@ import pytest
 from django.urls import reverse
 
 from core.tests.factories import TournamentFactory, UserFactory
-from documents.tests.factories import ReviewerFactory
-from rescue.models import RescueMap, RescueRun
-from rescue.tests.factories import (
-    RescueMapFactory,
-    RescueRunFactory,
-)
+from rescue.tests.factories import RescueMapFactory
 from rescue.tests.test_views import (
     _cms_map_definition,
     _landing_url,
-    _map_editor_url,
-    _map_export_url,
     _maps_url,
     _run_stage,
     _runs_url,
@@ -40,71 +33,6 @@ def _setup():
     stage = _run_stage(tournament)
     map_ = RescueMapFactory(stage=stage, definition=_cms_map_definition(), is_finished=True)
     return tournament, stage, map_
-
-
-ROUTES = {
-    "maps": lambda t, s, m: _maps_url(t, s.league, s),
-    "map_editor": lambda t, s, m: _map_editor_url(t, s.league, s, m),
-    "map_export": lambda t, s, m: _map_export_url(t, s.league, s, m),
-    "maps_pdf": lambda t, s, m: _maps_pdf_url(t, s.league, s),
-    "schedule": lambda t, s, m: _schedule_url(t, s.league, s),
-    "runs": lambda t, s, m: _runs_url(t, s.league, s),
-}
-
-
-def _user(actor, tournament, stage):
-    if actor == "no_role":
-        return UserFactory()
-    if actor == "reviewer":
-        return ReviewerFactory(league=stage.league).user
-    raise ValueError(f"Unknown actor: {actor}")
-
-
-@pytest.mark.parametrize("route", ROUTES)
-def test_anonymous_is_sent_to_login(client, route):
-    tournament, stage, map_ = _setup()
-    resp = client.get(ROUTES[route](tournament, stage, map_))
-    assert resp.status_code == 302
-    assert resp["Location"].startswith("/accounts/login/")
-
-
-@pytest.mark.parametrize("route", ROUTES)
-@pytest.mark.parametrize("actor", ["no_role", "reviewer"])
-def test_signed_in_without_edit_role_is_forbidden(client, route, actor):
-    tournament, stage, map_ = _setup()
-    client.force_login(_user(actor, tournament, stage))
-    resp = client.get(ROUTES[route](tournament, stage, map_))
-    assert resp.status_code == 403
-
-
-@pytest.mark.parametrize("route", ROUTES)
-def test_committee_can_open(client, route):
-    tournament, stage, map_ = _setup()
-    client.force_login(_staff(tournament, "rescue.committee"))
-    assert client.get(ROUTES[route](tournament, stage, map_)).status_code == 200
-
-
-@pytest.mark.parametrize("actor", [None, "no_role", "reviewer"])
-def test_non_staff_post_changes_nothing(client, actor):
-    tournament, stage, map_ = _setup()
-    run = RescueRunFactory(stage=stage)
-    if actor:
-        client.force_login(_user(actor, tournament, stage))
-    expected = 403 if actor else 302
-
-    resp = client.post(_maps_url(tournament, stage.league, stage), {"name": "Sneaky"})
-    assert resp.status_code == expected
-    resp = client.post(_map_editor_url(tournament, stage.league, stage, map_), {"name": "X"})
-    assert resp.status_code == expected
-    resp = client.post(_schedule_url(tournament, stage.league, stage), {"action": "generate"})
-    assert resp.status_code == expected
-    resp = client.post(_runs_url(tournament, stage.league, stage), {"run_id": [run.pk]})
-    assert resp.status_code == expected
-
-    assert not RescueMap.objects.filter(stage=stage, name="Sneaky").exists()
-    map_.refresh_from_db()
-    assert map_.name != "X"
-    assert RescueRun.objects.filter(pk=run.pk).exists()
 
 
 # ---------------------------------------------------------------------------

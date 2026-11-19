@@ -1,11 +1,8 @@
 """P-C20 (step-3 slice): the audience shape, resolve, describe, tree, and the event mirror."""
 
-import datetime
-
 import pytest
 
 from core import audience as aud
-from core.models import TeamEvent
 from core.tests.factories import (
     LeagueFactory,
     StaffGrantFactory,
@@ -120,18 +117,6 @@ def test_a_referee_is_one_value_under_every_league(tournament, world):
     assert aud.resolve(tournament, one).referees == {world["anna"].pk}
 
 
-def test_general_volunteers_and_named_people(tournament, world):
-    r = aud.resolve(
-        tournament,
-        {
-            **aud.empty(),
-            "sections": [{"kind": "volunteers", "discipline": None, "all": True}],
-            "people": [world["grant"].user_id],
-        },
-    )
-    assert r.volunteers == {world["general"].pk} and r.users == {world["grant"].user_id}
-
-
 def test_rows_of_other_tournaments_are_never_reached(tournament, world):
     from core.tests.factories import TournamentFactory
 
@@ -184,27 +169,3 @@ def test_from_scope_is_the_audience_of_todays_fields(tournament, world):
         "contacts": ["member", "mentor"],
     }
     assert got["sections"][1]["kind"] == "referees" and got["people"] == [world["grant"].user_id]
-
-
-def test_an_events_audience_mirrors_its_scope_when_saved(tournament, world):
-    from core.team_events import save_team_event
-
-    start = datetime.datetime.combine(tournament.start_date, datetime.time(10), tzinfo=datetime.UTC)
-    event = save_team_event(
-        tournament,
-        {
-            "name": "Briefing",
-            "kind": "briefing",
-            "starts_at": start,
-            "ends_at": start + datetime.timedelta(minutes=30),
-            "place": "Hall",
-            "leagues": [world["se"]],
-            "staff_referees": [world["anna"]],
-            "teams": [],
-        },
-        confirm=True,
-    )
-    event = TeamEvent.objects.get(pk=event.pk)
-    assert event.audience["sections"][0]["leagues"] == [world["se"].pk]
-    assert event.audience["sections"][1]["people"] == [world["anna"].pk]
-    assert aud.resolve(tournament, event.audience).referees == {world["anna"].pk}

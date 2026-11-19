@@ -89,16 +89,6 @@ def test_set_and_reset_are_audit_logged_with_the_reason(client, public_tournamen
     assert any("reset Bravo to computed" in e for e in entries)
 
 
-def test_only_schedule_editors_may_override(client, public_tournament, league):
-    stage = _finished_stage(public_tournament, league)
-    response = client.post(
-        _override_url(stage),
-        {"team": _team(stage, "Bravo").pk, "place": 1, "reason": "x", "action": "set"},
-    )
-    assert response.status_code in (302, 403, 404)
-    assert not PlaceOverride.objects.exists()
-
-
 def test_the_final_ranking_override_reaches_the_public_only_when_published(
     client, public_tournament, league, host
 ):

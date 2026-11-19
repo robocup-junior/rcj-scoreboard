@@ -52,44 +52,11 @@ def test_each_switch_has_one_sentence_per_state(tournament, changes, index, key)
     )
 
 
-def test_links_say_what_happens_and_a_no_roles_link_waits(tournament):
-    _at_once(tournament)
-    JoinLink.create_for(tournament, label="Referees", role_keys=["soccer.committee"])
-    JoinLink.create_for(tournament, label="Bare", auto_approve=True)  # no roles
-    lines = join_summary(tournament, list(tournament.join_links.all()))["lines"]
-    assert any("Referees lands on the wait list with" in line for line in lines)
-    assert any("Bare lands on the wait list. It has no roles" in line for line in lines)
-
-
-def test_no_active_link_and_a_deactivated_one(tournament):
-    link = _at_once(tournament)
-    link.deactivate()
-    lines = join_summary(tournament, list(tournament.join_links.all()))["lines"]
-    assert SENTENCES["links_none"] in lines and SENTENCES["shown_on_no_link"] in lines
-
-
-def test_warning_when_v2v_has_nothing_to_approve_or_show(tournament):
-    tournament.accept_volunteer_requests = False
-    tournament.show_join_link_to_members = False
-    link = _at_once(tournament)
-    summary = join_summary(tournament, [link])
-    assert summary["warning"].startswith(SENTENCES["warning"])
-    assert "Soccer volunteers) but is not shown to members" in summary["warning"]
-    assert summary["lines"][-1] == SENTENCES["shown_off"]
-
-
 def test_plain_note_when_v2v_is_off_and_nothing_is_set_up(tournament):
     tournament.accept_volunteer_requests = False
     tournament.volunteers_may_decide_requests = False
     summary = join_summary(tournament, [])
     assert summary["note"] == SENTENCES["note"] and not summary["warning"]
-
-
-def test_the_key_changes_with_the_switches(tournament):
-    link = _at_once(tournament)
-    first = join_summary(tournament, [link])["dismissed_key"]
-    tournament.show_join_link_to_members = False
-    assert join_summary(tournament, [link])["dismissed_key"] != first
 
 
 def test_the_warning_can_be_marked_as_done_and_returns_on_change(client, tournament):

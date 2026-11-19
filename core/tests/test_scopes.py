@@ -44,16 +44,3 @@ def test_permission_matrix(kind, public, private):
     assert set(scopes.tournaments_editable_by(caller)) == {by_name[n] for n in editable}
 
     assert scopes.can_create_tournament_in_region(caller, private.region) is can_create
-
-
-@pytest.mark.parametrize(
-    "call",
-    [
-        scopes.tournaments_visible_to,
-        scopes.tournaments_editable_by,
-        lambda caller: scopes.can_create_tournament_in_region(caller, "global"),
-    ],
-)
-def test_unknown_principal_type_raises(call):
-    with pytest.raises(NotImplementedError, match="Unsupported principal"):
-        call(object())

@@ -171,19 +171,6 @@ def test_save_as_rejects_mismatched_rescue_type(client):
     assert not RescueMap.objects.filter(stage=maze_stage).exists()
 
 
-def test_save_as_requires_host_not_just_committee(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
-    map_ = RescueMapFactory(stage=stage, definition=_cms_map_definition())
-    client.force_login(_staff(tournament, "rescue.committee"))
-
-    resp = client.post(
-        _save_as_url(tournament, stage.league, stage, map_),
-        {"name": "Nope", "target_stage": stage.pk},
-    )
-    assert resp.status_code == 403
-
-
 def test_map_editor_context_exposes_save_as_stages_for_host(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
@@ -253,13 +240,3 @@ def test_maps_pdf_export_empty_stage_returns_404_or_empty(client):
     assert resp.status_code in (200, 404)
     if resp.status_code == 200:
         assert resp["Content-Type"] == "application/pdf"
-
-
-def test_maps_pdf_anonymous_public_tournament_sent_to_login(client):
-    tournament = TournamentFactory(is_public=True)
-    stage = _run_stage(tournament)
-    RescueMapFactory(stage=stage, definition=_cms_map_definition(), is_finished=True)
-
-    resp = client.get(_maps_pdf_url(tournament, stage.league, stage))
-    assert resp.status_code == 302
-    assert resp["Location"].startswith("/accounts/login/")

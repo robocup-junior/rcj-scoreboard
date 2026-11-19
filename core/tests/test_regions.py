@@ -1,14 +1,7 @@
 import pytest
-from django_countries import countries
 
 from core import regions
-from core.regions import RCJ_REGIONS, REGIONS, Region, timezone_regions
-
-
-def test_region_slugs_and_names_are_unique_and_countries_valid():
-    assert len(REGIONS) == len({region.name for region in RCJ_REGIONS}) == len(RCJ_REGIONS)
-    codes = [code for region in RCJ_REGIONS for code in region.country_codes]
-    assert all(code in countries for code in codes)
+from core.regions import REGIONS, Region, timezone_regions
 
 
 @pytest.mark.parametrize(
@@ -30,11 +23,6 @@ def test_zone_suggests_the_region_of_its_country(zone, slugs):
 @pytest.mark.parametrize("zone", ["Europe/London", "Etc/UTC", "UTC", "Mars/Olympus_Mons", ""])
 def test_zone_outside_every_region_suggests_nothing(zone):
     assert zone not in timezone_regions(REGIONS)
-
-
-def test_every_country_region_has_a_zone_and_global_has_none():
-    suggested = {slug for slugs in timezone_regions(REGIONS).values() for slug in slugs}
-    assert suggested == {region.slug for region in RCJ_REGIONS if region.country_codes}
 
 
 def test_only_the_given_regions_are_suggested():

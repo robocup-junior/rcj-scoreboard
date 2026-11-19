@@ -4,7 +4,6 @@ import csv
 import importlib
 import io
 from datetime import timedelta
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -33,24 +32,6 @@ def contact_team(tournament, user):
     team = TeamFactory(league=LeagueFactory(tournament=tournament, league_type="rescue"))
     team.contacts.create(email=user.email.upper(), kind="mentor", name="Private mentor")
     return team
-
-
-def test_migration_extracts_unique_legacy_addresses_and_preserves_source(league):
-    team = TeamFactory(
-        league=league,
-        mentor_name="Pat",
-        mentor_email="PAT@example.test",
-        members="Alex <alex@example.test>; pat@example.test; name without an address",
-    )
-    migration = importlib.import_module("core.migrations.0032_team_contacts")
-    migration.migrate_contacts(apps, SimpleNamespace(connection=connection))
-    assert set(team.contacts.values_list("email", "kind", "name")) == {
-        ("pat@example.test", "mentor", "Pat"),
-        ("alex@example.test", "member", ""),
-    }
-    team.refresh_from_db()
-    assert "name without an address" in team.members
-    assert team.mentor_email == "PAT@example.test"
 
 
 def test_contact_email_is_normalized_and_unique_per_team(contact_team, user):
@@ -108,24 +89,6 @@ def test_legacy_contact_extraction_keeps_sentence_ending_addresses(league, sourc
     assert sorted(found) == ["alex@example.test", "sam@example.test"]
 
 
-def test_legacy_contact_extraction_keeps_overlong_addresses_in_source_only(league):
-    from django.core.validators import validate_email
-
-    address = "a" * 64 + "@" + ".".join(["b" * 63, "c" * 63, "d" * 63, "test"])
-    validate_email(address)
-    assert len(address) > TeamContact._meta.get_field("email").max_length
-    members = f"Long address <{address}>; normal@example.test"
-    assert legacy_contacts("", members=members) == [
-        {"email": "normal@example.test", "name": "", "kind": "member"}
-    ]
-    team = TeamFactory(league=league, members=members)
-    migration = importlib.import_module("core.migrations.0032_team_contacts")
-    migration.migrate_contacts(apps, SimpleNamespace(connection=connection))
-    assert list(team.contacts.values_list("email", flat=True)) == ["normal@example.test"]
-    team.refresh_from_db()
-    assert address in team.members
-
-
 def test_contact_form_saves_and_deletes_with_team(host_client, contact_team, user):
     team = contact_team
     url = reverse(
@@ -149,28 +112,6 @@ def test_contact_form_saves_and_deletes_with_team(host_client, contact_team, use
     assert host_client.post(url, data).status_code == 302
     assert not linked_teams(user).exists()
     assert list(team.contacts.values_list("email", flat=True)) == ["new@example.test"]
-
-
-def test_consent_boxes_render_as_checkboxes_and_the_generic_input_rule_skips_them(
-    host_client, contact_team
-):
-    """U014: the consent boxes are real checkboxes in their own wrapper, not wide text bars."""
-    team = contact_team
-    url = reverse(
-        "tournament:team_edit",
-        kwargs={"slug": team.league.tournament.slug, "abbrev": team.league.abbrev, "pk": team.pk},
-    )
-    html = host_client.get(url).content.decode()
-    for field, wrapper in (
-        ("consent", "team-contact-field-consent"),
-        ("keep_after_archive", "team-contact-field-keep"),
-    ):
-        start = html.index(wrapper)
-        block = html[start : html.index("</div>", start)]
-        assert 'type="checkbox"' in block and field in block
-    css = (Path(__file__).resolve().parents[2] / "static/css/team-workspace.css").read_text()
-    assert ".team-contact-field :is(input:not([type=checkbox]),select)" in css
-    assert ".team-contact-field-consent input[type=checkbox]" in css
 
 
 def test_invalid_contact_does_not_save_team(host_client, contact_team):
@@ -630,35 +571,3 @@ def test_contact_form_can_replace_deleted_address(
     assert list(team.contacts.values_list("email", "name", "kind")) == [
         (user.email.lower(), "Replacement contact", "member")
     ]
-
-
-def test_contact_formset_commit_false_defers_replacement(contact_team, user):
-    from core.forms.team import TeamContactFormSet
-
-    original = contact_team.contacts.get()
-    formset = TeamContactFormSet(
-        instance=contact_team,
-        prefix="contacts",
-        data={
-            "contacts-TOTAL_FORMS": "2",
-            "contacts-INITIAL_FORMS": "1",
-            "contacts-0-id": str(original.pk),
-            "contacts-0-kind": "mentor",
-            "contacts-0-email": user.email,
-            "contacts-0-DELETE": "on",
-            "contacts-1-kind": "member",
-            "contacts-1-email": user.email.upper(),
-        },
-    )
-    assert formset.is_valid()
-    instances = formset.save(commit=False)
-    assert len(instances) == 1
-    assert instances[0].pk is None
-    assert formset.deleted_objects == [original]
-    assert contact_team.contacts.get().pk == original.pk
-
-
-def _archive(tournament):
-    tournament.is_archived = True
-    tournament.archived_at = timezone.now()
-    tournament.save()

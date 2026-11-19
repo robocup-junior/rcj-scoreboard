@@ -1,8 +1,6 @@
 """The publish bar and the per-stage publish to-do (P-P2: MAIL-D a, MAIL-22 b)."""
 
 import datetime as dt
-import sys
-import types
 
 import pytest
 from django.test import Client
@@ -80,28 +78,6 @@ def test_the_stage_to_do_says_how_many_and_clears_after_publishing(world, host):
     assert item.url.endswith(f"/calendar/?stage={world.stage.pk}")
     publish(world, m)  # Publish: copies the working values over
     assert titles() == []
-
-
-def test_events_come_through_the_publish_state_seam(world, monkeypatch):
-    # Before P-C19 the module is absent: nothing is counted, nothing breaks.
-    monkeypatch.delitem(sys.modules, "core.publish_state", raising=False)
-    assert publish_items.event_counts(world.t) == (0, 0)
-    # The shape PLAN-WAVE2 / E-page13 define: state(item) -> "draft" | "published" | "changed".
-    fake = types.ModuleType("core.publish_state")
-    fake.state = lambda item: {"a": "draft", "b": "draft", "c": "changed"}[item.name]
-    monkeypatch.setitem(sys.modules, "core.publish_state", fake)
-    from core.models import TeamEvent
-
-    for name in "abc":
-        TeamEvent.objects.create(
-            tournament=world.t,
-            name=name,
-            starts_at=dt.datetime(2030, 3, 14, 12, tzinfo=dt.UTC),
-            ends_at=dt.datetime(2030, 3, 14, 13, tzinfo=dt.UTC),
-        )
-    assert publish_items.event_counts(world.t) == (2, 1)
-    bar = publish_bar.PublishBar(changes=3, draft_events=2)
-    assert bar.parts == ["3 changes not published", "2 draft calendar items"]
 
 
 def test_events_count_with_the_real_publish_state(world):

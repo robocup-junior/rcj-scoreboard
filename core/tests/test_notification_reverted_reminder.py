@@ -8,7 +8,7 @@ from django.core.cache import cache
 from django.core.mail import EmailMultiAlternatives
 from django.urls import reverse
 
-from core.models import NotificationOptIn, NotificationSettings, NotifiedItemState, OutboundEmail
+from core.models import NotificationOptIn, NotificationSettings, OutboundEmail
 from core.notifications import outbox
 from core.notifications.passes import run_pass
 from core.notifications.planner import plan_tournament
@@ -84,31 +84,6 @@ def test_return_to_original_start_retries_only_automatically_dropped_unsent_remi
         assert OutboundEmail.objects.count() == 1
     # A repeated pass does not send again.
     assert run_pass(at(13, 59)).drain.sent == 0
-
-
-def test_dropping_old_start_keeps_reminder_points_already_planned_for_new_start(
-    schedule, client, monkeypatch
-):
-    reminder, _ = _queue_final_reminder(schedule, client)
-
-    def unavailable(self, *args, **kwargs):
-        raise smtplib.SMTPException("delivery unavailable")
-
-    with monkeypatch.context() as patch:
-        patch.setattr(EmailMultiAlternatives, "send", unavailable)
-        assert outbox.drain(at(13, 55)).retried == 1
-    schedule.match.scheduled_start = at(14, 10)
-    schedule.match.save(update_fields=["scheduled_start"])
-
-    result = run_pass(at(13, 57))
-
-    assert not result.error and result.drain.dropped == 1 and result.drain.sent == 1
-    reminder.refresh_from_db()
-    assert reminder.status == "dropped"
-    state = NotifiedItemState.objects.get(item_key=reminder.item_key)
-    assert state.reminded_points == {"start": at(14, 10).isoformat(), "sent": ["m15"]}
-    assert run_pass(at(13, 58)).drain.sent == 0
-    assert len(mail.outbox) == 1
 
 
 def test_reverted_unsent_final_reminder_does_not_repeat_an_earlier_delivered_point(

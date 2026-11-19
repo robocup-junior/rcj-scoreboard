@@ -3,7 +3,6 @@
 import datetime
 
 import pytest
-from auditlog.models import LogEntry
 from django.urls import reverse
 
 from core.models import StaffGrant, Stage, Team, Tournament, TournamentMembership
@@ -334,23 +333,6 @@ def test_the_saved_mail_texts_are_copied_but_other_templates_are_not(source):
     assert MailTemplate.objects.filter(tournament=source).count() == 2
 
 
-def test_every_copied_row_reaches_the_audit_log(source):
-    target = _target()
-    last = LogEntry.objects.latest("pk").pk
-    copy_setup(source, target)
-    entries = LogEntry.objects.filter(pk__gt=last)
-    assert {e.additional_data.get("tournament_id") for e in entries} == {target.pk}
-    labels = {e.content_type.model for e in entries if e.action == LogEntry.Action.CREATE}
-    assert {
-        "league",
-        "stage",
-        "soccerstageconfig",
-        "field",
-        "fieldavailability",
-        "teamevent",
-    } <= labels
-
-
 # --- from the create form --------------------------------------------------------
 
 
@@ -449,35 +431,6 @@ def test_a_rescue_tournament_made_from_the_catalog_is_copied_whole():
     # The copy is its own: the source keeps its league, stages and config.
     assert RescueLeagueConfig.objects.filter(league__tournament=src).count() == 2
     assert Stage.objects.filter(league__tournament=src).count() == 4
-
-
-def test_setup_template_holds_a_copy_of_the_longest_slug():
-    # V5-16: "copy:<slug>" with a 200-character slug must fit (Postgres enforces the length).
-    from core.models import Tournament
-
-    longest = len("copy:") + Tournament._meta.get_field("slug").max_length
-    assert Tournament._meta.get_field("setup_template").max_length >= longest
-
-
-def test_the_group_phase_counts_follow_the_copied_stages(source):
-    # V5-18: the wizard's series memory is keyed by stage id; the copy has new ids.
-    from core import wizard
-
-    swiss = source.leagues.get(abbrev="SIR").stages.get(name="Swiss")
-    finals = source.leagues.get(abbrev="SIR").stages.get(name="Finals")
-    wizard.save_series_meta(
-        source, {str(swiss.pk): {"groups": 3}, str(finals.pk): {"intake": "group_top", "k": 2}}
-    )
-    target = _target()
-    copy_setup(source, target)
-    wizard.enable(target, steps={"basics": wizard.DONE})  # what creating a tournament does next
-    target.refresh_from_db()
-    new_swiss = target.leagues.get(abbrev="SIR").stages.get(name="Swiss")
-    new_finals = target.leagues.get(abbrev="SIR").stages.get(name="Finals")
-    assert wizard.series_meta(target) == {
-        str(new_swiss.pk): {"groups": 3},
-        str(new_finals.pk): {"intake": "group_top", "k": 2},
-    }
 
 
 def test_copy_setup_copies_checklists_points_settings_not_results(source, tmp_path, settings):

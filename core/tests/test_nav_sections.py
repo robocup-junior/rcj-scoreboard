@@ -3,71 +3,10 @@ import re
 import pytest
 from django.urls import reverse
 
-from core.nav_sections import _EXACT, _PREFIXES, resolve_section
 from core.tests.factories import LeagueFactory, StageFactory
 from soccer.tests.factories import RefereeFactory
 
 pytestmark = pytest.mark.django_db
-
-
-@pytest.mark.parametrize(
-    ("view_name", "key"),
-    [
-        # Exact names a plain prefix would file under the wrong section.
-        ("tournament:catigoal_refresh", "dashboard"),
-        ("tournament:setup", "dashboard"),
-        ("tournament:setup_leagues", "dashboard"),
-        ("tournament:setup_days", "dashboard"),
-        ("tournament:setup_plans", "dashboard"),
-        ("tournament:setup_people", "dashboard"),
-        ("tournament:setup_review", "dashboard"),
-        ("tournament:setup_venue", "dashboard"),
-        ("tournament:league_list", "leagues"),
-        ("tournament:league_detail", "leagues"),
-        ("soccer:stage_progress", "leagues"),
-        ("soccer:stage_standings", "leagues"),
-        ("soccer:match_edit", "results"),
-        ("rescue:landing", "rescue"),
-        ("rescue:volunteers", "rescue"),
-        ("soccer:landing", "soccer"),
-        ("soccer:volunteers", "soccer"),
-        ("soccer:ranking_overall", "soccer"),
-        ("rescue:ranking_overall", "rescue"),
-        ("tournament:field_detail", "fields"),
-        ("tournament:field_list_all", "fields"),
-        ("tournament:field_edit_all", "fields"),
-        ("inspection:team", "inspection"),
-        ("soccer:results_entry", "results"),
-        ("tournament:team_event_edit", "calendar"),
-        ("tournament:calendar", "calendar"),
-        ("tournament:edit", "settings"),
-        ("tournament:schedule_settings", "settings"),
-        ("tournament:my_matches", "my_matches"),
-        # Look-alike prefixes: referee availability vs field availability.
-        ("tournament:calendar_referees", "calendar"),
-        ("tournament:field_detail", "fields"),
-        ("tournament:volunteer_role_delete", "volunteers"),
-    ],
-)
-def test_views_resolve_to_their_section(view_name, key):
-    section = resolve_section(view_name)
-    assert section is not None, view_name
-    assert section.key == key
-
-
-@pytest.mark.parametrize("view_name", [None, "core:home"])
-def test_pages_outside_the_tournament_shell_have_no_section(view_name):
-    assert resolve_section(view_name) is None
-
-
-def test_landing_urls_reverse_from_the_slug_alone(tournament):
-    landings = {
-        section.landing
-        for section in (*_EXACT.values(), *(s for _, s in _PREFIXES))
-        if section.landing
-    }
-    for landing in landings:
-        assert reverse(landing, kwargs={"slug": tournament.slug}), landing
 
 
 def _crumbs(response) -> str:

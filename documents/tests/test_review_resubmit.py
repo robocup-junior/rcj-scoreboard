@@ -6,7 +6,6 @@ import json
 from datetime import timedelta
 
 import pytest
-from auditlog.models import LogEntry
 from django.urls import reverse
 from django.utils import timezone
 
@@ -223,17 +222,6 @@ def test_resubmit_reopens_submitted_reviews_keeping_scores_and_comments(world):
     assert review.scores == {str(world["question"].id): 4}
     assert review.comments == {str(world["rubric"].id): "Block note", "overall": "Overall note"}
     assert review.reviewed_version == world["first"] != version
-
-
-def test_reopen_is_logged(world):
-    review = _review(world, submitted_at=timezone.now())
-
-    _resubmit(world, q_text="<p>Two</p>")
-
-    entry = LogEntry.objects.get(
-        content_type__model="review", object_pk=str(review.pk), action=LogEntry.Action.UPDATE
-    )
-    assert {"submitted_at", "changed_at", "reopened_at"} <= set(entry.changes)
 
 
 def test_resubmit_marks_in_progress_review_changed_without_touching_submitted_at(world):

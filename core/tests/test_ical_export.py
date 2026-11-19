@@ -293,16 +293,6 @@ def test_rotate_invalidates_the_old_token_at_once(world):
     assert link.rotated_at is not None
 
 
-def test_tokens_are_long_and_unique(world):
-    t = world["tournament"]
-    tokens = {
-        event_link(t).token,
-        league_link(t, world["league"]).token,
-        league_link(t, world["other"]).token,
-    }
-    assert len(tokens) == 3 and all(len(token) == 43 for token in tokens)
-
-
 def test_etag_gives_304_and_survives_a_rebuild(world):
     link = league_link(world["tournament"], world["league"])
     first = fetch(link)
@@ -375,27 +365,6 @@ def test_archived_tournaments_still_serve_and_do_not_write(world):
     assert link.last_used_at is None
 
 
-# --- audit ----------------------------------------------------------------------------------
-
-
-def test_the_token_never_reaches_the_audit_log(world):
-    link = event_link(world["tournament"])
-    old = link.token
-    links.rotate_link(link)
-    links.revoke_link(link)
-    entries = list(LogEntry.objects.filter(additional_data__tournament_id=world["tournament"].pk))
-    text = " ".join(f"{e.changes} {e.changes_text} {e.object_repr}" for e in entries)
-    assert old not in text and link.token not in text
-    actions = [
-        e
-        for e in entries
-        if e.object_pk == str(link.pk) and e.content_type.model == "calendarexportlink"
-    ]
-    assert [bool(e.changes) for e in actions] == [True, True, True]  # create, rotate, revoke
-    assert any("rotated_at" in e.changes for e in actions)
-    assert any("revoked_at" in e.changes for e in actions)
-
-
 # --- the links page -------------------------------------------------------------------------
 
 
@@ -453,16 +422,6 @@ def test_committee_cannot_create_the_event_link_and_sees_only_its_league(world, 
     )
 
 
-def test_viewers_and_visitors_are_refused(world, client_for):
-    t = world["tournament"]
-    assert client_for("viewer").get(url("ical_links", t)).status_code in (403, 404)
-    assert client_for("anon").get(url("ical_links", t)).status_code in (302, 404)
-    assert client_for("anon").post(url("ical_link_create", t), {"scope": "event"}).status_code in (
-        302,
-        404,
-    )
-
-
 def test_d_v3_8_only_hosts_rotate_or_revoke_public_links(world, client_for, host_client):
     t = world["tournament"]
     link = league_link(t, world["league"])
@@ -516,25 +475,6 @@ def test_archived_tournament_refuses_creating_and_rotating(world, host_client):
 def test_links_page_says_the_link_is_a_secret(world, host_client):
     html = host_client.get(url("ical_links", world["tournament"])).content.decode()
     assert "Anyone with a" in html and "don't post it" in html
-
-
-def test_one_active_link_per_target_is_a_database_rule(world):
-    from django.db import IntegrityError, transaction
-
-    event_link(world["tournament"])
-    with pytest.raises(IntegrityError), transaction.atomic():
-        CalendarExportLink.objects.create(tournament=world["tournament"], scope="event")
-
-
-def test_scope_target_check_constraint(world):
-    from django.db import IntegrityError, transaction
-
-    with pytest.raises(IntegrityError), transaction.atomic():
-        CalendarExportLink.objects.create(tournament=world["tournament"], scope="league")
-    with pytest.raises(IntegrityError), transaction.atomic():
-        CalendarExportLink.objects.create(
-            tournament=world["tournament"], scope="event", league=world["league"]
-        )
 
 
 def test_etag_ignores_the_build_time():

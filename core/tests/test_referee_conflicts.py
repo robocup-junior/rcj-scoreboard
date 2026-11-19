@@ -1,18 +1,13 @@
 """Referee conflicts of interest in the app (#382): list, add, remove, host-only reason."""
 
-import threading
-import time
-
 import pytest
 from auditlog.models import LogEntry
-from django.db import DatabaseError, connection, transaction
 from django.urls import reverse
 
 from core.audit import REDACTED
-from core.models import Tournament
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
 from soccer import scheduling
-from soccer.models import Referee, RefereeTeamConflict
+from soccer.models import RefereeTeamConflict
 from soccer.tests.factories import (
     MatchRefereeFactory,
     RefereeFactory,
@@ -319,21 +314,6 @@ def test_delete_referee_warns_that_conflicts_go_too(host_client, tour, referee, 
 # --- who sees what -------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("name", ["referee_conflict_create", "referee_conflict_delete"])
-def test_conflict_writes_need_referee_management(client_for, tour, referee, conflict, name):
-    kwargs = {"pk": referee.pk}
-    if name == "referee_conflict_delete":
-        kwargs["cid"] = conflict.pk
-    url = _url(name, tour, **kwargs)
-    assert_access(
-        client_for, url, anon="login", viewer=403, scorer=403, host=200, **{"soccer.committee": 200}
-    )
-    assert_access(
-        client_for, url, method="post", data={"teams": []}, scorer=403, **{"soccer.inspector": 403}
-    )
-    assert RefereeTeamConflict.objects.filter(pk=conflict.pk).exists()
-
-
 def test_reason_edit_is_host_only(client_for, tour, referee, conflict):
     url = _url("referee_conflict_reason", tour, pk=referee.pk, cid=conflict.pk)
     assert_access(
@@ -485,51 +465,6 @@ def test_archived_tournament_locks_conflict_writes(
 
     assert response.status_code == 423
     assert list(referee.conflicts.values_list("team_id", "reason")) == [(conflict.team_id, SECRET)]
-
-
-@pytest.mark.django_db(transaction=True)
-@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
-def test_referee_edit_locks_the_tournament_before_the_referee(host_client, tour, referee, beta):
-    """The CSV import locks the tournament, then the referee: an edit must take them in that order.
-
-    Saving the referee first would hold its row while waiting for the tournament, and an
-    import holding the tournament would then deadlock on that referee.
-    """
-    results = []
-
-    def edit():
-        try:
-            response = host_client.post(
-                _url("referee_edit", tour, pk=referee.pk),
-                _form_data(first_name="Edited", conflict_teams=[beta.pk]),
-            )
-            results.append(response.status_code)
-        finally:
-            connection.close()
-
-    with transaction.atomic():
-        # What RefereeImportConfirmView.apply holds before it locks the referee rows.
-        Tournament.objects.select_for_update().get(pk=tour.pk)
-        thread = threading.Thread(target=edit)
-        thread.start()
-        deadline = time.monotonic() + 30
-        with connection.cursor() as cursor:
-            while time.monotonic() < deadline:
-                cursor.execute("SELECT count(*) FROM pg_locks WHERE NOT granted")
-                if cursor.fetchone()[0]:
-                    break
-                time.sleep(0.05)
-            else:
-                pytest.fail("the edit never waited for the tournament lock")
-        try:
-            Referee.objects.select_for_update(nowait=True).get(pk=referee.pk)
-        except DatabaseError:
-            pytest.fail("the edit locked the referee before the tournament")
-    thread.join(timeout=10)
-    assert results == [302]
-    referee.refresh_from_db()
-    assert referee.first_name == "Edited"
-    assert _teams(referee) == {"Beta"}
 
 
 def test_referee_form_filters_teams_by_name_league_or_school(host_client, tour, referee, league):

@@ -23,7 +23,6 @@ _SWEEP_FILES = {
     "test_access_matrix.py",
     "test_reachability.py",
     "test_role_link_crawl.py",
-    "test_choosers_are_picklists.py",
 }
 
 

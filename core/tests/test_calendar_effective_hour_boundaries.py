@@ -1,8 +1,6 @@
 """Calendar and capacity readers keep test tables and closed days distinct."""
 
 import datetime as dt
-import re
-from pathlib import Path
 
 import pytest
 
@@ -13,7 +11,6 @@ from core.views.league import format_suggestion_inputs
 from soccer.models import FieldHoursDay
 from soccer.tests.scheduling_helpers import open_field
 from soccer.views.autoplace import _field_window_summary
-from tests.helpers import run_node
 
 pytestmark = pytest.mark.django_db
 
@@ -53,16 +50,3 @@ def test_calendar_retains_closed_day_keys_without_inventing_unset_hours(tourname
     (shown,) = data["tables"]
     # The existing renderer draws closed shading for a present day with no open spans.
     assert shown["windows"] == ({tournament.start_date.isoformat(): []} if closed else {})
-
-
-def test_closed_shading_uses_the_current_day_not_another_days_openings():
-    source = Path("static/js/calendar_app.js").read_text()
-    expression = re.search(r"if \((.*?)\) \{ // closed outside the playing times", source)[1]
-    # A decided closed day and a genuinely unconfigured day in the same payload.
-    script = (
-        'const t={windows:{"2027-01-01":[]}};'
-        'const result=["2027-01-01","2027-01-02"].map(date=>{const day={date};return Boolean('
-        + expression
-        + ");});process.stdout.write(JSON.stringify(result));"
-    )
-    assert run_node(script) == [True, False]

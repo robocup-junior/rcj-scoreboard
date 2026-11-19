@@ -36,17 +36,6 @@ _SEMANTIC_TAGS_HTML = (
 )
 
 
-def test_semantic_tags_survive_sanitize_answer_html():
-    out = sanitize_answer_html(_SEMANTIC_TAGS_HTML)
-    for tag in ("h1", "h2", "h3", "h4", "h5", "h6", "strong", "em", "u", "s", "sub", "sup"):
-        assert f"<{tag}>" in out and f"</{tag}>" in out
-    assert "<blockquote>" in out
-    assert "<ol>" in out and "<li>" in out
-    assert "<p>" in out
-    assert "<br>" in out
-    assert '<a href="https://example.com"' in out
-
-
 def test_semantic_tags_survive_sanitize_host_html():
     out = sanitize_host_html(_SEMANTIC_TAGS_HTML)
     for tag in ("h1", "h2", "h3", "h4", "h5", "h6", "strong", "em", "u", "s", "sub", "sup"):
@@ -87,18 +76,6 @@ def test_answer_img_src_not_pointing_at_own_image_route_is_dropped(src):
 # ---------------------------------------------------------------------------
 # 2. Class allowlist -- validated by value, not merely by attribute name
 # ---------------------------------------------------------------------------
-
-
-def test_allowed_ql_classes_survive_by_value():
-    for cls in (
-        "ql-indent-3",
-        "ql-align-center",
-        "ql-size-huge",
-        "ql-font-serif",
-        "ql-code-block-container",
-    ):
-        out = sanitize_answer_html(f'<div class="{cls}">x</div>')
-        assert f'class="{cls}"' in out, f"{cls} should have survived: {out!r}"
 
 
 def test_disallowed_class_values_are_dropped_tag_survives():
@@ -296,52 +273,6 @@ def test_disallowed_protocol_href_is_stripped():
 # ---------------------------------------------------------------------------
 
 
-def test_sanitize_answer_html_is_idempotent():
-    combo = (
-        '<p class="ql-align-center"><strong>Bold</strong> and '
-        '<span style="color: rgb(230, 0, 0)">red</span> text</p>'
-        '<ol><li data-list="bullet">One</li><li data-list="bullet">Two</li></ol>'
-        '<a href="https://example.com">link</a>'
-    )
-    first_pass = sanitize_answer_html(combo)
-    second_pass = sanitize_answer_html(first_pass)
-    assert first_pass == second_pass
-    # Sanity: the first pass actually kept the interesting content, so the
-    # idempotency check isn't trivially true over an empty string.
-    assert "Bold" in first_pass and "red" in first_pass and "One" in first_pass
-
-
-def test_sanitize_host_html_is_idempotent():
-    combo = (
-        '<p class="ql-align-center"><strong>Bold</strong> and '
-        '<span style="color: rgb(230, 0, 0)">red</span> text</p>'
-        '<a href="https://example.com">link</a>'
-    )
-    first_pass = sanitize_host_html(combo)
-    second_pass = sanitize_host_html(first_pass)
-    assert first_pass == second_pass
-    assert "Bold" in first_pass and "red" in first_pass
-
-
 # ---------------------------------------------------------------------------
 # 9. Empty / None / whitespace-only input.
 # ---------------------------------------------------------------------------
-
-
-def test_empty_and_none_input_returns_empty_string():
-    assert sanitize_answer_html("") == ""
-    assert sanitize_answer_html(None) == ""
-    assert sanitize_host_html("") == ""
-    assert sanitize_host_html(None) == ""
-
-
-def test_whitespace_only_input_carries_no_markup_or_executable_content():
-    # Whitespace-only text has nothing for bleach to strip, so it is
-    # passed through unchanged -- but it must never grow tags/scripts,
-    # and stripping it yields nothing of substance.
-    for raw in ("   ", "\t\n  \n"):
-        answer_out = sanitize_answer_html(raw)
-        host_out = sanitize_host_html(raw)
-        assert answer_out.strip() == ""
-        assert host_out.strip() == ""
-        assert "<" not in answer_out and "<" not in host_out

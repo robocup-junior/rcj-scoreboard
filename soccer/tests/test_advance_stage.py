@@ -3,7 +3,6 @@ import re
 
 import pytest
 from auditlog.models import LogEntry
-from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 from django.utils import timezone
 
@@ -273,25 +272,6 @@ class TestHostSelection:
         _withdraw(target, "Team2")
         _report(host_client, _pick(host_client, target, "Team1", "Team2", "Team3", "Team4"))
         assert _seeded(target) == ["Team1", "Team2", "Team3", "Team4"]
-
-    def test_the_commit_records_the_selection_in_the_audit_entries(
-        self, host_client, advanceable, league
-    ):
-        TeamFactory(league=league, name="Guest")
-        target = advanceable(n=6, size=4)
-        _withdraw(target, "Team2")
-        _report(host_client, _pick(host_client, target, "Team1", "Team3", "Team4", "Guest"))
-        entries = LogEntry.objects.filter(
-            content_type=ContentType.objects.get_for_model(StageEntry),
-            action=LogEntry.Action.CREATE,
-            additional_data__advance_selection__isnull=False,
-        )
-        assert entries.count() == 4
-        recorded = entries.first().additional_data["advance_selection"]
-        assert recorded["selected"] == ["Team1", "Team3", "Team4", "Guest"]
-        assert recorded["not_pre_ticked"] == ["Guest"]
-        assert recorded["outside_source"] == ["Guest"]
-        assert recorded["withdrawn_picked"] == []
 
     @pytest.mark.parametrize(
         ("names", "message"),

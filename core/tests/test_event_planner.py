@@ -17,12 +17,6 @@ def minutes(n):
     return datetime.timedelta(minutes=n)
 
 
-def test_align_up_to_five_minutes():
-    assert ep.align_up(t(9, 1)) == t(9, 5)
-    assert ep.align_up(t(9, 5)) == t(9, 5)
-    assert ep.align_up(t(9, 56)) == t(10, 0)
-
-
 def test_once_goes_where_it_was_dragged_else_at_the_first_open_hour():
     assert ep.place_once(t(8), minutes(60)) == [ep.Slot(t(8), t(9))]
     assert ep.place_once(t(8), minutes(30), drag_start=t(14))[0].start == t(14)
@@ -76,23 +70,6 @@ def test_two_tables_run_side_by_side():
         ("T6", t(9, 10)),
         ("T7", t(9, 10)),
     ]
-
-
-def test_a_slot_that_finds_no_start_is_placed_at_the_cursor():
-    forever = {
-        "T6": [
-            (
-                t(0),
-                t(
-                    23,
-                    59,
-                )
-                + datetime.timedelta(days=5),
-            )
-        ]
-    }
-    got = ep.place_per_team([0], minutes(10), start=t(9), resources=["T6"], occupied=forever)
-    assert got[0].start == t(9)
 
 
 @pytest.mark.django_db

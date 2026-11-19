@@ -293,23 +293,6 @@ def test_save_as_the_saved_text_writes_the_purpose_row_back(world):
 # -- the shared audience tree (P-M15b) --------------------------------------------------------
 
 
-def test_compose_renders_the_same_tree_markup_as_the_event_form(world):
-    compose = world.c.get(_url(world)).content.decode()
-    event = world.c.get(
-        reverse("tournament:team_event_create", kwargs={"slug": world.t.slug})
-    ).content.decode()
-    for marker in ("data-audience-tree", 'data-mode="full"', "data-aud-live", "data-aud-people"):
-        assert marker in compose and marker in event, marker
-    # The old compose-only tree and its hidden JSON field are gone.
-    assert 'id="audience-tree"' not in compose and 'id="audience-json"' not in compose
-
-
-def test_the_old_tree_helper_is_gone():
-    import core.mail_recipients as module
-
-    assert not hasattr(module, "audience_tree")
-
-
 def test_a_draft_saved_before_the_swap_opens_with_the_same_ticks(world):
     # What the old script compiled: sections with an empty teams list and people, no keys of
     # the shared shape (everyone, disciplines).

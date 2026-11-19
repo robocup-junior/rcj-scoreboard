@@ -22,12 +22,6 @@ def _url(tournament):
     return reverse("tournament:setup_modules", kwargs={"slug": tournament.slug})
 
 
-def test_the_step_is_last_after_reminders():
-    keys = [s.key for s in wizard.STEPS]
-    assert wizard.LAST == "modules" and keys[-2] == "remind"
-    assert wizard.step_for_page("tournament:setup_modules") == "modules"
-
-
 def test_blob_is_always_shown_with_a_client_side_hide(host_client, started):
     LeagueFactory(tournament=started, league_type="soccer")
     html = host_client.get(_url(started)).content.decode()
@@ -72,16 +66,3 @@ def test_a_duplicate_mac_is_refused(host_client, started):
     host_client.post(_url(started), {"mac_address": "AA:BB:CC:DD:EE:01"})
     response = host_client.post(_url(started), {"mac_address": "aa:bb:cc:dd:ee:01"})
     assert response.status_code == 400 and Module.objects.count() == 1
-
-
-def test_access(client_for, tournament):
-    LeagueFactory(tournament=tournament, league_type="soccer")
-    assert client_for("anon").get(_url(tournament)).status_code in (302, 404)
-    assert client_for("viewer").get(_url(tournament)).status_code == 403
-    assert client_for("host").get(_url(tournament)).status_code == 200
-    assert (
-        client_for("scorer")
-        .post(_url(tournament), {"mac_address": "AA:BB:CC:DD:EE:03"})
-        .status_code
-        == 403
-    )

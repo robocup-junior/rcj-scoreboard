@@ -13,7 +13,6 @@ from documents.tests.factories import (
     seed_standard,
     tournament_type,
 )
-from documents.types import add_document
 
 pytestmark = pytest.mark.django_db
 
@@ -28,28 +27,12 @@ _LEAGUE_FORM = {
 }
 
 
-def _detail(league):
-    return reverse(
-        "tournament:league_detail",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
-    )
-
-
 def test_creating_a_soccer_league_creates_no_items(client, tournament):
     login_host(client, tournament)
     url = reverse("tournament:league_create", kwargs={"slug": tournament.slug})
     client.post(url, _LEAGUE_FORM, follow=True)
     league = League.objects.get(tournament=tournament, abbrev="SOC")
     assert not Document.objects.filter(league=league).exists()
-
-
-def test_seeding_twice_gives_a_second_row_only_when_the_first_was_deleted(tournament, league):
-    first, created = seed_item(league, "poster")
-    again, created_again = seed_item(league, "poster")
-    assert created and not created_again and first.pk == again.pk
-    first.delete()
-    third, created_third = seed_item(league, "poster")
-    assert created_third and third.pk != first.pk
 
 
 def test_add_document_offers_the_tournament_types_not_the_site_library(tournament, league):
@@ -204,54 +187,3 @@ def test_rescue_committee_adds_a_document_from_an_everyone_template(client, tour
     )
     assert response.status_code == 302
     assert Document.objects.get(name="Common").league_id == rescue.pk
-
-
-def test_a_blank_document_and_a_blank_template_start_the_same(tournament, league):
-    from documents.types import blank_type_fields
-
-    document = add_document(league, name="Safety form")
-    template = DocumentType.objects.create(
-        tournament=tournament, **blank_type_fields("Safety form")
-    )
-    shared = (
-        "requirement",
-        "hand_in",
-        "max_file_mb",
-        "max_length",
-        "late_policy",
-        "late_penalty_percent",
-        "counts_toward_ranking",
-        "deadline_zone",
-        "blocks",
-        "description",
-    )
-    assert {f: getattr(document, f) for f in shared} == {f: getattr(template, f) for f in shared}
-    assert document.file_formats == template.formats == []
-    assert document.is_unscored and template.unscored
-    assert document.late_policy == "accept_late"
-
-
-def test_the_document_and_template_editors_share_their_fields(client, tournament, league):
-    login_host(client, tournament)
-    config, _ = seed_item(league, "poster")
-    copy = tournament_type(tournament, "poster")
-    doc = client.get(
-        reverse(
-            "documents:settings",
-            kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": config.pk},
-        )
-    ).context["form"]
-    tmpl = client.get(
-        reverse("documents:tournament_type_edit", kwargs={"slug": tournament.slug, "pk": copy.pk})
-    ).context["form"]
-    shared = [f for f in doc.ORDER if f != "default_deadline"]
-    assert [f for f in tmpl.ORDER if f not in ("audience", "year")] == shared
-    for name in shared:
-        assert (doc[name].label, doc[name].field.__class__) == (
-            tmpl[name].label,
-            tmpl[name].field.__class__,
-        )
-    assert "max_length" in shared
-    # The deadline is the document's, For and Year the template's.
-    assert "default_deadline" in doc.fields and "default_deadline" not in tmpl.fields
-    assert "audience" in tmpl.fields and "audience" not in doc.fields

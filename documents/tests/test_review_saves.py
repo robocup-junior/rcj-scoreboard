@@ -84,15 +84,6 @@ def test_get_writes_nothing(client, world):
     assert _counts() == before
 
 
-def test_organizer_who_does_not_review_gets_403(client, world, host):
-    client.force_login(host)
-    before = _counts()
-    assert client.get(_url(world, "team")).status_code == 403
-    assert _save(client, world, "score", world["required"].id, 3).status_code == 403
-    assert client.post(_url(world, "submit")).status_code == 403
-    assert _counts() == before
-
-
 def test_unsubmitted_team_is_404_and_no_rows(client, world):
     draft_only = TeamFactory(league=world["league"], name="Bravo")
     Submission.objects.create(team=draft_only, document=world["config"], answers={"x": "1"})

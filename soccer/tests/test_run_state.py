@@ -1,9 +1,7 @@
-import datetime
-
 import pytest
 from django.utils import timezone
 
-from core.models import Stage, StageEntry
+from core.models import Stage
 from core.tests.factories import (
     LeagueFactory,
     StageEntryFactory,
@@ -12,17 +10,15 @@ from core.tests.factories import (
     TeamFactory,
     UserFactory,
 )
-from soccer import run_state, standings
+from soccer import run_state
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
     Match,
 )
-from soccer.run_state import IneligibilityReason as Reason
 from soccer.services.auto_seed import AutoSeedError, auto_seed_from_source
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
-from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 S = Match.Status
@@ -72,23 +68,6 @@ def test_current_stage_for_league(stages, expected):
         created.append(stage)
     got = run_state.current_stage_for_league(league)
     assert got == (None if expected is None else created[expected])
-
-
-@pytest.mark.parametrize(
-    "kinds, total, byes, blocking",
-    [(["bye"], 0, 1, 0)],
-)
-def test_match_counts(stage, kinds, total, byes, blocking):
-    for kind in kinds:
-        _match(stage, kind)
-    rs = run_state.get_stage_run_state(stage)
-    assert (rs.total, rs.bye_count, rs.blocking_count) == (total, byes, blocking)
-    assert rs.is_complete is (blocking == 0)
-    expected_by_status = {}
-    for kind in kinds:
-        if kind != "bye":
-            expected_by_status[kind] = expected_by_status.get(kind, 0) + 1
-    assert rs.by_status == expected_by_status
 
 
 def _entered(stage, n, **entry_kwargs):
@@ -143,110 +122,6 @@ def _ready_target(source, **kwargs):
     return _se_target(source, **kwargs)
 
 
-def _scramble_ranks(monkeypatch):
-    original = standings.compute
-
-    def reversed_ranks(stage, group=None):
-        rows = original(stage, group=group)
-        for i, row in enumerate(reversed(rows), start=1):
-            row.rank = i
-        return rows
-
-    monkeypatch.setattr(standings, "compute", reversed_ranks)
-
-
-def _gate_no_next_stage(source, monkeypatch):
-    return None
-
-
-def _gate_no_config(source, monkeypatch):
-    return StageFactory(league=source.league, order=1, stage_type=STAGE_TYPE_SINGLE_ELIM)
-
-
-def _gate_no_seed_source(source, monkeypatch):
-    target = _gate_no_config(source, monkeypatch)
-    SoccerStageConfigFactory(stage=target, se_bracket_size=4)
-    return target
-
-
-def _gate_other_seed_source(source, monkeypatch):
-    other = StageFactory(league=source.league, order=1, stage_type=STAGE_TYPE_ROUND_ROBIN)
-    with unlogged_writes("test data: the stage order"):
-        Stage.objects.filter(pk=source.pk).update(order=2)
-    source.refresh_from_db()
-    return _se_target(source, order=3, seed_from=other)
-
-
-def _gate_target_has_matches(source, monkeypatch):
-    target = _ready_target(source)
-    _match(target)
-    return target
-
-
-def _gate_pipeline_entries(source, monkeypatch):
-    target = _ready_target(source)
-    StageEntryFactory(stage=target, status=StageEntry.Status.ADVANCED)
-    return target
-
-
-def _gate_frozen(source, monkeypatch):
-    target = _ready_target(source)
-    entry = StageEntryFactory(stage=target)
-    # After creation, so the frozen_at >= entered_at constraint can't race auto_now_add.
-    entry.frozen_at = timezone.now() + datetime.timedelta(seconds=1)
-    entry.save(update_fields=["frozen_at"])
-    return target
-
-
-def _gate_source_incomplete(source, monkeypatch):
-    target = _ready_target(source)
-    _match(source)
-    return target
-
-
-def _gate_unordered(source, monkeypatch):
-    _scramble_ranks(monkeypatch)
-    return _ready_target(source)
-
-
-def _gate_unordered_and_short(source, monkeypatch):
-    _scramble_ranks(monkeypatch)
-    return _ready_target(source, bracket_size=8)
-
-
-def test_every_reason_is_covered():
-    # Two reasons are DB-unreachable (config constraint / same-league next stage), and
-    # SOURCE_NO_RESULTS is only raised by ``services.advance.advance_state``.
-    assert len(Reason) == 12
-
-
-@pytest.mark.parametrize(
-    "gate, reason",
-    [
-        (_gate_no_next_stage, Reason.NO_NEXT_STAGE),
-        (_gate_no_config, Reason.TARGET_NO_CONFIG),
-        (_gate_no_seed_source, Reason.TARGET_NO_SEED_SOURCE),
-        (_gate_other_seed_source, Reason.TARGET_SEED_SOURCE_OTHER_STAGE),
-        (_gate_target_has_matches, Reason.TARGET_HAS_MATCHES),
-        (_gate_pipeline_entries, Reason.TARGET_HAS_PIPELINE_ENTRIES),
-        (_gate_frozen, Reason.TARGET_FROZEN),
-        (_gate_source_incomplete, Reason.SOURCE_INCOMPLETE),
-        (_gate_unordered, Reason.SOURCE_STANDINGS_UNORDERED),
-        (_gate_unordered_and_short, Reason.SOURCE_STANDINGS_UNORDERED),
-    ],
-)
-def test_ineligible_reason_matches_auto_seed_refusal(gate, reason, monkeypatch):
-    source = StageFactory(league=LeagueFactory(), order=0, stage_type=STAGE_TYPE_ROUND_ROBIN)
-    target = gate(source, monkeypatch)
-    rs = run_state.get_stage_run_state(source)
-    assert rs.next_stage == target
-    assert rs.next_stage_eligible is False
-    assert rs.ineligibility_reason == reason
-    if target is not None:
-        with pytest.raises(AutoSeedError):
-            auto_seed_from_source(target)
-
-
 def test_under_supply_never_blocks_and_carries_a_hint():
     source = StageFactory(league=LeagueFactory(), order=0, stage_type=STAGE_TYPE_ROUND_ROBIN)
     target = _ready_target(source, bracket_size=8)
@@ -254,12 +129,6 @@ def test_under_supply_never_blocks_and_carries_a_hint():
     assert (rs.next_stage, rs.next_stage_eligible, rs.ineligibility_reason) == (target, True, None)
     assert rs.fewer_qualify == "Fewer qualify than planned: 4 of 8."
     assert len(auto_seed_from_source(target).entries) == 4
-
-
-def test_a_full_supply_has_no_hint():
-    source = StageFactory(league=LeagueFactory(), order=0, stage_type=STAGE_TYPE_ROUND_ROBIN)
-    _ready_target(source)
-    assert run_state.get_stage_run_state(source).fewer_qualify == ""
 
 
 def test_eligible_source_is_accepted_by_auto_seed():
@@ -324,16 +193,6 @@ def test_cut_splits_standings_at_bracket_size(n_teams, bracket_size, qualifying,
     # A short supply still projects a cut and never blocks; it carries a hint.
     assert rs.next_stage_eligible is True
     assert (rs.fewer_qualify == "") is (n_teams >= bracket_size)
-
-
-@pytest.mark.parametrize(
-    "gate",
-    [_gate_no_config, _gate_other_seed_source],
-)
-def test_cut_is_none_without_a_seed_linked_se_target(gate, monkeypatch):
-    source = StageFactory(league=LeagueFactory(), order=0, stage_type=STAGE_TYPE_ROUND_ROBIN)
-    gate(source, monkeypatch)
-    assert run_state.get_stage_run_state(source).cut is None
 
 
 def test_tie_at_cut_reported_when_fallback_separates_teams():

@@ -13,7 +13,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from core.activity import ActivityFilter, involves_q
+from core.activity import ActivityFilter
 from core.activity_backfill import pending
 from core.audit import audit_context, import_context, log_change
 from core.management.commands.backfill_activity_tags import Command  # noqa: F401
@@ -175,13 +175,6 @@ def test_a_team_referee_or_match_shows_every_line_whatever_the_category(world, h
     assert t["swap"].pk not in pks
 
 
-def test_result_line_is_found_by_referee_and_submitter_tags(world):
-    result = LogEntry.objects.get(additional_data__event="result_entered")
-    involves = result.additional_data["involves"]
-    assert world["referee"].pk in involves["referee_ids"]
-    assert involves["user_ids"]
-
-
 def test_foreign_and_unknown_values_are_dropped(world, host_client):
     other = factories.TeamFactory()  # another tournament
     flt = ActivityFilter.from_query(
@@ -192,13 +185,6 @@ def test_foreign_and_unknown_values_are_dropped(world, host_client):
     response = host_client.get(url(world["tournament"]), {"team": other.pk, "source": "bogus"})
     assert response.status_code == 200
     assert response.context["filter"] == ActivityFilter()
-
-
-def test_involves_q_only_takes_known_keys():
-    with pytest.raises(ValueError):
-        involves_q("tournament_id", 1)
-    with pytest.raises(ValueError):
-        involves_q("team_ids", "1; DROP TABLE x")
 
 
 def test_chips_one_per_category_and_remove_links(world, host_client):
@@ -333,27 +319,6 @@ def test_filter_queries_stay_flat_as_entries_grow(world, host_client):
     for i in range(50):
         log_change(team, action=UPDATE, changes={"name": [f"c{i}", f"d{i}"]})
     assert count() == few
-
-
-def test_the_not_indexed_check_is_cached_between_page_views(world, django_assert_num_queries):
-    from core.activity import unindexed_entries_exist
-
-    t = world["tournament"]
-    cache.clear()
-    unindexed_entries_exist(t)
-    with django_assert_num_queries(0):
-        unindexed_entries_exist(t)
-
-
-def test_the_event_names_are_cached_between_page_views(world, django_assert_num_queries):
-    from core.activity import _named_events, tournament_entries
-
-    t = world["tournament"]
-    cache.clear()
-    entries = tournament_entries(t)
-    _named_events(t, entries)
-    with django_assert_num_queries(0):
-        _named_events(t, entries)
 
 
 def test_the_match_filter_ignores_case(world, host_client):

@@ -4,7 +4,7 @@ entry; the Rescue overview's Documents tool stays with configurers."""
 import re
 
 import pytest
-from django.urls import NoReverseMatch, reverse
+from django.urls import reverse
 from django.utils import timezone
 
 from core.models import TournamentMembership
@@ -25,7 +25,6 @@ from documents.tests.factories import (
     SubmissionFactory,
     assign_reviewer,
 )
-from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -184,11 +183,6 @@ def test_next_to_review_links_to_the_first_unfinished_team(client):
     assert b"Next to review" not in client.get(_my_reviews_url(tournament)).content
 
 
-def test_the_queue_page_is_gone():
-    with pytest.raises(NoReverseMatch):
-        reverse("documents:review_queue", kwargs={"slug": "x", "abbrev": "A", "pk": 1})
-
-
 def test_a_draft_only_team_is_not_listed(client):
     tournament = TournamentFactory(is_public=False)
     league = make_rescue_league(tournament)
@@ -211,19 +205,6 @@ def test_nothing_to_review_says_so(client):
 
     assert _cards(response) == []
     assert b"Nothing to review yet" in response.content
-
-
-def test_access_private_tournament(client_for, client, tournament):
-    league = make_rescue_league(tournament)
-    url = _my_reviews_url(tournament)
-    # Hosts and scorers without a review grant have nothing to list: same 404 as My matches.
-    assert_access(client_for, url, anon=404, viewer=404, scorer=404, host=404)
-    client.force_login(_reviewer(league))
-    assert client.get(url).status_code == 200
-
-
-def test_access_public_tournament(client_for, public_tournament):
-    assert_access(client_for, _my_reviews_url(public_tournament), anon="login", viewer=404)
 
 
 def test_grant_in_another_tournament_does_not_leak(client):

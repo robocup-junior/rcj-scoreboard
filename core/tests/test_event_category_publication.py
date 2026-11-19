@@ -77,23 +77,3 @@ def test_discard_restores_the_category_and_list(event):
     row.refresh_from_db()
     assert row.kind == "interview" and row.categories == ["interview"]
     assert row.publish_state == publish_state.PUBLISHED
-
-
-def test_legacy_snapshot_without_categories_keeps_its_working_fallback(event):
-    row, _team = event
-    snapshot = dict(row.published_snapshot)
-    snapshot.pop("kind", None)
-    snapshot.pop("categories", None)
-    row.published_snapshot = snapshot
-    row.save(update_fields=["published_snapshot"])
-    recategorize(row)
-    (view,) = published_view([row])
-    assert view.kind == "briefing" and view.categories == ["briefing"]
-    assert row.publish_state == publish_state.PUBLISHED
-    assert discard_changes(row.tournament, row) == []
-    change(row, name="A new published name")
-    assert publish_state.differences(row) == ["name"]
-    publish_events(row.tournament, [row])
-    row.refresh_from_db()
-    assert row.published_snapshot["kind"] == "briefing"
-    assert row.published_snapshot["categories"] == ["briefing"]

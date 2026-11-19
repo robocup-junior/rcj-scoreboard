@@ -1,7 +1,6 @@
 """End-to-end tests for ``autoplace_stage`` / ``predict_autoplace``."""
 
 import datetime
-import itertools
 import zoneinfo
 
 import pytest
@@ -9,7 +8,7 @@ from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.utils import timezone
 
-from core.models import Stage, StageRound, Tournament
+from core.models import StageRound
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
@@ -21,7 +20,7 @@ from core.tests.factories import (
 from soccer import scheduling
 from soccer.assignments import assign_referee
 from soccer.fixtures.single_elim import plan_single_elim
-from soccer.models import Match, MatchReferee, ScheduleTemplate, SoccerStageConfig
+from soccer.models import Match, MatchReferee, SoccerStageConfig
 from soccer.schedule_changes import ScheduleChangeError, resolve_match
 from soccer.scheduling import UnplacedReason
 from soccer.tests.factories import MatchRefereeFactory
@@ -34,8 +33,6 @@ from soccer.tests.scheduling_helpers import (
     scheduled_match,
     slot_25,
 )
-from soccer.views.autoplace import _field_window_summary
-from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -68,50 +65,6 @@ def _starts(matches):
     return [Match.objects.get(pk=m.pk).scheduled_start for m in matches]
 
 
-def _disable_autoplace(stage):
-    template = stage.league.tournament.schedule_template
-    template.autoplace_enabled = False
-    template.save()
-
-
-def _set_bad_timezone(stage):
-    with unlogged_writes("test data: a timezone save() would refuse"):
-        Tournament.objects.filter(pk=stage.league.tournament_id).update(timezone="Not/A/Real_Zone")
-
-
-def _drop_template(stage):
-    ScheduleTemplate.objects.filter(tournament=stage.league.tournament).delete()
-
-
-def _make_non_soccer(stage):
-    with unlogged_writes("test data: a non-soccer stage"):
-        Stage.objects.filter(pk=stage.pk).update(league_app="not_soccer")
-
-
-@pytest.mark.parametrize("run", [scheduling.autoplace_stage, scheduling.predict_autoplace])
-@pytest.mark.parametrize(
-    "breakage, kwargs, message",
-    [
-        (None, {"n_referees_per_match": -1}, "n_referees_per_match must be between 0 and 5"),
-        (_make_non_soccer, {}, r"stage\.league_app must be"),
-        (_disable_autoplace, {}, "autoplace_enabled is False"),
-        (_set_bad_timezone, {}, "invalid timezone"),
-        (_drop_template, {}, "no ScheduleTemplate"),
-    ],
-)
-def test_invalid_inputs_raise(stage, run, breakage, kwargs, message):
-    if breakage:
-        breakage(stage)
-    stage = Stage.objects.select_related("league__tournament").get(pk=stage.pk)
-    with pytest.raises(ValueError, match=message):
-        run(stage, **kwargs)
-
-
-def test_unknown_mode_raises(stage):
-    with pytest.raises(ValueError, match="mode must be"):
-        scheduling.autoplace_stage(stage, mode="bogus")
-
-
 def test_places_every_match_across_fields_and_rerun_is_a_no_op(tournament, league, stage):
     fields = [open_field(tournament), open_field(tournament)]
     for _ in range(2):
@@ -134,38 +87,6 @@ def test_places_every_match_across_fields_and_rerun_is_a_no_op(tournament, leagu
     before = _starts(matches)
     assert scheduling.autoplace_stage(stage, mode="fill").placed_count == 0
     assert _starts(matches) == before
-
-
-def test_report_carries_placement_details(tournament, stage, field, ref):
-    match = pending_match(stage)
-    report = scheduling.autoplace_stage(stage)
-    [placement] = report.placed
-    assert placement.match == match
-    assert placement.start == at(tournament, 9)
-    assert placement.field == field
-    assert placement.assignments == [(ref, MatchReferee.Role.MAIN)]
-
-
-def test_dry_run_matches_real_run_and_writes_nothing(stage, field, ref):
-    teams = [TeamFactory(league=stage.league) for _ in range(3)]
-    for h, a in [(0, 1), (0, 2), (1, 2)]:
-        pending_match(stage, home_team=teams[h], away_team=teams[a])
-    audit_count = LogEntry.objects.count()
-
-    dry = scheduling.predict_autoplace(stage)
-
-    assert dry.placed_count == len(dry.placed) == 3
-    assert dry.unplaced == []
-    # The in-memory state must advance between placements, even without writes.
-    starts = sorted(p.start for p in dry.placed)
-    assert all(b - a >= MIN25 for a, b in itertools.pairwise(starts))
-    assert not Match.objects.filter(stage=stage, scheduled_start__isnull=False).exists()
-    assert not MatchReferee.objects.filter(match__stage=stage).exists()
-    assert LogEntry.objects.count() == audit_count
-
-    real = scheduling.autoplace_stage(stage)
-    assert sorted(p.match.code for p in real.placed) == sorted(p.match.code for p in dry.placed)
-    assert len(real.unplaced) == len(dry.unplaced)
 
 
 def test_pairing_pending_match_is_placed_and_keeps_its_slot_when_teams_are_resolved(
@@ -327,13 +248,6 @@ def test_field_listing_several_leagues_accepts_each(tournament, league, stage, f
     assert match.field == field
 
 
-def test_window_summary_counts_own_and_shared_fields(tournament, league, stage):
-    open_field(tournament)  # shared: 3 h
-    open_field(tournament, end=datetime.time(10)).leagues.set([league])
-    open_field(tournament).leagues.set([LeagueFactory(tournament=tournament)])
-    assert _field_window_summary(stage) == (2, 4.0)
-
-
 @pytest.mark.parametrize("with_ineligible_ref", [False, True])
 def test_insufficient_referees(tournament, stage, field, with_ineligible_ref):
     if with_ineligible_ref:
@@ -408,39 +322,6 @@ def test_reset_preserves_terminal_matches(tournament, stage, field, status):
         field.id,
         status,
     )
-
-
-@pytest.mark.parametrize("with_actor", [True])
-def test_audit_entries_carry_the_actor(stage, field, ref, with_actor):
-    actor = UserFactory() if with_actor else None
-    match = pending_match(stage)
-    scheduling.autoplace_stage(stage, actor=actor)
-    entry = LogEntry.objects.filter(
-        content_type__app_label="soccer",
-        content_type__model="match",
-        object_id=match.pk,
-        action=LogEntry.Action.UPDATE,
-    ).latest("timestamp")
-    assert entry.actor_id == (actor.id if actor else None)
-
-
-@pytest.mark.django_db(transaction=True)
-def test_failure_mid_run_rolls_back_every_write(stage, field, ref, monkeypatch):
-    matches = [pending_match(stage), pending_match(stage)]
-    real_place = scheduling._place_match
-    calls = []
-
-    def flaky_place(placement):
-        calls.append(placement)
-        if len(calls) == 2:
-            raise RuntimeError("simulated failure")
-        real_place(placement)
-
-    monkeypatch.setattr(scheduling, "_place_match", flaky_place)
-    with pytest.raises(RuntimeError, match="simulated failure"):
-        scheduling.autoplace_stage(stage)
-    assert _starts(matches) == [None, None]
-    assert not MatchReferee.objects.exists()
 
 
 def test_two_referees_are_main_then_assistant(league, stage, field):

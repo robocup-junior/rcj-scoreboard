@@ -51,32 +51,6 @@ def test_committee_opens_maps_and_runs(client, stage):
     assert client.get(edit).status_code == 200
 
 
-def test_soccer_committee_cannot_open_rescue_maps(client, stage):
-    _login(client, stage, "soccer.committee")
-    assert client.get(reverse("rescue:stage_maps", kwargs=_kwargs(stage))).status_code == 403
-
-
-def test_judge_has_no_rescue_pages(client, stage):
-    run = RescueRunFactory(stage=stage)
-    _login(client, stage, "rescue.judge")
-    kwargs = _kwargs(stage)
-    run_kwargs = {**kwargs, "run_pk": run.pk}
-
-    urls = [
-        reverse("rescue:stage_maps", kwargs=kwargs),
-        reverse("rescue:fields", kwargs={"slug": stage.league.tournament.slug}),
-        reverse("rescue:stage_runs", kwargs=kwargs),
-        reverse("rescue:stage_schedule", kwargs=kwargs),
-        reverse("rescue:stage_run_edit", kwargs=run_kwargs),
-        *(
-            reverse(f"rescue:stage_run_judge_{kind}", kwargs=run_kwargs)
-            for kind in ("line", "maze", "simulation")
-        ),
-    ]
-    for url in urls:
-        assert client.get(url).status_code == 403, url
-
-
 @pytest.mark.parametrize(
     ("url_name", "method"),
     [

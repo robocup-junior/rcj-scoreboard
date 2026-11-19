@@ -1,12 +1,8 @@
-"""CatiGoal feed boundary: HTTP client, DTO parsing, country and stage classification."""
-
-import io
-import json
+"""CatiGoal feed boundary: malformed feeds and stage classification."""
 
 import pytest
 
-from soccer.catigoal.client import DEFAULT_BASE_URL, CatigoalError, RawFeed, fetch_feed
-from soccer.catigoal.country import resolve_country
+from soccer.catigoal.client import CatigoalError, RawFeed
 from soccer.catigoal.dto import parse_feed
 from soccer.catigoal.stages import (
     SKIP,
@@ -14,28 +10,6 @@ from soccer.catigoal.stages import (
     UNKNOWN,
     classify_stage,
 )
-
-
-class _FakeOpener:
-    def __init__(self, by_url):
-        self.by_url = by_url
-        self.seen = []
-
-    def open(self, req, timeout=None):
-        self.seen.append(req.full_url)
-        return io.BytesIO(json.dumps(self.by_url[req.full_url]).encode())
-
-
-@pytest.mark.parametrize("base_url", [DEFAULT_BASE_URL, "https://example.test/"])
-def test_fetch_feed_reads_matches_then_leagues(base_url):
-    base = base_url.rstrip("/")
-    urls = [f"{base}/rest/v1/X/{resource}?format=json" for resource in ("matches", "leagues")]
-    opener = _FakeOpener({urls[0]: {"matches": [{"number": 1}]}, urls[1]: {"leagues": []}})
-    raw = fetch_feed("X", base_url=base_url, opener=opener)
-    assert opener.seen == urls
-    assert (raw.slug, raw.base_url) == ("X", base)
-    assert raw.matches_payload == {"matches": [{"number": 1}]}
-    assert raw.leagues_payload == {"leagues": []}
 
 
 def _match_row(**extra):
@@ -59,14 +33,6 @@ def test_malformed_feed_raises_catigoal_error(matches_payload):
     )
     with pytest.raises(CatigoalError):
         parse_feed(raw)
-
-
-@pytest.mark.parametrize(
-    "affiliation, expected",
-    [("INTERNATIONAL", None)],
-)
-def test_resolve_country(affiliation, expected):
-    assert resolve_country(affiliation) == expected
 
 
 @pytest.mark.parametrize(

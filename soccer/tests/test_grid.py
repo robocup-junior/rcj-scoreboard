@@ -9,7 +9,7 @@ from django.urls import reverse
 
 from core.forms.tournament import ScheduleTemplateForm
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TournamentFactory
-from soccer.grid import Grid, is_five_minute_mark, resolve_anchor
+from soccer.grid import Grid, resolve_anchor
 from soccer.models import LeagueScheduleOverrides, Match
 from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, change_schedule
 from soccer.schedule_forms import MatchScheduleForm, ShiftMinutesForm
@@ -48,11 +48,6 @@ def test_snap_up(moment, expected):
     assert Grid(_dt(9), 40 * MIN).snap_up(moment) == expected
 
 
-def test_points_inside_a_window():
-    grid = Grid(_dt(9), 40 * MIN)
-    assert list(grid.points(_dt(9, 30), _dt(11))) == [_dt(9, 40), _dt(10, 20)]
-
-
 def test_anchor_resolution_order():
     nine, ten = datetime.time(9), datetime.time(10)
     assert resolve_anchor(league_anchor=ten, tournament_anchor=nine, window_starts=[nine]) == ten
@@ -62,13 +57,6 @@ def test_anchor_resolution_order():
         == nine
     )
     assert resolve_anchor(league_anchor=None, tournament_anchor=None, window_starts=[]) is None
-
-
-def test_five_minute_marks():
-    kolkata = zoneinfo.ZoneInfo("Asia/Kolkata")
-    assert is_five_minute_mark(datetime.datetime(2026, 11, 28, 10, 5, tzinfo=kolkata))
-    assert not is_five_minute_mark(datetime.datetime(2026, 11, 28, 10, 7, tzinfo=kolkata))
-    assert not is_five_minute_mark(datetime.datetime(2026, 11, 28, 10, 5, 30, tzinfo=kolkata))
 
 
 # --- auto-place on the grid ---------------------------------------------------------

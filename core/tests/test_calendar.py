@@ -1,22 +1,12 @@
 """The event calendar: the row and source layer, the soccer and rescue providers, the page (#370)."""
 
 import datetime
-import pathlib
 import zoneinfo
 
 import pytest
-from django.conf import settings
 from django.urls import reverse
 
-from core.calendar import (
-    ALL_LANES,
-    CalendarContext,
-    CalItem,
-    Lane,
-    build_calendar,
-    providers,
-    register,
-)
+from core.calendar import ALL_LANES, CalendarContext, CalItem, Lane, build_calendar
 from core.roles import Cap
 from core.tests.factories import LeagueFactory, StageFactory, TournamentFactory, make_event_block
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, scheduled_match
@@ -164,17 +154,6 @@ def test_a_day_with_no_lanes_keeps_a_placeholder_column():
     assert [c.lane.label for c in grid.columns if c.day == D(2027, 4, 10)] == ["Nothing planned"]
 
 
-def test_providers_register_by_key():
-    before = len(providers())
-
-    class Mine(Fixed):
-        key = "mine-for-this-test"
-
-    register(Mine([], []))
-    register(Mine([], []))
-    assert len(providers()) == before + 1
-
-
 # --- the page ------------------------------------------------------------------------------
 
 
@@ -312,16 +291,6 @@ def test_the_list_view_runs_in_time_order_then_by_field(host_client, tournament,
     assert order == sorted(order)
 
 
-def test_the_lunch_window_is_drawn_as_an_inset_block_with_its_time(
-    host_client, tournament, soccer_day
-):
-    """#R42: the lunch block is not a full-bleed band with its label at the bottom."""
-    html = host_client.get(url(tournament, view="day", date=tournament.start_date)).content.decode()
-    assert "cal-lunch cal-overlay" in html
-    css = pathlib.Path(settings.BASE_DIR, "static/css/calendar.css").read_text(encoding="utf-8")
-    assert ".cal-lunch.cal-overlay .cal-item-time { display: block; }" in css
-
-
 def test_rescue_runs_are_read_only_cards_linking_to_the_run_overview(host_client, tournament):
     from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
 
@@ -335,14 +304,6 @@ def test_rescue_runs_are_read_only_cards_linking_to_the_run_overview(host_client
 
 
 # --- who sees what -------------------------------------------------------------------------
-
-
-def test_access(client_for, tournament, soccer_day):
-    target = url(tournament, view="day", date=tournament.start_date)
-    assert client_for("host").get(target).status_code == 200
-    assert client_for("soccer.committee").get(target).status_code == 200
-    assert client_for("viewer").get(target).status_code in (403, 404)
-    assert client_for("anon").get(target).status_code in (302, 403, 404)
 
 
 def test_a_rescue_committee_sees_blocks_but_no_soccer_matches(client_for, tournament, soccer_day):

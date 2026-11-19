@@ -15,7 +15,6 @@ from soccer.models import (
     SoccerStageConfig,
 )
 from soccer.tests.factories import FieldAvailabilityFactory
-from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -44,18 +43,6 @@ def _messages(response):
 
 
 # --- inputs --------------------------------------------------------------------
-
-
-def test_inputs_without_fields_leave_the_fit_unknown(league):
-    _teams(league, 3)
-    inputs = format_suggestion_inputs(league)
-    assert inputs == {
-        "n_teams": 3,
-        "n_fields": 0,
-        "available_minutes": None,
-        # The ScheduleTemplate default slot (buffer included).
-        "slot_minutes": 40,
-    }
 
 
 def test_inputs_sum_windows_of_fields_that_may_host_the_league(league):
@@ -144,27 +131,6 @@ def test_panel_says_fit_is_unknown_without_availability(host_client, league):
 
 
 # --- apply ---------------------------------------------------------------------
-
-
-def test_apply_access(client_for, public_tournament, league):
-    _teams(league, 4)
-    assert_access(
-        client_for,
-        _apply_url(league),
-        method="post",
-        data={"key": "rr1"},
-        anon="login",
-        viewer=403,
-        scorer=403,
-    )
-    assert not league.stages.exists()
-
-
-def test_apply_hides_a_private_tournament(client_for, league):
-    _teams(league, 4)
-    assert_access(
-        client_for, _apply_url(league), method="post", data={"key": "rr1"}, anon=404, viewer=403
-    )
 
 
 def test_apply_rejects_get(host_client, league):

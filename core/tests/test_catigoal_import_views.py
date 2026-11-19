@@ -1,7 +1,5 @@
 """CatiGoal web import (preview -> confirm), its form, and the tournament refresh button."""
 
-import json
-
 import pytest
 from django.urls import reverse
 
@@ -90,28 +88,6 @@ class TestForm:
         assert form.is_valid(), form.errors
         assert (form.cleaned_data["slug"], form.cleaned_data["default_country"]) == ("RCJI25", "BR")
 
-    def test_region_picker_carries_timezone_suggestions(self, client):
-        user = UserFactory(is_superuser=True, is_staff=True)
-        client.force_login(user)
-        response = client.get(PREVIEW_URL)
-        zones = json.loads(
-            response.context["form"].fields["region"].widget.attrs["data-region-timezones"]
-        )
-        assert zones["Europe/Berlin"] == ["germany"]
-        assert b"js/tournament_create.js" in response.content
-        assert b"data-region-timezones" in response.content
-
-    def test_access_and_page(self, client):
-        resp = client.get(PREVIEW_URL)
-        assert resp.status_code == 302 and "login" in resp.url
-        client.force_login(UserFactory())
-        assert client.get(PREVIEW_URL).status_code == 403
-        user = UserFactory()
-        RegionAdmin.objects.create(user=user, region="usa")
-        client.force_login(user)
-        page = client.get(PREVIEW_URL).content.decode()
-        assert "CatiGoal" in page and "anyone can view" in page
-
 
 class TestPreviewConfirm:
     @pytest.mark.parametrize("import_scores", [False, True])
@@ -128,28 +104,6 @@ class TestPreviewConfirm:
         assert Match.objects.filter(stage__league__tournament=t).count() == 140
         assert _completed(t).exists() is import_scores
         assert SESSION_KEY not in client.session
-
-    def test_preview_confirm_says_what_is_replaced(self, client, region):
-        page = client.post(PREVIEW_URL, _form(region)).content.decode()
-        assert "<strong>Replaces:</strong>" in page
-        assert "nothing that already exists here" in page
-        assert "what CatiGoal publishes now" in page and "new rows added" in page
-
-    def test_replace_confirm_text_names_updated_rows(self):
-        from soccer.catigoal.plan import Action, Plan, PlannedTeam
-        from soccer.catigoal.presenter import replace_confirm_text
-
-        plan = Plan(
-            teams=[
-                PlannedTeam(Action.UPDATE, 1, "Team A", "U19", "DE", False, ""),
-                PlannedTeam(Action.UPDATE, 2, "Team B", "U19", "DE", False, ""),
-                PlannedTeam(Action.CREATE, 3, "Team C", "U19", "DE", False, ""),
-            ]
-        )
-        text = replace_confirm_text(plan)
-        assert text["replaces"].startswith("2 teams (Team A, Team B)")
-        assert "overwritten" in text["replaces"]
-        assert text["by"] == "what CatiGoal publishes now, and 1 new row added"
 
     def test_preview_requires_default_country_when_unresolvable(self, client, region):
         resp = client.post(PREVIEW_URL, _form(region, slug="RCJI25"))

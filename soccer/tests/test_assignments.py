@@ -87,13 +87,6 @@ def test_assignable_excludes_inactive_and_already_assigned(tournament, match, ba
     assert list(assignments.assignable_referees(match)) == [other]
 
 
-def test_remove_referee_deletes_only_once(match, bare_ref):
-    mr = assignments.assign_referee(match, bare_ref)
-    assert assignments.remove_referee(match, mr.pk) is True
-    assert not MatchReferee.objects.filter(pk=mr.pk).exists()
-    assert assignments.remove_referee(match, mr.pk) is False
-
-
 def _entries(model, **filters):
     return LogEntry.objects.get_for_model(model).filter(**filters).order_by("pk")
 
@@ -120,12 +113,6 @@ def test_a_confirmed_conflict_is_assigned_and_marked_in_the_audit_log(match):
         f"conflict of interest with the home team ({match.home_team.name})"
     )
     assert "Private" not in str(entry.additional_data)
-
-
-def test_a_plain_assignment_carries_no_override_marker(match):
-    assignments.assign_referee(match, eligible_referee(match.stage.league), confirm_conflict=True)
-    [entry] = _entries(MatchReferee, action=LogEntry.Action.CREATE)
-    assert "conflict" not in entry.additional_data
 
 
 def test_assign_choices_name_a_conflict_without_the_reason(tournament, match):

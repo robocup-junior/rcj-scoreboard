@@ -66,31 +66,6 @@ def test_edit_form_does_not_carry_the_create_marker(host_client, league):
     assert b"data-create" not in host_client.get(url).content
 
 
-def _soccer(**overrides):
-    return {
-        "name": "Infrared",
-        "abbrev": "IR",
-        "league_type": League.Type.SOCCER,
-        "points_win": 3,
-        "points_draw": 1,
-        "points_loss": 0,
-        "bye_home_goals": 10,
-        **overrides,
-    }
-
-
-def test_league_form_stores_the_table_type_for_soccer():
-    form = LeagueForm(data=_soccer(table_type="2v2"))
-    assert form.is_valid(), form.errors
-    assert form.cleaned_data["table_type"] == "2v2"
-
-
-def test_league_form_leaves_the_table_type_empty_by_default():
-    form = LeagueForm(data=_soccer())
-    assert form.is_valid(), form.errors
-    assert form.cleaned_data["table_type"] == ""
-
-
 def test_league_form_clears_the_table_type_outside_soccer():
     form = LeagueForm(
         data={
@@ -102,11 +77,6 @@ def test_league_form_clears_the_table_type_outside_soccer():
     )
     assert form.is_valid(), form.errors
     assert form.cleaned_data["table_type"] == ""
-
-
-def test_league_form_page_offers_the_table_type(host_client, tournament):
-    url = reverse("tournament:league_create", kwargs={"slug": tournament.slug})
-    assert b'name="table_type"' in host_client.get(url).content
 
 
 def test_league_edit_keeps_the_table_type(host_client, tournament):

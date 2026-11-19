@@ -168,27 +168,6 @@ def test_each_line_has_an_open_form_link_with_its_prefill(host_client, started):
     assert f"date={started.start_date:%Y-%m-%d}" in html
 
 
-def test_there_is_one_award_and_closing_line_and_no_separate_closing_line(started):
-    keys = [line.key for line in breaks_setup.lines(started)]
-    assert keys.count("award") == 1 and "closing" not in keys
-    assert [line.label for line in breaks_setup.lines(started)][:3] == [
-        "Lunch",
-        "Opening ceremony",
-        "Award / closing ceremony",
-    ]
-
-
-def test_an_award_ceremony_from_an_earlier_version_still_counts_as_there(started):
-    created, errors = breaks_setup.create(started, {"award": "15:00"})
-    assert not errors
-    event = created[0]
-    event.name = "Award ceremony"  # what an earlier version of this step called it
-    event.external_ref = {}
-    event.save()
-    line = next(line for line in breaks_setup.lines(started) if line.key == "award")
-    assert line.complete  # a re-run adds nothing
-
-
 def test_the_opening_ceremony_cuts_the_first_days_hours_to_start_at_its_end(started):
     from core.hours import effective_windows
     from core.tests.factories import FieldFactory

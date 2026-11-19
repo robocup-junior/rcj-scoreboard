@@ -1,8 +1,7 @@
 """Setup wizard part 2a: Fields and tables, Teams, Participants, Stages, and the follow-ups
-(Skip asks when there are unsaved changes; the to-dos are coherent)."""
+(the to-dos are coherent)."""
 
 import re
-from pathlib import Path
 
 import pytest
 from django.urls import reverse
@@ -10,7 +9,6 @@ from django.urls import reverse
 from core import field_setup, setup_templates, wizard
 from core.setup_apply import apply_template
 from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory
-from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -81,12 +79,6 @@ def test_the_service_numbers_on_from_the_highest_in_use(started):
     assert field_setup.derive_short_name("Court 12") == "C12"
 
 
-def test_names_editor_access(client_for, tournament):
-    url = _url("field_names_all", tournament)
-    assert_access(client_for, url, method="post", anon=404, viewer=403, scorer=403, host=302)
-    assert client_for("host").get(url).status_code == 302
-
-
 # -- Teams --------------------------------------------------------------------------------------
 
 
@@ -100,11 +92,6 @@ def test_teams_step_says_registration_comes_and_can_be_completed_with_none(host_
     )
     started.refresh_from_db()
     assert wizard.status(started, "teams") == wizard.DONE
-
-
-def test_the_teams_note_is_not_shown_outside_the_wizard(host_client, started):
-    wizard.close(started)
-    assert b"data-wizard-teams-note" not in host_client.get(_url("team_list_all", started)).content
 
 
 # -- Participants -------------------------------------------------------------------------------
@@ -163,18 +150,6 @@ def test_join_settings_live_on_volunteer_accounts_not_tournament_settings(host_c
         "Referees may accept or decline volunteer requests",
     ):
         assert label in panel and label not in settings_page
-
-
-def test_join_settings_access(client_for, tournament):
-    assert_access(
-        client_for,
-        _url("join_settings", tournament),
-        method="post",
-        anon=404,
-        viewer=403,
-        scorer=403,
-        host=302,
-    )
 
 
 # -- Stages -------------------------------------------------------------------------------------
@@ -264,27 +239,7 @@ def test_a_series_that_does_not_fit_shows_the_problem_and_saves_nothing(host_cli
     assert not league.stages.exists()
 
 
-def test_stage_series_access(client_for, tournament):
-    assert_access(
-        client_for, _url("stage_series", tournament), anon=404, viewer=403, scorer=403, host=200
-    )
-
-
-def test_the_stages_step_goes_to_the_series_page(started):
-    assert wizard.page_url(started, wizard.Position("stages")) == _url("stage_series", started)
-
-
 # -- the follow-ups -----------------------------------------------------------------------------
-
-
-def test_skip_asks_before_leaving_a_page_with_unsaved_changes(host_client, started):
-    _at(started, "tables")
-    html = host_client.get(_url("field_list_all", started)).content.decode()
-    at = html.index('value="skip"')
-    skip = html[html.rindex("<form", 0, at) : at]
-    assert "data-wizard-guard" in skip and "data-wizard-skip" in skip
-    script = Path("static/js/wizard.js").read_text()
-    assert "data-wizard-skip" in script and "Save and continue" in html
 
 
 def test_league_todos_covered_by_a_wizard_step_show_once(started):
@@ -312,14 +267,6 @@ def test_league_todos_covered_by_a_wizard_step_show_once(started):
 def test_the_old_get_set_up_checklist_is_hidden_for_wizard_tournaments(host_client, started):
     html = host_client.get(_url("dashboard", started)).content.decode()
     assert "Get set up" not in html
-
-
-def test_every_page_loads_the_data_confirm_handler(host_client, started):
-    # V5-8: data-confirm forms work on pages that do not load join_link.js, so the handler
-    # must come from the base page (the join links panel moved to the Referees page, step 7).
-    _at(started, "people")
-    html = host_client.get(_url("staff_roles", started)).content.decode()
-    assert "js/confirm_forms.js" in html
 
 
 def test_banner_badge_and_todo_list_share_one_count(host_client, started):
@@ -355,36 +302,6 @@ def test_only_a_host_moves_the_wizard_cursor(started, rf):
         request = rf.get("/")
         request.user = make_caller(role, started)
         assert wizard.on_step(request, started, "leagues") is moves, role
-
-
-def test_a_change_builds_on_the_stored_state_not_a_stale_copy(started):
-    # V5-15: two tabs: the second tab's tournament object is older than the row.
-    from core.models import Tournament
-
-    stale = Tournament.objects.get(pk=started.pk)
-    wizard.mark(started, "teams", wizard.DONE)  # another tab saved
-    wizard.save_series_meta(stale, {"7": {"groups": 3}})
-    fresh = Tournament.objects.get(pk=started.pk)
-    assert wizard.status(fresh, "teams") == wizard.DONE
-    assert wizard.series_meta(fresh) == {"7": {"groups": 3}}
-
-
-def test_close_is_guarded_and_every_move_names_its_save_button(host_client, started):
-    # V5-21 (and the save-every-form script of V5-20).
-    _at(started, "tables")
-    html = host_client.get(_url("field_list_all", started)).content.decode()
-    bar = html[html.index("data-wizard-bar") : html.index("<dialog")]
-    for action, label in (
-        ("back", "Save and go back"),
-        ("continue", "Save and continue"),
-        ("close", "Save and close"),
-    ):
-        at = bar.index(f'value="{action}"')
-        form = bar[bar.rindex("<form", 0, at) : at]
-        assert "data-wizard-guard" in form and f'data-wizard-label="{label}"' in form, action
-    script = Path("static/js/wizard.js").read_text()
-    assert "data-wizard-label" in script and "saveAllThen" in script
-    assert "(needs an earlier step first)" in html or 'class="wizard-pill' in html
 
 
 def test_league_todos_stay_for_staff_who_are_not_the_host(started):

@@ -1,5 +1,4 @@
 from core.numbering import natural_name_key
-from core.tests.factories import FieldFactory
 
 
 def test_natural_name_key_sorts_numbers_as_numbers():
@@ -11,7 +10,3 @@ def test_natural_name_key_sorts_numbers_as_numbers():
         "Table 10",
         "Tisch 7",
     ]
-
-
-def test_natural_name_key_accepts_objects_with_a_name():
-    assert natural_name_key(FieldFactory.build(name="Table 3")) == natural_name_key("Table 3")

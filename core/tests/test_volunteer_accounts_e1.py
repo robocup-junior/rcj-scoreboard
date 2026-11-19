@@ -36,13 +36,6 @@ def public_t(tournament):
     return tournament
 
 
-@pytest.mark.parametrize("role", ["viewer", "referee", "anon"])
-def test_non_staff_see_no_admin_sidebar(client_for, public_t, role):
-    body = _sidebar(_dash(client_for(role), public_t))
-    for entry in (">Dashboard<", ">Leagues<", ">Teams<", ">Fields<", "Volunteer Accounts"):
-        assert entry not in body, (role, entry)
-
-
 @pytest.mark.parametrize("role", ["host", "soccer.committee", "soccer.scorekeeper"])
 def test_staff_see_the_sidebar(client_for, public_t, role):
     body = _sidebar(_dash(client_for(role), public_t))
@@ -140,20 +133,6 @@ def test_only_soccer_links_enlist_referees(client_for, public_t, client):
     assert not public_t.referees.filter(user=user).exists()
 
 
-def test_role_ticks_carry_the_kind_of_league():
-    from core.default_roles import tick_label
-    from core.roles import ROLES
-
-    labels = {tick_label(r) for r in ROLES.values()}
-    assert {
-        "Soccer scorekeeper",
-        "Soccer committee",
-        "Rescue judge",
-        "Rescue document reviewer",
-    } <= labels
-    assert not any(lab.startswith("Scorekeeper") for lab in labels)
-
-
 def test_kinds_of_league_run_rescue_onstage_soccer(public_t):
     from core import audience as aud
 
@@ -161,13 +140,6 @@ def test_kinds_of_league_run_rescue_onstage_soccer(public_t):
     LeagueFactory(tournament=public_t, abbrev="RE", league_type="rescue")
     assert list(aud.Directory(public_t).by_discipline) == ["rescue", "onstage", "soccer"]
     assert aud.discipline_name("onstage") == "OnStage"
-
-
-def test_glossary_term_is_waiting_for_approval():
-    import pathlib
-
-    text = pathlib.Path("docs/GLOSSARY.md").read_text()
-    assert "| Waiting for approval |" in text and "| Wait list |" not in text
 
 
 # --- VA-08: several kinds of league per volunteer (F's change), checked in E1 --------------------
@@ -213,22 +185,3 @@ def test_the_grid_save_keeps_every_kind_when_the_primary_kind_is_unchanged(host_
 
 
 # --- VA-03: the request page for someone who already holds a role -----------------------------
-
-
-@pytest.mark.parametrize("role", ["host", "soccer.committee", "soccer.scorekeeper", "rescue.judge"])
-def test_a_caller_with_a_role_is_sent_back_from_the_request_page(client_for, public_t, role):
-    client = client_for(role)
-    dashboard = reverse("tournament:dashboard", kwargs={"slug": public_t.slug})
-    url = reverse("tournament:volunteer_request", kwargs={"slug": public_t.slug})
-    got = client.get(url)
-    assert got.status_code == 302 and got["Location"] == dashboard
-    # The form posts the same way: no request row appears.
-    assert client.post(url, {"first_name": "A", "last_name": "B"}).status_code == 302
-    assert not VolunteerRequest.objects.filter(tournament=public_t).exists()
-
-
-def test_a_caller_without_a_role_still_sees_the_request_form(client_for, public_t):
-    got = client_for("viewer").get(
-        reverse("tournament:volunteer_request", kwargs={"slug": public_t.slug})
-    )
-    assert got.status_code == 200

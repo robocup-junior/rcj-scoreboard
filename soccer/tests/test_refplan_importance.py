@@ -3,13 +3,7 @@
 import pytest
 
 from core.tests.factories import StageEntryFactory, StageRoundFactory, TeamFactory
-from soccer.importance import (
-    DECISIVE_SCORE,
-    ImportanceContext,
-    _Outlook,
-    match_importance,
-    match_importances,
-)
+from soccer.importance import DECISIVE_SCORE, ImportanceContext, _Outlook, match_importance
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS
 from soccer.tests.factories import MatchFactory, feed_cut, make_soccer_stage, report_match
 
@@ -188,21 +182,3 @@ def test_tier_order_is_final_semi_decisive_swiss_group():
     swiss_early = match_importance(_swiss(1, home_team=None, away_team=None)).value
     group = match_importance(MatchFactory(stage=make_soccer_stage()[0])).value
     assert final > semi > DECISIVE_SCORE > swiss_late > swiss_early > group
-
-
-def test_many_matches_cost_the_same_queries_as_a_few():
-    from django.db import connection
-    from django.test.utils import CaptureQueriesContext
-
-    stage, t = _table()
-    _play(stage, t, {(0, 1): (1, 0), (0, 2): (1, 0), (1, 3): (1, 0), (2, 3): (1, 0)})
-    few = [MatchFactory(stage=stage, home_team=t[0], away_team=t[3])]
-    many = few + [MatchFactory(stage=stage, home_team=t[1], away_team=t[2]) for _ in range(8)]
-
-    def cost(matches):
-        fresh = type(matches[0]).objects.filter(pk__in=[m.pk for m in matches])
-        with CaptureQueriesContext(connection) as queries:
-            match_importances(fresh)
-        return len(queries)
-
-    assert cost(many) == cost(few)

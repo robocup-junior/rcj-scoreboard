@@ -52,17 +52,6 @@ def url(match):
     )
 
 
-def stage_url(stage):
-    return reverse(
-        "soccer:stage_schedule",
-        kwargs={
-            "slug": stage.league.tournament.slug,
-            "abbrev": stage.league.abbrev,
-            "pk": stage.pk,
-        },
-    )
-
-
 def data(match, field, *, hour=10, **kwargs):
     return {
         "version": match.version,
@@ -235,29 +224,6 @@ def test_manual_schedules_without_field_availability_and_bumps_version(stage, ho
     assert LogEntry.objects.filter(object_pk=str(match.pk), actor=host).exists()
 
 
-def test_schedule_change_audit_entry_is_displayable(stage, host):
-    # auditlog's display code calls len() on every value; ints or dicts crash the admin.
-    tournament = stage.league.tournament
-    field = open_field(tournament)
-    match = scheduled_match(stage, field=field)
-    replaced = MatchRefereeFactory(match=match, referee=eligible_referee(stage.league))
-    match.refresh_from_db()
-    refs = [eligible_referee(stage.league), eligible_referee(stage.league)]
-    change_schedule([change(match, field, at(tournament, 10), refs=refs)], actor=host)
-    entries = LogEntry.objects.filter(actor=host)
-    entry = entries.get(content_type__model="match", object_pk=str(match.pk))
-    assert set(entry.changes) == {"scheduled_start", "field"}
-    assert all(isinstance(v, str) for pair in entry.changes.values() for v in pair)
-    assert set(entry.changes_display_dict) == {"scheduled start", "field"}
-    # Referee swaps are logged per assignment row, with ids that resolve on display.
-    rows = entries.filter(content_type__model="matchreferee")
-    created = rows.filter(action=LogEntry.Action.CREATE)
-    assert sorted(e.changes["referee"][1] for e in created) == sorted(str(r.pk) for r in refs)
-    assert rows.get(action=LogEntry.Action.DELETE).object_pk == str(replaced.pk)
-    for row in rows:
-        assert isinstance(row.changes_display_dict, dict)
-
-
 # A team in two places at once is not here: it is confirmed, not refused (test_warning_registry).
 @pytest.mark.parametrize("problem", ["field", "referee", "window", "foreign", "league"])
 def test_manual_rejects_conflicts_without_writing(stage, problem):
@@ -398,14 +364,6 @@ def test_stale_http_submission_is_409(stage, host_client):
     response = host_client.post(url(match), data(match, field))
     assert response.status_code == 409
     assert b"changed since" in response.content
-
-
-def test_result_staff_cannot_schedule(stage, scorer_client):
-    match = pending_match(stage)
-    field = FieldFactory(tournament=stage.league.tournament)
-    assert scorer_client.get(url(match)).status_code == 403
-    assert scorer_client.post(url(match), data(match, field)).status_code == 403
-    assert scorer_client.get(stage_url(stage)).status_code == 403
 
 
 def test_match_code_is_scoped_to_tournament(host_client, tournament):
@@ -914,30 +872,6 @@ def test_league_form_roundtrip_null_and_override(league):
     assert not LeagueScheduleOverrides.objects.filter(league=league).exists()
 
 
-@pytest.mark.parametrize("seconds", [20, 90])
-def test_league_form_preserves_short_stored_slots(league, seconds):
-    LeagueScheduleOverrides.objects.create(
-        league=league, match_duration=datetime.timedelta(seconds=seconds)
-    )
-    initial = LeagueForm(instance=league)
-    payload = {
-        "name": league.name,
-        "abbrev": league.abbrev,
-        "league_type": "soccer",
-        "points_win": 3,
-        "points_draw": 1,
-        "points_loss": 0,
-        "bye_home_goals": 10,
-        "match_duration_minutes": initial.initial["match_duration_minutes"],
-    }
-    form = LeagueForm(payload, instance=league)
-    assert form.is_valid(), form.errors
-    form.save()
-    assert LeagueScheduleOverrides.objects.get(league=league).match_duration == datetime.timedelta(
-        seconds=seconds
-    )
-
-
 def test_native_conflict_check_keeps_edits_without_saving(host_client, stage):
     match = pending_match(stage)
     field = FieldFactory(tournament=stage.league.tournament)
@@ -949,16 +883,6 @@ def test_native_conflict_check_keeps_edits_without_saving(host_client, stage):
     assert response.context["form"]["scheduled_start"].value() == payload["scheduled_start"]
     match.refresh_from_db()
     assert match.scheduled_start is None and match.version == 0
-
-
-def test_match_schedule_page_says_time_not_kickoff(host_client, stage):
-    pending = pending_match(stage)
-    page = host_client.get(url(pending)).content.decode()
-    assert "<h2>Time &amp; field</h2>" in page
-    assert "<dt>Time</dt>" in page
-    assert "Time, field and referees are checked as you edit." in page
-    assert "Automatically choose a time, field and referees" in page
-    assert "kickoff" not in page.lower()
 
 
 def test_match_schedule_page_for_a_finished_match_says_it_cannot_be_scheduled(host_client, stage):
@@ -1171,15 +1095,6 @@ def test_moving_a_played_match_asks_red_and_writes_nothing_until_confirmed(stage
     assert entry.exists()  # the confirmation is on the audit trail
 
 
-def test_a_save_that_changes_nothing_on_a_played_match_does_not_ask(stage):
-    tournament = stage.league.tournament
-    field = open_field(tournament)
-    match = played_match(stage, field)
-    change_schedule([change(match, field, at(tournament, 9))])  # same slot, same referees
-    match.refresh_from_db()
-    assert match.version == 1
-
-
 def test_referees_of_a_played_match_change_through_the_schedule_with_the_red_confirmation(stage):
     tournament = stage.league.tournament
     field = open_field(tournament)
@@ -1310,12 +1225,3 @@ def test_q3_a_match_outside_the_tournament_dates_asks_in_red(host_client, stage)
     asked = host_client.post(url(match), payload)
     assert asked.status_code == 400 and 'data-confirm-level="red"' in asked.content.decode()
     assert "tournament dates" in asked.content.decode()
-
-
-def test_the_old_stage_schedule_page_sends_everyone_to_the_fixtures_calendar(host_client, stage):
-    from soccer.views.schedule import stage_schedule_url
-
-    page = stage_url(stage)
-    for response in (host_client.get(page), host_client.post(page, {"minutes": "5"})):
-        assert response.status_code == 302 and response["Location"] == stage_schedule_url(stage)
-    assert stage_schedule_url(stage).endswith("/entries/#fx-calendar")

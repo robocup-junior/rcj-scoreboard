@@ -201,10 +201,6 @@ def _referee_user(tournament):
     return user
 
 
-def test_the_option_is_on_by_default(tournament):
-    assert tournament.referees_may_decide_requests is True
-
-
 def test_a_referee_can_approve_when_the_option_is_on(tournament, pending):
     response = _approve(_client(_referee_user(tournament)), pending)
     assert response.status_code == 302
@@ -247,13 +243,6 @@ def test_self_approval_is_still_refused(tournament):
     assert _approve(_client(user), own).status_code == 403
     own.refresh_from_db()
     assert own.status == "pending"
-
-
-def test_the_setting_is_on_volunteer_accounts(host_client, tournament):
-    page = host_client.get(_url("staff_roles", tournament))
-    assert "referees_may_decide_requests" in page.content.decode()
-    settings = host_client.get(_url("edit", tournament))
-    assert 'name="referees_may_decide_requests"' not in settings.content.decode()
 
 
 # -- referee form: login email ---------------------------------------------------------

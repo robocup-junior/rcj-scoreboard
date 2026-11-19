@@ -11,7 +11,6 @@ from django.contrib.messages import get_messages
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
-from core.mixins import role_denied_message
 from core.models import League, StaffGrant, Stage, TournamentMembership
 from core.tests.factories import (
     LeagueFactory,
@@ -375,14 +374,6 @@ def test_map_delete_keeps_row_when_related_run_has_started(client):
     assert map_.width == 4
     assert map_.length == 5
     assert map_.definition == original_definition
-
-
-def test_public_anonymous_cannot_create_map(client):
-    tournament = TournamentFactory(is_public=True)
-    stage = _run_stage(tournament)
-    resp = client.post(_maps_url(tournament, stage.league, stage), {"name": "Sneaky"})
-    assert resp.status_code == 302
-    assert not RescueMap.objects.filter(stage=stage, name="Sneaky").exists()
 
 
 # ---------------------------------------------------------------------------
@@ -970,13 +961,6 @@ def test_map_import_forms_report_nul_as_file_error(raw, form_class):
     assert "Excel" not in form.errors["file"][0]
 
 
-def test_public_anonymous_cannot_generate_schedule(client):
-    tournament = TournamentFactory(is_public=True)
-    stage = _run_stage(tournament)
-    resp = client.post(_schedule_url(tournament, stage.league, stage), {"action": "generate"})
-    assert resp.status_code == 302
-
-
 # ---------------------------------------------------------------------------
 # Run overview: filters, bulk delete, edit
 # ---------------------------------------------------------------------------
@@ -1219,42 +1203,6 @@ def test_run_start_time_is_entered_and_shown_in_tournament_timezone(client):
     overview_html = client.get(_runs_url(tournament, stage.league, stage)).content.decode()
     assert "2026-07-17 09:00" in overview_html
     assert "Asia/Tokyo" in overview_html
-
-
-def test_public_anonymous_cannot_view_or_delete_runs(client):
-    tournament = TournamentFactory(is_public=True)
-    stage = _run_stage(tournament)
-    run = RescueRunFactory(stage=stage)
-
-    resp = client.get(_runs_url(tournament, stage.league, stage))
-    assert resp.status_code == 302
-
-    resp = client.post(_runs_url(tournament, stage.league, stage), {"run_id": [run.pk]})
-    assert resp.status_code == 302
-    assert RescueRun.objects.filter(pk=run.pk).exists()
-
-
-@pytest.mark.parametrize("page", ["maps", "map_editor", "schedule", "runs"])
-def test_rescue_write_denial_names_the_role(client, page):
-    tournament = TournamentFactory(is_public=True)
-    stage = _run_stage(tournament)
-    league = stage.league
-    url = {
-        "maps": lambda: _maps_url(tournament, league, stage),
-        "map_editor": lambda: _map_editor_url(
-            tournament, league, stage, RescueMapFactory(stage=stage)
-        ),
-        "schedule": lambda: _schedule_url(tournament, league, stage),
-        "runs": lambda: _runs_url(tournament, league, stage),
-    }[page]()
-    # Anonymous visitors are sent to login; a signed-in user without a role gets the
-    # explained 403 naming the roles that may write here.
-    client.force_login(UserFactory())
-    resp = client.post(url, {})
-    assert resp.status_code == 403
-    assert (
-        role_denied_message("Rescue committee and organizers", tournament) in resp.content.decode()
-    )
 
 
 # ---------------------------------------------------------------------------

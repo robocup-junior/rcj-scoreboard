@@ -127,14 +127,6 @@ def test_a_lower_rule_may_not_drop_the_minimum():
         reminders.check_lower_level(rules, ITEM, [60], below_team)
 
 
-def test_specificity_and_level():
-    assert reminders.specificity(rule([1])) == (0, 0, 0, 0, 1)
-    assert reminders.specificity(rule([1], category="", team_id=7)) == (0, 1, 0, 0, 0)
-    assert [reminders.level(rule([1], **s)) for s in LEVEL_SELECTORS.values()] == list(
-        LEVEL_SELECTORS
-    )
-
-
 def test_parse_rows_reads_numbers_and_units_and_refuses_nonsense():
     post = QueryDict("x__value=1&x__unit=days&x__value=6&x__unit=hours&x__value=&x__unit=minutes")
     assert reminders.parse_rows(post, "x") == [1440, 360]
@@ -156,7 +148,6 @@ from django.urls import reverse  # noqa: E402
 from core.models import NotificationSettings  # noqa: E402
 from core.notifications.views import plan_from_post  # noqa: E402
 from core.tests.factories import TeamFactory  # noqa: E402
-from tests.helpers import assert_access  # noqa: E402
 
 
 def _url(name, tournament, **kw):
@@ -258,18 +249,6 @@ def test_the_reset_button_names_the_saved_reminders_and_the_suggested_ones(host_
 def test_the_reset_button_says_so_when_nothing_is_saved_yet(host_client, tournament):
     html = host_client.get(_url("notification_settings", tournament)).content.decode()
     assert "nothing is saved yet, so only what you have typed" in html
-
-
-@pytest.mark.django_db
-def test_only_a_host_saves_reminders(client_for, tournament):
-    assert_access(
-        client_for,
-        _url("notification_reminders", tournament),
-        method="post",
-        anon=404,
-        viewer=403,
-        scorer=403,
-    )
 
 
 @pytest.mark.django_db

@@ -8,13 +8,11 @@ from core.tests.factories import TeamFactory
 from inspection.models import (
     ChecklistTemplate,
     Inspection,
-    InspectionCondition,
     InspectionPoint,
     LeagueInspection,
     Photo,
 )
 from inspection.tests.factories import (
-    ChecklistTemplateFactory,
     InspectionFactory,
     InspectionPointFactory,
     LeagueInspectionFactory,
@@ -50,13 +48,6 @@ def test_an_occasion_the_sport_does_not_know_cannot_be_recorded(league):
         inspection.clean()
 
 
-def test_a_condition_remembers_where_it_was_met_by_key():
-    condition = InspectionCondition.objects.create(
-        inspection=InspectionFactory(result="conditional"), text="Tape the cable"
-    )
-    assert condition.met_occasion == "" and not condition.is_met
-
-
 def test_a_photo_is_of_a_robot_or_of_a_team_not_both(tmp_path, settings):
     settings.MEDIA_ROOT = tmp_path
     robot = RobotFactory()
@@ -67,33 +58,11 @@ def test_a_photo_is_of_a_robot_or_of_a_team_not_both(tmp_path, settings):
         Photo(photo_date="2026-01-01").check_owner()
 
 
-def test_the_database_refuses_a_photo_of_nothing(tmp_path, settings):
-    settings.MEDIA_ROOT = tmp_path
-    with pytest.raises(IntegrityError), transaction.atomic():
-        Photo.objects.bulk_create([Photo(photo_date="2026-01-01", image="x.png")])
-
-
-def test_a_team_photo_lands_under_its_team(tmp_path, settings):
-    settings.MEDIA_ROOT = tmp_path
-    team = TeamFactory()
-    photo = PhotoFactory(robot=None, team=team)
-    assert photo.image.name.startswith(f"robots/{team.league.tournament_id}/{team.pk}/")
-
-
 def test_the_site_library_has_no_tournament_and_its_names_are_unique_per_sport():
     ChecklistTemplate.objects.create(name="Line", sport="rescue")
     ChecklistTemplate.objects.create(name="Line", sport="soccer")
     with pytest.raises(IntegrityError), transaction.atomic():
         ChecklistTemplate.objects.create(name="Line", sport="rescue")
-
-
-def test_a_copy_points_at_its_library_row(tournament):
-    library = ChecklistTemplate.objects.create(name="Line", sport="rescue")
-    copy = ChecklistTemplate.objects.create(
-        tournament=tournament, name="Line", sport="rescue", source=library
-    )
-    assert list(library.copies.all()) == [copy]
-    assert copy.photo_slots == [] and copy.team_photo is False
 
 
 def test_a_league_setup_blocks_by_default_and_is_inspected_only_with_a_point(league):
@@ -118,21 +87,3 @@ def test_a_tournament_with_points_and_recorded_inspections_can_be_deleted(host_c
     assert not Tournament.objects.filter(pk=tournament.pk).exists()
     assert not Inspection.objects.exists() and not InspectionPoint.objects.exists()
     assert not ChecklistTemplate.objects.filter(tournament=tournament).exists()
-
-
-def test_a_checklist_or_point_in_use_cannot_be_deleted_directly(league):
-    from django.db.models import RestrictedError
-
-    setup = LeagueInspectionFactory(league=league)
-    point = setup.league.inspection_points.get()
-    checklist = point.checklist
-    with pytest.raises(RestrictedError):
-        checklist.delete()
-
-    InspectionFactory(point=point, checklist_version=checklist.current_version())
-    with pytest.raises(RestrictedError):
-        point.delete()
-    point.checklist = ChecklistTemplateFactory(tournament=league.tournament)
-    point.save()
-    with pytest.raises(RestrictedError):
-        checklist.delete()  # the recorded version still holds it

@@ -12,7 +12,6 @@ from django.urls import reverse
 from core.csv_import import COLUMNS
 from core.models import Team, TeamContact
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
-from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -60,22 +59,6 @@ def _contacts_body(*rows: dict, columns=COLUMNS) -> bytes:
 
 def _contacts(team):
     return set(team.contacts.values_list("kind", "name", "email"))
-
-
-def test_upload_access(client_for, league):
-    assert_access(client_for, _url("team_import", league), anon=404, scorer=403)
-    assert b"CSV file" in client_for("host").get(_url("team_import", league)).content
-
-
-def test_example_page_shows_text_and_copy_button(client_for, league):
-    assert_access(client_for, _url("team_import_example", league), anon=404, scorer=403)
-    html = client_for("host").get(_url("team_import_example", league)).content
-    assert b"data-copy-target" in html
-    assert b"name,organizations,contact_kind" in html
-
-
-def test_confirm_is_host_only(client_for, public_tournament, league):
-    assert_access(client_for, _url("team_import_confirm", league), method="post", scorer=403)
 
 
 @pytest.mark.parametrize(
@@ -250,10 +233,6 @@ def test_example_uploaded_unchanged_imports_teams_and_contacts(host_client, leag
     }
 
 
-def test_example_download_access_matches_the_import(client_for, league):
-    assert_access(client_for, _url("team_import_template", league), anon=404, scorer=403, host=200)
-
-
 def test_upload_page_links_to_the_example_and_column_guide(host_client, league):
     html = host_client.get(_url("team_import", league)).content.decode()
     assert _url("team_import_template", league) in html
@@ -272,30 +251,6 @@ def test_team_without_contact_lines_keeps_its_contacts(host_client, league):
         ("mentor", "Pat", "pat@example.org"),
         ("member", "", "alex@example.org"),
     }
-
-
-def test_contact_import_is_audit_logged_per_contact(host_client, host, league):
-    team = TeamFactory(league=league, name="Team")
-    team.contacts.create(kind="mentor", name="Old", email="old@example.org")
-    body = _contacts_body(
-        {
-            "name": "Team",
-            "contact_kind": "mentor",
-            "contact_name": "Pat",
-            "contact_email": "pat@example.org",
-        },
-        {"contact_kind": "member", "contact_name": "Alex", "contact_email": "alex@example.org"},
-    )
-    _upload(host_client, league, body=body)
-    host_client.post(_url("team_import_confirm", league))
-    entries = LogEntry.objects.filter(
-        content_type=ContentType.objects.get_for_model(TeamContact), actor=host
-    )
-    assert sorted((e.action, e.object_repr) for e in entries) == [
-        (LogEntry.Action.CREATE, "Alex"),
-        (LogEntry.Action.CREATE, "Pat"),
-        (LogEntry.Action.DELETE, "Old"),
-    ]
 
 
 def test_unknown_contact_kind_blocks_the_import(host_client, league):

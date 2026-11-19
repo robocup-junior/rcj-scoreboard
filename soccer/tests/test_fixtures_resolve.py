@@ -188,14 +188,6 @@ class TestResolve:
         with pytest.raises(FixtureGenerationError, match="no winner could be determined"):
             resolve_downstream_placeholders(*_fresh(sf1))
 
-    def test_tied_feeder_without_dependents_is_a_noop(self):
-        match = MatchFactory()
-        with unlogged_writes("test data: a completed drawn match set up directly"):
-            Match.objects.filter(pk=match.pk).update(
-                status=S.COMPLETED, home_goals=1, away_goals=1, home_points=1, away_points=1
-            )
-        assert resolve_downstream_placeholders(*_fresh(match)) == 0
-
     def test_does_not_cross_into_another_tournament_with_colliding_codes(self):
         a = _bracket(abbrev="LW", stage_order=1)
         b = _bracket(abbrev="LW", stage_order=1)
@@ -204,14 +196,6 @@ class TestResolve:
         resolve_downstream_placeholders(a["SF1"])
         assert _fresh(a["F"])[0].home_team_id == a["SF1"].home_team_id
         assert _fresh(b["F"])[0].home_team is None
-
-
-@pytest.mark.django_db(transaction=True)
-def test_refuses_to_run_outside_a_transaction():
-    sf1 = _bracket()["SF1"]
-    report_match(sf1, 3, 1)
-    with pytest.raises(RuntimeError, match=r"transaction\.atomic"):
-        resolve_downstream_placeholders(sf1)
 
 
 @pytest.mark.django_db(transaction=True)

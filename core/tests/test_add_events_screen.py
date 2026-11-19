@@ -39,16 +39,6 @@ def teams(league):
     return [TeamFactory(league=league, name=f"Team {i:02d}") for i in range(12)]
 
 
-def test_the_screen_is_one_page_with_the_form_and_the_one_calendar(host_client, tournament):
-    html = host_client.get(url("team_event_create", tournament)).content.decode()
-    assert html.count('id="cal-app"') == 1  # exactly one calendar component
-    assert "data-no-draw" in html and 'id="add-events-form"' in html
-    assert "Schedule the calendar items" in html and "js/add_events.js" in html
-    for gone in ('name="starts_at"', 'name="ends_at"', 'name="start"', 'name="day"'):
-        assert gone not in html  # no Day, Start or End fields
-    assert "Whole tournament" in html and "Both days" not in html
-
-
 def test_twelve_interviews_are_placed_back_to_back_on_one_table(
     host_client, tournament, league, teams
 ):

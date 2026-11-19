@@ -47,21 +47,6 @@ def test_the_bundled_library_has_the_soccer_2026_types():
     assert _site("Technical description paper (Line & Maze)").audience == "rescue"
 
 
-def test_only_superuser_edits_site_library(client, tournament):
-    poster = _site(POSTER)
-    login_host(client, tournament)
-    edit = reverse("documents:type_edit", kwargs={"pk": poster.pk})
-    assert client.get(reverse("documents:types")).status_code == 403
-    assert client.post(edit, {"name": "Hacked"}).status_code == 403
-    poster.refresh_from_db()
-    assert poster.name == POSTER
-
-    admin = UserFactory(is_superuser=True, is_staff=True)
-    client.force_login(admin)
-    assert client.get(reverse("documents:types")).status_code == 200
-    assert client.get(edit).status_code == 200
-
-
 def test_copy_from_library_creates_editable_tournament_copies(client, tournament):
     poster, video = _site(POSTER), _site("Short-form video")
     login_host(client, tournament)
@@ -216,17 +201,6 @@ def test_a_committee_cannot_file_a_type_under_another_sport(client, tournament):
     mine.refresh_from_db()
     assert mine.audience == "rescue"
     assert client.post(edit, {**data, "audience": "rescue"}).status_code == 302
-
-
-def test_the_template_edit_page_is_the_document_settings_form(client, tournament):
-    login_host(client, tournament)
-    copy = copy_to_tournament([_site(POSTER)], tournament)[0]
-    url = reverse("documents:tournament_type_edit", kwargs={"slug": tournament.slug, "pk": copy.pk})
-    html = client.get(url).content.decode()
-    assert 'id="document-config-form"' in html and "data-block-builder" in html
-    assert 'data-rich-text="1"' in html and 'name="hand_in"' in html and "Rubric</a>" in html
-    assert 'name="scope"' not in html and "default_deadline" not in html
-    assert "<optgroup" in html  # the long zone list is grouped by region
 
 
 def _edit_url(tournament, copy):

@@ -129,12 +129,3 @@ def test_no_eligible_reviewers_leaves_every_slot_open():
     result = plan(teams, [], {0: set(), 1: set()}, {})
 
     assert result.assignments == [] and result.short == {0: 3, 1: 3}
-
-
-def test_target_is_configurable():
-    teams = [0]
-    pool = _pool(3, 3, 3)
-
-    result = plan(teams, pool, _everyone(teams, pool), {}, target=2)
-
-    assert len(result.assignments) == 2

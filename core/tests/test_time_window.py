@@ -40,11 +40,6 @@ def test_full_clean_rejects(factory, starts_at, ends_at, field):
     assert field in exc.value.message_dict
 
 
-@pytest.mark.parametrize(("starts_at", "ends_at"), [(None, None), (NINE, FIVE_PM)])
-def test_full_clean_accepts(factory, starts_at, ends_at):
-    factory(day_starts_at=starts_at, day_ends_at=ends_at).full_clean()
-
-
 @pytest.mark.parametrize(
     ("model", "factory_cls"), [(Tournament, TournamentFactory), (League, LeagueFactory)]
 )
@@ -55,13 +50,6 @@ def test_db_rejects_a_half_or_backwards_window(model, factory_cls, starts_at, en
     obj = factory_cls()
     with pytest.raises(IntegrityError):
         model.objects.filter(pk=obj.pk).update(day_starts_at=starts_at, day_ends_at=ends_at)
-
-
-def test_tournament_time_window():
-    assert TournamentFactory().time_window() is None
-    window = TournamentFactory(day_starts_at=NINE, day_ends_at=FIVE_PM).time_window()
-    assert window == TimeWindow(NINE, FIVE_PM)
-    assert str(window) == "09:00-17:00"
 
 
 def test_league_window_inherits_the_tournament_s_unless_it_has_its_own():

@@ -12,7 +12,7 @@ from core.team_events import publish_events
 from core.tests import test_team_events_notify as base
 from soccer.tests.factories import MatchFactory, StageFactory
 from tests.calendar_tokens import with_tokens
-from tests.helpers import publish_items, publish_keys
+from tests.helpers import publish_items
 
 pytestmark = pytest.mark.django_db
 
@@ -152,40 +152,3 @@ def test_nothing_selected_is_refused_and_a_committee_publishes_only_its_own(clie
     assert got.status_code == 400  # a rescue-only event is not this committee's to publish
     assert TeamEvent.objects.get(pk=row.pk).publish_state == "draft"
     assert publish_items(committee, world.tournament, []).status_code == 400
-
-
-def test_the_old_page_redirects_and_the_template_is_gone(host_client, world):
-    base.make(world, published=False)
-    response = host_client.get(url("team_event_publish", world.tournament))
-    assert len(publish_keys(response)) == 1
-    import subprocess
-
-    out = subprocess.run(
-        [
-            "git",
-            "grep",
-            "-n",
-            "publish_confirm",
-            "--",
-            "core",
-            "templates",
-            "tests",
-            ":!core/tests/test_publish_events_popup.py",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert out.stdout.strip() == ""
-
-
-def test_the_calendar_page_carries_the_popup_and_the_query_opens_it(host_client, world):
-    row = base.make(world, published=False)
-    html = host_client.get(
-        url("calendar", world.tournament) + f"?publish=event:{row.pk}"
-    ).content.decode()
-    assert "cal2-publish" in html and "data-calendar-publish" in html
-    from pathlib import Path
-
-    js = Path("static/js/calendar_app.js").read_text()
-    assert "get('publish')" in js and "openPublishPopup(picked())" in js

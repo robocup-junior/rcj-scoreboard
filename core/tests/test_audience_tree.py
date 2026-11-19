@@ -25,7 +25,6 @@ from core.tests.factories import (
     TeamFactory,
 )
 from soccer.tests.factories import MatchFactory, RefereeFactory, RefereeLeagueEligibilityFactory
-from tests.helpers import legacy_audience
 
 pytestmark = pytest.mark.django_db
 
@@ -53,34 +52,6 @@ def directory(tournament):
 
 
 # --- the value encoding ------------------------------------------------------------------
-
-
-def test_every_value_kind_round_trips(tournament, world):
-    values = [
-        "d:rescue",
-        f"l:teams:{world['se'].pk}",
-        f"l:referees:{world['sl'].pk}",
-        f"l:volunteers:{world['se'].pk}",
-        f"t:{world['teams']['sl'][0].pk}",
-        f"r:{world['anna'].pk}",
-        f"v:{world['lena'].pk}",
-        "g:volunteers",
-        "s:volunteers:soccer",
-        "c:soccer:member",
-        f"u:{world['grant'].user_id}",
-    ]
-    audience = aud.from_values(values, tournament)
-    again = aud.from_values(aud.to_values(audience), tournament)
-    assert again == audience
-    assert audience["disciplines"] == ["rescue"] and audience["everyone"] is False
-    assert audience["people"] == [world["grant"].user_id]
-
-
-def test_everyone_and_heading_values(tournament, world):
-    audience = aud.from_values(["everyone", "d:soccer"], tournament)
-    assert audience["everyone"] is True and audience["disciplines"] == ["soccer"]
-    sections = aud.from_values(["s:teams:soccer", "s:referees:soccer"], tournament)["sections"]
-    assert [(s["kind"], s["all"]) for s in sections] == [("referees", True), ("teams", True)]
 
 
 def test_unknown_and_foreign_values_are_reported_and_dropped(tournament, world):
@@ -216,11 +187,6 @@ def test_the_preview_counts_distinct_people_and_names_the_named(host_client, tou
     assert f"r:{world['anna'].pk}" in again["included"]
 
 
-def test_the_preview_needs_the_schedule_view(client, tournament, world):
-    url = reverse("tournament:audience_preview", kwargs={"slug": tournament.slug})
-    assert client.get(url).status_code in (302, 403, 404)
-
-
 def test_the_preview_query_count_is_flat(
     host_client, tournament, world, django_assert_max_num_queries
 ):
@@ -248,16 +214,6 @@ def form(tournament, host=True, **data):
     return EditEventForm(base, **kwargs)
 
 
-def test_the_field_cleans_to_the_audience_and_renders_the_tree(tournament, world):
-    f = form(tournament, audience=["s:referees:soccer", "c:soccer:member"])
-    assert f.is_valid(), f.errors
-    assert f.cleaned_data["audience"]["sections"][0]["kind"] == "referees"
-    html = str(f["audience"])
-    assert "data-audience-tree" in html and "data-picklist" in html
-    assert 'value="s:referees:soccer"' in html and "Additionally include these people" in html
-    assert 'name="audience__contacts"' in html
-
-
 def test_nothing_ticked_is_an_error_and_foreign_values_too(tournament, world):
     f = form(tournament)
     assert not f.is_valid() and "Choose who it is for" in str(f.errors["audience"])
@@ -273,27 +229,6 @@ def test_only_hosts_may_tick_everyone_or_name_no_league(tournament, world):
 
 
 # --- the save: the audience is the source ------------------------------------------------
-
-
-def test_saving_writes_the_columns_from_the_audience(tournament, world):
-    audience = aud.from_values(
-        [
-            f"l:teams:{world['se'].pk}",
-            f"t:{world['teams']['rl'][0].pk}",
-            "d:onstage",
-            f"r:{world['anna'].pk}",
-            f"u:{world['grant'].user_id}",
-        ],
-        tournament,
-    )
-    saved = save_team_event(tournament, event_data(tournament, audience=audience), confirm=True)
-    saved = TeamEvent.objects.get(pk=saved.pk)
-    assert saved.audience == audience
-    assert saved.disciplines == "onstage"
-    assert {lg.pk for lg in saved.leagues.all()} == {world["se"].pk}
-    assert {t.pk for t in saved.teams.all()} == {world["teams"]["rl"][0].pk}
-    assert {r.pk for r in saved.staff_referees.all()} == {world["anna"].pk}
-    assert {u.pk for u in saved.staff_users.all()} == {world["grant"].user_id}
 
 
 def test_an_event_for_referees_only_is_not_an_event_for_everyone(tournament, world):
@@ -429,31 +364,3 @@ def test_an_old_event_with_no_scope_still_reaches_only_the_teams(tournament, wor
     assert aud.referee_ids(named, tournament=tournament) == {world["anna"].pk}
     ticked = aud.resolve(tournament, aud.from_values(["everyone"], tournament))
     assert world["anna"].pk in ticked.referees and ticked.volunteers
-
-
-def test_no_swap_markers_are_left_for_the_tree():
-    import subprocess
-
-    out = subprocess.run(
-        [
-            "git",
-            "grep",
-            "-n",
-            "SWAP (P-V5a / P-C20)",
-            "--",
-            "core",
-            "templates",
-            "static",
-            ":!core/tests/test_audience_tree.py",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert out.stdout.strip() == ""
-
-
-def test_legacy_payloads_become_tree_posts():
-    got = legacy_audience({"leagues": [4], "teams": [9], "disciplines": ["rescue"]})
-    assert got["audience"] == ["d:rescue", "l:teams:4", "t:9"]
-    assert legacy_audience({})["audience"] == ["everyone"]

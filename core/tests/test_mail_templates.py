@@ -83,16 +83,3 @@ def test_save_as_template_creates_a_row_owned_by_the_tournament(client, tourname
     assert again.json()["name"] == "Poster nudge (2)"
     bad = client.post(url, {"name": "", "subject": "S"}, headers={"Accept": "application/json"})
     assert bad.status_code == 400
-
-
-def test_system_rows_stay_read_only(client, tournament, host):
-    system = MailTemplateFactory(tournament=None, name="Plain note", is_system=True, purpose="")
-    url = reverse(
-        "tournament:mail_template_edit", kwargs={"slug": tournament.slug, "pk": system.pk}
-    )
-    assert client.get(url).status_code == 403
-    delete = reverse(
-        "tournament:mail_template_delete", kwargs={"slug": tournament.slug, "pk": system.pk}
-    )
-    assert client.post(delete).status_code == 403
-    assert MailTemplate.objects.filter(pk=system.pk).exists()

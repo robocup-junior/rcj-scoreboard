@@ -62,11 +62,6 @@ def _host(world):
     return add_member(world["tournament"], TournamentMembership.Role.HOST)
 
 
-def test_roles_without_cabinet_access_are_refused(client, world):
-    client.force_login(add_staff(world["tournament"], "rescue.judge"))
-    assert client.get(reverse("cabinet:browse", kwargs=_kw(world))).status_code == 403
-
-
 def test_committee_browses_only_its_sports_folders(client, world, side):
     client.force_login(side.committee)
     browse = reverse("cabinet:browse", kwargs=_kw(world))
@@ -157,12 +152,6 @@ def test_committee_cannot_open_the_other_sports_cabinet_folders(
         serve = reverse("cabinet:file", kwargs=_kw(world, file_pk=cabinet_file.pk))
         assert client.get(serve).status_code == 403
     assert CabinetFile.objects.filter(pk=team_file.pk).exists()
-
-
-def test_host_opens_soccer_cabinet_folder(client, world):
-    client.force_login(_host(world))
-    url = reverse("cabinet:team", kwargs=_kw(world, team_pk=world["soccer_team"].pk))
-    assert client.get(url).status_code == 200
 
 
 def test_soccer_committee_cannot_open_rescue_sport_folder(client, world):

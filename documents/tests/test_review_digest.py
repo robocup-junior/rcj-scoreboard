@@ -11,7 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import NotificationSettings, OutboundEmail
-from core.notifications.passes import PLANNERS, run_pass
+from core.notifications.passes import run_pass
 from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
 from documents.models import ReviewBlock
 from documents.review_digest import digest_day, plan_review_digest, preview_review_digest
@@ -309,12 +309,6 @@ def test_other_tournaments_do_not_leak_into_the_digest(world):
         world.tournament.pk: ["Alpha · TDP · 14:05"],
         elsewhere.tournament.pk: ["Zulu · TDP · 16:00"],
     }
-
-
-def test_the_digest_is_a_registered_planner_with_a_preview():
-    assert any(
-        p.plan is plan_review_digest and p.preview is preview_review_digest for p in PLANNERS
-    )
 
 
 @pytest.mark.parametrize("switch", [None, False, True])

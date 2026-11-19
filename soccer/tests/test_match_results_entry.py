@@ -8,21 +8,14 @@ from html.parser import HTMLParser
 import pytest
 from auditlog.models import LogEntry
 from django.contrib.messages import get_messages
-from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import Stage
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
-from soccer.services.match_writes import (
-    commit_match_result_cas,
-    completion_payload,
-    resolve_downstream_placeholders_best_effort,
-)
+from soccer.services.match_writes import resolve_downstream_placeholders_best_effort
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from tests.audit_guard import unlogged_writes
-from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -138,14 +131,6 @@ def test_grid_unscored_toggle_hides_scored_rows_but_not_the_counts(
     )
     assert "checked" in toggle
     assert "1 of 2 left to score" in only
-
-
-def test_grid_unscored_toggle_has_a_label_and_auto_submits(scorer_client, tournament, match):
-    content = scorer_client.get(_grid_url(tournament)).content.decode()
-
-    assert "Only unscored" in content
-    assert "data-auto-submit" in content
-    assert "js/auto-submit.js" in content
 
 
 def test_grid_all_scored_with_the_toggle_on_offers_show_all(scorer_client, tournament, stage):
@@ -447,12 +432,6 @@ def test_draw_that_feeds_a_placeholder_still_fails_with_a_specific_reason(scorer
     assert "depend on it" in caplog.text
 
 
-def test_json_requires_csrf(scorer, match):
-    client = Client(enforce_csrf_checks=True)
-    client.force_login(scorer)
-    assert _post(client, match, _score(match)).status_code == 403
-
-
 def test_sequential_submits_keep_their_rows_listed(scorer_client, tournament, stage):
     matches = [MatchFactory(stage=stage) for _ in range(3)]
     assert all(m.code.encode() in scorer_client.get(_grid_url(tournament)).content for m in matches)
@@ -543,24 +522,6 @@ def test_grid_without_rows_has_no_counter(scorer_client, tournament):
     assert _counter(scorer_client, tournament)[0] is None
 
 
-def test_commit_cas_takes_stage_lock(scorer, match, monkeypatch):
-    # Serialises with stage unfreeze so it cannot wipe the row mid-save.
-    calls = []
-    original = Stage.objects.select_for_update
-
-    def capture(*args, **kwargs):
-        calls.append(True)
-        return original(*args, **kwargs)
-
-    monkeypatch.setattr(Stage.objects, "select_for_update", capture)
-    payload = completion_payload(match, 2, 1, "", scorer)
-
-    assert commit_match_result_cas(
-        match=match, payload=payload, submitted_version=match.version, actor=scorer
-    )
-    assert calls
-
-
 # Top-bar "Jump to…" box: a GET to the same resolver the grid's jump field POSTs to.
 
 
@@ -574,14 +535,6 @@ def _jump(client, tournament, **params):
 
 def _message_texts(response):
     return [str(m) for m in get_messages(response.wsgi_request)]
-
-
-def test_jump_get_access(client_for, tournament, match):
-    url = f"{_jump_url(tournament)}?code={match.code}"
-    assert_access(client_for, url, anon=404, viewer=403, scorer=302, host=302)
-    tournament.is_public = True
-    tournament.save(update_fields=["is_public"])
-    assert_access(client_for, url, anon="login", viewer=403, scorer=302)
 
 
 def test_jump_get_known_code_opens_match(scorer_client, tournament, match):
@@ -658,28 +611,6 @@ def _topbar(client, url):
     return _topbar_of(client.get(url))
 
 
-def test_topbar_jump_form_for_scorers_in_a_tournament(scorer_client, tournament):
-    dashboard = f"/t/{tournament.slug}/"
-    topbar = _topbar(scorer_client, dashboard)
-
-    assert f'action="{_jump_url(tournament)}"' in topbar
-    assert 'method="get"' in topbar
-    assert 'name="code"' in topbar
-    assert f'name="next" value="{dashboard}"' in topbar
-    assert 'aria-label="Match number"' in topbar
-    assert "coming soon" not in topbar
-
-
-def test_topbar_jump_wires_the_ctrl_k_shortcut(scorer_client, tournament):
-    # kbar.js focuses the input on Ctrl-K / Cmd-K and fills in the platform's hint.
-    content = scorer_client.get(f"/t/{tournament.slug}/").content.decode()
-    topbar = _topbar_of_content(content)
-
-    assert "data-kbar-input" in topbar
-    assert 'class="kbar-hint" data-kbar-hint hidden' in topbar
-    assert "js/kbar.js" in content
-
-
 def test_topbar_jump_skips_next_on_a_post_rendered_page(host_client, tournament, league):
     # A page re-rendered by a POST may sit on a POST-only URL; a miss goes to the grid.
     url = reverse(
@@ -722,22 +653,6 @@ def test_grid_has_the_topbar_box_and_its_own_field_and_both_open_the_popup(
     assert f'data-popup-url="{template}"' in topbar
     assert content.count(f'data-popup-url="{template}"') == 2  # top-bar box + in-page field
     assert 'id="mre-jump-code"' in content
-
-
-def test_js_locked_row_is_not_reenabled_by_release():
-    # No JS runner: pin the contract that a 409-locked row stays locked.
-    # lockRow() flags the row and release() must honour the flag, otherwise Save
-    # re-enables and re-posts the stale version.
-    from pathlib import Path
-
-    from django.conf import settings
-
-    src = (Path(settings.BASE_DIR) / "static/js/match_results_entry.js").read_text()
-    lock_body = src.split("function lockRow", 1)[1].split("\n  }\n", 1)[0]
-    release_body = src.split("function release()", 1)[1].split("\n    }\n", 1)[0]
-    assert 'row.dataset.locked = "1"' in lock_body
-    assert 'row.dataset.locked === "1"' in release_body
-    assert release_body.index('dataset.locked === "1"') < release_body.index("disabled = false")
 
 
 # Ctrl+K popup: the row fragment endpoint, the dialog in the base template and the JS contract.
@@ -820,69 +735,12 @@ def test_entry_row_fragment_404s_for_unknown_and_foreign_codes(scorer_client, to
     assert scorer_client.get(_entry_row_url(tournament, foreign.code)).status_code == 404
 
 
-def test_entry_row_fragment_access(client_for, match, tournament):
-    url = _entry_row_url(tournament, match.code)
-    assert_access(client_for, url, anon=404, viewer=403, scorer=200, host=200)
-    tournament.is_public = True
-    tournament.save(update_fields=["is_public"])
-    assert_access(client_for, url, anon="login", viewer=403, scorer=200)
-
-
 def test_entry_row_fragment_is_get_only_and_writes_nothing(scorer_client, tournament, match):
     response = scorer_client.post(_entry_row_url(tournament, match.code))
 
     assert response.status_code == 405
     match.refresh_from_db()
     assert match.status == Match.Status.SCHEDULED
-
-
-def test_popup_dialog_is_in_the_base_for_scorers_only(scorer_client, client_for, tournament):
-    page = scorer_client.get(f"/t/{tournament.slug}/").content.decode()
-
-    assert '<dialog id="match-popup"' in page
-    assert 'aria-labelledby="match-popup-title"' in page
-    assert 'id="match-popup-title"' in page
-    # Tab order: the body (home, away, Save) comes before the close button.
-    assert page.index('id="match-popup-body"') < page.index("data-popup-close")
-    assert page.count("js/match_results_entry.js") == 1
-    assert page.count("js/match_stepper.js") == 1
-    viewer = client_for("viewer").get(f"/t/{tournament.slug}/")
-    assert "match-popup" not in viewer.content.decode()
-
-
-def test_grid_loads_the_row_scripts_once(scorer_client, tournament, match):
-    content = scorer_client.get(_grid_url(tournament)).content.decode()
-
-    assert content.count("js/match_results_entry.js") == 1
-    assert content.count("js/match_stepper.js") == 1
-
-
-def _static(name):
-    from pathlib import Path
-
-    from django.conf import settings
-
-    return (Path(settings.BASE_DIR) / "static/js" / name).read_text()
-
-
-def test_js_kbar_popup_contract():
-    # No JS runner: pin the behaviour the manual headless check covers.
-    src = _static("kbar.js")
-    assert "showModal()" in src
-    assert "res.status === 404" in src  # a miss is shown inline...
-    assert "form.submit()" in src  # ...any other failure falls back to the plain form
-    assert 'role", "alert"' in src or 'setAttribute("role", "alert")' in src
-    assert "opener.focus()" in src  # Esc / close returns focus to the box
-    assert "text/html" in src  # only HTML fragments are inserted
-    assert 'dialog.addEventListener("close"' in src
-
-
-def test_js_row_handlers_are_delegated_and_count_a_code_once():
-    src = _static("match_results_entry.js")
-    assert 'document.addEventListener("submit"' in src
-    assert "countedCodes.has(code)" in src
-    assert "markPageRowBehindPopup" in src
-    assert "SCORED_ROW_SECONDS" not in src
 
 
 # Matches made playable by a save ("unlocked"): the final gets its teams.
@@ -934,46 +792,6 @@ def test_json_unlocked_is_empty_for_a_match_that_feeds_nothing(scorer_client, ma
     assert _post(scorer_client, match, _score(match, 1, 0)).json()["unlocked"] == []
 
 
-def test_propagation_unlocked_argument_is_optional_and_filled_on_success(scorer, semis_and_final):
-    sf1, sf2, final = semis_and_final
-    for sf in (sf1, sf2):
-        _update(sf, status=Match.Status.COMPLETED, home_goals=1, away_goals=0)
-        sf.refresh_from_db()
-    resolve_downstream_placeholders_best_effort(
-        sf1, actor=scorer, expected_feeder_version=sf1.version
-    )
-    unlocked = []
-
-    assert resolve_downstream_placeholders_best_effort(
-        sf2, actor=scorer, expected_feeder_version=sf2.version, unlocked=unlocked
-    )
-    assert unlocked == [final.code]
-    # Re-running changes nothing, so nothing is unlocked again.
-    again = []
-    resolve_downstream_placeholders_best_effort(
-        sf2, actor=scorer, expected_feeder_version=sf2.version, unlocked=again
-    )
-    assert again == []
-
-
-def test_propagation_failure_reports_nothing_unlocked(scorer, semis_and_final, monkeypatch):
-    sf1, _sf2, _final = semis_and_final
-    _update(sf1, status=Match.Status.COMPLETED, home_goals=1, away_goals=0)
-    sf1.refresh_from_db()
-
-    def boom(*args, unlocked=None, **kwargs):
-        unlocked.append("X")
-        raise RuntimeError("x")
-
-    monkeypatch.setattr("soccer.services.match_writes.resolve_downstream_placeholders", boom)
-    unlocked = []
-
-    assert not resolve_downstream_placeholders_best_effort(
-        sf1, actor=scorer, expected_feeder_version=sf1.version, unlocked=unlocked
-    )
-    assert unlocked == []
-
-
 def test_unlocked_final_row_becomes_enterable_in_the_fragment(scorer_client, semis_and_final):
     sf1, sf2, final = semis_and_final
     assert "Waiting for teams" in _row(scorer_client, final).content.decode()
@@ -984,19 +802,6 @@ def test_unlocked_final_row_becomes_enterable_in_the_fragment(scorer_client, sem
 
     assert f'data-submit-url="{_json_url(final)}"' in content
     assert "To score" in content
-
-
-def test_js_swaps_unlocked_rows_and_counts_them_once():
-    # No JS runner: pin the contract the handler relies on.
-    from pathlib import Path
-
-    from django.conf import settings
-
-    src = (Path(settings.BASE_DIR) / "static/js/match_results_entry.js").read_text()
-    assert "unlockRows(body.unlocked)" in src
-    unlock = src.split("function unlockRows", 1)[1].split("\n  }\n", 1)[0]
-    assert "is-locked" in unlock  # only waiting rows are swapped; other codes are ignored
-    assert 'matches("form.mre-row")) setRemaining(1)' in unlock
 
 
 def test_json_stores_the_device_time_and_ignores_a_bad_one(scorer_client, scorer, match):

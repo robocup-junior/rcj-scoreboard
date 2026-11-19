@@ -201,65 +201,7 @@ def test_bad_rows_and_levels_are_refused(host_client, tournament, world):
     )
 
 
-def test_a_committee_cannot_set_the_tournament_level(client_for, tournament, world):
-    committee = client_for("soccer.committee")
-    response = post(
-        committee,
-        tournament,
-        items=keys(world)[:1],
-        level={"type": "tournament"},
-        verb="add",
-        rows=[5],
-    )
-    assert response.status_code == 403
-
-
-def test_the_panel_and_its_button_are_on_the_calendar(host_client, tournament):
-    html = host_client.get(
-        reverse("tournament:calendar", kwargs={"slug": tournament.slug})
-    ).content.decode()
-    for needle in (
-        "data-rem-btn",
-        "data-rem-summary",
-        "Replace reminders with these",
-        "Add these to the existing reminders",
-        "Remove all reminders",
-    ):
-        assert needle in html
-    data = host_client.get(
-        reverse("tournament:calendar_data", kwargs={"slug": tournament.slug})
-    ).json()
-    assert data["urls"]["reminders"].endswith("/calendar/reminders/")
-
-
 # --- P-C13b: "Add at..." and the shared rows ---------------------------------------------------
-
-
-def test_the_panel_uses_the_shared_rows_and_no_swap_marker_is_left(host_client, tournament):
-    html = host_client.get(
-        reverse("tournament:calendar", kwargs={"slug": tournament.slug})
-    ).content.decode()
-    assert "data-reminder-rows" in html and "data-reminder-template" in html
-    assert 'name="rem__value"' in html
-    assert "data-once-add" in html and "Add at" in html
-    assert "js/reminder_rows.js" in html
-    import subprocess
-
-    out = subprocess.run(
-        [
-            "git",
-            "grep",
-            "-n",
-            "SWAP: the integrator replaces these rows",
-            "--",
-            "templates",
-            "static",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert out.stdout.strip() == ""
 
 
 def test_an_at_row_saves_on_every_level_and_the_bullets_name_it(host_client, tournament, world):

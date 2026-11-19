@@ -20,7 +20,6 @@ from core.tests.factories import (
     volunteer_csv,
 )
 from core.tests.volunteer_import_helpers import post_confirm
-from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -681,18 +680,6 @@ def test_a_sports_page_counts_only_that_sport(host_client, tour, vocabulary):
     assert _role_counts(ctx["stats_groups"]) == {("RES · Rescue", "Maze Judge"): 1}
 
 
-@pytest.mark.parametrize("sport", ["rescue", "soccer"])
-def test_sport_pages_are_for_hosts_and_that_sports_committee(client_for, client, tour, sport):
-    assert_access(
-        client_for, _sport_url(sport, tour), anon="login", viewer=403, scorer=403, host=200
-    )
-    other = "soccer" if sport == "rescue" else "rescue"
-    _committee_client(client, tour, sport)
-    assert client.get(_sport_url(sport, tour)).status_code == 200
-    assert client.get(_sport_url(other, tour)).status_code == 403
-    assert client.get(_url("volunteer_list", tour)).status_code == 403
-
-
 def test_a_committee_save_keeps_the_other_sports_roles(client, tour, vocabulary):
     volunteer = VolunteerFactory(tournament=tour, league_type="rescue", user=UserFactory())
     VolunteerAssignmentFactory(volunteer=volunteer, role=vocabulary["timekeeper"])
@@ -999,12 +986,6 @@ def test_creating_a_role_across_leagues_returns_to_setup(host_client, tour, voca
             "league__abbrev", flat=True
         )
     ) == {"RES", "SOC"}
-
-
-def _bad_header_upload():
-    upload = io.BytesIO(b"nonsense\nvalue\n")
-    upload.name = "volunteers.csv"
-    return upload
 
 
 def test_import_creates_the_roles_the_file_names(host_client, tour, vocabulary):

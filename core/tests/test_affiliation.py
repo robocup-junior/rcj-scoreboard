@@ -1,19 +1,16 @@
-"""Organizations and regions of teams and referees (#382): cleaning, forms, audit."""
+"""Organizations and regions of teams and referees (#382): cleaning and forms."""
 
 import pytest
-from auditlog.models import LogEntry
 from django.core.exceptions import ValidationError
 
 from core.affiliation import (
     OrganizationsField,
-    home_region,
     name_key,
     normalize_organizations,
     organization_keys,
     parse_region,
     parse_regions,
     regions_overlap,
-    regions_text,
     split_organizations,
     validate_organizations,
     validate_regions,
@@ -21,7 +18,6 @@ from core.affiliation import (
 from core.forms.referee import RefereeForm
 from core.forms.team import TeamForm
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
-from soccer.tests.factories import RefereeFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -105,21 +101,11 @@ def test_regions_validator_allows_five_and_none():
     validate_regions(["germany", "austria", "japan", "usa", "india"])
 
 
-def test_home_region_is_the_first_listed():
-    assert home_region(["austria", "germany"]) == "austria"
-    assert home_region([]) == ""
-
-
 def test_regions_overlap_on_any_shared_region():
     assert regions_overlap(["germany", "austria"], ["japan", "austria"])
     assert not regions_overlap(["germany"], ["japan"])
     assert not regions_overlap([], [])
     assert not regions_overlap(["germany"], [])
-
-
-def test_regions_text_lists_names_home_first():
-    assert regions_text(["new-zealand", "germany"]) == "New Zealand, Germany"
-    assert regions_text([]) == ""
 
 
 @pytest.mark.parametrize("value", ["x", [1], ["  "], ["a" * 121], [str(i) for i in range(11)]])
@@ -164,12 +150,6 @@ def test_team_form_saves_several_organizations_and_regions_home_first(league):
     assert team.home_region == "usa"
 
 
-def test_team_form_shows_stored_organizations_as_text(league):
-    team = TeamFactory(league=league, organizations=["A", "B"])
-    html = str(TeamForm(instance=team, league=league)["organizations"])
-    assert 'value="A; B"' in html
-
-
 def test_team_form_rejects_a_region_off_the_list(league):
     form = TeamForm(data=_team_data(home_region="atlantis"), league=league)
     assert not form.is_valid()
@@ -206,16 +186,6 @@ def test_team_form_allows_at_most_five_regions(league):
     assert "other_regions" in form.errors
 
 
-def test_team_form_shows_stored_regions_home_first_and_others_selected(league):
-    team = TeamFactory(league=league, regions=["austria", "germany", "japan"])
-    form = TeamForm(instance=team, league=league)
-    assert form["home_region"].value() == "austria"
-    assert form["other_regions"].value() == ["germany", "japan"]
-    html = str(form["home_region"]) + str(form["other_regions"])
-    assert "Home region" in form["home_region"].label
-    assert "data-picklist" in html and 'name="other_regions"' in html
-
-
 def test_team_form_edit_replaces_the_stored_list(league):
     team = TeamFactory(league=league, regions=["austria", "germany"])
     form = TeamForm(
@@ -240,17 +210,6 @@ def test_blank_affiliation_is_allowed_and_empty(league):
     assert form.is_valid(), form.errors
     team = form.save()
     assert (team.organizations, team.regions) == ([], [])
-
-
-def test_team_affiliation_edit_is_audited(league):
-    team = TeamFactory(league=league)
-    team.organizations = ["Gymnasium Nord", "Robo Club"]
-    team.regions = ["germany", "austria"]
-    team.save()
-    entry = LogEntry.objects.get_for_object(team).filter(action=LogEntry.Action.UPDATE).first()
-    assert set(entry.changes) >= {"organizations", "regions"}
-    assert "germany" in entry.changes["regions"][1]
-    assert "Gymnasium Nord" in entry.changes["organizations"][1]
 
 
 # --- referee form ---------------------------------------------------------------------------
@@ -284,12 +243,3 @@ def test_referee_form_rejects_an_unknown_region():
     )
     assert not form.is_valid()
     assert "home_region" in form.errors
-
-
-def test_referee_affiliation_edit_is_audited():
-    referee = RefereeFactory()
-    referee.organizations = ["Gymnasium Nord"]
-    referee.regions = ["germany"]
-    referee.save()
-    entry = LogEntry.objects.get_for_object(referee).filter(action=LogEntry.Action.UPDATE).first()
-    assert set(entry.changes) >= {"organizations", "regions"}

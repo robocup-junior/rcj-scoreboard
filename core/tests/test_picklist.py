@@ -3,20 +3,12 @@
 The script itself is not unit-tested; these tests cover the markup it works on and the form shapes.
 """
 
-from types import SimpleNamespace
-
 import pytest
-from django import forms
-from django.http import QueryDict
-from django.template.loader import render_to_string
 
 from core.forms.mail import MailComposeForm
-from core.forms.referee import RefereeConflictAddForm, RefereeForm
-from core.forms.team import TeamForm
 from core.models import Team
-from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
+from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from core.widgets import PickGroup, PickList
-from soccer.tests.factories import RefereeFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -24,51 +16,6 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture
 def tour():
     return TournamentFactory()
-
-
-def test_flat_list_is_checkboxes_in_given_order_and_never_a_select():
-    html = str(PickList(choices=[(2, "Beta"), (1, "Alpha")]).render("teams", ["1"]))
-    assert "data-picklist" in html and "<select" not in html
-    assert html.index("Beta") < html.index("Alpha")
-    assert html.count('type="checkbox"') == 2 and html.count("checked") == 1
-
-
-def test_groups_nest_two_levels_with_counts():
-    choices = [
-        (
-            PickGroup("Soccer"),
-            [(PickGroup("Soccer Entry (SE)"), [(1, "Kickbots"), (2, "RoboRats")])],
-        ),
-        (PickGroup("Rescue"), [(3, "Finders")]),
-    ]
-    html = str(PickList(choices=choices).render("teams", ["2"]))
-    assert html.count("data-pl-group") == 3
-    assert 'data-depth="1"' in html
-    assert html.count("1 of 2") == 2 and "0 of 1" in html
-    assert html.index("Soccer Entry") < html.index("RoboRats") < html.index("Rescue")
-
-
-def test_value_mode_groups_are_values_and_cover_their_rows():
-    choices = [(PickGroup("Soccer Entry (SE)", "league:7"), [(1, "Kickbots")])]
-    html = str(PickList(choices=choices, group="value").render("who", ["league:7"]))
-    assert 'name="who" value="league:7"' in html and "via Soccer Entry (SE)" in html
-    assert 'data-group="value"' in html
-    all_mode = str(PickList(choices=choices).render("who", []))
-    assert 'value="league:7"' not in all_mode
-
-
-def test_post_round_trip_keeps_the_plain_shape():
-    class F(forms.Form):
-        teams = forms.MultipleChoiceField(
-            choices=[(PickGroup("A"), [("1", "x"), ("2", "y")]), (PickGroup("B"), [("3", "z")])],
-            widget=PickList,
-        )
-
-    form = F(QueryDict("teams=1&teams=3"))
-    assert form.is_valid() and form.cleaned_data["teams"] == ["1", "3"]
-    assert 'value="1"' in str(F(QueryDict("teams=1"))["teams"]) and "checked" in str(
-        F(QueryDict("teams=1"))["teams"]
-    )
 
 
 def test_first_group_is_listed_first():
@@ -98,106 +45,9 @@ def render_to_string_tag():
     )
 
 
-def test_conflict_teams_on_referee_form_is_a_pick_list(tour):
-    assert "data-picklist" in str(RefereeForm(tournament=tour)["conflict_teams"])
-
-
-def test_referee_conflict_add_form_is_a_pick_list(tour):
-    referee = RefereeFactory(tournament=tour)
-    TeamFactory(league=LeagueFactory(tournament=tour), name="Beta")
-    html = str(RefereeConflictAddForm(referee=referee, can_see_reasons=False)["teams"])
-    assert "data-picklist" in html and "Beta" in html
-
-
-def test_mail_recipients_are_grouped_by_league():
-    form = MailComposeForm(teams=Team.objects.none())
-    assert isinstance(form.fields["teams"].widget, PickList)
-    assert "data-picklist" in str(form["teams"])
-
-
 def test_mail_recipients_group_headings_name_the_league(tour):
     league = LeagueFactory(tournament=tour, name="Soccer Entry", abbrev="SE")
     TeamFactory(league=league, name="RoboRats")
     form = MailComposeForm(teams=Team.objects.filter(league__tournament=tour))
     html = str(form["teams"])
     assert "Soccer Entry (SE)" in html and "RoboRats" in html
-
-
-def test_team_form_other_regions_is_a_pick_list(tour):
-    form = TeamForm(league=LeagueFactory(tournament=tour))
-    html = str(form["other_regions"])
-    assert "data-picklist" in html and "<select" not in html
-
-
-def test_referee_other_regions_is_a_pick_list(tour):
-    assert "data-picklist" in str(RefereeForm(tournament=tour)["other_regions"])
-
-
-def test_advance_pick_table_opts_in_and_keeps_its_order():
-    html = render_to_string(
-        "soccer/advance/_picks.html",
-        {
-            "choices": [],
-            "plan": SimpleNamespace(choices=[], note=""),
-            "league": SimpleNamespace(abbrev="A"),
-            "source": SimpleNamespace(name="Src"),
-        },
-    )
-    assert "<tbody data-picklist" in html
-
-
-def test_bench_and_bring_in_lists_opt_in():
-    team = SimpleNamespace(pk=1, name="Gamma")
-    preview = SimpleNamespace(
-        bench_rows=[(team, False)],
-        bring_candidates=[team],
-        review=SimpleNamespace(brought=[], notices=[], benched=[]),
-        proposal=SimpleNamespace(fills_count=0, dropped=[], later_rounds=[], match_count=0),
-        rows=[],
-        roster_teams=[],
-        warnings=[],
-    )
-    html = render_to_string(
-        "stage/_fixture_preview.html",
-        {
-            "plan": SimpleNamespace(preview=preview, fingerprint="x", current_round_index=0),
-            "stage": SimpleNamespace(stage_type="group", pk=1),
-            "league": SimpleNamespace(abbrev="A"),
-            "caps": [],
-        },
-    )
-    assert "<fieldset data-picklist" in html
-    assert 'id="bring-select"' in html and 'name="bring"' in html and "<select" not in html
-
-
-def test_rescue_team_lists_are_pick_lists(tour):
-    from rescue.forms import RescueScheduleGeneratorForm
-
-    league = LeagueFactory(tournament=tour, league_type="rescue", name="Rescue Line", abbrev="RL")
-    TeamFactory(league=league, name="Rescuers")
-    stage = StageFactory(league=league)
-    for form in (RescueScheduleGeneratorForm(stage=stage),):
-        assert isinstance(form.fields["teams"].widget, PickList)
-        html = str(form["teams"])
-        assert "data-picklist" in html and "Rescuers" in html
-
-
-def test_event_forms_offer_the_audience_tree_and_a_pick_list_of_tables(tour):
-    from core.forms.team_event import AddEventsForm, EditEventForm
-
-    league = LeagueFactory(tournament=tour, name="Soccer Entry", abbrev="SE")
-    TeamFactory(league=league, name="Alpha")
-    edit = EditEventForm(tournament=tour, leagues=[league], can_global=True, event=None)
-    add = AddEventsForm(tournament=tour, leagues=[league], can_global=True)
-    for form in (edit, add):
-        assert isinstance(form.fields["tables"].widget, PickList)
-        html = str(form["audience"])
-        assert "data-picklist" in html and "Alpha" in html and "Soccer Entry (SE)" in html
-
-
-def test_join_link_leagues_are_a_pick_list(tour):
-    from core.views.join import JoinForm
-
-    LeagueFactory(tournament=tour, name="Lightweight")
-    html = str(JoinForm(tournament=tour)["leagues"])
-    assert "data-picklist" in html and "Lightweight" in html

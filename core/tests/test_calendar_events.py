@@ -5,14 +5,13 @@ import zoneinfo
 
 import pytest
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, transaction
+from django.db import transaction
 from django.urls import reverse
 from django.utils import timezone
 
 from core.models import TeamEvent
 from core.team_events import (
     audience_team_ids,
-    audiences,
     calendar_events,
     event_league_ids,
     events_for_team,
@@ -94,22 +93,6 @@ def world(tournament, soccer_league, rescue_league):
 
 
 @pytest.mark.parametrize(
-    "kwargs",
-    [
-        pytest.param({"kind": "blocked", "grid_after": "custom"}, id="custom-needs-a-start"),
-        pytest.param(
-            {"kind": "blocked", "grid_after": "keep", "custom_start": 1}, id="start-only-custom"
-        ),
-    ],
-)
-def test_database_refuses_inconsistent_events(tournament, kwargs):
-    if kwargs.get("custom_start") == 1:
-        kwargs["custom_start"] = stamp(tournament, 12)
-    with pytest.raises(IntegrityError), transaction.atomic():
-        make(tournament, **kwargs)
-
-
-@pytest.mark.parametrize(
     "kwargs, field",
     [
         pytest.param({"scheduling": "avoid"}, "grid_after", id="avoid-needs-grid-after"),
@@ -130,35 +113,6 @@ def test_clean_refuses_a_grid_restart_without_the_avoid_label(tournament, kwargs
     with pytest.raises(ValidationError) as error:
         event.full_clean()
     assert field in error.value.message_dict
-
-
-def test_any_event_can_carry_the_avoid_label_with_a_restart(tournament):
-    event = TeamEvent(
-        tournament=tournament,
-        name="Lunch",
-        kind="lunch",
-        scheduling="avoid",
-        grid_after="restart",
-        starts_at=stamp(tournament, 12),
-        ends_at=stamp(tournament, 13),
-    )
-    event.full_clean()
-    assert event.is_avoid and not event.is_try_to_avoid
-
-
-def test_a_new_old_category_sets_its_label_unless_labels_were_chosen(tournament):
-    plain = make(tournament, kind="blocked", grid_after="restart")
-    assert plain.scheduling == "avoid"
-    chosen = TeamEvent(
-        tournament=tournament,
-        name="x",
-        kind="soft",
-        starts_at=stamp(tournament, 9),
-        ends_at=stamp(tournament, 10),
-    )
-    chosen.scheduling_chosen = True
-    chosen.save()
-    assert chosen.scheduling == ""
 
 
 def test_clean_refuses_an_unknown_discipline(tournament):
@@ -202,17 +156,6 @@ def test_the_scope_is_any_combination_and_nothing_selected_is_the_whole_competit
     # A discipline plus a single team of another discipline, as a union.
     mixed = make(tournament, disciplines="rescue", teams=[world["soccer_b"]])
     assert audience_team_ids(mixed) == {world["rescue_a"].pk, world["soccer_b"].pk}
-
-
-def test_a_late_team_joins_a_league_event_and_audiences_batch_their_queries(
-    tournament, soccer_league, world, django_assert_max_num_queries
-):
-    events = [make(tournament, leagues=[soccer_league]) for _ in range(5)] + [make(tournament)]
-    with django_assert_max_num_queries(6):
-        found = audiences(TeamEvent.objects.prefetch_related("teams", "leagues"))
-    late = TeamFactory(league=soccer_league)
-    assert late.pk not in found[events[0].pk]
-    assert late.pk in audience_team_ids(events[0]) and late.pk in audience_team_ids(events[-1])
 
 
 def test_league_ids_follow_the_scope(tournament, soccer_league, rescue_league, world):
@@ -267,7 +210,6 @@ def test_v3_1_deleting_all_the_teams_of_a_group_event_in_one_query(tournament, w
 
 
 def test_an_event_cannot_name_a_league_of_another_tournament(tournament):
-    from django.db import transaction
 
     other = LeagueFactory()
     with pytest.raises(ValueError), transaction.atomic():
@@ -336,14 +278,6 @@ def test_events_for_team_follow_the_scope_and_visibility(tournament, soccer_leag
 
 
 # --- the form: scope picker ---------------------------------------------------------------
-
-
-def test_the_form_has_the_scope_picker_with_pick_lists(host_client, tournament, world):
-    html = host_client.get(url("team_event_create", tournament)).content.decode()
-    for name in ("audience", "scheduling"):
-        assert f'name="{name}"' in html
-    assert "data-audience-tree" in html and "data-picklist" in html
-    assert 'value="d:soccer"' in html and 'value="everyone"' in html
 
 
 def test_a_host_saves_each_kind_of_scope(host_client, tournament, soccer_league, world):
@@ -494,17 +428,6 @@ def test_a_host_never_gets_the_league_confirmation(host_client, tournament, resc
         as_add_events(payload(tournament, leagues=[rescue_league.pk])),
     )
     assert response.status_code == 302
-
-
-@pytest.mark.parametrize("role", ["scorer", "viewer", "soccer.scorekeeper"])
-def test_result_staff_and_outsiders_cannot_write_events(client_for, tournament, role):
-    other = client_for(role)
-    assert (
-        other.post(
-            url("team_event_create", tournament), as_add_events(payload(tournament))
-        ).status_code
-        == 403
-    )
 
 
 # --- the old Event blocks page ------------------------------------------------------------

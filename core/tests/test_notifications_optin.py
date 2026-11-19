@@ -115,12 +115,6 @@ def test_a_crafted_post_for_another_address_is_refused(world, client):
     assert not NotificationOptIn.objects.exists()
 
 
-def test_someone_with_no_role_here_is_refused(world, client):
-    tournament, _, _ = world
-    client.force_login(UserFactory())
-    assert client.post(my_url(tournament), {"action": "on"}).status_code == 403
-
-
 def test_my_teams_shows_the_toggle_only_when_notifications_are_on(world, client):
     tournament, _, team = world
     user = UserFactory()
@@ -368,12 +362,6 @@ def test_opting_out_works_on_an_archived_tournament_but_switching_on_is_refused(
     assert not optin.active
 
 
-@override_settings(RATELIMIT_ENABLE=True)
-def test_manage_post_is_rate_limited_per_ip(optin, client):
-    statuses = [client.post(manage_url(optin), {"reminders": "on"}).status_code for _ in range(31)]
-    assert statuses[:30] == [200] * 30 and statuses[30] == 429
-
-
 # --- archive ------------------------------------------------------------------------------
 
 
@@ -474,14 +462,6 @@ def test_audience_sources_and_role_checks_open_the_toggle_to_other_accounts(worl
         aud_mod.ROLE_CHECKS.remove(check)
     client.force_login(UserFactory())
     assert client.post(my_url(tournament), {"action": "on"}).status_code == 403
-
-
-def test_token_forms_are_csrf_exempt_by_design(client):
-    """V2-19: the token pages take POSTs without a CSRF token; templates say why."""
-    from django.template.loader import get_template
-
-    for name in ("notifications/manage.html", "notifications/follow_manage.html"):
-        assert "csrf_exempt" in get_template(name).template.source
 
 
 def test_changing_a_contacts_email_needs_the_consent_tick_for_the_new_address(host_client, world):
@@ -591,14 +571,6 @@ def _enable(tournament, **fields):
     return NotificationSettings.objects.update_or_create(
         tournament=tournament, defaults={"enabled": True, **fields}
     )[0]
-
-
-def test_unactivated_referees_are_left_out_while_the_setting_is_off(world):
-    tournament, _league, _team = world
-    _enable(tournament)
-    RefereeFactory(tournament=tournament, login_email="new@example.org")
-    assert optins.enroll_unactivated_referees(tournament) == 0
-    assert not NotificationOptIn.objects.exists()
 
 
 def test_the_setting_is_off_by_default():

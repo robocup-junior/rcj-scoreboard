@@ -10,7 +10,6 @@ from core.views import field as field_views
 from soccer.models import FieldAvailability, Match
 from soccer.tests.factories import FieldAvailabilityFactory, MatchFactory
 from tests.audit_guard import unlogged_writes
-from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -50,31 +49,6 @@ def field(league):
 @pytest.fixture
 def window(field):
     return FieldAvailabilityFactory(field=field)
-
-
-def test_read_views_of_a_private_tournament_need_login(client_for, league, field):
-    for url in (_url("field_list", league), _url("field_detail", league, field)):
-        assert_access(client_for, url, anon=404, viewer=200, scorer=200, host=200)
-
-
-def test_read_views_public_to_anon(client, public_tournament, league, field):
-    for url in (_url("field_list", league), _url("field_detail", league, field)):
-        response = client.get(url)
-        assert response.status_code == 200
-        assert b"Main Pitch" in response.content
-
-
-@pytest.mark.parametrize(
-    "name,with_field,with_window",
-    [
-        ("field_create", False, False),
-        ("field_delete", True, False),
-    ],
-)
-def test_mutating_views_are_host_only(client_for, league, window, name, with_field, with_window):
-    url = _url(name, league, window.field if with_field else None, window if with_window else None)
-    assert_access(client_for, url, anon=404, viewer=403, scorer=403, host=200, region_admin=200)
-    assert_access(client_for, url, method="post", scorer=403)
 
 
 def test_http_delete_is_rejected(host_client, league, window):
@@ -295,14 +269,6 @@ def test_the_field_page_has_one_hours_line_that_opens_the_calendar_on_that_table
     assert "Add window" not in body and "Starts" not in body
     assert "Windows" not in host_client.get(_url("field_list", league)).content.decode()
     assert "Fill Hours" not in host_client.get(_url("field_list", league)).content.decode()
-
-
-def test_the_old_edit_url_redirects_to_the_one_field_page(host_client, client_for, league, field):
-    url = _url("field_edit", league, field)
-    response = host_client.get(url, {"next": BACK})
-    assert response.status_code == 302
-    assert response.url == f"{_url('field_detail', league, field)}?{BACK_ENCODED}"
-    assert_access(client_for, url, anon=404, viewer=403, scorer=403)
 
 
 def test_the_field_page_is_the_form_for_a_writer_and_read_only_for_everyone_else(

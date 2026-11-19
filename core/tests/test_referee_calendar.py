@@ -244,29 +244,6 @@ def test_the_referees_list_and_page_point_to_the_calendar(host_client, tournamen
 # --- P-C9b: the leftovers -------------------------------------------------------------------
 
 
-def test_league_and_name_are_pick_lists_and_the_swap_markers_are_gone(
-    host_client, tournament, refs
-):
-    html = host_client.get(page(tournament)).content.decode()
-    assert html.count("data-pl-popover") == 2
-    assert 'name="league"' in html and 'name="referee"' in html
-    assert "Anna Berg" in html and "Jonas Mayer" in html
-    # Leagues only (no discipline or team rows), and the names are grouped by league.
-    league_part = html.split('id="ref-league"')[1].split('id="ref-name"')[0]
-    assert "(SE)" in league_part and "(SL)" in league_part and "data-pl-group" not in league_part
-    name_part = html.split('id="ref-name"')[1]
-    assert name_part.count("data-pl-group") >= 2  # SE and SL
-    import subprocess
-
-    out = subprocess.run(
-        ["git", "grep", "-n", "SWAP", "--", "templates/calendar/referees.html"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert out.stdout.strip() == ""
-
-
 def test_referee_presets_the_name_pick_list_and_several_are_allowed(host_client, tournament, refs):
     response = host_client.get(page(tournament, referee=refs["jonas"].pk))
     html = response.content.decode()

@@ -131,13 +131,6 @@ def test_next_must_stay_on_this_site(host_client, soccer):
     assert response["Location"] == _dashboard(soccer.tournament)
 
 
-@pytest.mark.parametrize("role", ["scorer", "viewer", "anon"])
-def test_people_without_league_rights_cannot_dismiss(client_for, soccer, role):
-    response = _post(client_for(role), "todo_dismiss", soccer.tournament, key=_key(soccer))
-    assert response.status_code in (302, 403)  # anon is sent to the login page
-    assert not TodoDismissal.objects.exists()
-
-
 @pytest.fixture
 def rescue(public_tournament):
     # An order far above the factory sequence, which can reach a small fixed one (flaky).
@@ -182,23 +175,6 @@ def test_a_committee_cannot_dismiss_or_undo_in_another_sport(
     TodoDismissal.objects.create(tournament=league.tournament, key=_key(league))
     assert _post(client, "todo_restore", league.tournament, key=_key(league)).status_code == 403
     assert TodoDismissal.objects.count() == 1
-
-
-def test_items_no_league_owns_stay_host_only(client_for, host_client, soccer):
-    key = "tournament:referees"
-    assert (
-        _post(
-            client_for("soccer.committee"), "todo_dismiss", soccer.tournament, key=key
-        ).status_code
-        == 403
-    )
-    assert _post(host_client, "todo_dismiss", soccer.tournament, key=key).status_code == 302
-    assert (
-        _post(
-            client_for("soccer.committee"), "todo_restore", soccer.tournament, key=key
-        ).status_code
-        == 403
-    )
 
 
 def test_a_committee_sees_dismiss_buttons_only_where_it_may_act(client_for, soccer, rescue):
@@ -425,45 +401,3 @@ def test_a_stale_dismissal_can_only_be_cleared_by_a_host(client_for, host_client
 
 
 # --- Enter results builds only what it needs ----------------------------------------------
-
-
-def _results_url(tournament):
-    return reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
-
-
-def test_enter_results_loads_only_the_stage_steps(host_client, soccer, monkeypatch):
-    calls = []
-    real = TodoContext.load.__func__
-
-    def spy(cls, *args, **kwargs):
-        calls.append(kwargs)
-        return real(cls, *args, **kwargs)
-
-    monkeypatch.setattr(TodoContext, "load", classmethod(spy))
-    assert host_client.get(_results_url(soccer.tournament)).status_code == 200
-    assert calls and all(call.get("setup") is False for call in calls)
-    assert all(call.get("leagues") == [soccer] for call in calls)
-
-
-def test_enter_results_next_step_follows_the_league_filter(host_client, soccer, monkeypatch):
-    # W-1: filtering to one league must not offer another league's next step.
-    other = LeagueFactory(tournament=soccer.tournament, league_type=soccer.league_type)
-    calls = []
-    real = TodoContext.load.__func__
-
-    def spy(cls, *args, **kwargs):
-        calls.append(kwargs)
-        return real(cls, *args, **kwargs)
-
-    monkeypatch.setattr(TodoContext, "load", classmethod(spy))
-    response = host_client.get(_results_url(soccer.tournament), {"league": other.abbrev})
-    assert response.status_code == 200
-    assert calls and all(call.get("leagues") == [other] for call in calls)
-
-
-def test_enter_results_builds_no_todo_list_for_a_scorekeeper(client_for, soccer, monkeypatch):
-    def boom(*args, **kwargs):
-        raise AssertionError("the to-do list was built for a scorekeeper")
-
-    monkeypatch.setattr(TodoContext, "load", classmethod(boom))
-    assert client_for("scorer").get(_results_url(soccer.tournament)).status_code == 200

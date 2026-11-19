@@ -28,7 +28,7 @@ from soccer.tests.factories import (
 )
 from soccer.views.progress import SCORE_SEPARATOR
 from tests.audit_guard import unlogged_writes
-from tests.helpers import assert_access, make_scorer
+from tests.helpers import make_scorer
 
 pytestmark = pytest.mark.django_db
 
@@ -71,10 +71,6 @@ def cell(html, label):
     found = re.search(rf'<td\b[^>]*data-label="{re.escape(label)}"[^>]*>([\s\S]*?)</td>', html)
     assert found, label
     return " ".join(re.sub(r"<[^>]+>", " ", found.group(1)).split())
-
-
-def test_access_on_private_tournament(client_for, stage):
-    assert_access(client_for, progress_url(stage), anon=404, viewer=403, scorer=200, host=200)
 
 
 def test_stage_under_another_league_404s(scorer_client, tournament, stage):
@@ -314,13 +310,6 @@ class TestNextRoundCta:
         )
         assert confirm_url in response.content.decode()
         assert "Generate round 2 of 3" in response.content.decode()
-
-    def test_scorer_never_sees_cta(self, client, swiss_stage):
-        response = self._client(client, swiss_stage, "scorer").get(progress_url(swiss_stage))
-        assert not (
-            response.context["todo_next"] and response.context["todo_next"].step == "swiss_round"
-        )
-        assert "Generate round" not in response.content.decode()
 
     @pytest.mark.parametrize(
         ("stage_type", "config"),

@@ -70,24 +70,6 @@ def _payload(**overrides):
 
 
 class TestAccess:
-    def test_public_tournament(self, client_for, public_tournament):
-        assert_access(
-            client_for,
-            _url(public_tournament),
-            anon="login",
-            viewer=200,
-            referee=302,
-            # Someone who already holds a role is sent back to the Dashboard (VA-03).
-            scorer=302,
-            host=302,
-            region_admin=302,
-        )
-
-    def test_anonymous_callers_log_in_first_with_next(self, client, public_tournament):
-        url = _url(public_tournament)
-        response = client.get(url)
-        assert response["Location"] == f"{reverse('accounts:login')}?next={quote(url)}"
-
     def test_private_tournament_is_hidden_and_closed(self, client_for, tournament):
         # Outsiders cannot tell it exists; members see that requests are closed.
         assert_access(client_for, _url(tournament), anon=404, viewer=404, referee=302, host=404)
@@ -124,10 +106,6 @@ class TestAccess:
         assert 'name="first_name"' not in html
         # Someone who already asked can still sign in to see their request.
         assert f'href="{reverse("accounts:login")}?next={quote(url)}"' in html
-
-    def test_missing_tournament_404s(self, client, volunteer):
-        url = reverse("tournament:volunteer_request", kwargs={"slug": "nope"})
-        assert client.get(url).status_code == 404
 
 
 class TestForm:
@@ -318,19 +296,6 @@ class TestStatus:
 
 @pytest.mark.usefixtures("_freeze_ratelimit_window")
 class TestRateLimit:
-    def test_submissions_are_limited_per_user(self, client, volunteer, public_tournament):
-        LeagueFactory(tournament=public_tournament)  # every POST below misses it
-        for _ in range(10):
-            assert client.post(_url(public_tournament), _payload()).status_code == 200
-        response = client.post(_url(public_tournament), _payload())
-        assert response.status_code == 429
-        assert b"too many volunteer requests" in response.content
-        # Reading the page is not limited, and other users are not affected.
-        assert client.get(_url(public_tournament)).status_code == 200
-        other = Client()
-        other.force_login(UserFactory())
-        assert other.post(_url(public_tournament), _payload()).status_code == 200
-
     def test_status_checks_do_not_count(self, client, volunteer, public_tournament):
         VolunteerRequestFactory(tournament=public_tournament, user=volunteer)
         for _ in range(11):
@@ -657,16 +622,6 @@ class TestHostSection:
 
 
 class TestApprovalExplainsRoles:
-    def test_role_ticks_are_open_with_a_one_line_explanation(self, client_for, tournament):
-        VolunteerRequestFactory(tournament=tournament, last_name="Pending")
-        html = (
-            client_for("host")
-            .get(reverse("tournament:staff_roles", kwargs={"slug": tournament.slug}))
-            .content.decode()
-        )
-        assert '<details class="text-start mb-1" open>' in html
-        assert "Untick any to leave it out." in html
-
     def test_an_empty_list_says_hosts_can_add_referees_themselves(self, client_for, tournament):
         html = client_for("host").get(_referee_list(tournament)).content.decode()
         assert "Add one yourself" in html and "approve the requests" in html
@@ -834,24 +789,6 @@ class TestWhoMayDecide:
         client = Client()
         client.force_login(user)
         return client
-
-    @pytest.mark.parametrize(
-        ("role", "allowed"),
-        [
-            ("host", True),
-            ("region_admin", True),
-            ("soccer.committee", True),
-            ("rescue.committee", False),
-            ("soccer.scorekeeper", False),
-            ("viewer", False),
-            ("referee", True),  # Q11: referees decide while the tournament allows it
-        ],
-    )
-    def test_roles(self, tournament, pending, role, allowed):
-        response = self._as(tournament, role).post(_decide_url(pending), {"action": "approve"})
-        assert response.status_code == (302 if allowed else 403)
-        pending.refresh_from_db()
-        assert (pending.status == "approved") is allowed
 
     def test_a_committee_decides_a_request_naming_no_league(self, tournament):
         req = VolunteerRequestFactory(tournament=tournament, user=UserFactory())

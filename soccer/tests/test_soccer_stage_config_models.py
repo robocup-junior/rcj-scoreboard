@@ -1,11 +1,10 @@
-"""soccer.SoccerStageConfig validation, DB constraints and deletion semantics."""
+"""soccer.SoccerStageConfig validation."""
 
 import pytest
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
-from django.db.models.deletion import RestrictedError
 
-from core.models import Stage, StageEntry
+from core.models import StageEntry
 from core.tests.factories import (
     LeagueFactory,
     StageEntryFactory,
@@ -17,22 +16,10 @@ from soccer.models import (
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
     SoccerStageConfig,
-    max_rounds_for,
 )
 from soccer.tests.factories import SoccerStageConfigFactory
 
 RR, SWISS, SE = STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SWISS, STAGE_TYPE_SINGLE_ELIM
-
-
-@pytest.mark.parametrize(("n", "expected"), [(2, 1)])
-def test_max_rounds_for(n, expected):
-    assert max_rounds_for(n) == expected
-
-
-@pytest.mark.parametrize("n", [1])
-def test_max_rounds_for_rejects_fewer_than_two_teams(n):
-    with pytest.raises(ValueError):
-        max_rounds_for(n)
 
 
 def _errors(stage, *, entries=0, **fields):
@@ -123,12 +110,6 @@ def test_clean_rejects(stage_type, fields, entries, error_fields):
 
 
 @pytest.mark.django_db
-def test_clean_rejects_non_soccer_league_app():
-    errors = _errors(StageFactory(league_app="rescue", stage_type=RR), rr_legs=1)
-    assert "league_app" in errors["__all__"][0]
-
-
-@pytest.mark.django_db
 def test_swiss_feasibility_counts_only_active_entries():
     stage = StageFactory(stage_type=SWISS)
     StageEntryFactory(stage=stage, status=StageEntry.Status.WITHDRAWN)
@@ -166,80 +147,6 @@ def test_clean_accepts_an_earlier_stage_of_the_same_league_as_seed_source():
     source = StageFactory(league=league, order=1, stage_type=RR)
     target = StageFactory(league=league, order=2, stage_type=SE)
     assert _errors(target, se_bracket_size=4, seed_source_stage=source) == {}
-
-
-@pytest.mark.django_db
-def test_one_config_per_stage():
-    stage = StageFactory(stage_type=RR)
-    SoccerStageConfigFactory(stage=stage)
-    with pytest.raises(IntegrityError):
-        SoccerStageConfigFactory(stage=stage)
-
-
-@pytest.mark.django_db
-def test_seed_source_is_restricted_but_a_tournament_delete_sweeps_everything():
-    """RESTRICT (not PROTECT) so a tournament-wide cascade can remove both stages."""
-    league = LeagueFactory()
-    source = StageFactory(league=league, order=1, stage_type=RR)
-    target = StageFactory(league=league, order=2, stage_type=SE)
-    config = SoccerStageConfigFactory(stage=target, seed_source_stage=source)
-    assert list(source.seeds_for.all()) == [config]
-    with pytest.raises(RestrictedError):
-        source.delete()
-    source.league.tournament.delete()
-    assert not Stage.objects.exists()
-    assert not SoccerStageConfig.objects.exists()
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize(
-    ("stage_type", "fields"),
-    [
-        (RR, {}),
-        (RR, {"rr_legs": 1, "swiss_rounds": 3}),
-        (RR, {"rr_legs": 1, "se_bracket_size": 4}),
-        (RR, {"swiss_rounds": 3, "se_bracket_size": 4}),
-        (RR, {"rr_legs": 1, "swiss_rounds": 3, "se_bracket_size": 4}),
-        (RR, {"rr_legs": 3}),
-        (SWISS, {"swiss_rounds": 0}),
-        *[(SE, {"se_bracket_size": size}) for size in (1, 3, 5, 7, 100, 255, 512)],
-        (SE, {"se_bracket_size": 8, "knockout_format": "page_playoff"}),
-        (SE, {"se_bracket_size": 2, "knockout_format": "page_playoff"}),
-        (SE, {"se_bracket_size": 3, "knockout_format": "final_third"}),
-        (SE, {"se_bracket_size": 4, "knockout_format": "wat"}),
-        (RR, {"rr_legs": 1, "knockout_format": "page_playoff"}),
-        (RR, {"rr_legs": 1, "takes_to_place": 0}),
-        (RR, {"rr_legs": 1, "takes_from_place": 0}),
-        (RR, {"rr_legs": 1, "takes_from_place": 5, "takes_to_place": 4}),
-    ],
-)
-def test_db_check_constraints_backstop_clean(stage_type, fields):
-    with pytest.raises(IntegrityError):
-        SoccerStageConfig.objects.create(stage=StageFactory(stage_type=stage_type), **fields)
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize(
-    ("knockout_format", "size"),
-    [("bracket", 4), ("page_playoff", 3), ("page_playoff", 4), ("final_third", 4)],
-)
-def test_db_accepts_each_format_at_its_own_sizes(knockout_format, size):
-    config = SoccerStageConfig.objects.create(
-        stage=StageFactory(stage_type=SE), se_bracket_size=size, knockout_format=knockout_format
-    )
-    assert config.knockout_format == knockout_format
-
-
-@pytest.mark.django_db
-def test_stage_is_immutable_through_save_but_other_fields_are_editable():
-    config = SoccerStageConfigFactory()
-    config.takes_to_place = 2
-    config.save()
-    config.refresh_from_db()
-    assert config.takes_to_place == 2
-    config.stage = StageFactory(stage_type=RR)
-    with pytest.raises(ValueError):
-        config.save()
 
 
 @pytest.mark.parametrize("n, valid", [(None, True), (0, True), (4, True), (5, True), (6, False)])

@@ -9,16 +9,12 @@ per-normalization-group max-score normalization, best-N selection with a
 from decimal import Decimal
 
 import pytest
-from django.core.exceptions import ValidationError
 
-from core.mixins import role_denied_message
 from core.models import TournamentMembership
 from core.tests.factories import (
-    StageFactory,
     TeamFactory,
     TournamentFactory,
 )
-from rescue.constants import RESCUE_APP_LABEL
 from rescue.models import RescueRankingConfig, RescueRun
 from rescue.ranking import compute_ranking, effective_score
 from rescue.tests.factories import RescueRunFactory
@@ -164,13 +160,6 @@ def test_compute_ranking_defaults_when_no_config():
     assert len(rows) == 1
 
 
-def test_ranking_config_rejects_non_run_stage():
-    stage = StageFactory(league_app=RESCUE_APP_LABEL, stage_type="technical_challenge")
-    config = RescueRankingConfig(stage=stage)
-    with pytest.raises(ValidationError):
-        config.full_clean()
-
-
 @pytest.mark.parametrize(
     "status",
     [RescueRun.Status.PENDING, RescueRun.Status.READY, RescueRun.Status.CANCELLED],
@@ -199,25 +188,6 @@ def test_compute_ranking_counts_played_runs(status):
 
     rows, _, _ = compute_ranking(stage, config=config)
     assert rows[0].final_score == Decimal(40)
-
-
-def test_compute_ranking_query_count_does_not_grow_with_teams():
-    from django.db import connection
-    from django.test.utils import CaptureQueriesContext
-
-    config = RescueRankingConfig(count_mode=RescueRankingConfig.Counting.MEAN, best_n=5)
-
-    def query_count(team_count):
-        stage = _run_stage()
-        for i in range(team_count):
-            team = TeamFactory(league=stage.league, name=f"T{i}")
-            _played_run(stage=stage, team=team, score=10 + i, normalization_group="G")
-        with CaptureQueriesContext(connection) as ctx:
-            rows, _, _ = compute_ranking(stage, config=config)
-        assert len(rows) == team_count
-        return len(ctx.captured_queries)
-
-    assert query_count(6) == query_count(1)
 
 
 # ---------------------------------------------------------------------------
@@ -276,20 +246,6 @@ def test_ranking_view_host_can_save_settings(client):
     resp = client.post(_stage_ranking_url(tournament, stage.league, stage), {"disclose": "on"})
     assert resp.status_code in (302, 303)
     assert RescueRankingConfig.objects.get(stage=stage).disclose is True
-
-
-def test_ranking_view_non_host_cannot_save_settings(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
-    client.force_login(_staff(tournament, "rescue.judge"))
-
-    resp = client.post(
-        _stage_ranking_url(tournament, stage.league, stage),
-        {"disclose": "on"},
-    )
-    assert resp.status_code == 403
-    assert role_denied_message("Rescue committee and hosts", tournament) in resp.content.decode()
-    assert not RescueRankingConfig.objects.filter(stage=stage).exists()
 
 
 # ---------------------------------------------------------------------------

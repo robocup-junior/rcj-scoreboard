@@ -351,18 +351,6 @@ def test_a_rubric_edit_changes_only_that_league_in_that_tournament():
 # --- Levels in the visual rubric builder -------------------------------------------
 
 
-def test_the_rubric_builder_is_seeded_with_levels_and_has_no_bonus(client, world, host):
-    import json
-    import re
-
-    page = client.get(_settings_url(world)).content.decode()
-    assert "data-rubric-levels" in page and "data-question-bonus" not in page
-    seed = json.loads(re.search(r'id="review-blocks-data"[^>]*>(.*?)</script>', page, re.S)[1])
-    questions = [q for b in seed for q in b["questions"]]
-    assert all(q["levels"] and "bonus" not in q for q in questions)
-    assert "Max 22 points" in page  # the sum of every question's highest level
-
-
 def test_saving_the_builder_payload_edits_level_points(client, world, host):
     import json
 

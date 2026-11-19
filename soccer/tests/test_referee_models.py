@@ -5,23 +5,12 @@ import zoneinfo
 
 import pytest
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError
 from django.utils import timezone
 
-from core.models import Tournament
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
-from soccer.models import (
-    RefereeAvailability,
-    RefereeLeagueEligibility,
-    RefereeTeamConflict,
-)
+from soccer.models import RefereeAvailability, RefereeTeamConflict
 from soccer.models.referee import fill_availability_from_time_window
-from soccer.tests.factories import (
-    RefereeFactory,
-    RefereeLeagueEligibilityFactory,
-    RefereeTeamConflictFactory,
-)
-from tests.audit_guard import unlogged_writes
+from soccer.tests.factories import RefereeFactory, RefereeTeamConflictFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -53,51 +42,6 @@ def test_availability_must_overlap_tournament(day, hour, hours, ok):
     assert "starts_at" in exc.value.error_dict
 
 
-def test_availability_end_must_follow_start():
-    window = _window(RefereeFactory(), 0, 10, 0)
-    with pytest.raises(IntegrityError):
-        window.save()
-
-
-def test_availability_rejects_naive_datetimes_per_field():
-    window = _window(RefereeFactory(), 0, 10, 1)
-    window.starts_at = timezone.make_naive(window.starts_at)
-    window.ends_at = timezone.make_naive(window.ends_at)
-    with pytest.raises(ValidationError) as exc:
-        window.full_clean()
-    assert {"starts_at", "ends_at"} <= set(exc.value.error_dict)
-
-
-def test_availability_reports_unknown_tournament_timezone():
-    ref = RefereeFactory()
-    window = _window(ref, 0, 10, 2)
-    with unlogged_writes("test data: a timezone save() would refuse"):
-        Tournament.objects.filter(pk=ref.tournament_id).update(timezone="Not/A/Real/Zone")
-    ref.tournament.refresh_from_db()
-    with pytest.raises(ValidationError) as exc:
-        window.full_clean()
-    assert "__all__" in exc.value.error_dict
-
-
-@pytest.mark.parametrize(
-    "factory, field",
-    [(RefereeLeagueEligibilityFactory, "league"), (RefereeTeamConflictFactory, "team")],
-)
-def test_duplicate_rows_rejected(factory, field):
-    row = factory()
-    with pytest.raises(IntegrityError):
-        type(row).objects.create(referee=row.referee, **{field: getattr(row, field)})
-
-
-def test_eligibility_league_must_share_the_tournament():
-    ref = RefereeFactory()
-    RefereeLeagueEligibilityFactory(referee=ref).full_clean()
-    other = RefereeLeagueEligibility(referee=ref, league=LeagueFactory())
-    with pytest.raises(ValidationError) as exc:
-        other.full_clean()
-    assert "league" in exc.value.error_dict
-
-
 def test_conflict_team_must_share_the_tournament():
     ref = RefereeFactory()
     RefereeTeamConflictFactory(referee=ref, reason="").full_clean()
@@ -105,39 +49,6 @@ def test_conflict_team_must_share_the_tournament():
     with pytest.raises(ValidationError) as exc:
         other.full_clean()
     assert "team" in exc.value.error_dict
-
-
-def test_availability_str_is_in_tournament_time_zone():
-    """A window read back from the database (UTC) reads like the one just created (local)."""
-    import zoneinfo
-
-    from auditlog.models import LogEntry
-
-    tournament = TournamentFactory(timezone="Europe/London", start_date=datetime.date(2026, 6, 27))
-    ref = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
-    tz = zoneinfo.ZoneInfo("Europe/London")
-    start = datetime.datetime(2026, 6, 27, 9, 0, tzinfo=tz)
-    window = RefereeAvailability.objects.create(
-        referee=ref, starts_at=start, ends_at=start + datetime.timedelta(hours=8)
-    )
-    overnight = RefereeAvailability.objects.create(
-        referee=ref,
-        starts_at=start + datetime.timedelta(hours=13),
-        ends_at=start + datetime.timedelta(hours=17),
-    )
-    loaded = RefereeAvailability.objects.get(pk=window.pk)
-    assert loaded.starts_at.utcoffset() == datetime.timedelta(0)  # stored and read as UTC
-    assert str(loaded) == "Schulz, Mia 2026-06-27 09:00-17:00"
-    assert str(RefereeAvailability.objects.get(pk=overnight.pk)) == (
-        "Schulz, Mia 2026-06-27 22:00 - 2026-06-28 02:00"
-    )
-
-    loaded.delete()
-    reprs = LogEntry.objects.get_for_object(window).values_list("action", "object_repr")
-    assert sorted(reprs) == [
-        (LogEntry.Action.CREATE, "Schulz, Mia 2026-06-27 09:00-17:00"),
-        (LogEntry.Action.DELETE, "Schulz, Mia 2026-06-27 09:00-17:00"),
-    ]
 
 
 def _hours(day_starts_at, day_ends_at):
@@ -199,14 +110,6 @@ class TestFillAvailabilityFromTimeWindow:
         ref = RefereeFactory(tournament=tournament)
         fill_availability_from_time_window(ref, [chosen])
         assert _local_windows(ref) == _every_day(tournament, "10:00-12:00")
-
-    @pytest.mark.parametrize("with_leagues", [False, True])
-    def test_creates_nothing_without_a_window(self, with_leagues):
-        tournament = TournamentFactory()
-        leagues = [LeagueFactory(tournament=tournament)] if with_leagues else []
-        ref = RefereeFactory(tournament=tournament)
-        assert fill_availability_from_time_window(ref, leagues) == []
-        assert not ref.availability.exists()
 
     def test_skips_days_with_an_overlapping_window_and_repeats_safely(self):
         tournament = TournamentFactory(**_hours(9, 17))

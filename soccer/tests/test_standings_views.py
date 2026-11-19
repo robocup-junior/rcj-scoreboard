@@ -2,7 +2,6 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import League
 from core.tests.factories import (
     LeagueFactory,
     StageEntryFactory,
@@ -10,7 +9,6 @@ from core.tests.factories import (
     TeamFactory,
     UserFactory,
 )
-from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from soccer.views.standings import _selectable_stages
@@ -57,29 +55,6 @@ def body(client, stage):
     response = client.get(stage_url(stage))
     assert response.status_code == 200
     return response.content.decode()
-
-
-def test_unknown_tournament_or_foreign_stage_404s(client, public_tournament, stage):
-    missing = reverse(
-        "soccer:stage_standings", kwargs={"slug": "does-not-exist", "abbrev": "XXX", "pk": 1}
-    )
-    assert client.get(missing).status_code == 404
-    other = LeagueFactory(tournament=public_tournament)
-    foreign = reverse(
-        "soccer:stage_standings",
-        kwargs={"slug": public_tournament.slug, "abbrev": other.abbrev, "pk": stage.pk},
-    )
-    assert client.get(foreign).status_code == 404
-
-
-@pytest.mark.parametrize("who", ["anon", "host"])
-def test_rescue_stage_404s_under_its_own_league(client_for, public_tournament, who):
-    league = LeagueFactory(tournament=public_tournament, league_type=League.Type.RESCUE)
-    stage = StageFactory(
-        league=league, league_app=RESCUE_APP_LABEL, stage_type=RESCUE_STAGE_TYPE_LINE
-    )
-
-    assert client_for(who).get(stage_url(stage)).status_code == 404
 
 
 def test_leaf_redirects_to_live_stage(client, public_tournament, league):

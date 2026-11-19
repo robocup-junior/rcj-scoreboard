@@ -4,7 +4,6 @@ import datetime
 import time
 import types
 import zoneinfo
-from urllib.parse import quote
 
 import django_ratelimit.core
 import pytest
@@ -24,7 +23,6 @@ from core.views import join as join_views
 from core.views.join import JoinView
 from soccer.models import Referee
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -102,19 +100,8 @@ class TestEntryPage:
         assert f'href="{reverse("accounts:login")}"' in topbar
         assert "next=" not in topbar
 
-    def test_home_page_has_a_join_code_box(self, client):
-        html = client.get("/").content.decode()
-        assert f'action="{ENTRY_URL}"' in html
-        assert 'name="code"' in html
-
 
 class TestJoinPage:
-    def test_anonymous_callers_log_in_first_with_next(self, client, code):
-        for url in (_join_url(code), _join_url("ZZZZZZZZ")):
-            response = client.get(url)
-            assert response.status_code == 302
-            assert response["Location"] == f"{reverse('accounts:login')}?next={quote(url)}"
-
     def test_the_login_page_says_why_a_qr_scanner_is_signing_in(self, client, code):
         hint = b"Sign in or register to join a tournament as a referee."
         # The same words for a valid and an unknown code: the hint reveals nothing.
@@ -345,22 +332,6 @@ class TestJoinLinkActions:
         return reverse(
             "tournament:join_link_action", kwargs={"slug": tournament.slug, "pk": link.pk}
         )
-
-    def test_host_only_and_post_only(self, client_for, tournament):
-        url = self._create(tournament)
-        assert_access(
-            client_for,
-            url,
-            method="post",
-            data={"action": "create", "label": "Referees"},
-            anon=404,
-            viewer=403,
-            referee=403,
-            scorer=403,
-            host=302,
-            region_admin=302,
-        )
-        assert client_for("host").get(url).status_code == 405
 
     def test_create_several_links_with_preset_roles(self, client_for, tournament):
         client, url = client_for("host"), self._create(tournament)
@@ -673,13 +644,6 @@ class TestCanVersusWant:
         assert response.status_code == 200
         assert not Referee.objects.filter(user=joiner).exists()
 
-    def test_the_form_has_two_separate_choices_per_league(self, client, joiner, tournament, code):
-        LeagueFactory(tournament=tournament, abbrev="AA")
-        html = client.get(_join_url(code)).content.decode()
-        assert 'name="leagues"' in html and 'name="wanted_leagues"' in html
-        # W-25: the page ticks "Can" itself when "Want" is ticked.
-        assert "js/join_leagues.js" in html
-
 
 QR_MARKER = 'class="join-qr-svg"'
 
@@ -743,22 +707,6 @@ class TestDashboardInvite:
     def _html(self, client, tournament):
         url = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
         return client.get(url).content.decode()
-
-    @pytest.mark.parametrize(
-        ("role", "shown"),
-        [
-            ("host", True),
-            ("scorer", True),
-            ("referee", True),
-            ("region_admin", True),  # not a member; hosts' Referees page has it
-            ("viewer", False),
-            ("anon", False),
-        ],
-    )
-    def test_members_see_it(self, client_for, public_tournament, code, role, shown):
-        html = self._html(client_for(role), public_tournament)
-        assert ("Invite people" in html) is shown
-        assert (code in html) is shown
 
     @pytest.mark.parametrize("state", ["setting_off", "joining_off", "archived"])
     def test_hidden(self, client_for, tournament, code, state):

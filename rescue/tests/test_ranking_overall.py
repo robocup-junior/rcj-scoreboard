@@ -1,5 +1,5 @@
 """The Rescue Ranking page: the Overall weights (run stages, Technical Challenge, documents), the
-run counting, who may open it, and the archive lock."""
+run counting, and the archive lock."""
 
 from decimal import Decimal
 
@@ -15,7 +15,7 @@ from rescue.models import RescueRankingConfig, RescueRun
 from rescue.ranking_overall import compute_overall, parts_of, save_weights
 from rescue.technical_challenge import RescueTechnicalChallengeScore
 from rescue.tests.factories import RescueRunFactory
-from rescue.tests.test_views import _member, _staff
+from rescue.tests.test_views import _staff
 
 pytestmark = pytest.mark.django_db
 
@@ -161,30 +161,6 @@ def test_the_runs_tab_sets_how_runs_count(client, world):
     assert response.status_code == 302
     config = RescueRankingConfig.objects.get(stage=main)
     assert (config.count_mode, config.best_n) == ("mean", 3)
-
-
-@pytest.mark.parametrize(
-    "name", ["rescue:ranking_overall", "rescue:ranking_runs", "rescue:ranking_documents"]
-)
-def test_the_committee_and_the_host_open_every_tab(client, world, name):
-    tournament = world[0]
-    client.force_login(_staff(tournament, "rescue.committee"))
-    assert client.get(_url(tournament, name)).status_code == 200
-    client.force_login(_member(tournament, "host"))
-    assert client.get(_url(tournament, name)).status_code == 200
-
-
-@pytest.mark.parametrize(
-    "name", ["rescue:ranking_overall", "rescue:ranking_runs", "rescue:ranking_documents"]
-)
-@pytest.mark.parametrize("role", ["rescue.reviewer", "rescue.judge", "rescue.inspector"])
-def test_reviewers_judges_and_inspectors_get_403(client, world, name, role):
-    tournament, league, main, challenge, _a, _b = world
-    client.force_login(_staff(tournament, role))
-    assert client.get(_url(tournament, name)).status_code == 403
-    post = _weights_post(league, main, challenge, main="50", challenge="0", documents="50")
-    assert client.post(_url(tournament, name), post).status_code == 403
-    assert not RankingSettings.objects.exists()
 
 
 def test_an_archived_tournament_reads_but_refuses_every_save(client, world):

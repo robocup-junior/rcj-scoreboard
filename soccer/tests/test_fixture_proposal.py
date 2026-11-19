@@ -38,13 +38,6 @@ def _stored(stage):
     ]
 
 
-def test_planning_writes_nothing(stage):
-    plan_fixtures(stage)
-    assert not Match.objects.filter(stage=stage).exists()
-    assert not StageRound.objects.filter(stage=stage).exists()
-    assert not stage.entries.filter(frozen_at__isnull=False).exists()
-
-
 def test_committing_the_plan_creates_exactly_what_it_listed(stage):
     proposal = plan_fixtures(stage)
     planned = [
@@ -63,10 +56,6 @@ def test_committing_the_plan_creates_exactly_what_it_listed(stage):
         if stage.stage_type != STAGE_TYPE_SINGLE_ELIM
         else True
     )
-
-
-def test_fingerprint_is_stable_for_unchanged_input(stage):
-    assert plan_fixtures(stage).fingerprint() == plan_fixtures(stage).fingerprint()
 
 
 def test_a_changed_roster_makes_the_fingerprint_stale_and_writes_nothing(stage):

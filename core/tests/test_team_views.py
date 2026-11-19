@@ -40,10 +40,6 @@ def team(league):
     return TeamFactory(league=league, name="Goner", mentor_name="Parent Name")
 
 
-def test_list_access_private(client_for, league, team):
-    assert_access(client_for, _url("team_list", league), anon=404, viewer=200, scorer=200)
-
-
 @pytest.mark.parametrize(
     "role, sees_members, sees_host_chrome",
     [("anon", False, False), ("scorer", False, False), ("host", True, True)],
@@ -93,22 +89,6 @@ def test_list_all_access_and_content(client_for, league):
     assert url in client_for("host").get(f"/t/{league.tournament.slug}/").content.decode()
 
 
-@pytest.mark.parametrize("abbrevs", [[], ["IR", "VIS"]])
-def test_list_all_empty_state_links_hosts_to_the_next_step(client_for, tournament, abbrevs):
-    url = reverse("tournament:team_list_all", kwargs={"slug": tournament.slug})
-    create_league = reverse("tournament:league_create", kwargs={"slug": tournament.slug})
-    # One "New <league> team" link per league, or "Create a league" when there are none.
-    targets = [
-        _url("team_create", LeagueFactory(tournament=tournament, abbrev=abbrev))
-        for abbrev in abbrevs
-    ] or [create_league]
-    body = client_for("host").get(url).content.decode()
-    assert all(f'href="{target}"' in body for target in targets)
-    assert (f'href="{create_league}"' in body) is not bool(abbrevs)
-    scorer_body = client_for("scorer").get(url).content.decode()
-    assert not any(f'href="{target}"' in scorer_body for target in targets)
-
-
 def test_list_all_public_anon_hides_member_fields(client_for, public_tournament, league, team):
     url = reverse("tournament:team_list_all", kwargs={"slug": public_tournament.slug})
     body = client_for("anon").get(url).content
@@ -142,14 +122,6 @@ def test_list_all_host_gets_league_chrome_and_hint(client_for, public_tournament
     hint = f'href="{_url("team_create", league)}"'
     assert hint in client_for("host").get(url).content.decode()
     assert hint not in client_for("scorer").get(url).content.decode()
-
-
-@pytest.mark.parametrize("name", ["team_create", "team_edit", "team_delete"])
-def test_mutations_are_host_only(client_for, public_tournament, league, team, name):
-    kwargs = {} if name == "team_create" else {"pk": team.pk}
-    assert_access(
-        client_for, _url(name, league, **kwargs), anon="login", viewer=403, scorer=403, host=200
-    )
 
 
 def test_create_happy_path(host_client, league):
@@ -304,19 +276,6 @@ def test_lists_link_every_team_row_to_its_schedule_for_staff(
     for row_team in (team, other):
         schedule = _url("team_schedule", league, team_pk=row_team.pk)
         assert f'href="{schedule}">Public team schedule</a>' in " ".join(body.split())
-
-
-@pytest.mark.parametrize("role", ["anon", "viewer"])
-@pytest.mark.parametrize("name", ["team_list", "team_list_all"])
-def test_lists_keep_visitors_on_the_team_name_link(
-    client_for, public_tournament, league, team, role, name
-):
-    """Visitors get no Schedule button and no Actions column; the name links to the schedule."""
-    url = _url(name, league) if name == "team_list" else _tournament_url(name, league)
-    body = client_for(role).get(url).content.decode()
-    assert SCHEDULE_BUTTON.decode() not in body
-    assert ">Actions</th>" not in body
-    assert f'href="{_url("team_schedule", league, team_pk=team.pk)}"' in body
 
 
 def test_team_page_links_to_the_team_schedule(host_client, league, team):

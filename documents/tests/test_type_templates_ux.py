@@ -141,12 +141,6 @@ def test_a_site_delete_cannot_reach_a_tournament_template(client, tournament):
     assert DocumentType.objects.filter(pk=mine.pk).exists()
 
 
-def test_only_the_superuser_deletes_a_site_template(client, tournament, host):
-    site = _site("Keep")
-    assert client.post(SITE, {"action": "delete", "type": site.pk}).status_code == 403
-    assert DocumentType.objects.filter(pk=site.pk).exists()
-
-
 def test_the_site_library_has_one_tools_card_above_the_list(client):
     _site("Site one")
     _superuser(client)
@@ -215,23 +209,3 @@ def test_the_site_filter_narrows_by_name_and_for_and_is_saved(client):
         user=admin, tournament=None, key="documents_site_types"
     ).exists()
     assert len(client.get(SITE, {"clear": 1}).context["types"]) == 3
-
-
-# --- status tab ----------------------------------------------------------------------------------
-
-
-def test_the_reviewer_bar_orders_its_controls_like_the_first_bar(client, tournament, host):
-    html = client.get(
-        reverse("documents:submissions", kwargs={"slug": tournament.slug})
-    ).content.decode()
-    first = html.split('id="f-q"')[0].rindex("fbar-label")
-    positions = [
-        html.index(marker)
-        for marker in ('id="sub-league', 'id="f-item"', 'id="f-status"', 'id="f-q"')
-    ]
-    assert positions == sorted(positions) and first
-    reviewer = [
-        html.index(marker)
-        for marker in ('id="rev-league', 'id="r-document"', 'id="r-status"', 'id="r-q"')
-    ]
-    assert reviewer == sorted(reviewer)

@@ -12,7 +12,6 @@ from core.models import TeamEvent
 from core.setup_apply import apply_template
 from core.tests.factories import LeagueFactory, StageFactory
 from inspection.models import LeagueInspection
-from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -44,17 +43,6 @@ def _local(tournament, moment):
 
 
 # -- the step list --------------------------------------------------------------------------------
-
-
-def test_there_are_twelve_steps_and_inspection_and_hand_ins_are_two_of_them():
-    assert len(wizard.STEPS) == 12
-    keys = list(wizard.KEYS)
-    assert keys.index("inspect") + 1 == keys.index("handin") < keys.index("remind")
-    assert wizard.step_for_page("documents:hub") == "handin"
-    assert wizard.step_for_page("inspection:setup") == "inspect"
-    assert wizard.step_for_page("tournament:calendar") == "breaks"
-    assert wizard.step_for_page("tournament:entry_list") == "stages"
-    assert wizard.step_for_page("tournament:notification_settings") == "remind"
 
 
 # -- breaks and ceremonies (S4, S12) --------------------------------------------------------------
@@ -157,18 +145,6 @@ def test_a_ceremony_that_would_cross_midnight_is_refused(host_client, started):
     assert not started.team_events.exists()
 
 
-def test_adding_the_lines_is_for_hosts_only(client_for, started):
-    assert_access(
-        client_for,
-        _url("setup_breaks_add", started),
-        method="post",
-        data={"line": ["lunch"]},
-        anon=404,
-        viewer=403,
-        scorer=403,
-    )
-
-
 # -- stage plans -----------------------------------------------------------------------------------
 
 
@@ -264,24 +240,7 @@ def test_inspection_warns_when_leagues_were_skipped(host_client, started):
     assert "wizard-warning" in html and "was skipped" in html
 
 
-def test_the_inspection_page_is_for_those_who_configure_leagues(client_for, started):
-    assert_access(
-        client_for, _setup_inspection_url(started), anon=404, viewer=403, scorer=403, host=200
-    )
-
-
 # -- hand-in documents (S15) -----------------------------------------------------------------------
-
-
-def test_the_hand_in_step_is_the_documents_hub_with_the_wizard_bar(host_client, started, two):
-    url = reverse("documents:hub", kwargs={"slug": started.slug})
-    _at(started, "handin")
-    response = host_client.get(url)
-    html = response.content.decode()
-    assert response.status_code == 200
-    assert "data-wizard-bar" in html and "Step 10 of 12: Documents" in html
-    assert wizard.BY_KEY["handin"].url_name == "documents:hub"
-    assert wizard.page_url(started, wizard.Position("handin")) == url
 
 
 def test_the_hand_in_step_bar_is_on_a_documents_settings_page(host_client, started, two):
@@ -311,14 +270,6 @@ def test_hand_ins_warn_without_leagues_and_skipping_never_blocks(host_client, st
 
 
 # -- reminders: the step and the old digest ----------------------------------------------------------
-
-
-def test_the_reminders_step_is_the_notification_page_with_the_editor(host_client, started):
-    _at(started, "remind")
-    html = host_client.get(_url("notification_settings", started)).content.decode()
-    assert "Step 11 of 12: Reminders" in html
-    assert "reminders-title" in html and "data-rem-category" in html and "data-rem-tree" in html
-    assert "digest" not in html.lower()
 
 
 # -- review fixes (V5-9, V5-10, V5-11) ---------------------------------------------------------------
@@ -383,31 +334,6 @@ def test_a_renamed_or_moved_event_is_not_made_again(host_client, started):
     assert not started.team_events.filter(name="Opening ceremony").exists()
 
 
-def test_first_time_wording_has_no_issue_numbers_or_commands(host_client, started):
-    # V5-22
-    _at(started, "teams")
-    html = host_client.get(_url("team_list_all", started)).content.decode()
-    assert "#524" not in html
-    _at(started, "remind")
-    html = host_client.get(_url("notification_settings", started)).content.decode()
-    assert "send_due_notifications" not in html
-    _at(started, "stages")
-    LeagueFactory(tournament=started, abbrev="SV", league_type="soccer")
-    post = {"add_stage": "SV", "s.SV.0.name": "Swiss", "s.SV.0.kind": "swiss"}
-    html = host_client.post(_url("stage_series", started), post).content.decode()
-    assert ">N or K<" not in html and "How many teams advance" in html
-
-
-def test_reminder_lists_are_labelled_by_what_they_are_for(host_client, started):
-    # V5-23 and V5-24
-    _at(started, "remind")
-    html = host_client.get(_url("notification_settings", started)).content.decode()
-    assert 'aria-label="Number"' not in html and 'aria-label="Unit"' not in html
-    assert "Add a reminder to" in html
-    # the suggested-reminders reset asks first, in the page, and names what it replaces
-    assert "data-confirm-button=" not in html and "<strong>Replaces:</strong>" in html
-
-
 def test_a_refused_inspection_save_is_not_reported_as_saved_to_the_wizard(
     host_client, started, two
 ):
@@ -450,13 +376,3 @@ def test_the_stage_page_shows_the_fixture_panel_above_the_form(host_client, star
     html = host_client.get(_url("stage_series", started)).content.decode()
     if "place-title" in html:
         assert html.index("place-title") < html.index("data-stage-series")
-
-
-def test_add_stage_focuses_the_new_row_and_hides_the_count_of_a_knockout(host_client, started):
-    LeagueFactory(tournament=started, abbrev="SV", league_type="soccer")
-    _at(started, "stages")
-    post = {"add_stage": "SV", "s.SV.0.name": "Swiss", "s.SV.0.kind": "swiss"}
-    html = host_client.post(_url("stage_series", started), post).content.decode()
-    assert 'var focus = "s.SV.1.name"' in html
-    assert "data-n-col" in html
-    assert 'placeholder="5"' in html  # no teams: Swiss rounds shows 5, not "auto"

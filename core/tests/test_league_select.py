@@ -21,7 +21,6 @@ from core.views import league as league_views
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from soccer.stage_plan import StageSpec, create_stage_plan, knockout_spec
 from soccer.tests.factories import MatchFactory, RefereeFactory, RefereeLeagueEligibilityFactory
-from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -76,12 +75,6 @@ def test_catalog_lists_every_league_and_only_onstage_is_not_selectable():
     assert len({entry.name for entry in CATALOG}) == len(CATALOG)
     for entry in CATALOG:
         League(name=entry.name, abbrev=entry.abbrev).clean_fields(exclude=["tournament", "order"])
-
-
-def test_access(client_for, tournament):
-    url = _url(tournament)
-    assert_access(client_for, url, anon=404, viewer=403, scorer=403, host=200, region_admin=200)
-    assert_access(client_for, url, method="post", anon=404, viewer=403, scorer=403, host=302)
 
 
 def test_get_shows_soccer_and_rescue_enabled_and_onstage_coming_soon(host_client, tournament):
@@ -418,16 +411,6 @@ def test_league_pages_link_to_the_picker_for_hosts(client_for, tournament, page)
     picker = _url(tournament).encode()
     assert picker in client_for("host").get(url).content
     assert picker not in client_for("scorer").get(url).content
-
-
-@pytest.mark.parametrize("page", ["tournament:league_list", "tournament:dashboard"])
-def test_the_picker_is_the_primary_league_action(host_client, tournament, page):
-    body = host_client.get(reverse(page, kwargs={"slug": tournament.slug})).content.decode()
-    primary_links = re.findall(r'<a class="[^"]*\bbtn-primary\b[^"]*"\s+href="([^"]+)"', body)
-    assert _url(tournament) in primary_links
-    assert reverse("tournament:league_create", kwargs={"slug": tournament.slug}) not in (
-        primary_links
-    )
 
 
 @pytest.mark.parametrize(

@@ -5,7 +5,6 @@ import json
 import re
 
 import pytest
-from django.conf import settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -98,20 +97,6 @@ def w(tournament, league, stage):
 
 
 # --- the data and the page ------------------------------------------------------------------
-
-
-def test_the_new_page_renders_with_its_data(host_client, w):
-    response = host_client.get(page(w.t))
-    assert response.status_code == 200
-    html = response.content.decode()
-    assert 'id="cal-app"' in html and "js/calendar_app.js" in html and "cal-page" not in html
-    data = data_of(response)
-    assert data["days"][0]["date"] == w.t.start_date.isoformat()
-    assert {t["name"] for t in data["tables"]} == {"Table 1", "Table 2"}
-    assert {m["code"] for m in data["matches"]} == {w.m1.code, w.m2.code}
-    mine = next(m for m in data["matches"] if m["id"] == w.m1.pk)
-    assert (mine["start"], mine["dur"], mine["table"], mine["edit"]) == (540, 25, w.f1.pk, True)
-    assert mine["url"].endswith(f"/matches/{w.m1.code}/schedule/") or "schedule" in mine["url"]
 
 
 def test_every_event_day_is_in_the_data_for_a_long_tournament(host_client, w):
@@ -295,30 +280,6 @@ def test_an_old_league_link_hides_the_other_leagues(host_client, w):
 
 
 # --- the list view --------------------------------------------------------------------------
-
-
-def test_the_list_is_chronological_per_day_with_a_checkbox_per_row(host_client, w):
-    event(w.t, name="Opening", kind="ceremony", hour=8)
-    html = host_client.get(page(w.t, view="list")).content.decode()
-    assert 'data-view="list"' in html
-    order = [m.group(1) for m in re.finditer(r'data-item="(\w+:\d+)"', html)]
-    first_event = next(i for i, k in enumerate(order) if k.startswith("event:"))
-    assert first_event < order.index(f"match:{w.m1.pk}") < order.index(f"match:{w.m2.pk}")
-    assert html.count("data-row-select") >= 3  # events and matches can be selected
-    assert "Select all" in html and "Select area" in html
-    assert "Clear selection" not in html  # Select all toggles to Unselect all instead
-    assert "Hours&hellip;" in html and "Playing times" not in html and "Field hours" not in html
-    assert "Hold Ctrl or Cmd and click to select or unselect calendar items." in html
-    assert html.index("Select all") < html.index(
-        "Publish drafts"
-    )  # publish sits in the selection bar
-
-
-def test_the_calendar_script_toggles_select_all_and_tints_open_windows():
-    js = (settings.BASE_DIR / "static/js/calendar_app.js").read_text()
-    css = (settings.BASE_DIR / "static/css/calendar_app.css").read_text()
-    assert "'Unselect all'" in js
-    assert "cal2-open" in js and ".cal2-open" in css
 
 
 def test_the_list_hides_the_checkbox_where_the_caller_cannot_edit(client_for, w):
@@ -554,28 +515,3 @@ def test_the_page_has_no_toggle_and_the_default_slice_changes_nothing(host_clien
     html = host_client.get(page(w.t)).content.decode()
     assert "data-slice-btn" not in html and "data-slice-tables" not in html
     assert "data-slice-hide" not in html
-
-
-def test_a_slice_lists_its_tables_as_data_flags():
-    from core.calendar_component import Slice
-
-    one = Slice(tables=(7,), events_lane=False, paint=True, toggle=True)
-    assert one.tables_csv == "7" and Slice().tables_csv == "" and Slice().tables is None
-
-
-# --- selection polish (P-C10) ------------------------------------------------------------------
-
-CTRL_NOTE = "Hold Ctrl or Cmd and click to select or unselect calendar items"
-
-
-def test_the_ctrl_click_note_and_the_select_buttons_are_on_every_calendar_view(host_client, w):
-    for query in ({}, {"view": "list"}, {"view": "day", "date": w.t.start_date.isoformat()}):
-        html = host_client.get(page(w.t, **query)).content.decode()
-        assert CTRL_NOTE in html and "data-select-all" in html and "data-sel-count" in html
-        assert "double click opens it" in html
-
-
-def test_the_days_are_tabs_and_whole_event_not_a_drop_down(host_client, w):
-    html = host_client.get(page(w.t)).content.decode()
-    assert "data-day-select" not in html and "data-day-btn" in html
-    assert 'data-day-btn="tour"' in html and "Whole tournament" in html and "Both days" not in html

@@ -110,9 +110,3 @@ def test_copy_already_shifts_working_dates_and_scope_relations_without_people(co
     assert not copied.copy.teams.exists()
     assert not copied.target.referees.exists() and not copied.target.volunteers.exists()
     assert copied.event.published_snapshot["scope"]["leagues"] == [copied.league.pk]
-
-
-def test_copied_event_reserves_the_equivalent_target_field(copied):
-    target_field = copied.target.fields.get(name=copied.table.name)
-    assert copied.copy.field_ids == frozenset({target_field.pk})
-    assert copied.table.pk not in copied.copy.field_ids

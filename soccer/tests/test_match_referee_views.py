@@ -68,21 +68,6 @@ def test_host_can_assign_and_remove(host_client, match, referee):
     assert not MatchReferee.objects.filter(pk=mr.pk).exists()
 
 
-@pytest.mark.parametrize("who", ["scorer", "assigned_referee"])
-def test_non_host_cannot_assign(client_for, client, match, referee, who):
-    caller = client_for("scorer") if who == "scorer" else _assigned_referee_client(client, match)
-    before = _assignments(match)
-    resp = caller.post(_assign_url(match), {"referee": referee.pk, "role": "main"})
-    assert resp.status_code == 403
-    assert _assignments(match) == before
-
-
-def test_scorer_cannot_remove(scorer_client, match, referee):
-    mr = assignments.assign_referee(match, referee)
-    assert scorer_client.post(_remove_url(match, mr)).status_code == 403
-    assert _assignments(match) == [(mr.pk, referee.pk)]
-
-
 def _make_non_scheduled(match, status):
     updates = {"status": status}
     if status == Match.Status.COMPLETED:

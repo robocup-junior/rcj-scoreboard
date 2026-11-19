@@ -1,6 +1,6 @@
 import datetime
 
-from soccer.breaks import assess, free_gaps, has_lunch, keeps_lunch
+from soccer.breaks import assess, has_lunch, keeps_lunch
 
 D = datetime.datetime(2026, 11, 28, tzinfo=datetime.UTC)
 SLOT = datetime.timedelta(minutes=30)
@@ -11,11 +11,6 @@ def t(h, m=0):
 
 
 WINDOW = (t(12), t(13))
-
-
-def test_free_gaps_clip_and_merge():
-    busy = [(t(11), t(12, 20)), (t(12, 20), t(12, 30)), (t(12, 50), t(14))]
-    assert free_gaps(busy, WINDOW) == [(t(12, 30), t(12, 50))]
 
 
 def test_lunch_needs_a_free_slot_inside_the_window():

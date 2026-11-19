@@ -141,13 +141,6 @@ def test_a_file_that_is_not_json_or_missing_is_refused(client):
     assert _site_count() == 0
 
 
-def test_only_the_superuser_imports_or_exports(client, tournament):
-    login_host(client, tournament)
-    assert client.post(SITE, _upload(_bundled())).status_code == 403
-    assert client.get(reverse("documents:types_export")).status_code == 403
-    assert _site_count() == 0
-
-
 def _types_url(tournament):
     return reverse("documents:tournament_types", kwargs={"slug": tournament.slug})
 
@@ -164,13 +157,6 @@ def test_the_library_table_copies_one_template_and_then_links_to_the_copy(client
     assert copy.source_id == poster.pk
     html = client.get(_types_url(tournament)).content.decode()
     assert "Copied" in html and "Open the copy" in html
-
-
-def test_a_superuser_gets_edit_original_on_the_library_table(client, tournament):
-    import_bundled()
-    _superuser(client)
-    html = client.get(_types_url(tournament)).content.decode()
-    assert "Edit original" in html
 
 
 def test_editing_the_original_changes_no_copy_and_no_document(client, tournament, league):

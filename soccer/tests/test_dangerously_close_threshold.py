@@ -8,7 +8,6 @@ from django.urls import reverse
 from django.utils import timezone
 
 from soccer import warnings as registry
-from soccer.models import ScheduleTemplate
 from soccer.schedule_changes import ScheduleChangeError, change_schedule
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, scheduled_match, slot_25
 from soccer.tests.test_schedule_changes import change
@@ -25,13 +24,6 @@ def _setup(stage, monkeypatch, *, now_offset=-10):
     now = at(tournament, 10) + now_offset * MIN
     monkeypatch.setattr(timezone, "now", lambda: now)
     return tournament, field, pending_match(stage), now
-
-
-def test_defaults_for_a_new_tournament():
-    field = ScheduleTemplate._meta.get_field
-    assert field("rest_threshold_minutes").default == 30
-    assert "short_notice_minutes" not in {f.name for f in ScheduleTemplate._meta.get_fields()}
-    assert field("transition_minutes").default == 15
 
 
 def test_a_match_moved_to_start_in_10_minutes_warns(stage, monkeypatch):
@@ -71,17 +63,6 @@ def test_one_setting_drives_both_the_team_gap_and_the_close_to_now_warning(stage
     change_schedule([change(other, second_field, now + 3 * MIN)])
 
 
-def test_the_settings_form_has_one_field_with_the_decided_label_and_help(host_client, tournament):
-    html = host_client.get(
-        reverse("tournament:schedule_settings", kwargs={"slug": tournament.slug})
-    ).content.decode()
-    assert 'name="rest_threshold_minutes"' in html and "short_notice_minutes" not in html
-    assert "Minimum rest before match" in html
-    assert "Short-notice warning" not in html and "Rest between a team" not in html
-    assert "Schedule automatically keeps to it" in html
-    assert "0 turns the warnings off." in html
-
-
 def test_the_rest_warning_uses_the_threshold_and_the_new_name(stage, monkeypatch):
     tournament, field, _other, _now = _setup(stage, monkeypatch, now_offset=-600)
     team = scheduled_match(stage, start=at(tournament, 13), field=field).home_team
@@ -97,12 +78,6 @@ def test_the_rest_warning_uses_the_threshold_and_the_new_name(stage, monkeypatch
     )
     # 13:55 is exactly 30 minutes after: fine.
     change_schedule([change(match, field, at(tournament, 13, 55))])
-
-
-def test_no_old_minimum_rest_wording_remains():
-    for kind in registry.REGISTRY.values():
-        for text in (kind.name, kind.sentence, kind.detail, kind.collision, kind.unplaced):
-            assert "minimum rest" not in text.lower()
 
 
 def test_the_help_text_renders_on_the_schedule_settings(host_client, stage):

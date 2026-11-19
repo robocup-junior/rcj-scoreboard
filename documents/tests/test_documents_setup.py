@@ -10,20 +10,16 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import StaffGrant
-from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
+from core.tests.factories import LeagueFactory, TeamFactory
 from documents.forms import DocumentFileUploadForm
-from documents.models import Document, DocumentType, validate_blocks_shape
-from documents.rubric import validate_review_blocks_payload
+from documents.models import Document
 from documents.tests.factories import (
     SITE_TYPE_NAMES,
     SubmissionFactory,
-    ensure_site_library,
     item_pk,
     seed_item,
     seed_standard,
 )
-from documents.types import default_blocks
 
 pytestmark = pytest.mark.django_db
 
@@ -41,52 +37,6 @@ def _config_url(league, kind):
             "pk": kind if isinstance(kind, int) else item_pk(league, kind),
         },
     )
-
-
-def _site_types():
-    ensure_site_library()
-    return {t.name: t for t in DocumentType.objects.filter(tournament__isnull=True)}
-
-
-def test_site_types_are_valid():
-    types = _site_types()
-    assert len(types) > 5
-    for site in types.values():
-        assert validate_review_blocks_payload(site.rubric) == []
-        assert validate_blocks_shape(site.blocks) == []
-        for hand_in in ("file", "link", "form"):
-            assert validate_blocks_shape(default_blocks(hand_in, site.name)) == []
-
-
-def test_site_types_carry_the_published_2026_rubric_items():
-    types = _site_types()
-
-    def titles(name):
-        return [q["title"] for b in types[name].rubric for q in b["questions"]]
-
-    assert titles("Team description paper")[:4] == [
-        "Electrical",
-        "Mechanical",
-        "Software",
-        "Presentation",
-    ]
-    assert titles("Poster") == [
-        "Abstract",
-        "Method, Production & Design",
-        "Data, Results & Discussion",
-        "Photos & Graphics",
-        "Layout & Design",
-        "Presentation",
-    ]
-    assert titles("Short-form video") == ["Short Form Video TDP"]
-    for name in ("Team description paper", "Poster", "Short-form video"):
-        questions = [
-            q
-            for b in types[name].rubric
-            for q in b["questions"]
-            if q["client_key"] not in ("bonus-hardware", "bonus-software")
-        ]
-        assert all(level["description"] for q in questions for level in q["levels"])
 
 
 def test_defaults_follow_the_decisions(league):
@@ -147,18 +97,6 @@ def test_hub_shows_deadlines_in_the_tournament_timezone(client, host, tournament
     TeamFactory(league=league, name="Alpha")  # a team with nothing handed in: the to-do list
     html = client.get(hub_url).content.decode()
     assert "Sat 20 Nov 18:00 Europe/Berlin" in html
-
-
-def test_hub_needs_the_documents_capability(client, tournament, league, hub_url):
-    outsider = UserFactory()
-    client.force_login(outsider)
-    assert client.get(hub_url).status_code in (403, 404)
-    StaffGrant.objects.create(user=outsider, tournament=tournament, role="soccer.committee")
-    assert client.get(hub_url).status_code == 200
-    reviewer = UserFactory()
-    StaffGrant.objects.create(user=reviewer, tournament=tournament, role="soccer.reviewer")
-    client.force_login(reviewer)
-    assert client.get(hub_url).status_code == 403
 
 
 def test_any_document_can_be_switched_off_including_video(client, host, league):

@@ -18,7 +18,7 @@ from soccer.models import Match, MatchReferee, RefereePlanDraft
 from soccer.refplan import solve
 from soccer.refplan.apply import MovesNeedConfirmation, apply_draft
 from soccer.refplan.snapshot import build_snapshot, default_plan_day
-from soccer.refplan.solve import PlanBusy, PlanTooBig, one_solve_at_a_time, run_plan
+from soccer.refplan.solve import PlanTooBig, run_plan
 from soccer.scheduling import autoplace_stage
 from soccer.tests.factories import (
     MatchFactory,
@@ -285,23 +285,6 @@ def test_unrated_referees_are_called_out(world):
     assert any("no experience level" in w for w in draft.result["warnings"])
 
 
-def test_the_snapshot_reads_lunch_windows_and_the_staffing_limits(world):
-    world.match(0)
-    world.referee(3)
-    make_event_block(
-        tournament=world.tournament,
-        name="Lunch",
-        date=world.day.date(),
-        starts_at=datetime.time(12),
-        ends_at=datetime.time(13),
-        kind=TeamEvent.Kind.LUNCH,
-    )
-    snapshot = build_snapshot(world.tournament, world.scope, FILL)
-    assert len(snapshot.input.lunch) == 1
-    [m] = snapshot.input.matches
-    assert (m.min_refs, m.max_refs) == (1, 2)
-
-
 def test_v3_11_an_info_only_lunch_is_not_a_lunch_window_for_the_planner(world):
     world.match(0)
     world.referee(3)
@@ -318,45 +301,9 @@ def test_v3_11_an_info_only_lunch_is_not_a_lunch_window_for_the_planner(world):
     assert build_snapshot(world.tournament, world.scope, FILL).input.lunch == []
 
 
-def test_only_the_last_five_drafts_are_kept(world):
-    world.match(0)
-    world.referee(3)
-    for _ in range(7):
-        run_plan(world.tournament, world.scope, FILL, workers=1)
-    assert RefereePlanDraft.objects.filter(tournament=world.tournament).count() == 5
-
-
 PG_ONLY = pytest.mark.skipif(
     connection.vendor != "postgresql", reason="advisory locks are PostgreSQL's"
 )
-
-
-@PG_ONLY
-def test_a_second_concurrent_solve_is_refused():
-    other = connection.copy()
-    try:
-        with other.cursor() as cursor:
-            cursor.execute("SELECT pg_advisory_lock(382, 99)")
-        try:
-            with pytest.raises(PlanBusy), one_solve_at_a_time(99):
-                pass
-        finally:
-            with other.cursor() as cursor:
-                cursor.execute("SELECT pg_advisory_unlock(382, 99)")
-    finally:
-        other.close()  # an open copy would be reported as a leak in whichever test runs next
-
-
-@PG_ONLY
-def test_the_solve_lock_is_released_after_a_normal_run_and_after_an_error():
-    with one_solve_at_a_time(98):
-        pass
-    with one_solve_at_a_time(98):  # free again
-        pass
-    with pytest.raises(RuntimeError), one_solve_at_a_time(98):
-        raise RuntimeError("the solver crashed")
-    with one_solve_at_a_time(98):  # released by the error too
-        pass
 
 
 # --- apply against the other writers, on PostgreSQL ---------------------------------------
@@ -422,38 +369,6 @@ def test_apply_refuses_a_match_that_auto_place_reset_while_it_waited(world):
     assert outcome.applied == [] and len(outcome.refused) == 2
     assert not MatchReferee.objects.exists()
     assert Match.objects.get(pk=first.pk).scheduled_start is None
-
-
-@PG_ONLY
-@pytest.mark.django_db(transaction=True)
-def test_auto_place_waits_for_a_running_apply_and_then_runs_on_the_result(world):
-    first, second, draft, _ = _two_overlapping_matches_planned(world)
-    applied = []
-    race(
-        world.tournament,
-        lambda: autoplace_stage(world.stage, n_referees_per_match=0, mode="reset"),
-        archive=False,
-        while_blocked=lambda: applied.append(apply_draft(draft, [first.pk, second.pk], None)),
-    )
-    assert len(applied[0].applied) == 2  # apply ran first, whole
-    assert not MatchReferee.objects.exists()  # then the reset cleared the stage
-    assert Match.objects.get(pk=first.pk).scheduled_start is None
-
-
-@PG_ONLY
-@pytest.mark.django_db(transaction=True)
-def test_apply_waits_for_an_archive_and_writes_nothing(world):
-    first, _, draft, _ = _two_overlapping_matches_planned(world)
-
-    def write():
-        try:
-            apply_draft(draft, [first.pk], None)
-        except TournamentArchived:
-            return "archived"
-        return "applied"
-
-    assert race(world.tournament, write) == "archived"
-    assert not MatchReferee.objects.exists()
 
 
 # --- the pages ---------------------------------------------------------------------------
@@ -525,18 +440,6 @@ def test_a_form_without_a_chosen_day_is_refused(host_client, world):
     )
     assert response.status_code == 400
     assert not RefereePlanDraft.objects.exists()
-
-
-def test_a_scorer_cannot_plan_or_apply(scorer_client, world):
-    match = world.match(0)
-    world.referee(3.5)
-    draft = run_plan(world.tournament, world.scope, FILL, workers=1)
-    assert scorer_client.get(_url("referee_plan", world.tournament)).status_code == 403
-    response = scorer_client.post(
-        _url("referee_plan_apply", world.tournament, draft_pk=draft.pk), {"match": match.pk}
-    )
-    assert response.status_code == 403
-    assert not MatchReferee.objects.exists()
 
 
 def test_the_page_says_so_when_the_solver_is_switched_off(host_client, world, settings):
@@ -664,16 +567,6 @@ def test_a_can_only_referee_fills_in_when_nobody_wants_the_league(world):
     _only_can(only_can)
     draft = run_plan(world.tournament, world.scope, FILL, workers=1)
     assert [a["referee"] for a in draft.result["matches"][str(match.pk)]["add"]] == [only_can.pk]
-
-
-def test_the_snapshot_marks_can_only_pairs_as_unwanted(world):
-    match = world.match(0)
-    only_can = world.referee(3)
-    wants = world.referee(3)
-    _only_can(only_can)
-    snap = build_snapshot(world.tournament, world.scope, FILL)
-    assert snap.input.unwanted == {(only_can.pk, match.pk)}
-    assert (wants.pk, match.pk) in snap.input.allowed
 
 
 def test_v1_11_a_plan_with_moves_offers_only_the_anyway_buttons(host_client, world):

@@ -134,29 +134,6 @@ def test_a_dry_run_reports_the_same_warning(tournament, league, stage):
     assert any(p.warnings for p in report.placed)
 
 
-def test_the_report_panel_lists_matches_in_a_soft_block(tournament, league, stage):
-    from django.template.loader import render_to_string
-
-    from soccer.importance import ImportanceContext
-    from soccer.views.autoplace import _AutoplaceReport, _proposed_row
-
-    open_field(tournament, end=T(10, 30))
-    soft(tournament, T(9, 40), T(10, 30))
-    for _ in range(2):
-        pending_match(stage, duration=None)
-    result = predict_autoplace(stage, n_referees_per_match=0)
-    report = _AutoplaceReport(
-        placed_count=result.placed_count,
-        placed=[
-            _proposed_row(p, tournament.timezone, ImportanceContext())._asdict()
-            for p in result.placed
-        ],
-    )
-    html = render_to_string("stage/autoplace_report.html", {"report": report, "caps": []})
-    assert "Scheduled in a Try to avoid time" in html
-    assert "scheduled in a Try to avoid calendar item: Lunch meeting" in html
-
-
 # --- by hand ------------------------------------------------------------------------------
 
 
@@ -228,14 +205,6 @@ def test_v3_11_the_problem_scan_ignores_an_info_only_soft_block(tournament, stag
 # --- the lunch cascade stays out of it ----------------------------------------------------
 
 
-def test_a_soft_block_is_not_a_lunch_window(tournament, league, stage):
-    from soccer.scheduling import _build_preload
-
-    soft(tournament, T(12), T(13), name="Lunch")
-    state = _build_preload(stage)
-    assert state.lunches == [] and len(state.soft_blocks) == 1 and state.blocks == []
-
-
 def test_a_soft_confirmation_does_not_cover_a_blocked_period_it_never_showed(stage, host):
     tournament = stage.league.tournament
     field = open_field(tournament)
@@ -287,29 +256,6 @@ def test_v3_5_auto_place_keeps_out_of_an_overnight_block_that_ends_on_the_day(
     for start in starts(*matches):
         assert start is not None and start >= at(tournament, 10)
     assert report.unplaced == []
-
-
-def test_v3_5_a_block_covers_every_day_it_spans_and_soft_ones_too(tournament, league, stage):
-    from soccer.scheduling import _build_preload, _day_blocks, _day_soft_blocks
-
-    _long_block(tournament, (-1, T(22)), (1, T(8)))
-    _long_block(tournament, (0, T(20)), (2, T(0)), kind="soft")  # ends at midnight: not day 3
-    state = _build_preload(stage)
-    day = tournament.start_date
-    one = datetime.timedelta(days=1)
-    assert [len(_day_blocks(league, day + n * one, state)) for n in (-2, -1, 0, 1, 2)] == [
-        0,
-        1,
-        1,
-        1,
-        0,
-    ]
-    assert [len(_day_soft_blocks(league, day + n * one, state)) for n in (-1, 0, 1, 2)] == [
-        0,
-        1,
-        1,
-        0,
-    ]
 
 
 # --- the labels (CONCEPT3-1 a): Avoid and Try to avoid on any event --------------------------

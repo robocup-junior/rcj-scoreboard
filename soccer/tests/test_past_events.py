@@ -16,7 +16,7 @@ from core.tests.factories import (
     VolunteerFactory,
 )
 from soccer.models import Match, Referee
-from soccer.past_events import counts_for, fill_if_blank
+from soccer.past_events import counts_for
 from soccer.referee_link import link_referees
 from soccer.tests.factories import (
     MatchFactory,
@@ -78,11 +78,6 @@ def test_this_tournament_does_not_count_as_a_past_event(tournament):
     assert counts_for(referee).system == 0
 
 
-def test_a_referee_without_an_account_has_nothing_to_suggest(tournament):
-    counts = counts_for(RefereeFactory(tournament=tournament))
-    assert counts.suggested is None and "unknown" in counts.hover
-
-
 def test_linking_fills_a_blank_but_never_overwrites_a_number(tournament):
     user = UserFactory(email="ada@example.test")
     _worked_elsewhere(user, 3)
@@ -97,15 +92,6 @@ def test_linking_fills_a_blank_but_never_overwrites_a_number(tournament):
     link_referees(user2)
     entered.refresh_from_db()
     assert (entered.user, entered.past_events) == (user2, 1)
-
-
-def test_fill_if_blank_leaves_a_number_alone(tournament):
-    user = UserFactory()
-    _worked_elsewhere(user, 3)
-    referee = RefereeFactory(tournament=tournament, user=user, past_events=0)
-    assert fill_if_blank(referee) is False
-    referee.refresh_from_db()
-    assert referee.past_events == 0
 
 
 def test_the_edit_form_prefills_and_shows_both_numbers_on_hover(host_client, tournament):

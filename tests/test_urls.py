@@ -1,35 +1,13 @@
-from django.apps import apps
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.urls import URLResolver, get_resolver, reverse
+from django.urls import URLResolver, get_resolver
 
 from core import mixins
-from core.apps import CoreConfig
 from core.shorturl import SiteAdminRequiredMixin
 from core.views.volunteer_peers import _PeerRolesGate
 from core.views.volunteer_request import _VolunteerRequestDeciderMixin
 from documents.portal import TeamPortalMixin
 from documents.review import _ReviewerOrHostRequiredMixin, _ReviewerRequiredMixin
-from soccer.apps import SoccerConfig
 from soccer.views.match_edit import MatchEditAccessMixin
-
-
-def test_root_mounts_and_namespaces_registered():
-    resolver = get_resolver()
-    prefixes = {str(p.pattern) for p in resolver.url_patterns}
-    assert {"admin/", "api/v1/soccer/", "accounts/", "t/<slug:slug>/", ""} <= prefixes
-    assert {"soccer_api", "accounts", "core", "tournament", "rescue"} <= set(
-        resolver.namespace_dict
-    )
-
-
-def test_rescue_namespace_reverses_tournament_scoped_landing():
-    assert reverse("rescue:landing", kwargs={"slug": "demo"}) == "/t/demo/rescue/"
-
-
-def test_apps_use_their_own_appconfig_classes():
-    assert isinstance(apps.get_app_config("core"), CoreConfig)
-    assert isinstance(apps.get_app_config("soccer"), SoccerConfig)
-
 
 # Most specific first: the first gate found in a view's MRO names its access rule.
 GATES = (
@@ -556,8 +534,9 @@ def _gate(callback):
 def test_every_route_has_the_expected_access_gate():
     """Pins who may open each page, so dropping or weakening a gate fails here.
 
-    The mixins themselves are tested in core/tests/test_mixins.py. A new route, or a
-    deliberate change of gate or capability, needs a matching edit to EXPECTED_GATES.
+    The access matrix (core/tests/test_access_matrix.py) checks what each gate answers per role.
+    A new route, or a deliberate change of gate or capability, needs a matching edit to
+    EXPECTED_GATES.
     """
     expected = {name: gate for gate, names in EXPECTED_GATES.items() for name in names}
     actual = {

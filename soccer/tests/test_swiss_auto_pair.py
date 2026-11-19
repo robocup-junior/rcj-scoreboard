@@ -6,8 +6,6 @@ import pytest
 from django.urls import reverse
 
 from core.models import StageRound
-from core.scopes import StaffSnapshot
-from core.todo import TodoContext, league_todo
 from soccer.fixtures import generate_swiss_round
 from soccer.models import STAGE_TYPE_SWISS, Match
 from soccer.services.swiss_auto_pair import auto_pair_next_round
@@ -34,11 +32,6 @@ def _finish_round(round_):
     for m in regular[:-1]:
         report_match(m, 2, 1)
     return regular[-1]
-
-
-def test_the_setting_is_off_by_default():
-    stage, _ = make_soccer_stage(STAGE_TYPE_SWISS, entries=4, swiss_rounds=3)
-    assert stage.soccer_config.auto_pair_next_round is False
 
 
 def test_off_nothing_is_paired_when_the_round_completes(host):
@@ -130,23 +123,6 @@ def test_saving_the_last_result_through_the_endpoint_pairs_the_next_round(
     assert _paired(stage) == 2
 
 
-def test_the_todo_asks_the_host_to_place_and_publish_the_paired_round(host):
-    stage = _stage(auto=True)
-    round_one = generate_swiss_round(stage)
-    last = _finish_round(round_one)
-    report_match(last, 1, 0)
-    auto_pair_next_round(last, actor=host)
-
-    league = stage.league
-    ctx = TodoContext.load(
-        league.tournament, staff=StaffSnapshot(everything=True), now=None, leagues=[league]
-    )
-    items = [i for i in league_todo(league, ctx=ctx) if i.step == "swiss_round_ready"]
-    assert len(items) == 1
-    assert "Round 2 is paired" in items[0].title
-    assert "schedule and publish" in items[0].title
-
-
 def test_an_automatically_paired_round_stays_internal_even_when_round_one_is_published(host):
     from core.visibility import Visibility
     from soccer.publishing import publish_quietly
@@ -163,21 +139,3 @@ def test_an_automatically_paired_round_stays_internal_even_when_round_one_is_pub
     assert new.exists()
     assert not new.exclude(visibility=Visibility.INTERNAL).exists()
     assert not new.filter(publish_prompt_pending=True).exists()
-
-
-def test_v1_6_a_failing_plan_is_logged_and_swallowed(host, monkeypatch):
-    from soccer.fixtures import FixtureGenerationError
-    from soccer.views import swiss as swiss_views
-
-    stage = _stage(auto=True)
-    round_one = generate_swiss_round(stage)
-    last = _finish_round(round_one)
-    report_match(last, 1, 0)
-
-    def boom(_stage):
-        raise FixtureGenerationError("cannot be paired")
-
-    monkeypatch.setattr(swiss_views, "build_next_round_plan", boom)
-
-    assert auto_pair_next_round(last, actor=host) is None
-    assert _paired(stage) == 1

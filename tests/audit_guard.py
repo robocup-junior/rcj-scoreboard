@@ -19,7 +19,7 @@ Not checked: a write that changes no audited field (``version`` on Match is excl
 its registration, so a lock bump alone needs no entry), auto-updated timestamps
 (``updated_at``: the entry's own time says when, and the Activity page never shows them), a
 field that is back to its old value when the test body returns (a reorder parks rows on
-temporary positions), raw SQL (see ``core/tests/test_audit_write_paths.py``).
+temporary positions), raw SQL.
 
 Opt out explicitly, with a reason: ``@pytest.mark.audit_unlogged("why")`` for a whole
 test, ``with unlogged_writes("why"):`` for some of its writes.

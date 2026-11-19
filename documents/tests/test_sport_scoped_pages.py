@@ -111,12 +111,3 @@ def test_tab_links_carry_only_the_sport(client, tournament, host, soccer):
     url = _url("documents:submissions", tournament)
     tabs = client.get(url, {"sport": "soccer", "q": "x", "r_q": "y"}).context["tabs"]
     assert all(t["url"].endswith("?sport=soccer") for t in tabs)
-
-
-# --- Remembered cards ----------------------------------------------------------------------------
-
-
-def test_hub_league_cards_remember_their_state_by_league(client, tournament, host, soccer):
-    html = client.get(_url("documents:hub", tournament)).content.decode()
-    assert f'data-remember-key="league-{soccer.pk}"' in html
-    assert "cards_remember.js" in html

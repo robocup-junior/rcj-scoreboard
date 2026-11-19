@@ -13,7 +13,12 @@ Refs #556. Every test function (6,853, before parametrization; browser tests exc
 | code_text | Reads source/template/JS/CSS text, naming, wording, conventions | 242 | 91 | delete |
 
 Deleting the three "delete" rows removes 1,468 tests and about 1,050 of 5,175 CI seconds (20%).
-The model labels are a first pass: each deletion PR reads the tests it removes.
+
+Applied in #557 after reading each test: about 134 listed tests were kept because they turned out
+to check input/output, page display, object-level access or a user-visible rule. Also kept: the
+access matrix, the archive-lock sweep, the role link crawl, the reachability crawl and the
+visibility matrix's reader test (its doc-sync test went). The "rule called directly" tests stay
+until input/output tests replace them; the activity-log guard (`tests/audit_guard.py`) stays.
 
 ## New tests
 

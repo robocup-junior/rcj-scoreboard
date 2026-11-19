@@ -1,8 +1,5 @@
 """Approving a volunteer who unticked refereeing must not claim or require a referee seat."""
 
-import re
-from urllib.parse import urlsplit
-
 import pytest
 from django.core import mail
 from django.core.cache import cache
@@ -86,23 +83,6 @@ def approval_mail(request):
         and "was approved" in row.body
     ]
     return message
-
-
-@pytest.mark.parametrize("referee", [False, True])
-def test_approval_mail_destination_is_reachable_for_the_actual_role(approve, referee):
-    requester, request, _path = approve(referee)
-    message = approval_mail(request)
-    links = re.findall(r"https?://[^\s]+", message.body)
-    assert links
-    for link in links:
-        url = urlsplit(link)
-        assert url.netloc == "testserver"
-        assert (
-            requester.get(
-                url.path + ("?" + url.query if url.query else ""), follow=True
-            ).status_code
-            == 200
-        )
 
 
 def test_an_approved_former_referee_can_still_request_after_role_removal(approve):

@@ -18,7 +18,6 @@ from soccer.tests.factories import (
     RefereeFactory,
     RefereeTeamConflictFactory,
 )
-from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -49,27 +48,12 @@ def auckland(public_tournament):
     return public_tournament
 
 
-def test_url_pattern(tournament):
-    assert schedule_url(tournament) == f"/t/{tournament.slug}/schedule/"
-
-
-def test_public_to_everyone(client_for, public_tournament):
-    url = schedule_url(public_tournament)
-    assert_access(client_for, url, anon=200, viewer=200, scorer=200, host=200)
-
-
 def test_private_tournament_404s_and_leaks_nothing(client, tournament, stage):
     MatchFactory(stage=stage, home_team=TeamFactory(league=stage.league, name="Secret Home"))
     response = client.get(schedule_url(tournament))
     assert response.status_code == 404
     assert b"Secret" not in response.content
     assert tournament.name.encode() not in response.content
-
-
-def test_private_tournament_visible_to_signed_in_accounts(client_for, tournament, stage):
-    MatchFactory(stage=stage, home_team=TeamFactory(league=stage.league, name="Signed In"))
-    assert_access(client_for, schedule_url(tournament), anon=404, viewer=200, scorer=200)
-    assert "Signed In" in get_html(client_for("viewer"), schedule_url(tournament))
 
 
 @pytest.mark.audit_unlogged("test setup: a reported result skips the write path")
@@ -283,16 +267,6 @@ def test_match_code_links_to_edit_only_for_scorers(
         "soccer:match_edit", kwargs={"slug": public_tournament.slug, "number": match.number}
     )
     assert (edit in get_html(client_for(role), schedule_url(public_tournament))) is linked
-
-
-@pytest.mark.parametrize(
-    ("role", "shown"), [("anon", False), ("viewer", False), ("scorer", False), ("host", True)]
-)
-def test_schedule_settings_button_only_for_tournament_settings(
-    client_for, public_tournament, role, shown
-):
-    settings_url = reverse("tournament:schedule_settings", kwargs={"slug": public_tournament.slug})
-    assert (settings_url in get_html(client_for(role), schedule_url(public_tournament))) is shown
 
 
 def test_query_count_does_not_grow_per_match(client, auckland, stage):

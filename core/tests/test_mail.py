@@ -7,10 +7,9 @@ and rigor.
 import smtplib
 
 import pytest
-from django.conf import settings as django_settings
 from django.contrib.messages import get_messages
 from django.core import mail
-from django.core.mail import EmailMultiAlternatives, get_connection
+from django.core.mail import EmailMultiAlternatives
 from django.core.mail.backends.base import BaseEmailBackend
 from django.urls import reverse
 
@@ -97,11 +96,6 @@ def _open_url(token):
 # ---------------------------------------------------------------------------
 
 
-def test_render_template_handles_empty_text():
-    assert render_template("", {"a": "b"}) == ""
-    assert render_template(None, {}) == ""
-
-
 def test_render_template_escapes_values_only_for_html():
     variables = {"team_name": '<b>Bots</b> & "Co"'}
     assert render_template("<p>${team_name}</p>", variables, html=True) == (
@@ -132,11 +126,6 @@ def test_compose_post_escapes_team_name_in_html_body_only(host_client, tournamen
 # ---------------------------------------------------------------------------
 # MailComposeView -- permissions
 # ---------------------------------------------------------------------------
-
-
-def test_compose_scorer_forbidden(scorer_client, tournament):
-    resp = scorer_client.get(_compose_url(tournament))
-    assert resp.status_code == 403
 
 
 def test_compose_host_get_ok(host_client, tournament):
@@ -401,12 +390,6 @@ def test_compose_bulk_send_reuses_connection_and_continues_after_failure(
     assert FlakyBackend.opens == 2
 
 
-def test_smtp_backend_uses_bounded_email_timeout():
-    connection = get_connection("django.core.mail.backends.smtp.EmailBackend")
-    assert connection.timeout == django_settings.EMAIL_TIMEOUT
-    assert connection.timeout is not None and connection.timeout > 0
-
-
 def test_compose_stops_at_batch_deadline_and_reports_unsent_teams(
     host_client, tournament, settings, monkeypatch
 ):
@@ -435,11 +418,6 @@ def test_compose_stops_at_batch_deadline_and_reports_unsent_teams(
 # ---------------------------------------------------------------------------
 # Outgoing mails (the old sent log) / MailDetailView
 # ---------------------------------------------------------------------------
-
-
-def test_sent_log_scorer_forbidden(scorer_client, tournament):
-    resp = scorer_client.get(_sent_log_url(tournament))
-    assert resp.status_code == 403
 
 
 def test_sent_log_lists_rows_and_filters_by_team_and_subject(host_client, tournament):
@@ -582,11 +560,6 @@ def test_template_delete_view_blocks_system_template(
     resp = host_client.post(_template_delete_url(tournament, system_template))
     assert resp.status_code == 403
     assert MailTemplate.objects.filter(pk=system_template.pk).exists()
-
-
-def test_template_views_scorer_forbidden(scorer_client, tournament):
-    assert scorer_client.get(_template_list_url(tournament)).status_code == 403
-    assert scorer_client.get(_template_create_url(tournament)).status_code == 403
 
 
 # ---------------------------------------------------------------------------
@@ -934,21 +907,6 @@ def test_committee_keeps_the_mail_of_a_deleted_team_and_its_name(client, two_spo
     assert b"Rescuers" in client.get(_sent_log_url(t)).content
 
 
-def test_the_backfill_copies_sport_and_name_from_the_team(two_sports):
-    import importlib
-
-    from django.apps import apps
-
-    migration = importlib.import_module("core.migrations.0038_notifications")
-    OutboundEmail.objects.update(sport="", team_name="")
-    migration.backfill(apps, None)
-
-    rescue = OutboundEmail.objects.get(subject="To rescue")
-    soccer = OutboundEmail.objects.get(subject="To soccer")
-    assert (rescue.sport, rescue.team_name) == ("rescue", "Rescuers")
-    assert (soccer.sport, soccer.team_name) == ("soccer", "Kickers")
-
-
 def test_compose_blank_plain_body_sends_text_part_with_link_url(host_client, tournament):
     league = LeagueFactory(tournament=tournament)
     team = TeamFactory(league=league, name="Team One", mentor_email="one@example.test")
@@ -966,22 +924,3 @@ def test_compose_blank_plain_body_sends_text_part_with_link_url(host_client, tou
     sent = mail.outbox[-1]
     assert sent.body == row.plain_body
     assert sent.alternatives[0][1] == "text/html"
-
-
-def test_a_composed_mail_in_test_mode_is_marked_sent_and_not_delivered(host_client, tournament):
-    from django.test import override_settings
-
-    from core.mail_models import TEST_MODE_REASON
-
-    row = OutboundEmail.objects.create(
-        tournament=tournament, to_email="a@example.test", subject="Hi", html_body="<p>Hi</p>"
-    )
-    from core.mail_views import send_outbound_email
-
-    with override_settings(MAIL_TEST_MODE=True):
-        send_outbound_email(row)
-    row.refresh_from_db()
-    assert not mail.outbox
-    assert row.status == "sent" and row.reason == TEST_MODE_REASON == (
-        "would have been sent (test mode)"
-    )

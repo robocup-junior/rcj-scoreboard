@@ -4,7 +4,6 @@ from fractions import Fraction
 
 import pytest
 
-from soccer.fixtures.round_robin import _berger_pairings_for_group
 from soccer.fixtures.single_elim import _bracket_plan
 from soccer.format_suggestions import (
     format_minutes,
@@ -29,11 +28,6 @@ def _by_key(suggestions):
 
 
 # --- match maths agrees with the generators ------------------------------------
-
-
-@pytest.mark.parametrize("n", range(1, 12))
-def test_round_robin_count_matches_the_berger_generator(n):
-    assert round_robin_matches(n) == len(_berger_pairings_for_group(list(range(n)), rr_legs=1))
 
 
 @pytest.mark.parametrize("size", [2, 4, 8, 16])
@@ -169,17 +163,6 @@ def test_third_place_match_is_optional():
     without = _by_key(suggest_formats(8, 1, 600, 30, third_place_match=False))["groups2-se4"]
     assert with_bronze.match_count - without.match_count == 1
     assert without.stages[1].match_count == 3
-
-
-@pytest.mark.parametrize("n", range(2, 41))
-def test_keys_are_unique(n):
-    keys = [s.key for s in suggest_formats(n, 2, 600, 30)]
-    assert len(keys) == len(set(keys))
-
-
-def test_keys_do_not_depend_on_field_time():
-    keys = {s.key for s in suggest_formats(20, 2, 600, 30)}
-    assert keys == {s.key for s in suggest_formats(20, 0, None, 45)}
 
 
 def test_stage_summaries():

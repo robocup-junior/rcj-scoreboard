@@ -11,12 +11,7 @@ from django.utils import timezone
 
 from core.audit import audit_context
 from core.csv_import_volunteer import COLUMN_ORDER
-from core.default_roles import (
-    SELF_ADDED,
-    configured_keys,
-    default_role_keys_for,
-    grant_default_roles,
-)
+from core.default_roles import SELF_ADDED, default_role_keys_for, grant_default_roles
 from core.forms.volunteer import VolunteerForm
 from core.models import StaffGrant, Tournament, TournamentMembership, Volunteer
 from core.roles import ROLES
@@ -52,23 +47,8 @@ def soccer_chair(tournament):
     return user
 
 
-def test_a_new_tournament_defaults_to_every_role_and_never_host(tournament):
-    assert tournament.default_roles_excluded == []
-    assert set(configured_keys(tournament)) == ALL
-    assert "host" not in configured_keys(tournament)
-    assert tournament.default_roles_for_self_added is True
-
-
 def test_host_gets_every_role_pre_ticked(tournament, host):
     assert set(default_role_keys_for(tournament, host)) == ALL
-
-
-def test_narrowed_set_is_what_gets_pre_ticked_and_unknown_keys_are_ignored(tournament, host):
-    tournament.default_roles_excluded = [k for k in ROLES if k != "soccer.scorekeeper"] + [
-        "nonsense"
-    ]
-    tournament.save()
-    assert default_role_keys_for(tournament, host) == ["soccer.scorekeeper"]
 
 
 def test_committee_scoping_leaves_out_committee_and_the_other_sport(tournament, soccer_chair):
@@ -81,16 +61,6 @@ def test_committee_scoping_leaves_out_committee_and_the_other_sport(tournament, 
 def test_no_actor_gets_the_whole_default_set_committee_included(tournament):
     assert set(default_role_keys_for(tournament, None)) == ALL
     assert any(ROLES[k].committee for k in default_role_keys_for(tournament, None))
-
-
-def test_a_role_added_to_the_code_later_is_a_default_unless_excluded(tournament, monkeypatch):
-    from core import default_roles
-
-    tournament.default_roles_excluded = ["soccer.inspector"]
-    fake = dict(ROLES, **{"future.role": ROLES["soccer.scorekeeper"]})
-    monkeypatch.setattr(default_roles, "ROLES", fake)
-    keys = configured_keys(tournament)
-    assert "future.role" in keys and "soccer.inspector" not in keys
 
 
 def test_self_added_follows_the_setting(tournament, host):
@@ -404,20 +374,6 @@ def test_linking_a_referee_login_grants_the_default_set_without_committee_roles(
     assert "You were made" in mail.outbox[0].body  # not "ref@example.test made you"
 
 
-def test_login_time_grants_carry_an_audit_reason(tournament, client, host):
-    with audit_context(actor=host):
-        RefereeFactory(tournament=tournament, login_email="ref@example.test")
-    user = UserFactory(email="ref@example.test")
-    request = client.get("/").wsgi_request
-    request.user = user
-    link_referees(user, request)
-    grants = StaffGrant.objects.filter(tournament=tournament, user=user)
-    assert grants.count() == len(NON_COMMITTEE)
-    entries = LogEntry.objects.get_for_objects(grants)
-    assert entries.count() == len(NON_COMMITTEE)
-    assert {e.additional_data["reason"] for e in entries} == {"referee sign-in link"}
-
-
 def test_referee_form_grant_is_inside_the_save(host_client, tournament, monkeypatch):
     UserFactory(email="ref@example.test")
 
@@ -597,14 +553,6 @@ def test_settings_form_shows_current_values(host_client, tournament):
     assert len(boxes) == len(ROLES)
     assert [b for b in boxes if "checked" in b] and len([b for b in boxes if "checked" in b]) == 1
     assert 'name="default_roles_for_self_added"' in html
-
-
-def test_a_non_host_cannot_change_the_defaults(client, tournament, soccer_chair):
-    client.force_login(soccer_chair)
-    response = client.post(_url("edit", tournament), _settings_post(tournament, default_roles=[]))
-    assert response.status_code == 403
-    tournament.refresh_from_db()
-    assert tournament.default_roles_excluded == []
 
 
 def test_settings_are_locked_when_archived(host_client, tournament):

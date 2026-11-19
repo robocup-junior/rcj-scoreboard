@@ -104,17 +104,6 @@ def test_enabling_lists_what_will_be_queued_at_all(world):
     assert "1 reminder will be queued;" in body and "the first leaves" in body
 
 
-def test_the_preview_compares_with_the_saved_settings(world):
-    tournament = world.world.tournament
-    _pending_change(world)
-    candidate = NotificationSettings.objects.get(pk=world.world.conf.pk)
-    assert not preview(tournament, candidate)  # unchanged: the next pass would do the same
-    candidate.batch_minutes = 3
-    found = preview(tournament, candidate)
-    assert len(found.due_now) == 1 and found.subjects[0].startswith("Schedule change")
-    assert found.queued_count == 1 and found.first_label
-
-
 def test_a_preview_of_switched_off_settings_is_empty(world):
     tournament = world.world.tournament
     candidate = NotificationSettings.objects.get(pk=world.world.conf.pk)

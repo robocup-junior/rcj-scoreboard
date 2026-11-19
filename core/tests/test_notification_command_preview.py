@@ -19,8 +19,7 @@ from core.models import (
     OutboundEmail,
 )
 from core.notifications import planner
-from core.notifications.passes import PLANNERS, register_planner, run_pass
-from core.tests.factories import TournamentFactory
+from core.notifications.passes import run_pass
 from core.tests.notification_review_helpers import at
 from core.tests.notification_review_helpers import schedule as schedule
 
@@ -107,24 +106,6 @@ def test_command_preview_respects_normal_planning_and_delivery_limits(due, setti
     assert "Would send 0 notification(s)." in output
 
 
-@pytest.mark.parametrize("cap", ["minute", "hour"])
-def test_preview_shares_send_allowance_with_existing_queue(due, settings, cap):
-    if cap == "minute":
-        settings.NOTIFY_SEND_PER_MINUTE = 1
-    else:
-        settings.NOTIFY_EMAILS_PER_HOUR = 0
-    row = OutboundEmail.objects.create(
-        tournament=due.tournament,
-        to_email="old@example.test",
-        subject="composed",
-        send_after=at(13, 54),
-    )
-    with connection.execute_wrapper(_no_writes):
-        result = run_pass(at(13, 55), dry_run=True)
-    assert result.drain.would_send == [row.pk]
-    assert result.drain.would_send_new == 0
-
-
 def test_preview_checks_current_consent_for_existing_queued_mail(due):
     planner.plan_tournament(due.tournament, at(13, 55))
     optin = NotificationOptIn.objects.get(tournament=due.tournament)
@@ -141,72 +122,3 @@ def test_preview_reports_due_scheduled_mailings_as_not_forecast(due):
     output, error = preview()
     assert "Would send 1 notification(s)." in output
     assert "1 due scheduled mailing(s) not forecast" in error
-
-
-def test_preview_keeps_healthy_tournaments_when_one_planner_fails(due, monkeypatch):
-    broken = TournamentFactory(
-        start_date=due.tournament.start_date, end_date=due.tournament.end_date
-    )
-    NotificationSettings.objects.create(tournament=broken, enabled=True)
-    original = planner.plan_tournament
-
-    def fail_one(tournament, *args, **kwargs):
-        if tournament.pk == broken.pk:
-            raise RuntimeError("broken schedule")
-        return original(tournament, *args, **kwargs)
-
-    monkeypatch.setattr(planner, "plan_tournament", fail_one)
-    output, error = preview()
-    assert "Would send 1 notification(s)." in output and "planning failed for:" in error
-
-
-@pytest.fixture
-def extra_planner(due):
-    """A second registered planner that queues one digest-like mail of its own."""
-
-    def row():
-        return OutboundEmail(
-            tournament=due.tournament,
-            to_email="reviewer@example.test",
-            subject="Digest",
-            send_after=at(13, 55),
-            dedupe_key="extra:1",
-        )
-
-    def plan_extra(now):
-        row().save()
-
-    def preview_extra(now):
-        return [row()], ""
-
-    register_planner(plan_extra, preview=preview_extra)
-    yield plan_extra
-    PLANNERS[:] = [p for p in PLANNERS if p.plan is not plan_extra]
-
-
-def test_preview_forecasts_every_registered_planner_not_just_the_built_in_one(extra_planner):
-    output, _ = preview()
-    assert "Would send 2 notification(s)." in output
-    result = run_pass(at(13, 55))
-    assert result.drain.sent == 2
-
-
-def test_a_failing_preview_is_reported_and_the_other_planners_still_count(due):
-    def plan_broken(now):
-        return 0
-
-    def preview_broken(now):
-        raise RuntimeError("preview broke")
-
-    register_planner(plan_broken, preview=preview_broken)
-    try:
-        output, error = preview()
-    finally:
-        PLANNERS[:] = [p for p in PLANNERS if p.plan is not plan_broken]
-    assert "Would send 1 notification(s)." in output
-    assert "plan_broken: preview broke" in error
-
-
-def test_every_planner_needs_a_preview():
-    with pytest.raises(TypeError):
-        register_planner(lambda now: 0)

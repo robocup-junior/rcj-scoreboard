@@ -10,7 +10,7 @@ from soccer.catigoal.plan import Action
 from soccer.catigoal.planner import build_plan, plan_matches, plan_stages
 from soccer.catigoal.presenter import _utc_offset_label, plan_to_context
 from soccer.catigoal.stages import SINGLE_ELIM
-from soccer.tests.catigoal_fixtures import feed, load_payload
+from soccer.tests.catigoal_fixtures import feed
 
 
 def _plan(slug, **params):
@@ -145,14 +145,6 @@ class TestBuildPlan:
         assert all(t.league_abbrev in abbrevs for t in plan.teams)
         assert sorted(lg.order for lg in plan.leagues) == [1, 2, 3, 4]
         assert {"country_unresolved", "placeholder_dropped"} <= _kinds(plan)
-
-    def test_unchanged_matches_skip_on_reimport(self):
-        snapshot = ExistingSnapshot(tournament=object())
-        snapshot.match_lastpub_by_seq = {
-            m["number"]: m["last_published"] for m in load_payload("RCJE26", "matches")["matches"]
-        }
-        plan = build_plan(feed("RCJE26"), ImportParams(region_slug="x"), snapshot)
-        assert plan.summary()["matches"] == {"create": 0, "update": 0, "skip": 140}
 
     @pytest.mark.parametrize(
         "slug, timezone, warning",

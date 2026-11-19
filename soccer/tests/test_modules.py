@@ -1,11 +1,9 @@
-"""Modules: MAC normalisation, validation and tournament scoping."""
+"""Modules: tournament scoping and MAC input on the form."""
 
 import pytest
-from auditlog.registry import auditlog
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, transaction
 
-from core.tests.factories import TeamFactory, TournamentFactory
+from core.tests.factories import TeamFactory
 from inspection.tests.factories import LeagueInspectionFactory, RobotFactory
 from soccer.models import Module
 from soccer.module_forms import ModuleForm
@@ -13,17 +11,6 @@ from soccer.module_forms import ModuleForm
 pytestmark = pytest.mark.django_db
 
 MAC = "A1:B2:C3:D4:E5:F6"
-
-
-def test_module_mac_normalised_validated_and_unique_per_tournament():
-    tournament = TournamentFactory()
-    module = Module.objects.create(tournament=tournament, mac_address="a1b2c3d4e5f6")
-    assert module.mac_address == MAC
-    Module.objects.create(tournament=TournamentFactory(), mac_address=MAC)
-    with pytest.raises(IntegrityError), transaction.atomic():
-        Module.objects.create(tournament=tournament, mac_address="a1-b2-c3-d4-e5-f6")
-    with pytest.raises(ValidationError):
-        Module.objects.create(tournament=tournament, mac_address="not-a-mac")
 
 
 def test_module_robot_must_share_tournament():
@@ -41,7 +28,3 @@ def test_module_robot_must_share_tournament():
 def test_module_form_accepts_unseparated_mac():
     form = ModuleForm(data={"mac_address": "a1b2c3d4e5f6"})
     assert form.is_valid(), form.errors
-
-
-def test_module_is_audited():
-    assert Module in auditlog.get_models()

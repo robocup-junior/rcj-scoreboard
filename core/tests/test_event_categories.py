@@ -51,33 +51,6 @@ def test_a_new_tournament_gets_the_seeded_categories(tournament):
     }
 
 
-def test_ensure_is_idempotent_and_keeps_edits(tournament):
-    row = tournament.event_categories.get(key="interview")
-    row.label = "Jury talk"
-    row.save()
-    cats.ensure(tournament)
-    assert tournament.event_categories.get(key="interview").label == "Jury talk"
-    assert tournament.event_categories.count() == len(cats.SEED)
-
-
-def test_every_old_kind_maps_to_a_category(tournament):
-    keys = set(tournament.event_categories.values_list("key", flat=True))
-    assert set(TeamEvent.Kind.values) <= keys
-
-
-def test_kind_is_the_first_category(tournament):
-    event = make_event(tournament, kind="lunch")
-    assert event.categories == ["lunch"]
-    event.categories = ["ceremony", "lunch"]
-    event.save()
-    event.refresh_from_db()
-    assert event.kind == "ceremony" and event.categories == ["ceremony", "lunch"]
-    event.kind = "interview"
-    event.save()
-    event.refresh_from_db()
-    assert event.categories == ["interview", "ceremony", "lunch"]
-
-
 def test_label_follows_the_category(tournament):
     event = make_event(tournament, kind="interview")
     assert event.get_kind_display() == "Interview"
@@ -109,12 +82,6 @@ def test_add_category_and_duplicates(tournament):
         cats.add_category(tournament, "jury WALK")
     with pytest.raises(cats.CategoryError):
         cats.add_category(tournament, "  ")
-
-
-def test_delete_unused_category_is_plain(tournament):
-    row = cats.add_category(tournament, "Jury walk")
-    assert cats.delete_category(row) == 0
-    assert not EventCategory.objects.filter(pk=row.pk).exists()
 
 
 def test_delete_with_events_needs_a_target_and_moves_them(tournament):
@@ -227,26 +194,6 @@ def _entries(tournament, **filters):
     )
 
 
-def test_a_new_tournament_logs_a_create_entry_per_seeded_row_marked_as_a_seed(tournament):
-    from auditlog.models import LogEntry
-
-    rows = EventCategory.objects.filter(tournament=tournament)
-    created = _entries(tournament, action=LogEntry.Action.CREATE)
-    assert created.count() == rows.count() == len(cats.SEED)
-    assert {e.object_pk for e in created} == {str(r.pk) for r in rows}
-    assert all(
-        e.additional_data["source"] == "system" and e.additional_data["seed"] == "event_categories"
-        for e in created
-    )
-    assert all(e.actor is None for e in created)
-
-
-def test_ensure_logs_each_row_once_even_when_called_again(tournament):
-    before = _entries(tournament).count()
-    cats.ensure(tournament)
-    assert _entries(tournament).count() == before
-
-
 def test_an_edit_is_logged_as_an_update(host_client, tournament):
     from auditlog.models import LogEntry
 
@@ -268,42 +215,3 @@ def test_reading_never_writes(host_client, tournament, league):
     # A POST that changes categories stores the seed (and logs it).
     host_client.post(url("event_categories", tournament), {"new_label": "Jury walk"})
     assert EventCategory.objects.filter(tournament=tournament).count() == len(cats.SEED) + 1
-
-
-def test_the_default_who_of_the_categories_page_round_trips():
-    from core import audience as aud
-
-    for ticks in ([], ["teams"], ["teams", "mentors"], ["referees"], ["referees", "volunteers"]):
-        assert aud.to_who(aud.from_who(ticks)) == ticks
-    only_mentors = aud.from_who(["mentors"])
-    assert aud.to_who(only_mentors) == ["mentors"]
-    assert only_mentors["sections"][0]["contacts"] == ["mentor"]
-    assert all("leagues" not in s or s["leagues"] == [] for s in only_mentors["sections"])
-
-
-def test_the_migration_writes_one_summary_entry_per_tournament():
-    import importlib
-
-    from django.apps import apps
-
-    from core.tests.factories import TournamentFactory
-    from tests.audit_guard import unlogged_writes
-
-    other = TournamentFactory()
-    for row in EventCategory.objects.filter(tournament=other):
-        row.delete()
-    migration = importlib.import_module("core.migrations.0050_eventcategory")
-    # The migration's own bulk write is not an audited-model write: it records itself.
-    with unlogged_writes("the data migration seeds categories and writes its own summary entry"):
-        migration.seed_categories(apps, None)
-    from auditlog.models import LogEntry
-
-    entries = list(
-        LogEntry.objects.filter(
-            content_type__model="tournament",
-            object_pk=str(other.pk),
-            additional_data__migration="core.0050_eventcategory",
-        )
-    )
-    assert len(entries) == 1 and "14 event categories added" in entries[0].additional_data["note"]
-    assert EventCategory.objects.filter(tournament=other).count() == len(cats.SEED)

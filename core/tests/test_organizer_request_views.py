@@ -64,19 +64,6 @@ def reviewer(region):
 
 
 class TestSubmit:
-    def test_anonymous_is_sent_to_login(self, client):
-        response = client.get(REQUEST_URL)
-        assert response.status_code == 302
-        assert response["Location"].startswith("/accounts/login/")
-
-    def test_region_admin_is_sent_to_the_create_form(self, client, reviewer):
-        client.force_login(reviewer)
-        assert client.get(REQUEST_URL)["Location"] == reverse("core:tournament_create")
-
-    def test_non_admin_create_url_redirects_to_request(self, client):
-        client.force_login(UserFactory())
-        assert client.get(reverse("core:tournament_create"))["Location"] == REQUEST_URL
-
     def test_submit_stores_request_and_notifies_region_admins(self, client, region, reviewer):
         other_admin = RegionAdminFactory().user
         requester = UserFactory(email="orga@example.test")
@@ -173,9 +160,6 @@ class TestReview:
         assert client.get(_review_url(req)).status_code == 404
         assert client.post(_review_url(req), _approve_payload(req)).status_code == 404
 
-    def test_site_admin_may_review_any_region(self, admin_client, req):
-        assert admin_client.get(_review_url(req)).status_code == 200
-
     def test_form_is_prefilled_from_the_request(self, client, req, reviewer):
         client.force_login(reviewer)
         response = client.get(_review_url(req))
@@ -226,10 +210,6 @@ class TestReview:
 
 
 class TestHome:
-    def test_non_admin_gets_request_button(self, client):
-        client.force_login(UserFactory())
-        assert REQUEST_URL.encode() in client.get("/").content
-
     def test_region_admin_sees_pending_review_count(self, client, region, reviewer):
         OrganizerRequestFactory.create_batch(2, region=region)
         client.force_login(reviewer)

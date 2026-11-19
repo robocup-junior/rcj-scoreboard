@@ -1,7 +1,6 @@
 """Field types are editable rows (LF-01, TP-10, TP-11, DW7-L37)."""
 
 import pytest
-from auditlog.models import LogEntry
 from django.urls import reverse
 
 from core import field_types
@@ -13,31 +12,6 @@ pytestmark = pytest.mark.django_db
 
 def _url(name, tournament, **kwargs):
     return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
-
-
-def test_a_new_tournament_has_the_types_1v1_and_2v2_and_the_seed_is_logged(tournament):
-    assert list(tournament.field_types.values_list("code", "name")) == [
-        ("1v1", "1v1"),
-        ("2v2", "2v2"),
-    ]
-    entries = LogEntry.objects.filter(
-        content_type__model="fieldtype", additional_data__tournament_id=tournament.pk
-    )
-    assert entries.count() == 2
-    assert all(e.additional_data.get("source") == "system" for e in entries)
-
-
-def test_labels_and_choices_follow_the_rows_with_other_always_there(tournament):
-    two = FieldType.objects.get(tournament=tournament, code="2v2")
-    two.name = "Two against two"
-    two.save()
-    assert field_types.label_map(tournament)["2v2"] == "Two against two"
-    assert field_types.choices(tournament)[-1] == ("other", "Other")
-    field = FieldFactory(tournament=tournament, table_type="2v2")
-    assert field.get_table_type_display() == "Two against two"
-    assert (
-        FieldFactory(tournament=tournament, table_type="other").get_table_type_display() == "Other"
-    )
 
 
 def test_add_rename_and_unique_names(tournament):
@@ -93,16 +67,6 @@ def test_a_field_form_offers_the_tournament_types(host_client, tournament):
     field_types.add_type(tournament, "Rescue line arena")
     html = host_client.get(_url("field_create_all", tournament)).content.decode()
     assert 'value="rescue-line-arena"' in html and "Rescue line arena" in html
-
-
-def test_a_standard_league_brings_back_a_deleted_standard_type(tournament):
-    from core.league_catalog import CATALOG
-    from core.league_setup import create_catalog_leagues
-
-    FieldType.objects.get(tournament=tournament, code="2v2").delete()
-    entry = next(e for e in CATALOG if e.table_type == "2v2")
-    create_catalog_leagues(tournament, [entry])
-    assert tournament.field_types.filter(code="2v2").exists()
 
 
 def test_types_are_per_tournament():

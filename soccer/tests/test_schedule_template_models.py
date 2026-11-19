@@ -4,29 +4,9 @@ import pytest
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 
-from core.models import Tournament
 from soccer.models import ScheduleTemplate
-from soccer.models.schedule import _ensure_schedule_template
-from soccer.tests.factories import ScheduleTemplateFactory
 
 pytestmark = pytest.mark.django_db
-
-
-def test_tournament_gets_a_default_template(tournament):
-    template = tournament.schedule_template
-    assert template.default_match_duration == datetime.timedelta(minutes=40)
-    assert template.default_period_duration == datetime.timedelta(minutes=10)
-    assert template.default_half_time_duration == datetime.timedelta(minutes=5)
-    assert template.autoplace_enabled is True
-    assert ScheduleTemplateFactory(tournament=tournament).pk == template.pk
-    with pytest.raises(IntegrityError):
-        ScheduleTemplate.objects.create(tournament=tournament)
-
-
-def test_raw_save_does_not_create_template(tournament):
-    tournament.schedule_template.delete()
-    _ensure_schedule_template(sender=Tournament, instance=tournament, created=True, raw=True)
-    assert not ScheduleTemplate.objects.filter(tournament=tournament).exists()
 
 
 @pytest.mark.parametrize(

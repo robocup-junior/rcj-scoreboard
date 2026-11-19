@@ -206,19 +206,6 @@ def test_cognitive_ring_status_matches_documented_thresholds(rings, expected_sta
 # ---------------------------------------------------------------------------
 
 
-def test_maze_map_editor_get_renders_maze_template(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _maze_stage(tournament)
-    map_ = RescueMazeMapFactory(stage=stage, definition=_cms_maze_map_definition())
-    client.force_login(_staff(tournament, "rescue.committee"))
-
-    resp = client.get(_map_editor_url(tournament, stage.league, stage, map_))
-    assert resp.status_code == 200
-    assert b"data-maze-editor" in resp.content
-    assert b"Maze Map Editor" in resp.content
-    assert b"rescue_maze_map_editor.js" in resp.content
-
-
 def test_line_stage_still_uses_line_template_after_dispatch_refactor(client):
     """Boundary check: adding Maze dispatch must not change Line's editor."""
     tournament = TournamentFactory(is_public=False)

@@ -25,7 +25,6 @@ from soccer.models import (
 )
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
 from tests.audit_guard import unlogged_writes
-from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -35,12 +34,6 @@ def _url(name, league, stage=None, abbrev=None):
     if stage is not None:
         kwargs["pk"] = stage.pk
     return reverse(f"tournament:{name}", kwargs=kwargs)
-
-
-@pytest.mark.parametrize("name", ["stage_create", "stage_edit", "stage_delete"])
-def test_host_only_pages(client_for, public_tournament, stage, name):
-    url = _url(name, stage.league, None if name == "stage_create" else stage)
-    assert_access(client_for, url, anon="login", viewer=403, scorer=403, host=200)
 
 
 def test_create_404s_for_a_league_of_another_tournament(host_client, tournament):

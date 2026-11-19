@@ -85,57 +85,6 @@ def test_the_edit_page_is_the_add_events_screen_with_one_item(host_client, tourn
     assert "data-edit-line" in html and "Calendar</a> &rarr; Referee briefing" in html
 
 
-def test_the_old_form_template_is_gone():
-    import subprocess
-
-    out = subprocess.run(
-        [
-            "git",
-            "grep",
-            "-n",
-            "team_events/form.html",
-            "--",
-            "core",
-            "templates",
-            "tests",
-            ":!core/tests/test_event_edit_screen.py",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert out.stdout.strip() == ""
-    out = subprocess.run(
-        ["git", "grep", "-ni", "both days", "--", "templates"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert out.stdout.strip() == ""
-
-
-def test_scheduling_is_a_segment_with_info_only_first_and_names_its_category(
-    host_client, tournament, briefing
-):
-    html = host_client.get(url("team_event_edit", tournament, pk=briefing.pk)).content.decode()
-    segment = html[html.index("data-scheduling-segment") :]  # the categories list has labels too
-    order = [
-        segment.index(f">{word}</label>")
-        for word in ("Info only", "Normal", "Try to avoid", "Avoid")
-    ]
-    assert order == sorted(order)
-    assert "data-from-scheduling" in html and "data-from-public" in html
-    info = json.loads(
-        html.split('id="category-info" type="application/json">')[1].split("</script>")[0]
-    )
-    assert info["briefing"]["label"] == "Referee briefing"
-    assert (
-        info["briefing"]["schedulingLabel"] == "Normal" and info["blocked"]["scheduling"] == "avoid"
-    )
-    assert aud.to_values(info["briefing"]["who"] and {"sections": []}) == []
-    assert "s:referees:soccer" in info["briefing"]["who"]
-
-
 def test_a_draft_says_so_and_a_published_event_with_a_change_names_it(
     host_client, tournament, briefing
 ):

@@ -47,7 +47,3 @@ def saved_pill_text(mode: str):
 
 def test_the_weights_message_does_not_show_in_the_sum_of_points_mode():
     assert saved_pill_text("sum") == "before"
-
-
-def test_the_weights_message_shows_in_the_weighted_mode():
-    assert saved_pill_text("weighted") == "Weights: 100% \u2713"

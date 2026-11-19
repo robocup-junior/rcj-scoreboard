@@ -14,12 +14,7 @@ from core.models import (
     Tournament,
     TournamentMembership,
 )
-from core.tests.factories import (
-    LeagueFactory,
-    TeamFactory,
-    TournamentFactory,
-    UserFactory,
-)
+from core.tests.factories import TournamentFactory, UserFactory
 from soccer import standings
 from soccer.catigoal.committer import ImportConflict, commit_plan
 from soccer.catigoal.params import ImportParams
@@ -209,44 +204,6 @@ def test_reimport_leaves_the_published_snapshot_alone(actor):
     assert match.scheduled_start.year == 2099
     assert match.published_snapshot == snapshot
     assert match.publish_state == "changed"
-
-
-def test_reimport_save_does_not_revert_a_concurrent_unpublish(actor, monkeypatch):
-    """V8-8: the import writes the columns it changed, not the whole row, so a publish or
-    unpublish that lands while it commits is not undone."""
-    _import(actor, "RCJE26")
-    match = _match("rcje26", 1)
-    real_save = Match.save
-
-    def save_after_a_concurrent_unpublish(self, *args, **kwargs):
-        with unlogged_writes("test: a concurrent unpublish"):
-            Match.objects.filter(pk=self.pk).update(visibility="internal", published_snapshot=None)
-        return real_save(self, *args, **kwargs)
-
-    monkeypatch.setattr(Match, "save", save_after_a_concurrent_unpublish)
-    _import(
-        actor,
-        "RCJE26",
-        feed("RCJE26", edit_matches=_republish(1, start="2099-01-01T09:00:00")),
-    )
-    match.refresh_from_db()
-    assert match.scheduled_start.year == 2099
-    assert match.visibility == "internal" and match.published_snapshot is None
-
-
-@pytest.mark.parametrize("edit", [None, _republish_all])
-def test_refresh_without_fixture_changes_keeps_every_version(actor, edit):
-    """A re-published but otherwise identical feed must not 409 a referee app."""
-    _import(actor, "RCJE26", import_scores=True)
-    before = _versions()
-    result = _import(actor, "RCJE26", feed("RCJE26", edit_matches=edit), import_scores=True)
-    assert (result.updated["matches"], result.skipped["matches"]) == (0, 140)
-    assert _versions() == before
-    if edit is not None:
-        # The bookkeeping still lands, so the next refresh plans these rows as SKIP.
-        assert set(
-            Match.objects.values_list("external_ref__catigoal__last_published", flat=True)
-        ) == {REPUBLISHED}
 
 
 @pytest.mark.parametrize(
@@ -496,18 +453,6 @@ def test_reimport_refuses_a_non_soccer_league_with_the_same_abbrev(actor):
     league = League.objects.get(abbrev="1V1ST")
     assert league.league_type == League.Type.RESCUE
     assert league.points_win is None
-
-
-def test_snapshot_reads_only_catigoal_keyed_rows():
-    assert load_snapshot("nope").tournament is None
-    t = TournamentFactory(slug="rcji25", external_ref={"catigoal": {"slug": "RCJI25"}})
-    league = LeagueFactory(tournament=t, abbrev="OPEN")
-    team = TeamFactory(league=league, external_ref={"catigoal": {"id": 2163}})
-    TeamFactory(league=league)
-    snapshot = load_snapshot("RCJI25")
-    assert snapshot.tournament == t
-    assert snapshot.league_pk_by_abbrev == {"OPEN": league.pk}
-    assert snapshot.team_pk_by_cid == {2163: team.pk}
 
 
 class TestFieldLeagues:

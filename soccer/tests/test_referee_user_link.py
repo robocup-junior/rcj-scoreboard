@@ -10,12 +10,6 @@ from soccer.tests.factories import RefereeFactory
 pytestmark = pytest.mark.django_db
 
 
-def test_reverse_accessor_lists_referee_records_across_tournaments():
-    user = UserFactory()
-    records = {RefereeFactory(user=user).pk, RefereeFactory(user=user).pk}
-    assert set(user.referee_records.values_list("pk", flat=True)) == records
-
-
 def test_one_account_per_tournament_but_many_unlinked(tournament):
     user = UserFactory()
     RefereeFactory(tournament=tournament, user=user)

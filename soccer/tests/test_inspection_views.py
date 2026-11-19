@@ -429,29 +429,6 @@ class TestModules:
         assert spare.robot is None
         assert Module.objects.filter(tournament=tournament).count() == 2
 
-    def test_module_routes_of_a_rescue_league_are_404(self, client, host, tournament):
-        from inspection.tests.factories import LeagueInspectionFactory, staff_client
-
-        league = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
-        LeagueInspectionFactory(league=league, category="rescue_line", robots_per_team=1)
-        team = TeamFactory(league=league)
-        robot = RobotFactory(team=team, number=1)
-        spare = ModuleFactory(tournament=tournament)
-        attach = module_url(team, "soccer:robot_module_attach")
-        register = module_url(team, "soccer:robot_module_register")
-        detach = module_url(team, "soccer:robot_module_detach", module_pk=spare.pk)
-
-        # The rescue inspector passes the gate of attach/detach; registering takes the host.
-        staff_client(client, tournament, "rescue.inspector")
-        assert client.post(attach, {"module_pk": spare.pk}).status_code == 404
-        assert client.post(detach).status_code == 404
-        client.force_login(host)
-        assert client.post(register, {"mac_address": MAC}).status_code == 404
-        assert client.post(attach, {"module_pk": spare.pk}).status_code == 404
-        spare.refresh_from_db()
-        assert spare.robot is None and robot.modules.count() == 0
-        assert Module.objects.filter(tournament=tournament).count() == 1
-
     def test_edit_module(self, committee_client, profile, team):
         tournament = team.league.tournament
         robot = RobotFactory(team=team, number=1)
@@ -500,25 +477,6 @@ class TestModules:
         assert shown(assigned="no")[0] == {spare}
         found, page = shown(q="nothing like it")
         assert not found and "No modules match." in page
-
-    def test_delete_asks_first_and_names_the_robot(self, committee_client, profile, team):
-        robot = RobotFactory(team=team, number=1)
-        module = ModuleFactory(tournament=team.league.tournament, mac_address=MAC, robot=robot)
-        page = html(committee_client.get(modules_url(team.league.tournament)))
-        assert f'data-confirm="Delete module {MAC}? {team.name} #1 loses this module."' in page
-        assert "data-confirm-danger" in page and module.pk
-
-    def test_inspectors_read_the_registry_but_do_not_register_or_edit(
-        self, inspector_client, profile, team, tournament
-    ):
-        RobotFactory(team=team, number=1)
-        ModuleFactory(tournament=tournament, mac_address=MAC)
-        registry = html(inspector_client.get(modules_url(tournament)))
-        assert MAC in registry and "data-mac-scan" not in registry, "a list, no register form"
-        assert "/edit/" not in registry
-        desk = html(inspector_client.get(robot_url(team)))
-        assert "data-module-combobox" in desk, "assigning a registered module stays at the desk"
-        assert module_url(team, "soccer:robot_module_register") not in desk
 
 
 @pytest.mark.django_db

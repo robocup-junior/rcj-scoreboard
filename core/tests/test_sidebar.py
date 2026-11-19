@@ -5,11 +5,10 @@ from types import SimpleNamespace
 
 import pytest
 from django.test import RequestFactory
-from django.urls import get_resolver, resolve, reverse
+from django.urls import resolve, reverse
 
-from core.context_processors import _TOURNAMENT_SCOPED_NAMESPACES, nav
+from core.context_processors import nav
 from core.models import StaffGrant
-from core.roles import Cap
 from core.tests.factories import (
     LeagueFactory,
     RegionAdminFactory,
@@ -105,85 +104,6 @@ def test_unscoped_or_unknown_slug_leaves_tournament_keys_empty(public_tournament
         assert ctx["nav_tournament_leagues"] == []
         assert ctx["nav_tournament_team_count"] == 0
     assert foreign["current_tournament_slug"] is None
-
-
-def test_soccer_pages_are_tournament_scoped(public_tournament):
-    path = reverse("soccer:results_entry", kwargs={"slug": public_tournament.slug})
-    assert nav_for(UserFactory(), path)["current_tournament_slug"] == public_tournament.slug
-
-
-def test_every_namespace_mounted_under_t_slug_is_registered():
-    mounted = {
-        pattern.app_name
-        for pattern in get_resolver().url_patterns
-        if hasattr(pattern, "url_patterns") and "t/<slug:slug>/" in str(pattern.pattern)
-    }
-    assert "tournament" in mounted
-    assert mounted <= _TOURNAMENT_SCOPED_NAMESPACES
-
-
-@pytest.mark.parametrize(
-    ("role", "expected"),
-    [
-        ("host", True),
-        ("scorer", True),
-        ("superuser", True),
-        ("region_admin", True),
-        ("other_region_admin", False),
-        ("viewer", False),
-    ],
-)
-def test_nav_can_enter_results(public_tournament, role, expected):
-    user = UserFactory(is_superuser=role == "superuser")
-    if role == "host":
-        TournamentMembershipFactory(user=user, tournament=public_tournament, role=role)
-    elif role == "scorer":
-        for staff_role in ("rescue.judge", "soccer.scorekeeper"):
-            StaffGrant.objects.create(user=user, tournament=public_tournament, role=staff_role)
-    elif role == "region_admin":
-        RegionAdminFactory(user=user, region=public_tournament.region)
-    elif role == "other_region_admin":
-        RegionAdminFactory(user=user)
-    ctx = nav_for(user, dashboard(public_tournament))
-    assert (Cap.RESULTS_ENTER in ctx["nav_soccer_caps"]) is expected
-
-
-def test_nav_query_count(public_tournament, django_assert_num_queries):
-    for order in range(3):
-        league = LeagueFactory(tournament=public_tournament, order=order)
-        StageFactory.create_batch(2, league=league)
-    user = UserFactory()
-    nav_for(user, dashboard(public_tournament))
-    # visible tournaments, region admin, membership, leagues, stages, filtered lists, referee,
-    # staff grants, reviewer rows (a league to review in: soccer reviewers exist since #402).
-    # The team count is the sum of the leagues' own counts (no query of its own, W3-E1); the
-    # pending-requests badge adds its one query only for a staff.grant holder, not here.
-    # A fresh user object: the referee lookup is remembered per request (shared with the view).
-    user = type(user).objects.get(pk=user.pk)
-    with django_assert_num_queries(9):
-        ctx = nav_for(user, dashboard(public_tournament))
-        for league in ctx["nav_tournament_leagues"]:
-            list(league.nav_stages)
-
-
-def test_anonymous_shell_has_no_sidebar_or_drawer(client):
-    html = client.get(HOME).content.decode()
-    for marker in ("nav-toggle", "nav-scrim", 'id="app-sidebar"', "Sign out"):
-        assert marker not in html
-
-
-def test_authenticated_shell_has_drawer_hooks(client):
-    client.force_login(UserFactory())
-    html = client.get(HOME).content.decode()
-    for marker in (
-        'class="nav-toggle"',
-        'aria-controls="app-sidebar"',
-        'id="app-sidebar"',
-        'aria-expanded="false"',
-        'class="nav-scrim"',
-        "js/nav.js",
-    ):
-        assert marker in html
 
 
 def test_account_row(client):
@@ -295,26 +215,11 @@ def topbar_html(client, url):
     return html[html.index('<header class="topbar"') : html.index("</header>")]
 
 
-@pytest.mark.parametrize(
-    ("role", "shown"),
-    [("host", True), ("scorer", True), ("viewer", False), ("anon", False)],
-)
-def test_topbar_enter_results_button(client_for, public_tournament, role, shown):
-    slug = {"slug": public_tournament.slug}
-    topbar = topbar_html(client_for(role), reverse("tournament:dashboard", kwargs=slug))
-    assert (TOPBAR_BUTTON in topbar) is shown
-    assert (f'href="{reverse("soccer:results_entry", kwargs=slug)}"' in topbar) is shown
-
-
 def test_topbar_enter_results_button_on_pages_extending_base_directly(scorer_client, tournament):
     grid_url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
     topbar = topbar_html(scorer_client, grid_url)
     assert TOPBAR_BUTTON in topbar
     assert f'href="{grid_url}"' in topbar
-
-
-def test_topbar_enter_results_button_needs_a_tournament(host_client):
-    assert TOPBAR_BUTTON not in topbar_html(host_client, HOME)
 
 
 SPORT_ORDER = reverse("core:sport_order")

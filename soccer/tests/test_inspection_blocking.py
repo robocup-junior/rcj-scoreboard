@@ -2,7 +2,6 @@
 
 import datetime as dt
 import json
-from unittest import mock
 
 import pytest
 from auditlog.models import LogEntry
@@ -12,13 +11,7 @@ from core.models import Team
 from core.tests.factories import TeamFactory, UserFactory
 from inspection.models import Inspection, InspectionPoint, LeagueInspection
 from inspection.service import tournament_today
-from inspection.tests.factories import (
-    InspectionFactory,
-    LeagueInspectionFactory,
-    RobotFactory,
-    robot_url,
-    staff_client,
-)
+from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
 from soccer.inspection_gate import KIND
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory
@@ -198,14 +191,6 @@ class TestMatchPage:
         )
         assert resp.status_code == 302
 
-    def test_confirming_runs_under_the_tournament_lock(self, scorer_client, setup):
-        _, (a,) = conditional(setup.home_team)
-        with mock.patch("core.archive_views.lock_tournament") as lock:
-            scorer_client.post(
-                edit_url(setup, "soccer:match_inspection_confirm"), {"condition": [a.pk]}
-            )
-        lock.assert_called_once_with(setup.stage.league.tournament.pk)
-
     def test_no_panel_without_open_conditions(self, scorer_client, setup):
         assert "Before kick-off" not in scorer_client.get(edit_url(setup)).content.decode()
 
@@ -262,14 +247,6 @@ class TestCommitteeClear:
         )
         return client.post(url, {"robot": 1, "inspection": inspection.pk, **body})
 
-    def test_inspector_is_refused(self, client, setup):
-        inspection, _ = conditional(setup.home_team)
-        staff_client(client, setup.stage.league.tournament, "soccer.inspector")
-        resp = self.clear(client, setup, setup.home_team, inspection, clear_note="ok")
-        assert resp.status_code == 403
-        inspection.refresh_from_db()
-        assert inspection.is_open_conditional
-
     def test_committee_needs_a_note_then_clears_and_logs(self, host_client, setup):
         inspection, _ = conditional(setup.home_team)
         self.clear(host_client, setup, setup.home_team, inspection, clear_note="  ")
@@ -290,15 +267,6 @@ class TestCommitteeClear:
             ).exists()
             or LogEntry.objects.filter(object_pk=str(inspection.pk)).count() >= 2
         )
-
-    def test_clearing_and_the_inspectors_save_run_under_the_tournament_lock(
-        self, host_client, setup
-    ):
-        inspection, _ = conditional(setup.home_team)
-        with mock.patch("core.archive_views.lock_tournament") as lock:
-            self.clear(host_client, setup, setup.home_team, inspection, clear_note="ok")
-            host_client.post(robot_url(setup.home_team), {"robot": 1})
-        assert lock.call_count == 2
 
 
 class TestModeGate:

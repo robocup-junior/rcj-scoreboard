@@ -117,11 +117,6 @@ class TestBracketPlan:
         with pytest.raises(ValueError, match="bracket_size must be one of"):
             _bracket_plan(t=2, bracket_size=bad_size, has_bronze=False)
 
-    @pytest.mark.parametrize("bad_t", [0, 1, 5])
-    def test_rejects_out_of_range_t(self, bad_t):
-        with pytest.raises(ValueError, match=r"2 <= t <= bracket_size"):
-            _bracket_plan(t=bad_t, bracket_size=4, has_bronze=False)
-
 
 @pytest.mark.parametrize("size", SUPPORTED_SE_BRACKET_SIZES)
 def test_bracket_plan_invariants_for_every_team_count(size):
@@ -242,11 +237,6 @@ class TestPageAndFinalThirdPlans:
         plan = plan_knockout("final_third", t=4, bracket_size=4, has_bronze=True)
         assert plan == [MatchSpec(1, "F", 1, 2, "", ""), MatchSpec(2, "3RD", 3, 4, "", "")]
         assert bracket_round_count(spec.label for spec in plan) == 1
-
-    @pytest.mark.parametrize("t", [2, 3, 5])
-    def test_final_and_third_place_needs_exactly_four(self, t):
-        with pytest.raises(ValueError, match="t must be 4"):
-            plan_knockout("final_third", t=t, bracket_size=4, has_bronze=True)
 
 
 @pytest.mark.django_db

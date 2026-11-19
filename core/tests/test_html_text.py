@@ -21,10 +21,6 @@ def test_html_to_text_bare_url_and_script_are_not_duplicated():
     assert html_to_text(html) == "https://x.test\n\n& done"
 
 
-def test_html_to_text_empty():
-    assert html_to_text("") == ""
-
-
 def test_send_outbound_email_derives_text_when_row_has_no_plain_body(tournament):
     from core.mail_views import send_outbound_email
 

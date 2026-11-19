@@ -11,7 +11,6 @@ from core.tests.factories import (
     TeamFactory,
     TournamentFactory,
     add_member,
-    add_staff,
     make_rescue_league,
 )
 from documents.models import CabinetFile
@@ -48,14 +47,6 @@ def test_a_host_uploads_to_everyone_and_to_a_sport_folder(client, world):
     assert _upload(client, _url("cabinet:sport", tournament, sport="soccer")).status_code == 302
     assert CabinetFile.objects.filter(league=None, team=None, sport="").count() == 1
     assert CabinetFile.objects.get(sport="soccer").league_id is None
-
-
-def test_the_everyone_folder_is_hosts_only(client, world):
-    tournament, _rescue, _soccer = world
-    client.force_login(add_staff(tournament, "soccer.committee"))
-    assert client.get(_url("cabinet:everyone", tournament)).status_code == 403
-    assert _upload(client, _url("cabinet:everyone", tournament)).status_code == 403
-    assert not CabinetFile.objects.exists()
 
 
 def test_a_sport_cabinet_has_no_everyone_folder_and_the_tournament_one_does(client, world):

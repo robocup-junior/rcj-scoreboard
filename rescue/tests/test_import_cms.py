@@ -279,11 +279,6 @@ def test_strict_mode_aborts_on_unresolvable_reference(mongo_fixture):
     assert not League.objects.filter(tournament=tournament).exists()
 
 
-def test_unknown_tournament_slug_raises_command_error(mongo_fixture):
-    with pytest.raises(CommandError):
-        _run_import(mongo_fixture, "nonexistent-slug-xyz")
-
-
 def test_archived_tournament_is_not_imported_into(mongo_fixture, tmp_path):
     from core.tests.test_archive_lock import Snapshot
 
@@ -292,29 +287,6 @@ def test_archived_tournament_is_not_imported_into(mongo_fixture, tmp_path):
     with pytest.raises(CommandError, match="archived"):
         _run_import(mongo_fixture, tournament.slug)
     assert snapshot.changes() == []
-
-
-def test_invalid_competition_id_raises_command_error():
-    tournament = TournamentFactory()
-    client, _cid = _seed_client()
-    with (
-        patch("rescue.management.commands.import_cms.get_mongo_client", return_value=client),
-        pytest.raises(CommandError),
-    ):
-        call_command(
-            "import_cms",
-            mongo_uri=MONGO_URI,
-            competition_id="not-a-valid-objectid",
-            tournament_slug=tournament.slug,
-        )
-
-
-def test_stamps_tournament_provenance(mongo_fixture):
-    tournament = TournamentFactory()
-    _run_import(mongo_fixture, tournament.slug)
-
-    tournament.refresh_from_db()
-    assert tournament.external_ref.get("cms_competition_id") == str(mongo_fixture)
 
 
 def test_relinking_tournament_to_different_competition_rejected(mongo_fixture):

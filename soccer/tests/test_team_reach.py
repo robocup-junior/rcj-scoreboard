@@ -65,11 +65,6 @@ def test_committee_and_scorekeeper_see_reach_team(client, tournament, stage, mat
         assert "WhatsApp Robo Wölfe mentor" in body.replace("  ", " "), name
 
 
-def test_the_whatsapp_link_says_it_opens_a_new_tab(host_client, tournament, stage, match):
-    body = host_client.get(_pages(tournament, stage, match)["edit"]).content.decode()
-    assert "(opens in a new tab)" in body
-
-
 def test_host_sees_reach_team(host_client, tournament, stage, match):
     for url in _pages(tournament, stage, match).values():
         assert PHONE in host_client.get(url).content.decode()

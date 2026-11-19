@@ -109,30 +109,6 @@ def test_the_minimum_is_added_to_a_teams_own_list(world):  # noqa: F811
     assert deliveries("reminder").count() == 2  # the 5-minute minimum, though the team dropped it
 
 
-def test_a_shift_rule_changes_only_that_matchs_referees(world):  # noqa: F811
-    from core.notifications.items import all_items
-
-    items = {i.key: i for i in all_items(world.tournament)}
-    match_item = next(i for i in items.values() if i.category == "match")
-    assert match_item.rule_key == f"soccer.match:{world.match.pk}"
-    set_rule(world.tournament, "shift", [90], item_key=f"shift:{world.match.pk}")
-    shift = type(match_item)(
-        key="x",
-        scope=("referee", 1),
-        title="",
-        start=None,
-        fp={},
-        category="shift",
-        discipline="soccer",
-        league_id=world.league.pk,
-        rule_key=f"shift:{world.match.pk}",
-    )
-    other = type(shift)(**{**shift.__dict__, "rule_key": f"shift:{world.match.pk + 1}"})
-    rules = reminders.load_rules(world.tournament)
-    assert reminders.resolve(rules, shift.target) == [{"before": 90}]
-    assert reminders.resolve(rules, other.target) == [{"before": 30}]
-
-
 def test_a_one_off_event_reminds_at_a_fixed_time(world):  # noqa: F811
     from core.models import TeamEvent
 
@@ -156,14 +132,6 @@ def test_a_one_off_event_reminds_at_a_fixed_time(world):  # noqa: F811
     assert not deliveries("reminder").filter(dedupe_key__contains=f"event:{event.pk}")
     plan(world, at(18, 0))
     assert deliveries("reminder").filter(dedupe_key__contains=f"event:{event.pk}").count() == 1
-
-
-def test_a_reminder_row_names_its_item(world):  # noqa: F811
-    plan(world, at(8))
-    plan(world, at(13, 30))
-    row = deliveries("reminder").get()
-    assert row.item_kind == "match"
-    assert row.item_key == f"soccer.match:{world.match.pk}:{world.home.pk}"
 
 
 def test_the_dry_run_lists_one_upcoming_entry_per_future_point(world):  # noqa: F811

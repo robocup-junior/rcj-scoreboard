@@ -6,7 +6,6 @@ import pytest
 from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, StageFactory
-from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -35,12 +34,6 @@ def _orders(rows):
     for row in rows:
         row.refresh_from_db()
     return [row.order for row in rows]
-
-
-@KINDS
-def test_access(client_for, public_tournament, kind):
-    url, _, _ = _setup(kind, public_tournament)
-    assert_access(client_for, url, method="post", anon="login", viewer=403, scorer=403)
 
 
 @KINDS

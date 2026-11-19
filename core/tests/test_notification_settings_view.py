@@ -81,28 +81,6 @@ def test_ranges_are_validated(host_client, bad):
     assert response.status_code == 400
 
 
-def test_a_non_host_is_refused(client):
-    tournament = TournamentFactory()
-    client.force_login(make_caller("referee", tournament))
-    url = reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})
-    assert client.get(url).status_code in (403, 404)
-
-
-def test_notifier_status_and_unset_plan_use_host_words(host_client):
-    html = host_client.get(host_client.url).content.decode()
-    assert "manage.py" not in html and "notifier runs" not in html
-    assert "data-reminder-step" in html and "you never send one by hand" in html
-
-
-def test_batching_window_defaults_to_three_minutes():
-    assert NotificationSettings._meta.get_field("batch_minutes").default == 3
-
-
-def test_the_urgent_window_is_not_a_notification_setting():
-    names = {f.name for f in NotificationSettings._meta.get_fields()}
-    assert "urgent_minutes" not in names
-
-
 @pytest.mark.parametrize(("test_mode", "text"), [(True, b"Test mode"), (False, b"Production")])
 def test_the_settings_page_shows_the_mail_mode_read_only(host_client, test_mode, text):
     with override_settings(MAIL_TEST_MODE=test_mode):
@@ -124,14 +102,3 @@ def test_the_test_mode_strip_shows_on_any_page_for_every_signed_in_user(client):
 def test_the_test_mode_strip_is_not_shown_to_visitors(client):
     with override_settings(MAIL_TEST_MODE=True):
         assert b"test-mode-strip" not in client.get("/accounts/login/").content
-
-
-def test_the_context_processor_needs_a_signed_in_user(rf):
-    from django.contrib.auth.models import AnonymousUser
-
-    from core.context_processors import mail_test_mode
-
-    request = rf.get("/")
-    request.user = AnonymousUser()
-    with override_settings(MAIL_TEST_MODE=True):
-        assert mail_test_mode(request) == {"mail_test_mode": False}

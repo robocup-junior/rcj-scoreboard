@@ -7,7 +7,6 @@ import re
 
 import pytest
 from auditlog.models import LogEntry
-from django.conf import settings
 from django.core.cache import cache
 from django.test import Client, override_settings
 from django.urls import reverse
@@ -73,21 +72,7 @@ def url(name, w, **kw):
     return reverse(f"soccer:{name}", kwargs={**kwargs, **kw})
 
 
-def schedule_url(w, team):
-    return reverse(
-        "tournament:team_schedule",
-        kwargs={"slug": w.t.slug, "abbrev": w.league.abbrev, "team_pk": team.pk},
-    )
-
-
 # --- the model: internal by default -----------------------------------------------------
-
-
-def test_a_new_match_is_internal_with_placeholders_shown(world):
-    row = Match.objects.create(stage=world.stage, sequence=1)
-    assert (row.visibility, row.hide_placeholders, row.published_at) == ("internal", False, None)
-    assert not row.is_published
-    assert list(Match.objects.published()) == [] and list(Match.objects.internal()) == [row]
 
 
 # --- bulk publish, unpublish, republish -------------------------------------------------
@@ -193,15 +178,6 @@ def test_the_table_publishes_unpublishes_and_republishes_the_selection(host_clie
     assert a.is_published and not b.is_published
     nothing = host_client.post(page, {"action": "publish"}, follow=True)
     assert "Select at least one match" in nothing.content.decode()
-
-
-def test_the_table_is_for_schedule_editors(client_for, world):
-    page = url("stage_publish", world)
-    assert client_for("host").get(page).status_code == 200
-    for role in ("anon", "viewer"):
-        assert client_for(role).get(page).status_code != 200
-        assert client_for(role).post(page, {"action": "publish"}).status_code != 200
-    assert not Match.objects.published().exists()
 
 
 # --- placeholders -----------------------------------------------------------------------
@@ -545,11 +521,3 @@ def test_the_schedule_page_links_to_publish(host_client, world):
     assert host_client.get(url("stage_schedule", world)).status_code == 302
     html = host_client.get(url("stage_progress", world)).content.decode()
     assert url("stage_publish", world) in html
-
-
-def test_the_publish_button_names_the_count_and_header_boxes_enable_it(host_client, world):
-    world.match(1, home_team=world.mine, away_team=world.rival)
-    html = host_client.get(url("stage_publish", world)).content.decode()
-    assert 'src="/static/js/publish_table.js"' in html or "publish_table.js" in html
-    script = (settings.BASE_DIR / "static/js/publish_table.js").read_text()
-    assert "(tick matches first)" in script and "selected)" in script

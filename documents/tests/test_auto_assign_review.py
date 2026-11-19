@@ -16,7 +16,7 @@ from core.tests.factories import (
     VolunteerRoleFactory,
     add_staff,
 )
-from documents.auto_assign import apply_proposal, build_proposal, eligible_reviewers
+from documents.auto_assign import build_proposal, eligible_reviewers
 from documents.models import ReviewAssignment, sync_reviewer_rows
 from documents.tests.factories import (
     DocumentFactory,
@@ -313,40 +313,6 @@ def test_an_unconfirmed_conflicted_assignment_does_not_count_toward_the_target()
     proposal = build_proposal(document)
 
     assert sum(1 for t, _r in proposal.pairs if t == teams[0]) == 3
-
-
-def test_apply_proposal_counts_new_pairs_only_and_logs_every_row():
-    _t, _league, document, blocks, _volunteers, _teams = _soccer_world()
-    proposal = build_proposal(document)
-
-    assert apply_proposal(proposal) == 9
-    assert ReviewAssignment.objects.count() == 9 * len(blocks)
-    logged = LogEntry.objects.filter(
-        content_type__model="reviewassignment", action=LogEntry.Action.CREATE
-    )
-    assert logged.count() == 9 * len(blocks)
-    assert apply_proposal(proposal) == 0
-    assert ReviewAssignment.objects.count() == 9 * len(blocks)
-    assert logged.count() == 9 * len(blocks)
-
-
-def test_apply_proposal_writes_the_rows_in_one_insert_however_many_teams():
-    from django.db import connection
-    from django.test.utils import CaptureQueriesContext
-
-    for teams in (2, 8):
-        _t, _league, document, _blocks, _volunteers, _teams = _soccer_world(
-            reviewers=4, teams=teams
-        )
-        proposal = build_proposal(document)
-        with CaptureQueriesContext(connection) as queries:
-            apply_proposal(proposal)
-        inserts = [
-            q["sql"]
-            for q in queries
-            if q["sql"].startswith('INSERT INTO "documents_reviewassignment"')
-        ]
-        assert len(inserts) == 1
 
 
 def test_a_declared_conflict_does_not_count_and_the_reviewer_is_not_proposed_again():

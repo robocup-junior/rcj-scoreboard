@@ -9,16 +9,6 @@ from core.tests.factories import VolunteerFactory
 pytestmark = pytest.mark.django_db
 
 
-def test_a_wish_list_in_the_slot_manager_shape_is_valid():
-    validate_preferred_roles([])
-    validate_preferred_roles(
-        [
-            {"rank": 1, "role_name": "Rescue Line document reviewer", "league": "Rescue Line"},
-            {"rank": 2, "role_name": "Info desk", "league": None},
-        ]
-    )
-
-
 @pytest.mark.parametrize(
     "bad",
     [

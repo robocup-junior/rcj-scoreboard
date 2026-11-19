@@ -8,7 +8,6 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import TournamentMembership
-from core.roles import REVIEWER_ROLES, Sport
 from core.tests.factories import (
     TeamFactory,
     TournamentFactory,
@@ -191,13 +190,6 @@ def test_closed_banner_line_after_deadline(client):
 
     assert resp.context["view_as_team"]["closed_since"] == deadline
     assert "Closed for teams since" in resp.content.decode()
-
-
-def test_reviewer_only_cannot_view_as_team(client):
-    tournament, _team, _contact, url = _setup()
-    client.force_login(add_staff(tournament, REVIEWER_ROLES[Sport.RESCUE]))
-
-    assert client.get(url).status_code == 404
 
 
 def test_soccer_committee_cannot_view_rescue_team(client):

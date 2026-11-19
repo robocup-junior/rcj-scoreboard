@@ -142,15 +142,6 @@ def test_files_are_newest_first_and_new_is_per_person(client, team):
     assert "1 new file" in _html(client, team, "home")
 
 
-def test_view_as_team_has_the_banner_and_no_staff_sidebar(client, team):
-    client.force_login(add_member(team.league.tournament, "host"))
-    for name in ("home", "documents", "files", "schedule"):
-        html = _html(client, team, name)
-        assert "data-view-as-banner" in html, name
-        assert "side-section" not in html, name
-        assert 'id="app-sidebar"' not in html, name
-
-
 def test_a_first_visit_shows_every_file_as_new(client, team):
     CabinetFileFactory(tournament=team.league.tournament, team=team)
     client.force_login(team_contact(team))

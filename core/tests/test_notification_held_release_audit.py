@@ -101,16 +101,6 @@ def test_a_capped_release_without_created_mail_does_not_invent_an_action_audit(
     )
 
 
-def test_ordinary_planner_release_stays_unaudited(world, monkeypatch):
-    clock = _held(world, monkeypatch)
-    clock.now += dt.timedelta(minutes=31)
-
-    plan_tournament(world.tournament, clock.now, only_email=EMAIL)
-
-    delivery = OutboundEmail.objects.get(to_email=EMAIL, kind="change")
-    assert not LogEntry.objects.get_for_object(delivery).exists()
-
-
 def test_a_visitors_explicit_held_release_keeps_the_archive_audit_redaction(world, monkeypatch):
     cache.clear()
     conf = NotificationSettings.objects.get(tournament=world.tournament)

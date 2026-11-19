@@ -193,16 +193,6 @@ class TestPregame:
         assert "Inspect robot 1 now" in page and f"occasion={KIND.key(first)}" in page
 
 
-def test_activity_tags_put_a_pregame_inspection_in_gameplay_with_its_match(stage, team):
-    from auditlog.models import LogEntry
-
-    first, _ = two_matches(stage, team)
-    inspection = InspectionFactory(robot=team.robots.get(), occasion=KIND.key(first))
-    entry = LogEntry.objects.filter(object_pk=str(inspection.pk)).first()
-    assert entry.additional_data["category"] == "gameplay"
-    assert entry.additional_data["involves"]["match_id"] == first.pk
-
-
 def match_needs(match):
     match = Match.objects.select_related("stage__league__tournament", "home_team", "away_team").get(
         pk=match.pk

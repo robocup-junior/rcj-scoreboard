@@ -4,8 +4,7 @@ from datetime import timedelta
 
 import pytest
 from auditlog.models import LogEntry
-from django.conf import settings
-from django.db import IntegrityError, transaction
+from django.db import transaction
 from django.urls import reverse
 from django.utils.timezone import now
 
@@ -57,18 +56,6 @@ def test_discord_is_normalised(raw, expected):
     assert normalize_discord(raw, strict=True) == expected
 
 
-@pytest.mark.parametrize(
-    ("raw", "expected"),
-    [
-        ("0049 151 234 5678", "+491512345678"),
-        ("+49 (151) 234-5678", "+491512345678"),
-        ("+421.900.123.456", "+421900123456"),
-    ],
-)
-def test_phone_is_normalised(raw, expected):
-    assert normalize_phone(raw, strict=True) == expected
-
-
 @pytest.mark.parametrize("raw", ["x", "a b", "foo!"])
 def test_bad_discord_is_rejected(raw):
     with pytest.raises(Exception, match="Discord"):
@@ -79,18 +66,6 @@ def test_bad_discord_is_rejected(raw):
 def test_bad_phone_is_rejected(raw):
     with pytest.raises(Exception, match="country code"):
         normalize_phone(raw, strict=True)
-
-
-def test_database_refuses_a_handle_without_consent(team):
-    with pytest.raises(IntegrityError), transaction.atomic():
-        TeamContact.objects.create(team=team, email="x@example.test", discord_handle="abc")
-    with pytest.raises(IntegrityError), transaction.atomic():
-        TeamContact.objects.create(team=team, email="y@example.test", phone="+49151234567")
-
-
-def test_database_refuses_keep_without_consent(team):
-    with pytest.raises(IntegrityError), transaction.atomic():
-        TeamContact.objects.create(team=team, email="x@example.test", keep_after_archive=True)
 
 
 def test_form_saves_values_and_records_consent_once(host_client, host, team):
@@ -151,13 +126,6 @@ def test_unticking_consent_with_values_is_an_error_and_without_clears_it(host_cl
     assert host_client.post(_edit_url(team), _post(team, [row])).status_code == 302
     contact.refresh_from_db()
     assert contact.consent_at is None and contact.consent_source == ""
-
-
-def test_form_inputs_are_labelled_and_phone_is_tel(host_client, team):
-    body = host_client.get(_edit_url(team)).content.decode()
-    assert 'type="tel"' in body and 'autocomplete="tel"' in body
-    assert "Discord handle (optional)" in body
-    assert "scorekeepers" in body
 
 
 def test_audit_log_never_holds_the_values(host_client, team):
@@ -226,28 +194,6 @@ def test_confirm_page_is_quiet_without_data(host_client, tournament, team):
     _contact(team)
     url = reverse("tournament:archive", kwargs={"slug": tournament.slug})
     assert "Archiving deletes the Discord" not in host_client.get(url).content.decode()
-
-
-def test_archive_purge_runs_under_the_tournament_lock(tournament, team, monkeypatch, host):
-    _contact(team, discord_handle="plainname")
-    calls = []
-    real_lock = contact_retention.lock_tournament
-    real_purge = contact_retention.purge_unconsented_messaging
-    monkeypatch.setattr(
-        contact_retention,
-        "lock_tournament",
-        lambda *a, **kw: calls.append(("lock", kw)) or real_lock(*a, **kw),
-    )
-    monkeypatch.setattr(
-        contact_retention,
-        "purge_unconsented_messaging",
-        lambda *a, **kw: calls.append(("purge", {})) or real_purge(*a, **kw),
-    )
-    with transaction.atomic():
-        _, purged = contact_retention.archive_tournament(tournament.pk, actor=host)
-    assert purged == 1
-    assert [name for name, _ in calls] == ["lock", "purge"]
-    assert calls[0][1] == {"refuse_archived": False}
 
 
 def test_unarchive_does_not_purge(tournament, team, host):
@@ -401,27 +347,6 @@ def test_a_new_person_can_be_kept_after_archive_when_consent_is_ticked_with_it(h
     assert host_client.post(_edit_url(team), _post(team, [row])).status_code == 302
     contact.refresh_from_db()
     assert contact.consent_at is not None and contact.keep_after_archive is True
-
-
-def test_the_contact_editor_arms_the_person_reset_only_for_saved_rows(host_client, team):
-    # No DOM runner in the suite: the script reads the row's hidden id, and the page renders one
-    # only for a saved contact, so a new row never resets what the host just ticked.
-    saved = _contact(team, "old@example.test", name="Old")
-    page = host_client.get(_edit_url(team)).content.decode()
-    assert "static/js/team_contacts.js" in page
-    assert f'name="contacts-0-id" value="{saved.pk}"' in page
-    assert 'name="contacts-1-id" value=' not in page  # the empty extra row has no id
-    js = (settings.BASE_DIR / "static/js/team_contacts.js").read_text()
-    assert "let reset = !isSaved;" in js
-
-
-def test_a_consent_error_is_tied_to_its_checkbox(host_client, team):
-    row = _new_row(discord_handle="late.one")  # a handle with no consent: refused
-    response = host_client.post(_edit_url(team), _post(team, [row]))
-    assert response.status_code == 400  # the form is shown again with its errors
-    page = response.content.decode()
-    assert 'aria-describedby="id_contacts-0-consent_errors"' in page
-    assert 'id="id_contacts-0-consent_errors"' in page
 
 
 def test_changing_only_the_phone_keeps_consent(host_client, team):

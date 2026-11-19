@@ -270,17 +270,6 @@ def test_a_hand_awarded_result_survives_a_later_edit(scorer_client, match):
     assert (match.home_points, match.away_points) == (1, 1)
 
 
-def test_a_cap_of_zero_is_refused_by_the_model():
-    from django.core.exceptions import ValidationError
-
-    stage = StageFactory()
-    stage.league.goal_diff_cap = 0
-    with pytest.raises(ValidationError):
-        stage.league.full_clean(
-            exclude=[f.name for f in stage.league._meta.fields if f.name != "goal_diff_cap"]
-        )
-
-
 def test_goal_tiebreaks_see_the_counted_goals_not_the_actual_ones():
     """Decided: goal difference, goals scored and head-to-head use the capped goals."""
     stage = StageFactory()

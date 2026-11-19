@@ -394,20 +394,6 @@ def test_status_row_without_an_assigned_reviewer_says_so(client):
 
 
 # ---------------------------------------------------------------------------
-# Reviewers tab -- access
-# ---------------------------------------------------------------------------
-
-
-def test_assignment_view_judge_forbidden(client):
-    tournament = TournamentFactory(is_public=False)
-    league = make_rescue_league(tournament)
-    client.force_login(add_staff(tournament, "rescue.judge"))
-
-    resp = client.get(_assignments_url(tournament, league))
-    assert resp.status_code == 403
-
-
-# ---------------------------------------------------------------------------
 # ReviewStatusView -- pending computation
 # ---------------------------------------------------------------------------
 

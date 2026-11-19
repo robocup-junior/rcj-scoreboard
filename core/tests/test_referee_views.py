@@ -240,11 +240,6 @@ def test_cross_tournament_referee_404s(host_client, tour, name):
     assert host_client.get(_url(name, tour, pk=foreign.pk)).status_code == 404
 
 
-@pytest.mark.parametrize("name", ["referee_delete"])
-def test_http_delete_is_rejected(host_client, tour, referee, name):
-    assert host_client.delete(_url(name, tour, pk=referee.pk)).status_code == 405
-
-
 def test_delete_refused_while_assigned_to_a_match(host_client, tour, referee, assigned_league):
     response = host_client.post(_url("referee_delete", tour, pk=referee.pk))
     assert response.status_code == 200

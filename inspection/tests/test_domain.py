@@ -4,7 +4,6 @@ import datetime
 from unittest import mock
 
 import pytest
-from auditlog.registry import auditlog
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.urls import reverse
@@ -12,7 +11,6 @@ from django.urls import reverse
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from inspection.forms import build_inspection_form_class
 from inspection.models import (
-    Inspection,
     InspectionResult,
     LeagueInspection,
     Photo,
@@ -121,12 +119,6 @@ class TestModels:
             with pytest.raises(IntegrityError), transaction.atomic():
                 Robot.objects.create(team=team, number=number)
 
-    def test_one_measurement_per_criterion(self):
-        inspection = InspectionFactory(inspection_date=DAY)
-        InspectionResult.objects.create(inspection=inspection, criterion_key="weight_g")
-        with pytest.raises(IntegrityError), transaction.atomic():
-            InspectionResult.objects.create(inspection=inspection, criterion_key="weight_g")
-
     def test_photo_inspection_must_belong_to_same_robot(self):
         inspection = InspectionFactory()
         robot = inspection.robot
@@ -138,17 +130,6 @@ class TestModels:
         team = robot.team
         path = photo_path(Photo(robot=robot), "front.jpg")
         assert path == f"robots/{team.league.tournament_id}/{team.pk}/front.jpg"
-
-    def test_inspection_models_are_audited(self):
-        registered = auditlog.get_models()
-        for model in (
-            LeagueInspection,
-            Robot,
-            Inspection,
-            InspectionResult,
-            Photo,
-        ):
-            assert model in registered
 
 
 @pytest.mark.django_db

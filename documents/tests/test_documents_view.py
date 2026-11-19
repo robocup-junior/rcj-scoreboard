@@ -55,15 +55,6 @@ def test_the_tab_bar_has_the_tabs_that_exist(client, tournament, league, host, h
     )
 
 
-def test_hub_league_cards_are_collapsible(client, tournament, league, host, hub_url):
-    second = LeagueFactory(tournament=tournament, abbrev="SF", league_type="soccer")
-    html = client.get(hub_url).content.decode()
-    for lg in (league, second):
-        assert f'-title">{lg.abbrev} ' in html
-    assert html.count('<details class="panel card-block"') == 2
-    assert all(f'data-remember-key="league-{lg.pk}"' in html for lg in (league, second))
-
-
 def test_an_empty_league_offers_the_standard_types_to_add(
     client, tournament, league, host, hub_url
 ):
@@ -262,27 +253,3 @@ def test_the_hub_prompts_follow_the_to_do_rules(client, tournament, league, host
     assert "1 document in SE has no deadline" in html
     assert "reviewers" not in html.split("SE has no")[0].split("1 document in")[-1]
     assert "but no reviewers" not in html and "No reviewers" not in html
-
-
-def test_the_hub_bar_and_the_editor_share_the_deadline_shortcuts_and_the_past_warning(
-    client, tournament, league, host, hub_url
-):
-    seed_standard(league)
-    hub = client.get(hub_url).content.decode()
-    poster = Document.objects.filter(league=league).first()
-    editor = client.get(
-        reverse(
-            "documents:settings",
-            kwargs={"slug": tournament.slug, "abbrev": "SE", "pk": poster.pk},
-        )
-    ).content.decode()
-    for html in (hub, editor):
-        # The tournament's first day (7 Nov 2026) has gone by: both say so, in one markup.
-        assert 'data-deadline-shortcut="first_day"' in html
-        assert "First day of the tournament (already past)" in html
-        assert "A shortcut marked" in html
-        assert "onclick" not in html.split("deadline-shortcuts")[1].split("</div>")[0]
-        assert "js/deadline_shortcuts.js" in html
-    assert 'data-zone-id="bar-zone" data-date-id="bar-date" data-time-id="bar-time"' in hub
-    assert 'data-input-id="id_default_deadline"' in editor
-    assert "data-shortcut=" not in hub

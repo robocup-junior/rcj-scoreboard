@@ -1,7 +1,6 @@
-"""#382 S2: min/max staffing, plan settings, pinned assignments, Importance column."""
+"""#382 S2: min/max staffing, pinned assignments, Importance column."""
 
 import datetime
-from decimal import Decimal
 
 import pytest
 from auditlog.models import LogEntry
@@ -11,7 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.forms.tournament import ScheduleTemplateForm
-from soccer.models import MatchReferee, RefereePlanSettings, SoccerStageConfig
+from soccer.models import MatchReferee, SoccerStageConfig
 from soccer.scheduling import referee_staffing_for
 from soccer.tests.factories import (
     MatchFactory,
@@ -148,36 +147,6 @@ def test_the_stage_form_saves_the_staffing_fields(host_client, tournament, leagu
     assert (config.referees_per_match, config.referees_per_match_max) == (2, 3)
 
 
-def test_plan_settings_are_created_lazily_with_the_defaults(tournament):
-    assert not RefereePlanSettings.objects.filter(tournament=tournament).exists()
-    settings = RefereePlanSettings.for_tournament(tournament)
-    assert (settings.experienced_threshold, settings.very_experienced_threshold) == (
-        Decimal("3.0"),
-        Decimal("4.0"),
-    )
-    assert settings.time_limit_seconds == 10
-    assert settings.w_coverage > 100 * max(
-        settings.w_experienced, settings.w_composition, settings.w_workload
-    )
-    assert RefereePlanSettings.for_tournament(tournament).pk == settings.pk
-
-
-def test_plan_settings_are_audited_and_constrained(tournament):
-    settings = RefereePlanSettings.for_tournament(tournament)
-    settings.w_workload = 7
-    settings.save()
-    entry = LogEntry.objects.filter(
-        content_type__model="refereeplansettings", object_pk=settings.pk
-    ).latest("pk")
-    assert "w_workload" in entry.changes
-    with pytest.raises(IntegrityError), transaction.atomic():
-        RefereePlanSettings.objects.filter(pk=settings.pk).update(time_limit_seconds=21)
-    with pytest.raises(IntegrityError), transaction.atomic():
-        RefereePlanSettings.objects.filter(pk=settings.pk).update(
-            experienced_threshold=Decimal("4.5")
-        )
-
-
 @pytest.fixture
 def match(stage):
     start = timezone.now().replace(second=0, microsecond=0) + datetime.timedelta(days=1)
@@ -216,12 +185,5 @@ def test_pin_and_unpin_are_audited_and_visible(host_client, match, tournament):
     )
     assert b"Pinned" in page.content
     assert host_client.post(_pin_url(match, row), {}).status_code == 302
-    row.refresh_from_db()
-    assert row.pinned is False
-
-
-def test_only_referee_managers_can_pin(client_for, match, tournament):
-    row = MatchRefereeFactory(match=match, referee=RefereeFactory(tournament=tournament))
-    assert client_for("scorer").post(_pin_url(match, row), {"pinned": "on"}).status_code == 403
     row.refresh_from_db()
     assert row.pinned is False

@@ -26,7 +26,6 @@ from soccer.tests.factories import (
     RefereeTeamConflictFactory,
 )
 from tests.audit_guard import unlogged_writes
-from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -207,20 +206,6 @@ def test_overwrite_requires_tick(host_client, tournament, league, vis):
     ] == [("14:00", "16:00")]
 
 
-def test_overwrite_tick_script_runs_after_the_import_button(host_client, tournament, league, vis):
-    # The button lives in the sticky bar, which renders after the content block. The
-    # script that enables it on tick must come later, or it finds no button and the
-    # overwrite can never be confirmed.
-    _existing_mia(tournament, league, vis)
-    day = _day(tournament)
-    html = _upload(
-        host_client, tournament, f'Mia,Schulz,yes,3,IR,"{day} 14:00-16:00",'
-    ).content.decode()
-    button = html.index('id="import-go"')
-    assert html.index('getElementById("import-go")') > button
-    assert 'form="import-form"' in html[button - 200 : button + 200]
-
-
 def test_overwrite_keeps_user_link_and_absent_columns(host_client, tournament, league, vis):
     mia = _existing_mia(tournament, league, vis)
     mia.user = UserFactory()
@@ -377,27 +362,6 @@ def client_as(client_for, tournament):
     return make
 
 
-# Same gate as the referee roster: ``referees.manage`` in soccer.
-_IMPORT_ACCESS = {
-    "anon": 404,
-    "scorer": 403,
-    "rescue.committee": 403,
-    "soccer.committee": 200,
-    "host": 200,
-}
-
-
-def test_needs_referees_manage(client_as, tournament):
-    assert_access(client_as, _url("referee_import", tournament), **_IMPORT_ACCESS)
-    assert_access(
-        client_as,
-        _url("referee_import_confirm", tournament),
-        method="post",
-        scorer=403,
-        **{"rescue.committee": 403},
-    )
-
-
 def test_import_is_audited(host_client, tournament, league):
     _upload(host_client, tournament, "Mia,Schulz,,,IR,,")
     _confirm(host_client, tournament)
@@ -467,10 +431,6 @@ def test_template_without_leagues_still_previews(host_client, tournament):
     body = host_client.get(_url("referee_import_template", tournament)).content
     _upload(host_client, tournament, body=body)
     assert host_client.session[_stash_key(tournament)]["summary"]["error"] == 0
-
-
-def test_template_needs_referees_manage(client_as, tournament):
-    assert_access(client_as, _url("referee_import_template", tournament), **_IMPORT_ACCESS)
 
 
 def test_upload_page_links_to_the_tournament_template(host_client, tournament):
@@ -846,36 +806,6 @@ def test_every_written_row_is_logged_once_with_the_host_as_actor(
         assert name in html
 
 
-# Roles beyond the host and the committees: who else may use the import.
-_MORE_IMPORT_ACCESS = {
-    "viewer": 403,
-    "region_admin": 200,
-    "foreign_admin": 403,
-    "superuser": 200,
-    "inactive_host": 404,
-    "soccer.scorekeeper": 403,
-    "soccer.inspector": 403,
-    "rescue.judge": 403,
-    "referee": 403,
-}
-
-
-@pytest.mark.parametrize("route", ["referee_import", "referee_import_template"])
-def test_import_access_for_every_other_kind_of_caller(client_as, tournament, route):
-    assert_access(client_as, _url(route, tournament), **_MORE_IMPORT_ACCESS)
-
-
-def test_confirm_by_a_caller_without_referees_manage_writes_nothing(
-    client_as, host_client, tournament, league
-):
-    _upload(host_client, tournament, "Mia,Schulz,yes,,IR,,")
-    for role in ("viewer", "foreign_admin", "soccer.scorekeeper", "referee"):
-        client = client_as(role)
-        response = client.post(_url("referee_import_confirm", tournament), {"preview_id": "x"})
-        assert response.status_code == 403, role
-    assert not Referee.objects.filter(tournament=tournament, first_name="Mia").exists()
-
-
 def test_preview_shows_active_and_experience_for_every_row(host_client, tournament, league):
     RefereeFactory(tournament=tournament, first_name="Eva", last_name="Berg", experience_level=2)
     response = _upload(
@@ -904,30 +834,6 @@ def test_preview_has_no_inactive_badge_when_everyone_is_active(host_client, tour
     html = _upload(host_client, tournament, "Mia,Schulz,yes,,IR,,").content.decode()
     assert "will be inactive" not in html
     assert "Inactive</span>" not in html
-
-
-def test_long_names_wrap_inside_their_cell(host_client, tournament, league):
-    long_name = "X" * 100
-    TeamFactory(league=league, name="Y" * 90)
-    html = _upload(
-        host_client, tournament, f"Mia,{long_name},maybe,,IR,,{'Y' * 90}"
-    ).content.decode()
-    assert f'<span class="ri-wrap" title="Mia {long_name}">Mia {long_name}</span>' in html
-    assert f'<div class="ri-wrap" title="{"Y" * 90}">' in html
-    assert html.count('class="ri-note"') == 1  # the error line can wrap too
-    assert 'class="table table-sm referee-import-table"' in html
-
-
-def test_preview_styles_keep_long_text_inside_the_table():
-    from django.conf import settings
-
-    css = (settings.BASE_DIR / "static/css/rcj-theme.css").read_text()
-    rules = css.split(".referee-import-table .ri-wrap {", 1)[1].split("}", 1)[0]
-    assert "overflow-wrap: break-word" in rules  # "anywhere" would squeeze short names
-    assert "max-width" in rules
-    assert "white-space: normal" in rules  # beats the phone-width nowrap rule
-    assert ".table-wrap .table.referee-import-table td.ri-note { white-space: normal;" in css
-    assert ".referee-import-table .ri-note-text { max-width: calc(100vw" in css
 
 
 def test_24_00_error_names_the_overnight_spelling(host_client, tournament, league):

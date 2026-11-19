@@ -168,13 +168,6 @@ def test_no_unlinked_buttons_left(client, world):
         assert "not yet linked" not in client.get(url).content.decode()
 
 
-def test_reminder_text_names_the_plain_portal_url(world):
-    from core.mail_texts import ensure_mail_texts
-
-    text = ensure_mail_texts(world["t"])["handin_reminder"]
-    assert "${portal_url}" in text.html_body and "private" not in text.html_body.lower()
-
-
 def test_contact_reminder_carries_the_portal_url(client, world):
     TeamContact.objects.create(team=world["a"], email="m@x.test", kind="mentor")
     audience = {

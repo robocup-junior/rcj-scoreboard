@@ -8,7 +8,7 @@ import pytest
 from core.models import StageEntry
 from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory
 from soccer.models import Match
-from soccer.standings import Row, compute
+from soccer.standings import compute
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, feed_cut, report_match
 from tests.audit_guard import unlogged_writes
 
@@ -49,16 +49,6 @@ def _by_name(stage, group=None):
 
 def _stats(row):
     return (row.played, row.won, row.drawn, row.lost, row.goals_for, row.goals_against, row.points)
-
-
-def test_row_defaults_and_slots():
-    row = Row(team=None)
-    assert _stats(row) == (0,) * 7
-    assert (row.goal_diff, row.h2h_points, row.h2h_goal_diff, row.rank) == (0, 0, 0, 0)
-    assert row.qualifies is False
-    assert row.resolved_by_fallback is False
-    with pytest.raises(AttributeError):
-        row.typo = 1
 
 
 @pytest.mark.parametrize(

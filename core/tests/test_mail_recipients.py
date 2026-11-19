@@ -147,9 +147,3 @@ def test_other_sections_resolve_and_deduplicate(world):
     assert sorted(p["email"] for p in result.volunteers) == ["gen@x.test", "v1@x.test"]
     assert [p["email"] for p in result.users] == ["comm@x.test"]
     assert result.counts["addresses"] == 4
-
-
-def test_evaluate_takes_the_tournament_first_too_and_an_empty_rule_reaches_nobody(world):
-    rule = {"audience": AUDIENCES["se_teams"](world)}
-    assert len(evaluate(world["t"], rule)) == len(evaluate(rule, tournament=world["t"]))
-    assert len(evaluate({}, tournament=world["t"])) == 0

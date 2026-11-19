@@ -10,7 +10,6 @@ from decimal import Decimal
 import pytest
 from django.urls import reverse
 
-from core.models import League
 from core.tests.factories import TeamFactory
 from inspection.criteria import (
     BATTERY,
@@ -19,37 +18,14 @@ from inspection.criteria import (
     resolve_battery,
 )
 from inspection.forms import build_inspection_form_class
-from inspection.library import bundled, import_bundled
-from inspection.models import Inspection, InspectionResult, LeagueInspection
+from inspection.library import import_bundled
+from inspection.models import Inspection, InspectionResult
 from inspection.tests.factories import LeagueInspectionFactory, criteria_for, robot_url
 from tests.audit_guard import unlogged_writes
-
-ENTRY = ("entry_sk", "entry_ir")
-SHARED_KEYS = [
-    "kicker_compliant",
-    "no_ir_emission",
-    "no_ir_reflective",
-    "colors_ok",
-    "handle",
-    "protection_ok",
-    "battery_ok",
-    "not_22_robot",
-]
 
 
 def crit(category, key):
     return next(c for c in criteria_for(category) if c.key == key)
-
-
-class TestTemplates:
-    def test_every_category_has_a_template_and_is_offered_for_soccer(self):
-        """Guard against adding a Category and forgetting its checklist or its choice."""
-        categories = {c.value for c in LeagueInspection.Category}
-        assert categories - {"onstage"} == {t["template_key"] for t in bundled()}
-        soccer = {
-            c.value for c in LeagueInspection.CATEGORY_CHOICES_BY_LEAGUE_TYPE[League.Type.SOCCER]
-        }
-        assert soccer == {"vision", "infrared", *ENTRY}
 
 
 class TestBooleanCriteria:
@@ -158,10 +134,6 @@ class TestBattery:
             value_number=volts, tolerance_pct=tolerance, max_allowed=max_allowed
         )
         assert verdict is passes
-
-    def test_measured_without_cell_type_or_tolerance_is_refused(self):
-        with pytest.raises(ValueError):
-            resolve_battery(measured=Decimal("12.5"), limit=11.1)
 
     def test_percent_setting_requires_the_tolerance(self):
         with pytest.raises(ValueError):

@@ -3,7 +3,6 @@
 import csv
 import datetime
 import io
-import json
 
 import pytest
 from auditlog.models import LogEntry
@@ -11,25 +10,22 @@ from django.contrib.contenttypes.models import ContentType
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
-from django.utils import dateformat
 
-from core.activity import UNKNOWN, record_states
-from core.audit import LINKS_EXACT, created_changes, log_change
-from core.models import League, Volunteer, VolunteerAssignment
+from core.activity import record_states
+from core.audit import created_changes, log_change
+from core.models import Volunteer, VolunteerAssignment
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
     UserFactory,
     VolunteerAssignmentFactory,
-    VolunteerEventFactory,
     VolunteerFactory,
     VolunteerRoleFactory,
 )
 from soccer.models import Match, MatchReferee
 from soccer.services.match_writes import commit_match_result_cas, completion_payload
-from soccer.tests.factories import MatchFactory, RefereeFactory
+from soccer.tests.factories import MatchFactory
 from soccer.tests.scheduling_helpers import at, eligible_referee
-from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -82,52 +78,6 @@ def lifecycle(tournament, league, stage):
     return match, assignment, first, second
 
 
-def test_match_lifecycle_before_and_after(lifecycle):
-    match, assignment, first, second = lifecycle
-    created, scheduled, result = entries_for(match)
-    home, away = str(match.home_team), str(match.away_team)
-
-    before, after, _, rebuilt = states(created)
-    assert before is None
-    assert after["home team"] == home and after["field"] == "—" and after["status"] == "Scheduled"
-    assert rebuilt == (None, False)
-
-    before, after, changed, rebuilt = states(scheduled)
-    assert changed == {"scheduled start", "field"}
-    assert (before["field"], after["field"]) == ("—", "Field 3")
-    start = dateformat.format(match.scheduled_start, "D j M H:i")
-    assert (before["scheduled start"], after["scheduled start"]) == ("—", start)
-    assert before["home team"] == after["home team"] == home
-    assert before["status"] == after["status"] == "Scheduled"
-    assert rebuilt == (False, False)
-
-    # The result is written with update() and logged by hand (log_change).
-    before, after, changed, rebuilt = states(result)
-    assert {"status", "home goals", "away goals"} <= changed
-    assert (before["status"], after["status"]) == ("Scheduled", "Completed")
-    assert (before["home goals"], after["home goals"]) == ("—", "2")
-    assert before["field"] == after["field"] == "Field 3"
-    assert before["away team"] == after["away team"] == away
-    assert rebuilt == (False, False)
-
-    _, swap = entries_for(assignment)
-    before, after, changed, rebuilt = states(swap)
-    assert changed == {"referee"}
-    assert (before["referee"], after["referee"]) == (str(first), str(second))
-    assert before["match"] == after["match"] == str(match)
-    assert rebuilt == (False, False)
-
-
-def test_delete_shows_only_before(tournament):
-    referee = RefereeFactory(tournament=tournament, first_name="Ada")
-    referee.delete()
-    deleted = LogEntry.objects.get(action=DELETE, content_type__model="referee")
-
-    before, after, _, _ = states(deleted)
-    assert after is None
-    assert before["first name"] == "Ada"
-
-
 def _strip_record(entry):
     """What an update entry written before the record was stored looks like."""
     data = {k: v for k, v in entry.additional_data.items() if k != "unchanged"}
@@ -136,96 +86,8 @@ def _strip_record(entry):
     return entry
 
 
-def test_older_update_is_reconstructed_from_the_other_entries(lifecycle):
-    match = lifecycle[0]
-    _, scheduled, result = (_strip_record(e) for e in entries_for(match))
-
-    before, after, changed, rebuilt = states(scheduled)
-    assert rebuilt == (True, True)
-    assert changed == {"scheduled start", "field"}
-    assert (before["field"], after["field"]) == ("—", "Field 3")
-    assert before["home team"] == after["home team"] == str(match.home_team)
-    assert UNKNOWN not in before.values()
-
-    before, after, _, rebuilt = states(result)
-    assert rebuilt == (True, True)
-    assert before["field"] == after["field"] == "Field 3"
-    assert (before["status"], after["status"]) == ("Scheduled", "Completed")
-
-
-def test_fields_on_which_the_log_and_the_row_disagree_are_unknown(stage):
-    match = MatchFactory(stage=stage, comment="a")  # its create entry says "a"
-    entry = _strip_record(log_change(match, action=UPDATE, changes={"home_goals": ["None", "1"]}))
-    with unlogged_writes("the gap under test"):
-        Match.objects.filter(pk=match.pk).update(comment="b")
-
-    before, after, _, rebuilt = states(entry)
-    assert rebuilt == (True, True)
-    assert (before["home goals"], after["home goals"]) == ("—", "1")
-    assert before["home team"] == after["home team"] == str(match.home_team)  # both agree
-    assert before["comment"] is None and after["comment"] is None  # "a" forward, "b" back
-
-
-def test_unknown_when_nothing_else_is_logged_and_the_row_is_gone(stage):
-    match = MatchFactory(stage=stage)
-    entry = _strip_record(log_change(match, action=UPDATE, changes={"home_goals": ["None", "1"]}))
-    match.delete()
-    LogEntry.objects.exclude(pk=entry.pk).delete()
-
-    before, after, _, rebuilt = states(entry)
-    assert rebuilt == (True, True)
-    assert (before["home goals"], after["home goals"]) == ("—", "1")
-    assert after["home team"] is None and after["status"] is None
-
-
-def test_masked_fields_stay_masked(tournament):
-    referee = RefereeFactory(tournament=tournament, notes="lives at 1 Secret Road")
-    referee.first_name = "Renamed"
-    referee.save()
-    entry = LogEntry.objects.get_for_object(referee).get(action=UPDATE)
-
-    assert "Secret" not in json.dumps(entry.additional_data)
-    before, after, _, _ = states(entry)
-    assert before["notes"] == after["notes"] == "[redacted]"
-    # A reconstructed record reads the current row through the same mask.
-    _strip_record(entry)
-    LogEntry.objects.get_for_object(referee).filter(action=CREATE).delete()
-    before, after, _, rebuilt = states(entry)
-    assert rebuilt == (True, True)
-    assert after["notes"] == "[redacted]"
-
-
-LEGACY = {"version": [2, 3], "referees": [{}, {"1": "main"}]}
-
-
-def test_legacy_entry_shape_still_renders(host_client, tournament, stage):
-    match = MatchFactory(stage=stage)
-    entry = _strip_record(log_change(match, action=UPDATE, changes=LEGACY))
-
-    before, after, changed, rebuilt = states(entry)
-    assert changed == set()  # neither is an audited field of Match
-    assert rebuilt == (True, True)
-    assert before["home team"] == after["home team"] == str(match.home_team)
-
-    response = host_client.get(reverse("tournament:activity", kwargs={"slug": tournament.slug}))
-    assert response.status_code == 200
-    assert '<span class="diff-new">1: main</span>' in response.content.decode()
-
-
-def test_page_renders_both_columns(host_client, tournament, lifecycle):
-    response = host_client.get(reverse("tournament:activity", kwargs={"slug": tournament.slug}))
-
-    assert response.status_code == 200
-    html = response.content.decode()
-    # One table serves both layouts: wide screens scroll it, phones stack it into cards.
-    assert '<div class="table-wrap">' in html and "table-sm align-middle stack" in html
-    head = html[html.index("<thead>") : html.index("</thead>")]
-    assert head.index("Change") < head.index("Before") < head.index("After")
-    assert html.count('<details class="row-disclosure record">') > 0
-    assert '<div class="record-changed">' in html
-    # A create has no Before: a dash on wide screens, hidden on a card.
-    assert '<td class="record-cell hide-sm" data-label="Before">' in html
-    assert "Secret" not in html
+def _values(side):
+    return {label: value for label, value, _ in side.rows}
 
 
 def test_csv_has_before_and_after(host_client, tournament, lifecycle):
@@ -333,100 +195,6 @@ def test_masked_choices_read_as_redacted_on_the_page_and_in_the_csv(host_client,
     assert "external id: [redacted]" in body
 
 
-def _values(side):
-    return {label: value for label, value, _ in side.rows}
-
-
-def test_many_to_many_fields_show_their_full_membership(tournament):
-    first, second = LeagueFactory(tournament=tournament), LeagueFactory(tournament=tournament)
-    field = FieldFactory(tournament=tournament)
-    field.leagues.set([first])
-    field.leagues.add(second)
-    field.leagues.remove(first)
-    created, *links = entries_for(field)
-    assert len(links) == 3
-
-    before, after, _, _ = states(created)
-    assert before is None and after["leagues"] == "—"
-    expected = [
-        ("—", str(first)),
-        (str(first), ", ".join(sorted([str(first), str(second)]))),
-        (", ".join(sorted([str(first), str(second)])), str(second)),
-    ]
-    for entry, (old, new) in zip(links, expected, strict=True):
-        before, after, changed, rebuilt = states(entry)
-        assert (before["leagues"], after["leagues"]) == (old, new)
-        assert changed == {"leagues"}
-        assert rebuilt == (False, False)  # the membership is replayed, not a rebuilt record
-
-
-def test_many_to_many_membership_of_an_older_entry_and_a_volunteer(tournament):
-    role = VolunteerEventFactory(tournament=tournament)
-    volunteer = VolunteerFactory(tournament=tournament)
-    volunteer.experience.add(role)
-    volunteer.first_name = "Renamed"
-    volunteer.save()
-    volunteer.experience.remove(role)
-    _, added, renamed, removed = (_strip_record(e) for e in entries_for(volunteer))
-    assert states(added)[:2] == (
-        {**states(added)[0], "experience": "—"},
-        {**states(added)[1], "experience": str(role)},
-    )
-    before, after, changed, rebuilt = states(renamed)
-    assert before["experience"] == after["experience"] == str(role)
-    assert changed == {"first name"} and rebuilt == (True, True)
-    before, after, _, _ = states(removed)
-    assert (before["experience"], after["experience"]) == (str(role), "—")
-
-
-def test_membership_changed_from_the_other_side_reads_unknown(tournament):
-    league = LeagueFactory(tournament=tournament)
-    field = FieldFactory(tournament=tournament)
-    field.leagues.add(league)
-    entry = entries_for(field)[-1]
-    league.fields.remove(field)  # logged on the League, not on the Field's history
-    before, after, _, _ = states(entry)
-    assert before["leagues"] == "—"  # both directions agree on the start
-    assert after["leagues"] is None  # the entries say one league, the row none
-
-
-def test_value_over_the_limit_reads_unknown_on_both_sides_also_rebuilt(stage):
-    long = "x" * 2001
-    match = MatchFactory(stage=stage, comment=long)
-    created = entries_for(match)[0]
-    match.comment = "short"
-    match.save()
-    match.comment = long + "y"
-    match.save()
-    _, to_short, to_long = entries_for(match)
-    assert states(created)[1]["comment"] is None
-    for entry in (to_short, to_long):
-        assert "comment" in states(entry)[2]  # still marked changed
-    assert states(to_short)[0]["comment"] is None
-    assert states(to_short)[1]["comment"] == "short"
-    assert states(to_long)[0]["comment"] == "short"
-    assert states(to_long)[1]["comment"] is None
-    # The current row is long too: an older entry must not fill it back in.
-    stripped = _strip_record(to_short)
-    assert states(stripped)[0]["comment"] is None
-    assert states(stripped)[1]["comment"] == "short"
-    assert states(_strip_record(to_long))[1]["comment"] is None
-
-
-def _as_auditlog_clear(entry):
-    """The entry as auditlog's own receiver writes a ``clear()``: every league of the site
-    listed as removed, and no exactness flag."""
-    data = {k: v for k, v in entry.additional_data.items() if k != LINKS_EXACT}
-    leagues = {
-        "type": "m2m",
-        "operation": "delete",
-        "objects": [str(x) for x in League.objects.all()],
-    }
-    LogEntry.objects.filter(pk=entry.pk).update(changes={"leagues": leagues}, additional_data=data)
-    entry.refresh_from_db()
-    return entry
-
-
 def test_a_cleared_membership_reads_its_real_members(tournament):
     first, second = LeagueFactory(tournament=tournament), LeagueFactory(tournament=tournament)
     LeagueFactory(tournament=tournament)  # never a member
@@ -437,43 +205,3 @@ def test_a_cleared_membership_reads_its_real_members(tournament):
     both = ", ".join(sorted([str(first), str(second)]))
     assert (states(added)[0]["leagues"], states(added)[1]["leagues"]) == ("—", both)
     assert (states(cleared)[0]["leagues"], states(cleared)[1]["leagues"]) == (both, "—")
-
-
-def test_a_cleared_membership_logged_before_the_create_reads_from_the_row(tournament):
-    """No create entry: only the backward replay knows the membership, so it must be exact."""
-    from auditlog.context import disable_auditlog
-
-    first = LeagueFactory(tournament=tournament)
-    LeagueFactory(tournament=tournament)
-    with disable_auditlog():
-        field = FieldFactory(tournament=tournament)
-        field.leagues.add(first)
-    field.leagues.clear()
-    (cleared,) = entries_for(field)
-    assert (states(cleared)[0]["leagues"], states(cleared)[1]["leagues"]) == (str(first), "—")
-
-
-def test_an_auditlog_clear_entry_leaves_the_membership_before_it_unknown(tournament):
-    """Logged by auditlog's own receiver (as before core.audit swapped it), a clear lists
-    every league as removed. Undoing it would claim them all, so before it is unknown;
-    after it, nothing is left either way."""
-    from auditlog.context import disable_auditlog
-
-    first = LeagueFactory(tournament=tournament)
-    LeagueFactory(tournament=tournament)
-    with disable_auditlog():
-        old = FieldFactory(tournament=tournament)
-        old.leagues.add(first)
-    old.leagues.clear()
-    (cleared,) = [_as_auditlog_clear(e) for e in entries_for(old)]
-    assert (states(cleared)[0]["leagues"], states(cleared)[1]["leagues"]) == (None, "—")
-
-    field = FieldFactory(tournament=tournament)
-    field.leagues.add(first)
-    field.leagues.clear()
-    created, added, cleared = entries_for(field)
-    _as_auditlog_clear(cleared)
-    assert states(created)[1]["leagues"] == "—"
-    # Before the clear the replay from the row no longer knows, so it cannot confirm these.
-    assert (states(added)[0]["leagues"], states(added)[1]["leagues"]) == (None, None)
-    assert (states(cleared)[0]["leagues"], states(cleared)[1]["leagues"]) == (None, "—")

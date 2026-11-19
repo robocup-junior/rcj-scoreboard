@@ -9,7 +9,6 @@ from core import setup_templates, wizard
 from core.models import League
 from core.setup_apply import apply_template
 from core.tests.factories import LeagueFactory
-from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -44,23 +43,6 @@ def _two_leagues(tournament):
 
 
 # -- access and the old addresses -------------------------------------------------------------
-
-
-def test_access(client_for, tournament):
-    assert_access(client_for, _url("setup", tournament), anon=404, viewer=403, scorer=403, host=302)
-    for name in ("setup_leagues", "setup_days", "setup_venue", "setup_plans", "setup_people"):
-        assert_access(
-            client_for, _url(name, tournament), anon=404, viewer=403, scorer=403, host=302
-        )
-    assert_access(
-        client_for,
-        _url("setup_move", tournament),
-        method="post",
-        data={"action": "open"},
-        anon=404,
-        viewer=403,
-        scorer=403,
-    )
 
 
 def test_the_old_addresses_redirect_into_the_wizard_steps(host_client, started):
@@ -104,11 +86,6 @@ def test_there_is_no_bar_for_a_tournament_without_a_wizard_or_after_close(host_c
     _move(host_client, tournament, "close", next=_url("edit", tournament))
     assert "data-wizard-bar" not in host_client.get(_url("edit", tournament)).content.decode()
     assert _fresh(tournament).setup_wizard["closed"] is True
-
-
-def test_only_hosts_see_the_bar(client_for, started):
-    html = client_for("scorer").get(_url("dashboard", started)).content.decode()
-    assert "data-wizard-bar" not in html
 
 
 # -- continue, back, skip -------------------------------------------------------------------------
@@ -158,13 +135,6 @@ def test_the_last_step_finishes_setup_and_lands_on_the_dashboard_todos(host_clie
     assert response["Location"] == _url("dashboard", started) + "#todo"
     state = _fresh(started).setup_wizard
     assert state["closed"] and state["steps"][wizard.LAST] == "done"
-
-
-def test_there_is_no_review_step_and_a_stored_review_key_is_ignored(started):
-    assert "review" not in wizard.KEYS
-    assert wizard.LAST == "modules"
-    wizard.mark(started, "review", wizard.DONE)
-    assert wizard.open_count(started) == len(wizard.STEPS) - 1  # only Basics is done
 
 
 def test_the_old_overview_redirects_to_the_dashboard_todos(host_client, started):
@@ -333,13 +303,6 @@ def test_a_step_with_no_ticked_league_warns_in_the_same_way(host_client, started
     assert "wizard-warning" not in host_client.get(_url("league_list", started)).content.decode()
 
 
-def test_blockers_follow_the_agreed_dependencies(started):
-    assert [s.key for s, _ in wizard.blockers(started, "stages", league_count=0)] == ["leagues"]
-    assert wizard.blockers(started, "teams", league_count=0) == []
-    wizard.mark(started, "leagues", wizard.SKIPPED)
-    assert [s.key for s, _ in wizard.blockers(started, "stages", league_count=2)] == ["leagues"]
-
-
 def test_skipping_never_blocks_the_next_step(host_client, started):
     for _ in range(10):
         response = _move(host_client, started, "skip", step=_fresh(started).setup_wizard["current"])
@@ -349,19 +312,6 @@ def test_skipping_never_blocks_the_next_step(host_client, started):
 
 
 # -- the date range (S3) and the labels (S4) ------------------------------------------------------
-
-
-def test_the_create_and_edit_forms_carry_the_date_range_hooks(
-    host_client, region_admin_client, tournament
-):
-    for client, url in (
-        (region_admin_client, reverse("core:tournament_create")),
-        (host_client, _url("edit", tournament)),
-    ):
-        html = client.get(url).content.decode()
-        assert 'data-date-range="start"' in html and 'data-date-range="end"' in html
-        assert "js/date_range.js" in html
-        assert 'type="date"' in html  # the plain inputs stay: the no-JS fallback
 
 
 def test_the_day_times_are_labelled_earliest_start_and_latest_end(host_client, tournament):

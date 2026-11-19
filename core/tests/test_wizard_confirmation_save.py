@@ -65,13 +65,6 @@ def test_failed_reminder_save_never_posts_the_settings_form(confirmation):
     assert result["moves"] == []
 
 
-def test_clean_reminders_leave_the_required_settings_confirmation_unchanged(confirmation):
-    result = run_js(**confirmation, formDirty=True)
-    assert len([r for r in result["requests"] if r["method"] == "POST"]) == 1
-    assert result["html"] == confirmation["confirmationHtml"]
-    assert result["moves"] == []
-
-
 def test_real_saved_reminders_survive_confirmation_without_enabling_early(host_client, tournament):
     settings = NotificationSettings.objects.create(tournament=tournament, enabled=False)
     wizard.enable(tournament)

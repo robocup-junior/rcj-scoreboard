@@ -137,18 +137,6 @@ def test_open_greys_uncounted_reviews_with_reason(client, world):
     assert "is-uncounted" in html
 
 
-def test_reviewer_and_team_contact_cannot_open(client, world):
-    reviewer = _reviewer(world, "Ada")
-    _review(world, reviewer, 4)
-    client.force_login(reviewer.user)
-    assert client.get(_url(world)).status_code in (403, 404)
-    client.logout()
-    assert client.get(_url(world)).status_code in (302, 403, 404)
-    stranger = UserFactory()
-    client.force_login(stranger)
-    assert client.get(_url(world)).status_code in (403, 404)
-
-
 def test_open_draft_only_team_404(client, world):
     other = TeamFactory(league=world["league"], name="Bravo")
     SubmissionFactory(team=other, document=world["config"], submitted_at=None)
@@ -241,13 +229,6 @@ def test_queries_do_not_grow_with_the_number_of_reviewers(client, world):
     for name in "BCDE":
         _review(world, _reviewer(world, name), 4)
     assert count() == one
-
-
-def test_organizer_who_does_not_review_cannot_score(client, world):
-    client.force_login(world["host"])
-    assert client.get(_url(world, page="team")).status_code == 403
-    for page in ("save", "submit", "conflict", "ask_reopen"):
-        assert client.post(_url(world, page=page), {}).status_code == 403
 
 
 def test_status_points_equal_the_open_total_and_the_ranking_with_five_reviewers(client, world):

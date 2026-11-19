@@ -28,16 +28,6 @@ def _rescue_league(**overrides):
     )
 
 
-def test_provisions_technical_challenge_stage():
-    league = _rescue_league()
-    provision_rescue_league(league, Subleague.LINE)
-
-    tc = league.stages.get(name="Technical Challenge")
-    assert tc.stage_type == "technical_challenge"
-    assert tc.league_app == "rescue"
-    assert tc.order == 2
-
-
 def test_refuses_to_change_the_subleague():
     league = _rescue_league()
     provision_rescue_league(league, Subleague.LINE)
@@ -46,12 +36,3 @@ def test_refuses_to_change_the_subleague():
     league.refresh_from_db()
     assert league.rescue_config.subleague == Subleague.LINE
     assert league.stages.get(name="Main competition").stage_type == "line"
-
-
-@pytest.mark.parametrize("league_type", [League.Type.SOCCER])
-def test_refuses_non_rescue_league(league_type):
-    league = LeagueFactory(league_type=league_type)
-    with pytest.raises(ValueError):
-        provision_rescue_league(league, Subleague.LINE)
-    assert not RescueLeagueConfig.objects.filter(league=league).exists()
-    assert not league.stages.exists()

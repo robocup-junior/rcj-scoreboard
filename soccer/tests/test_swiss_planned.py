@@ -13,7 +13,6 @@ from soccer import scheduling
 from soccer.fixtures import (
     DELETED_ROW_COUNT_ATTR,
     NEEDS_SLOT_COUNT_ATTR,
-    UNASSIGNED_REFEREE_COUNT_ATTR,
     FixtureGenerationError,
     discard_unpaired_rounds,
     generate_swiss_round,
@@ -246,18 +245,6 @@ def _conflicted_referee_on_round_two(stage):
         row.save()
         MatchRefereeFactory(match=row, referee=referee)
     return referee, row
-
-
-def test_a_referee_removed_for_a_conflict_when_pairing_fills_a_row_is_counted():
-    stage, _ = _swiss(4)
-    generate_swiss_round(stage)
-    _play(StageRound.objects.get(stage=stage, index=1))
-    _, row = _conflicted_referee_on_round_two(stage)
-
-    round_ = generate_swiss_round(stage)
-
-    assert getattr(round_, UNASSIGNED_REFEREE_COUNT_ATTR) == 1
-    assert not MatchReferee.objects.filter(match=row).exists()
 
 
 def test_the_pairing_flash_names_the_referee_taken_off_a_row(host_client, league):

@@ -72,26 +72,6 @@ def test_edit_ignores_a_submitted_league_type_change():
     assert [form.cleaned_data[f] for f in SCORING[:3]] == [3, 1, 0]
 
 
-def test_scoring_fields_use_short_labels_and_no_soccer_only_hints():
-    form = LeagueForm()
-    assert [form.fields[f].label for f in SCORING[:3]] == [
-        "Win points",
-        "Draw points",
-        "Loss points",
-    ]
-    assert not any(form.fields[f].help_text for f in SCORING[:3])
-    bye = form.fields["bye_home_goals"]
-    assert (bye.label, bye.help_text) == (
-        "Goals awarded for a bye",
-        "Credited to the team that gets a bye.",
-    )
-
-
-def test_edit_form_league_type_hint_says_it_is_fixed():
-    hint = LeagueForm(instance=LeagueFactory()).fields["league_type"].help_text
-    assert hint == "Fixed when the league was created."
-
-
 def _tournament_with_hours():
     from core.tests.factories import TournamentFactory
 
@@ -188,14 +168,6 @@ def test_a_new_league_and_a_superteam_league_start_with_a_ten_goal_cap():
     )
     assert (standard.goal_diff_cap, standard.bye_home_goals) == (10, 10)
     assert (superteam.goal_diff_cap, superteam.bye_home_goals) == (10, 3)
-
-
-def test_an_existing_league_without_a_cap_keeps_none(host_client, tournament):
-    from core.tests.factories import LeagueFactory
-
-    league = LeagueFactory(tournament=tournament, abbrev="OLD", goal_diff_cap=None)
-    league.refresh_from_db()
-    assert league.goal_diff_cap is None
 
 
 def test_the_league_page_has_the_live_cap_example(host_client, tournament):

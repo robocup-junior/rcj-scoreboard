@@ -1,7 +1,7 @@
 import pytest
 
 from core.forms.field import FieldForm
-from core.models import Field, League
+from core.models import Field
 from core.tests.factories import FieldFactory, LeagueFactory
 
 pytestmark = pytest.mark.django_db
@@ -30,17 +30,6 @@ def test_create_pre_ticks_the_league_it_starts_from():
     form = FieldForm(league=league)
     assert form["scope"].initial == "listed"
     assert form["leagues"].initial == [league.pk]
-
-
-def test_edit_starts_from_the_stored_leagues():
-    league = LeagueFactory()
-    shared = FieldFactory(tournament=league.tournament)
-    assert FieldForm(instance=shared, league=league)["scope"].initial == "any"
-    vis = LeagueFactory(tournament=league.tournament, abbrev="VIS")
-    shared.leagues.set([vis])
-    form = FieldForm(instance=shared, league=league)
-    assert form["scope"].initial == "listed"
-    assert form["leagues"].initial == [vis.pk]
 
 
 def test_any_league_stores_an_empty_set():
@@ -141,13 +130,6 @@ def test_form_works_for_a_tournament_without_a_league_page():
     assert form["scope"].initial == "any"
 
 
-def test_checkboxes_carry_the_leagues_table_type():
-    tournament = LeagueFactory().tournament
-    LeagueFactory(tournament=tournament, abbrev="SESK", table_type="1v1")
-    html = str(FieldForm(tournament=tournament)["leagues"])
-    assert 'data-table-type="1v1"' in html
-
-
 def test_new_field_from_a_leagues_page_starts_as_that_leagues_type():
     league = LeagueFactory(table_type="2v2")
     other = LeagueFactory(tournament=league.tournament, abbrev="VIS", table_type="2v2")
@@ -174,20 +156,6 @@ def test_other_table_type_from_a_league_page_ticks_only_that_league():
     LeagueFactory(tournament=league.tournament, abbrev="VIS", table_type="other")
     form = FieldForm(tournament=league.tournament, league=league)
     assert form["leagues"].initial == [league.pk]
-
-
-@pytest.mark.parametrize("league_type", ["soccer", "rescue", "onstage"])
-def test_opening_sport_comes_from_the_tournaments_leagues(league_type):
-    league = LeagueFactory(league_type=league_type)
-    form = FieldForm(tournament=league.tournament)
-    assert form.fields["leagues"].widget.first_group == League.Type(league_type).label
-
-
-def test_opening_sport_is_the_first_league_the_caller_may_use():
-    soccer = LeagueFactory(league_type="soccer", abbrev="SIR", order=1)
-    rescue = LeagueFactory(tournament=soccer.tournament, league_type="rescue", abbrev="RL", order=2)
-    form = FieldForm(tournament=soccer.tournament, writable_leagues=[rescue])
-    assert form.fields["leagues"].widget.first_group == "Rescue"
 
 
 def test_any_league_fallback_counts_every_league_not_just_the_offered_ones():

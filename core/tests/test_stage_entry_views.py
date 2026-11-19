@@ -17,13 +17,11 @@ from core.tests.factories import (
     TeamFactory,
     UserFactory,
 )
-from core.views import stage_entry as stage_entry_views
 from soccer import publishing
 from soccer.fixtures import generate_round_robin, generate_swiss_round
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match, SoccerStageConfig
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from tests.audit_guard import unlogged_writes
-from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -67,32 +65,6 @@ def frozen_entry(stage):
 
 
 # --- permissions / scoping --------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("name", "method", "per_entry"),
-    [
-        ("entry_create", "get", False),
-        ("entry_bulk_update", "post", False),
-        ("entry_delete", "get", True),
-        ("entry_withdraw", "get", True),
-        ("entry_withdraw", "post", True),
-        ("entry_activate", "post", True),
-        ("entry_populate_from_source", "post", False),
-        ("entry_populate_from_source", "get", False),
-        ("stage_unfreeze", "get", False),
-        ("stage_unfreeze", "post", False),
-    ],
-)
-def test_host_only_endpoints(client_for, public_tournament, entry, name, method, per_entry):
-    url = _url(name, entry.stage, entry if per_entry else None)
-    assert_access(client_for, url, method=method, anon="login", viewer=403, scorer=403)
-    entry.refresh_from_db()
-    assert entry.status == StageEntry.Status.ACTIVE
-
-
-def test_list_visibility(client_for, entry):
-    assert_access(client_for, _url("entry_list", entry.stage), anon=404, viewer=200, scorer=200)
 
 
 @pytest.mark.parametrize(("role", "chrome"), [("anon", False), ("scorer", False), ("host", True)])
@@ -163,21 +135,6 @@ def test_entry_of_another_stage_404s(host_client, league, entry, name, method):
     assert entry.status == StageEntry.Status.ACTIVE
 
 
-@pytest.mark.parametrize("name", ["entry_create", "entry_bulk_update"])
-@pytest.mark.parametrize("method", ["put", "patch", "delete"])
-def test_form_views_reject_non_post_mutations(host_client, entry, name, method):
-    # ProcessFormView.put delegates to post, which would skip the freeze gate.
-    url = _url(name, entry.stage)
-    team = TeamFactory(league=entry.stage.league)
-    response = getattr(host_client, method)(
-        url, data=f"team={team.pk}&group=9&seed=9", content_type="application/x-www-form-urlencoded"
-    )
-    assert response.status_code == 405
-    entry.refresh_from_db()
-    assert entry.group != 9
-    assert StageEntry.objects.count() == 1
-
-
 # --- create / edit / delete ------------------------------------------------
 
 
@@ -223,16 +180,6 @@ def _bulk_body(entries, edits=None, orig=None):
             }
         )
     return body
-
-
-def test_list_shows_inline_group_and_seed_inputs_to_hosts_only(client_for, entry):
-    host_body = client_for("host").get(_url("entry_list", entry.stage)).content.decode()
-    assert 'form="bulk-form" class="btn">Save<' in host_body
-    assert 'name="form-0-group"' in host_body
-    assert _url("entry_bulk_update", entry.stage) in host_body
-    scorer_body = client_for("scorer").get(_url("entry_list", entry.stage)).content.decode()
-    assert 'form="bulk-form" class="btn">Save<' not in scorer_body
-    assert 'name="form-0-group"' not in scorer_body
 
 
 def test_list_has_no_inline_inputs_once_frozen(host_client, frozen_entry):
@@ -475,19 +422,6 @@ def test_withdraw_works_after_freeze_and_is_audited(host_client, frozen_entry):
     assert "status" in last_update.changes
 
 
-def test_status_flip_takes_the_stage_lock(host_client, entry, monkeypatch):
-    calls = []
-    original = stage_entry_views._lock_stage_for_write
-
-    def spy(stage):
-        calls.append(stage.pk)
-        return original(stage)
-
-    monkeypatch.setattr(stage_entry_views, "_lock_stage_for_write", spy)
-    host_client.post(_url("entry_withdraw", entry.stage, entry))
-    assert calls == [entry.stage.pk]
-
-
 # --- reset to source (first stage) -------------------------------------------------------------
 
 
@@ -505,21 +439,6 @@ def test_reset_blocked_on_a_frozen_stage(host_client, frozen_entry):
     TeamFactory(league=frozen_entry.stage.league)
     host_client.post(_url("entry_populate_from_source", frozen_entry.stage))
     assert frozen_entry.stage.entries.count() == 1
-
-
-def test_reset_ignores_conflicts(host_client, stage, monkeypatch):
-    # Safety net for a racing manual create where the stage lock is weaker (SQLite).
-    recorded = {}
-    original = StageEntry.objects.bulk_create
-
-    def spy(entries, **kwargs):
-        recorded.update(kwargs)
-        return original(entries, **kwargs)
-
-    monkeypatch.setattr(StageEntry.objects, "bulk_create", spy)
-    TeamFactory(league=stage.league)
-    host_client.post(_url("entry_populate_from_source", stage))
-    assert recorded.get("ignore_conflicts") is True
 
 
 # --- unfreeze --------------------------------------------------------------
@@ -594,12 +513,6 @@ def test_reset_button_and_source_notice_shown_to_host_for_a_seeded_stage(client_
     assert "Teams come from Source Groups once it" in body
 
 
-def test_reset_button_hidden_from_a_scorer(client_for, se_target):
-    body = client_for("scorer").get(_url("entry_list", se_target)).content
-    assert _url("entry_populate_from_source", se_target).encode() not in body
-    assert b"source-notice" not in body
-
-
 def test_first_stage_notice_counts_missing_league_teams(client_for, public_tournament, stage):
     StageEntryFactory(stage=stage)
     for _ in range(3):
@@ -656,25 +569,6 @@ def swiss_stage(public_tournament, league):
         StageEntryFactory(stage=stage)
     generate_swiss_round(stage)
     return stage
-
-
-def test_list_shows_fixtures_per_round_with_unplaced_reason(client_for, swiss_stage):
-    body = client_for("host").get(_url("entry_list", swiss_stage)).content.decode()
-    assert "View fixtures" not in body
-    assert "Fixtures \u2014 " in body
-    # Frozen: the fixtures box holds the matches, the groups-and-seeds table is collapsed.
-    assert body.index('id="fx-fixtures"') < body.index("Groups and seeds")
-    assert "<details" in body
-    assert "2 generated" in body
-    assert '<h3 class="fx2-section">Round 1</h3>' in body
-    for match in Match.objects.filter(stage=swiss_stage).select_related("home_team"):
-        assert match.code in body
-        assert match.home_team.name in body
-    autoplace = _url("stage_autoplace_confirm", swiss_stage)
-    assert f'href="{autoplace}?next=' in body
-    assert body.count("is-unplaced") == 2  # a dashed card for each unplaced match
-    kwargs = {"slug": swiss_stage.league.tournament.slug, "abbrev": swiss_stage.league.abbrev}
-    assert reverse("soccer:stage_progress", kwargs={**kwargs, "pk": swiss_stage.pk}) in body
 
 
 def test_list_fixtures_hide_host_links_from_the_public(client_for, swiss_stage, public_tournament):

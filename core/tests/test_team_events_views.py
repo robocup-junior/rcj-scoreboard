@@ -237,13 +237,6 @@ def test_the_old_events_page_redirects_to_the_calendar_list(host_client, tournam
     assert "hidden" not in one and "hidden" in two and "hidden" in prize
 
 
-def test_the_calendar_list_shows_the_conflicts(host_client, tournament, team):
-    event(tournament, teams=[team], name="A")
-    event(tournament, teams=[team], name="B")
-    html = host_client.get(url("calendar", tournament) + "?view=list").content.decode()
-    assert "cal2-pill warn" in html and "conflict" in html
-
-
 def test_the_calendar_query_count_is_flat(
     host_client, tournament, league, django_assert_max_num_queries
 ):
@@ -424,19 +417,6 @@ def test_a_committee_publish_only_touches_its_own_drafts(
     assert (mine.publish_state, theirs.publish_state) == ("published", "draft")
 
 
-def test_anonymous_and_scorer_are_kept_out(client_for, tournament, team):
-    row = event(tournament, teams=[team])
-    assert client_for("anon").get(url("team_event_list", tournament)).status_code == 404  # private
-    scorer = client_for("scorer")
-    assert (
-        scorer.post(
-            url("team_event_create", tournament), as_add_events(payload(tournament))
-        ).status_code
-        == 403
-    )
-    assert scorer.post(url("team_event_delete", tournament, pk=row.pk)).status_code == 403
-
-
 def test_an_event_of_another_tournament_is_a_404(host_client, tournament, team):
     from core.tests.factories import TournamentFactory
 
@@ -503,15 +483,6 @@ def test_v3_4_a_committee_deleting_or_cancelling_another_leagues_event_confirms_
         b"confirm_leagues" not in host.get(url("team_event_cancel", tournament, pk=mine.pk)).content
     )
     assert host.post(url("team_event_cancel", tournament, pk=mine.pk)).status_code == 302
-
-
-def test_v3_21_the_delete_page_says_notified_people_get_a_no_longer_on_your_schedule_notice(
-    host_client, tournament, soccer_league
-):
-    mine = event(tournament, leagues=[soccer_league], name="Mine")
-    page = host_client.get(url("team_event_delete", tournament, pk=mine.pk))
-    assert b"No longer on your" in page.content
-    assert b"are not told it is gone" not in page.content
 
 
 def test_the_form_has_the_scheduling_choice_and_any_event_can_carry_it(

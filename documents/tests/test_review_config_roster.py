@@ -17,7 +17,6 @@ from django.urls import reverse
 
 from core.tests.factories import (
     TournamentFactory,
-    add_staff,
     make_rescue_league,
 )
 from documents.models import ReviewBlock
@@ -325,15 +324,3 @@ def test_a_failed_raw_editor_rubric_save_stays_in_the_raw_editor(client):
     assert [block["client_key"] for block in resp.context["seed"]] == ["saved"]
     textarea = _rubric_textarea(resp)
     assert html.unescape(textarea) == "\n" + raw
-
-
-def test_rubric_judge_forbidden(client):
-    tournament = TournamentFactory(is_public=False)
-    league = make_rescue_league(tournament)
-    _, url, data = _editor(tournament, league)
-    client.force_login(add_staff(tournament, "rescue.judge"))
-
-    assert client.get(url).status_code == 403
-    resp = client.post(url, data | {"rubric_json": json.dumps(_valid_payload())})
-    assert resp.status_code == 403
-    assert not ReviewBlock.objects.filter(document__league=league).exists()

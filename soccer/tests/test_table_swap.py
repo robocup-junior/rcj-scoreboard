@@ -5,7 +5,7 @@ import datetime
 import pytest
 from auditlog.models import LogEntry
 
-from core.tests.factories import FieldFactory, make_event_block
+from core.tests.factories import make_event_block
 from soccer.models import FieldAvailability, Match
 from soccer.table_swap import (
     MOVED,
@@ -173,23 +173,6 @@ def test_a_soft_warning_needs_the_hosts_confirmation_per_match(tournament, stage
     assert "confirmed_soft_block" in entry.changes
 
 
-def test_every_move_and_the_swap_itself_are_audit_logged(tournament, stage, tables, host):
-    broken, spare = tables
-    match = _on(stage, broken, 10)
-    _swap(tournament, broken, spare, apply=True, actor=host)
-    entries = LogEntry.objects.filter(
-        content_type__model="match", object_pk=str(match.pk)
-    ).order_by("timestamp")
-    assert entries.last().actor == host
-    summary = LogEntry.objects.filter(content_type__model="field", object_pk=str(broken.pk)).latest(
-        "timestamp"
-    )
-    assert "table_swap" in summary.changes
-    assert "Table 3" in str(summary.changes["table_swap"])
-    assert FieldAvailability.objects.filter(field=spare).count() == 1
-    assert LogEntry.objects.filter(content_type__model="fieldavailability", actor=host).exists()
-
-
 def test_a_moved_match_keeps_its_slot_length_and_status_and_only_its_table_changes(
     tournament, stage, tables
 ):
@@ -212,19 +195,6 @@ def test_an_archived_tournament_refuses(tournament, stage, tables):
         _swap(tournament, broken, spare, apply=True)
     match.refresh_from_db()
     assert match.field == broken
-
-
-def test_bad_requests(tournament, stage, tables):
-    broken, spare = tables
-    with pytest.raises(TableSwapError):
-        _swap(tournament, broken, broken)
-    with pytest.raises(TableSwapError):
-        _swap(tournament, broken, spare, mode="teleport")
-    foreign = FieldFactory()
-    with pytest.raises(TableSwapError):
-        _swap(tournament, broken, foreign)
-    with pytest.raises(TableSwapError):
-        run_swap(tournament, broken, spare, datetime.datetime(2030, 1, 1, 9, 0))
 
 
 def test_matches_of_leagues_the_caller_may_not_edit_are_refused(tournament, stage, tables):

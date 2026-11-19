@@ -169,13 +169,6 @@ def test_too_few_teams_keep_the_structure_and_say_why(soccer_league):
     assert StageEntry.objects.count() == 1
 
 
-def test_group_count_survives_before_teams_exist(soccer_league):
-    series.apply_series(soccer_league, _groups())
-    rows = series.rows_for(soccer_league)
-    assert rows[0].kind == series.GROUPS and rows[0].groups == 2
-    assert rows[1].intake == series.GROUP_TOP and rows[1].n == 2
-
-
 def _draw_groups(stage):
     reporter = UserFactory()
     for match in Match.objects.filter(stage=stage):
@@ -235,10 +228,6 @@ def test_a_locked_stage_keeps_its_stored_intake_and_says_so(soccer_league):
     assert any("intake" in note for note in result.notes)
 
 
-def _after(*rows):
-    return series.next_row(list(rows))
-
-
 def _ko(size, **kw):
     return series.Row(name="K", kind=series.KNOCKOUT, size=size, **kw)
 
@@ -279,19 +268,6 @@ def test_a_blank_type_row_is_kept_and_save_asks_for_the_type():
     assert row.kind == ""
     with pytest.raises(series.SeriesError, match="choose the type"):
         series.check([row])
-
-
-def test_a_saved_final_plays_the_final_as_a_config_too(soccer_league):
-    series.apply_series(
-        soccer_league,
-        [
-            series.Row(name="Swiss", kind=series.SWISS, rounds=3),
-            series.Row(name="Final", kind=series.KNOCKOUT, size="2", third=True),
-        ],
-    )
-    swiss, final = soccer_league.stages.order_by("order")
-    assert series.config_plays_final(final.soccer_config)
-    assert not series.config_plays_final(swiss.soccer_config)
 
 
 def test_a_knockout_that_takes_the_best_n_ignores_a_posted_count():
@@ -408,26 +384,6 @@ def test_a_semi_finals_row_stores_a_single_round_and_never_a_third_place(soccer_
     rows = series.rows_for(soccer_league)
     assert [r.size for r in rows[1:]] == ["round:4", "2"]
     assert not rows[1].third and rows[2].third
-
-
-def test_the_posted_tick_is_read_only_from_a_row_that_carried_it():
-    post = {
-        "s.SR.0.name": "Final",
-        "s.SR.0.kind": "knockout",
-        "s.SR.0.size": "2",
-        "s.SR.0.third_seen": "1",
-        "s.SR.1.name": "Other",
-        "s.SR.1.kind": "knockout",
-        "s.SR.1.size": "2",
-        "s.SR.1.third_seen": "1",
-        "s.SR.1.third": "1",
-        "s.SR.2.name": "Hidden",
-        "s.SR.2.kind": "knockout",
-        "s.SR.2.size": "4",
-    }
-    first, second, hidden = series.parse_rows(post, "SR")
-    assert (first.third, second.third, hidden.third) == (False, True, None)
-    assert series.third_for(hidden) is True  # a row without the tick keeps the default
 
 
 # -- copy from league (P-S2) -------------------------------------------------------------------

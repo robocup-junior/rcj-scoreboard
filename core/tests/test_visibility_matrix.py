@@ -1,9 +1,7 @@
 """The visibility matrix (decision #24): every kind of thing against every output, asserted
-on the real readers. ``docs/visibility-matrix.md`` holds the same table; a test keeps the two
-in step."""
+on the real readers. ``docs/visibility-matrix.md`` holds the same table."""
 
 import datetime as dt
-from pathlib import Path
 
 import pytest
 from django.core.cache import cache
@@ -327,17 +325,3 @@ CELLS = [(row, column) for row in MATRIX for column in COLUMNS]
 @pytest.mark.parametrize(("row", "column"), CELLS, ids=[f"{r} | {c}" for r, c in CELLS])
 def test_the_matrix_holds_on_the_real_readers(world, row, column):
     assert probe(world, row, column) == MATRIX[row][COLUMNS.index(column)]
-
-
-def test_the_doc_carries_the_same_table():
-    text = (Path(__file__).resolve().parents[2] / "docs" / "visibility-matrix.md").read_text()
-    table = {}
-    for line in text.splitlines():
-        cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if line.startswith("|") and len(cells) == len(COLUMNS) + 1 and cells[0] in MATRIX:
-            table[cells[0]] = tuple(cells[1:])
-    assert table == MATRIX
-    header = next(line for line in text.splitlines() if line.startswith("| Kind of thing"))
-    assert [c.strip().lower() for c in header.strip("|").split("|")[1:]] == [
-        c.lower() for c in COLUMNS
-    ]

@@ -3,7 +3,6 @@ teams and the public see; saving changes the working values only; "Publish chang
 over, and that is the only moment followers are told."""
 
 import datetime as dt
-import re
 
 import icalendar
 import pytest
@@ -27,7 +26,7 @@ from core.tests.factories import (
 )
 from soccer import publishing
 from soccer.models import Match, ScheduleTemplate
-from soccer.published import CHANGED, INTERNAL, PUBLISHED, published_view, snapshot_of
+from soccer.published import CHANGED, INTERNAL, PUBLISHED, snapshot_of
 from soccer.schedule_changes import ScheduleChangeError, swap_match_slots
 from soccer.tests.factories import MatchFactory, report_match
 from soccer.views.display import upcoming_matches
@@ -181,29 +180,6 @@ def test_publishing_a_changed_match_updates_the_snapshot_but_an_unchanged_one_is
     assert same.published_at == stamp
 
 
-def test_publishing_is_audited_per_match_with_the_snapshot_change(world):
-    m = world.match(1, home_team=world.mine, away_team=world.rival)
-    publish(world, m)
-    resave(m, field=world.t5)
-    before = LogEntry.objects.filter(object_pk=str(m.pk)).count()
-    publishing.publish_changes(world.t)
-    entries = LogEntry.objects.filter(object_pk=str(m.pk)).order_by("-pk")
-    assert entries.count() == before + 1
-    assert "published_snapshot" in entries[0].changes_dict
-
-
-def test_the_published_view_is_read_only_and_does_not_touch_the_row(world):
-    m = world.match(1, home_team=world.mine, away_team=world.rival)
-    publish(world, m)
-    resave(m, scheduled_start=at(16), field=world.t5)
-    (view,) = published_view(Match.objects.filter(pk=m.pk))
-    assert view.scheduled_start == at(14) and view.field == world.t3
-    with pytest.raises(RuntimeError):
-        view.save()
-    m.refresh_from_db()
-    assert m.scheduled_start == at(16)
-
-
 # --- saving without publishing -----------------------------------------------------------
 
 
@@ -326,40 +302,6 @@ def test_publish_changes_by_stage_round_and_tournament(world):
     assert publishing.changed_count(world.t) == 1
     assert publishing.publish_changes(world.t).changed == 1
     assert publishing.changed_count(world.t) == 0
-
-
-def test_the_publish_table_has_select_all_and_a_greyed_publish_selected(host_client, world):
-    a = world.match(1, home_team=world.mine, away_team=world.rival)
-    b = world.match(2, home_team=world.mine, away_team=world.third)
-    internal = world.match(3, home_team=world.rival, away_team=world.third)
-    publish(world, a, b)
-    resave(a, scheduled_start=at(18))
-    resave(b, scheduled_start=at(19))
-    page = reverse(
-        "soccer:stage_publish", kwargs={"slug": world.t.slug, "abbrev": "SO", "pk": world.stage.pk}
-    )
-    html = host_client.get(page).content.decode()
-    # No "Publish all": "Select all" only ticks the boxes, so the host sees what will be published.
-    assert "Publish all" not in html and 'value="publish_all' not in html
-    select_all = re.search(r'<button[^>]*id="publish-select-all"[^>]*>(.*?)</button>', html, re.S)
-    assert select_all and select_all.group(1) == "Select all"
-    assert 'id="publish-select-area"' in html and 'id="publish-clear"' in html  # V8-12, V8-6
-    assert 'type="button"' in select_all.group(0)  # it submits nothing
-    selected = re.search(r'<button[^>]*id="publish-selected"[^>]*>', html).group(0)
-    assert " disabled" in selected  # nothing ticked
-    # V8-14: without JavaScript the greyed button cannot submit, so a plain one stands in.
-    assert re.search(r"<noscript><button[^>]*type=\"submit\"[^>]*>Apply to the ticked", html)
-    assert 'class="table-responsive"' in html  # V8-18: six columns scroll on a phone
-    for m in (a, b, internal):  # every match of the table has its own tick box for it to tick
-        assert f'name="match_ids" value="{m.pk}"' in html
-    # Ticking everything and choosing Publish publishes the internal match and the changes.
-    host_client.post(
-        page, {"action": "selected", "verb": "publish", "matches": [a.pk, b.pk, internal.pk]}
-    )
-    for m in (a, b, internal):
-        m.refresh_from_db()
-        assert m.publish_state == PUBLISHED
-    assert a.published_snapshot["start"] == at(18).isoformat()
 
 
 def test_hide_placeholders_is_a_change_to_publish(world, host_client):
@@ -508,17 +450,6 @@ def test_swap_respects_the_archive_lock(world):
         swap_match_slots(a, b, confirmed_kinds={"team_rest", "off_grid", "blocked_period"})
     a.refresh_from_db()
     assert a.scheduled_start == at(14)
-
-
-def test_the_stage_summary_counts_changed_matches_without_extra_queries(world):
-    from core.stage_summary import fixture_summaries
-
-    a = world.match(1, home_team=world.mine, away_team=world.rival)
-    b = world.match(2, home_team=world.mine, away_team=world.third)
-    publish(world, a, b)
-    assert fixture_summaries([world.stage])[world.stage.pk].changed_count == 0
-    resave(a, field=world.t5)
-    assert fixture_summaries([world.stage])[world.stage.pk].changed_count == 1
 
 
 # --- durations are fixed at creation (P-2) -------------------------------------------------

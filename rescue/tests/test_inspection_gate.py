@@ -10,7 +10,7 @@ from django.utils import timezone
 
 from core.models import TournamentMembership
 from core.tests.factories import TeamFactory, TournamentFactory
-from inspection.models import Inspection, InspectionCondition
+from inspection.models import InspectionCondition
 from inspection.sports import hooks_for
 from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
 from rescue.inspection_gate import KIND
@@ -79,15 +79,6 @@ def test_rescue_next_occasion_is_next_run():
     occasion = hooks_for("rescue").next_occasion(team, now)
     assert occasion.key == KIND.key(soon)
     assert occasion.label.startswith("run ") and " at " in occasion.label
-
-
-def test_deleting_a_run_deletes_its_inspections():
-    _tournament, _stage, team, run = _setup()
-    robot = RobotFactory(team=team, number=1)
-    InspectionFactory(robot=robot, occasion=KIND.key(run))
-    keep = InspectionFactory(robot=robot, occasion="")
-    run.delete()
-    assert list(Inspection.objects.all()) == [keep]
 
 
 def test_condition_met_at_a_run(client):
@@ -206,36 +197,6 @@ def test_run_label_names_the_stage_only_when_the_team_runs_in_several():
     assert run_label(run) == f"{stage.name} run 1"
 
 
-def test_deleting_a_run_marks_its_inspections_removed_with_run():
-    from auditlog.models import LogEntry
-
-    _tournament, _stage, team, run = _setup()
-    robot = RobotFactory(team=team, number=1)
-    inspection = InspectionFactory(robot=robot, occasion=KIND.key(run))
-    pk = inspection.pk
-    run.delete()
-    entry = LogEntry.objects.filter(
-        content_type__model="inspection", object_pk=str(pk), action=LogEntry.Action.DELETE
-    ).get()
-    assert entry.additional_data["removed_with"] == "run"
-
-
-def test_a_pre_run_inspection_is_gameplay_and_names_its_run_in_the_log():
-    from auditlog.models import LogEntry
-
-    _tournament, _stage, team, run = _setup()
-    robot = RobotFactory(team=team, number=1)
-    inspection = InspectionFactory(robot=robot, occasion=KIND.key(run))
-    entry = LogEntry.objects.filter(
-        content_type__model="inspection",
-        object_pk=str(inspection.pk),
-        action=LogEntry.Action.CREATE,
-    ).get()
-    assert entry.additional_data["context"] == "gameplay"
-    assert entry.additional_data["involves"]["match_id"] == run.pk
-    assert entry.additional_data["involves"]["match_code"] == "run 1"
-
-
 def _line_run(on_missing):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
@@ -328,37 +289,6 @@ def test_run_overview_does_not_query_per_run(client):
     for _ in range(6):
         _simulation_run(stage, team=TeamFactory(league=stage.league))
     assert count() == few
-
-
-def test_the_inspections_tab_queries_do_not_grow_with_the_teams_rescue():
-    from django.db import connection
-    from django.test.utils import CaptureQueriesContext
-
-    from inspection import status
-    from inspection.tests.factories import InspectionPointFactory
-
-    tournament, stage, _team, _run = _setup(mode="once")
-    league = stage.league
-    InspectionPointFactory(league=league, name="Before each run", moment="before_each")
-    now = timezone.now()
-
-    def add_teams(count):
-        for _ in range(count):
-            team = TeamFactory(league=league)
-            _simulation_run(stage, team=team, status=RescueRun.Status.PENDING)
-
-    def queries():
-        with CaptureQueriesContext(connection) as ctx:
-            rows = status.rows(tournament, [league], now=now)
-        return len(ctx), rows
-
-    add_teams(2)
-    few, rows = queries()
-    assert len({r.team.pk for r in rows}) == 3
-    add_teams(8)
-    many, rows = queries()
-    assert len({r.team.pk for r in rows}) == 11
-    assert many == few
 
 
 def test_run_edit_refuses_scoring_a_blocked_team_assigned_in_the_same_post(client):

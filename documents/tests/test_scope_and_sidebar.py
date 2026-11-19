@@ -6,7 +6,6 @@ import pytest
 from django.urls import reverse
 
 from core.models import League, TournamentMembership
-from core.nav_sections import resolve_section
 from core.roles import Cap
 from core.scopes import leagues_for
 from core.tests.factories import (
@@ -95,20 +94,6 @@ def test_leagues_for(world):
     assert set(leagues_for(host, tournament, Cap.DOCS_CONFIGURE, "rescue")) == {rescue}
     assert set(leagues_for(committee, tournament, Cap.DOCS_CONFIGURE)) == {soccer}
     assert not leagues_for(committee, tournament, Cap.DOCS_CONFIGURE, "rescue")
-
-
-def test_sections_follow_the_sport(client, world):
-    tournament, _rescue, _soccer = world
-    assert resolve_section("documents:hub").key == "documents"
-    assert resolve_section("documents:hub", "rescue").key == "rescue"
-    assert resolve_section("documents:hub", "onstage").key == "documents"
-    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
-    for url, key in [
-        (_url("documents:hub", tournament), "documents"),
-        (_url("documents:hub", tournament) + "?sport=soccer", "soccer"),
-        (_url("documents:tournament_types", tournament) + "?sport=rescue", "rescue"),
-    ]:
-        assert client.get(url).context["nav_section_key"] == key
 
 
 def test_only_the_filtered_sports_tool_is_highlighted(client, world):

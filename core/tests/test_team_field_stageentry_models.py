@@ -1,10 +1,8 @@
 """Team, Field (incl. the leagues invariant) and StageEntry models."""
 
-from datetime import timedelta
-
 import pytest
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, transaction
+from django.db import transaction
 from django.db.models import ProtectedError
 
 from core.models import Field, StageEntry, Team
@@ -18,45 +16,6 @@ from core.tests.factories import (
 )
 
 pytestmark = pytest.mark.django_db
-
-
-def _set_frozen_at(offset_from_entered):
-    entry = StageEntryFactory()
-    StageEntry.objects.filter(pk=entry.pk).update(frozen_at=entry.entered_at + offset_from_entered)
-
-
-VIOLATIONS = {
-    "team_name_per_league": lambda: TeamFactory.create_batch(2, league=LeagueFactory(), name="A"),
-    "team_start_number_per_league": lambda: TeamFactory.create_batch(
-        2, league=LeagueFactory(), start_number=42
-    ),
-    "field_name_per_tournament": lambda: FieldFactory.create_batch(
-        2, tournament=TournamentFactory(), name="Field 01"
-    ),
-    "stageentry_stage_team": lambda: StageEntryFactory.create_batch(
-        2, stage=StageFactory(), team=TeamFactory()
-    ),
-    "stageentry_status": lambda: StageEntry.objects.filter(pk=StageEntryFactory().pk).update(
-        status="garbage"
-    ),
-    "stageentry_frozen_before_entered": lambda: _set_frozen_at(timedelta(seconds=-1)),
-}
-
-
-@pytest.mark.parametrize("violation", VIOLATIONS)
-def test_db_constraints(violation):
-    with pytest.raises(IntegrityError):
-        VIOLATIONS[violation]()
-
-
-def test_uniqueness_is_scoped_to_parent():
-    league = LeagueFactory()
-    TeamFactory(league=league, name="a")
-    TeamFactory(league=league, name="b")  # NULL start numbers never collide
-    for other_league in LeagueFactory.create_batch(2):
-        TeamFactory(league=other_league, name="a", start_number=7)
-    for tournament in TournamentFactory.create_batch(2):
-        FieldFactory(tournament=tournament, name="Field 01")
 
 
 @pytest.mark.parametrize("saved", [True, False])

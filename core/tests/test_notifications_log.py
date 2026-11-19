@@ -132,12 +132,6 @@ def test_lookup_hides_roles_outside_the_committees_scope(client, world):
     assert "contact of" not in html and "not a team contact" in html
 
 
-def test_a_viewer_is_refused(client, world):
-    login(client, "viewer", world)
-    assert client.get(world.log).status_code == 403
-    assert client.get(world.lookup).status_code == 403
-
-
 def test_a_notification_about_teams_of_several_sports_opens_for_each_committee(client, world):
     """It has no single sport, so the log lists it through its teams; its detail page opens
     the same way (it used to answer 404), for a committee of either sport, not for a third."""

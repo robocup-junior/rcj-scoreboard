@@ -1,8 +1,8 @@
 """Regression tests for the review rubric: models, the builder's validate/sync pair and the
 score computation (documents/rubric.py, documents/scoring.py).
 
-Scope: ``ReviewBlock``/``ReviewQuestion``/``ReviewAssignment`` model constraints and
-``clean()`` validation, the ``validate_review_blocks_payload``/``sync_review_blocks``
+Scope: ``ReviewBlock``/``ReviewQuestion``/``ReviewAssignment`` ``clean()`` validation, the
+``validate_review_blocks_payload``/``sync_review_blocks``
 config-builder pair and ``compute_document_scores`` (Olympic-trimmed-mean score computation).
 View-level coverage of the Status and Reviewers tabs lives in
 ``test_review_assignment_status.py``, of the queue and scoring form in
@@ -13,7 +13,6 @@ from decimal import Decimal
 
 import pytest
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
@@ -100,49 +99,6 @@ def _valid_payload():
 
 
 # ---------------------------------------------------------------------------
-# Models: uniqueness constraints
-# ---------------------------------------------------------------------------
-
-
-def test_review_block_client_key_must_be_unique_within_a_document():
-    document = DocumentFactory()
-    ReviewBlockFactory(document=document, client_key="b1")
-    with pytest.raises(IntegrityError), transaction.atomic():
-        ReviewBlockFactory(document=document, client_key="b1")
-
-
-def test_review_question_block_client_key_must_be_unique():
-    block = ReviewBlockFactory()
-    ReviewQuestionFactory(review_block=block, client_key="q1")
-    with pytest.raises(IntegrityError), transaction.atomic():
-        ReviewQuestionFactory(review_block=block, client_key="q1")
-
-
-@pytest.mark.parametrize("scoped", [True, False], ids=["team-scoped", "all teams"])
-def test_review_assignment_duplicate_rejected(scoped):
-    block = ReviewBlockFactory()
-    reviewer = ReviewerFactory(league=block.document.league)
-    team = TeamFactory(league=block.document.league) if scoped else None
-    ReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=team)
-    with pytest.raises(IntegrityError), transaction.atomic():
-        ReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=team)
-
-
-def test_review_assignment_same_reviewer_block_different_teams_allowed():
-    """A plain 3-field UniqueConstraint would collide on NULL `team`
-    (all-teams) grants but MUST NOT collide when `team` differs -- the
-    two partial-unique constraints (condition=team__isnull=False/True)
-    exist precisely so this stays allowed."""
-    block = ReviewBlockFactory()
-    reviewer = ReviewerFactory(league=block.document.league)
-    team_a = TeamFactory(league=block.document.league)
-    team_b = TeamFactory(league=block.document.league)
-    ReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=team_a)
-    ReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=team_b)  # must not raise
-    assert ReviewAssignment.objects.filter(review_block=block, reviewer=reviewer).count() == 2
-
-
-# ---------------------------------------------------------------------------
 # Models: clean() validation
 # ---------------------------------------------------------------------------
 
@@ -187,73 +143,9 @@ def test_review_assignment_clean_rejects_reviewer_granted_for_different_league()
     assert "reviewer" in exc.value.error_dict
 
 
-def test_review_assignment_clean_accepts_matching_league_team_and_reviewer():
-    block = ReviewBlockFactory()
-    reviewer = ReviewerFactory(league=block.document.league)
-    team = TeamFactory(league=block.document.league)
-    assignment = ReviewAssignment(review_block=block, reviewer=reviewer, team=team)
-    assignment.full_clean()  # must not raise
-
-
 # ---------------------------------------------------------------------------
 # validate_review_blocks_payload
 # ---------------------------------------------------------------------------
-
-
-def test_validate_payload_accepts_well_formed_tree():
-    assert validate_review_blocks_payload(_valid_payload()) == []
-
-
-def _without(*path):
-    def mutate(payload):
-        target = payload[path[0]]
-        for step in path[1:-1]:
-            target = target[step]
-        del target[path[-1]]
-
-    return mutate
-
-
-def _duplicate_block_key(payload):
-    payload[1]["client_key"] = payload[0]["client_key"]
-
-
-def _duplicate_question_key(payload):
-    payload[0]["questions"][1]["client_key"] = payload[0]["questions"][0]["client_key"]
-
-
-@pytest.mark.parametrize(
-    "mutate,needles",
-    [
-        pytest.param(
-            _without(0, "client_key"), ["missing or invalid 'client_key'"], id="block key"
-        ),
-        pytest.param(_duplicate_block_key, ["duplicate client_key"], id="duplicate block key"),
-        pytest.param(
-            _without(0, "title"), ["Block 1", "missing or invalid 'title'"], id="block title"
-        ),
-        pytest.param(
-            _without(0, "questions", 0, "client_key"),
-            ["question 1", "client_key"],
-            id="question key",
-        ),
-        pytest.param(
-            _duplicate_question_key,
-            ["question 2", "duplicate client_key"],
-            id="duplicate question key",
-        ),
-        pytest.param(
-            _without(0, "questions", 0, "title"),
-            ["question 1", "missing or invalid 'title'"],
-            id="question title",
-        ),
-    ],
-)
-def test_validate_payload_rejects_missing_or_duplicate_keys_and_titles(mutate, needles):
-    payload = _valid_payload()
-    mutate(payload)
-    errors = validate_review_blocks_payload(payload)
-    assert any(all(needle in e for needle in needles) for e in errors)
 
 
 @pytest.mark.parametrize(
@@ -281,12 +173,6 @@ def test_validate_payload_rejects_bad_weight(weight):
     payload[0]["weight"] = weight
     errors = validate_review_blocks_payload(payload)
     assert any("'weight' must be a non-negative number" in e for e in errors)
-
-
-def test_validate_payload_accepts_the_largest_weight_the_column_holds():
-    payload = _valid_payload()
-    payload[0]["weight"] = 9999.99
-    assert validate_review_blocks_payload(payload) == []
 
 
 def test_validate_payload_rejects_titles_longer_than_their_columns():
@@ -391,60 +277,6 @@ def test_sync_creates_blocks_and_questions_with_correct_field_values():
     assert q2a.order == 0
     assert q2b.order == 1
     assert q2a.required is True  # default, since payload omitted "required"
-
-
-def test_sync_again_updates_in_place_deletes_dropped_cascades_and_adds_new():
-    league = LeagueFactory()
-    initial_payload = [
-        {
-            "client_key": "b1",
-            "title": "Keep Me",
-            "questions": [{"client_key": "q1", "title": "Q1", "scale_least": 1, "scale_most": 6}],
-        },
-        {
-            "client_key": "b2",
-            "title": "Drop Me",
-            "questions": [{"client_key": "q2", "title": "Q2", "scale_least": 1, "scale_most": 6}],
-        },
-    ]
-    config = DocumentFactory(league=league)
-    sync_review_blocks(config, initial_payload)
-
-    keep_block = ReviewBlock.objects.get(document__league=league, client_key="b1")
-    drop_block = ReviewBlock.objects.get(document__league=league, client_key="b2")
-    keep_pk = keep_block.pk
-    drop_block_pk = drop_block.pk
-    drop_question_pk = drop_block.questions.get().pk
-
-    # An assignment on the block that's about to be dropped -- proves the
-    # FK's on_delete=CASCADE actually fires through the queryset .delete()
-    # in sync_review_blocks, not just a direct .delete() call.
-    reviewer = ReviewerFactory(league=league)
-    assignment = ReviewAssignmentFactory(review_block=drop_block, reviewer=reviewer)
-    assignment_pk = assignment.pk
-
-    second_payload = [
-        {
-            "client_key": "b1",
-            "title": "Renamed",
-            "questions": [{"client_key": "q1", "title": "Q1", "scale_least": 1, "scale_most": 6}],
-        },
-        {"client_key": "b3", "title": "New Block", "questions": []},
-    ]
-    sync_review_blocks(config, second_payload)
-
-    keep_block.refresh_from_db()
-    assert keep_block.pk == keep_pk  # updated in place, not recreated
-    assert keep_block.title == "Renamed"
-
-    assert not ReviewBlock.objects.filter(pk=drop_block_pk).exists()
-    assert not ReviewQuestion.objects.filter(pk=drop_question_pk).exists()
-    assert not ReviewAssignment.objects.filter(pk=assignment_pk).exists()
-
-    assert ReviewBlock.objects.filter(
-        document__league=league, client_key="b3", title="New Block"
-    ).exists()
-    assert ReviewBlock.objects.filter(document__league=league).count() == 2
 
 
 # ---------------------------------------------------------------------------

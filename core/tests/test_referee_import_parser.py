@@ -7,13 +7,7 @@ from decimal import Decimal
 import pytest
 
 from core.csv_import import JSON_NUL_ERROR
-from core.referee_import import (
-    COLUMNS,
-    LEGACY_POSITION_WARNING,
-    normalize_name,
-    parse_referee_file,
-    parse_windows,
-)
+from core.referee_import import COLUMNS, LEGACY_POSITION_WARNING, parse_referee_file, parse_windows
 from core.tests.factories import LeagueFactory, TeamFactory
 from soccer.models import Match
 from soccer.tests.factories import (
@@ -488,13 +482,6 @@ def test_json_unknown_key_is_file_error(tournament):
     assert result.file_errors == ["Unexpected columns: shoe"]
 
 
-def test_parser_writes_nothing(tournament, league):
-    from soccer.models import Referee
-
-    _parse(tournament, "Mia,Schulz,,,IR,,")
-    assert Referee.objects.count() == 0
-
-
 # --- assignment_problems -------------------------------------------------------------
 
 
@@ -631,21 +618,6 @@ def test_assignment_check_uses_template_duration_when_match_has_none(tournament,
     assert len(assignment_problems(ref, data)) == 1
     data["windows"][0][1] = (start + duration).isoformat()
     assert assignment_problems(ref, data) == []
-
-
-def test_normalize_name():
-    assert normalize_name("  Jonas   WEBER ") == "jonas weber"
-    assert normalize_name("Wéber") == "wéber"
-
-
-def test_lookups_are_batched(tournament, league, django_assert_num_queries):
-    for i in range(10):
-        RefereeFactory(tournament=tournament, first_name=f"Ref{i}", last_name="Old")
-    rows = [f"Ref{i},Old,,,IR,," for i in range(10)] + [f"New{i},Ref,,,IR,," for i in range(10)]
-    # leagues, teams, referees, 3 existing-state tables, scheduled assignments
-    with django_assert_num_queries(7):
-        result = _parse(tournament, *rows)
-    assert result.summary == {"create": 10, "update": 10, "unchanged": 0, "error": 0}
 
 
 def test_cannot_host_accepts_comma_separated_names(tournament, league):

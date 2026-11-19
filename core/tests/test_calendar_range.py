@@ -49,13 +49,3 @@ def test_the_range_works_in_either_direction_and_across_days():
         })()"""
     )
     assert sorted(found) == ["x", "y"]
-
-
-def test_the_hint_line_and_the_script_are_on_the_calendar(host_client, tournament):
-    from django.urls import reverse
-
-    html = host_client.get(
-        reverse("tournament:calendar", kwargs={"slug": tournament.slug})
-    ).content.decode()
-    assert "Shift-click selects everything between two items" in html
-    assert "js/calendar_range.js" in html

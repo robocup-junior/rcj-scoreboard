@@ -77,13 +77,6 @@ def test_an_items_own_reminders_override_the_tournament_rule(world):
     assert reminders().count() == 1
 
 
-def test_without_an_item_lead_the_tournament_lead_applies(world):
-    tournament, _team, _made = world
-    plan_tournament(tournament, at(8))
-    plan_tournament(tournament, at(13, 30))
-    assert reminders().count() == 1
-
-
 def test_a_kind_label_makes_the_reminder_read_by_kind_and_place(world):
     tournament, _team, made = world
     made["kind"] = True

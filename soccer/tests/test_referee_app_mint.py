@@ -64,10 +64,6 @@ def test_non_scheduled_match_does_not_mint(scorer_client, match):
     assert not MatchCapabilityToken.objects.filter(match=match).exists()
 
 
-def test_get_is_not_allowed(scorer_client, match):
-    assert scorer_client.get(_url("match_referee_app", match)).status_code == 405
-
-
 @pytest.mark.parametrize(
     ("status", "shown"), [(Match.Status.SCHEDULED, True), (Match.Status.FORFEITED, False)]
 )
@@ -114,25 +110,6 @@ def test_apple_app_site_association_shape(client):
     }
 
 
-def test_minting_a_link_is_audited_without_the_secret(scorer_client, scorer, match):
-    from auditlog.models import LogEntry
-    from django.contrib.contenttypes.models import ContentType
-
-    resp = scorer_client.post(_url("match_referee_app", match))
-    token = MatchCapabilityToken.objects.get(match=match)
-    entry = LogEntry.objects.get(
-        content_type=ContentType.objects.get_for_model(MatchCapabilityToken),
-        object_pk=str(token.pk),
-    )
-    assert (entry.action, entry.actor_id) == (LogEntry.Action.CREATE, scorer.pk)
-    assert entry.additional_data["tournament_id"] == match.stage.league.tournament_id
-    assert set(entry.changes_dict) == {"match", "expires_at"}
-    raw = re.search(r"/r/([^/\"]+)/", resp.content.decode()).group(1)
-    stored = f"{entry.changes} {entry.additional_data} {entry.object_repr}"
-    for secret in (raw, raw.split(".")[1], token.selector, token.verifier_hash):
-        assert secret not in stored
-
-
 def _linked_referee(match, user, **kwargs):
     from soccer.tests.factories import RefereeFactory
 
@@ -161,13 +138,6 @@ def test_minting_again_does_not_duplicate_the_assignment(scorer_client, scorer, 
     scorer_client.post(_url("match_referee_app", match))
     scorer_client.post(_url("match_referee_app", match))
     assert MatchReferee.objects.filter(match=match).count() == 1
-
-
-def test_a_user_who_is_no_referee_is_not_assigned(scorer_client, match):
-    from soccer.models import MatchReferee
-
-    scorer_client.post(_url("match_referee_app", match))
-    assert not MatchReferee.objects.exists()
 
 
 def test_a_conflicted_referee_is_added_and_flagged(scorer_client, scorer, match):

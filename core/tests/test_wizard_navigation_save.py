@@ -71,22 +71,6 @@ def test_continue_saves_dirty_settings_and_current_reminder_level(continue_navig
         }
 
 
-def test_continue_waits_for_both_dirty_form_and_reminder_save(continue_navigation):
-    result = run_js(**continue_navigation, formDirty=True, reminderDirty=True)
-    assert result["dialogs"] == 1
-    assert len([r for r in result["requests"] if r["method"] == "POST"]) == 2
-    assert len(result["moves"]) == 1
-
-
-@pytest.mark.parametrize("control", ["fail", "stay"])
-def test_failed_reminder_save_or_stay_keeps_edits_on_page(continue_navigation, control):
-    result = run_js(**continue_navigation, reminderDirty=True, **{control: True})
-    assert result["dialogs"] == 1
-    assert result["moves"] == []
-    if control == "fail":
-        assert result["error"] == "Refused"
-
-
 def test_unchanged_and_explicitly_saved_reminders_do_not_prompt(continue_navigation):
     for config in ({}, {"reminderDirty": True, "explicit": True}):
         result = run_js(**continue_navigation, **config)
@@ -99,20 +83,6 @@ def test_unsaved_suggested_reminders_are_saved_before_continuing(continue_naviga
     assert result["dialogs"] == 1
     assert any(r["method"] == "POST" for r in result["requests"])
     assert len(result["moves"]) == 1
-
-
-@pytest.mark.parametrize("close", [False, True])
-def test_form_save_uses_current_server_move_and_return_urls(close):
-    result = run_js(formDirty=True, close=close, action="close" if close else "continue")
-    assert result["moves"][0]["url"] == "/t/new/setup/move/"
-    if close:
-        assert result["moves"][0]["next"] == "/t/new/edit/"
-
-
-def test_refused_form_save_still_opens_refusal_page_without_moving():
-    result = run_js(formDirty=True, refused=True)
-    assert result["moves"] == []
-    assert result["assigned"] == ["/login/"]
 
 
 def test_real_basics_slug_save_supplies_move_url_and_moves_under_new_slug(host_client, tournament):

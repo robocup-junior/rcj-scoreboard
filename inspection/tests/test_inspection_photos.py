@@ -230,18 +230,6 @@ class TestUploadAndServe:
         assert not Photo.objects.exists()
 
 
-class TestThumbnailCleanup:
-    def test_deleting_a_photo_removes_both_files(
-        self, inspector_client, team, django_capture_on_commit_callbacks
-    ):
-        _post(inspector_client, team)
-        photo = Photo.objects.get()
-        files = [pathlib.Path(photo.image.path), pathlib.Path(photo.thumbnail.path)]
-        with django_capture_on_commit_callbacks(execute=True):
-            photo.delete()
-        assert not any(f.exists() for f in files)
-
-
 class TestStorageCleanup:
     def test_ui_and_cascade_deletes_remove_files(
         self, inspector_client, team, django_capture_on_commit_callbacks

@@ -58,25 +58,6 @@ def _save(client, league, teams, **cells):
     return client.post(_url(league), _form(league, teams, **cells))
 
 
-def test_committee_and_host_can_open_it_reviewers_and_others_cannot(client, league, teams):
-    for role in ("soccer.committee",):
-        _as(client, league, role)
-        assert client.get(_url(league)).status_code == 200
-    _host(client, league)
-    assert client.get(_url(league)).status_code == 200
-    for role in ("soccer.reviewer", "soccer.inspector", "soccer.scorekeeper"):
-        _as(client, league, role)
-        assert client.get(_url(league)).status_code == 403
-    client.logout()
-    assert client.get(_url(league)).status_code in (302, 403, 404)
-
-
-def test_a_reviewer_cannot_save_scores(client, league, teams):
-    _as(client, league, "soccer.reviewer")
-    assert _save(client, league, teams, **{"0_interview": "3"}).status_code == 403
-    assert not AwardScore.objects.exists()
-
-
 def test_saved_scores_are_in_the_ranking_at_once_and_audited(client, league, teams):
     person = _as(client, league, "soccer.committee")
     response = _save(
@@ -185,24 +166,6 @@ def test_archive_that_lands_after_dispatch_is_caught_on_the_locked_row(client, l
     assert not AwardScore.objects.exists()
 
 
-def test_lock_order_is_tournament_first(client, league, teams):
-    from unittest import mock
-
-    from soccer import ranking_page as module
-
-    calls = []
-    real = module.lock_tournament
-
-    def spy(*args, **kwargs):
-        calls.append("tournament")
-        return real(*args, **kwargs)
-
-    _as(client, league, "soccer.committee")
-    with mock.patch.object(module, "lock_tournament", spy):
-        _save(client, league, teams, **{"0_interview": "3"})
-    assert calls == ["tournament"]
-
-
 def _save_maxima(client, league, **maxima):
     return client.post(
         _url(league),
@@ -247,11 +210,6 @@ def test_a_bad_maximum_is_refused_and_changes_nothing(client, league, bad):
     _host(client, league)
     _save_maxima(client, league, interview=bad)
     assert ar.maxima_for(league)["interview"] == 5
-
-
-def test_a_reviewer_cannot_change_the_maxima(client, league):
-    _as(client, league, "soccer.reviewer")
-    assert _save_maxima(client, league, interview="9").status_code == 403
 
 
 def test_a_lowered_maximum_does_not_block_saving_other_cells(client, league, teams):

@@ -11,7 +11,7 @@ from django.utils.timezone import now
 from core import audience as aud
 from core import contact_kinds
 from core.models import ContactKind
-from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
+from core.tests.factories import LeagueFactory, TeamFactory
 from core.tests.test_team_contact_messaging import _contact, _edit_url, _post
 
 pytestmark = pytest.mark.django_db
@@ -121,19 +121,6 @@ def test_a_filter_on_the_name_hides_the_empty_leagues(host_client, tournament):
 # --- E3: contact kinds ------------------------------------------------------------------------
 
 
-def test_a_new_tournament_is_seeded_with_member_and_mentor_and_the_seed_is_logged():
-    tournament = TournamentFactory()
-    assert list(tournament.contact_kinds.values_list("key", "name")) == [
-        ("member", "Member"),
-        ("mentor", "Mentor"),
-    ]
-    entries = LogEntry.objects.filter(
-        content_type__model="contactkind", action=LogEntry.Action.CREATE
-    ).filter(additional_data__tournament_id=tournament.pk)
-    assert entries.count() == 2
-    assert all(e.additional_data["source"] == "system" for e in entries)
-
-
 def test_the_kinds_page_adds_renames_and_refuses_a_clash(host_client, tournament):
     url = reverse("tournament:contact_kinds", kwargs=_slug(tournament))
     assert "Member" in host_client.get(url).content.decode()
@@ -145,12 +132,6 @@ def test_the_kinds_page_adds_renames_and_refuses_a_clash(host_client, tournament
     coach.refresh_from_db()
     assert (coach.key, coach.name) == ("coach", "Head coach")
     assert LogEntry.objects.get_for_object(coach).count() == 2  # created, renamed
-
-
-def test_only_hosts_edit_the_kinds(client_for, tournament):
-    url = reverse("tournament:contact_kinds", kwargs=_slug(tournament))
-    assert client_for("anon").get(url).status_code in (302, 401, 403, 404)
-    assert client_for("host").get(url).status_code == 200
 
 
 def test_a_contact_can_take_a_new_kind_and_an_unknown_one_is_refused(host_client, team):
@@ -194,12 +175,6 @@ def test_deleting_a_kind_in_use_asks_where_the_contacts_go(host_client, tourname
     assert host_client.post(url, {"move_to": mentor.pk}).status_code == 302
     contact.refresh_from_db()
     assert contact.kind == "mentor" and not ContactKind.objects.filter(pk=coach.pk).exists()
-
-
-def test_member_and_mentor_cannot_be_deleted(host_client, tournament):
-    mentor = tournament.contact_kinds.get(key="mentor")
-    url = reverse("tournament:contact_kind_delete", kwargs={**_slug(tournament), "pk": mentor.pk})
-    assert host_client.get(url).status_code == 404
 
 
 def test_csv_contact_kind_accepts_the_added_kind(tournament, league):

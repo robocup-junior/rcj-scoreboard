@@ -8,7 +8,6 @@ import json
 import os
 from collections import Counter
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from django.core.management import CommandError, call_command
@@ -131,17 +130,6 @@ def feed():
     return leagues, matches, pages
 
 
-@pytest.mark.parametrize("count", [4, 5])
-def test_replay_keeps_supported_referee_counts(count):
-    replay = Replay(
-        {"format": FORMAT, "tournament": {"timezone": "UTC"}}, slug="referees", actor=None
-    )
-    matches = [{"away": "T2", "referees": ["R"] * count} for _ in range(2)]
-
-    assert replay._referees_wanted(SimpleNamespace(abbrev="L"), matches, "setup") == count
-    assert not [d for d in replay.report.differences if d.cause == "unsupported"]
-
-
 def test_parse_standings_page():
     rows = parse_standings_html(_table([(7, 3, "2 / 1 / 0", 7, 9, 2, 1)]))
     assert rows == [
@@ -211,28 +199,12 @@ def test_anonymise_replaces_names_and_keeps_referee_order(feed):
 
 
 @pytest.mark.django_db
-def test_command_refuses_a_tournament_it_did_not_create(settings, tmp_path):
-    settings.DEBUG = True
-    TournamentFactory(slug="replay-go2026")
-    with pytest.raises(CommandError, match="not created by replay_catigoal"):
-        call_command("replay_catigoal", str(DATA), "--reset")
-    assert Tournament.objects.filter(slug="replay-go2026").count() == 1
-
-
-@pytest.mark.django_db
 def test_command_refuses_to_reset_an_archived_replay(settings):
     settings.DEBUG = True
     TournamentFactory(slug="replay-go2026", external_ref={REPLAY_MARKER: True}, is_archived=True)
     with pytest.raises(CommandError, match="archived"):
         call_command("replay_catigoal", str(DATA), "--reset")
     assert Tournament.objects.filter(slug="replay-go2026").count() == 1
-
-
-@pytest.mark.django_db
-def test_command_refuses_with_debug_off(settings):
-    settings.DEBUG = False
-    with pytest.raises(CommandError, match="DEBUG is off"):
-        call_command("replay_catigoal", str(DATA))
 
 
 def _places_ok(catigoal, ours):

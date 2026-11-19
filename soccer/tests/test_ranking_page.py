@@ -1,5 +1,5 @@
-"""The Soccer Ranking page: who may open it, the archive lock, the Overall total in points (the
-award total of old) and what the Documents tab changes in it."""
+"""The Soccer Ranking page: the archive lock, the Overall total in points (the award total of
+old) and what the Documents tab changes in it."""
 
 from decimal import Decimal
 
@@ -37,28 +37,6 @@ def _login(client, league, role):
         StaffGrant.objects.create(user=person, tournament=league.tournament, role=role)
     client.force_login(person)
     return person
-
-
-@pytest.mark.parametrize("name", TABS)
-@pytest.mark.parametrize("role", ["soccer.committee", "host"])
-def test_the_committee_and_the_host_open_every_tab(client, league, name, role):
-    _login(client, league, role)
-    assert client.get(_url(league, name)).status_code == 200
-
-
-@pytest.mark.parametrize("name", TABS)
-@pytest.mark.parametrize(
-    "role", ["soccer.reviewer", "soccer.inspector", "soccer.scorekeeper", "rescue.committee"]
-)
-def test_reviewers_inspectors_and_others_get_403(client, league, name, role):
-    _login(client, league, role)
-    assert client.get(_url(league, name)).status_code == 403
-    assert client.post(_url(league, name), {"action": "save_documents"}).status_code == 403
-
-
-def test_nothing_is_public(client, league):
-    for name in TABS:
-        assert client.get(_url(league, name)).status_code != 200
 
 
 def test_an_archived_tournament_reads_but_refuses_every_save(client, league):

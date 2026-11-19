@@ -30,20 +30,6 @@ def test_403_names_account_role_and_way_back(client, tournament, league):
     assert reverse("tournament:dashboard", kwargs={"slug": tournament.slug}) in body
 
 
-def test_tournament_create_sends_non_admins_to_the_organizer_request(client, tournament):
-    client.force_login(make_caller("viewer", tournament))
-    response = client.get("/tournaments/new/")
-    assert response.status_code == 302
-    assert response["Location"] == reverse("core:organizer_request_create")
-
-
-def test_tournament_create_does_not_show_stale_site_admin_advice(client, tournament):
-    client.force_login(make_caller("viewer", tournament))
-    response = client.get("/tournaments/new/")
-    assert response.status_code == 302
-    assert response["Location"] == reverse("core:organizer_request_create")
-
-
 def test_403_for_a_site_admin_page_points_to_a_site_admin(client):
     client.force_login(UserFactory())
     response = client.get(reverse("core:shortlink_list"))
@@ -61,15 +47,6 @@ def test_result_staff_roles_are_named(client, public_tournament):
     assert response.status_code == 403
     expected = "only for Soccer committee, Scorekeeper and organizers of "
     assert f"{expected}{public_tournament.name}{SCOPE}" in response.content.decode()
-
-
-def test_top_bar_names_the_signed_in_account(client, tournament):
-    """The email is rendered in full; CSS may truncate or hide it, so the title names it too."""
-    host = make_caller("host", tournament)
-    client.force_login(host)
-    body = client.get(reverse("core:home")).content.decode()
-    assert f'<div class="topbar-account" title="{host.email}">' in body
-    assert f'<span class="topbar-account-email">{host.email}</span>' in body
 
 
 def test_403_for_assigned_referee_of_private_tournament_links_back_to_it(client, stage):

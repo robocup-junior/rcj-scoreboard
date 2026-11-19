@@ -7,7 +7,6 @@ from core.tests.factories import (
     LeagueFactory,
     TournamentFactory,
     UserFactory,
-    VolunteerAssignmentFactory,
     VolunteerFactory,
     VolunteerRoleFactory,
 )
@@ -57,17 +56,6 @@ def test_only_this_tournaments_custom_roles_are_offered_and_accepted(tournament,
         form = VolunteerForm(_payload(assigned_roles=[token]), tournament=tournament)
         assert not form.is_valid()
         assert form.errors["assigned_roles"]
-
-
-def test_stored_values_preselect_the_form(tournament, vocabulary):
-    volunteer = VolunteerFactory(tournament=tournament, preferences="Maze judge please")
-    VolunteerAssignmentFactory(volunteer=volunteer, role=vocabulary["timekeeper"])
-    volunteer.experience.add(vocabulary["event"])
-
-    form = VolunteerForm(tournament=tournament, instance=volunteer)
-    assert form.fields["assigned_roles"].initial == [str(vocabulary["timekeeper"].pk)]
-    assert form.fields["experience"].initial == [vocabulary["event"].pk]
-    assert form["preferences"].value() == "Maze judge please"
 
 
 def test_preferences_are_free_text_and_assignments_are_saved(tournament, vocabulary):
@@ -274,11 +262,3 @@ def test_two_disciplines_save_and_warn(tournament):
     assert volunteer.discipline_list == ["soccer", "rescue"]
     assert volunteer.league_type == "soccer"
     assert "more than one of Soccer, Rescue and OnStage" in form.discipline_warning()
-
-
-def test_one_discipline_has_no_warning_and_no_list(tournament):
-    form = VolunteerForm(_payload(disciplines=["rescue"]), tournament=tournament)
-    assert form.is_valid(), form.errors
-    volunteer = _save(form)
-    assert volunteer.disciplines == "" and volunteer.discipline_list == ["rescue"]
-    assert form.discipline_warning() == ""

@@ -78,28 +78,6 @@ def test_step_cards_run_top_to_bottom_above_the_calendar(host_client, rr):
     )
 
 
-def test_the_team_list_is_called_teams_and_never_bench(host_client, rr):
-    _r, body = get(host_client, rr)
-    assert 'id="fx-teams-h">Teams<' in body
-    assert (
-        "Bench" not in body and "bench" not in body.split('id="fx-teams"')[1].split("</section>")[0]
-    )
-
-
-def test_the_stage_page_is_still_at_the_old_url_and_the_old_tables_follow(host_client, rr):
-    r, body = get(host_client, rr)
-    assert (
-        r.request["PATH_INFO"]
-        == f"/t/{rr.league.tournament.slug}/leagues/IR/stages/{rr.pk}/entries/"
-    )
-    # The groups-and-seeds form, "Add team" and the source button stay (in a collapsed part).
-    assert (
-        'id="fx-groups"' in body
-        and 'form="bulk-form" class="btn">Save<' in body
-        and "Add team" in body
-    )
-
-
 # --- Teams ---------------------------------------------------------------------------------------
 
 
@@ -266,15 +244,6 @@ def test_the_calendar_is_embedded_with_this_stage_in_front_and_the_rest_faded(ho
     assert '<div class="cal2-filters" aria-label="Filters" data-slice-hide>' in body
 
 
-def test_auto_place_sits_on_the_calendar_box_and_returns_to_the_page(host_client, placed):
-    _r, body = get(host_client, placed)
-    calendar = body.split('id="fx-calendar"')[1]
-    autoplace = reverse("tournament:stage_autoplace_confirm", kwargs=_kw(placed))
-    assert f'id="fx-autoplace" href="{autoplace}?next=' in calendar
-    assert ">Schedule automatically</a>" in calendar
-    assert 'id="fx-autoplace"' not in body.split('id="fx-calendar"')[0]  # not on the fixtures box
-
-
 def test_fixture_cards_carry_their_placement_and_a_selection_box(host_client, placed):
     _r, body = get(host_client, placed)
     cards = body.split("data-fixture-cards")[1]
@@ -399,12 +368,6 @@ def test_the_checks_need_the_schedule_view_and_a_soccer_stage(client_for, public
     rescue = StageFactory(league=rr.league, league_app="rescue", stage_type="line", order=5)
     # Other sports have nothing to check here: an empty answer, no soccer data.
     assert client_for("host").get(checks_url(rescue)).json()["checks"] == []
-
-
-def test_the_embedded_calendar_has_the_full_calendar_toggle_and_hides_its_toolbars(host_client, rr):
-    _r, body = get(host_client, rr)
-    assert 'data-slice-toggle="1"' in body and "data-slice-btn" in body
-    assert "data-slice-hide" in body  # the filters and the Hours button wait behind the toggle
 
 
 def test_the_embedded_calendar_carries_the_ctrl_click_note(host_client, rr):

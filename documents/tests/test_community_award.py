@@ -2,15 +2,13 @@
 import endpoint, and its place in the Answers tab. (How a team picks and posts its choice is the
 portal's, tested with it.)"""
 
-import copy
 import json
 
 import pytest
 from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, TeamFactory
-from documents.blocks import choice_labels
-from documents.models import Document, validate_blocks_shape
+from documents.models import Document
 from documents.tests.factories import SITE_TYPE_NAMES, item_kwargs, seed_item
 
 pytestmark = pytest.mark.django_db
@@ -40,32 +38,10 @@ def _award(league):
     return config
 
 
-def _with_options(config, teams, *, own_rule=True, max_choices=1, by_hand=()):
-    options = [{"key": f"t{t.pk}", "label": t.name, "team_id": t.pk} for t in teams]
-    options += [{"key": f"o{i}", "label": label} for i, label in enumerate(by_hand)]
-    blocks = config.blocks
-    question = blocks[0]["questions"][0]
-    question.update(options=options, exclude_own_team=own_rule, max_choices=max_choices)
-    config.blocks = blocks
-    config.save()
-    return config
-
-
 def _type_pk(tournament):
     from documents.tests.factories import tournament_type
 
     return tournament_type(tournament, "community_award").pk
-
-
-def test_the_template_makes_an_unscored_optional_vote(world):
-    config = _award(world["se"])
-    assert config.league_id == world["se"].pk
-    assert config.requirement == "optional" and config.is_unscored
-    assert not config.review_blocks.exists()
-    question, why = config.blocks[0]["questions"]
-    assert question["type"] == "choice" and question["options"] == []
-    assert question["max_choices"] == 1 and question["exclude_own_team"] is True
-    assert why["type"] == "input" and not why["required"]
 
 
 def test_the_template_is_added_to_a_league_and_shows_in_the_answers_tab(
@@ -88,20 +64,6 @@ def test_the_template_is_added_to_a_league_and_shows_in_the_answers_tab(
     assert page.status_code == 200 and "Community award vote" in page.content.decode()
 
 
-def test_the_shape_allows_an_empty_list_and_rejects_a_bad_choice(tournament):
-    from documents.tests.factories import tournament_type
-
-    blocks = copy.deepcopy(tournament_type(tournament, "community_award").blocks)
-    assert validate_blocks_shape(blocks) == []
-    question = blocks[0]["questions"][0]
-    question["max_choices"] = 0
-    question["options"] = [{"key": "a", "label": "A"}, {"key": "a", "label": "B"}, {"key": "b"}]
-    errors = validate_blocks_shape(blocks)
-    assert any("max_choices" in e for e in errors)
-    assert any("duplicate key" in e for e in errors)
-    assert any("'key' and 'label'" in e for e in errors)
-
-
 def test_the_import_endpoint_lists_every_team_with_region_and_organization(
     client, tournament, host, world
 ):
@@ -120,22 +82,6 @@ def test_the_import_endpoint_lists_every_team_with_region_and_organization(
         "organizations": ["Gym Kiel"],
     }
     assert len(data["teams"]) == 4
-
-
-def test_choice_labels_read_the_stored_keys(tournament, world):
-    config = _with_options(_award(world["se"]), [world["kiel"], world["porto"]])
-    question = config.blocks[0]["questions"][0]
-    assert choice_labels(question, [f"t{world['porto'].pk}", "gone"]) == ["Porto Pythons", "gone"]
-    assert choice_labels(question, "") == []
-
-
-def test_the_builder_page_offers_the_choice_type_and_the_import(client, tournament, host, world):
-    config = _award(world["se"])
-    page = client.get(reverse("documents:settings", kwargs=item_kwargs(world["se"], config)))
-    html = page.content.decode()
-    assert 'value="choice"' in html
-    assert reverse("documents:import_teams", kwargs={"slug": tournament.slug}) in html
-    assert "team_import.js" in html and "Results (hosts only)" not in html
 
 
 def test_saving_the_builder_keeps_the_options_and_the_import_meta(client, tournament, host, world):

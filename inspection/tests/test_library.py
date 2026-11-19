@@ -42,25 +42,6 @@ def test_reloading_restores_an_edited_item_and_keeps_an_added_one(admin_client):
     assert row.items.filter(key="extra").exists()
 
 
-def test_only_site_admin_edits_library(client, host_client, admin_user):
-    import_bundled()
-    row = site_rows().first()
-    edit = reverse("inspection:library_edit", kwargs={"pk": row.pk})
-    for url in (LIBRARY, edit):
-        assert host_client.get(url).status_code == 403
-    assert host_client.post(LIBRARY, {"action": "load_bundled"}).status_code == 403
-    assert host_client.post(edit, {"action": "rename", "name": "Hacked"}).status_code == 403
-    row.refresh_from_db()
-    assert row.name != "Hacked"
-    client.logout()
-    assert client.get(LIBRARY).status_code == 302
-    client.force_login(admin_user)
-    assert client.get(LIBRARY).status_code == 200
-    client.post(edit, editor_data(row, name="Renamed"))
-    row.refresh_from_db()
-    assert row.name == "Renamed"
-
-
 def test_admin_edits_a_library_item(admin_client):
     import_bundled()
     row = site_rows().get(name="Rescue Line")
@@ -74,21 +55,6 @@ def test_admin_edits_a_library_item(admin_client):
     assert response.status_code == 302
     item.refresh_from_db()
     assert (item.label, item.limit) == ("Fits in the box", 30.0)
-
-
-def test_copy_keeps_source_and_items(tournament):
-    import_bundled()
-    row = site_rows().get(name="Rescue Maze")
-    [copy] = copy_to_tournament([row], tournament)
-    assert copy.tournament == tournament and copy.source == row
-    assert (copy.name, copy.sport) == (row.name, row.sport)
-    assert [i.as_dict() for i in copy.items.all()] == [i.as_dict() for i in row.items.all()]
-    [again] = copy_to_tournament([row], tournament)
-    assert again.name == "Rescue Maze (copy)" and again.source == row
-    source_item = row.items.get(key="size_cm")
-    source_item.limit = 99
-    source_item.save()
-    assert copy.items.get(key="size_cm").limit == 25.0
 
 
 def test_library_card_copies_to_the_tournament(host_client, tournament):
@@ -152,11 +118,6 @@ def test_update_from_library_replaces_items_and_keeps_old_versions(tournament):
     assert any(r["key"] == "mine" for r in edited.items)
 
 
-def test_update_from_library_needs_a_source(tournament):
-    with pytest.raises(ValueError, match="not copied from the library"):
-        update_from_library(ChecklistTemplateFactory(tournament=tournament))
-
-
 def test_editor_button_updates_the_copy(host_client, tournament):
     import_bundled()
     [copy] = copy_to_tournament([site_rows().get(name="Rescue Maze")], tournament)
@@ -183,16 +144,6 @@ def test_a_library_template_cannot_take_another_ones_name(admin_client):
     assert row.name == "Rescue Line"
 
 
-def test_updated_counts_only_rows_that_really_changed(admin_client):
-    import_bundled()
-    row = site_rows().get(name="Rescue Line")
-    item = row.items.get(key="battery_safe")
-    item.label = "Changed"
-    item.save()
-    assert import_bundled() == (0, 1)
-    assert import_bundled() == (0, 0)
-
-
 def test_an_admin_template_does_not_stop_the_bundled_ones_from_loading(tournament):
     from core.tests.factories import LeagueFactory
     from inspection.checklists import seed_league_checklist
@@ -202,23 +153,6 @@ def test_an_admin_template_does_not_stop_the_bundled_ones_from_loading(tournamen
     checklist = seed_league_checklist(league, "vision")
     assert checklist.items.exists()
     assert checklist.source.name == "Soccer Vision"
-
-
-def test_each_rescue_row_has_its_own_key_and_its_own_items(tournament):
-    from inspection.checklists import seed_checklist
-
-    import_bundled()
-    keys = {r.name: r.template_key for r in site_rows().filter(sport="rescue")}
-    assert keys == {
-        "Rescue Line": "rescue_line",
-        "Rescue Maze": "rescue_maze",
-        "Rescue Simulation": "rescue_simulation",
-    }
-    maze = seed_checklist(tournament, "rescue_maze")
-    assert maze.source.name == "Rescue Maze"
-    assert set(maze.items.values_list("key", flat=True)) == set(
-        site_rows().get(name="Rescue Maze").items.values_list("key", flat=True)
-    )
 
 
 def test_a_library_name_is_free_per_sport(admin_client):

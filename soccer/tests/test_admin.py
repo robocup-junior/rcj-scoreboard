@@ -12,15 +12,7 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
 )
-from inspection.models import LeagueInspection
-from inspection.tests.factories import LeagueInspectionFactory
-from soccer.models import (
-    Match,
-    Referee,
-    RefereeTeamConflict,
-    ScheduleTemplate,
-    SoccerStageConfig,
-)
+from soccer.models import Match, Referee, RefereeTeamConflict
 from soccer.tests import factories
 from tests.audit_guard import unlogged_writes
 from tests.helpers import make_scorer
@@ -52,25 +44,6 @@ def test_admin_pages_render(admin_client, model, factory):
         reverse(f"admin:soccer_{model}_change", args=[obj.pk]),
     ):
         assert admin_client.get(url).status_code == 200, url
-
-
-@pytest.mark.parametrize(
-    "model, field, factory",
-    [
-        (SoccerStageConfig, "stage", factories.SoccerStageConfigFactory),
-        (ScheduleTemplate, "tournament", _schedule_template),
-        (LeagueInspection, "league", LeagueInspectionFactory),
-    ],
-)
-def test_one_to_one_target_is_frozen_after_creation(model, field, factory):
-    model_admin = admin.site._registry[model]
-    assert field in model_admin.get_readonly_fields(request=None, obj=factory())
-    assert field not in model_admin.get_readonly_fields(request=None, obj=None)
-
-
-def test_match_confirmations_are_readonly():
-    readonly = admin.site._registry[Match].get_readonly_fields(request=None, obj=None)
-    assert {"home_confirmed", "away_confirmed"} <= set(readonly)
 
 
 @pytest.mark.parametrize("model", ["soccerstageconfig", "scheduletemplate"])

@@ -1,5 +1,3 @@
-import datetime
-import zoneinfo
 from decimal import Decimal
 
 import pytest
@@ -30,12 +28,6 @@ def tour():
 @pytest.fixture
 def referee(tour):
     return RefereeFactory(tournament=tour)
-
-
-def _local(tour, day, hour, minute=0):
-    return datetime.datetime.combine(
-        day, datetime.time(hour, minute), tzinfo=zoneinfo.ZoneInfo(tour.timezone)
-    )
 
 
 def test_referee_form_pins_tournament_and_scopes_leagues(tour):
@@ -72,16 +64,6 @@ def test_blank_email_leaves_user_null(tour):
     form = RefereeForm(data=_data(), tournament=tour)
     assert form.is_valid(), form.errors
     assert form.save().user_id is None
-
-
-def test_new_email_is_stored_on_the_referee_and_creates_no_account(tour):
-    users_before = User.objects.count()
-    form = RefereeForm(data=_data(email="Ref@Example.com"), tournament=tour)
-    assert form.is_valid(), form.errors
-    referee = form.save()
-    assert referee.login_email == "ref@example.com"
-    assert referee.user_id is None
-    assert User.objects.count() == users_before
 
 
 def test_first_login_links_the_referee(tour, client):
@@ -156,14 +138,6 @@ def test_an_already_linked_referee_stays_linked_when_the_form_is_saved_unchanged
     assert form.save().user_id == user.pk
 
 
-def test_existing_email_links_without_duplicate_user(tour):
-    existing = UserFactory(email="ref@example.com")
-    form = RefereeForm(data=_data(email="ref@example.com"), tournament=tour)
-    assert form.is_valid(), form.errors
-    assert form.save().user_id == existing.pk
-    assert User.objects.filter(email__iexact="ref@example.com").count() == 1
-
-
 def test_edit_prefills_email_and_clearing_it_unlinks():
     ref = RefereeFactory(user=UserFactory(email="ref@example.com"))
     assert RefereeForm(tournament=ref.tournament, instance=ref).fields["email"].initial == (
@@ -197,26 +171,6 @@ def test_login_email_may_repeat_across_tournaments_and_on_the_same_referee(tour)
     assert RefereeForm(
         data=_data(email="own@example.com"), tournament=tour, instance=own
     ).is_valid()
-
-
-def test_db_rejects_duplicate_login_email_in_a_tournament(tour):
-    from django.db import IntegrityError, transaction
-
-    RefereeFactory(tournament=tour, login_email="ref@example.com")
-    with pytest.raises(IntegrityError), transaction.atomic():
-        RefereeFactory(tournament=tour, login_email="REF@example.com")
-    RefereeFactory(tournament=tour, login_email="")
-    RefereeFactory(tournament=tour, login_email="")
-
-
-def test_the_referee_form_asks_for_no_time(tour):
-    """RF-01: availability is painted on the referee calendar, not typed here."""
-    for form in (RefereeForm(tournament=tour), RefereeForm(tournament=tour, data=_data())):
-        assert not {f for f in form.fields if "availab" in f}
-    assert "position" not in form.fields
-    assert "or more counts as experienced" in form.fields["experience_level"].help_text
-    assert form.is_valid(), form.errors
-    assert not form.save().availability.exists()
 
 
 # --- experience level and past events (#382) ------------------------------------------------

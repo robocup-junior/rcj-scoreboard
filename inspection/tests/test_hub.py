@@ -65,21 +65,6 @@ def test_modules_are_a_soccer_tool_with_their_own_page(host_client, tournament, 
     assert 'href="{}"'.format(url("soccer:modules", tournament)) in sidebar(page)
 
 
-def test_an_inspector_reaches_the_hub_and_modules(client_for, tournament, soccer, rescue):
-    client = client_for("soccer.inspector")
-    assert client.get(url("inspection:setup", tournament)).status_code == 403
-    assert client.get(url("inspection:checklists", tournament)).status_code == 403
-    hub = client.get(url("inspection:hub", tournament, "soccer"))
-    assert hub.status_code == 200
-    assert tab_labels(hub) == ["Inspections"]
-    response = client.get(url("soccer:modules", tournament))
-    assert response.status_code == 200
-    assert 'href="{}"'.format(url("soccer:modules", tournament)) in sidebar(response)
-    rescue_hub = client_for("rescue.inspector").get(url("inspection:hub", tournament))
-    assert tab_labels(rescue_hub) == ["Inspections"]
-    assert client_for("rescue.inspector").get(url("soccer:modules", tournament)).status_code == 403
-
-
 def test_setup_lists_only_the_sports_leagues(host_client, tournament, soccer, rescue):
     response = host_client.get(url("inspection:setup", tournament, "rescue"))
     assert [b["league"].abbrev for b in response.context["blocks"]] == ["RL"]

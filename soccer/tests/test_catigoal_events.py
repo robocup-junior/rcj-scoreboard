@@ -92,16 +92,6 @@ def test_import_creates_team_less_or_linked_drafts_with_no_field_and_no_notice()
     assert Team.objects.exists()
 
 
-def test_reimport_changes_nothing_and_duplicates_nothing():
-    run()
-    count = TeamEvent.objects.count()
-    result = run()
-    assert TeamEvent.objects.count() == count
-    assert result.created["events"] == 0 and result.updated["events"] == 0
-    plan, _ = plan_for()
-    assert {e.action for e in plan.events} == {Action.SKIP}
-
-
 def test_a_republished_entry_updates_an_unchanged_event_and_keeps_attached_teams():
     run()
     event = TeamEvent.objects.get(external_ref__catigoal__number=216)

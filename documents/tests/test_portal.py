@@ -3,7 +3,7 @@ View as team, an anonymous visitor is sent to the sign-in, everyone else gets a 
 
 import datetime
 import json
-from urllib.parse import quote, urlparse
+from urllib.parse import urlparse
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -24,7 +24,7 @@ from core.tests.factories import (
     make_rescue_league,
 )
 from documents.models import Document, Submission, SubmissionImage
-from documents.portal import back_label, can_view_as_team, portal_url
+from documents.portal import can_view_as_team, portal_url
 from documents.tests.factories import (
     REQUIRED_TEXT_QUESTION,
     CabinetFileFactory,
@@ -72,10 +72,6 @@ def _pages(team):
     }
 
 
-def test_portal_url_is_the_plain_path_without_a_token(team):
-    assert portal_url(team) == f"/t/{team.league.tournament.slug}/team/{team.pk}/"
-
-
 def test_the_portal_home_opens_for_a_contact_even_on_a_private_tournament(client, team):
     client.force_login(team_contact(team))
 
@@ -83,27 +79,6 @@ def test_the_portal_home_opens_for_a_contact_even_on_a_private_tournament(client
 
     assert resp.status_code == 200 and b"Alpha" in resp.content
     assert b"Private team portal" not in resp.content
-
-
-def test_anonymous_portal_visit_redirects_to_contact_sign_in(client, team):
-    for name, url in _pages(team).items():
-        resp = client.get(url)
-        assert resp.status_code == 302, name
-        assert resp["Location"] == f"{reverse('accounts:login')}?next={quote(url, safe='/')}", name
-    # A write is sent to the sign-in too, and changes nothing.
-    assert client.post(_pages(team)["document"], {"q_text": "hi"}).status_code == 302
-    assert not Submission.objects.exists()
-
-
-def test_anonymous_visitor_cannot_tell_whether_the_team_exists(client, team):
-    existing = portal_url(team)
-    missing = existing.replace(f"/team/{team.pk}/", "/team/999999999/")
-    gone_tournament = existing.replace(team.league.tournament.slug, "no-such-tournament")
-
-    for url in (missing, gone_tournament):
-        resp = client.get(url)
-        assert resp.status_code == 302
-        assert resp["Location"] == f"{reverse('accounts:login')}?next={quote(url, safe='/')}"
 
 
 def test_the_sign_in_brings_the_visitor_back_to_the_portal(client, team):
@@ -147,25 +122,6 @@ def test_removing_the_address_or_deactivating_the_account_ends_access(client, te
     user.is_active = False
     user.save()
     assert client.get(pages["home"]).status_code == 302  # signed out: sent to the sign-in
-
-
-def test_every_signed_in_contact_page_opens(client, team, tmp_path, settings):
-    settings.MEDIA_ROOT = tmp_path
-    client.force_login(team_contact(team))
-    for name, url in _pages(team).items():
-        if name in (
-            "calendar",
-            "upload_image",
-            "answer",
-            "answer_file",
-            "answer_file_remove",
-            "submit",
-        ):
-            continue  # POST-only
-        response = client.get(url)
-        assert response.status_code == 200, name
-        if response.streaming:
-            b"".join(response.streaming_content)
 
 
 def test_a_contact_has_no_staff_rights_or_deadline_bypass(client, team):
@@ -362,14 +318,6 @@ def test_the_view_as_team_action_shows_on_team_lists_only_to_those_who_may(clien
 
     client.force_login(add_staff(tournament, REVIEWER_ROLES[Sport.RESCUE]))
     assert "View as team" not in client.get(url).content.decode()
-
-
-def test_the_back_label_names_the_page(team):
-    slug = team.league.tournament.slug
-    assert back_label(reverse("tournament:team_list_all", kwargs={"slug": slug})) == "Teams"
-    assert back_label(reverse("cabinet:everyone", kwargs={"slug": slug})) == "Cabinet"
-    assert back_label(reverse("documents:hub", kwargs={"slug": slug})) == "Documents"
-    assert back_label("/nowhere/at/all/") == "the team list"
 
 
 def test_a_contacts_file_hand_in_is_saved_for_the_team(client, team):

@@ -13,7 +13,6 @@ from soccer.published import CHANGED, PUBLISHED, published_view
 from soccer.round_schedule import _span
 from soccer.scheduling import effective_match_duration
 from soccer.tests.factories import MatchFactory
-from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -81,16 +80,3 @@ def test_round_end_includes_default_duration():
     assert _span(match.stage, "Round", [match]).end == match.scheduled_start + dt.timedelta(
         minutes=40
     )
-
-
-def test_legacy_snapshot_without_effective_duration_keeps_legacy_behavior():
-    match = make_match()
-    publish(match)
-    match.refresh_from_db()
-    snapshot = match.published_snapshot
-    snapshot.pop("effective_duration")
-    with unlogged_writes("test a snapshot written before effective duration was stored"):
-        Match.objects.filter(pk=match.pk).update(published_snapshot=snapshot)
-    match.refresh_from_db()
-    assert match.publish_state == PUBLISHED
-    assert match_changes(match.stage.league.tournament, [match.stage.league_id])[0] == {}

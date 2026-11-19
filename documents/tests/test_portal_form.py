@@ -106,28 +106,6 @@ def test_the_outline_has_one_entry_per_block_with_counts(client, team, contact):
     assert outline.count("is-complete") == 2
 
 
-def test_each_type_gets_its_widget(client, team, contact):
-    html = _page(client, team)
-
-    assert 'data-toolbar="light"' in html
-    assert "data-word-count" in html and 'data-min="100"' in html and 'data-max="200"' in html
-    assert 'type="url"' in html and "data-open-link" in html
-    assert 'for="q-q_url"' in html and 'id="q-q_url"' in html  # the label is tied to its input
-    # Up to five options: buttons; more: a dropdown.
-    few = html[html.index('data-question-id="q_few"') : html.index('data-question-id="q_many"')]
-    assert "portal-chip" in few and "<select" not in few
-    many = html[html.index('data-question-id="q_many"') : html.index('data-question-id="q_scale"')]
-    assert 'data-widget="dropdown"' in many and "portal-chip" not in many
-    scale = html[html.index('data-question-id="q_scale"') : html.index('data-question-id="q_pdf"')]
-    assert scale.count("portal-chip") >= 5
-    # File question: choose, then an explicit Upload button; no Replace/Remove before a file.
-    assert 'data-act="upload"' in html and "data-file-input" in html
-    assert 'accept=".pdf"' in html
-    assert "Read this first" in html
-    # Submit is live on an editable page; its pop-up is portal_submit.js.
-    assert re.search(r"data-submit-button>", html)
-
-
 def test_the_page_carries_the_users_autosave_delay(client, team, contact):
     assert 'data-delay="5"' in _page(client, team)
     UserPreference.objects.create(

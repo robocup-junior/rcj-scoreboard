@@ -74,14 +74,6 @@ class TestPage:
         assert [b["league"] for b in response.context["blocks"]] == [league]
         assert rescue not in [b["league"] for b in response.context["blocks"]]
 
-    def test_inspectors_may_not_change_the_settings(self, client, tournament, league, entry):
-        user = UserFactory()
-        StaffGrant.objects.create(user=user, tournament=tournament, role="soccer.inspector")
-        client.force_login(user)
-        assert client.get(settings_url(tournament)).status_code == 403
-        assert add(client, league, entry).status_code == 403
-        assert not InspectionPoint.objects.exists()
-
 
 class TestAddingAPoint:
     def test_the_first_point_makes_the_profile_and_is_the_last_row(

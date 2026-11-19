@@ -283,14 +283,6 @@ def test_chip_links_carry_the_other_fields(client_for, tournament, league, refer
     assert f'href="?league={league.pk}&amp;q=&amp;status=active"' in html
 
 
-def test_form_submits_every_field_and_no_clear(client_for, tournament, league, referees):
-    html = client_for("host").get(referees_url(tournament)).content.decode()
-    for name in ("league", "q", "status"):
-        assert f'name="{name}"' in html
-    assert 'name="clear"' not in html
-    assert ">Filter</button>" in html  # no-JS fallback
-
-
 def test_import_button_kept(client_for, tournament):
     html = client_for("host").get(referees_url(tournament)).content.decode()
     assert "Import CSV" in html

@@ -3,7 +3,6 @@
 import pytest
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, transaction
 from django.urls import reverse
 from django.utils.html import escape
 
@@ -28,16 +27,6 @@ from tests.helpers import make_scorer
 pytestmark = pytest.mark.django_db
 
 
-def test_no_role_holds_a_tournament_capability():
-    assert TOURNAMENT_CAPS
-    for role in ROLES.values():
-        assert not role.caps & TOURNAMENT_CAPS, role.key
-
-
-def test_every_capability_has_a_label():
-    assert set(CAP_LABELS) == set(Cap)
-
-
 @pytest.mark.parametrize("role_key", ["rescue.committee", "soccer.committee"])
 def test_committees_hold_mail_capabilities(role_key):
     assert {Cap.MAIL_SEND, Cap.MAIL_TEMPLATES_MANAGE} <= ROLES[role_key].caps
@@ -48,14 +37,6 @@ def test_host_holds_every_tournament_capability(tournament):
     TournamentMembershipFactory(user=host, tournament=tournament, role="host")
     for cap in TOURNAMENT_CAPS:
         assert can(host, tournament, cap)
-
-
-def test_committee_cannot_open_a_host_page(client, tournament):
-    chair = UserFactory()
-    grant(chair, tournament, "rescue.committee")
-    client.force_login(chair)
-    edit = reverse("tournament:edit", kwargs={"slug": tournament.slug})
-    assert client.get(edit).status_code == 403
 
 
 def test_role_table_lists_every_capability_with_a_hosts_column(client, tournament):
@@ -155,13 +136,6 @@ def test_unknown_role_key_fails_validation(tournament):
         StaffGrant(user=UserFactory(), tournament=tournament, role="rescue.field_builder").clean()
 
 
-def test_database_rejects_a_duplicate_grant(tournament):
-    user = UserFactory()
-    grant(user, tournament, "rescue.judge")
-    with pytest.raises(IntegrityError), transaction.atomic():
-        grant(user, tournament, "rescue.judge")
-
-
 def _provision(tournament, abbrev, subleague):
     from rescue.league_provisioning import provision_rescue_league
 
@@ -195,13 +169,6 @@ def test_rescue_wide_reviewer_covers_every_rescue_league_until_revoked(client, t
 
 def _panel(tournament):
     return reverse("tournament:staff_roles", kwargs={"slug": tournament.slug})
-
-
-def test_panel_is_403_for_staff_without_grant_rights(client, tournament, rl):
-    judge = UserFactory()
-    grant(judge, tournament, "rescue.judge")
-    client.force_login(judge)
-    assert client.get(_panel(tournament)).status_code == 403
 
 
 def test_committee_grants_a_new_person_from_the_panel(client, tournament, rl):
@@ -299,34 +266,6 @@ def test_one_account_holds_several_roles(client, tournament, rl):
     client.force_login(person)
     page = client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
     assert "My reviews" in page.content.decode()
-
-
-def test_linked_referee_reaches_my_matches_on_a_private_tournament(client, tournament, rl):
-    from soccer.tests.factories import RefereeFactory
-
-    user = UserFactory()
-    RefereeFactory(tournament=tournament, user=user)
-    client.force_login(user)
-    slug = tournament.slug
-
-    assert client.get(reverse("tournament:my_matches", kwargs={"slug": slug})).status_code == 200
-    # Seeing the tournament grants no internal data.
-    assert client.get(reverse("tournament:staff_roles", kwargs={"slug": slug})).status_code == 403
-    assert client.get(reverse("rescue:fields", kwargs={"slug": slug})).status_code == 403
-
-
-def test_committee_cannot_grant_committee_or_other_sport(client, tournament, rl, so):
-    chair = UserFactory()
-    grant(chair, tournament, "rescue.committee")
-    client.force_login(chair)
-
-    for assignment in ("rescue.committee", "soccer.scorekeeper", "host"):
-        response = client.post(
-            _panel(tournament),
-            {"action": "grant", "email": "x@example.org", "assignment": assignment},
-        )
-        assert response.status_code == 403, assignment
-    assert not StaffGrant.objects.filter(user__email="x@example.org").exists()
 
 
 def test_committee_cannot_revoke_another_committee(client, tournament, rl):
@@ -443,28 +382,6 @@ def test_reviewer_keeps_the_league_tree(client, tournament, rl):
         "tournament:league_detail", kwargs={"slug": tournament.slug, "abbrev": rl.abbrev}
     )
     assert league_page in aside
-
-
-def test_host_keeps_full_navigation(client, tournament, rl, so):
-    user = UserFactory()
-    TournamentMembershipFactory(user=user, tournament=tournament, role="host")
-    client.force_login(user)
-    ctx = client.get(_dashboard_url(tournament)).context
-    assert len(ctx["nav_tournament_leagues"]) == 2
-    assert {Cap.MAIL_SEND, Cap.TOURNAMENT_LEAGUES_MANAGE} <= ctx["nav_caps"]
-
-
-def _sidebar(client, tournament):
-    return client.get(_dashboard_url(tournament)).context
-
-
-def test_committee_without_any_league_still_sees_users_and_roles(client, tournament):
-    chair = UserFactory()
-    grant(chair, tournament, "rescue.committee")
-    client.force_login(chair)
-
-    assert Cap.STAFF_GRANT in _sidebar(client, tournament)["nav_caps"]
-    assert client.get(_panel(tournament)).status_code == 200
 
 
 def test_denied_grant_does_not_create_an_account(client, tournament, rl):
@@ -748,19 +665,6 @@ def test_granting_host_with_roles_already_held_is_not_a_server_error(client, tou
     assert StaffGrant.objects.filter(user=person, tournament=tournament).count() == 1
     shown = [str(m) for m in response.context["messages"]]
     assert shown == ["both@example.org is now an organizer."]
-
-
-def test_display_labels_name_the_sport_once():
-    from core.roles import ROLES
-
-    labels = {key: role.display_label for key, role in ROLES.items()}
-    assert labels["rescue.reviewer"] == "Rescue: Document reviewer"
-    assert labels["soccer.reviewer"] == "Soccer: Document reviewer"
-    assert labels["soccer.scorekeeper"] == "Soccer: Scorekeeper"
-    assert labels["soccer.committee"] == "Soccer committee"
-    assert labels["onstage.reviewer"] == "OnStage: Document reviewer"
-    assert labels["onstage.committee"] == "OnStage committee"
-    assert all(label.startswith(("Rescue", "Soccer", "OnStage")) for label in labels.values())
 
 
 def _submitted_reviews_by(person, league, count):

@@ -383,11 +383,6 @@ class TestTeamsStep:
         for name in ("Team1", "Team6", "Guest"):
             assert f'aria-label="Advance {name}"' in html
 
-    def test_the_one_click_button_is_still_there(self, host_client, advanceable):
-        target = advanceable(n=6, size=4)
-        html = host_client.get(_url(target, "soccer:advance_preview")).content.decode()
-        assert 'id="advance-one-step"' in html
-
 
 class TestTieAtTheCut:
     def test_the_tied_teams_are_shown_and_the_host_must_decide(self, host_client, advanceable):

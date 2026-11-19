@@ -41,12 +41,3 @@ def test_first_click_direction_then_flip():
     assert run_js("T.nextState(null, 0, 'text')") == {"col": 0, "dir": "asc"}
     assert run_js("T.nextState({col:2,dir:'desc'}, 2, 'number')") == {"col": 2, "dir": "asc"}
     assert run_js("T.nextState({col:2,dir:'asc'}, 0, 'text')") == {"col": 0, "dir": "asc"}
-
-
-def test_header_cells_without_a_button():
-    def th(sort_attr, control):
-        return f"{{getAttribute: () => {sort_attr}, querySelector: () => {control}}}"
-
-    assert run_js(f"T.sortable({th('null', 'null')})") is True
-    assert run_js(f"T.sortable({th(json.dumps('none'), 'null')})") is False
-    assert run_js(f"T.sortable({th('null', '({})')})") is False

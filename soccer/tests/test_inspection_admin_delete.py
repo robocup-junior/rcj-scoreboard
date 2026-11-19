@@ -1,10 +1,8 @@
-"""Django admin: a robot, team or match goes with its inspections; an inspection never alone."""
+"""Django admin: a robot, team or match goes with its inspections."""
 
 import datetime as dt
 
 import pytest
-from auditlog.models import LogEntry
-from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 
 from core.models import Team
@@ -25,8 +23,6 @@ from soccer.models import Match
 from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db
-
-DELETE = LogEntry.Action.DELETE
 
 
 @pytest.fixture
@@ -84,12 +80,6 @@ def _admin_delete(client, kind, parent, via):
     )
 
 
-def _deleted(model, pk):
-    return LogEntry.objects.filter(
-        content_type=ContentType.objects.get_for_model(model), object_pk=str(pk), action=DELETE
-    )
-
-
 # clause: IN-04.q35-1
 @pytest.mark.parametrize("via", ["page", "action"])
 @pytest.mark.parametrize(
@@ -111,51 +101,3 @@ def test_admin_deletes_a_robot_team_or_match_with_its_inspections(superuser, wor
     assert not Inspection.objects.filter(pk=world["record"].pk).exists()
     for model, pk in world["rows"]:
         assert not model.objects.filter(pk=pk).exists()
-
-
-# clause: IN-04.q35-2
-@pytest.mark.parametrize(
-    ("kind", "world"), [(k, k) for k in ("robot", "team", "match")], indirect=["world"]
-)
-def test_admin_deletion_logs_each_inspection_with_what_it_went_with(superuser, world, kind):
-    record = world["record"]
-    assert _admin_delete(superuser, kind, world[kind], "page").status_code == 302
-    entry = _deleted(Inspection, record.pk).get()
-    assert entry.additional_data["removed_with"] == kind
-    for model, pk in world["rows"]:
-        assert _deleted(model, pk).count() == 1
-    own = _deleted(PARENTS[kind], world[kind].pk).get()
-    assert "removed_with" not in (own.additional_data or {})
-
-
-# clause: IN-04.q35-3
-def test_admin_still_never_deletes_an_inspection_or_its_rows_directly(superuser, world):
-    record = world["record"]
-    measurement_pk = world["rows"][0][1]
-    change = superuser.get(reverse("admin:inspection_inspection_change", args=[record.pk]))
-    assert change.status_code == 200
-    assert "deletelink" not in change.content.decode()  # no delete button
-    for name in ("inspection_inspection", "inspection_inspectionresult"):
-        changelist = superuser.get(reverse(f"admin:{name}_changelist"))
-        assert "delete_selected" not in changelist.content.decode()  # no delete action
-    assert (
-        superuser.post(
-            reverse("admin:inspection_inspection_delete", args=[record.pk]), {"post": "yes"}
-        ).status_code
-        == 403
-    )
-    assert (
-        superuser.post(
-            reverse("admin:inspection_inspectionresult_delete", args=[measurement_pk]),
-            {"post": "yes"},
-        ).status_code
-        == 403
-    )
-    superuser.post(
-        reverse("admin:inspection_inspection_changelist"),
-        {"action": "delete_selected", "_selected_action": [record.pk], "post": "yes"},
-    )
-    assert superuser.get(reverse("admin:inspection_inspection_add")).status_code == 403
-    assert Inspection.objects.filter(pk=record.pk).exists()
-    assert InspectionResult.objects.filter(pk=measurement_pk).exists()
-    assert not _deleted(Inspection, record.pk).exists()

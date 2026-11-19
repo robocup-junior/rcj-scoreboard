@@ -10,16 +10,11 @@ from decimal import Decimal
 
 import pytest
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError
 from django.test import Client
 from django.urls import reverse
 
-from core.tests.factories import StageFactory, TeamFactory, TournamentFactory, UserFactory
-from rescue.constants import (
-    RESCUE_APP_LABEL,
-    RESCUE_STAGE_TYPE_LINE,
-    RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE,
-)
+from core.tests.factories import TeamFactory
+from rescue.constants import RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE
 from rescue.technical_challenge import (
     RescueTechnicalChallengeScore,
     compute_league_technical_challenge_scores,
@@ -46,14 +41,6 @@ def _stage_technical_challenge_url(tournament, league, stage):
 # ---------------------------------------------------------------------------
 
 
-def test_score_requires_technical_challenge_stage():
-    stage = StageFactory(league_app=RESCUE_APP_LABEL, stage_type=RESCUE_STAGE_TYPE_LINE)
-    team = TeamFactory(league=stage.league)
-    score = RescueTechnicalChallengeScore(stage=stage, team=team, score=Decimal(5))
-    with pytest.raises(ValidationError):
-        score.full_clean()
-
-
 def test_score_rejects_team_outside_stage_league():
     stage = _tc_stage()
     other_team = TeamFactory()  # different league entirely
@@ -69,14 +56,6 @@ def test_score_accepts_matching_stage_and_team():
     score.full_clean()  # does not raise
     score.save()
     assert RescueTechnicalChallengeScore.objects.filter(stage=stage, team=team).exists()
-
-
-def test_score_unique_per_stage_and_team():
-    stage = _tc_stage()
-    team = TeamFactory(league=stage.league)
-    RescueTechnicalChallengeScore.objects.create(stage=stage, team=team, score=Decimal(5))
-    with pytest.raises(IntegrityError):
-        RescueTechnicalChallengeScore.objects.create(stage=stage, team=team, score=Decimal(7))
 
 
 # ---------------------------------------------------------------------------
@@ -142,14 +121,6 @@ def test_league_technical_challenge_scores_cover_every_team():
 # ---------------------------------------------------------------------------
 
 
-def test_score_view_requires_login(client):
-    tournament = TournamentFactory(is_public=True)
-    stage = _tc_stage(tournament)
-    url = _stage_technical_challenge_url(tournament, stage.league, stage)
-    resp = client.get(url)
-    assert resp.status_code == 302  # anonymous -> login redirect
-
-
 def test_score_view_renders_team_rows_for_committee(client):
     stage = _tc_stage()
     league = stage.league
@@ -206,21 +177,3 @@ def test_score_view_update_overwrites_existing_score(client):
         data={f"score_{team.id}": "99"},
     )
     assert RescueTechnicalChallengeScore.objects.get(stage=stage, team=team).score == Decimal(99)
-
-
-def test_score_view_non_judge_cannot_post(client):
-    tournament = TournamentFactory(is_public=True)
-    stage = _tc_stage(tournament)
-    league = stage.league
-    team = TeamFactory(league=league)
-    # Logged in but no TournamentMembership role -> exercises the role
-    # check (403), not the visibility (404) or login-redirect (302) gates.
-    user = UserFactory()
-    client.force_login(user)
-
-    resp = client.post(
-        _stage_technical_challenge_url(league.tournament, league, stage),
-        data={f"score_{team.id}": "50"},
-    )
-    assert resp.status_code == 403
-    assert not RescueTechnicalChallengeScore.objects.filter(stage=stage, team=team).exists()

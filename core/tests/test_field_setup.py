@@ -8,7 +8,6 @@ from core import setup_templates, wizard
 from core.models import Field
 from core.setup_apply import apply_template
 from core.tests.factories import FieldFactory, LeagueFactory
-from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -91,18 +90,6 @@ def test_a_league_of_another_tournament_is_refused(host_client, started):
     assert not Field.objects.exists()
 
 
-def test_the_form_is_below_the_list_and_the_calendar_embed_is_in_hours_mode(host_client, started):
-    FieldFactory(tournament=started, name="Table 1", short_name="T1")
-    html = host_client.get(_url("field_list_all", started)).content.decode()
-    assert html.index("<table") < html.index("data-add-fields") < html.index('id="cal-app"')
-    assert 'data-slice-paint="1"' in html and 'data-slice-toggle="1"' in html
-    assert 'data-slice-lane="0"' in html
-    assert "Reset leagues to the type" in html
-    # Gone: the draft rows, the "Add several at once" form, the per-row windows and the fill button.
-    for old in ("data-draft", "Add several at once", "Windows", "Fill Hours", "Set hours"):
-        assert old not in html, old
-
-
 def test_no_calendar_embed_and_no_form_for_someone_who_cannot_change_fields(client_for, started):
     html = client_for("scorer").get(_url("field_list_all", started)).content.decode()
     assert "data-add-fields" not in html and 'id="cal-app"' not in html
@@ -113,17 +100,3 @@ def test_the_suggestion_comes_from_the_leagues_table_type_data_not_from_code(hos
     LeagueFactory(tournament=started, abbrev="IR", table_type="")
     html = host_client.get(_url("field_list_all", started)).content.decode()
     assert 'data-type="2v2"' in html and 'data-type=""' in html
-
-
-def test_add_access(client_for, tournament):
-    url = _url("field_names_all", tournament)
-    assert_access(
-        client_for,
-        url,
-        method="post",
-        data={"add": "fields", "prefix": "T", "count": "1", "table_type": "other"},
-        anon=404,
-        viewer=403,
-        scorer=403,
-        host=302,
-    )

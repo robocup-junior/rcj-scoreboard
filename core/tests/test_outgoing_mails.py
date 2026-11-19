@@ -14,13 +14,7 @@ from core.mail_models import Mailing
 from core.models import NotificationSettings, NotifiedItemState, OutboundEmail
 from core.notifications import optin as optins
 from core.notifications.planner import plan_tournament
-from core.tests.factories import (
-    LeagueFactory,
-    StageFactory,
-    TeamFactory,
-    TournamentFactory,
-    UserFactory,
-)
+from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
 from core.tests.test_notifications_planner import raw, set_rule
 from soccer.models import Match
 from soccer.tests.factories import FieldFactory, MatchFactory
@@ -246,18 +240,6 @@ def test_a_committee_cannot_act_on_another_sports_row(client, world):
     assert row.status == "queued"
 
 
-def test_a_viewer_is_refused_and_the_old_addresses_redirect(client, world):
-    slug = world.tournament.slug
-    for name in ("mail_sent_log", "notification_log"):
-        url = reverse(f"tournament:{name}", kwargs={"slug": slug})
-        response = client.get(url + "?q=abc")
-        assert response.status_code == 302 and response["Location"] == world.url + "?q=abc"
-    client.force_login(make_caller("viewer", world.tournament))
-    assert client.get(world.url).status_code == 403
-    assert client.get(world.act).status_code == 403
-    assert UserFactory  # (factory import kept for readability of the module)
-
-
 @override_settings(MAIL_TEST_MODE=True)
 def test_the_test_mode_banner(world):
     assert "test-mode-banner" in html(world)
@@ -275,15 +257,6 @@ def test_a_row_with_two_mail_types_is_found_by_either_filter(world):
     assert "both@example.test" in html(world, type="change")
     assert "both@example.test" in html(world, type="reminder")
     assert "both@example.test" not in html(world, type="welcome")
-
-
-def test_a_row_without_types_gets_its_kind_as_the_first_type(world):
-    row = stored(world, to_email="one@example.test", kind="welcome")
-    row.refresh_from_db()
-    assert row.types == ["welcome"]
-    assert "one@example.test" in html(world, type="welcome")
-    assert OutboundEmail.objects.filter(types__has_tag="welcome", pk=row.pk).exists()
-    assert not OutboundEmail.objects.filter(types__has_tag="welc", pk=row.pk).exists()
 
 
 def test_a_reminder_that_also_tells_about_a_change_has_both_types(world):
@@ -322,14 +295,6 @@ def test_rewrite_links_to_this_server_on_waiting_rows_after_the_confirmation(wor
     assert row.click_map["k"] == "http://testserver/t/x/"
     assert old in sent.html_body  # mail that went out is history
     assert LogEntry.objects.filter(object_pk=str(row.pk), actor=world.host).exists()
-
-
-@override_settings(MAIL_TEST_MODE=True)
-def test_the_test_mode_strip_has_the_rewrite_button_for_those_who_may_send_mail(world):
-    page = world.client.get(
-        reverse("tournament:dashboard", kwargs={"slug": world.tournament.slug})
-    ).content.decode()
-    assert "rewrite-links-strip" not in page  # button moved to the backlog (RUL-26)
 
 
 # --- Drafts (P-N12b) -----------------------------------------------------------------------------
@@ -413,16 +378,6 @@ def test_a_committee_sees_and_deletes_only_its_own_drafts(client, world):
         )
     )
     assert not Mailing.objects.filter(pk=own.pk).exists()
-
-
-def test_the_filters_are_pick_list_popovers(world):
-    page = html(world)
-    for field in ("team", "league", "category", "type", "status"):
-        assert f'id="f-{field}"' in page and f'name="{field}"' in page
-    assert "data-picklist" in page
-    # Teams are grouped under their league.
-    assert world.home.name in page and world.league.name in page
-    assert "<select" not in page.split('id="outgoing-filters"', 1)[1].split("</form>", 1)[0]
 
 
 def test_each_filter_takes_several_values(world):

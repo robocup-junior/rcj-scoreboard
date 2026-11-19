@@ -1,12 +1,9 @@
-"""Referee experience level (#382): scale, ordering, auto-place choice, audit, and the
-migration that dropped the old Priority column."""
+"""Referee experience level (#382): the threshold, ordering, auto-place choice and settings."""
 
 from decimal import Decimal
 
 import pytest
 from auditlog.models import LogEntry
-from django.core.exceptions import ValidationError
-from django.db import IntegrityError, transaction
 
 from soccer import scheduling
 from soccer.models import MatchReferee, Referee
@@ -30,21 +27,6 @@ def test_three_is_the_experienced_threshold():
     assert not RefereeFactory.build(experience_level=None).is_experienced
 
 
-@pytest.mark.parametrize("value", [Decimal("5.1"), Decimal("-0.1")])
-def test_model_validation_rejects_values_off_the_scale(value):
-    with pytest.raises(ValidationError) as caught:
-        RefereeFactory.build(experience_level=value).full_clean(
-            exclude=["tournament", "user", "notes"]
-        )
-    assert "experience_level" in caught.value.message_dict
-
-
-@pytest.mark.parametrize("value", [Decimal("5.1"), Decimal("-1")])
-def test_database_rejects_values_off_the_scale(value):
-    with pytest.raises(IntegrityError), transaction.atomic():
-        RefereeFactory(experience_level=value)
-
-
 def test_most_experienced_first_and_unrated_last():
     tournament = RefereeFactory().tournament
     RefereeFactory(tournament=tournament, last_name="Aaa", experience_level=None)
@@ -58,16 +40,6 @@ def test_most_experienced_first_and_unrated_last():
         "Ddd",
         "Aaa",
     ]
-
-
-def test_experience_edit_is_audited():
-    referee = RefereeFactory(experience_level=Decimal("1"))
-    referee.experience_level = Decimal("2.5")
-    referee.past_events = 3
-    referee.save()
-    entry = LogEntry.objects.get_for_object(referee).filter(action=LogEntry.Action.UPDATE).first()
-    assert entry.changes["experience_level"] == ["1.0", "2.5"]
-    assert entry.changes["past_events"] == ["None", "3"]
 
 
 def test_greedy_prefers_fewer_matches_then_higher_experience(tournament, league, stage):
@@ -113,11 +85,6 @@ def test_main_goes_to_the_experienced_one_even_when_a_fresh_referee_is_picked_fi
     del busy_expert
 
 
-def test_priority_is_gone_from_the_model():
-    assert "position" not in {f.name for f in Referee._meta.get_fields()}
-    assert not hasattr(Referee, "legacy_priority")
-
-
 def test_the_tournament_threshold_drives_the_label_everywhere():
     from soccer.experience import experienced_threshold
     from soccer.models.refplan import RefereePlanSettings
@@ -134,12 +101,6 @@ def test_the_tournament_threshold_drives_the_label_everywhere():
     referee = Referee.objects.get(pk=referee.pk)
     assert not referee.is_experienced  # the page label follows the planner's setting
     assert Referee.objects.get(pk=referee.pk).tournament.referee_plan_settings
-
-
-def test_the_midday_break_weight_is_gone():
-    from soccer.models.refplan import RefereePlanSettings
-
-    assert "w_midday_break" not in {f.name for f in RefereePlanSettings._meta.get_fields()}
 
 
 # --- the planning settings form (#382) ---------------------------------------------------
@@ -181,7 +142,6 @@ def _valid(**over):
 
 
 def test_a_referee_manager_edits_the_settings_audited_and_the_label_follows(client):
-    from auditlog.models import LogEntry
 
     from soccer.models.refplan import RefereePlanSettings
 

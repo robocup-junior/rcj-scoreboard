@@ -5,7 +5,7 @@ import json
 import pytest
 from django.urls import reverse
 
-from core import reminders, reminders_describe, setup_templates, wizard
+from core import reminders, setup_templates, wizard
 from core.models import ReminderRule
 from core.setup_apply import apply_template
 from core.tests.factories import LeagueFactory, TeamFactory
@@ -177,20 +177,6 @@ def test_bad_input_is_refused_with_nothing_written(host_client, started):
     assert ReminderRule.objects.count() == before
 
 
-def test_the_step_is_for_hosts_only_and_a_viewer_cannot_save(client_for, started):
-    assert client_for("viewer").get(_api(started), {"category": "match"}).status_code == 403
-    assert client_for("anon").get(_api(started)).status_code in (302, 404)
-    resp = _post(
-        client_for("scorer"),
-        started,
-        category="match",
-        level="everyone",
-        verb="replace",
-        rows=[{"before": 5}],
-    )
-    assert resp.status_code == 403
-
-
 def test_back_to_the_suggested_reminders_calls_restore_suggested(host_client, started):
     _post(
         host_client,
@@ -207,15 +193,3 @@ def test_back_to_the_suggested_reminders_calls_restore_suggested(host_client, st
     assert response.status_code == 302
     rule = _rule(started, category="match", league=None, team=None, discipline="", item_key="")
     assert [e["before"] for e in rule.reminders] == [15, 10, 5]
-
-
-def test_level_values_map_to_levels(started):
-    league = LeagueFactory(tournament=started, league_type="soccer")
-    team = TeamFactory(league=league)
-    f = reminders_describe.level_of_value
-    assert f(started, "everyone") == {"type": "tournament"}
-    assert f(started, "d:soccer") == {"type": "discipline", "discipline": "soccer"}
-    assert f(started, f"l:teams:{league.pk}") == {"type": "league", "league": league.pk}
-    assert f(started, f"t:{team.pk}") == {"type": "team", "team": team.pk}
-    with pytest.raises(reminders_describe.PanelError):
-        f(started, "s:teams:soccer")

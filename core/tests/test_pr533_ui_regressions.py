@@ -196,59 +196,6 @@ def test_plain_match_fallback_does_not_cross_tournament(client, world):
     assert match.visibility == "internal"
 
 
-def test_calendar_publish_scope_uses_prefetched_rows_without_per_event_queries(world):
-    from unittest.mock import patch
-
-    from django.db import connection
-    from django.test.utils import CaptureQueriesContext
-
-    from core.calendar_page import CalendarData
-    from core.roles import Cap
-    from core.team_events import event_league_ids
-
-    for _ in range(4):
-        base.make(world, published=False)
-
-    class Staff:
-        def caps(self, league=None):
-            return {Cap.SCHEDULE_VIEW, Cap.SCHEDULE_EDIT} if league else set()
-
-    data = CalendarData(world.tournament, Staff())
-    data.all_leagues = [world.league]
-    data.visible = data.all_leagues
-    data.visible_ids = {world.league.pk}
-    data._fields_raw = []
-    calls = []
-
-    def measured(*args, **kwargs):
-        with CaptureQueriesContext(connection) as queries:
-            result = event_league_ids(*args, **kwargs)
-        calls.append(len(queries))
-        return result
-
-    with patch("core.calendar_page.event_league_ids", side_effect=measured):
-        result = data.events()
-    assert len(result) == 4
-    assert len(calls) == 4
-    assert calls == [0, 0, 0, 0]
-
-
-def test_cached_publish_scope_keeps_people_only_distinct_from_everyone(world):
-    from core.team_events import event_league_ids, scope_league_ids
-
-    event = base.make(world, published=False)
-    event.teams.clear()
-    event.audience = {"people": {"referees": [123]}}
-    event.save()
-    leagues = [world.league]
-    assert scope_league_ids(event, leagues) is None
-    assert event_league_ids(event) == set()
-    assert event_league_ids(event, leagues=leagues, team_league_ids=set()) == set()
-    event.audience = {"everyone": True}
-    assert event_league_ids(event) == {world.league.pk}
-    assert event_league_ids(event, leagues=leagues, team_league_ids=set()) == {world.league.pk}
-
-
 def test_cancelled_drafts_cannot_be_published_but_published_cancellations_can(host_client, world):
     from tests.helpers import publish_items
 
@@ -306,10 +253,6 @@ def test_command_state_preserves_accurate_discard_after_cancel_and_reinstate(hos
         event.refresh_from_db()
 
 
-def test_item_controller_applies_server_status_after_each_command():
-    run_node(Path(__file__).parent / "js/calendar_item_status.cjs")
-
-
 def test_committee_cannot_publish_a_cancelled_draft(client, world):
     from tests.helpers import publish_items
 
@@ -353,23 +296,3 @@ def test_cancelled_draft_in_mixed_publish_refuses_all_items(host_client, world, 
     draft.refresh_from_db()
     assert match.visibility == "internal"
     assert draft.published_at is None
-
-
-def test_cancelled_marker_is_correct_on_page_and_command_updates(host_client, world):
-    event = base.make(world, published=False)
-    edit = url(world.tournament, "team_event_edit", pk=event.pk)
-    html = host_client.get(edit).content.decode()
-    assert "<span data-status-cancelled hidden>" in html
-    for verb, marker in (
-        ("team_event_cancel", "<span data-status-cancelled>"),
-        ("team_event_reinstate", "<span data-status-cancelled hidden>"),
-    ):
-        response = host_client.post(
-            url(world.tournament, verb, pk=event.pk),
-            json.dumps({"token": event.updated_at.isoformat()}),
-            content_type="application/json",
-        )
-        assert response.status_code == 200
-        assert marker in response.json()["state"]["status_html"]
-        event.refresh_from_db()
-        assert marker in host_client.get(edit).content.decode()

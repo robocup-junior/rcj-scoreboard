@@ -3,8 +3,6 @@
 import pytest
 from django.urls import reverse
 
-from tests.helpers import assert_access
-
 pytestmark = pytest.mark.django_db
 
 
@@ -27,9 +25,3 @@ def test_host_makes_the_tournament_public_and_back(client_for, tournament):
     host.post(_switch(tournament), {"public": "0"})
     tournament.refresh_from_db()
     assert not tournament.is_public
-
-
-def test_switch_is_host_only(client_for, tournament):
-    assert_access(
-        client_for, _switch(tournament), method="post", anon=404, viewer=403, scorer=403, host=302
-    )

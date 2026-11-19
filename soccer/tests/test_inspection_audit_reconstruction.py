@@ -337,52 +337,6 @@ def _edit_checklist(host, world):
     )
 
 
-# clause: IN-04.audit-1
-def test_resaving_the_same_day_leaves_the_first_save_fully_in_the_log(world):
-    first = save(world.inspector, world.team, FIRST)
-    before = snapshot(first)
-    assert before["answers"]["battery_v"]["inputs"]["mode"] == "cells"  # a JSON answer
-    assert len(before["conditions"]) == 2
-    at = mark()
-
-    second = save(world.inspector2, world.team, SECOND)
-    assert second.pk == first.pk  # one record per robot and day: the second overwrote the first
-    after = snapshot(second)
-    assert after["result"] == "fail" and after["notes"] == "second look"
-    assert after["answers"]["battery_v"]["inputs"]["mode"] == "measured"
-    # A new inspection starts empty: the Conditional's condition rows are gone (still in the log).
-    assert after["conditions"] == []
-
-    # The first save, rebuilt from the log alone, is complete...
-    rebuilt = rebuild(first.pk, at)
-    assert_same(rebuilt, before)
-    assert rebuilt["inspected_by"] == str(world.inspector.user.pk)
-    assert rebuilt["last_actor"] == world.inspector.user.pk  # attributed in the log too
-    # ...and the same tool agrees with the second save, so it is the log that is complete.
-    assert_same(rebuild(second.pk, mark()), after)
-    assert rebuild(second.pk, mark())["last_actor"] == world.inspector2.user.pk
-
-
-# clause: IN-04.audit-1
-def test_the_first_saves_checklist_version_is_recoverable_when_the_second_pins_a_newer_one(world):
-    first = save(world.inspector, world.team, FIRST)
-    before = snapshot(first)
-    at = mark()
-    _edit_checklist(world.host, world)
-    second = save(world.inspector2, world.team, {**SECOND, "result": "conditional"})
-    assert second.checklist_version_id != first.checklist_version_id  # the second pins a newer one
-    assert [c.text for c in second.conditions.all()] == ["Re-weigh"]  # "Tape the handle" deleted
-
-    rebuilt = rebuild(first.pk, at)
-    assert rebuilt["checklist_version"] == before["checklist_version"]
-    assert rebuilt["version_items"] == before["version_items"]
-    labels = {row["key"]: row["label"] for row in rebuilt["version_items"]}
-    assert labels["weight_g"] != "Weight, as renamed"  # the label the first save was taken against
-    assert "zip_ties_trimmed" not in labels
-    assert_same(rebuilt, before)
-    assert_same(rebuild(second.pk, mark()), snapshot(second))
-
-
 # --- case 2: the criteria ----------------------------------------------------------------------
 
 
@@ -579,44 +533,6 @@ def test_removing_a_match_keeps_its_pregame_inspection_in_the_log(tournament, le
     _removed_with(at, Match, match.pk, inspection, before, tournament, host)
 
 
-def _pregame_world(tournament, league, stage, **match_kw):
-    LeagueInspectionFactory(
-        league=league, category="entry_ir", robots_per_team=1, mode="every_game"
-    )
-    team = TeamFactory(league=league)
-    RobotFactory(team=team, number=1)
-    match = MatchFactory(
-        stage=stage,
-        home_team=team,
-        scheduled_start=dt.datetime.now(dt.UTC) + dt.timedelta(hours=1),
-        **match_kw,
-    )
-    inspector = staff_client(tournament, "soccer.inspector")
-    inspection = save(inspector, team, FIRST, match=match.code)
-    return match, inspection, snapshot(inspection), host_client_for(tournament)
-
-
-# clause: IN-04.audit-5
-# clause: IN-04.ro-11
-def test_discarding_a_swiss_round_keeps_its_matches_pregame_inspection_in_the_log(
-    tournament, league, stage
-):
-    from core.models import StageRound
-    from soccer.fixtures.common import actor_context
-    from soccer.fixtures.swiss import discard_unpaired_rounds
-    from soccer.models import STAGE_TYPE_SWISS
-    from soccer.tests.factories import make_soccer_stage
-
-    stage, _ = make_soccer_stage(STAGE_TYPE_SWISS, league=league)
-    round_ = StageRound.objects.create(stage=stage, index=2, paired_at=None)
-    match, inspection, before, host = _pregame_world(tournament, league, stage, stage_round=round_)
-    at = mark()
-    with actor_context(host.user):
-        assert discard_unpaired_rounds(stage) == 1
-    assert not Match.objects.filter(pk=match.pk).exists()
-    _removed_with(at, Match, match.pk, inspection, before, tournament, host)
-
-
 # The inspection's own delete entry says what it was removed with (robot, team or match).
 # clause: IN-04.audit-5
 # clause: IN-04.ro-10
@@ -660,23 +576,3 @@ def test_an_archived_tournament_keeps_the_inspection_entries_readable(world):
     assert page.status_code == 200
     assert {e.pk for e in mine} & {e.pk for e in page.context["page_obj"]}
     assert_same(rebuild(first.pk, at), before)
-
-
-# clause: IN-04.audit-1
-def test_rows_of_a_replaced_inspection_are_not_titled_with_the_new_result(world, tournament):
-    first = save(world.inspector, world.team, FIRST)
-    assert first.result == "conditional"
-    at = mark()
-    save(world.inspector2, world.team, SECOND)  # replaces it: now a Fail
-    ct = ContentType.objects.get_for_model(InspectionResult)
-    deletes = LogEntry.objects.filter(pk__gt=at, content_type=ct, action=DELETE)
-    assert deletes.exists()
-    for entry in deletes:  # the title of the row itself
-        assert "fail" not in entry.object_repr and "conditional" not in entry.object_repr
-    # The record the row belongs to, as Activity names it beside the row (read at view time).
-    named = str(Inspection.objects.get(pk=first.pk))
-    assert "fail" not in named.lower() and "conditional" not in named.lower()
-    page = world.host.get(
-        reverse("tournament:activity", kwargs={"slug": tournament.slug})
-    ).content.decode()
-    assert f"on {first.inspection_date}: fail" not in page

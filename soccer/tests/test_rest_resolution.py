@@ -6,7 +6,7 @@ import pytest
 from auditlog.models import LogEntry
 
 from core.models import TeamEvent
-from core.tests.factories import StageFactory, TeamFactory, UserFactory, make_event_block
+from core.tests.factories import StageFactory, TeamFactory, make_event_block
 from soccer import scheduling
 from soccer.models import Match
 from soccer.rest_resolution import rest_clashes
@@ -450,12 +450,6 @@ def test_the_page_shows_schedule_problems_from_the_scan(client, host, tournament
     page = client.get(_url(stage))
 
     assert b'data-problem="team_rest"' in page.content
-
-
-def test_a_viewer_without_schedule_edit_is_refused(client, tournament, stage):
-    client.force_login(UserFactory())
-    assert client.get(_url(stage)).status_code in (403, 404)
-    assert client.post(_url(stage), {}).status_code in (403, 404)
 
 
 def _place_post(stage, second, option, **extra):

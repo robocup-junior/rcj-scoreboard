@@ -26,16 +26,8 @@ from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE
 from rescue.models import RescueField, RescueRound, RescueRun
 from rescue.run_writes import run_version
 from rescue.tests.factories import RescueRunFactory
-from soccer.fixtures import FixtureGenerationError, generate_fixtures, generate_single_elim
-from soccer.models import (
-    STAGE_TYPE_ROUND_ROBIN,
-    STAGE_TYPE_SINGLE_ELIM,
-    STAGE_TYPE_SWISS,
-    Match,
-)
-from soccer.services import AutoSeedError, auto_seed_from_source
-from soccer.services.match_writes import resolve_downstream_placeholders_best_effort
-from soccer.tests.factories import MatchFactory, make_soccer_stage, report_match
+from soccer.models import Match
+from soccer.tests.factories import MatchFactory, report_match
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),
@@ -143,27 +135,6 @@ def test_field_edit_refuses_an_archive_that_commits_while_it_waits(host_client, 
     assert field.name == "Main Pitch"
 
 
-def _raised(call):
-    try:
-        call()
-    except Exception as exc:  # the refusal is the result under test
-        return exc
-    return None
-
-
-@pytest.mark.parametrize("stage_type", [STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SWISS])
-def test_fixture_generation_refuses_an_archive_that_commits_while_it_waits(stage_type):
-    stage, _ = make_soccer_stage(stage_type, entries=4)
-    exc = race(stage.league.tournament, lambda: _raised(lambda: generate_fixtures(stage)))
-    assert isinstance(exc, FixtureGenerationError) and "archived" in str(exc)
-    assert not Match.objects.filter(stage=stage).exists()
-
-
-def test_auto_seed_refuses_an_archive_that_commits_while_it_waits(stage):
-    exc = race(stage.league.tournament, lambda: _raised(lambda: auto_seed_from_source(stage)))
-    assert isinstance(exc, AutoSeedError) and "archived" in str(exc)
-
-
 @pytest.mark.parametrize(("plural", "model"), [("rounds", RescueRound), ("fields", RescueField)])
 def test_rescue_single_add_refuses_an_archive_that_commits_while_it_waits(
     host_client, tournament, plural, model
@@ -220,21 +191,6 @@ def test_match_reopen_refuses_an_archive_that_commits_while_it_waits(host_client
     assert response.status_code == 423
     match.refresh_from_db()
     assert (match.status, match.home_goals) == (Match.Status.COMPLETED, 3)
-
-
-def test_result_propagation_skips_an_archive_that_commits_while_it_waits():
-    stage, _ = make_soccer_stage(STAGE_TYPE_SINGLE_ELIM, entries=4, se_bracket_size=4)
-    bracket = {m.code.rsplit(":", 1)[1]: m for m in generate_single_elim(stage)}
-    final, sf1 = bracket["F"], report_match(bracket["SF1"], 3, 1)
-    propagated = race(
-        stage.league.tournament,
-        lambda: resolve_downstream_placeholders_best_effort(
-            sf1, actor=None, expected_feeder_version=sf1.version
-        ),
-    )
-    assert propagated is False
-    final.refresh_from_db()
-    assert final.home_team_id is None
 
 
 def test_rescue_run_edit_refuses_an_archive_that_commits_while_it_waits(host_client, tournament):

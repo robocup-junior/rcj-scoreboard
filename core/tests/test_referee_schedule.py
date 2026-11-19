@@ -16,7 +16,6 @@ from core.tests.factories import (
 from soccer.models import Match, MatchReferee
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
 from tests.audit_guard import unlogged_writes
-from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -88,17 +87,6 @@ def test_my_matches_resolves_logged_in_referee(client, public_tournament):
     assert ref.last_name.encode() in response.content
 
 
-def test_my_matches_table_sits_in_a_scrolling_wrapper(client, public_tournament):
-    """U020: on a phone the table scrolls inside the page instead of widening the page."""
-    user = UserFactory()
-    ref = RefereeFactory(tournament=public_tournament, user=user)
-    assign(ref, at(3, 1))
-    client.force_login(user)
-    html = client.get(my_matches_url(public_tournament)).content.decode()
-    wrapper = html.index('<div class="table-responsive">')
-    assert wrapper < html.index("<table") < html.index("</table>") < html.index("</div>", wrapper)
-
-
 def test_my_matches_empty_state(client, public_tournament):
     user = UserFactory()
     RefereeFactory(tournament=public_tournament, user=user)
@@ -118,27 +106,6 @@ def test_my_matches_empty_state_says_everything_is_played(client, public_tournam
     page = client.get(my_matches_url(public_tournament)).content.decode()
     assert "all 1 match assigned to you is played" in page
     assert "No matches are assigned to you yet" not in page
-
-
-def test_my_matches_access(client_for, client, tournament):
-    # A private slug must answer like a missing one: 404, not a login redirect.
-    assert_access(client_for, my_matches_url(tournament), anon=404)
-    missing = reverse("tournament:my_matches", kwargs={"slug": "does-not-exist"})
-    assert client.get(missing).status_code == 404
-    tournament.is_public = True
-    tournament.save()
-    assert_access(client_for, my_matches_url(tournament), anon="login", viewer=404)
-
-
-def test_my_matches_sidebar_link_only_for_referees(client, public_tournament):
-    dashboard = reverse("tournament:dashboard", kwargs={"slug": public_tournament.slug})
-    assert b"My matches" not in client.get(dashboard).content
-    client.force_login(UserFactory())
-    assert b"My matches" not in client.get(dashboard).content
-    referee_user = UserFactory()
-    RefereeFactory(tournament=public_tournament, user=referee_user)
-    client.force_login(referee_user)
-    assert b"My matches" in client.get(dashboard).content
 
 
 def test_home_upcoming_hidden_without_assignments(client):

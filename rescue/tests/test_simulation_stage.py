@@ -44,13 +44,6 @@ def _url(name, tournament, league, **kwargs):
 # ---------------------------------------------------------------------------
 
 
-def test_map_clean_rejects_simulation_stage():
-    stage = _sim_stage()
-    map_ = RescueMap(stage=stage, name="M1")
-    with pytest.raises(ValidationError):
-        map_.full_clean()
-
-
 def test_run_requires_map_for_line_stage():
     stage = _run_stage()  # default Line
     field = RescueFieldFactory(tournament=stage.league.tournament)

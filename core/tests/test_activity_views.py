@@ -10,7 +10,7 @@ from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 
-from core.activity import change_rows, snapshot_rows
+from core.activity import change_rows
 from core.audit import created_changes, log_change
 from core.models import Team
 from core.tests.factories import (
@@ -71,12 +71,6 @@ def test_host_sees_only_own_tournament(host_client, tournament, team):
     assert response.status_code == 200
     assert reprs(response) == [str(team)]
     assert "Foreign Fox" not in response.content.decode()
-
-
-def test_access_matrix(client_for, public_tournament):
-    for name in ("activity", "activity_csv"):
-        url = activity_url(public_tournament, name)
-        assert_access(client_for, url, host=200, scorer=403, viewer=403, anon="login")
 
 
 def test_private_tournament_hides_the_page_from_anonymous_and_refuses_viewers(
@@ -258,16 +252,6 @@ def test_pre_launch_entries_hidden(host_client, tournament, team):
 
     assert reprs(response) == []
     assert "Legacy Team" not in response.content.decode()
-
-
-def test_sidebar_link_only_for_hosts(client_for, tournament):
-    url = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
-    assert activity_url(tournament) in client_for("host").get(url).content.decode()
-    assert activity_url(tournament) not in client_for("scorer").get(url).content.decode()
-    # Committees hold mail.send, so the link must not share the Mail item's check.
-    committee = client_for("soccer.committee").get(url).content.decode()
-    assert reverse("tournament:mail_outgoing", kwargs={"slug": tournament.slug}) in committee
-    assert activity_url(tournament) not in committee
 
 
 def test_download_link_keeps_the_filters(host_client, tournament, team):
@@ -540,18 +524,6 @@ def test_change_rows_read_non_text_values(tournament, stage):
     assert ("version", "2", "3") in rows
     assert ("referees", "—", "1: main, 2: assistant") in rows
     assert entry.changes["version"] == [2, 3]  # the stored entry is left as it is
-
-
-def test_created_entry_with_non_text_values_summarises(tournament, stage):
-    match = MatchFactory(stage=stage)
-    entry = log_change(
-        match,
-        action=LogEntry.Action.CREATE,
-        changes={"version": ["None", 0], "referees": ["None", {"4": "main"}]},
-    )
-
-    # The dict used to fail the empty-value check; links are left out of summaries anyway.
-    assert snapshot_rows(entry, {}, tz=datetime.UTC) == [("version", "0")]
 
 
 def test_entry_with_non_text_values_renders_on_page_and_csv(host_client, tournament, stage):

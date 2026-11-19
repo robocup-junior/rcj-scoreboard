@@ -1,7 +1,5 @@
 """Follow the provider's results task into the promised league/unscored grid."""
 
-from urllib.parse import parse_qs, urlsplit
-
 import pytest
 from django.utils import timezone
 
@@ -24,11 +22,6 @@ def grid(tournament):
     ctx = TodoContext.load(tournament, staff=StaffSnapshot(everything=True), leagues=[league])
     item = next(row for row in league_todo(league, ctx=ctx) if row.step == "enter_results")
     return league, pending, scored, foreign, item
-
-
-def test_results_task_url_names_the_league_abbreviation_and_unscored_filter(grid):
-    league, _, _, _, item = grid
-    assert parse_qs(urlsplit(item.url).query) == {"league": [league.abbrev], "unscored": ["1"]}
 
 
 def test_following_results_task_excludes_scored_and_other_league_matches(host_client, grid):

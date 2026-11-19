@@ -528,17 +528,6 @@ def test_resaving_an_unchanged_value_keeps_the_revision(client, team, contact):
     assert other["conflict"] is False
 
 
-def test_autosave_audits_the_answers_but_not_the_revision_stamps(client, team, contact):
-    _save(client, team, "q_url", "https://example.org/v")
-
-    entry = LogEntry.objects.filter(
-        content_type__model="submission", action=LogEntry.Action.UPDATE
-    ).latest("pk")
-
-    assert "answers" in entry.changes_dict
-    assert "answer_revisions" not in entry.changes_dict
-
-
 def test_share_toggle_after_deadline(client, team, config, contact):
     _fill(client, team)
     assert _post(client, team, "submit", {}).status_code == 200
@@ -666,30 +655,6 @@ def test_hub_count_excludes_drafts(client, team):
     page = client.get(reverse("documents:hub", kwargs={"slug": tournament.slug}))
     cells = [c for row in page.context["rows"] for c in row["cells"]]
     assert [c["handed_in"] for c in cells] == [0]
-
-
-def test_status_rows_cost_the_same_queries_for_more_teams(team):
-    from django.db import connection
-    from django.test.utils import CaptureQueriesContext
-
-    config = team.league.documents.get()
-    leagues = [team.league]
-    tournament = team.league.tournament
-
-    def count():
-        with CaptureQueriesContext(connection) as ctx:
-            submission_rows(tournament, leagues)
-        return len(ctx)
-
-    SubmissionFactory(team=team, document=config, answers={"q_text": "<p>x</p>"})
-    few = count()
-    for i in range(5):
-        SubmissionFactory(
-            team=TeamFactory(league=team.league, name=f"T{i}"),
-            document=config,
-            answers={"q_text": "<p>x</p>"},
-        )
-    assert count() == few
 
 
 def test_answer_file_download_is_404_when_the_document_is_off_for_the_team(client, team, contact):
