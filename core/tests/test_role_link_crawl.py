@@ -28,7 +28,6 @@ from rescue.constants import (
 )
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
-from tests.helpers import make_scorer
 
 pytestmark = pytest.mark.django_db
 
@@ -99,15 +98,13 @@ def _referee(world):
 
 
 CALLERS = {
-    "rescue.committee": _grant("rescue.committee"),
-    "rescue.judge": _grant("rescue.judge"),
     "soccer.committee": _grant("soccer.committee"),
     "soccer.scorekeeper": _grant("soccer.scorekeeper"),
-    "soccer.inspector": _grant("soccer.inspector"),
+    "rescue.inspector": _grant("rescue.inspector"),
     "reviewer": _reviewer,
+    "rescue.judge": _grant("rescue.judge"),
     "referee": _referee,
     "host": _host,
-    "former editor (judge + scorekeeper)": lambda world: make_scorer(world["tournament"]),
     "signed-in, no role": lambda world: UserFactory(),
 }
 

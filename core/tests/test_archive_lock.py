@@ -39,6 +39,7 @@ from core.tests.test_access_matrix import (
     CALLERS,
     GLOBAL_ROUTES,
     TOURNAMENT_ROUTES,
+    Caller,
     Outcome,
     _gate_outcome,
     build_world,
@@ -641,14 +642,21 @@ def archived_expected(route, caller, method: str, *, public: bool, sport, world)
     return LOCKED_423 if gate is Outcome.ALLOW else gate
 
 
-# Who writes through the route in the sanity checks: the first caller the gate lets in.
-_WRITERS = ("host", "superuser", "assigned_referee", "reviewer_row", *CALLERS)
+# Who writes through the route in the sanity checks: the first caller the gate lets in. The cast
+# has a rescue reviewer only; the soccer review routes need a soccer one to write.
+_WRITER_CALLERS = {
+    **CALLERS,
+    "soccer.reviewer": Caller(
+        "soccer.reviewer", roles=("soccer.reviewer",), soccer_reviewer_rows=True
+    ),
+}
+_WRITERS = ("host", "superuser", "assigned_referee", *_WRITER_CALLERS)
 
 
 def writer_for(route, method: str, sport, world) -> str:
     for kind in _WRITERS:
         gate = _gate_outcome(
-            route, CALLERS[kind], method.upper(), public=False, sport=sport, world=world
+            route, _WRITER_CALLERS[kind], method.upper(), public=False, sport=sport, world=world
         )
         if gate is Outcome.ALLOW:
             return kind
@@ -727,7 +735,8 @@ def test_route_on_an_archived_tournament(route, sport, method, settings, tmp_pat
         return
 
     set_public(world.tournament, False)
-    writer = clients[writer_for(route, method, sport, world)]
+    kind = writer_for(route, method, sport, world)
+    writer = clients[kind] if kind in clients else new_client(kind, world)
     snapshot = Snapshot(tmp_path)
     response = request(writer, method, url, HTTP_ACCEPT="application/json")
     assert response.status_code == 423

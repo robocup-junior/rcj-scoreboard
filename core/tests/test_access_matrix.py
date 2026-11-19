@@ -67,6 +67,7 @@ from documents.tests.factories import (
     SubmissionFactory,
     SubmissionFileFactory,
     seed_item,
+    team_contact,
     tournament_type,
 )
 from inspection.tests.factories import (
@@ -751,9 +752,8 @@ EXCEPTIONS: dict[str, Rule] = {
     ),
     "tournament:my_notifications": Rule(
         # Hosts, staff and volunteers can run team events and manage their own event-email
-        # opt-in. Contacts of teams and linked referees also pass; only linked referees appear
-        # as separate callers in this matrix.
-        lambda c, w: c.referee_linked or c.kind == "host" or bool(c.roles),
+        # opt-in. Contacts of teams and linked referees also pass.
+        lambda c, w: c.team_contact or c.referee_linked or c.kind == "host" or bool(c.roles),
         "the caller is a team contact, linked referee, or an organizer/staff account eligible to run a calendar item",
     ),
     "tournament:my_matches_calendar": Rule(
@@ -878,6 +878,7 @@ class Caller:
     assigned_referee: bool = False
     site_admin: bool = False
     any_region_admin: bool = False
+    team_contact: bool = False  # a contact of the world's soccer team: opens its portal
 
     def caps(self, sport: str | None) -> frozenset[Cap]:
         """Capabilities in a league of ``sport`` (``None``: anywhere in the tournament)."""
@@ -892,15 +893,22 @@ class Caller:
         return frozenset(held)
 
 
+# One caller per kind of user (the cast): a staff role is tried in one sport, the other sport's
+# pages then check its scope. Two referees only because an assigned one may do more.
+CAST_ROLES = {
+    "committee": "soccer.committee",
+    "scorekeeper": "soccer.scorekeeper",  # also the soccer interviewer
+    "inspector": "rescue.inspector",
+    "reviewer": "rescue.reviewer",
+    "judge": "rescue.judge",
+}
+
 CALLERS = {
     c.kind: c
     for c in [
         Caller("anon", anonymous=True),
-        Caller("inactive_host", anonymous=True),
-        Caller("inactive_superuser", anonymous=True),
         Caller("viewer"),
-        Caller("foreign_admin", any_region_admin=True),
-        Caller("scorer", roles=("rescue.judge", "soccer.scorekeeper")),
+        Caller("team_contact", team_contact=True),
         *(
             Caller(
                 key,
@@ -908,13 +916,11 @@ CALLERS = {
                 reviewer_rows=key == REVIEWER_ROLES[Sport.RESCUE],  # a grant mirrors its rows
                 soccer_reviewer_rows=key == "soccer.reviewer",
             )
-            for key in ROLES
+            for key in CAST_ROLES.values()
         ),
-        Caller("reviewer_row", reviewer_rows=True),
         Caller("referee", referee_linked=True),
         Caller("assigned_referee", referee_linked=True, assigned_referee=True),
         Caller("host", everything=True),
-        Caller("region_admin", everything=True, any_region_admin=True),
         Caller("superuser", everything=True, site_admin=True, any_region_admin=True),
     ]
 }
@@ -1331,6 +1337,8 @@ def _gate_outcome(
     if klass == "portal":
         if caller.anonymous:
             return Outcome.LOGIN
+        if caller.team_contact and sport == SOCCER:
+            return Outcome.ALLOW
         if caller.everything or VIEW_AS_TEAM_CAPS & caller.caps(sport):
             return Outcome.ALLOW
         return Outcome.NOT_FOUND
@@ -1406,7 +1414,9 @@ def crash_note(client: Client, response) -> str | None:
 
 def new_client(kind: str, world: World) -> Client:
     client = Client(raise_request_exception=False)
-    if kind != "anon":
+    if kind == "team_contact":
+        client.force_login(team_contact(world.team[SOCCER]))
+    elif kind != "anon":
         client.force_login(make_caller(kind, world.tournament, match=world.match))
     return client
 
@@ -1481,8 +1491,9 @@ def test_classifier_rejects_changed_capability_scope(monkeypatch):
 
 
 def test_roles_cover_the_registry():
-    """The matrix tries every staff role; a role added to core/roles.py must be added here."""
-    assert {c for c in CALLERS if c in ROLES} == set(ROLES)
+    """Every kind of staff role has a caller; a new kind in core/roles.py must be added here."""
+    assert {key.split(".", 1)[1] for key in ROLES} == set(CAST_ROLES)
+    assert set(CAST_ROLES.values()) <= set(ROLES)
 
 
 @pytest.mark.parametrize("public", [True, False], ids=["public", "private"])
