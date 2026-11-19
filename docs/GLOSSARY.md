@@ -2,7 +2,14 @@
 
 The words of the user interface, the e-mails and the documentation. One word per thing. Before a mockup, a plan or a change introduces a new term, check this list and reuse an entry where one fits. A new term is added here, with the ruling that settled it.
 
-**The "Banned" column lists words and phrases that user-facing text must not use.** Each one is in backticks, separated by commas; a cell with only "-" bans nothing. A word that is only banned in one meaning is described in the Meaning column; ban the phrase, not the bare word.
+**The "Banned" column is checked by `core/tests/test_glossary_words.py`.** The test reads this file and fails, with file and line, when a banned word or phrase appears in user-facing text: template text and attributes (`templates/**`, not `templates/rescue/**`), strings in `core/**/*.py` and `soccer/**/*.py`, string literals in `static/js/*.js`, and `core/setup_templates/*.json`; and again on the rendered HTML of about 25 pages.
+
+How to write a Banned cell:
+- Each banned word or phrase is in backticks, separated by commas. Matching ignores case and respects word boundaries.
+- `` `phrase`@glob `` bans it only in files matching the glob (for example `` `kind`@templates/activity/** ``). The special scope `@open-templates` means the templates that the test derives from the URL resolver: every route whose view has no capability, role or region-admin gate (public, token and any-signed-in pages, plus partials they include).
+- A cell with only "-" bans nothing.
+- The test's `ALLOWED` dict is the only exemption: a pattern, the files (or rendered pages) it applies to, and its reason; each entry is a word in a sense the rulings do not cover (an audit event, the delivery events of one e-mail). Growing it needs the user's OK, as for `UNAUDITED`.
+- A word that is only banned in one meaning is described in the Meaning column; ban the phrase, not the bare word.
 
 ## Words from the terminology rulings (user, 2026-11-07)
 
@@ -36,7 +43,7 @@ The words of the user interface, the e-mails and the documentation. One word per
 | Test-mode banner | "Sending notifications & e-mails disabled", with a tooltip that names the environment variable. The "Rewrite links" button is gone. | `Rewrite links`, `nothing is delivered` | RUL-26, T-25 |
 | Page titles | Page name first, in Title Case. | - | RUL-27, T-26 |
 | US spelling | US spelling, with no blind word swaps just for spelling. Only the unambiguous British forms are banned. | `colour`, `colours`, `behaviour`, `centre`, `programme`, `favourite` | RUL-28, T-28 |
-| button words | One set (FE-12c): **Save** on every form; **Create <thing>** for a new record; **Add <thing>** for a row; **Delete** destroys data, **Remove** takes something out of a list; **Cancel** on forms, **Back to <page>** only for navigation. A submit button reads "Save", not "Save <something>". | `Save changes`, `Save settings`, `Save reminders`, `Save leagues` | FE-12c a |
+| button words | One set (FE-12c): **Save** on every form; **Create <thing>** for a new record; **Add <thing>** for a row; **Delete** destroys data, **Remove** takes something out of a list; **Cancel** on forms, **Back to <page>** only for navigation. A submit button that reads "Save <something>" fails `test_submit_buttons_read_save`. | `Save changes`, `Save settings`, `Save reminders`, `Save leagues` | FE-12c a |
 | "Withdraw", "withdrawn" | Open (RUL-29): what withdrawing does has to be settled first. Left as is. | - | RUL-29, T-15 |
 
 ## Other terms
