@@ -228,8 +228,8 @@ def test_host_can_add_and_delete_field(client):
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.post(
-        _fields_url(tournament),
-        {"action": "add", "group": "rescue", "table_type": "line", "prefix": "F", "count": "1"},
+        reverse("tournament:locations_add", kwargs={"slug": tournament.slug}),
+        {"group": "rescue", "table_type": "line", "prefix": "F", "count": "1"},
     )
     assert resp.status_code in (302, 303)
     field = Field.objects.get(tournament=tournament, name="F 1", group="rescue")
