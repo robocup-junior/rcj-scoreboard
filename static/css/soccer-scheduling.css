@@ -89,6 +89,8 @@ a.soccer-status[data-status="unscheduled"]:hover { text-decoration-thickness: 2p
 .soccer-footer-help { margin: 15px 0 0; max-width: 760px; }
 .soccer-error-summary { padding: 20px 22px; margin-bottom: 24px; background: var(--danger-soft); border: 1px solid #d8b7be; border-left: 3px solid var(--danger); border-radius: 6px; overflow-wrap: anywhere; scroll-margin-top: 65px; }
 .soccer-error-summary h2 { font-size: 15px; margin: 0 0 8px; }
+/* An amber question (a confirmable warning) reads as a warning, not as a refusal. */
+.soccer-error-summary[data-level="amber"] { background: var(--warn-soft); border-color: rgba(138,90,0,.3); border-left-color: var(--warn); }
 .soccer-error-summary p { margin: 0; max-width: 76ch; }
 .soccer-error-summary ul { margin: 10px 0; padding-left: 20px; }
 .soccer-error-summary > a { display: inline-flex; margin-top: 8px; }

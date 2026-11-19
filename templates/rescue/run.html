@@ -15,7 +15,7 @@
 {% if errors or ask %}
 <div class="soccer-error-summary" role="alert" tabindex="-1" data-run-errors data-level="{% if ask %}{% if ask.strong %}red{% else %}amber{% endif %}{% else %}refused{% endif %}">
   <h2>{% if stale %}This run has changed{% elif ask.strong %}This needs a stronger confirmation{% elif ask %}This needs your confirmation{% else %}The run could not be saved{% endif %}</h2>
-  <p>Nothing has been saved. {% if stale %}Reload to see the run as it is now; your edits are kept below until you do.{% elif ask %}Change the time, field or judge, or save anyway (the confirmation is logged).{% else %}Change the time, field or judge, then save again.{% endif %}</p>
+  <p>Nothing has been saved. {% if stale %}Reload to see the run as it is now; your edits are kept below until you do.{% elif ask %}Change the time, field or judge, or save anyway.{% else %}Change the time, field or judge, then save again.{% endif %}</p>
   <ul>{% for line in errors %}<li>{{ line }}</li>{% endfor %}{% for line in ask.lines %}<li>{{ line }}</li>{% endfor %}</ul>
   {% if stale %}<a class="btn" href="{{ request.get_full_path }}">Reload</a>{% endif %}
 </div>

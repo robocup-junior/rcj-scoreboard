@@ -232,6 +232,11 @@ def check_run_change(run, start, location, confirmed_kinds, *, judges=None):
         verdict = RunVerdict(played=run.status in PLAYED_STATUSES)
         if run.status == RescueRun.Status.CANCELLED:
             verdict.refused.append("A cancelled run is not on the calendar.")
+        elif location.pk != run.field_id and not (
+            Field.usable_by(run.stage.league).filter(pk=location.pk).exists()
+        ):
+            league = run.stage.league.abbrev
+            verdict.refused.append(f"{location.name} is not a rescue field {league} may use.")
     else:
         verdict = evaluate_run_move(run, start, location, judges=judges)
     if verdict.refused or not verdict.asks(confirmed_kinds):

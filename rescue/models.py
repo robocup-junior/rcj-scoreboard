@@ -309,7 +309,7 @@ class RescueRun(models.Model):
 
 class RunPerson(models.Model):
     """A person running a run, with their role on it (core.people): the judge, as a
-    ``soccer.MatchReferee`` is a match's referee. Picked on the run's edit form."""
+    ``soccer.MatchReferee`` is a match's referee. Picked on the run page (``rescue.run_page``)."""
 
     run = models.ForeignKey(RescueRun, on_delete=models.CASCADE, related_name="people")
     user = models.ForeignKey(

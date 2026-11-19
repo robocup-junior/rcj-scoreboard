@@ -236,3 +236,108 @@ def test_the_calendar_and_the_runs_list_open_the_run_page(host_client, host, w):
         kwargs={"slug": w.t.slug, "abbrev": w.stage.league.abbrev, "pk": w.stage.pk},
     )
     assert f'href="{page_url(w.run)}"' in host_client.get(runs).content.decode()
+
+
+class _Viewer:
+    """Someone who may only view the schedule of every league (no drafts, decision Q6)."""
+
+    def caps(self, league=None):
+        from core.roles import Cap
+
+        return {Cap.SCHEDULE_VIEW} if league is not None else set()
+
+
+def test_a_schedule_viewer_sees_published_items_only_as_published(w):
+    from rescue.run_page import team_day
+
+    talk = TeamEvent.objects.create(
+        tournament=w.t,
+        name="Interview",
+        kind="interview",
+        starts_at=at(w.t, 9),
+        ends_at=at(w.t, 9, 30),
+    )
+    talk.teams.add(w.ann)
+    set_published([talk], "publish")
+    talk.name = "Interview (moved room)"  # an edit not published yet
+    talk.save()
+    draft = TeamEvent.objects.create(
+        tournament=w.t,
+        name="Robot check",
+        kind="interview",
+        starts_at=at(w.t, 12),
+        ends_at=at(w.t, 12, 15),
+    )
+    draft.teams.add(w.ann)
+
+    viewer = [row["title"] for row in team_day(w.run, _Viewer())]
+    assert "Interview" in viewer
+    assert "Interview (moved room)" not in viewer and "Robot check" not in viewer
+
+
+def test_a_host_sees_drafts_and_working_values(host, w):
+    from core.mixins import staff_snapshot
+    from rescue.run_page import team_day
+
+    draft = TeamEvent.objects.create(
+        tournament=w.t,
+        name="Robot check",
+        kind="interview",
+        starts_at=at(w.t, 12),
+        ends_at=at(w.t, 12, 15),
+    )
+    draft.teams.add(w.ann)
+
+    rows = team_day(w.run, staff_snapshot(host, w.t))
+    assert any(row["title"] == "Robot check" and row["staff_only"] for row in rows)
+
+
+def test_a_map_change_on_a_played_run_asks_the_stronger_confirmation(host_client, w):
+    from rescue.tests.factories import RescueMapFactory
+
+    other_map = RescueMapFactory(stage=w.stage)
+    w.run.status = RescueRun.Status.SIGNED
+    w.run.save()
+    w.run.refresh_from_db()
+
+    r = save(host_client, w.run, w.f1, "10:00", map=other_map.pk)
+
+    assert r.status_code == 400
+    assert 'name="confirm_red"' in r.content.decode()
+    w.run.refresh_from_db()
+    assert w.run.map_id != other_map.pk
+
+
+def test_seconds_on_the_stored_time_are_no_move(host_client, w):
+    w.run.start_time = at(w.t, 10).replace(second=30)
+    w.run.status = RescueRun.Status.SCORED
+    w.run.save()
+    w.run.refresh_from_db()
+
+    r = save(host_client, w.run, w.f1, "10:00")  # nothing changed: no played question
+
+    assert r.status_code == 302
+    w.run.refresh_from_db()
+    assert w.run.start_time == at(w.t, 10).replace(second=30)
+
+
+def test_clearing_the_time_still_checks_the_new_field(host_client, w):
+    maze = _rescue_league(w.t, abbrev="RM", name="Rescue Maze")
+    w.f2.leagues.add(maze)
+    r = save(host_client, w.run, w.f2, "")
+    # Not listed for this league: the form refuses it before the move check.
+    assert r.status_code == 400
+    w.run.refresh_from_db()
+    assert (w.run.field, w.run.start_time) == (w.f1, at(w.t, 10))
+
+
+def test_an_archived_tournament_refuses_the_save(host_client, w):
+    w.t.is_archived = True
+    w.t.archived_at = w.run.start_time
+    w.t.save()
+
+    r = save(host_client, w.run, w.f2, "13:00")
+
+    assert r.status_code == 423
+    w.run.refresh_from_db()
+    assert w.run.field == w.f1

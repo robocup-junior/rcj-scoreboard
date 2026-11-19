@@ -549,7 +549,6 @@ EMPTY_POST_404 = frozenset(
         "soccer:robot_module_attach",  # module_pk
         "inspection:team",  # robot
         "inspection:robot_clear",  # robot
-        "tournament:locations",  # pk
         "inspection:robot_rename",  # robot
         "documents:teams",  # team_pk
         "documents:review_reopen",  # reviewer

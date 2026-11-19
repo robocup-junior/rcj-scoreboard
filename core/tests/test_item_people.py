@@ -115,7 +115,9 @@ def test_a_category_needing_two_interviewers_offers_two_seats_of_interviewers(
     html = host_client.get(_url("team_event_create", tournament) + "?kind=presentation")
     html = html.content.decode()
     assert _offered(html, "interviewer") == ["Ida Asker"]
-    assert re.search(r'id="people-interviewer-label">Interviewer <span[^>]*>needs 2<', html)
+    assert re.search(
+        r'id="people-interviewer-label"><span[^>]*>Interviewer</span> <span[^>]*>needs 2<', html
+    )
 
     response = _add(
         host_client, tournament, [("interviewer", f"user:{ida.user_id}"), ("interviewer", "")]

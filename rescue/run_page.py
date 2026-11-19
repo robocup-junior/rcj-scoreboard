@@ -29,7 +29,12 @@ from core.mixins import CapabilityRequiredMixin, StageScopedMixin, archived_resp
 from core.models import Field, User
 from core.nav import safe_next_url
 from core.roles import Cap
-from rescue.calendar_moves import PLAYED, check_run_change, commit_run_move
+from rescue.calendar_moves import (
+    PLAYED,
+    PLAYED_STATUSES,
+    check_run_change,
+    commit_run_move,
+)
 from rescue.models import MAP_STAGE_TYPES, RescueRun, RunPerson
 from rescue.views import _require_rescue_stage, _require_run_stage
 
@@ -129,13 +134,24 @@ def _confirmed(post) -> set[str]:
     return set()
 
 
+def _minute(moment):
+    return moment.replace(second=0, microsecond=0) if moment is not None else None
+
+
 def team_day(run, staff) -> list[dict]:
-    """What the run's team has on the run's day, in time order: its runs and matches and the
-    calendar items for it (those the team does not see marked staff only), the run itself
-    marked current."""
-    from core.team_events import calendar_events, can_edit_event, events_for_team
-    from soccer.models import Match
-    from soccer.scheduling import effective_match_duration
+    """What the run's team has on the run's day, in time order: its runs and the calendar items
+    for it (those the team does not see marked staff only), the run itself marked current. A
+    rescue team plays no matches (a match's teams are of its soccer league). Calendar items
+    follow the calendar's draft rule: a viewer who may not see drafts gets the published items
+    as published (``core.team_events_feed``)."""
+    from core.team_events import (
+        calendar_events,
+        can_edit_event,
+        can_see_drafts,
+        editable_leagues,
+        events_for_team,
+        published_view,
+    )
 
     if not run.team_id or run.start_time is None:
         return []
@@ -164,29 +180,12 @@ def team_day(run, staff) -> list[dict]:
                 "current": other.pk == run.pk,
             }
         )
-    matches = (
-        Match.objects.filter(
-            Q(home_team=team) | Q(away_team=team),
-            scheduled_start__gte=day_start,
-            scheduled_start__lt=day_end,
-            is_bye=False,
-        )
-        .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
-        .select_related("field", "home_team", "away_team", "stage__league__tournament")
-    )
-    for match in matches:
-        rows.append(
-            {
-                "start": match.scheduled_start,
-                "end": match.scheduled_start + effective_match_duration(match),
-                "kind": "Match",
-                "title": f"{match.code} · {match.home_label} vs {match.away_label}",
-                "where": match.field.name if match.field_id else "",
-            }
-        )
     seen = {event.pk for event in events_for_team(team, public=False)}
-    for event in calendar_events(tournament, team=team, start=day_start, end=day_end):
-        if event.is_venue:
+    events = list(calendar_events(tournament, team=team, start=day_start, end=day_end))
+    if not can_see_drafts(staff, editable=editable_leagues(staff, tournament)):
+        events = published_view([event for event in events if not event.is_draft])
+    for event in events:
+        if event.is_venue or not (day_start < event.ends_at and event.starts_at < day_end):
             continue
         rows.append(
             {
@@ -260,11 +259,16 @@ class RescueRunView(CapabilityRequiredMixin, StageScopedMixin, View):
         if data["version"] != run.version:
             return self._stale(run, form)
         start, location, judge = data["start_time"], data["field"], form.judge_id()
+        if _minute(start) == _minute(run.start_time):
+            start = run.start_time  # the form shows minutes; seconds stored stay as they are
         current = RunPerson.objects.filter(run=run, role=people.JUDGE).first()
+        rescue_map = data.get("map", run.map)
         moved = (
             start != run.start_time
             or location.pk != run.field_id
             or judge != (current.user_id if current else None)
+            # A played run's map is part of its result: changing it asks like a move.
+            or (getattr(rescue_map, "pk", None) != run.map_id and run.status in PLAYED_STATUSES)
         )
         if moved:
             judges = {user.pk: user for user in User.objects.filter(pk=judge)} if judge else {}
@@ -281,7 +285,7 @@ class RescueRunView(CapabilityRequiredMixin, StageScopedMixin, View):
                 data["version"],
                 start,
                 location,
-                rescue_map=data.get("map", run.map),
+                rescue_map=rescue_map,
                 judge=judge,
             )
         except Stale:
