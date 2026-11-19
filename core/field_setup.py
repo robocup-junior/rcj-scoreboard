@@ -28,9 +28,10 @@ def derive_short_name(name: str) -> str:
 
 
 def numbered_names(tournament, prefix: str, count: int) -> list[str]:
-    """``count`` names "<prefix> N", numbered on from the highest number in use, so a re-run
-    never repeats a name."""
-    pattern = re.compile(rf"^{re.escape(prefix)} (\d+)$")
+    """``count`` names "<prefix> N", numbered on from the highest number in use (in any case:
+    names differ by more than case), so a re-run never repeats a name. The Add fields page's
+    preview (``static/js/locations_add.js``) numbers the same way."""
+    pattern = re.compile(rf"^{re.escape(prefix)} (\d+)$", re.IGNORECASE)
     used = [
         int(m.group(1))
         for name in tournament.fields.values_list("name", flat=True)

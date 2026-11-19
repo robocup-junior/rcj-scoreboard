@@ -359,15 +359,14 @@ def test_a_committee_controlling_every_rescue_league_adds_any_league_fields(
     assert made.count() == 2 and not any(f.leagues.exists() for f in made)
 
 
-def test_add_refuses_a_name_that_differs_only_by_case(host_client, tournament):
+def test_add_numbers_on_past_a_name_in_another_case(host_client, tournament):
     FieldFactory(tournament=tournament, name="field 1", short_name="f1")
     response = host_client.post(
         _add_page(tournament),
-        {"action": "add", "group": "soccer", "table_type": "1v1", "prefix": "Field", "count": "1"},
+        {"group": "soccer", "table_type": "1v1", "prefix": "Field", "count": "1"},
     )
-    assert response.status_code == 400
-    assert "already in use" in response.context["error"]
-    assert Field.objects.filter(tournament=tournament).count() == 1
+    assert response.status_code == 302
+    assert set(tournament.fields.values_list("name", flat=True)) == {"field 1", "Field 2"}
 
 
 def test_an_unknown_action_is_refused(host_client, tournament):
@@ -404,29 +403,26 @@ def test_a_sports_entry_lists_only_its_leagues_and_the_shared_spaces_in_show(
     assert shown() == {
         "Soccer fields": [f"soccer:{league.pk}"],
         "Rescue fields": [f"rescue:{rescue_league.pk}"],
-        "Rooms": ["rooms"],
-        "Other locations": ["other"],
+        "Shared locations": ["rooms", "other"],
     }
     assert shown(sport="rescue") == {
         "Rescue fields": [f"rescue:{rescue_league.pk}"],
-        "Rooms": ["rooms"],
-        "Other locations": ["other"],
+        "Shared locations": ["rooms", "other"],
     }
-    page = host_client.get(_page(tournament, sport="rescue", show=f"rescue:{rescue_league.pk}"))
-    assert page.context["show_picked"] == [f"rescue:{rescue_league.pk}"]
-    html = page.content.decode()
-    assert f'href="{_add_page(tournament, sport="rescue")}"' in html
-    assert html.index(">Field types<") < html.index(">+ Add fields<")
+    picked = f"rescue:{rescue_league.pk}"
+    page = host_client.get(_page(tournament, sport="rescue", show=f"{picked},soccer:{league.pk},x"))
+    assert page.context["show_picked"] == [picked]  # another sport's league and junk are dropped
 
 
 def test_the_add_page_starts_on_the_sports_group_and_cancel_goes_back(
     host_client, tournament, rescue_league
 ):
-    page = host_client.get(_add_page(tournament, sport="rescue"))
+    page = host_client.get(_add_page(tournament, sport="rescue", show="rooms", day="2030-01-02"))
     assert page.status_code == 200
     assert page.context["values"]["group"] == "rescue"
-    assert page.context["cancel_url"] == _page(tournament, sport="rescue")
-    assert "data-loc-group" not in host_client.get(_page(tournament)).content.decode()
+    assert page.context["cancel_url"] == _page(
+        tournament, sport="rescue", show="rooms", day="2030-01-02"
+    )
 
 
 def test_the_add_page_sends_who_may_add_nothing_back(tournament, rescue_league):

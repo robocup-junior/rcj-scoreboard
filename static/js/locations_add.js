@@ -118,6 +118,14 @@
   el.prefix.addEventListener('input', () => { prefixTouched = true; preview(); });
   el.count.addEventListener('input', preview);
   form.addEventListener('submit', () => { el.day.value = new URLSearchParams(location.search).get('day') || el.day.value; });
+  const cancel = document.querySelector('[data-loc-cancel]');
+  if (cancel) cancel.addEventListener('click', () => { // back on the day shown here now
+    const day = new URLSearchParams(location.search).get('day');
+    if (!day) return;
+    const url = new URL(cancel.href);
+    url.searchParams.set('day', day);
+    cancel.href = url.toString();
+  });
 
   /* --- the first state (a refused add: what was typed). After every deferred script ran, so the
      pick lists and the calendar are set up. --- */

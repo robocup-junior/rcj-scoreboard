@@ -18,14 +18,17 @@
         </tr>
       {% endif %}
       {% for row in rows %}
+        {% if not row.t %}
+        <tr id="field-type-other"><td>Other <span class="pill mute">built in</span><div class="small text-muted d-sm-none">Soccer</div></td><td class="d-none d-sm-table-cell">Soccer</td><td></td><td></td></tr>
+        {% else %}
         <tr id="field-type-{{ row.t.code }}">
           <td>{% if row.built_in %}{{ row.t.name }} <span class="pill mute">built in</span>{% elif can_edit %}<input class="form-control form-control-sm" style="min-width:8rem" name="name_{{ row.t.pk }}" value="{{ row.t.name }}" maxlength="60" aria-label="Name of {{ row.t.name }}">{% else %}{{ row.t.name }}{% endif %}<div class="small text-muted d-sm-none">{{ row.t.get_group_display }}</div></td>
           <td class="d-none d-sm-table-cell">{{ row.t.get_group_display }}</td>
           <td>{% if row.use %}{{ row.use.sentence }}{% else %}<span class="text-muted">&ndash;</span>{% endif %}</td>
-          <td>{% if can_edit and row.t.pk and not row.built_in %}<a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:field_type_delete' slug=tournament.slug pk=row.t.pk %}">Delete</a>{% endif %}</td>
+          <td class="text-end">{% if can_edit and row.t.pk and not row.built_in %}<a class="btn btn-sm btn-outline-danger" style="color:#b3261e;border-color:#b3261e" href="{% url 'tournament:field_type_delete' slug=tournament.slug pk=row.t.pk %}">Delete</a>{% endif %}</td>
         </tr>
+        {% endif %}
       {% endfor %}
-      <tr><td>Other <span class="pill mute">built in</span><div class="small text-muted d-sm-none">Soccer</div></td><td class="d-none d-sm-table-cell">Soccer</td><td></td><td></td></tr>
     </tbody>
   </table>
   </div>

@@ -121,6 +121,12 @@
     const t = e.detail.data.tables.find((x) => String(x.id) === el.pk.value);
     if (t && digests[t.id] !== undefined && t.digest !== digests[t.id]) el.hours.textContent = 'Changed on the calendar just now.';
   });
+  const addLink = app.querySelector('a[data-add-fields]');
+  if (addLink) addLink.addEventListener('click', () => { // the page's Day and Show as they are now
+    const now = new URLSearchParams(location.search), keep = new URLSearchParams();
+    for (const key of ['sport', 'show', 'day']) if (now.get(key)) keep.set(key, now.get(key));
+    addLink.href = addLink.pathname + (keep.toString() ? '?' + keep : '');
+  });
   el.cancel.addEventListener('click', close);
   form.querySelector('[data-loc-reset]').addEventListener('click', tickTypeLeagues);
   el.save.addEventListener('click', () => { el.action.value = 'save'; });

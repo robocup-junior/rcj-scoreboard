@@ -33,7 +33,7 @@ def test_a_sports_entry_hides_the_other_sports_fields_and_keeps_the_rooms(host_p
     page = host_page
     page.set_viewport_size({"width": 1600, "height": 1000})
     tournament = smoke.tournament
-    rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type=League.Type.RESCUE)
+    LeagueFactory(tournament=tournament, abbrev="RL", league_type=League.Type.RESCUE)
     FieldFactory(tournament=tournament, name="Pitch 9", short_name="P9").leagues.set([smoke.league])
     FieldFactory(tournament=tournament, name="Line 9", short_name="L9", group=Field.Group.RESCUE)
     FieldFactory(tournament=tournament, name="Hall 9", short_name="H9", group=Field.Group.ROOM)
@@ -53,7 +53,10 @@ def test_a_sports_entry_hides_the_other_sports_fields_and_keeps_the_rooms(host_p
     expect(heads.filter(has_text="Pitch 9")).to_have_count(1)
     expect(heads.filter(has_text="Hall 9")).to_have_count(0)
     expect(page.locator("[data-show-summary]")).to_have_text(f"Show: {smoke.league.abbrev}")
-    assert rescue.pk
+    # Row 2: Field types, then + Add fields to its right.
+    types = page.get_by_role("link", name="Field types").bounding_box()
+    add = page.get_by_role("link", name="+ Add fields").bounding_box()
+    assert types["x"] < add["x"]
 
 
 def test_the_add_page_previews_the_new_columns_then_saves_them(host_page, smoke):

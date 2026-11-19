@@ -316,7 +316,7 @@
 .cal2-tools .cal2-add { margin-left: 0; }
 /* The Add fields page (templates/locations/add.html): the calendar is a preview; the new columns are dashed. */
 .cal2-addpreview .cal2-tools { display: none; }
-.cal2-addpreview .cal2-lhbtn { pointer-events: none; }
+.cal2-addpreview .cal2-lhbtn, .cal2-addpreview .cal2-dbody { pointer-events: none; } /* nothing dragged or dropped here */
 .cal2-addpreview .cal2-pen { display: none; }
 .cal2-lh.cal2-lhnew { border: 1px dashed var(--accent); border-bottom: 0; background: var(--accent-soft); color: var(--accent); }
 .cal2-col.cal2-colnew { border-left: 1px dashed var(--accent); border-right: 1px dashed var(--accent); background: repeating-linear-gradient(135deg, var(--accent-soft) 0 4px, transparent 4px 10px); }

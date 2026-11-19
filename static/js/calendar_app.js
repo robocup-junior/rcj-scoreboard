@@ -43,7 +43,7 @@
     show: SHOW_GROUPS[INIT.show] ? INIT.show : '', col: null,
     // The Show pick list (?show=): "soccer:<league>" / "rescue:<league>" (the fields serving it),
     // "rooms", "other". Empty: every location. newCols: the add page's new columns ({group, tables}).
-    picks: new Set(VENUE ? (new URLSearchParams(location.search).get('show') || '').split(',').filter(Boolean) : []),
+    picks: new Set(INIT.showPicks || []), // checked by the server (core.views.locations.show_list)
     newCols: null,
   };
   const ORDER = { show: 0, grey: 1, hide: 2 };

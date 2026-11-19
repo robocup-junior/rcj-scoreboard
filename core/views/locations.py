@@ -177,7 +177,7 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
 
     def show_list(self, leagues, preset: str) -> tuple[list, list[str]]:
         """The Show pick list and what is picked (``?show=``): the leagues of each field group
-        (``"soccer:<pk>"``: the fields serving it), then Rooms and Other locations. A sport's
+        (``"soccer:<pk>"``: the fields serving it), then Shared locations (Rooms, Other). A sport's
         sidebar entry (``preset``) lists only its own leagues."""
         offered = SHOW_GROUPS.get(preset) or tuple(Field.Group.values)
         groups = []
@@ -189,8 +189,9 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
             ]
             if group in offered and items:
                 groups.append((PickGroup(label), items))
-        groups.append((PickGroup("Rooms"), [("rooms", "Rooms")]))
-        groups.append((PickGroup("Other locations"), [("other", "Other locations")]))
+        groups.append(
+            (PickGroup("Shared locations"), [("rooms", "Rooms"), ("other", "Other locations")])
+        )
         values = {value for _g, items in groups for value, _label in items}
         picked = [v for v in self.request.GET.get("show", "").split(",") if v in values]
         return groups, picked
@@ -243,6 +244,7 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
                 [lg.pk for lg in mine] if writable is None else [lg.pk for lg in writable]
             )
         show_groups, show_picked = self.show_list(leagues, show)
+        page["page_state"]["showPicks"] = show_picked
         add_url = reverse("tournament:locations_add", kwargs={"slug": self.tournament.slug})
         ctx.update(page)
         ctx.update(

@@ -24,14 +24,27 @@ class FieldTypesView(_TypesAccess, TemplateView):
     template_name = "field/types.html"
 
     def rows(self):
-        return [
-            {
-                "t": t,
-                "use": field_types.use_of(t) if t.pk else field_types.Use(0, 0),
-                "built_in": t.code in field_types.BUILT_IN,
-            }
-            for t in field_types.types_of(self.tournament)
+        """The built-in types first, by group (Soccer 1v1, Soccer 2v2, Other; Line, Maze), then
+        the tournament's own, by group. "Other" has no stored row (``t`` is None)."""
+        types = field_types.types_of(self.tournament)
+        seed = [code for code, _n, _g in field_types.SEED]
+        built = sorted(
+            (t for t in types if t.code in field_types.BUILT_IN), key=lambda t: seed.index(t.code)
+        )
+        groups = [g for g, _label in FieldType.Group.choices]
+        own = sorted(
+            (t for t in types if t.code not in field_types.BUILT_IN),
+            key=lambda t: (groups.index(t.group), t.order, t.name.casefold()),
+        )
+        other = {"t": None, "use": field_types.Use(0, 0), "built_in": True}
+        rows = [
+            {"t": t, "use": field_types.use_of(t) if t.pk else field_types.Use(0, 0)} for t in built
         ]
+        for row in rows:
+            row["built_in"] = True
+        soccer = sum(1 for r in rows if r["t"].group == field_types.SOCCER)
+        rows.insert(soccer, other)
+        return rows + [{"t": t, "use": field_types.use_of(t), "built_in": False} for t in own]
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)

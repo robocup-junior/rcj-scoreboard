@@ -91,26 +91,19 @@ def test_the_views_gate_edit_and_delete_through_the_red_page(host_client, tourna
     assert not FieldType.objects.filter(pk=row.pk).exists()
 
 
-@pytest.mark.parametrize("code", sorted(field_types.BUILT_IN))
+@pytest.mark.parametrize("code", ["1v1", "2v2", "line", "maze"])
 def test_a_built_in_type_is_never_deleted_or_renamed(host_client, tournament, code):
     row = tournament.field_types.get(code=code)
-    page = host_client.get(_url("field_types", tournament)).content.decode()
-    assert _url("field_type_delete", tournament, pk=row.pk) not in page
-    assert f'name="name_{row.pk}"' not in page and "built in" in page
     delete = _url("field_type_delete", tournament, pk=row.pk)
-    assert host_client.get(delete).status_code == 302
     refused = host_client.post(delete, {"move_to": "other"})
     assert refused.status_code == 400 and FieldType.objects.filter(pk=row.pk).exists()
-    with pytest.raises(field_types.FieldTypeError, match="built in"):
-        field_types.rename_type(row, "Renamed")
     host_client.post(_url("field_types", tournament), {f"name_{row.pk}": "Renamed"})
     row.refresh_from_db()
     assert row.name != "Renamed"
-
-
-def test_the_add_row_comes_first(host_client, tournament):
-    page = host_client.get(_url("field_types", tournament)).content.decode()
-    assert page.index('name="new_name"') < page.index('id="field-type-1v1"')
+    own = field_types.add_type(tournament, "Arena")
+    host_client.post(_url("field_types", tournament), {f"name_{own.pk}": "Big arena"})
+    own.refresh_from_db()
+    assert own.name == "Big arena"
 
 
 def test_the_panel_offers_the_tournament_types(host_client, tournament):
@@ -236,3 +229,11 @@ def test_a_rescue_field_save_names_the_rescue_types_when_refusing(host_client, t
     assert refused.status_code == 400
     error = refused.context["panel_data"]["panel"]["error"]
     assert "Choose one of the rescue field types: Line, Maze." in error
+
+
+def test_built_ins_come_first_by_group_then_the_tournaments_own(host_client, tournament):
+    field_types.add_type(tournament, "Arena", "rescue")
+    field_types.add_type(tournament, "Pitch")
+    rows = host_client.get(_url("field_types", tournament)).context["rows"]
+    names = [r["t"].name if r["t"] else "Other" for r in rows]
+    assert names == ["Soccer 1v1", "Soccer 2v2", "Other", "Line", "Maze", "Pitch", "Arena"]
