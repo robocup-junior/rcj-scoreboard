@@ -186,13 +186,18 @@ def test_selectable_stages_rule(league):
     assert _selectable_stages(league, empty) == [empty, internal, published]
 
 
-def test_selector_lists_stages_and_marks_current(client, public_tournament, league):
+def test_stage_filter_shows_the_chosen_stage_table(client, public_tournament, league):
     seeding = StageFactory(league=league, order=0, name="Seeding")
-    StageFactory(league=league, order=1, name="Playoffs")
-    html = body(client, seeding)
-    assert f'data-href="{stage_url(seeding)}"' in html
-    assert "selected" in html
-    assert "Playoffs" not in html
+    playoffs = StageFactory(league=league, order=1, name="Playoffs")
+    StageFactory(league=league, order=2, name="Finals")  # no matches: not offered
+    completed(seeding, *entered_teams(seeding, "Alpha", "Beta"), 1, 0)
+    completed(playoffs, *entered_teams(playoffs, "Gamma", "Delta"), 2, 0)
+
+    response = client.get(stage_url(playoffs), {"stage": seeding.pk}, follow=True)
+    assert response.redirect_chain[-1][0] == stage_url(seeding)
+    html = response.content.decode()
+    assert "Alpha" in html and "Gamma" not in html
+    assert f'<option value="{playoffs.pk}">Playoffs</option>' in html and "Finals" not in html
 
 
 def stage_action_url(name, stage, namespace="tournament"):

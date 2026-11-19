@@ -12,6 +12,7 @@
 {% endblock %}
 
 {% block tournament_content %}
+{% include "_saved_filter_bar.html" with controls="soccer/standings/_league_filter.html" chips=None live=1 %}
 {% if "league.configure" in caps %}
 <div class="panel">
   <div class="panel-head"><div class="panel-title">Disclosure</div></div>

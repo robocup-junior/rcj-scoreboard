@@ -39,7 +39,7 @@
         {% endfor %}
       </div>
     </div>
-    <a class="btn btn-sm" href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">Manage</a>
+    <a class="btn btn-sm" href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{% if can_manage_leagues %}Manage{% else %}View{% endif %}</a>
   </div>
 {% empty %}
   <div class="panel"><div class="panel-empty">No {{ sport.label }} leagues yet.</div></div>

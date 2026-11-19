@@ -93,16 +93,56 @@ def test_visitor_sees_the_current_stage_standings_and_no_teams_fields_buttons(
 
 
 def test_full_standings_league_filter_opens_the_other_league(client, public_tournament):
-    first = LeagueFactory(tournament=public_tournament, abbrev="SO", league_type="soccer")
+    LeagueFactory(tournament=public_tournament, abbrev="SO", league_type="soccer")
     other = LeagueFactory(tournament=public_tournament, abbrev="LW", league_type="soccer")
     stage = StageFactory(league=other, name="Pool")
     report_match(MatchFactory(stage=stage), 1, 0)
     url = reverse(
         "soccer:league_standings", kwargs={"slug": public_tournament.slug, "abbrev": "SO"}
     )
-    response = client.get(url, {"league": [first.pk, other.pk]}, follow=True)
+    response = client.get(url, {"league": "LW"}, follow=True)
     assert response.redirect_chain[-1][0] == _standings(stage)
     assert "Pool" in response.content.decode()
+
+
+def test_full_standings_league_filter_opens_a_rescue_ranking_and_back(client, public_tournament):
+    LeagueFactory(tournament=public_tournament, abbrev="SO", league_type="soccer")
+    rescue = LeagueFactory(tournament=public_tournament, abbrev="RL", league_type="rescue")
+    day1 = StageFactory(league=rescue, league_app="rescue", stage_type="line", name="Day 1")
+    hidden = StageFactory(league=rescue, league_app="rescue", stage_type="line", name="Day 2")
+    RescueRankingConfig.objects.create(stage=day1, disclose=True)
+    RescueRankingConfig.objects.create(stage=hidden, disclose=False)
+    kwargs = {"slug": public_tournament.slug}
+    url = reverse("soccer:league_standings", kwargs={**kwargs, "abbrev": "SO"})
+
+    response = client.get(url, {"league": "RL"}, follow=True)
+    ranking = reverse("rescue:stage_ranking", kwargs={**kwargs, "abbrev": "RL", "pk": day1.pk})
+    assert response.redirect_chain[-1][0] == ranking
+    html = response.content.decode()
+    assert 'value="SO"' in html and "Day 2" not in html
+
+    back = client.get(ranking, {"league": "SO"})
+    assert back.url == url
+
+
+def test_rescue_league_with_nothing_disclosed_says_so(client, public_tournament):
+    rescue = LeagueFactory(tournament=public_tournament, abbrev="RL", league_type="rescue")
+    StageFactory(league=rescue, league_app="rescue", stage_type="line")
+    url = reverse(
+        "soccer:league_standings", kwargs={"slug": public_tournament.slug, "abbrev": "RL"}
+    )
+    response = client.get(url)
+    assert response.status_code == 200
+    assert "Nothing published yet" in response.content.decode()
+
+
+@pytest.mark.parametrize(("role", "button"), [("anon", "View"), ("soccer.committee", "Manage")])
+def test_sport_overview_hides_referees_below_committee(client_for, public_tournament, role, button):
+    LeagueFactory(tournament=public_tournament, abbrev="SO", league_type="soccer")
+    url = reverse("soccer:landing", kwargs={"slug": public_tournament.slug})
+    html = client_for(role).get(url).content.decode()
+    assert ("Roster, league eligibility" in html) == (role != "anon")
+    assert f">{button}</a>" in html
 
 
 def test_below_committee_dashboard_has_no_leagues_teams_referees_line(

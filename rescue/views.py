@@ -76,6 +76,7 @@ from rescue.models import (
 from rescue.ranking import compute_ranking
 from rescue.run_writes import lock_run, run_version
 from rescue.schedule_generator import generate_schedule
+from soccer.views.standings import switch_context, switch_redirect
 
 _SESSION_PREVIEW_KEY = "rescue_schedule_preview"
 
@@ -1267,6 +1268,25 @@ def _can_view_ranking(staff, league, disclose):
     return disclose or Cap.RANKING_VIEW_UNDISCLOSED in staff.caps(league)
 
 
+def ranking_stages(staff, league):
+    """The league's run stages whose ranking ``staff`` may see, in order (the Stage filter)."""
+    stages = (
+        Stage.objects.filter(league=league, stage_type__in=RUN_STAGE_TYPES)
+        .select_related("rescue_ranking_config")
+        .order_by("order")
+    )
+    return [
+        s
+        for s in stages
+        if _can_view_ranking(
+            staff,
+            league,
+            getattr(s, "rescue_ranking_config", None) is not None
+            and s.rescue_ranking_config.disclose,
+        )
+    ]
+
+
 def _ranking_context(staff, tournament, stage):
     """Shared standings context for the ranking and print views; 404s when
     ``staff`` may not see this stage's ranking (see ``_can_view_ranking``).
@@ -1297,12 +1317,17 @@ class RescueRankingView(PublicOrMemberMixin, StageScopedMixin, TemplateView):
 
     def get(self, request, *args, **kwargs):
         stage = _require_run_stage(_require_rescue_stage(self.stage))
+        stages = ranking_stages(self.staff, stage.league)
+        switched = switch_redirect(request, stage.league, stage, stages, "rescue:stage_ranking")
+        if switched is not None:
+            return switched
         config, ctx = _ranking_context(self.staff, self.tournament, stage)
         caps = self.staff.caps(stage.league)
         ctx["caps"] = caps
         ctx["config_form"] = (
             RescueDiscloseForm(instance=config) if Cap.LEAGUE_CONFIGURE in caps else None
         )
+        ctx.update(switch_context(stage.league, stages, ctx["rows"]))
         return render(request, self.template_name, ctx)
 
     def check_write_permission(self):

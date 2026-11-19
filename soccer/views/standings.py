@@ -5,10 +5,11 @@ from django.shortcuts import redirect
 from django.urls import reverse
 from django.views.generic import TemplateView
 
+from core.ids import parse_pk
 from core.mixins import LeagueScopedMixin, PublicOrMemberMixin, SoccerStageMixin, StageScopedMixin
 from core.models import League, Stage
 from core.roles import Cap
-from core.saved_filters import FilterState, count_label, leagues_cleaner
+from core.saved_filters import FilterState, count_label
 from soccer import place_overrides, run_state
 from soccer.models import Match
 from soccer.overall_results import final_ranking_context
@@ -36,7 +37,6 @@ def _standings_context(league, stage, caps=frozenset()):
         "run_state": None,
         "has_results": False,
         "is_final_table": False,
-        "stages_for_selector": _selectable_stages(league, stage),
         "last_updated_at": None,
         "final_ready": False,
         "overall_rows": [],
@@ -100,60 +100,78 @@ def _standings_context(league, stage, caps=frozenset()):
     return context
 
 
-class _LeagueSwitchMixin:
-    """The filter bar's league pick list: ticking another soccer league opens its standings."""
+def switch_redirect(request, league, stage, stages, stage_view):
+    """The standings filter bar (League + Stage selects, shared with rescue's ranking page):
+    another league opens that league's standings; another of ``stages`` opens its table."""
+    tournament = league.tournament
+    abbrev = request.GET.get("league")
+    if abbrev and abbrev != league.abbrev and tournament.leagues.filter(abbrev=abbrev).exists():
+        return redirect("soccer:league_standings", slug=tournament.slug, abbrev=abbrev)
+    pk = parse_pk(request.GET.get("stage"))
+    if pk is not None and (stage is None or pk != stage.pk) and any(s.pk == pk for s in stages):
+        return redirect(stage_view, slug=tournament.slug, abbrev=league.abbrev, pk=pk)
+    return None
+
+
+def switch_context(league, stages, rows) -> dict:
+    """Context of ``_league_filter.html``: every league of the tournament, rescue too."""
+    return {
+        "standings_leagues": list(league.tournament.leagues.order_by("order", "abbrev")),
+        "standings_stages": stages,
+        "state": FilterState(),
+        "count_label": count_label(len(rows), len(rows), "team", filtered=False),
+    }
+
+
+class _StandingsPageMixin:
+    template_name = "soccer/standings/host.html"
+
+    def page_stage(self):
+        return None
 
     def get(self, request, *args, **kwargs):
-        picked = leagues_cleaner(self.tournament, within=self._soccer_leagues().values("pk"))(
-            ",".join(request.GET.getlist("league"))
+        stage = self.page_stage()
+        self.stages = _selectable_stages(self.league, stage)
+        switched = switch_redirect(
+            request, self.league, stage, self.stages, "soccer:stage_standings"
         )
-        other = next((lg for lg in picked or () if lg.pk != self.league.pk), None)
-        if other is not None:
-            return redirect(
-                "soccer:league_standings", slug=self.tournament.slug, abbrev=other.abbrev
-            )
-        return super().get(request, *args, **kwargs)
-
-    def _soccer_leagues(self):
-        return League.objects.filter(
-            tournament=self.tournament, league_type=League.Type.SOCCER
-        ).order_by("order", "abbrev")
+        return switched or super().get(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        rows = ctx.get("overall_rows") or ()
-        ctx["standings_leagues"] = list(self._soccer_leagues())
-        ctx["standings_selected"] = [self.league.pk]
-        ctx["state"] = FilterState()
-        ctx["count_label"] = count_label(len(rows), len(rows), "team", filtered=False)
+        ctx = super().get_context_data(
+            **_standings_context(self.league, self.page_stage(), self.staff.caps(self.league)),
+            **kwargs,
+        )
+        ctx.update(switch_context(self.league, self.stages, ctx["overall_rows"]))
         return ctx
 
 
 class LeagueStandingsRedirectView(
-    _LeagueSwitchMixin, PublicOrMemberMixin, LeagueScopedMixin, TemplateView
+    _StandingsPageMixin, PublicOrMemberMixin, LeagueScopedMixin, TemplateView
 ):
-    """Redirect to the league's current stage, or render the empty state when it has none."""
-
-    template_name = "soccer/standings/host.html"
+    """Redirect to the league's current stage (a rescue league: its last ranking the caller may
+    see), or render the empty state when there is none."""
 
     def get(self, request, *args, **kwargs):
+        switched = switch_redirect(request, self.league, None, (), "")
+        if switched is not None:
+            return switched
+        if self.league.league_type == League.Type.RESCUE:
+            from rescue.views import ranking_stages
+
+            stages = ranking_stages(self.staff, self.league)
+            if stages:
+                return redirect(self.url("rescue:stage_ranking", pk=stages[-1].pk))
+            self.stages = []
+            return TemplateView.get(self, request, *args, **kwargs)
         stage = run_state.current_stage_for_league(self.league)
         if stage is not None:
             return redirect(self.url("soccer:stage_standings", pk=stage.pk))
         return super().get(request, *args, **kwargs)
 
-    def get_context_data(self, **kwargs):
-        return super().get_context_data(
-            **_standings_context(self.league, None, self.staff.caps(self.league)), **kwargs
-        )
-
 
 class StageStandingsView(
-    _LeagueSwitchMixin, PublicOrMemberMixin, SoccerStageMixin, StageScopedMixin, TemplateView
+    _StandingsPageMixin, PublicOrMemberMixin, SoccerStageMixin, StageScopedMixin, TemplateView
 ):
-    template_name = "soccer/standings/host.html"
-
-    def get_context_data(self, **kwargs):
-        return super().get_context_data(
-            **_standings_context(self.league, self.stage, self.staff.caps(self.league)), **kwargs
-        )
+    def page_stage(self):
+        return self.stage

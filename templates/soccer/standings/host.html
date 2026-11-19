@@ -16,18 +16,6 @@
   {% if last_updated_at %}
     <span class="muted">Updated {{ last_updated_at|timesince }} ago</span>
   {% endif %}
-  {% if stages_for_selector %}
-    <form method="get" class="inline-form"
-          onchange="if(this.stage.value){window.location=this.stage.options[this.stage.selectedIndex].dataset.href}">
-      <label class="muted" for="stage-select">Stage:</label>
-      <select id="stage-select" name="stage">
-        {% for s in stages_for_selector %}
-          <option value="{{ s.pk }}" data-href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=s.pk %}"
-                  {% if stage and s.pk == stage.pk %}selected{% endif %}>{{ s.name }}</option>
-        {% endfor %}
-      </select>
-    </form>
-  {% endif %}
 {% endblock %}
 
 {% block tournament_content %}
@@ -74,8 +62,12 @@
       {% endif %}
     {% else %}
       <div class="panel-empty">
-        Nothing to show yet. Stages with completed or scheduled matches
-        will appear here once a match is recorded.
+        {% if league.league_type == "rescue" %}
+          Nothing published yet. The ranking appears here once a stage's ranking is disclosed.
+        {% else %}
+          Nothing to show yet. Stages with completed or scheduled matches
+          will appear here once a match is recorded.
+        {% endif %}
       </div>
     {% endif %}
   </div>

@@ -8,10 +8,12 @@ import json
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db.models import Count
 from django.http import HttpResponse, JsonResponse
+from django.urls import reverse
 from django.views import View
 from django.views.generic import TemplateView
 
 from core.mixins import PublicOrMemberMixin
+from core.roles import Cap
 from core.sports import (
     SPORTS_BY_KEY,
     STAGES_PREFETCH,
@@ -42,7 +44,14 @@ class SportOverviewView(PublicOrMemberMixin, TemplateView):
             link_stages(slug, league, self.staff.caps(league))
         sport = SPORTS_BY_KEY[self.sport]
         ctx["sport"] = sport
-        ctx["tools"] = tool_links(sport, self.staff.caps(sport=self.sport), slug=slug)
+        caps = self.staff.caps(sport=self.sport)
+        tools = tool_links(sport, caps, slug=slug)
+        if Cap.REFEREES_MANAGE not in caps:
+            # The public and roles below committee: the roster stays in the sidebar of who needs it.
+            referees = reverse("tournament:referee_list", kwargs={"slug": slug})
+            tools = [tool for tool in tools if tool.url != referees]
+        ctx["tools"] = tools
+        ctx["can_manage_leagues"] = Cap.LEAGUE_CONFIGURE in caps
         ctx["leagues"] = leagues
         return ctx
 

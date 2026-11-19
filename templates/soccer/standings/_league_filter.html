@@ -1,6 +1,19 @@
-{# The standings filter bar's control: tick another league to open its standings. Needs standings_leagues and standings_selected. #}
-{% load picklist_tags %}
+{# The standings filter bar (soccer standings and rescue ranking): another league opens its standings or ranking, another stage its table. Needs standings_leagues, standings_stages, league and stage. #}
 <div>
-  <label>League</label>
-  {% picklist "league" standings_leagues|league_choices selected=standings_selected popover="Leagues" id="fbar-league" %}
+  <label for="fbar-league">League</label>
+  <select id="fbar-league" name="league" class="form-select form-select-sm">
+    {% for lg in standings_leagues %}
+      <option value="{{ lg.abbrev }}"{% if lg.pk == league.pk %} selected{% endif %}>{{ lg.name }} ({{ lg.abbrev }})</option>
+    {% endfor %}
+  </select>
 </div>
+{% if standings_stages %}
+  <div>
+    <label for="fbar-stage">Stage</label>
+    <select id="fbar-stage" name="stage" class="form-select form-select-sm">
+      {% for s in standings_stages %}
+        <option value="{{ s.pk }}"{% if stage and s.pk == stage.pk %} selected{% endif %}>{{ s.name }}</option>
+      {% endfor %}
+    </select>
+  </div>
+{% endif %}
