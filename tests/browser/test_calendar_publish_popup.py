@@ -1,6 +1,6 @@
-"""The calendar's publish pop-up (MAIL-C a) publishes what it previewed: should the selection
-change while the (modal) pop-up is open, confirming still publishes the items the preview
-listed. A ``?publish=`` link opens the pop-up, also for a cancelled item."""
+"""The calendar's publish pop-up (MAIL-C a): a modal listing what it publishes; cancelling,
+changing the selection and opening it again publishes the new selection only. A ``?publish=``
+link opens the pop-up, also for a cancelled item."""
 
 import datetime as dt
 import time
@@ -30,7 +30,7 @@ def calendar(smoke, **query):
     return base + "?" + "&".join(f"{k}={v}" for k, v in query.items())
 
 
-def test_confirming_publishes_what_the_preview_showed_not_the_new_selection(host_page, smoke):
+def test_reopening_the_popup_after_changing_the_selection_publishes_the_new_one(host_page, smoke):
     page = host_page
     page.set_viewport_size({"width": 1600, "height": 1000})
     a, b = item(smoke, "Briefing A", 10), item(smoke, "Briefing B", 11)
@@ -49,19 +49,25 @@ def test_confirming_publishes_what_the_preview_showed_not_the_new_selection(host
     expect(popup).to_contain_text("Publish 1 change")
     expect(popup).to_contain_text("Briefing A")
 
-    # The selection changes to B under the (modal) pop-up before the confirmation.
-    box(a).evaluate("e => e.click()")
-    box(b).evaluate("e => e.click()")
+    # Cancel, pick B instead, open the pop-up again: it lists B, and confirming publishes only B.
+    popup.locator("[data-pub-cancel]").click()
+    expect(popup).to_be_hidden()
+    box(a).uncheck()
+    box(b).check()
     expect(page.locator("[data-sel-count]")).to_have_text("1 selected")
+    page.locator("[data-pub-open]").click()
+    page.get_by_role("menuitem", name="Publish the selected").click()
+    expect(popup).to_contain_text("Briefing B")
+    expect(popup).not_to_contain_text("Briefing A")
     popup.locator('[data-pub-notice="none"]').click()
 
     deadline = time.monotonic() + 10
-    while time.monotonic() < deadline and TeamEvent.objects.get(pk=a.pk).is_draft:
+    while time.monotonic() < deadline and TeamEvent.objects.get(pk=b.pk).is_draft:
         page.wait_for_timeout(200)
     a.refresh_from_db()
     b.refresh_from_db()
-    assert not a.is_draft, "the previewed item is published"
-    assert b.is_draft, "the item selected afterwards is not"
+    assert not b.is_draft, "the item in the reopened pop-up is published"
+    assert a.is_draft, "the cancelled one is not"
 
 
 def test_a_publish_link_opens_the_popup_for_a_cancelled_item(host_page, smoke):

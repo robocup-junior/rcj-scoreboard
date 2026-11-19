@@ -151,6 +151,7 @@
   let toastTimer;
   function toast(msg, type, undo) { // `undo`: a function; the toast then offers "Undo" and stays longer
     const t = $('[data-toast]');
+    (root.querySelector('dialog[open]') || root).append(t); // inside an open modal, or it sits under the backdrop
     t.textContent = msg; t.className = 'cal2-toast ' + (type || 'ok'); t.hidden = false;
     if (undo) {
       const b = h('button', { type: 'button', class: 'btn btn-sm cal2-undo' }, 'Undo');
@@ -269,7 +270,7 @@
   }
 
   /* ---- geometry ---- */
-  const syncDayTabs = () => { const s = $('[data-day-select]'); if (s) s.value = S.day; };
+  const syncDaySelect = () => { const s = $('[data-day-select]'); if (s) s.value = S.day; };
   const shownDays = () => (S.day === 'tour' ? D.days
     : WINDOW ? [D.days.find((d) => d.date === S.day) || { date: S.day, full: S.day }] // an item outside the tournament's days
       : D.days.filter((d) => d.date === S.day));
@@ -835,11 +836,11 @@
   function remPreview() {
     clearTimeout(REM.timer);
     REM.timer = setTimeout(async () => {
-      const ul = $('[data-rem-summary] ul'); ul.replaceChildren();
+      const banner = $('[data-rem-summary]'), ul = $('ul', banner); ul.replaceChildren(); banner.hidden = true;
       if (!REM.data) return;
       const rows = remRows(), verb = 'replace';
       const r = await post(D.urls.reminders, { items: remKeys(), level: remLevel(), verb: rows.length ? verb : 'remove', rows, preview: true });
-      if (r.json.bullets) { ul.append(h('li', {}, 'This will:')); for (const b of r.json.bullets) ul.append(h('li', {}, b)); }
+      if (r.json.bullets && r.json.bullets.length) { for (const b of r.json.bullets) ul.append(h('li', {}, b)); banner.hidden = false; }
     }, 150);
   }
   async function remDo(verb) {
@@ -854,7 +855,9 @@
     err.textContent = r.json.error || 'Could not save.'; err.hidden = false;
   }
   function remToggle(open) {
-    REM.open = open; $('[data-rem]').hidden = !open;
+    REM.open = open;
+    const dlg = $('[data-rem]');
+    if (open && !dlg.open) dlg.showModal(); else if (!open && dlg.open) dlg.close();
     if (open) { REM.level = 'items'; remLoad(); }
   }
 
@@ -1594,7 +1597,7 @@
   }
   function clearFilters(includeDay) {
     S.chips = {}; S.teams.clear(); S.hideOthers = false;
-    if (includeDay === true) { S.day = 'tour'; syncDayTabs(); }
+    if (includeDay === true) { S.day = 'tour'; syncDaySelect(); }
     $$('[data-team], [data-league]').forEach((b) => { b.checked = false; });
     $('[data-hide-others]').checked = false; $('[data-league-others]').checked = false;
     for (const pl of $$('.cal2-teams [data-picklist], .cal2-leagues [data-picklist]')) if (pl.picklist) pl.picklist.refresh();
@@ -1644,7 +1647,12 @@
       }, 300);
     }).observe(el);
     const reset = $('[data-grid-reset]');
-    if (reset) reset.addEventListener('click', () => { el.style.width = ''; el.style.height = ''; });
+    if (reset) reset.addEventListener('click', () => {
+      el.style.width = ''; el.style.height = '';
+      save({ w: null, h: null }); last = '|';
+      if (S.view === 'calendar') { width = el.clientWidth; renderGrid(); }
+      toast('Grid size reset to the default', 'ok');
+    });
   }
   /* The placed matches and runs of the selection that may be taken off the calendar. */
   const unplaceable = () => selection().filter((s) => (s.kind === 'match' || s.kind === 'run') && s.item.edit && s.item.day);
@@ -1657,6 +1665,11 @@
     if (showList) { showList.addEventListener('picklist:change', showFromList); showSummary(); }
     $$('[data-view-btn]').forEach((b) => b.addEventListener('click', () => { if (S.view === b.dataset.viewBtn) return; pushNav(); S.view = b.dataset.viewBtn; renderAll(); }));
     $$('[data-level-btn]').forEach((b) => b.addEventListener('click', () => setLevel(b.dataset.levelBtn)));
+    const toolsBtn = $('[data-tools-btn]'); // phones: the tools row folds behind this button
+    if (toolsBtn) toolsBtn.addEventListener('click', () => {
+      const open = toolsBtn.closest('.cal2-tools').classList.toggle('open');
+      toolsBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
     const daySelect = $('[data-day-select]');
     if (daySelect) daySelect.addEventListener('change', () => { if (S.day === daySelect.value) return; pushNav(); S.day = daySelect.value; renderAll(); });
     // Back and Forward: the page as that entry's URL says (a full load; the entries are the page's own).
@@ -1682,6 +1695,7 @@
       }));
       $('[data-hours-every]').addEventListener('change', (e) => { S.everyDay = e.target.checked; });
       $('[data-hours-zoom]').addEventListener('change', (e) => setZoom(e.target.checked));
+      $('[data-hours-done]').addEventListener('click', () => setPaint(false));
       if (D.canPaint && new URLSearchParams(location.search).has('painting')) setPaint(true);
     }
     $('[data-shift-btn]').addEventListener('click', openShift);
@@ -1708,6 +1722,13 @@
     // One drop-down open at a time; a click elsewhere closes it.
     const drops = $$('[data-drop]');
     drops.forEach((d) => d.addEventListener('toggle', () => { if (d.open) drops.forEach((o) => { if (o !== d) o.open = false; }); }));
+    // The help popover hangs left from the info button; where that would leave the calendar's area it hangs right.
+    const info = $('.cal2-info');
+    if (info) info.addEventListener('toggle', () => {
+      const box = $('.cal2-help', info);
+      box.classList.remove('to-right');
+      if (info.open && box.getBoundingClientRect().left < Math.max(8, root.getBoundingClientRect().left)) box.classList.add('to-right');
+    });
     document.addEventListener('click', (e) => drops.forEach((d) => { if (d.open && !d.contains(e.target)) d.open = false; }));
     // Escape closes any drop-down and returns to its button.
     addEventListener('keydown', (e) => {
@@ -1719,6 +1740,7 @@
     if (remBtn) {
       remBtn.addEventListener('click', () => remToggle(!REM.open));
       $('[data-rem-close]').addEventListener('click', () => remToggle(false));
+      $('[data-rem]').addEventListener('close', () => { REM.open = false; }); // Escape closes it too
       remBox().addEventListener('click', (e) => { if (e.target.closest('[data-reminder-add],[data-reminder-remove],[data-once-add],[data-once-remove]')) setTimeout(remPreview, 0); });
       remBox().addEventListener('input', remPreview); remBox().addEventListener('change', remPreview);
       $('[data-rem-inherit]').addEventListener('click', () => { const l = REM.data && REM.data.levels.find((x) => x.id === REM.level); remSetRows(l ? l.rows || [] : [], l ? l.at || [] : []); remRender(); });
@@ -1750,7 +1772,7 @@
     /* The Add events screen's proposed layer (P-C16). */
     setProposed(items) { PROP.items = items.map((i) => Object.assign({ tables: [], level: 'ok', reasons: [] }, i)); if (S.view === 'calendar') renderGrid(); },
     proposed: () => PROP.items.map((i) => Object.assign({}, i)),
-    showDay(date) { if (S.day !== 'tour' && date && D.days.some((d) => d.date === date)) { S.day = date; syncDayTabs(); renderAll(); } },
+    showDay(date) { if (S.day !== 'tour' && date && D.days.some((d) => d.date === date)) { S.day = date; syncDaySelect(); renderAll(); } },
     /* The small calendar (mini_calendar.js): show {day, from, to, tables, lane}; another day's
        data comes from the data endpoint first. */
     setWindow(w) {

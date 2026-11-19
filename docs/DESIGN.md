@@ -307,7 +307,7 @@ The review page and the organizer's Open view put the team's document and the sc
 
 One calendar for every sport (`templates/calendar/_component.html`, `static/js/calendar_app.js`).
 
-- **Toolbar**: one row. Rarely used tools sit behind the `⋯` menu. Selection actions (Unplace, Unselect all, ...) appear only while something is selected.
+- **Toolbar**: two rows. Row 1: Day drop-down (each day, Whole tournament), Calendar | List, Show by drop-down, Leagues, Teams, and `+ Add item` on the right. Row 2: the tools as small buttons (Blocks | Every match, Select all, Select area, Hours…, Publish drafts, Calendar item categories, Calendar links, Default grid size), folded behind one `Tools ▾` button on phones, and at its right end the `i` button with the help texts and the legend. Selection actions (Publish ▾, Shift…, Reminders…, Unplace, Unselect all) appear only while something is selected; Publish, Shift and Reminders open centred modals.
 - **Columns**: "Show by" picks Location, People or Team. By location, columns are grouped under their location group (Soccer fields, Rescue fields, Rooms, Other locations).
 - **Card**: a color bar by kind (match, run, calendar item); time and code; the teams; a people line whose label comes from the data (Referees, Judges, Interviewers ...), with an amber `?` for each missing seat.
 - **Venue-wide calendar items** (lunch, blocked, soft block, note) and items without a location are bands across the columns of their leagues' location groups (a whole-competition item: every column); a venue-wide item with a location names it in the band label, which never covers a card.

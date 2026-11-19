@@ -8,14 +8,26 @@
    buttons of one height, ending in the info button (help and legend). */
 .cal2-toolbar { gap: .4rem .6rem; }
 .cal2-toolbar .cal2-seg button { padding: 0 .7rem; font-size: .9rem; }
-.cal2-pick { width: auto; max-width: 100%; height: 2rem; padding-top: 0; padding-bottom: 0; font-size: .9rem; }
+.cal2 .cal2-pick { width: auto; max-width: 100%; height: 2rem; padding: 0 1.8rem 0 .6rem; font-size: .9rem; background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 0h10L5 6z' fill='%236b6460'/%3E%3C/svg%3E") no-repeat right .6rem center / .55rem auto; }
 .cal2-toolbar .cal2-seg { height: 2rem; }
 .cal2-toolbar .cal2-drop > summary { height: 2rem; display: flex; align-items: center; }
 .cal2-tools { gap: .35rem; }
-.cal2-tools > .btn, .cal2-tools .cal2-seg button { height: 1.85rem; display: inline-flex; align-items: center; padding: 0 .65rem; font-size: .82rem; line-height: 1; white-space: nowrap; }
+.cal2-tools .btn, .cal2-tools .cal2-seg button { height: 1.85rem; display: inline-flex; align-items: center; padding: 0 .65rem; font-size: .82rem; line-height: 1; white-space: nowrap; }
+.cal2-toolset { display: contents; }
+.cal2-tools .cal2-toolsbtn { display: none; }
+/* On a phone the tools fold behind one "Tools" button (a list of full-width buttons); the info button stays beside it. */
+@media (max-width: 640px) {
+  .cal2-tools .cal2-toolsbtn { display: inline-flex; }
+  .cal2-toolset { display: none; }
+  .cal2-tools.open .cal2-toolset { display: grid; gap: .35rem; flex-basis: 100%; order: 3; }
+  .cal2-toolset > .btn, .cal2-toolset > .cal2-seg { width: 100%; justify-content: center; }
+  .cal2-toolset > .cal2-seg button { flex: 1; justify-content: center; }
+}
 .cal2-drop.cal2-info > summary { width: 1.85rem; height: 1.85rem; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font: italic 700 .95rem Georgia, serif; color: var(--ink-2); }
 .cal2-drop.cal2-info > summary::after { content: none; }
-.cal2-help { left: auto; right: 0; width: 24rem; }
+/* The help popover hangs left from the info button, or right where that would leave the screen (calendar_app.js). */
+.cal2-dropbox.cal2-help { left: auto; right: 0; width: min(24rem, calc(100vw - 2rem)); }
+.cal2-dropbox.cal2-help.to-right { left: 0; right: auto; }
 .cal2-help .cal2-legend { gap: .3rem .8rem; }
 .cal2-seglabel { align-self: center; padding: 0 .55rem; font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-2); border-right: 1px solid var(--line); }
 .cal2-add { margin-left: auto; background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
@@ -250,9 +262,10 @@
 .cal2-pubm { position: absolute; top: 2px; bottom: 2px; background: #cfd8e3; border-radius: 2px; font-size: .7rem; overflow: hidden; padding: 0 2px; }
 .cal2-pubm.hot { background: #d9534f; color: #fff; outline: 2px solid #8a1f1b; }
 
-/* The Reminders panel (P-C13): form left, selection right */
-.cal2-rem { border: 1px solid var(--bs-border-color, #ccd); border-radius: 8px; padding: .8rem 1rem; margin-top: .8rem; }
-.cal2-rem[hidden] { display: none; }
+/* The Reminders dialog (P-C13): a centred modal like Shift and Publish, form left, selection right,
+   scrolling inside on small screens. */
+.cal2 dialog.cal2-rem { width: min(56rem, 94vw); max-height: calc(100vh - 2rem); overflow: auto; box-shadow: 0 12px 40px rgba(0,0,0,.3); }
+.cal2-rem h3 { font-size: 1.15rem; margin: 0 0 .5rem; }
 .cal2-rem-cols { display: grid; grid-template-columns: 3fr 2fr; gap: 1.2rem; }
 @media (max-width: 800px) { .cal2-rem-cols { grid-template-columns: 1fr; } }
 .cal2-rem-level { display: block; margin: .3rem 0; }
@@ -325,7 +338,6 @@
    otherwise everything stacks; the action row is always last, at the left. */
 .item-page { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
 .item-main { flex: 999 1 540px; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
-.item-side { flex: 1 1 360px; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .item-actions { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding-top: 4px; }
 .item-page .panel { margin: 0; }
 .item-page { max-width: 64rem; }

@@ -52,6 +52,8 @@
   <div class="cal2-bar cal2-tools" role="toolbar" aria-label="Calendar tools">
     {% if venue and add_groups and add_url %}<a class="btn btn-sm cal2-add" href="{{ add_url }}" data-add-fields>+ Add fields</a>{% endif %}
     {% if venue and can_types %}<a class="btn btn-sm" href="{% url 'tournament:field_types' slug=tournament.slug %}">Field types</a>{% endif %}
+    {% if not venue %}<button type="button" class="btn btn-sm cal2-toolsbtn" data-tools-btn aria-expanded="false" aria-controls="cal2-toolset">Tools <span class="cal2-caret" aria-hidden="true">&#9662;</span></button>{% endif %}
+    <div class="cal2-toolset" id="cal2-toolset">
     <div class="cal2-seg" role="group" aria-label="Detail" data-calendar-only data-venue-hide>
       <button type="button" data-level-btn="blocks" aria-pressed="{% if level == 'blocks' %}true{% else %}false{% endif %}" title="One block per league and round">Blocks</button>
       <button type="button" data-level-btn="every" aria-pressed="{% if level == 'every' %}true{% else %}false{% endif %}" title="Every match">Every match</button>
@@ -65,6 +67,7 @@
     <a class="btn btn-sm" href="{% url 'tournament:ical_links' slug=tournament.slug %}">Calendar links</a>
     {% endif %}
     {% if grid_size is not None %}<button type="button" class="btn btn-sm" data-grid-reset data-calendar-only title="Drag the grid's bottom-right corner to change its size">Default grid size</button>{% endif %}
+    </div>
     <details class="cal2-drop cal2-info" data-drop>
       <summary aria-label="Help and legend" title="Help and legend">i</summary>
       <div class="cal2-dropbox cal2-help">
@@ -118,6 +121,7 @@
     <label class="cal2-small"><input type="checkbox" data-hours-every> Every day</label>
     <label class="cal2-small"><input type="checkbox" data-hours-zoom> Zoom (5-minute steps, otherwise 15)</label>
     <span class="cal2-muted cal2-hint">{% if venue %}Drag over the open field's or room's column.{% else %}Drag over one or more columns.{% endif %}{% if not breaks_lines %} Hours never prevent scheduling outside them; you can always override.{% endif %}</span>
+    <button type="button" class="btn btn-sm btn-primary" data-hours-done>Done</button>
   </div>
 
   <div class="cal2-bar cal2-shiftbar" role="toolbar" aria-label="Shift preview" data-shift-bar hidden>
@@ -187,7 +191,7 @@
     </form>
   </dialog>
 
-  <section class="cal2-rem" data-rem hidden aria-labelledby="cal2-rem-h">
+  <dialog class="cal2-rem" id="cal2-rem" data-rem aria-labelledby="cal2-rem-h">
     <h3 id="cal2-rem-h">Reminders</h3>
     <div class="cal2-rem-cols">
       <div class="cal2-rem-form">
@@ -205,10 +209,10 @@
       <div class="cal2-rem-sel">
         <strong data-rem-count></strong>
         <ul data-rem-selected></ul>
-        <p class="cal2-muted" data-rem-hint>Click an item, then Ctrl- or Cmd-click or Shift-click to add more; this panel follows the selection.</p>
+        <p class="cal2-muted" data-rem-hint>To change other items, close this, select them (Ctrl- or Cmd-click, Shift-click) and open Reminders again.</p>
       </div>
     </div>
-    <div class="cal2-banner" data-rem-summary aria-live="polite"><ul></ul></div>
+    <div class="cal2-banner" data-rem-summary aria-live="polite" hidden><p class="m-0">This will:</p><ul></ul></div>
     <div class="cal2-actions">
       <button type="button" class="btn btn-primary" data-rem-do="replace">Replace reminders with these</button>
       <button type="button" class="btn" data-rem-do="add">Add these to the existing reminders</button>
@@ -216,7 +220,7 @@
       <button type="button" class="btn" data-rem-close>Close</button>
     </div>
     <p class="cal2-error" data-rem-error role="alert" hidden></p>
-  </section>
+  </dialog>
 
   <div class="cal2-toast" data-toast role="status" aria-live="polite" hidden></div>
 </div>

@@ -29,14 +29,14 @@ def test_the_calendar_opens_on_today_or_the_first_day(
     tournament.save()
     url = reverse("tournament:calendar", kwargs={"slug": tournament.slug})
 
-    def pressed(query=""):
-        """The day tab the page shows pressed."""
+    def shown_day(query=""):
+        """The day the Day drop-down shows chosen."""
         html = host_client.get(url + query).content.decode()
         return re.search(
             r'<option value="([^"]+)" selected>', html.split("data-day-select")[1].split("</select>")[0]
         ).group(1)
 
-    assert pressed() == (start + dt.timedelta(days=expected_offset)).isoformat()
-    assert pressed("?day=tour") == "tour"
+    assert shown_day() == (start + dt.timedelta(days=expected_offset)).isoformat()
+    assert shown_day("?day=tour") == "tour"
     third = (start + dt.timedelta(days=2)).isoformat()
-    assert pressed(f"?day={third}") == third
+    assert shown_day(f"?day={third}") == third

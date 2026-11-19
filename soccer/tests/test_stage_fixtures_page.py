@@ -264,7 +264,7 @@ def test_the_calendar_is_embedded_with_this_stage_in_front_and_the_rest_faded(ho
     assert "is-grey" in row(placed.foreign).group(1)
     assert "data-row-select" in body
     # No Show by in the embed; the filters wait behind the Full calendar toggle (hidden in the slice).
-    assert "data-by-btn" not in body
+    assert "Show by" not in body
     for summary in ("data-league-summary", "data-team-summary"):
         drop = re.search(rf"<details [^>]*>\s*<summary {summary}", body)
         assert drop and "data-slice-hide" in drop.group(0)

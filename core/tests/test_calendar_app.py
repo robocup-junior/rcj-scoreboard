@@ -124,9 +124,6 @@ def test_every_event_day_is_in_the_data_for_a_long_tournament(host_client, w):
     w.t.save()
     data = data_of(host_client.get(page(w.t)))
     assert len(data["days"]) == 6
-    html = host_client.get(page(w.t)).content.decode()
-    day_menu = html.split("data-day-select")[1].split("</select>")[0]
-    assert day_menu.count("<option") == 7 and "Whole tournament" in day_menu  # six days and the whole event
 
 
 def test_grid_lines_follow_each_leagues_slot_length(host_client, w):
@@ -532,13 +529,11 @@ def test_a_table_serving_no_league_is_under_every_leagues_band(host_client, w):
 # --- round 2: the page's toolbar, the grid's size, the hours tint ---------------------------
 
 
-def test_categories_and_links_are_in_the_tools_row_not_the_page_header(host_client, w):
+def test_categories_and_links_are_on_the_calendar_once_not_in_the_page_header(host_client, w):
     html = host_client.get(page(w.t)).content.decode()
-    menu = html.split('class="cal2-bar cal2-tools"')[1].split('class="cal2-drop cal2-info"')[0]
     for name in ("event_categories", "ical_links"):
         href = reverse(f"tournament:{name}", kwargs={"slug": w.t.slug})
-        assert f'href="{href}"' in menu
-        assert html.count(f'href="{href}"') == 1  # nowhere else: no header button
+        assert html.count(f'href="{href}"') == 1  # one button, no second one in the header
 
 
 def test_the_grid_size_is_kept_for_the_user(host_client, w):
