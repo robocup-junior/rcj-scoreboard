@@ -234,6 +234,7 @@ EXPECTED_GATES = {
         "tournament:calendar_move_column",
         "tournament:calendar",
         "tournament:calendar_data",
+        "tournament:calendar_grid_size",
         "tournament:ical_link_create",
         "tournament:ical_links",
         "soccer:stage_progress",

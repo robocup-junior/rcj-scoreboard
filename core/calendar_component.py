@@ -15,10 +15,10 @@ from types import SimpleNamespace
 from django.template.loader import render_to_string
 from django.utils import timezone
 
-from core.calendar_filters import event_state, match_state, parse
+from core.calendar_filters import HIDE, SHOW, event_state, match_state, parse
 from core.calendar_page import build_calendar_data, list_days
 from core.ids import parse_pk
-from core.widgets import league_group
+from core.widgets import PickGroup, league_group
 
 
 def list_html(context, request=None) -> str:
@@ -131,6 +131,19 @@ def app_page_context(
         day_rows["shown"] = sum(1 for r in day_rows["rows"] if r["state"] != "hide")
     from core import reminders
 
+    # The Leagues pick list: the leagues shown, the others greyed or hidden ("hide the others").
+    # A query from the old chips (``hide=d:rescue``) reads the same way: a league's state is the
+    # worse of its discipline's and its own.
+    league_state = {
+        lg["id"]: max(
+            state.chip(f"d:{lg['discipline']}"),
+            state.chip(f"l:{lg['id']}"),
+            key=("show", "grey", "hide").index,
+        )
+        for lg in data["leagues"]
+    }
+    league_filtered = any(s != SHOW for s in league_state.values())
+
     return {
         "data": data,
         # Publishing a cancelled event remains possible even though it cannot be dragged.
@@ -147,14 +160,22 @@ def app_page_context(
         "slice": slice,
         "page_state": {"view": view, "level": level, "day": day, **state.as_dict()},
         "by": data.get("by", "location"),
-        "disciplines": [
-            {**d, "chip": f"d:{d['key']}", "state": state.chip(f"d:{d['key']}")}
+        "league_groups": [
+            (
+                PickGroup(d["label"]),
+                [
+                    (lg["id"], f"{lg['name']} ({lg['abbrev']})")
+                    for lg in data["leagues"]
+                    if lg["discipline"] == d["key"]
+                ],
+            )
             for d in data["disciplines"]
         ],
-        "league_chips": [
-            {**lg, "chip": f"l:{lg['id']}", "state": state.chip(f"l:{lg['id']}")}
-            for lg in data["leagues"]
-        ],
+        "league_picked": [i for i, s in league_state.items() if s == SHOW]
+        if league_filtered
+        else [],
+        "league_hide_others": any(s == HIDE for s in league_state.values()),
+        "league_attrs": {"data-league": ""},
         "team_groups": [
             (
                 league_group(SimpleNamespace(pk=lg["id"], name=lg["name"], abbrev=lg["abbrev"])),

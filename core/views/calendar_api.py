@@ -122,16 +122,19 @@ class _Api(CapabilityRequiredMixin, View):
 
 
 class CalendarDataView(_Api):
-    """The page's data again, for a refresh after a write (``schedule.view``), with the page's
-    query string (Show by, filters)."""
+    """The page's data again, for a refresh after a write or a change of Show by or the filters
+    (``schedule.view``), with the page's query string: the same as the page opened with it, plus
+    the list and the Show by bar as HTML."""
 
     required_caps = Cap.SCHEDULE_VIEW
 
     def get(self, request, *args, **kwargs):
+        from django.template.loader import render_to_string
+
         from core.calendar_component import app_page_context, list_html
         from core.views.calendar import show_by
 
-        data, list_data, _extra = show_by(self.tournament, self.staff, request.GET)
+        data, list_data, extra = show_by(self.tournament, self.staff, request.GET)
         context = app_page_context(
             self.tournament,
             self.staff,
@@ -140,7 +143,10 @@ class CalendarDataView(_Api):
             data=data,
             list_data=list_data,
         )
-        return json_reply({**data, "list_html": list_html(context, request)})
+        by_html = render_to_string(
+            "calendar/_by_bar.html", {**context, **extra, "tournament": self.tournament}, request
+        )
+        return json_reply({**data, "list_html": list_html(context, request), "by_html": by_html})
 
 
 class CalendarMarksView(_Api):

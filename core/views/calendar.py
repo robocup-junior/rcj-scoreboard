@@ -30,7 +30,7 @@ from core.calendar_page import build_calendar_data, team_view
 from core.forms.calendar import RESTORE, CalendarPaintForm
 from core.hours import TournamentHours, tournament_days
 from core.mixins import CapabilityRequiredMixin
-from core.models import Field
+from core.models import Field, UserPreference
 from core.nav import safe_next_url
 from core.roles import Cap, Sport
 
@@ -140,7 +140,50 @@ class CalendarView(CapabilityRequiredMixin, TemplateView):
         )
         if in_wizard and Cap.TOURNAMENT_SETTINGS in self.staff.caps(None):
             ctx["breaks_lines"] = breaks_setup.lines(self.tournament)
+        ctx["grid_size"] = grid_size(self.request.user, self.tournament)
         return ctx
+
+
+#: The ``UserPreference`` key of the grid's size on the calendar page.
+GRID_SIZE_KEY = "calendar:grid"
+
+
+def grid_size(user, tournament) -> dict:
+    """The calendar grid's size this user dragged it to: ``{"w": px, "h": px}`` (either may be
+    missing), or ``{}``."""
+    if not user.is_authenticated:
+        return {}
+    row = UserPreference.objects.filter(user=user, tournament=tournament, key=GRID_SIZE_KEY).first()
+    value = row.value if row is not None and isinstance(row.value, dict) else {}
+    return {k: v for k, v in value.items() if k in ("w", "h") and isinstance(v, int)}
+
+
+class CalendarGridSizeView(CapabilityRequiredMixin, View):
+    """POST ``{"w": px, "h": px}``: the size the grid was dragged to, kept for this user (a
+    ``null`` side goes back to the default). Personal, so not audited and allowed on an
+    archived tournament."""
+
+    required_caps = Cap.SCHEDULE_VIEW
+    http_method_names = ["post"]
+
+    def post(self, request, *args, **kwargs):
+        try:
+            body = json.loads(request.body or b"{}")
+        except ValueError:
+            return JsonResponse({"error": "Not JSON."}, status=400)
+        if not isinstance(body, dict):
+            return JsonResponse({"error": "Not an object."}, status=400)
+        size = {
+            k: max(200, min(int(v), 20000))
+            for k, v in body.items()
+            if k in ("w", "h") and isinstance(v, (int, float)) and not isinstance(v, bool)
+        }
+        identity = {"user": request.user, "tournament": self.tournament, "key": GRID_SIZE_KEY}
+        if size:
+            UserPreference.objects.update_or_create(**identity, defaults={"value": size})
+        else:
+            UserPreference.objects.filter(**identity).delete()
+        return JsonResponse({"ok": True, "size": size})
 
 
 class _PaintWriter(View):

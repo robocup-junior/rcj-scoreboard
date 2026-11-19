@@ -18,6 +18,7 @@ from core.models import EventCategory, TeamEvent
 from core.publish_state import set_published
 from core.team_event_models import TeamEventUser
 from core.tests.factories import LeagueFactory, UserFactory
+from core.tests.test_calendar_app import league_pick
 from rescue.models import RunPerson
 from rescue.tests.factories import RescueRunFactory
 from rescue.tests.test_views import _run_stage
@@ -131,7 +132,7 @@ def _calendar_link(client, tournament, match):
 def test_choose_on_the_calendar_opens_the_calendar_on_the_matchs_league_and_day(
     host_client, tournament, league, stage
 ):
-    other = LeagueFactory(tournament=tournament, abbrev="OTH")
+    LeagueFactory(tournament=tournament, abbrev="OTH")  # hidden by the link's league filter
     match = scheduled_match(
         stage,
         start=at(tournament, 23, 30).astimezone(zoneinfo.ZoneInfo("UTC")),
@@ -139,22 +140,21 @@ def test_choose_on_the_calendar_opens_the_calendar_on_the_matchs_league_and_day(
     )
 
     def shown(m):
-        """(pressed day tab, chip states) of the calendar page the match's link opens."""
+        """(pressed day tab, Leagues pick list) of the calendar page the match's link opens."""
         html = host_client.get(_calendar_link(host_client, tournament, m).replace("&amp;", "&"))
         assert html.status_code == 200
         text = html.content.decode()
         day = re.search(r'data-day-btn="([^"]+)" aria-pressed="true"', text).group(1)
-        chips = dict(re.findall(r'data-chip="(l:\d+)" data-state="(\w+)"', text))
-        return day, chips
+        return day, league_pick(text)
 
-    day, chips = shown(match)
+    day, leagues = shown(match)
     assert day == tournament.start_date.isoformat()
-    assert chips[f"l:{other.pk}"] == "hide" and chips[f"l:{league.pk}"] == "show"
+    assert leagues == ({league.pk}, True)
 
     # A match without a time: the calendar opens on the tournament's first day, its league in front.
-    day, chips = shown(pending_match(stage))
+    day, leagues = shown(pending_match(stage))
     assert day == tournament.start_date.isoformat()
-    assert chips[f"l:{other.pk}"] == "hide"
+    assert leagues == ({league.pk}, True)
 
 
 def _migrate(targets):

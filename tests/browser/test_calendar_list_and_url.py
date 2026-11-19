@@ -173,7 +173,7 @@ def test_list_shows_another_editors_move_after_the_page_reloads_its_data(
 
     page.locator(f'[data-item="match:{mine.pk}"]').get_by_role("checkbox").check()
     page.get_by_label("What to do with the ticked matches").select_option(label="Make internal")
-    page.get_by_role("button", name="Make internal (1 selected)").click()
+    page.get_by_role("button", name="Make internal 1", exact=True).click()
     page.locator('.rcj-dialog [data-rcj="action"]').click()
 
     end = at(t, 0, hour, minute) + HALF_HOUR

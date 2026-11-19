@@ -1,6 +1,6 @@
 """Show by People (#553): a person's column draws the real items. Two at one time sit side by
-side; selecting a card selects its match, which the selection bar then unplaces; the chips
-still filter the list."""
+side; selecting a card selects its match, which the selection bar then unplaces; the Leagues
+pick list still filters the list."""
 
 import datetime as dt
 import zoneinfo
@@ -8,7 +8,7 @@ import zoneinfo
 import pytest
 from playwright.sync_api import expect
 
-from core.tests.factories import FieldFactory
+from core.tests.factories import FieldFactory, LeagueFactory
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory
 from soccer.tests.scheduling_helpers import eligible_referee
@@ -28,6 +28,7 @@ def test_a_person_column_shows_double_bookings_and_acts_on_the_real_items(host_p
     page.set_viewport_size({"width": 1600, "height": 1000})
     t = smoke.tournament
     rita = eligible_referee(smoke.league, first_name="Rita", last_name="Ref")
+    other = LeagueFactory(tournament=t, abbrev="OTH", name="Other League")
     a, b = (
         MatchFactory(
             stage=smoke.stage,
@@ -65,13 +66,11 @@ def test_a_person_column_shows_double_bookings_and_acts_on_the_real_items(host_p
     a.refresh_from_db()
     assert a.scheduled_start is None or a.field_id is None or a.status != Match.Status.SCHEDULED
 
-    # In the list, a league chip still hides the rows.
+    # In the list, the Leagues pick list still hides the rows.
     page.locator('[data-view-btn="list"]').click()
     row = page.locator(f'[data-item="match:{b.pk}"]')
     expect(row).to_be_visible()
     page.locator("[data-league-summary]").click()
-    chip = page.locator(f'[data-chip="l:{smoke.league.pk}"]')
-    chip.click()
-    chip.click()  # shown -> greyed -> hidden
-    expect(chip).to_have_attribute("data-state", "hide")
+    page.locator(f'#cal2-leagues input[value="{other.pk}"]').check()
+    page.locator("[data-league-others]").check()  # the Smoke League is hidden
     expect(row).to_be_hidden()

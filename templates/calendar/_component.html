@@ -1,7 +1,7 @@
 {% load static picklist_tags %}
 <link rel="stylesheet" href="{% static 'css/calendar_app.css' %}">
 {# The calendar component (page and fixtures embed). Context: see core.calendar_component.app_page_context; embed_stage names the stage of an embed. #}
-<div class="cal2{% if embed_stage %} cal2-embed{% endif %}" id="cal-app" data-csrf="{{ csrf_token }}" data-view="{{ view }}" data-level="{{ level }}" data-day="{{ day }}"{% if no_draw %} data-no-draw="1"{% endif %}{% if hide_event %} data-hide-event="{{ hide_event }}"{% endif %}{% if embed_stage %} data-stage="{{ embed_stage }}"{% endif %}{% if compact %} data-compact="1"{% endif %}{% if slice.toggle %} data-slice-toggle="1"{% endif %}{% if slice.tables is not None %} data-slice-tables="{{ slice.tables_csv }}"{% endif %}{% if not slice.events_lane %} data-slice-lane="0"{% endif %}{% if slice.paint %} data-slice-paint="1"{% endif %}>
+<div class="cal2{% if embed_stage %} cal2-embed{% endif %}" id="cal-app" data-csrf="{{ csrf_token }}" data-view="{{ view }}" data-level="{{ level }}" data-day="{{ day }}"{% if no_draw %} data-no-draw="1"{% endif %}{% if hide_event %} data-hide-event="{{ hide_event }}"{% endif %}{% if embed_stage %} data-stage="{{ embed_stage }}"{% endif %}{% if compact %} data-compact="1"{% endif %}{% if slice.toggle %} data-slice-toggle="1"{% endif %}{% if slice.tables is not None %} data-slice-tables="{{ slice.tables_csv }}"{% endif %}{% if not slice.events_lane %} data-slice-lane="0"{% endif %}{% if slice.paint %} data-slice-paint="1"{% endif %}{% if grid_size is not None %} data-grid-size-url="{% url 'tournament:calendar_grid_size' slug=tournament.slug %}"{% endif %}>
   <div class="cal2-bar cal2-toolbar" role="toolbar" aria-label="Calendar controls">
     <div class="cal2-seg" role="group" aria-label="Day" data-day-tabs>
       {% for d in data.days %}<button type="button" data-day-btn="{{ d.date }}" aria-pressed="{% if day == d.date %}true{% else %}false{% endif %}" title="{{ d.full }}">{{ d.short }}</button>{% endfor %}
@@ -19,20 +19,12 @@
       <button type="button" data-by-btn="team" aria-pressed="{% if by == 'team' %}true{% else %}false{% endif %}" title="One column per team; pick teams or leagues to keep it small">Team</button>
     </div>
     {% endif %}
-    <details class="cal2-drop" data-drop{% if slice.toggle %} data-slice-hide{% endif %}>
+    <details class="cal2-drop cal2-leagues" data-drop{% if slice.toggle %} data-slice-hide{% endif %}>
       <summary data-league-summary>Leagues: all</summary>
-      <div class="cal2-dropbox">
-        <div class="cal2-chips" role="group" aria-label="Soccer, Rescue and OnStage">
-          {% for d in disciplines %}
-            <button type="button" class="cal2-chip" data-chip="{{ d.chip }}" data-state="{{ d.state }}" data-label="{{ d.label }}">{{ d.label }}</button>
-          {% endfor %}
-        </div>
-        <div class="cal2-chips" role="group" aria-label="League">
-          {% for lg in league_chips %}
-            <button type="button" class="cal2-chip" data-chip="{{ lg.chip }}" data-state="{{ lg.state }}" data-label="{{ lg.name }}" title="{{ lg.name }}" style="--lh:{{ lg.hue }}">{{ lg.abbrev }}</button>
-          {% endfor %}
-        </div>
-        <p class="cal2-muted">Each chip cycles: shown, greyed, hidden. A field column with everything hidden collapses.</p>
+      <div class="cal2-dropbox cal2-teambox">
+        {% picklist "leagues" league_groups selected=league_picked group="all" option_attrs=league_attrs noun="leagues picked" id="cal2-leagues" rows=9 %}
+        <label class="cal2-small"><input type="checkbox" data-league-others{% if league_hide_others %} checked{% endif %}> Hide the other leagues (otherwise they are greyed)</label>
+        <p class="cal2-muted">None picked shows every league. A location column with everything hidden collapses.</p>
         <button type="button" class="btn btn-sm" data-clear-filters>Clear filters</button>
       </div>
     </details>
@@ -54,6 +46,11 @@
         <button type="button" class="btn btn-sm" data-select-area aria-pressed="false" data-calendar-only>Select area</button>
         <button type="button" class="btn btn-sm" data-paint-btn aria-pressed="false" data-calendar-only{% if slice.toggle and not slice.paint %} data-slice-hide{% endif %} title="Drag over a column to say when that field or person is available (or not)">Hours&hellip;</button>
         {% if data.canAdd %}<a class="btn btn-sm" href="{{ data.urls.publishDrafts }}">Publish drafts</a>{% endif %}
+        {% if not embed_stage %}
+        <a class="btn btn-sm" href="{% url 'tournament:event_categories' slug=tournament.slug %}">Calendar item categories</a>
+        <a class="btn btn-sm" href="{% url 'tournament:ical_links' slug=tournament.slug %}">Calendar links</a>
+        {% endif %}
+        {% if grid_size is not None %}<button type="button" class="btn btn-sm" data-grid-reset data-calendar-only title="Drag the grid's bottom-right corner to change its size">Default grid size</button>{% endif %}
         <p class="cal2-muted">Hold Ctrl or Cmd and click to select or unselect calendar items. Shift-click selects everything between two items. A click selects one; Enter or a double click opens it.</p>
         <p class="cal2-muted">Hours: drag over a column to mark when that field can be used.</p>
         <div class="cal2-legend" aria-label="Legend">
@@ -72,25 +69,7 @@
     {% if data.canAdd and not embed_stage %}<a class="btn btn-sm btn-primary cal2-add" href="{{ data.urls.eventNew }}?next={{ return_to|urlencode }}">+ Add item</a>{% endif %}
   </div>
 
-  {% if by == "people" and params %}
-  <form method="get" class="cal2-bar cal2-people" aria-label="People filters">
-    <input type="hidden" name="by" value="people"><input type="hidden" name="day" value="{{ day }}">
-    <div class="cal2-seg" role="group" aria-label="Display">
-      <button name="mode" value="per" aria-pressed="{% if params.mode == 'per' %}true{% else %}false{% endif %}">Per person</button>
-      <button name="mode" value="count" aria-pressed="{% if params.mode == 'count' %}true{% else %}false{% endif %}">How many referees are available</button>
-    </div>
-    <span class="cal2-small">Referees:</span>
-    {% picklist "league" league_choices|league_choices selected=params.league_ids popover="Leagues" noun="leagues" id="ref-league" %}
-    <select name="experience" class="form-select form-select-sm cal2-auto" aria-label="Experience">
-      {% for value, label in experience_choices %}<option value="{{ value }}"{% if params.experience == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
-    </select>
-    {% picklist "referee" referee_groups selected=referee_selected popover="Referees" noun="referees" id="ref-name" %}
-    {% if params.q %}<input type="hidden" name="q" value="{{ params.q }}">{% endif %}
-    <button class="btn btn-sm" type="submit">Show</button>
-    <span class="cal2-muted">{% if params.mode == 'per' %}Naming referees shows only them. Hours&hellip; paints a referee green (available) or red (not available).{% else %}A block's number is how many referees have hours then; referees on a shift still count.{% endif %}</span>
-  </form>
-  {% endif %}
-  {% if data.teamNote %}<p class="cal2-note" data-team-note>{{ data.teamNote }}</p>{% endif %}
+  <div data-by-bar>{% include "calendar/_by_bar.html" %}</div>
 
   <div class="cal2-bar cal2-selbar cal2-idle" role="toolbar" aria-label="Selection" data-selbar>
     <strong class="cal2-count" data-sel-count role="status" aria-live="polite">Nothing selected</strong>
@@ -113,7 +92,14 @@
     <span class="cal2-muted cal2-hint">Drag over one or more columns.{% if not breaks_lines %} Hours never prevent scheduling outside them; you can always override.{% endif %}</span>
   </div>
 
-  <div class="cal2-host" data-calendar-host{% if view != "calendar" %} hidden{% endif %}></div>
+  <div class="cal2-bar cal2-shiftbar" role="toolbar" aria-label="Shift preview" data-shift-bar hidden>
+    <strong data-shift-text></strong>
+    <span class="cal2-muted">The dashed outlines show where they would go. Nothing is saved yet.</span>
+    <button type="button" class="btn btn-sm btn-primary" data-shift-apply>Apply</button>
+    <button type="button" class="btn btn-sm" data-shift-cancel>Cancel</button>
+  </div>
+
+  <div class="cal2-host{% if grid_size is not None %} cal2-resizable{% endif %}" data-calendar-host{% if view != "calendar" %} hidden{% endif %}{% if grid_size %} style="{% if grid_size.w %}width:{{ grid_size.w }}px;{% endif %}{% if grid_size.h %}height:{{ grid_size.h }}px;{% endif %}"{% endif %}></div>
   <noscript><p class="cal2-note">The calendar grid needs JavaScript. The list view works without it.{% if can_publish %} <a href="{% url 'tournament:team_event_publish' slug=tournament.slug %}?plain=1{% if request.GET.publish %}&amp;items={{ request.GET.publish|urlencode }}{% endif %}">Publish calendar items</a>{% endif %}</p></noscript>
 
   <div class="cal2-key">
@@ -162,7 +148,8 @@
       <label>Minutes (negative for earlier)
         <input type="number" step="5" value="5" data-shift-minutes>
       </label>
-      <p class="cal2-muted">You see what the shift collides with before anything is saved.</p>
+      <p class="cal2-muted">The preview draws the shifted items on the calendar; nothing is saved until you apply it.</p>
+      <p class="cal2-error" data-shift-error role="alert" hidden></p>
       <div class="cal2-actions">
         <button type="button" class="btn" data-shift-no>Cancel</button>
         <button type="button" class="btn btn-primary" data-shift-go>Preview the shift</button>

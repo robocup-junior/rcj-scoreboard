@@ -21,6 +21,12 @@
 .cal2-dropbox p { margin: 0; }
 .cal2-menu { left: auto; right: 0; width: 26rem; justify-items: start; }
 .cal2-menu .cal2-legend { gap: .3rem .8rem; }
+/* On a phone every drop-down spans the screen under its button instead of running off an edge. */
+@media (max-width: 600px) {
+  .cal2-drop { position: static; }
+  .cal2-dropbox, .cal2-menu { position: absolute; left: .5rem; right: .5rem; top: auto; width: auto; margin-top: 4px; max-height: 70vh; overflow: auto; }
+  .cal2-toolbar { position: relative; }
+}
 .cal2-people { font-size: .9rem; gap: .4rem .7rem; padding: .35rem .6rem; background: var(--surface-2); border-radius: var(--bs-border-radius); }
 .cal2-people .cal2-seg button { padding: .2rem .7rem; }
 .cal2-auto { width: auto; }
@@ -62,6 +68,9 @@
 
 /* the grid */
 .cal2-host { overflow: auto; border: 1px solid var(--line); border-radius: var(--bs-border-radius); background: var(--surface); position: relative; max-height: 72vh; }
+/* The page's grid: drag its bottom-right corner to resize it (kept per user); a dragged height lifts the cap. */
+.cal2-host.cal2-resizable { resize: both; min-height: 12rem; min-width: 18rem; max-width: 100%; }
+.cal2-host.cal2-resizable[style*="height"] { max-height: none; }
 .cal2-host.areamode { cursor: crosshair; }
 .cal2-cal { display: flex; min-width: max-content; position: relative; }
 .cal2-gut { position: sticky; left: 0; z-index: 7; width: 46px; flex: none; background: var(--surface); border-right: 1px solid var(--line); }
@@ -113,8 +122,14 @@
 .cal2-lh.narrow { font-size: .56rem; padding: 1px 1px 0; }
 .cal2-lh.narrow > span { overflow-wrap: anywhere; }
 .cal2 .cal2-card .cal2-q { display: inline; }
-.cal2-selbar .btn { white-space: nowrap; }
+/* The selection bar: every control the same height, one badge style for every count. */
+.cal2-selbar .btn, .cal2-selbar .form-select { white-space: nowrap; height: 2rem; min-width: 6.5rem; display: inline-flex; align-items: center; justify-content: center; gap: .35rem; padding: 0 .7rem; font-size: .85rem; line-height: 1; }
+.cal2-selbar .form-select { min-width: 9rem; justify-content: flex-start; padding-right: 2rem; }
+.cal2-selbar .btn-group > .btn { min-width: 0; }
 .cal2-selbar.cal2-idle { visibility: hidden; }
+@media (max-width: 600px) { .cal2-selbar.cal2-idle { display: none; } } /* on a phone its wrapped rows would leave a gap */
+.cal2-badge { display: inline-block; min-width: 1.4em; padding: .1em .45em; border-radius: 99px; background: var(--ink); color: var(--surface); font-size: .78em; font-weight: 700; line-height: 1.3; text-align: center; }
+.btn-primary .cal2-badge { background: #fff; color: var(--bs-primary, #6b0f1a); }
 .cal2-band.draft { border-style: dashed; }
 .cal2-band.dim, .cal2-ev.dim, .cal2-m.dim, .cal2-gb.dim { opacity: .28; }
 .cal2-ev { position: absolute; z-index: 3; border-radius: 4px; overflow: hidden; cursor: grab; font-size: .66rem; line-height: 1.2; padding: 1px 3px;
@@ -191,7 +206,10 @@
 .cal2-toast { position: fixed; bottom: 1.2rem; left: 50%; transform: translateX(-50%); z-index: 99; padding: .55rem 1rem; border-radius: 8px; max-width: 90vw; color: #fff; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
 .cal2-toast.ok { background: var(--ok); }
 .cal2-toast.bad { background: #b3261e; }
-#cal2-shift.cal2-semi { position: fixed; inset: 5rem 1.5rem auto auto; margin: 0; z-index: 100; max-width: 28rem; box-shadow: 0 8px 28px rgba(0,0,0,.3); }
+/* The Shift preview on the grid: the shifted items as dashed outlines, the originals faded, and the Apply / Cancel bar. */
+.cal2-shiftghost { z-index: 8; border-style: dashed; white-space: nowrap; }
+.cal2 .cal2-shifting { opacity: .35; }
+.cal2-shiftbar { background: var(--warn-soft); border: 1px solid var(--warn); border-radius: 6px; padding: .35rem .6rem; }
 .cal2-ghost-group { background: none; border: 0; pointer-events: none; }
 .cal2-ghost-one { position: absolute; font-size: .62rem; pointer-events: none; }
 .cal2-undo { margin-left: .2rem; background: #fff; color: var(--ink); }

@@ -947,7 +947,8 @@ class EventCategoriesView(_EventAccessMixin, TemplateView):
                 "has_rule": c.key in rules,
                 "deletable": not c.built_in and c.pk is not None,
             }
-            for c in cats.categories_of(self.tournament)
+            # Built-in categories first, then the tournament's own (the add row sits above both).
+            for c in sorted(cats.categories_of(self.tournament), key=lambda c: not c.built_in)
         ]
 
     def get_context_data(self, **kwargs):

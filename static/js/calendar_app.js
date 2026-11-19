@@ -1,5 +1,5 @@
-/* The tournament calendar: days by tables, an Events lane, chip filters, drag and drop,
- * group blocks, selection and a list view. Vanilla JS, no libraries.
+/* The tournament calendar: days by tables, an Events lane, league and team filters (pick lists),
+ * drag and drop, group blocks, selection and a list view. Vanilla JS, no libraries.
  *
  * The page gives it one JSON dataset (#cal-data, see core/calendar_page.py) and the first state
  * (#cal-state). Every write is a POST to a server endpoint (core/views/calendar_api.py), which
@@ -217,6 +217,11 @@
       if (r.ok) {
         D = await r.json();
         if (typeof D.list_html === 'string') $('[data-list-host]').innerHTML = D.list_html;
+        const bar = $('[data-by-bar]');
+        if (bar && typeof D.by_html === 'string') {
+          bar.innerHTML = D.by_html;
+          if (window.RCJPickList) window.RCJPickList.init(bar);
+        }
       }
     } catch (e) { /* keep what we have */ }
     index();
@@ -449,6 +454,7 @@
     for (const day of days) cal.append(renderDay(day, cols, total, height, league));
     el.append(cal);
     el.scrollLeft = sl; el.scrollTop = st;
+    if (SHIFT) drawShiftGhosts();
   }
   /* Runs of neighbouring columns of one group (Soccer fields, Rooms, Referees...): the header above their names. */
   function groupRuns(cols) {
@@ -827,7 +833,8 @@
       li.classList.toggle('sel', S.sel.has(li.dataset.item));
     }
     const n = S.sel.size;
-    $('[data-sel-count]').textContent = n ? n + ' selected' : 'Nothing selected';
+    // One badge style for every count in the bar: "[57] selected", "Publish [49]".
+    $('[data-sel-count]').replaceChildren(...(n ? [h('span', { class: 'cal2-badge' }, String(n)), ' selected'] : ['Nothing selected']));
     // The selection's actions show only with a selection; the bar keeps its room, so the grid never jumps under a click.
     $('[data-selbar]').classList.toggle('cal2-idle', n === 0);
     $('[data-unplace-btn]').disabled = !unplaceable().length;
@@ -1305,21 +1312,66 @@
     for (const m of ms) { f.append(h('input', { name: 'matches', value: m.id }), h('input', { name: 'version_' + m.id, value: m.version })); }
     document.body.append(f); f.submit();
   }
+  /* ---- the Shift dialog: the preview draws the shifted items on the grid; Apply writes them
+     (the same request as a drag of the selection), Cancel leaves everything where it was ---- */
+  let SHIFT = null; // the preview on the grid: {ms, minutes, levels}
   function openShift() {
     const ms = selection().filter((s) => s.kind === 'match' || s.kind === 'run').map((s) => s.item);
     const runs = ms.length && ms[0].kind === 'run';
-    const dlg = $('#cal2-shift');
+    const dlg = $('#cal2-shift'), err = $('[data-shift-error]');
+    err.hidden = true;
     $('[data-shift-what]').textContent = runs
       ? ms.length + ' run' + (ms.length === 1 ? '' : 's') + ', each on its own field. Calendar items in the selection are not shifted.'
       : ms.length + ' match' + (ms.length === 1 ? '' : 'es') + ' of one stage. Calendar items in the selection are not shifted.';
     $('[data-shift-go]').onclick = () => {
       const minutes = parseInt($('[data-shift-minutes]').value, 10);
-      if (!minutes || minutes % 5) { toast('Enter a shift in steps of 5 minutes.', 'bad'); return; }
+      if (!minutes || minutes % 5) { err.textContent = 'Enter a shift in steps of 5 minutes.'; err.hidden = false; return; }
       dlg.close();
-      if (runs) shiftSelection(ms, minutes); else shiftPost(ms, minutes);
+      previewShiftOnGrid(ms, minutes);
     };
     $('[data-shift-no]').onclick = () => dlg.close();
-    dlg.classList.add('cal2-semi'); dlg.show();
+    dlg.showModal();
+  }
+  async function previewShiftOnGrid(ms, minutes) {
+    const rows = ms.map((m) => ({ id: m.id, version: m.version }));
+    const runs = ms[0].kind === 'run';
+    const r = await post(D.urls.shift, Object.assign(runs ? { kind: 'run', runs: rows } : { matches: rows }, { minutes, preview: true }));
+    if (r.status !== 200) { toast(r.json.message || r.json.error || 'That did not work.', 'bad'); return; }
+    SHIFT = { ms, minutes, levels: r.json.levels || {} };
+    const lv = Object.values(SHIFT.levels), red = lv.filter((x) => x === 'red').length, amber = lv.filter((x) => x === 'amber').length;
+    $('[data-shift-text]').textContent = (minutes > 0 ? '+' : '') + minutes + ' min: ' + ms.length + (runs ? ' run' + (ms.length === 1 ? '' : 's') : ' match' + (ms.length === 1 ? '' : 'es'))
+      + (red ? ', ' + red + ' need' + (red === 1 ? 's' : '') + ' confirmation' : '') + (amber ? ', ' + amber + ' with warnings' : '');
+    $('[data-shift-bar]').hidden = false;
+    if (S.view !== 'calendar') { S.view = 'calendar'; renderAll(); } else drawShiftGhosts();
+    const first = $('.cal2-shiftghost');
+    if (first) first.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  function drawShiftGhosts() {
+    $$('.cal2-shiftghost').forEach((x) => x.remove());
+    const keys = new Set(SHIFT ? SHIFT.ms.map(mkey) : []);
+    $$('[data-key]').forEach((el) => el.classList.toggle('cal2-shifting', keys.has(el.dataset.key)));
+    if (!SHIFT || !G) return;
+    for (const m of SHIFT.ms) {
+      const body = $('.cal2-dbody[data-day="' + m.day + '"]'), c = G.cols.find((x) => x.id === m.table);
+      if (!body || !c || c.col) continue;
+      const lv = SHIFT.levels[m.id] || 'ok', s = m.start + SHIFT.minutes;
+      body.append(h('div', {
+        class: 'cal2-ghost cal2-ghost-one cal2-shiftghost ' + (lv === 'red' ? 'bad' : lv === 'amber' ? 'warn' : 'ok'),
+        style: 'left:' + c.x + 'px;width:' + c.w + 'px;top:' + Y(s) + 'px;height:' + m.dur * PXM + 'px',
+        title: (m.code || '') + ' ' + hhmm(m.start) + ' → ' + hhmm(s),
+      }, hhmm(s) + ' ' + (m.code || '')));
+    }
+  }
+  function endShiftPreview() {
+    SHIFT = null;
+    $('[data-shift-bar]').hidden = true;
+    drawShiftGhosts();
+  }
+  async function applyShift() {
+    if (!SHIFT) return;
+    const { ms, minutes } = SHIFT;
+    endShiftPreview();
+    await shiftSelection(ms, minutes);
   }
 
   /* ---- the unplaced tray ---- */
@@ -1354,15 +1406,28 @@
 
   /* ---- filters, toggles, list view ---- */
   function renderChips() {
-    for (const b of $$('[data-chip]')) {
-      const st = chip(b.dataset.chip);
-      b.dataset.state = st;
-      b.setAttribute('aria-label', b.dataset.label + ': ' + { show: 'shown', grey: 'greyed out', hide: 'hidden' }[st] + '. Click to change.');
-    }
     $('[data-team-summary]').textContent = 'Teams: ' + (S.teams.size ? S.teams.size + ' highlighted' : 'all');
-    const lc = $('[data-league-summary]'), changed = Object.keys(S.chips).length;
-    if (lc) lc.textContent = 'Leagues: ' + (changed ? changed + ' filtered' : 'all');
+    const lc = $('[data-league-summary]');
+    if (lc) {
+      const shown = D.leagues.filter((l) => worst([chip('d:' + l.discipline), chip('l:' + l.id)]) === 'show');
+      lc.textContent = 'Leagues: ' + (shown.length === D.leagues.length ? 'all'
+        : shown.length <= 2 && shown.length ? shown.map((l) => l.abbrev).join(', ') : shown.length + ' of ' + D.leagues.length);
+    }
     $('[data-clear-filters]').disabled = !(Object.keys(S.chips).length || S.teams.size);
+  }
+  /* The Leagues pick list: the ticked leagues are shown, the others greyed (or hidden with "Hide
+     the other leagues"); none ticked is every league. In the URL as before: grey= / hide= l:<id>. */
+  const leagueList = () => $('.cal2-leagues [data-picklist]');
+  function leaguesFromList() {
+    const list = leagueList();
+    if (!list || !list.picklist) return;
+    const picked = new Set(list.picklist.values().map(Number));
+    const others = $('[data-league-others]').checked ? 'hide' : 'grey';
+    S.chips = {};
+    if (picked.size && picked.size < D.leagues.length) {
+      for (const l of D.leagues) if (!picked.has(l.id)) S.chips['l:' + l.id] = others;
+    }
+    filtered();
   }
   function applyList() {
     for (const li of $$('[data-item]')) {
@@ -1388,6 +1453,9 @@
     $$('[data-view-btn]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.viewBtn === S.view ? 'true' : 'false'));
     $$('[data-level-btn]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.levelBtn === S.level ? 'true' : 'false'));
     $$('[data-calendar-only]').forEach((x) => { x.hidden = S.view !== 'calendar'; });
+    $$('[data-by-btn]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.byBtn === (D.by || 'location') ? 'true' : 'false'));
+    const paintBtn = $('[data-paint-btn]');
+    if (paintBtn && !D.canPaint) paintBtn.hidden = true; // People: the referees' hours; Team: none
     host().hidden = S.view !== 'calendar';
     $('[data-list-host]').hidden = S.view !== 'list';
     renderChips(); counts(); renderTray(); applyList();
@@ -1402,9 +1470,47 @@
   function clearFilters(includeDay) {
     S.chips = {}; S.teams.clear(); S.hideOthers = false;
     if (includeDay === true) { S.day = 'tour'; syncDayTabs(); }
-    $$('[data-team]').forEach((b) => { b.checked = false; }); $('[data-hide-others]').checked = false;
-    const tl = $('.cal2-teambox [data-picklist]'); if (tl && tl.picklist) tl.picklist.refresh();
+    $$('[data-team], [data-league]').forEach((b) => { b.checked = false; });
+    $('[data-hide-others]').checked = false; $('[data-league-others]').checked = false;
+    for (const pl of $$('.cal2-teams [data-picklist], .cal2-leagues [data-picklist]')) if (pl.picklist) pl.picklist.refresh();
     filtered();
+  }
+  /* Show by and the People filters change the columns: the server builds them again (the data
+     endpoint, with the page's query), and the URL keeps the choice. */
+  async function showBy(query) {
+    if (S.paint) setPaint(false);
+    if (S.area) setArea(false);
+    try { history.replaceState(null, '', location.pathname + '?' + query.toString()); } catch (e) { /* ignore */ }
+    await reload();
+  }
+  function peopleQuery(form, submitter) {
+    const p = new URLSearchParams(location.search);
+    for (const key of BY_KEYS.people) p.delete(key);
+    for (const [k, v] of new FormData(form, submitter)) if (k !== 'day' && v !== '') p.append(k, v);
+    return p;
+  }
+  /* The grid's size, dragged at its bottom-right corner, is kept for this user (the page only). */
+  function wireGridSize() {
+    const url = root.dataset.gridSizeUrl, el = host();
+    if (!url || !window.ResizeObserver) return;
+    let last = el.style.width + '|' + el.style.height, timer;
+    const save = (size) => fetch(url, {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF, Accept: 'application/json' },
+      body: JSON.stringify(size),
+    }).catch(() => { /* the size just is not remembered */ });
+    new ResizeObserver(() => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (S.view === 'calendar' && !el.hidden) renderGrid();
+        const now = el.style.width + '|' + el.style.height;
+        if (now === last) return;
+        last = now;
+        save({ w: parseInt(el.style.width, 10) || null, h: parseInt(el.style.height, 10) || null });
+      }, 300);
+    }).observe(el);
+    const reset = $('[data-grid-reset]');
+    if (reset) reset.addEventListener('click', () => { el.style.width = ''; el.style.height = ''; });
   }
   /* The placed matches and runs of the selection that may be taken off the calendar. */
   const unplaceable = () => selection().filter((s) => (s.kind === 'match' || s.kind === 'run') && s.item.edit && s.item.day);
@@ -1416,12 +1522,10 @@
     $$('[data-view-btn]').forEach((b) => b.addEventListener('click', () => { S.view = b.dataset.viewBtn; renderAll(); }));
     $$('[data-level-btn]').forEach((b) => b.addEventListener('click', () => setLevel(b.dataset.levelBtn)));
     $$('[data-day-btn]').forEach((b) => b.addEventListener('click', () => { S.day = b.dataset.dayBtn; syncDayTabs(); renderAll(); }));
-    $$('[data-chip]').forEach((b) => b.addEventListener('click', () => {
-      const k = b.dataset.chip, n = { show: 'grey', grey: 'hide', hide: 'show' }[chip(k)];
-      if (n === 'show') delete S.chips[k]; else S.chips[k] = n;
-      filtered();
-    }));
-    const teamList = $('.cal2-teambox [data-picklist]');
+    const leagues = leagueList();
+    if (leagues) leagues.addEventListener('picklist:change', leaguesFromList);
+    $('[data-league-others]').addEventListener('change', leaguesFromList);
+    const teamList = $('.cal2-teams [data-picklist]');
     if (teamList) teamList.addEventListener('picklist:change', (e) => {
       S.teams.clear(); e.detail.values.forEach((v) => S.teams.add(+v));
       filtered();
@@ -1435,28 +1539,35 @@
     });
     $('[data-select-area]').addEventListener('click', () => { if (S.paint) setPaint(false); setArea(!S.area); });
     const paintBtn = $('[data-paint-btn]');
-    if (paintBtn) {
-      if (!D.canPaint) paintBtn.hidden = true;
-      else {
-        paintBtn.addEventListener('click', () => setPaint(!S.paint));
-        $$('[data-hours-mode]').forEach((b) => b.addEventListener('click', () => {
-          S.hoursMode = b.dataset.hoursMode;
-          $$('[data-hours-mode]').forEach((x) => x.setAttribute('aria-pressed', x === b ? 'true' : 'false'));
-        }));
-        $('[data-hours-every]').addEventListener('change', (e) => { S.everyDay = e.target.checked; });
-        $('[data-hours-zoom]').addEventListener('change', (e) => setZoom(e.target.checked));
-        if (new URLSearchParams(location.search).has('painting')) setPaint(true);
-      }
+    if (paintBtn) { // shown while the columns may be painted (renderAll): Show by changes that in place
+      paintBtn.addEventListener('click', () => setPaint(!S.paint));
+      $$('[data-hours-mode]').forEach((b) => b.addEventListener('click', () => {
+        S.hoursMode = b.dataset.hoursMode;
+        $$('[data-hours-mode]').forEach((x) => x.setAttribute('aria-pressed', x === b ? 'true' : 'false'));
+      }));
+      $('[data-hours-every]').addEventListener('change', (e) => { S.everyDay = e.target.checked; });
+      $('[data-hours-zoom]').addEventListener('change', (e) => setZoom(e.target.checked));
+      if (D.canPaint && new URLSearchParams(location.search).has('painting')) setPaint(true);
     }
     $('[data-shift-btn]').addEventListener('click', openShift);
+    $('[data-shift-apply]').addEventListener('click', applyShift);
+    $('[data-shift-cancel]').addEventListener('click', endShiftPreview);
     $('[data-unplace-btn]').addEventListener('click', unplaceSelected);
     $('[data-sel-clear]').addEventListener('click', () => { S.sel.clear(); refreshSel(); });
-    $$('[data-by-btn]').forEach((b) => b.addEventListener('click', () => { // Show by: the server builds other columns
+    $$('[data-by-btn]').forEach((b) => b.addEventListener('click', () => {
+      if (b.dataset.byBtn === (D.by || 'location')) return;
       const p = new URLSearchParams(location.search);
       for (const key of BY_KEYS.people) p.delete(key);
       if (b.dataset.byBtn !== 'location') p.set('by', b.dataset.byBtn);
-      location.search = p.toString();
+      showBy(p);
     }));
+    root.addEventListener('submit', (e) => { // the People filters apply in place too
+      const form = e.target.closest('[data-people-form]');
+      if (!form) return;
+      e.preventDefault();
+      showBy(peopleQuery(form, e.submitter));
+    });
+    wireGridSize();
     // One drop-down open at a time; a click elsewhere closes it.
     const drops = $$('[data-drop]');
     drops.forEach((d) => d.addEventListener('toggle', () => { if (d.open) drops.forEach((o) => { if (o !== d) o.open = false; }); }));
@@ -1483,7 +1594,11 @@
       e.target.checked ? S.sel.add(k) : S.sel.delete(k); refreshSel();
     });
     let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { if (S.view === 'calendar') renderGrid(); }, 150); });
-    addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.area) setArea(false); });
+    addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      if (S.area) setArea(false);
+      if (SHIFT && !document.querySelector('dialog[open]')) endShiftPreview();
+    });
   }
 
   /* ---- the step 8 hook ---- */
@@ -1523,7 +1638,8 @@
     const sync = () => {
       const n = picked().length, name = verb.options[verb.selectedIndex].text;
       go.disabled = n === 0;
-      go.textContent = n ? `${name} (${n} selected)` : `${name} (select items first)`;
+      go.replaceChildren(name, ...(n ? [' ', h('span', { class: 'cal2-badge' }, String(n))] : []));
+      go.title = n ? `${name}: ${n} of the selected items` : 'Select items first';
     };
     verb.addEventListener('change', sync);
     root.addEventListener('rcj-calendar-selection', sync);
