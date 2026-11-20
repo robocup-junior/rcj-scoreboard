@@ -212,11 +212,9 @@ TAGS: dict[str, Tags] = {
     "core.StaffGrant": _none(ACCESS, "a role over the whole tournament"),
     "core.TournamentMembership": _none(ACCESS, "an organizer of the whole tournament"),
     "core.Person": _none(SETUP, "people are tournament-wide"),
-    "core.VolunteerRole": Tags(
-        SETUP, leagues=("league_id",)
-    ),  # league is null for a tournament-wide role
+    "core.Role": Tags(SETUP, leagues=("league_id",)),  # league is null for a tournament-wide role
     "core.VolunteerEvent": _none(SETUP, "volunteer setup"),
-    "core.VolunteerAssignment": _none(SETUP, "volunteer setup"),
+    "core.RoleAssignment": _none(SETUP, "volunteer setup"),
     "core.TodoDismissal": _none(SETUP, "the to-do list is shared by the whole tournament"),
     "soccer.Match": Tags(
         GAMEPLAY,

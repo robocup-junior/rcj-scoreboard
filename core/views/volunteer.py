@@ -52,7 +52,7 @@ from core.forms.volunteer import (
     VolunteerRoleForm,
 )
 from core.mixins import CapabilityRequiredMixin
-from core.models import League, Person, VolunteerEvent, VolunteerRole
+from core.models import League, Person, Role, VolunteerEvent
 from core.models_people import in_discipline
 from core.nav import NextUrlMixin, safe_next_url
 from core.roles import ROLES, Cap
@@ -906,9 +906,13 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
         ``get_or_create`` because two previews can race on the same new role name.
         """
         pks = {}
+        sports = dict(self.tournament.leagues.values_list("pk", "league_type"))
         for spec in new_role_specs(row["data"] for row in rows):
-            role, created = VolunteerRole.objects.get_or_create(
-                tournament=self.tournament, league_id=spec["league_pk"], name=spec["name"]
+            role, created = Role.objects.get_or_create(
+                tournament=self.tournament,
+                league_id=spec["league_pk"],
+                name=spec["name"],
+                defaults={"sport": sports.get(spec["league_pk"], "")},
             )
             self.created_roles += created
             pks[spec_key(spec)] = role.pk
@@ -937,7 +941,7 @@ class VolunteerSetupView(_VolunteerManagerMixin, TemplateView):
         # Leagues come from the tournament itself; this page only owns roles and events.
         ctx["leagues"] = self.tournament.leagues.all()
         ctx["builtin_roles"] = list(ROLES.values())
-        ctx["volunteer_roles"] = self.tournament.volunteer_roles.select_related("league")
+        ctx["volunteer_roles"] = self.tournament.roles.select_related("league")
         ctx["volunteer_events"] = self.tournament.volunteer_events.all()
         return ctx
 
@@ -985,7 +989,7 @@ class VolunteerRoleCreateView(_SetupFormMixin, FormView):
 
 class VolunteerRoleUpdateView(_SetupFormMixin, UpdateView):
     form_class = VolunteerRoleForm
-    model = VolunteerRole
+    model = Role
     noun = "volunteer role"
 
     def form_valid(self, form):
@@ -997,7 +1001,7 @@ class VolunteerRoleUpdateView(_SetupFormMixin, UpdateView):
                 self.get_context_data(form=form, replace_confirm=self.merge_confirm(key))
             )
         # The stored role, not the form's edited copy: nothing else is saved on a replace.
-        role = VolunteerRole.objects.select_related("league").get(pk=self.object.pk)
+        role = Role.objects.select_related("league").get(pk=self.object.pk)
         label = role.label
         try:
             with transaction.atomic():
@@ -1015,7 +1019,7 @@ class VolunteerRoleUpdateView(_SetupFormMixin, UpdateView):
 
     def merge_confirm(self, key) -> dict:
         """What replacing this custom role by the built-in role ``key`` takes and gives."""
-        role = VolunteerRole.objects.select_related("league").get(pk=self.object.pk)
+        role = Role.objects.select_related("league").get(pk=self.object.pk)
         holders = list(
             Person.objects.filter(assignments__role=role).distinct().order_by("last_name")
         )
@@ -1044,7 +1048,7 @@ class VolunteerRoleUpdateView(_SetupFormMixin, UpdateView):
 class VolunteerRoleDeleteView(_SetupDeleteMixin, ConfirmDeleteView):
     """Custom roles only: the built-in roles belong to the app and are not stored here."""
 
-    model = VolunteerRole
+    model = Role
     noun = "volunteer role"
 
     def get_confirm_warning(self):

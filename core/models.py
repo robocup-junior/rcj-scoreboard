@@ -1481,9 +1481,9 @@ from core.ical_models import (  # noqa: E402
 from core.mail_models import Mailing, MailTemplate, OutboundEmail  # noqa: E402
 from core.models_people import (  # noqa: E402
     Person,
-    VolunteerAssignment,
+    Role,
+    RoleAssignment,
     VolunteerEvent,
-    VolunteerRole,
 )
 from core.notification_models import (  # noqa: E402, F401
     NotificationOptIn,
@@ -1533,9 +1533,9 @@ audit_register(
 )
 audit_register(EventCategory, tournament="tournament")
 audit_register(FieldType, tournament="tournament")
-audit_register(VolunteerRole, tournament="tournament")
+audit_register(Role, tournament="tournament")
 audit_register(VolunteerEvent, tournament="tournament")
-audit_register(VolunteerAssignment, tournament="person__tournament")
+audit_register(RoleAssignment, tournament="person__tournament")
 # A person's personal data (country, languages, the ID in the source system) and free text (notes, preferences, application note) is
 # masked like a referee's notes: the trail says it was set, changed or cleared, never what
 # it says, so the log holds no more of it than the name and contact a host already sees.

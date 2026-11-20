@@ -12,9 +12,9 @@ from core.csv_import_volunteer import (
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
+    RoleFactory,
     UserFactory,
     VolunteerEventFactory,
-    VolunteerRoleFactory,
     volunteer_csv,
 )
 
@@ -35,7 +35,7 @@ def _roles_cell(tournament, cell, **person):
 @pytest.fixture
 def more_roles(tournament, vocabulary):
     """A general role, and a bare name ("Line Judge") that two leagues share."""
-    VolunteerRoleFactory(tournament=tournament, league=vocabulary["soccer"], name="Line Judge")
+    RoleFactory(tournament=tournament, league=vocabulary["soccer"], name="Line Judge")
     return vocabulary["desk"]
 
 
@@ -216,7 +216,7 @@ def test_every_accepted_role_spelling_resolves(tournament, vocabulary, spelling)
 def test_an_exact_general_role_name_is_never_split_or_read_as_a_league_label(
     tournament, vocabulary, name
 ):
-    general = VolunteerRoleFactory(tournament=tournament, league=None, name=name)
+    general = RoleFactory(tournament=tournament, league=None, name=name)
     _, row = _roles_cell(tournament, name)
     assert [s["pk"] for s in row.data["assigned_role_specs"]] == [general.pk]
 
@@ -315,10 +315,10 @@ def vocabulary(tournament):
     return {
         "rescue": rescue,
         "soccer": soccer,
-        "maze": VolunteerRoleFactory(tournament=tournament, league=rescue, name="Maze Judge"),
-        "line": VolunteerRoleFactory(tournament=tournament, league=rescue, name="Line Judge"),
-        "timekeeper": VolunteerRoleFactory(tournament=tournament, league=soccer, name="Timekeeper"),
-        "desk": VolunteerRoleFactory(tournament=tournament, league=None, name="Desk"),
+        "maze": RoleFactory(tournament=tournament, league=rescue, name="Maze Judge"),
+        "line": RoleFactory(tournament=tournament, league=rescue, name="Line Judge"),
+        "timekeeper": RoleFactory(tournament=tournament, league=soccer, name="Timekeeper"),
+        "desk": RoleFactory(tournament=tournament, league=None, name="Desk"),
         "event": VolunteerEventFactory(tournament=tournament, name="RoboCup Bordeaux", year=2023),
     }
 
@@ -571,7 +571,7 @@ def test_a_staff_role_for_an_account_linked_to_another_volunteer_is_a_row_error(
 
 
 def test_a_hyphen_inside_a_role_name_is_not_a_league_qualifier(tournament, vocabulary):
-    setup = VolunteerRoleFactory(tournament=tournament, league=None, name="Set-up crew")
+    setup = RoleFactory(tournament=tournament, league=None, name="Set-up crew")
     parsed = parse_volunteers_csv(
         _csv({"first_name": "A", "last_name": "B", "assigned_roles": "Set-up crew"}), tournament
     )
@@ -580,7 +580,7 @@ def test_a_hyphen_inside_a_role_name_is_not_a_league_qualifier(tournament, vocab
 
 
 def test_an_exact_general_role_name_wins_over_a_league_label(tournament, vocabulary):
-    general = VolunteerRoleFactory(tournament=tournament, league=None, name="RES Maze Judge")
+    general = RoleFactory(tournament=tournament, league=None, name="RES Maze Judge")
     parsed = parse_volunteers_csv(
         _csv({"first_name": "A", "last_name": "B", "assigned_roles": "RES Maze Judge"}),
         tournament,
@@ -631,7 +631,7 @@ def test_a_new_role_under_an_unknown_league_is_still_an_error(tournament, vocabu
 
 
 def test_bare_role_name_shared_by_two_leagues_is_ambiguous(tournament, vocabulary):
-    VolunteerRoleFactory(tournament=tournament, league=vocabulary["soccer"], name="Maze Judge")
+    RoleFactory(tournament=tournament, league=vocabulary["soccer"], name="Maze Judge")
     parsed = parse_volunteers_csv(
         _csv({"first_name": "A", "last_name": "B", "assigned_roles": "Maze Judge"}), tournament
     )
@@ -677,7 +677,7 @@ def test_the_template_with_formula_like_names_parses_back_to_the_same_league_and
     tournament,
 ):
     league = LeagueFactory(tournament=tournament, name="-Line", abbrev="LN", order=1)
-    role = VolunteerRoleFactory(tournament=tournament, league=league, name="Maze Judge")
+    role = RoleFactory(tournament=tournament, league=league, name="Maze Judge")
     event = VolunteerEventFactory(tournament=tournament, name="@Cup", year=2024)
     template = csv_template(tournament)
     assert "'-Line" in template  # still guarded for spreadsheets

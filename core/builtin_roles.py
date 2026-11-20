@@ -1,6 +1,6 @@
 """The app's own roles on the volunteer pages: what holding and assigning one means.
 
-Besides the host's custom roles (``VolunteerRole``, labels only), a volunteer can be
+Besides the host's custom roles (``Role``, labels only), a volunteer can be
 given the staff roles of ``core.roles.ROLES``. Those are not copied into the volunteer
 tables: giving one is a ``StaffGrant`` for the volunteer's login account, linked (or
 created) from their email the first time one is given. So Users & roles and the
@@ -24,7 +24,7 @@ from django.db.models import Exists, OuterRef
 from django.urls import reverse
 
 from core import scopes
-from core.models import Person, StaffGrant, VolunteerAssignment
+from core.models import Person, RoleAssignment, StaffGrant
 from core.roles import REVIEWER_ROLE_KEYS, ROLES
 
 logger = logging.getLogger(__name__)
@@ -85,7 +85,7 @@ def role_options(tournament) -> list[RoleOption]:
         *(RoleOption(r.key, r.label, r.label) for r in ROLES.values()),
         *(
             RoleOption(str(r.pk), r.label, r.name, league=r.league)
-            for r in tournament.volunteer_roles.select_related("league")
+            for r in tournament.roles.select_related("league")
         ),
     ]
 
@@ -130,9 +130,9 @@ def assigned_tokens(tournament, volunteers) -> dict[int, set[str]]:
     """Every role each volunteer holds, as tokens: custom assignments plus staff roles."""
     volunteers = list(volunteers)
     tokens = held_builtins(tournament, volunteers)
-    for volunteer_id, role_id in VolunteerAssignment.objects.filter(
-        person__in=volunteers
-    ).values_list("person_id", "role_id"):
+    for volunteer_id, role_id in RoleAssignment.objects.filter(person__in=volunteers).values_list(
+        "person_id", "role_id"
+    ):
         tokens[volunteer_id].add(str(role_id))
     return tokens
 
@@ -340,7 +340,7 @@ def assign_roles(volunteer, tokens, *, granted_by, shown=None, grantable=None) -
             grantable = grantable_keys(granted_by, volunteer.tournament)
         if refused := changes - grantable:
             raise ValidationError(refused_message(refused))
-    VolunteerAssignment.sync(volunteer, {int(t) for t in tokens if t.isdigit()})
+    RoleAssignment.sync(volunteer, {int(t) for t in tokens if t.isdigit()})
     newly_granted = [
         key for key in sorted(wanted - shown) if _grant_staff(volunteer, key, granted_by)
     ]

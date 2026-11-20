@@ -23,7 +23,7 @@ from core.builtin_roles import (
 )
 from core.default_roles import default_role_keys_for
 from core.forms.team import PinnedParentUniqueMixin
-from core.models import League, Person, VolunteerEvent, VolunteerRole
+from core.models import League, Person, Role, VolunteerEvent
 from core.models_people import next_external_id
 from core.roles import ROLES
 from core.widgets import PickList
@@ -58,7 +58,7 @@ class VolunteerRoleForm(_TournamentPinnedForm):
     )
 
     class Meta:
-        model = VolunteerRole
+        model = Role
         fields = ["league", "name", "position"]
 
     def __init__(self, *args, tournament, **kwargs):
@@ -74,6 +74,8 @@ class VolunteerRoleForm(_TournamentPinnedForm):
 
     def clean(self):
         cleaned = super().clean()
+        if cleaned.get("league"):
+            self.instance.sport = cleaned["league"].league_type  # a league role takes its sport
         # Replacing it deletes the name, so only a kept name must not pose as a built-in.
         if "name" in cleaned and not cleaned.get("merge_into"):
             try:
@@ -101,7 +103,7 @@ class VolunteerRoleCreateForm(forms.Form):
     """
 
     name = forms.CharField(
-        max_length=VolunteerRole._meta.get_field("name").max_length,
+        max_length=Role._meta.get_field("name").max_length,
         help_text="Shown with each league's short name in front, e.g. 'RMZ Judge'.",
     )
     leagues = forms.ModelMultipleChoiceField(
@@ -116,7 +118,7 @@ class VolunteerRoleCreateForm(forms.Form):
     position = forms.IntegerField(
         min_value=0,
         initial=0,
-        help_text=VolunteerRole._meta.get_field("position").help_text,
+        help_text=Role._meta.get_field("position").help_text,
     )
 
     def __init__(self, *args, tournament, **kwargs):
@@ -134,7 +136,7 @@ class VolunteerRoleCreateForm(forms.Form):
         if not name or "leagues" not in cleaned:
             return cleaned
         # The unique constraints would only catch these one at a time, mid-create.
-        same_name = self.tournament.volunteer_roles.filter(name=name)
+        same_name = self.tournament.roles.filter(name=name)
         leagues = cleaned["leagues"]
         if leagues:
             taken = same_name.filter(league__in=leagues).select_related("league")
@@ -145,12 +147,13 @@ class VolunteerRoleCreateForm(forms.Form):
             self.add_error("name", "There is already a general role with that name.")
         return cleaned
 
-    def save(self) -> list[VolunteerRole]:
+    def save(self) -> list[Role]:
         data = self.cleaned_data
-        roles = VolunteerRole.objects.bulk_create(
-            VolunteerRole(
+        roles = Role.objects.bulk_create(
+            Role(
                 tournament=self.tournament,
                 league=league,
+                sport=league.league_type if league else "",
                 name=data["name"],
                 position=data["position"],
             )

@@ -27,6 +27,7 @@ from django.utils.functional import cached_property
 from django_countries.fields import CountryField
 
 from core.audit import created_changes, log_bulk
+from core.roles import ROLES, Sport
 
 
 def league_type_choices():
@@ -36,29 +37,43 @@ def league_type_choices():
     return League.Type.ordered_choices()
 
 
-class VolunteerRole(models.Model):
-    """A role a volunteer can prefer or be assigned (Maze Judge, Registration Desk, ...).
+class Role(models.Model):
+    """A role a person can prefer or be assigned (Maze Judge, Registration Desk, ...).
 
     ``league`` may be NULL: those are general roles (registration desk, IT, ...) that
-    exist without picking a league, which is what makes a volunteer record usable for
-    access control alone.
+    exist without picking a league, which is what makes a person record usable for
+    access control alone. ``permission`` optionally ties the role to one fixed set of
+    permissions (a key of :data:`core.roles.ROLES`); ``is_referee`` marks soccer roles
+    whose holders referee.
     """
 
     tournament = models.ForeignKey(
-        "core.Tournament", on_delete=models.CASCADE, related_name="volunteer_roles"
+        "core.Tournament", on_delete=models.CASCADE, related_name="roles"
     )
     league = models.ForeignKey(
         "core.League",
         on_delete=models.CASCADE,
         null=True,
         blank=True,
-        related_name="volunteer_roles",
+        related_name="roles",
         help_text="Leave empty for a general role that belongs to no league.",
+    )
+    sport = models.CharField(
+        max_length=10,
+        choices=[(s.value, s.label) for s in Sport],
+        blank=True,
+        help_text="Empty for a role of no sport. A league role takes its league's sport.",
     )
     name = models.CharField(max_length=60)
     position = models.PositiveIntegerField(
         default=0, help_text="Display order within the league (low first)."
     )
+    permission = models.CharField(
+        max_length=40,
+        blank=True,
+        help_text="Empty, or the key of the fixed permission set this role holds.",
+    )
+    is_referee = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -75,13 +90,13 @@ class VolunteerRole(models.Model):
             models.UniqueConstraint(
                 fields=["tournament", "league", "name"],
                 condition=models.Q(league__isnull=False),
-                name="core_volunteerrole_league_name_uniq",
+                name="core_role_league_name_uniq",
                 violation_error_message="This league already has a role with that name.",
             ),
             models.UniqueConstraint(
                 fields=["tournament", "name"],
                 condition=models.Q(league__isnull=True),
-                name="core_volunteerrole_general_name_uniq",
+                name="core_role_general_name_uniq",
                 violation_error_message="There is already a general role with that name.",
             ),
         ]
@@ -94,12 +109,29 @@ class VolunteerRole(models.Model):
         """``RMZ Judge``: the league's short name in front; general roles stay bare."""
         return f"{self.league.abbrev} {self.name}" if self.league_id else self.name
 
+    @property
+    def decided_by_sport(self) -> str:
+        """The sport whose committee decides on this role, ``""`` for a role of no sport."""
+        return self.sport or ""
+
     def clean(self):
         super().clean()
-        if self.league_id is None or self.tournament_id is None:
-            return
-        if self.league.tournament_id != self.tournament_id:
-            raise ValidationError({"league": "League must belong to the same tournament."})
+        errors = {}
+        if self.league_id is not None and self.tournament_id is not None:
+            if self.league.tournament_id != self.tournament_id:
+                errors["league"] = "League must belong to the same tournament."
+            elif self.sport != self.league.league_type:
+                errors["sport"] = "A league role takes its league's sport."
+        if self.permission:
+            permission = ROLES.get(self.permission)
+            if permission is None:
+                errors["permission"] = "Unknown permission set."
+            elif permission.sport != self.sport:
+                errors["permission"] = "The permission set belongs to another sport."
+        if self.is_referee and self.sport != Sport.SOCCER:
+            errors["is_referee"] = "Only soccer roles can be referee roles."
+        if errors:
+            raise ValidationError(errors)
 
 
 class VolunteerEvent(models.Model):
@@ -429,17 +461,24 @@ def next_external_id(tournament) -> str:
     return str(highest + 1)
 
 
-class VolunteerAssignment(models.Model):
+class RoleAssignment(models.Model):
     """A custom role a person was given. Built-in roles live elsewhere (module docstring)."""
 
     person = models.ForeignKey(Person, on_delete=models.CASCADE, related_name="assignments")
-    role = models.ForeignKey(VolunteerRole, on_delete=models.CASCADE, related_name="assignments")
+    role = models.ForeignKey(Role, on_delete=models.CASCADE, related_name="assignments")
+    granted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["role", "id"]
         constraints = [
-            models.UniqueConstraint(fields=["person", "role"], name="core_volunteerassignment_uniq")
+            models.UniqueConstraint(fields=["person", "role"], name="core_roleassignment_uniq")
         ]
 
     def __str__(self):

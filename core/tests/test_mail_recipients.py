@@ -10,12 +10,12 @@ from core.models import TeamContact
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
+    RoleAssignmentFactory,
+    RoleFactory,
     StaffGrantFactory,
     TeamFactory,
     TournamentFactory,
     UserFactory,
-    VolunteerAssignmentFactory,
-    VolunteerRoleFactory,
 )
 from documents.tests.factories import DocumentFactory, SubmissionFactory
 from soccer.models import RefereeLeagueEligibility
@@ -122,15 +122,11 @@ def test_excluded_teams_are_left_out(world):
 def test_other_sections_resolve_and_deduplicate(world):
     t = world["t"]
     se_vol = PersonFactory(tournament=t, email="v1@x.test")
-    VolunteerAssignmentFactory(
-        person=se_vol, role=VolunteerRoleFactory(tournament=t, league=world["se"])
-    )
+    RoleAssignmentFactory(person=se_vol, role=RoleFactory(tournament=t, league=world["se"]))
     general = PersonFactory(tournament=t, email="gen@x.test")
-    VolunteerAssignmentFactory(person=general, role=VolunteerRoleFactory(tournament=t, league=None))
+    RoleAssignmentFactory(person=general, role=RoleFactory(tournament=t, league=None))
     twin = PersonFactory(tournament=t, email="ref@x.test")  # same address as the referee
-    VolunteerAssignmentFactory(
-        person=twin, role=VolunteerRoleFactory(tournament=t, league=world["se"])
-    )
+    RoleAssignmentFactory(person=twin, role=RoleFactory(tournament=t, league=world["se"]))
     committee = UserFactory(email="comm@x.test")
     StaffGrantFactory(user=committee, tournament=t, role="soccer.committee")
     audience = {

@@ -7,16 +7,16 @@ from django.test import Client
 from django.urls import reverse
 
 from core.csv_import_volunteer import COLUMN_ORDER
-from core.models import Person, StaffGrant, VolunteerRole
+from core.models import Person, Role, StaffGrant
 from core.roles import ROLES
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
+    RoleAssignmentFactory,
+    RoleFactory,
     StaffGrantFactory,
     UserFactory,
-    VolunteerAssignmentFactory,
     VolunteerEventFactory,
-    VolunteerRoleFactory,
     volunteer_csv,
 )
 from core.tests.volunteer_import_helpers import post_confirm
@@ -57,7 +57,7 @@ def roster(tournament, vocabulary):
     judge = PersonFactory(
         tournament=tournament, first_name="Ada", last_name="Judge", league_type="rescue"
     )
-    VolunteerAssignmentFactory(person=judge, role=vocabulary["maze"])
+    RoleAssignmentFactory(person=judge, role=vocabulary["maze"])
     return {
         "judge": judge,
         "wisher": PersonFactory(
@@ -121,10 +121,10 @@ def test_a_sports_page_lists_and_counts_only_that_sports_volunteers(
     host_client, tournament, vocabulary
 ):
     judge = PersonFactory(tournament=tournament, league_type="rescue")
-    VolunteerAssignmentFactory(person=judge, role=vocabulary["maze"])
+    RoleAssignmentFactory(person=judge, role=vocabulary["maze"])
     idle = PersonFactory(tournament=tournament, league_type="rescue")
     keeper = PersonFactory(tournament=tournament, league_type="soccer")
-    VolunteerAssignmentFactory(person=keeper, role=vocabulary["timekeeper"])
+    RoleAssignmentFactory(person=keeper, role=vocabulary["timekeeper"])
     PersonFactory(tournament=tournament)
 
     response = host_client.get(_sport_url("rescue", tournament), {"league_type": "soccer"})
@@ -145,7 +145,7 @@ def test_a_committee_save_stays_within_its_sport(client, tournament, vocabulary)
     ours = PersonFactory(
         tournament=tournament, league_type="rescue", staff_roles=["soccer.scorekeeper"]
     )
-    VolunteerAssignmentFactory(person=ours, role=vocabulary["timekeeper"])
+    RoleAssignmentFactory(person=ours, role=vocabulary["timekeeper"])
     theirs = PersonFactory(tournament=tournament, league_type="soccer")
     _committee_client(client, tournament, "rescue").post(
         f"{_url('volunteer_inline_assign', tournament)}?sport=rescue",
@@ -188,12 +188,12 @@ def test_a_save_from_a_sports_page_returns_to_it(host_client, tournament):
 def test_the_statistics_cover_the_whole_tournament_whatever_the_filter(
     host_client, tournament, vocabulary
 ):
-    desk = VolunteerRoleFactory(tournament=tournament, league=None, name="Desk")
+    desk = RoleFactory(tournament=tournament, league=None, name="Desk")
     busy = PersonFactory(tournament=tournament, league_type="rescue")
-    VolunteerAssignmentFactory(person=busy, role=vocabulary["maze"])
-    VolunteerAssignmentFactory(person=busy, role=desk)
+    RoleAssignmentFactory(person=busy, role=vocabulary["maze"])
+    RoleAssignmentFactory(person=busy, role=desk)
     single = PersonFactory(tournament=tournament, league_type="soccer")
-    VolunteerAssignmentFactory(person=single, role=vocabulary["maze"])
+    RoleAssignmentFactory(person=single, role=vocabulary["maze"])
     PersonFactory(tournament=tournament, staff_roles=["rescue.judge"])
     PersonFactory(tournament=tournament)  # no role yet
 
@@ -223,16 +223,16 @@ def test_the_statistics_cover_the_whole_tournament_whatever_the_filter(
 def test_the_grid_lays_out_filtered_rows_against_the_roles_that_matter(
     host_client, tournament, vocabulary
 ):
-    general = VolunteerRoleFactory(tournament=tournament, league=None, name="Registration")
+    general = RoleFactory(tournament=tournament, league=None, name="Registration")
     onstage = LeagueFactory(
         tournament=tournament, name="Dance", abbrev="OSD", order=3, league_type="onstage"
     )
-    VolunteerRoleFactory(tournament=tournament, league=onstage, name="Dance Judge")
+    RoleFactory(tournament=tournament, league=onstage, name="Dance Judge")
     ada = PersonFactory(
         tournament=tournament, last_name="Ada", league_type="rescue", staff_roles=["rescue.judge"]
     )
-    VolunteerAssignmentFactory(person=ada, role=general)
-    VolunteerAssignmentFactory(person=ada, role=vocabulary["timekeeper"])
+    RoleAssignmentFactory(person=ada, role=general)
+    RoleAssignmentFactory(person=ada, role=vocabulary["timekeeper"])
     PersonFactory(tournament=tournament, last_name="Fan", league_type="soccer")
 
     response = host_client.get(
@@ -264,13 +264,13 @@ def test_the_grid_lays_out_filtered_rows_against_the_roles_that_matter(
 def test_the_inline_save_writes_only_the_posted_rows_with_their_roles_as_posted(
     host_client, tournament, vocabulary
 ):
-    desk = VolunteerRoleFactory(tournament=tournament, league=None, name="Desk")
+    desk = RoleFactory(tournament=tournament, league=None, name="Desk")
     timekeeper = vocabulary["timekeeper"]
     changed = PersonFactory(tournament=tournament)
     cleared = PersonFactory(tournament=tournament, league_type="soccer")
     untouched = PersonFactory(tournament=tournament, league_type="soccer")
     for volunteer in (changed, cleared, untouched):
-        VolunteerAssignmentFactory(person=volunteer, role=timekeeper)
+        RoleAssignmentFactory(person=volunteer, role=timekeeper)
 
     host_client.post(
         _url("volunteer_inline_assign", tournament),
@@ -314,7 +314,7 @@ def test_autosave_refuses_a_row_it_cannot_save(host_client, tournament, bad):
 
 def test_inline_save_ignores_foreign_rows_and_roles(host_client, tournament, vocabulary):
     foreign = PersonFactory()
-    foreign_role = VolunteerRoleFactory()
+    foreign_role = RoleFactory()
     volunteer = PersonFactory(tournament=tournament)
 
     host_client.post(
@@ -389,12 +389,12 @@ def test_create_writes_profile_preferences_and_assignments(host_client, tourname
 
 def test_deleting_a_custom_role_drops_its_assignments(host_client, tournament, vocabulary):
     volunteer = PersonFactory(tournament=tournament)
-    VolunteerAssignmentFactory(person=volunteer, role=vocabulary["maze"])
+    RoleAssignmentFactory(person=volunteer, role=vocabulary["maze"])
 
     response = host_client.post(_url("volunteer_role_delete", tournament, pk=vocabulary["maze"].pk))
 
     assert response.status_code == 302
-    assert not VolunteerRole.objects.filter(pk=vocabulary["maze"].pk).exists()
+    assert not Role.objects.filter(pk=vocabulary["maze"].pk).exists()
     assert volunteer.assignments.count() == 0
 
 
@@ -479,7 +479,7 @@ def test_a_re_import_never_touches_the_assignments_made_here(host_client, tourna
     existing = PersonFactory(
         tournament=tournament, external_id="42", email="ada@example.org", league_type="soccer"
     )
-    VolunteerAssignmentFactory(person=existing, role=vocabulary["timekeeper"])
+    RoleAssignmentFactory(person=existing, role=vocabulary["timekeeper"])
 
     _upload(
         host_client,
@@ -514,8 +514,8 @@ def test_import_creates_the_roles_the_file_names_once(host_client, tournament, v
     assert preview.context["summary"]["new_roles"] == 2
     _confirm(host_client, tournament)
 
-    ramp = VolunteerRole.objects.get(tournament=tournament, name="Ramp Judge")
-    runner = VolunteerRole.objects.get(tournament=tournament, name="Runner")
+    ramp = Role.objects.get(tournament=tournament, name="Ramp Judge")
+    runner = Role.objects.get(tournament=tournament, name="Runner")
     assert ramp.league == vocabulary["rescue"]
     assert runner.league is None, "an unqualified role becomes a general role"
     grace = Person.objects.get(email="grace@example.org")
@@ -533,7 +533,7 @@ def test_import_creates_the_roles_the_file_names_once(host_client, tournament, v
         },
     )
     _confirm(host_client, tournament)
-    assert VolunteerRole.objects.filter(tournament=tournament, name="Runner").count() == 1
+    assert Role.objects.filter(tournament=tournament, name="Runner").count() == 1
 
 
 def test_confirming_twice_imports_once(host_client, tournament):
@@ -612,8 +612,8 @@ def vocabulary(tour):
     return {
         "rescue": rescue,
         "soccer": soccer,
-        "maze": VolunteerRoleFactory(tournament=tour, league=rescue, name="Maze Judge"),
-        "timekeeper": VolunteerRoleFactory(tournament=tour, league=soccer, name="Timekeeper"),
+        "maze": RoleFactory(tournament=tour, league=rescue, name="Maze Judge"),
+        "timekeeper": RoleFactory(tournament=tour, league=soccer, name="Timekeeper"),
         "event": VolunteerEventFactory(tournament=tour, name="RoboCup Bordeaux", year=2023),
     }
 
@@ -671,10 +671,10 @@ def test_a_sports_page_lists_only_that_sports_volunteers(host_client, tour, voca
 
 def test_a_sports_page_counts_only_that_sport(host_client, tour, vocabulary):
     judge = PersonFactory(tournament=tour, league_type="rescue")
-    VolunteerAssignmentFactory(person=judge, role=vocabulary["maze"])
+    RoleAssignmentFactory(person=judge, role=vocabulary["maze"])
     PersonFactory(tournament=tour, league_type="rescue")
     keeper = PersonFactory(tournament=tour, league_type="soccer")
-    VolunteerAssignmentFactory(person=keeper, role=vocabulary["timekeeper"])
+    RoleAssignmentFactory(person=keeper, role=vocabulary["timekeeper"])
 
     ctx = host_client.get(_sport_url("rescue", tour)).context
     assert ctx["stats_totals"]["volunteers"] == 2
@@ -696,7 +696,7 @@ def test_sport_pages_are_for_hosts_and_that_sports_committee(client_for, client,
 
 def test_a_committee_save_keeps_the_other_sports_roles(client, tour, vocabulary):
     volunteer = PersonFactory(tournament=tour, league_type="rescue", user=UserFactory())
-    VolunteerAssignmentFactory(person=volunteer, role=vocabulary["timekeeper"])
+    RoleAssignmentFactory(person=volunteer, role=vocabulary["timekeeper"])
     StaffGrant.objects.create(tournament=tour, user=volunteer.user, role="soccer.scorekeeper")
     _committee_client(client, tour, "rescue").post(
         f"{_url('volunteer_inline_assign', tour)}?sport=rescue",
@@ -730,7 +730,7 @@ def test_the_list_shows_preferences_and_every_held_role(host_client, tour, vocab
     volunteer = PersonFactory(
         tournament=tour, preferences="Maze judge, else referee", user=UserFactory()
     )
-    VolunteerAssignmentFactory(person=volunteer, role=vocabulary["maze"])
+    RoleAssignmentFactory(person=volunteer, role=vocabulary["maze"])
     StaffGrant.objects.create(tournament=tour, user=volunteer.user, role="rescue.judge")
 
     body = host_client.get(_url("volunteer_list", tour)).content.decode()
@@ -761,12 +761,12 @@ def test_each_row_offers_not_set_and_the_picked_type(host_client, tour, vocabula
 
 
 def test_the_statistics_count_assignments_and_volunteers(host_client, tour, vocabulary):
-    desk = VolunteerRoleFactory(tournament=tour, league=None, name="Desk")
+    desk = RoleFactory(tournament=tour, league=None, name="Desk")
     busy = PersonFactory(tournament=tour)
-    VolunteerAssignmentFactory(person=busy, role=vocabulary["maze"])
-    VolunteerAssignmentFactory(person=busy, role=desk)
+    RoleAssignmentFactory(person=busy, role=vocabulary["maze"])
+    RoleAssignmentFactory(person=busy, role=desk)
     single = PersonFactory(tournament=tour)
-    VolunteerAssignmentFactory(person=single, role=vocabulary["maze"])
+    RoleAssignmentFactory(person=single, role=vocabulary["maze"])
     PersonFactory(tournament=tour)  # no role yet
 
     ctx = host_client.get(_url("volunteer_list", tour)).context
@@ -786,7 +786,7 @@ def test_the_statistics_count_assignments_and_volunteers(host_client, tour, voca
 def test_the_statistics_count_built_in_roles_too(host_client, tour, vocabulary):
     judge = PersonFactory(tournament=tour, user=UserFactory())
     StaffGrant.objects.create(tournament=tour, user=judge.user, role="rescue.judge")
-    VolunteerAssignmentFactory(person=judge, role=vocabulary["maze"])
+    RoleAssignmentFactory(person=judge, role=vocabulary["maze"])
     scorer = PersonFactory(tournament=tour, user=UserFactory())
     StaffGrant.objects.create(tournament=tour, user=scorer.user, role="soccer.scorekeeper")
     PersonFactory(tournament=tour)
@@ -818,9 +818,9 @@ def _role_counts(groups) -> dict:
 def test_the_statistics_ignore_the_filters(host_client, tour, vocabulary):
     """Filtering to one league must not hide how much of the rest is still unstaffed."""
     rescue = PersonFactory(tournament=tour, league_type="rescue")
-    VolunteerAssignmentFactory(person=rescue, role=vocabulary["maze"])
+    RoleAssignmentFactory(person=rescue, role=vocabulary["maze"])
     soccer = PersonFactory(tournament=tour, league_type="soccer")
-    VolunteerAssignmentFactory(person=soccer, role=vocabulary["timekeeper"])
+    RoleAssignmentFactory(person=soccer, role=vocabulary["timekeeper"])
 
     ctx = host_client.get(_url("volunteer_list", tour), {"league_type": "rescue"}).context
     assert list(ctx["volunteers"]) == [rescue]
@@ -843,7 +843,7 @@ def test_a_role_only_autosave_hands_back_refreshed_statistics(
 ):
     volunteer = PersonFactory(tournament=tour)
     for name in stored:
-        VolunteerAssignmentFactory(person=volunteer, role=vocabulary[name])
+        RoleAssignmentFactory(person=volunteer, role=vocabulary[name])
 
     response = host_client.post(
         _url("volunteer_inline_assign", tour),
@@ -861,8 +861,8 @@ def test_a_role_only_autosave_hands_back_refreshed_statistics(
 
 def test_inline_save_writes_the_league_type_and_roles(host_client, tour, vocabulary):
     volunteer = PersonFactory(tournament=tour)
-    VolunteerAssignmentFactory(person=volunteer, role=vocabulary["timekeeper"])
-    desk = VolunteerRoleFactory(tournament=tour, league=None, name="Desk")
+    RoleAssignmentFactory(person=volunteer, role=vocabulary["timekeeper"])
+    desk = RoleFactory(tournament=tour, league=None, name="Desk")
 
     host_client.post(
         _url("volunteer_inline_assign", tour),
@@ -882,7 +882,7 @@ def test_inline_save_writes_the_league_type_and_roles(host_client, tour, vocabul
 
 def test_inline_save_back_to_not_set_clears_the_league_type(host_client, tour, vocabulary):
     volunteer = PersonFactory(tournament=tour, league_type="soccer")
-    VolunteerAssignmentFactory(person=volunteer, role=vocabulary["timekeeper"])
+    RoleAssignmentFactory(person=volunteer, role=vocabulary["timekeeper"])
 
     host_client.post(
         _url("volunteer_inline_assign", tour),
@@ -955,7 +955,7 @@ def test_the_edit_form_keeps_the_stored_id(host_client, tour):
 def test_inline_save_leaves_rows_that_were_not_shown(host_client, tour, vocabulary):
     shown = PersonFactory(tournament=tour)
     hidden = PersonFactory(tournament=tour, league_type="soccer")
-    VolunteerAssignmentFactory(person=hidden, role=vocabulary["timekeeper"])
+    RoleAssignmentFactory(person=hidden, role=vocabulary["timekeeper"])
 
     host_client.post(
         _url("volunteer_inline_assign", tour),
@@ -992,9 +992,7 @@ def test_creating_a_role_across_leagues_returns_to_setup(host_client, tour, voca
     assert response.redirect_chain[-1][0] == _url("volunteer_setup", tour)
     assert "Created RES Judge, SOC Judge." in str(next(iter(response.context["messages"])))
     assert set(
-        VolunteerRole.objects.filter(tournament=tour, name="Judge").values_list(
-            "league__abbrev", flat=True
-        )
+        Role.objects.filter(tournament=tour, name="Judge").values_list("league__abbrev", flat=True)
     ) == {"RES", "SOC"}
 
 
@@ -1020,8 +1018,8 @@ def test_import_creates_the_roles_the_file_names(host_client, tour, vocabulary):
     response = post_confirm(host_client, tour, follow=True)
     assert "2 new role(s) created" in str(next(iter(response.context["messages"])))
 
-    ramp = VolunteerRole.objects.get(tournament=tour, name="Ramp Judge")
-    runner = VolunteerRole.objects.get(tournament=tour, name="Runner")
+    ramp = Role.objects.get(tournament=tour, name="Ramp Judge")
+    runner = Role.objects.get(tournament=tour, name="Runner")
     assert ramp.league == vocabulary["rescue"]
     assert runner.league is None, "an unqualified role becomes a general role"
 
@@ -1036,7 +1034,7 @@ def test_reimporting_the_same_new_role_does_not_duplicate_it(host_client, tour, 
         )
         host_client.post(_url("volunteer_import", tour), {"csv_file": upload})
         post_confirm(host_client, tour)
-    assert VolunteerRole.objects.filter(tournament=tour, name="Runner").count() == 1
+    assert Role.objects.filter(tournament=tour, name="Runner").count() == 1
 
 
 def test_the_csv_template_downloads_as_a_file(host_client, tour, vocabulary):

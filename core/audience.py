@@ -258,10 +258,10 @@ class Directory:
     def volunteer_leagues(self) -> dict:
         """``{volunteer id: {league id or None}}``: the leagues of their roles (None: a role with
         no league)."""
-        from core.models_people import VolunteerAssignment
+        from core.models_people import RoleAssignment
 
         out: dict[int, set] = {}
-        for volunteer_id, league_id in VolunteerAssignment.objects.filter(
+        for volunteer_id, league_id in RoleAssignment.objects.filter(
             role__tournament=self.tournament, person__status="approved"
         ).values_list("person_id", "role__league_id"):
             out.setdefault(volunteer_id, set()).add(league_id)
@@ -426,7 +426,7 @@ def tree(tournament) -> list[dict]:
     """The options with counts: per discipline its three sections and the leagues under them,
     plus Everyone and General volunteers at the top."""
     from core.models import Team
-    from core.models_people import VolunteerAssignment
+    from core.models_people import RoleAssignment
     from soccer.models import RefereeLeagueEligibility
 
     by_discipline = _disciplines(tournament)
@@ -441,7 +441,7 @@ def tree(tournament) -> list[dict]:
     ).values_list("league_id", "referee_id"):
         refs.setdefault(league_id, set()).add(referee_id)
     vols: dict = {}
-    for league_id, volunteer_id in VolunteerAssignment.objects.filter(
+    for league_id, volunteer_id in RoleAssignment.objects.filter(
         role__tournament=tournament, person__status="approved"
     ).values_list("role__league_id", "person_id"):
         vols.setdefault(league_id, set()).add(volunteer_id)

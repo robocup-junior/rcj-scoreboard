@@ -9,10 +9,10 @@ from core.models import TeamEvent
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
+    RoleAssignmentFactory,
+    RoleFactory,
     StaffGrantFactory,
     TeamFactory,
-    VolunteerAssignmentFactory,
-    VolunteerRoleFactory,
 )
 from soccer.tests.factories import RefereeFactory, RefereeLeagueEligibilityFactory
 
@@ -43,13 +43,9 @@ def world(tournament):
     jonas = RefereeFactory(tournament=tournament)
     RefereeLeagueEligibilityFactory(referee=jonas, league=sl)
     lena = PersonFactory(tournament=tournament)
-    VolunteerAssignmentFactory(
-        person=lena, role=VolunteerRoleFactory(tournament=tournament, league=se)
-    )
+    RoleAssignmentFactory(person=lena, role=RoleFactory(tournament=tournament, league=se))
     general = PersonFactory(tournament=tournament)
-    VolunteerAssignmentFactory(
-        person=general, role=VolunteerRoleFactory(tournament=tournament, league=None)
-    )
+    RoleAssignmentFactory(person=general, role=RoleFactory(tournament=tournament, league=None))
     grant = StaffGrantFactory(tournament=tournament, role="soccer.committee")
     return {
         "se": se,
@@ -135,12 +131,10 @@ def test_general_volunteers_and_named_people(tournament, world):
 @pytest.mark.parametrize("status", ["applied", "declined"])
 def test_a_person_not_approved_is_no_recipient_even_with_a_role(tournament, world, status):
     waiting = PersonFactory(tournament=tournament, status=status)
-    VolunteerAssignmentFactory(
-        person=waiting, role=VolunteerRoleFactory(tournament=tournament, league=world["se"])
+    RoleAssignmentFactory(
+        person=waiting, role=RoleFactory(tournament=tournament, league=world["se"])
     )
-    VolunteerAssignmentFactory(
-        person=waiting, role=VolunteerRoleFactory(tournament=tournament, league=None)
-    )
+    RoleAssignmentFactory(person=waiting, role=RoleFactory(tournament=tournament, league=None))
     for audience in (
         {**aud.empty(), "everyone": True},
         {**aud.empty(), "disciplines": ["soccer"]},

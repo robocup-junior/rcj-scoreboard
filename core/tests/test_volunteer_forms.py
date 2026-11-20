@@ -6,10 +6,10 @@ from core.roles import ROLES
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
+    RoleAssignmentFactory,
+    RoleFactory,
     TournamentFactory,
     UserFactory,
-    VolunteerAssignmentFactory,
-    VolunteerRoleFactory,
 )
 
 pytestmark = pytest.mark.django_db
@@ -45,7 +45,7 @@ def _granted(tournament, user):
 
 
 def test_only_this_tournaments_custom_roles_are_offered_and_accepted(tournament, vocabulary):
-    foreign = VolunteerRoleFactory(league=None, name="Foreign")
+    foreign = RoleFactory(league=None, name="Foreign")
     choices = VolunteerForm(tournament=tournament).fields["assigned_roles"].choices
     tokens = [token for _, group in choices for token, _ in group]
     assert tokens[: len(ROLES)] == list(ROLES), "built-in roles first"
@@ -59,7 +59,7 @@ def test_only_this_tournaments_custom_roles_are_offered_and_accepted(tournament,
 
 def test_stored_values_preselect_the_form(tournament, vocabulary):
     volunteer = PersonFactory(tournament=tournament, preferences="Maze judge please")
-    VolunteerAssignmentFactory(person=volunteer, role=vocabulary["timekeeper"])
+    RoleAssignmentFactory(person=volunteer, role=vocabulary["timekeeper"])
     volunteer.experience.add(vocabulary["event"])
 
     form = VolunteerForm(tournament=tournament, instance=volunteer)
@@ -252,7 +252,7 @@ def test_role_create_makes_one_role_per_ticked_league_or_a_general_one(
     ids=["clash in one ticked league", "general duplicate", "foreign league", "built-in name"],
 )
 def test_role_create_rejects_bad_input(tournament, vocabulary, name, leagues, field):
-    VolunteerRoleFactory(tournament=tournament, league=None, name="Desk")
+    RoleFactory(tournament=tournament, league=None, name="Desk")
     pks = {"rescue": vocabulary["rescue"].pk, "soccer": vocabulary["soccer"].pk}
     pks["foreign"] = LeagueFactory().pk
 

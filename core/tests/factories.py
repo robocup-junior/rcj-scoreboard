@@ -116,12 +116,13 @@ class StageRoundFactory(factory.django.DjangoModelFactory):
     paired_at = factory.LazyFunction(timezone.now)
 
 
-class VolunteerRoleFactory(factory.django.DjangoModelFactory):
+class RoleFactory(factory.django.DjangoModelFactory):
     class Meta:
-        model = "core.VolunteerRole"
+        model = "core.Role"
 
     tournament = factory.SubFactory(TournamentFactory)
     league = None
+    sport = factory.LazyAttribute(lambda o: o.league.league_type if o.league else "")
     name = factory.Sequence(lambda n: f"Role {n}")
     position = factory.Sequence(lambda n: n)
 
@@ -190,12 +191,12 @@ def make_applicant(*, leagues=(), **fields):
     return person
 
 
-class VolunteerAssignmentFactory(factory.django.DjangoModelFactory):
+class RoleAssignmentFactory(factory.django.DjangoModelFactory):
     class Meta:
-        model = "core.VolunteerAssignment"
+        model = "core.RoleAssignment"
 
     person = factory.SubFactory(PersonFactory)
-    role = factory.LazyAttribute(lambda o: VolunteerRoleFactory(tournament=o.person.tournament))
+    role = factory.LazyAttribute(lambda o: RoleFactory(tournament=o.person.tournament))
 
 
 class MailTemplateFactory(factory.django.DjangoModelFactory):

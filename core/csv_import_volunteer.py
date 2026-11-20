@@ -108,7 +108,7 @@ class _Catalog:
         # Display labels ("RMZ Judge"), consulted only when no role has that bare name,
         # so an exact general-role name always wins. Values: (pk, league pk, name).
         self.role_labels: dict[str, object] = {}
-        for role in tournament.volunteer_roles.all():
+        for role in tournament.roles.all():
             for token in league_tokens.get(role.league_id, ()):
                 _put(self.roles, _role_key(token, role.name), role.pk)
             if role.league_id is not None:

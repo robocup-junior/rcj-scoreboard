@@ -18,9 +18,9 @@ from core.models import Field, Person, StaffGrant, Team
 from core.tests.factories import (
     FieldFactory,
     PersonFactory,
+    RoleFactory,
     TeamFactory,
     UserFactory,
-    VolunteerRoleFactory,
 )
 from core.tests.test_access_matrix import (  # noqa: F401  (re-exported for the test)
     CALLERS,
@@ -59,7 +59,7 @@ def chooser_world(public: bool = True) -> ChooserWorld:
     teams += [TeamFactory(league=so, name=f"Zq Team {n}") for n in range(25, 33)]
     RefereeFactory(tournament=world.tournament, first_name="Zqref", last_name="Twentyone")
     FieldFactory(tournament=world.tournament, name="Zq Field 22").leagues.add(so, rl)
-    VolunteerRoleFactory(tournament=world.tournament, name="Zq Role 23")
+    RoleFactory(tournament=world.tournament, name="Zq Role 23")
     arena = RescueFieldFactory(tournament=world.tournament, name="Zq Arena 33")
     for run in world.run.values():  # the run overview lists the arenas its runs use
         run.field = arena

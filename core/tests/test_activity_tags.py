@@ -425,9 +425,9 @@ def test_field_writes_read_their_leagues_in_one_query(league, tag_queries):
 
 
 def test_a_volunteer_role_involves_its_league(league):
-    role = factories.VolunteerRoleFactory(tournament=league.tournament, league=league)
+    role = factories.RoleFactory(tournament=league.tournament, league=league)
     assert _latest(role, CREATE).additional_data["involves"] == {"league_ids": [league.pk]}
-    general = factories.VolunteerRoleFactory(tournament=league.tournament)
+    general = factories.RoleFactory(tournament=league.tournament)
     assert (
         "involves" not in _latest(general, CREATE).additional_data
         or not _latest(general, CREATE).additional_data["involves"]

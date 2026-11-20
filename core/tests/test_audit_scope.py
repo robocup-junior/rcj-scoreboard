@@ -156,10 +156,10 @@ STAMPED = [
     (factories.StageRoundFactory, lambda o: o.stage.league.tournament, None),
     (factories.FieldFactory, lambda o: o.tournament, "name"),
     (factories.TournamentMembershipFactory, lambda o: o.tournament, None),
-    (factories.VolunteerRoleFactory, lambda o: o.tournament, "name"),
+    (factories.RoleFactory, lambda o: o.tournament, "name"),
     (factories.VolunteerEventFactory, lambda o: o.tournament, "name"),
     (factories.PersonFactory, lambda o: o.tournament, "first_name"),
-    (factories.VolunteerAssignmentFactory, lambda o: o.person.tournament, None),
+    (factories.RoleAssignmentFactory, lambda o: o.person.tournament, None),
     (soccer_factories.MatchFactory, lambda o: o.stage.league.tournament, "comment"),
     (soccer_factories.ScheduleTemplateFactory, lambda o: o.tournament, None),
     (isf.LeagueInspectionFactory, lambda o: o.league.tournament, None),
@@ -490,7 +490,7 @@ def test_volunteer_personal_data_stays_masked(tournament):
 
 def test_volunteer_role_and_assignment_bulk_writes_are_logged(tournament):
     from core.forms.volunteer import VolunteerRoleCreateForm
-    from core.models import VolunteerAssignment
+    from core.models import RoleAssignment
 
     league = factories.LeagueFactory(tournament=tournament)
     form = VolunteerRoleCreateForm(
@@ -501,11 +501,11 @@ def test_volunteer_role_and_assignment_bulk_writes_are_logged(tournament):
     assert LogEntry.objects.get_for_object(role).filter(action=LogEntry.Action.CREATE).exists()
 
     volunteer = factories.PersonFactory(tournament=tournament)
-    VolunteerAssignment.sync(volunteer, {role.pk})
-    assignment = VolunteerAssignment.objects.get(person=volunteer)
+    RoleAssignment.sync(volunteer, {role.pk})
+    assignment = RoleAssignment.objects.get(person=volunteer)
     created = LogEntry.objects.get_for_object(assignment).get(action=LogEntry.Action.CREATE)
     assert created.additional_data["tournament_id"] == tournament.pk
-    VolunteerAssignment.sync(volunteer, set())
+    RoleAssignment.sync(volunteer, set())
     assert (
         LogEntry.objects.get_for_object(assignment).filter(action=LogEntry.Action.DELETE).exists()
     )

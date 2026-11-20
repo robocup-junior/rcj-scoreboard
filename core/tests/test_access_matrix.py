@@ -49,13 +49,13 @@ from core.tests.factories import (
     MailTemplateFactory,
     OutboundEmailFactory,
     PersonFactory,
+    RoleFactory,
     ShortLinkFactory,
     StageEntryFactory,
     StageFactory,
     TeamFactory,
     TournamentFactory,
     VolunteerEventFactory,
-    VolunteerRoleFactory,
     make_applicant,
 )
 from documents.models import SubmissionImage
@@ -1081,7 +1081,7 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         rescue_round=RescueRoundFactory(tournament=tournament),
         shortlink=ShortLinkFactory(),
         volunteer=PersonFactory(tournament=tournament),
-        volunteer_role=VolunteerRoleFactory(tournament=tournament),
+        volunteer_role=RoleFactory(tournament=tournament),
         volunteer_event=VolunteerEventFactory(tournament=tournament),
         volunteer_request=make_applicant(tournament=tournament),
         export_link={

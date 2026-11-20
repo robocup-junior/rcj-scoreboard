@@ -15,15 +15,15 @@ from django.utils import dateformat
 
 from core.activity import UNKNOWN, record_states
 from core.audit import LINKS_EXACT, created_changes, log_change
-from core.models import League, Person, VolunteerAssignment
+from core.models import League, Person, RoleAssignment
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
     PersonFactory,
+    RoleAssignmentFactory,
+    RoleFactory,
     UserFactory,
-    VolunteerAssignmentFactory,
     VolunteerEventFactory,
-    VolunteerRoleFactory,
 )
 from soccer.models import Match, MatchReferee
 from soccer.services.match_writes import commit_match_result_cas, completion_payload
@@ -269,17 +269,15 @@ def test_query_count_does_not_grow_with_the_rows(host_client, tournament, stage)
 
 def _league_role_assignments(tournament, count):
     for _ in range(count):
-        role = VolunteerRoleFactory(
-            tournament=tournament, league=LeagueFactory(tournament=tournament)
-        )
-        VolunteerAssignmentFactory(person__tournament=tournament, role=role)
+        role = RoleFactory(tournament=tournament, league=LeagueFactory(tournament=tournament))
+        RoleAssignmentFactory(person__tournament=tournament, role=role)
 
 
 def test_query_count_does_not_grow_with_nullable_foreign_keys(host_client, tournament):
     # A volunteer role's name reads its league, a nullable foreign key that a bare
     # select_related() leaves out.
     url = reverse("tournament:activity", kwargs={"slug": tournament.slug})
-    assignments_only = {"what": ContentType.objects.get_for_model(VolunteerAssignment).pk}
+    assignments_only = {"what": ContentType.objects.get_for_model(RoleAssignment).pk}
     _league_role_assignments(tournament, 2)
     host_client.get(url, assignments_only)  # warm the per-process caches
     with CaptureQueriesContext(connection) as few:
