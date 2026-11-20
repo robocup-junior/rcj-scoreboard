@@ -32,7 +32,7 @@ scorekeepers, inspectors, reviewers) who run the event day-to-day:
   an authorization-checked view), a "Due today" list, and block or warn
   before a match or run. Soccer adds the tournament-wide module (MAC)
   registry. `seed_inspection_demo --slug <tournament>` fills a dev tournament.
-- **Volunteer manager** — volunteer profiles (country, English,
+- **Volunteer manager** — volunteer profiles (gender, age, country, English,
   past events, wishes in their own words, sport). Volunteers get the app's staff
   roles directly (the same grant Users & roles makes) plus host-made custom
   roles that are labels only (`<league abbrev> <name>`; no league = general).

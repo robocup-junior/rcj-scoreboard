@@ -1536,13 +1536,22 @@ audit_register(FieldType, tournament="tournament")
 audit_register(Role, tournament="tournament")
 audit_register(VolunteerEvent, tournament="tournament")
 audit_register(RoleAssignment, tournament="person__tournament")
-# A person's personal data (country, languages, the ID in the source system) and free text (notes, preferences, application note) is
+# A person's personal data (gender, age, country, languages, the ID in the source system) and free text (notes, preferences, application note) is
 # masked like a referee's notes: the trail says it was set, changed or cleared, never what
 # it says, so the log holds no more of it than the name and contact a host already sees.
 audit_register(
     Person,
     tournament="tournament",
     m2m_fields={"experience"},
-    mask_fields=["country", "notes", "preferences", "external_id", "languages", "application_note"],
+    mask_fields=[
+        "gender",
+        "age",
+        "country",
+        "notes",
+        "preferences",
+        "external_id",
+        "languages",
+        "application_note",
+    ],
     mask_callable="core.audit.redact_for_audit",
 )

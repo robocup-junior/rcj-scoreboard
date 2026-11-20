@@ -67,6 +67,8 @@ def _edit_form(volunteer, **overrides):
         "first_name": volunteer.first_name,
         "last_name": volunteer.last_name,
         "email": volunteer.email,
+        "gender": "female",
+        "age": "27",
         "country": "SK",
         "english_proficiency": "fluent",
         "notes": "",

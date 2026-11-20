@@ -31,10 +31,13 @@ open. Add an entry (with its date) whenever a decision is made or changed.
 - **Inspection photos** ([#380](https://github.com/robocup-junior/rcj-scoreboard/issues/380))
   are kept at their original resolution.
 - **Masked fields in the audit log.** The log records that a value was set, changed or
-  cleared, never what it was, for: referee notes, a person's personal fields (country, notes,
-  preferences, languages, application note) and `Person.external_id`. Gender and age are no
-  longer stored. A person's days available, T-shirt size and application status are stored
-  as written. Other audited fields are stored as written.
+  cleared, never what it was, for: referee notes, a person's personal fields (gender, age,
+  country, notes, preferences, languages, application note) and `Person.external_id`. A
+  person's days available, T-shirt size and application status are stored as written. Other
+  audited fields are stored as written.
+- **Gender and age stay on Person.** Decided 2026-11-20 by the user: `Person.gender` and
+  `Person.age` are kept (both optional, host-only, masked in the audit log); the volunteer form
+  asks for them.
 - **Mail open and click tracking continues on archived tournaments.** Decided 2026-10-29:
   opens and clicks of mails sent for a tournament are still recorded after it is archived
   (the links are tracking links anyway). May change later (see Open).
@@ -78,7 +81,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   wide. Follow records are not audit-logged (a stranger's address, like volunteers; they carry
   their own events trail), only organizers see follower addresses, and they are deleted when the
   tournament is archived. Follow mails are tracked like all notification mail.
-- **Sport committees see volunteers' country, English and preferences** on their sport's volunteer
+- **Sport committees see volunteers' age, gender and preferences** on their sport's volunteer
   page. Decided 2026-10-29, intended: they plan the volunteers.
 
 - **iCal calendar export and import** ([#411](https://github.com/robocup-junior/rcj-scoreboard/issues/411)).

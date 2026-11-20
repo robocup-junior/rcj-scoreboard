@@ -40,6 +40,8 @@ COLUMN_ORDER = (
     "first_name",
     "last_name",
     "email",
+    "gender",
+    "age",
     "country",
     "english_proficiency",
     "experience",
@@ -258,6 +260,20 @@ def _resolve_role(entry: str, catalog: _Catalog) -> dict | str:
     return {"pk": existing, "builtin": "", "league_pk": league_pk, "name": role_name}
 
 
+def _parse_age(value: str, errors: dict) -> int | None:
+    if not value:
+        return None
+    try:
+        age = int(value)
+    except ValueError:
+        errors["age"] = f"Not a whole number: {value!r}"
+        return None
+    if not 10 <= age <= 120:
+        errors["age"] = "Age must be between 10 and 120."
+        return None
+    return age
+
+
 def _resolve_roles(entries, catalog, errors) -> list[dict]:
     specs: list[dict] = []
     seen: set[tuple] = set()
@@ -298,6 +314,8 @@ def _parse_row(raw: dict, row_number: int, catalog: _Catalog) -> ParsedRow:
         except ValidationError:
             errors["email"] = f"Not a valid email: {email!r}"
 
+    age = _parse_age(cell("age"), errors)
+
     country = cell("country").upper()
     if country and country not in _COUNTRY_CODES:
         errors["country"] = f"Not a valid ISO-2 country code: {cell('country')!r}"
@@ -313,6 +331,8 @@ def _parse_row(raw: dict, row_number: int, catalog: _Catalog) -> ParsedRow:
         "first_name": first_name,
         "last_name": last_name,
         "email": email,
+        "gender": _match_choice(cell("gender"), Person.Gender, "gender", errors),
+        "age": age,
         "country": country,
         "english_proficiency": _match_choice(
             cell("english_proficiency"), Person.English, "english_proficiency", errors
@@ -506,6 +526,8 @@ def csv_template(tournament) -> str:
         "first_name": "Ada",
         "last_name": "Lovelace",
         "email": "ada@example.org",
+        "gender": "female",
+        "age": "31",
         "country": "GB",
         "english_proficiency": "fluent",
         # Host-typed names: made spreadsheet-safe below like every non-literal cell.

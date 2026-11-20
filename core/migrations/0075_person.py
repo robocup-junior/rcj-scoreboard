@@ -1,5 +1,5 @@
-"""``Volunteer`` becomes ``Person``: the rows stay, gender and age go, the application fields
-arrive. Existing rows become ``approved`` people."""
+"""``Volunteer`` becomes ``Person``: the rows stay (gender and age with them), the application
+fields arrive. Existing rows become ``approved`` people."""
 
 import django.core.validators
 import django.db.models.deletion
@@ -34,8 +34,6 @@ class Migration(migrations.Migration):
         migrations.RenameField(
             model_name="volunteerassignment", old_name="volunteer", new_name="person"
         ),
-        migrations.RemoveField(model_name="person", name="gender"),
-        migrations.RemoveField(model_name="person", name="age"),
         migrations.AlterField(
             model_name="person",
             name="tournament",

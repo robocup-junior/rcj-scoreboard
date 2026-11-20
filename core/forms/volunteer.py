@@ -212,6 +212,8 @@ class VolunteerForm(_TournamentPinnedForm):
             "first_name",
             "last_name",
             "email",
+            "gender",
+            "age",
             "country",
             "english_proficiency",
             "review_time",

@@ -89,9 +89,8 @@ The scoreboard must also work in two settings:
   three; the existing `preferred_roles` shape `{rank, role_name, league}` from the slot manager,
   role ids for the local form), days available, T-shirt size, languages, a short note.
 - Profile fields the volunteer list already holds and the slot manager sends (country, English
-  level, past tournaments ticked) move over from `Volunteer`. `gender` and `age` are dropped:
-  nothing decides on them and the slot manager deliberately does not send them. *(Call, flagged
-  to the user: the migration deletes these values.)*
+  level, past tournaments ticked) move over from `Volunteer`, and so do `gender` and `age`:
+  gender and age stay (user, 2026-11-20); the volunteer form asks for them, both optional.
 - `external_id` (phase 1): the id from the system a CSV came from, carried over from
   `Volunteer.external_id`. The volunteer CSV import keeps matching on it, then e-mail, so
   re-imports update people instead of duplicating them. In phase 2 the slot manager sync uses

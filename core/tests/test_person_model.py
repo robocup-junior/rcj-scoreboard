@@ -25,7 +25,11 @@ def test_email_unique_per_tournament_ignoring_case():
         PersonFactory(tournament=tournament, email="a@x.org")
 
 
-def test_gender_and_age_are_gone():
-    names = {f.name for f in Person._meta.get_fields()}
-    assert "gender" not in names
-    assert "age" not in names
+def test_gender_and_age_are_kept_and_optional():
+    person = PersonFactory(gender=Person.Gender.MALE, age=40)
+    person.refresh_from_db()
+    assert (person.gender, person.age) == ("male", 40)
+
+    blank = PersonFactory(gender="", age=None)
+    blank.refresh_from_db()
+    assert (blank.gender, blank.age) == ("", None)

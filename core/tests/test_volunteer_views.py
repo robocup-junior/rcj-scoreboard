@@ -369,6 +369,8 @@ def test_create_writes_profile_preferences_and_assignments(host_client, tourname
             "first_name": "Ada",
             "last_name": "Lovelace",
             "email": "ada@example.org",
+            "gender": "female",
+            "age": "31",
             "country": "GB",
             "english_proficiency": "native",
             "notes": "",
@@ -380,7 +382,7 @@ def test_create_writes_profile_preferences_and_assignments(host_client, tourname
     )
     assert response.status_code == 302
     volunteer = Person.objects.get(email="ada@example.org")
-    assert volunteer.league_type == "rescue"
+    assert (volunteer.gender, volunteer.age, volunteer.league_type) == ("female", 31, "rescue")
     assert volunteer.preferences == "Maze judge, else referee"
     assert [a.role for a in volunteer.assignments.all()] == [vocabulary["maze"]]
     assert list(volunteer.experience.all()) == [vocabulary["event"]]
@@ -1086,6 +1088,7 @@ def test_preview_confirm_names_the_volunteers_it_overwrites(host_client, tournam
         first_name="Ada",
         last_name="Lovelace",
         email="ada@example.org",
+        age=31,
         english_proficiency="fluent",
         country="GB",
     )
@@ -1096,6 +1099,8 @@ def test_preview_confirm_names_the_volunteers_it_overwrites(host_client, tournam
             "first_name": "Ada",
             "last_name": "Lovelace",
             "email": "ada@example.org",
+            "gender": "female",
+            "age": "32",
             "country": "GB",
             "english_proficiency": "native",
         },
@@ -1111,6 +1116,7 @@ def test_preview_confirm_names_the_volunteers_it_overwrites(host_client, tournam
     assert "<strong>Replaces:</strong>" in html
     assert "1 existing volunteer: Ada Lovelace (" in html
     assert "English fluent to native" in html
+    assert "age 31 to 32" in html
     assert "assigned roles are left as they are; 1 new volunteer added" in html
 
 

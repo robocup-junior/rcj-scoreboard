@@ -186,7 +186,7 @@ def validate_preferred_roles(value):
 class Person(models.Model):
     """A person at this tournament: a volunteer, or someone applying to be one.
 
-    Holds personal data (country, languages, the application note): host-only in every
+    Holds personal data (gender, age, country, languages, the application note): host-only in every
     view. ``notes`` and ``preferences`` are free text and must not collect anything more
     sensitive.
     """
@@ -204,6 +204,11 @@ class Person(models.Model):
         XL = "xl", "XL"
         XXL = "xxl", "XXL"
         XXXL = "xxxl", "XXXL"
+
+    class Gender(models.TextChoices):
+        MALE = "male", "Male"
+        FEMALE = "female", "Female"
+        UNISEX = "unisex", "Unisex"
 
     class English(models.TextChoices):
         NONE = "none", "None"
@@ -230,6 +235,10 @@ class Person(models.Model):
         blank=True,
         default="",
         help_text="Contact address; the fallback a re-import matches on when there is no id.",
+    )
+    gender = models.CharField(max_length=10, choices=Gender.choices, blank=True, default="")
+    age = models.PositiveSmallIntegerField(
+        null=True, blank=True, validators=[MinValueValidator(10), MaxValueValidator(120)]
     )
     country = CountryField(blank=True)
     english_proficiency = models.CharField(

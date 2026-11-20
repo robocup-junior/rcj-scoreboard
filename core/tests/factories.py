@@ -145,6 +145,8 @@ class PersonFactory(factory.django.DjangoModelFactory):
     first_name = factory.Sequence(lambda n: f"Vol{n}")
     last_name = factory.Sequence(lambda n: f"Unteer{n}")
     email = factory.Sequence(lambda n: f"volunteer{n}@example.test")
+    gender = "female"
+    age = 27
     country = "SK"
     english_proficiency = "fluent"
 

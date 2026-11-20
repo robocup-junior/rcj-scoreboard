@@ -21,6 +21,8 @@ def _payload(**overrides):
         "first_name": "Ada",
         "last_name": "Lovelace",
         "email": "ada@example.org",
+        "gender": "female",
+        "age": "31",
         "country": "GB",
         "english_proficiency": "native",
         "notes": "",

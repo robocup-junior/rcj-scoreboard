@@ -463,6 +463,7 @@ def test_volunteer_personal_data_stays_masked(tournament):
         languages="Basque",
     )
     volunteer.languages = "Welsh"
+    volunteer.age = 31
     volunteer.notes = ""
     volunteer.first_name = "Renamed"
     volunteer.save()
@@ -470,12 +471,20 @@ def test_volunteer_personal_data_stays_masked(tournament):
 
     entries = [created.changes, created.additional_data, updated.changes, updated.additional_data]
     text = json.dumps(_without_times(entries))
-    for secret in ("Basque", "Welsh", "peanuts", "maze"):
+    for secret in ("female", "Basque", "Welsh", "peanuts", "maze"):
         assert secret not in text
-    # Short values (a country code) are checked by field, not by searching the text:
+    # Short values (an age, a country code) are checked by field, not by searching the text:
     # their digits and letters turn up in ids by chance (``tournament: "277"`` held "27").
     for entry in entries:
-        for field in ("country", "notes", "preferences", "languages", "application_note"):
+        for field in (
+            "gender",
+            "age",
+            "country",
+            "notes",
+            "preferences",
+            "languages",
+            "application_note",
+        ):
             for value in _values_under(entry, field):
                 assert value in _MASKED_OR_EMPTY, (field, value)
     # ...and the languages that were really written are among the masked ones, not just absent.
@@ -483,8 +492,13 @@ def test_volunteer_personal_data_stays_masked(tournament):
         ["None", "[redacted]"],
         ["[redacted]", "[redacted]"],
     )
+    assert (created.changes["age"], updated.changes["age"]) == (
+        ["None", "[redacted]"],
+        ["[redacted]", "[redacted]"],
+    )
     assert updated.changes["notes"] == ["[redacted]", ""]  # cleared, still visible as cleared
     assert updated.changes["first_name"][1] == "Renamed"
+    assert updated.additional_data["unchanged"]["gender"] == "[redacted]"
     assert updated.additional_data["unchanged"]["country"] == "[redacted]"
 
 

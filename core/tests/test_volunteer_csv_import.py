@@ -249,6 +249,9 @@ def test_event_matches_with_and_without_the_year(tournament, vocabulary):
 @pytest.mark.parametrize(
     ("column", "value"),
     [
+        ("gender", "alien"),
+        ("age", "nine"),
+        ("age", "9"),
         ("country", "XX"),
         ("email", "not-an-email"),
         ("first_name", ""),
@@ -275,8 +278,12 @@ def test_bad_values_error_but_keep_the_row_renderable(tournament, column, value)
 
 
 def test_choice_labels_are_accepted_as_well_as_values(tournament):
-    row = _parse(tournament, {**PERSON, "english_proficiency": "Fluent"}).rows[0]
+    row = _parse(
+        tournament, {**PERSON, "english_proficiency": "Fluent", "gender": "Female", "age": "31"}
+    ).rows[0]
     assert row.data["english_proficiency"] == "fluent"
+    assert row.data["gender"] == "female"
+    assert row.data["age"] == 31
 
 
 @pytest.mark.parametrize("configured", [True, False], ids=["with leagues", "bare tournament"])

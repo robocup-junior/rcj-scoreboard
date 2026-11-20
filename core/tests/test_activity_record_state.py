@@ -293,26 +293,28 @@ def test_query_count_does_not_grow_with_nullable_foreign_keys(host_client, tourn
 
 
 def test_masked_choices_read_as_redacted_on_the_page_and_in_the_csv(host_client, tournament):
-    # country has choices; a masked value is none of them, and must still read
+    # gender and country have choices; a masked value is none of them, and must still read
     # as set ("[redacted]"), never as blank, while a cleared one reads as blank.
     volunteer = PersonFactory(tournament=tournament, notes="Secret allergy", external_id="EXT-9917")
-    volunteer.country = "DE"
+    volunteer.gender, volunteer.country = "male", "DE"
     volunteer.save()
-    volunteer.country = ""
+    volunteer.gender, volunteer.country = "", ""
     volunteer.save()
     url = reverse("tournament:activity", kwargs={"slug": tournament.slug})
     volunteers_only = {"what": ContentType.objects.get_for_model(Person).pk}
 
     response = host_client.get(url, volunteers_only)
     cleared, changed, _created = response.context["rows"]  # newest first
+    assert ("gender", "[redacted]", "[redacted]") in changed["changes"]
     assert ("country", "[redacted]", "[redacted]") in changed["changes"]
+    assert ("gender", "[redacted]", "—") in cleared["changes"]
     assert ("country", "[redacted]", "—") in cleared["changes"]
     before = {label: value for label, value, _ in changed["before"].rows}
     after = {label: value for label, value, _ in cleared["after"].rows}
-    assert before["country"] == "[redacted]"
-    assert after["country"] == "—"
+    assert before["gender"] == before["country"] == "[redacted]"
+    assert after["gender"] == after["country"] == "—"
     html = response.content.decode()
-    for secret in ("Secret", "Slovakia", "Germany", "EXT-9917"):
+    for secret in ("Secret", "Female", "Male", "Slovakia", "Germany", "EXT-9917"):
         assert secret not in html
     assert before["external id"] == "[redacted]"
 
@@ -321,8 +323,9 @@ def test_masked_choices_read_as_redacted_on_the_page_and_in_the_csv(host_client,
             reverse("tournament:activity_csv", kwargs={"slug": tournament.slug}), volunteers_only
         ).streaming_content
     ).decode()
+    assert "gender: [redacted] → [redacted]" in body
     assert "country: [redacted] → [redacted]" in body
-    for secret in ("Secret", "Slovakia", "Germany", "EXT-9917"):
+    for secret in ("Secret", "Female", "Male", "Slovakia", "Germany", "EXT-9917"):
         assert secret not in body
     assert "external id: [redacted]" in body
 
