@@ -147,6 +147,7 @@ Clean cutover in every stage: callers migrate, old names are deleted, no aliases
   - `test_excluded_defaults_become_default_role_list` (all built-ins minus `default_roles_excluded`).
   - `test_join_link_role_keys_become_roles`.
   - `test_granted_by_is_kept`.
+  - `test_grant_holder_with_declined_or_pending_application_becomes_approved` (a StaffGrant always wins over an old request: the matched Person is set to `approved`, so no one loses a live permission).
 - [ ] **Step 2: Run** → fail.
 - [ ] **Step 3: Write `0078`** (builtin roles per tournament, persons by `(tournament, user)` then `Lower(email)`, assignments, defaults, join links; delete `StaffGrant`, `default_roles_excluded`, `role_keys`).
 - [ ] **Step 4: Migrate callers** of `role_keys`, `default_roles_excluded`, `default_role_keys_for`, `configured_keys`, `chosen_role_keys`, `role_ticks` to Role objects.
@@ -173,6 +174,7 @@ Clean cutover in every stage: callers migrate, old names are deleted, no aliases
   - `test_organizer_can_assign_every_role`.
   - `test_only_organizers_may_edit_roles`.
   - `test_link_people_links_all_tournaments_once` (two tournaments, case-different e-mail).
+  - `test_reviewer_assigned_before_first_sign_in_gets_reviewer_rows_on_link` (`documents.Reviewer.user` is non-null: `assign_role` on a person without `user` skips the reviewer sync; `link_people` runs `sync_reviewer_rows` for each reviewer-permission assignment of the persons it links).
 - [ ] **Step 2: Run** → fail. **Step 3: Implement**, migrate callers. **Step 4: Run** `uv run pytest core/tests/test_role_assignment.py core/tests/test_staff_roles.py core/tests/test_volunteer_views.py core/tests/test_volunteer_peers.py -q` → pass.
 - [ ] **Step 5: Stage check**, push per CI rule.
 
@@ -197,6 +199,7 @@ Clean cutover in every stage: callers migrate, old names are deleted, no aliases
   - `test_referee_without_email_gets_its_own_person` (two such referees → two persons).
   - `test_login_roles_become_assignments_on_the_person` (`null` → tournament defaults; list → those roles).
   - `test_referee_notes_move_to_person_notes` (appended when the person already has notes).
+  - `test_existing_referee_makes_matched_person_approved` (a referee matched to an `applied`/`declined` person sets it to `approved`).
 - [ ] **Step 2: Run** → fail. **Step 3: Write `0070`** (match person by `(tournament, user)`, then `Lower(login_email)`, else create `status="approved"`; assign the tournament's `is_referee` role).
 - [ ] **Step 4: Migrate readers**; `RefereeFactory` builds a Person.
 - [ ] **Step 5: Run** `uv run pytest soccer/tests core/tests/test_referee_views.py core/tests/test_referee_forms.py core/tests/test_audience.py core/tests/test_mail_recipients.py -q` → pass. Delete `core/tests/test_referee_login_role_choices.py` and `soccer/tests/test_referee_user_link.py` where they pin removed behavior; keep the cases that still describe sign-in linking, moved to `core/tests/test_role_assignment.py`.
