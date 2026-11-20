@@ -89,9 +89,20 @@ The scoreboard must also work in two settings:
   three; the existing `preferred_roles` shape `{rank, role_name, league}` from the slot manager,
   role ids for the local form), days available, T-shirt size, languages, a short note.
 - Profile fields the volunteer list already holds and the slot manager sends (country, English
-  level) move over from `Volunteer`.
+  level, past tournaments ticked) move over from `Volunteer`. `gender` and `age` are dropped:
+  nothing decides on them and the slot manager deliberately does not send them. *(Call, flagged
+  to the user: the migration deletes these values.)*
+- `external_id` (phase 1): the id from the system a CSV came from, carried over from
+  `Volunteer.external_id`. The volunteer CSV import keeps matching on it, then e-mail, so
+  re-imports update people instead of duplicating them. In phase 2 the slot manager sync uses
+  `slot_manager_person_id` instead.
 - Unique: `(tournament, Lower(email))` only where e-mail is set, `(tournament, user)` where
-  user is set, `(tournament, slot_manager_person_id)` where set.
+  user is set, `(tournament, external_id)` where set; phase 2 adds `(tournament,
+  slot_manager_person_id)`.
+
+**CSV imports (phase 1):** the volunteer CSV import writes Person (and role assignments for its
+role columns); the referee CSV import writes Person plus the referee add-on, matching an existing
+person by e-mail first, then by normalised name as today. Both keep their preview/confirm flow.
 
 **Role** (replaces `VolunteerRole`): per tournament, what someone does on site ("Maze judge",
 "Registration desk", "Soccer referee"). Optional sport and optional league; optionally carries
