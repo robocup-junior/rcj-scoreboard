@@ -214,6 +214,8 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
             self.add_error("leagues", "Tick at least one league, or choose Any league.")
         elif self.instance.pk is not None:
             self._refuse_removal_with_pending_matches()
+            if "leagues" in self.cleaned_data:  # add_error drops it: one refusal is enough
+                self._refuse_removal_with_pending_runs()
         return cleaned
 
     def chosen_leagues(self) -> list[League]:
@@ -264,6 +266,42 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
             f"field in the schedule first, or keep {leagues} ticked.",
         )
 
+    def blocking_runs(self):
+        """Unplayed Rescue runs on this field whose league this edit removes: the run mover
+        refuses a run on a field its league may not use (``Field.usable_by``)."""
+        from rescue.models import RescueRun
+
+        removed = self.removed_leagues()
+        if not removed:
+            return RescueRun.objects.none()
+        return (
+            RescueRun.objects.filter(
+                field=self.instance,
+                stage__league__in=removed,
+                status__in=RescueRun.UNPLAYED_STATUSES,
+            )
+            .select_related("stage__league", "team")
+            .order_by("start_time", "pk")
+        )
+
+    def _refuse_removal_with_pending_runs(self):
+        runs = list(self.blocking_runs())
+        if not runs:
+            return
+        tz = tournament_tz(self.instance.tournament)
+        labels = [_run_label(run, tz) for run in runs[:BLOCKING_MATCHES_SHOWN]]
+        if len(runs) > len(labels):
+            labels.append(f"and {len(runs) - len(labels)} more")
+        abbrevs = sorted({run.stage.league.abbrev for run in runs})
+        leagues = ", ".join(abbrevs)
+        self.add_error(
+            "leagues",
+            f"{leagues} still {'has' if len(abbrevs) == 1 else 'have'} {len(runs)} "
+            f"unplayed run{'' if len(runs) == 1 else 's'} on this field: "
+            f"{', '.join(labels)}. Move {'it' if len(runs) == 1 else 'them'} to another "
+            f"field in the calendar first, or keep {leagues} ticked.",
+        )
+
     def save(self, commit=True):
         field = super().save(commit=commit)
         if commit:
@@ -271,6 +309,13 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
         else:
             self.save_m2m = lambda: field.leagues.set(self.chosen_leagues())
         return field
+
+
+def _run_label(run, tz) -> str:
+    team = run.team.name if run.team_id else "no team"
+    if run.start_time is None:
+        return f"run {run.pk} ({team}, no time yet)"
+    return f"run {run.pk} ({team}, {run.start_time.astimezone(tz):%a %d %b %H:%M})"
 
 
 def _match_label(match, tz) -> str:

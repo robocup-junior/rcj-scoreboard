@@ -261,3 +261,30 @@ def test_a_soccer_field_takes_soccer_leagues_only(host_client, tournament, leagu
     assert "valid choice" in _error(response)
     assert list(table.leagues.all()) == [league]
     assert _save(host_client, table, league, vis).status_code == 302
+
+
+def test_removing_a_league_with_unplayed_runs_is_refused(host_client, tournament):
+    """A rescue field keeps the league of its pending runs, as a soccer table keeps the league
+    of its unplayed matches: the run mover would refuse those runs on it afterwards."""
+    from rescue.models import RescueRun
+    from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
+    from rescue.tests.test_views import _rescue_league, _run_stage
+
+    stage = _run_stage(tournament)
+    maze = _rescue_league(tournament, abbrev="RM", name="Rescue Maze")
+    line = RescueFieldFactory(tournament=tournament, name="Line 1")
+    line.leagues.set([stage.league, maze])
+    run = RescueRunFactory(stage=stage, field=line, start_time=at(tournament, 10))
+    done = RescueRunFactory(stage=stage, field=line, start_time=at(tournament, 9))
+    with unlogged_writes("test data: a played run"):
+        RescueRun.objects.filter(pk=done.pk).update(status=RescueRun.Status.SIGNED)
+
+    response = _save(host_client, line, maze)
+
+    assert response.status_code == 400
+    assert _error(response).startswith(f"{stage.league.abbrev} still has 1 unplayed run")
+    assert set(line.leagues.all()) == {stage.league, maze}
+    elsewhere = RescueFieldFactory(tournament=tournament)
+    with unlogged_writes("test data: the run moved away"):
+        RescueRun.objects.filter(pk=run.pk).update(field=elsewhere)
+    assert _save(host_client, line, maze).status_code == 302
