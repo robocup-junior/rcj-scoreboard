@@ -502,9 +502,9 @@ def test_volunteer_personal_data_stays_masked(tournament):
     assert updated.additional_data["unchanged"]["country"] == "[redacted]"
 
 
-def test_volunteer_role_and_assignment_bulk_writes_are_logged(tournament):
+def test_volunteer_role_bulk_write_and_assignments_are_logged(tournament):
     from core.forms.volunteer import VolunteerRoleCreateForm
-    from core.models import RoleAssignment
+    from core.people import give_role, take_role
 
     league = factories.LeagueFactory(tournament=tournament)
     form = VolunteerRoleCreateForm(
@@ -515,11 +515,10 @@ def test_volunteer_role_and_assignment_bulk_writes_are_logged(tournament):
     assert LogEntry.objects.get_for_object(role).filter(action=LogEntry.Action.CREATE).exists()
 
     volunteer = factories.PersonFactory(tournament=tournament)
-    RoleAssignment.sync(volunteer, {role.pk})
-    assignment = RoleAssignment.objects.get(person=volunteer)
+    assignment, _ = give_role(volunteer, role)
     created = LogEntry.objects.get_for_object(assignment).get(action=LogEntry.Action.CREATE)
     assert created.additional_data["tournament_id"] == tournament.pk
-    RoleAssignment.sync(volunteer, set())
+    take_role(volunteer, role)
     assert (
         LogEntry.objects.get_for_object(assignment).filter(action=LogEntry.Action.DELETE).exists()
     )

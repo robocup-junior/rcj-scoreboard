@@ -300,14 +300,17 @@ def refused_message(labels) -> str:
 
 
 def give_role(person, role: Role, *, by=None) -> tuple[RoleAssignment, bool]:
-    """Assign ``role`` to ``person``, recording ``by``; a reviewer set also gets its
-    per-league reviewer rows. No gate: callers limit what may be given. Returns
+    """Assign ``role`` to ``person``, recording ``by``. A role carrying a permission approves
+    the person (a permission holder is an approved Person, :func:`set_status`); a reviewer set
+    also gets its per-league reviewer rows. No gate: callers limit what may be given. Returns
     ``(assignment, created)``."""
     from documents.models import sync_reviewer_rows
 
     assignment, created = RoleAssignment.objects.get_or_create(
         person=person, role=role, defaults={"granted_by": by}
     )
+    if role.permission:
+        set_status(person, Person.Status.APPROVED, by=by)
     if role.permission in REVIEWER_ROLE_KEYS:
         sync_reviewer_rows(person, role)
     return assignment, created

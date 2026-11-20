@@ -10,6 +10,7 @@ from core.models import League, Person, Role, RoleAssignment, TournamentMembersh
 from core.people import (
     REFEREE_ROLE,
     assign_role,
+    assign_roles,
     assignable_roles,
     link_people,
     may_edit_roles,
@@ -21,12 +22,13 @@ from core.roles import ROLES
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
+    RoleAssignmentFactory,
     RoleFactory,
     TournamentFactory,
     TournamentMembershipFactory,
     UserFactory,
 )
-from documents.models import Reviewer
+from documents.models import Reviewer, sync_reviewer_rows
 from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
@@ -205,8 +207,10 @@ def test_approving_gives_reviewer_rows_and_declining_takes_them(tournament, host
     league = LeagueFactory(tournament=tournament, league_type=League.Type.RESCUE)
     user = UserFactory()
     person = PersonFactory(tournament=tournament, user=user, status=Person.Status.APPLIED)
-    assign_role(person, permission_role(tournament, "rescue.reviewer"), by=host)
-    assert not Reviewer.objects.exists()  # an applicant holds no permission
+    # Written as an applicant (a migrated grant): it gives nothing until they are approved.
+    RoleAssignmentFactory(person=person, role=permission_role(tournament, "rescue.reviewer"))
+    sync_reviewer_rows(person, permission_role(tournament, "rescue.reviewer"))
+    assert not Reviewer.objects.exists()
 
     set_status(person, Person.Status.APPROVED, by=host)
     assert list(Reviewer.objects.values_list("user", "league")) == [(user.pk, league.pk)]
@@ -215,6 +219,29 @@ def test_approving_gives_reviewer_rows_and_declining_takes_them(tournament, host
     assert not Reviewer.objects.exists()
     person.refresh_from_db()
     assert person.decided_by == host
+
+
+@pytest.mark.parametrize("status", [Person.Status.APPLIED, Person.Status.DECLINED])
+def test_giving_a_permission_approves_the_person_and_their_reviewer_rows_follow(
+    tournament, host, status
+):
+    league = LeagueFactory(tournament=tournament, league_type=League.Type.RESCUE)
+    person = PersonFactory(tournament=tournament, status=status)
+
+    assign_roles(person, ["rescue.reviewer"], by=host)
+
+    person.refresh_from_db()
+    assert (person.status, person.decided_by) == (Person.Status.APPROVED, host)
+    assert list(Reviewer.objects.values_list("user", "league")) == [(person.user_id, league.pk)]
+
+
+def test_a_role_without_a_permission_leaves_an_applicant_waiting(tournament, host):
+    person = PersonFactory(tournament=tournament, status=Person.Status.APPLIED)
+
+    assign_role(person, RoleFactory(tournament=tournament, name="Desk"), by=host)
+
+    person.refresh_from_db()
+    assert person.status == Person.Status.APPLIED
 
 
 # -- the role pages -----------------------------------------------------------------

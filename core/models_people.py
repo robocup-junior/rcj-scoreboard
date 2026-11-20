@@ -12,7 +12,6 @@ Lives beside ``core.models`` (which imports it, so Django registers these under 
 this module never imports ``core.models`` back at import time.
 """
 
-from auditlog.models import LogEntry
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import (
@@ -27,7 +26,6 @@ from django.dispatch import receiver
 from django.utils.functional import cached_property
 from django_countries.fields import CountryField
 
-from core.audit import created_changes, log_bulk
 from core.roles import ROLES, Sport
 
 
@@ -495,18 +493,6 @@ class RoleAssignment(models.Model):
 
     def __str__(self):
         return f"{self.person} -> {self.role}"
-
-    @classmethod
-    def sync(cls, person, wanted) -> None:
-        """Make ``person``'s assignments exactly the role pks in ``wanted``."""
-        wanted = set(wanted)
-        stored = set(cls.objects.filter(person=person).values_list("role_id", flat=True))
-        if wanted == stored:
-            return
-        cls.objects.filter(person=person, role_id__in=stored - wanted).delete()
-        added = cls.objects.bulk_create(cls(person=person, role_id=pk) for pk in wanted - stored)
-        # bulk_create skips auditlog (the delete above does not).
-        log_bulk(added, action=LogEntry.Action.CREATE, changes_for=created_changes)
 
     def clean(self):
         super().clean()
