@@ -384,3 +384,30 @@ def test_two_judges_on_one_calendar_item_are_both_named(host_client, w):
     lines = move(host_client, w.run, w.f1, "11:15").json()["warnings"]
     assert any("Jo Judge is in the calendar item Briefing" in x for x in lines)
     assert any("Al Aide is in the calendar item Briefing" in x for x in lines)
+
+
+def test_a_judge_invited_by_a_group_audience_warns(host_client, w, league):
+    """An item for every soccer referee keeps a judge who referees soccer busy too, as it keeps
+    them off matches (``staff_event_spans``), not only when they are named on it."""
+    from core import audience as aud
+    from soccer.tests.scheduling_helpers import eligible_referee
+
+    judge = UserFactory(first_name="Jo", last_name="Judge")
+    ref = eligible_referee(league)
+    ref.user = judge
+    ref.save()
+    RunPerson.objects.create(run=w.run, user=judge, role="rescue.judge")
+    TeamEvent.objects.create(
+        tournament=w.t,
+        name="Briefing",
+        kind="briefing",
+        starts_at=at(w.t, 11),
+        ends_at=at(w.t, 12),
+        audience={
+            **aud.empty(),
+            "sections": [{"kind": "referees", "discipline": "soccer", "all": True}],
+        },
+    )
+    r = move(host_client, w.run, w.f1, "11:15")
+    assert r.status_code == 409
+    assert any("Jo Judge is in the calendar item Briefing" in x for x in r.json()["warnings"])
