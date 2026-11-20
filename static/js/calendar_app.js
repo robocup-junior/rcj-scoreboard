@@ -81,6 +81,8 @@
   function realEvents() { return D.base ? D.base.events : D.events; }
   index();
   const mkey = (m) => m.kind + ':' + m.id;
+  // The date ``n`` days after the date ``iso`` ("YYYY-MM-DD").
+  const plusDays = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
   const realKey = (m) => m.copyOf || mkey(m); // a copy (People/Team view) stands for its real item
   const hue = (m) => (LG[m.league] ? LG[m.league].hue : 0);
 
@@ -1482,13 +1484,19 @@
     const keys = new Set(SHIFT ? SHIFT.ms.map(mkey) : []);
     $$('[data-key]').forEach((el) => el.classList.toggle('cal2-shifting', keys.has(el.dataset.key)));
     if (!SHIFT || !G) return;
-    for (const m of SHIFT.ms) {
-      const body = $('.cal2-dbody[data-day="' + m.day + '"]'), c = G.cols.find((x) => x.id === m.table);
-      if (!body || !c || c.col) continue;
-      const lv = SHIFT.levels[m.id] || 'ok', s = m.start + SHIFT.minutes;
+    const shifted = new Map(SHIFT.ms.map((m) => [mkey(m), m]));
+    // One outline per card on the grid, in the card's column (Show by People or Team has a
+    // copy per person or team), on the day and at the time Apply saves: a shift can cross midnight.
+    for (const card of $$('.cal2-dbody .cal2-card[data-key]')) {
+      const m = shifted.get(card.dataset.key);
+      if (!m) continue;
+      const total = m.start + SHIFT.minutes, days = Math.floor(total / 1440), s = total - days * 1440;
+      const body = $('.cal2-dbody[data-day="' + plusDays(card.closest('.cal2-dbody').dataset.day, days) + '"]');
+      if (!body) continue;
+      const lv = SHIFT.levels[m.id] || 'ok';
       body.append(h('div', {
         class: 'cal2-ghost cal2-ghost-one cal2-shiftghost ' + (lv === 'red' ? 'bad' : lv === 'amber' ? 'warn' : 'ok'),
-        style: 'left:' + c.x + 'px;width:' + c.w + 'px;top:' + Y(s) + 'px;height:' + m.dur * PXM + 'px',
+        style: 'left:' + card.style.left + ';width:' + card.style.width + ';top:' + Y(s) + 'px;height:' + m.dur * PXM + 'px',
         title: (m.code || '') + ' ' + hhmm(m.start) + ' → ' + hhmm(s),
       }, hhmm(s) + ' ' + (m.code || '')));
     }

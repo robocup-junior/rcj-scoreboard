@@ -105,3 +105,45 @@ def test_shift_preview_draws_on_the_grid_cancel_keeps_apply_moves(host_page, smo
     for match in (a, b):
         match.refresh_from_db()
         assert match.scheduled_start == at(t, 10, 30)
+
+
+def test_a_shift_across_midnight_previews_on_the_next_day(host_page, smoke):
+    """The outline sits where Apply saves the match: a day later, at the same time."""
+    page = host_page
+    page.set_viewport_size({"width": 1600, "height": 1000})
+    t = smoke.tournament
+    t.end_date = t.start_date + dt.timedelta(days=1)
+    t.save()
+    a, b = place(smoke, "Table A", 10), place(smoke, "Table B", 10)
+    page.goto(f"/t/{t.slug}/calendar/?day=tour")
+
+    _select_and_preview(page, a, b, 24 * 60)
+    next_day = (t.start_date + dt.timedelta(days=1)).isoformat()
+    ghosts = page.locator(f'.cal2-dbody[data-day="{next_day}"] .cal2-shiftghost')
+    expect(ghosts).to_have_count(2)
+    expect(ghosts.first).to_contain_text("10:00")
+    first_day = page.locator(f'.cal2-dbody[data-day="{t.start_date.isoformat()}"] .cal2-shiftghost')
+    expect(first_day).to_have_count(0)
+
+
+def test_a_shift_previews_in_the_team_view_too(host_page, smoke):
+    """In Show by Team each team's copy of a match gets its outline."""
+    page = host_page
+    page.set_viewport_size({"width": 1600, "height": 1000})
+    t = smoke.tournament
+    a, b = place(smoke, "Table A", 10), place(smoke, "Table B", 10)
+    page.goto(f"/t/{t.slug}/calendar/?day={t.start_date.isoformat()}&by=team")
+
+    page.locator(f'.cal2-m[data-key="match:{a.pk}"]').first.click()
+    page.locator(f'.cal2-m[data-key="match:{b.pk}"]').first.click(modifiers=["Control"])
+    expect(page.locator("[data-sel-count]")).to_have_text("2 selected")
+    page.locator("[data-shift-btn]").click()
+    page.locator("[data-shift-minutes]").fill("30")
+    page.locator("[data-shift-go]").click()
+    expect(page.locator("[data-shift-bar]")).to_be_visible()
+    cards = page.locator(
+        f'.cal2-card[data-key="match:{a.pk}"], .cal2-card[data-key="match:{b.pk}"]'
+    )
+    expect(page.locator(".cal2-shiftghost")).to_have_count(cards.count())
+    assert cards.count() >= 2
+    expect(page.locator(".cal2-shiftghost").first).to_contain_text("10:30")
