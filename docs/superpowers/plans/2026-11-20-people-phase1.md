@@ -4,7 +4,7 @@
 
 **Goal:** One Person record per human per tournament, one tournament role list whose roles may carry a fixed permission set, the referee as a soccer add-on of a person, one "People" area with a "Volunteer applications" page and a short volunteer form.
 
-**Architecture:** Four stages, each its own PR on top of the previous one, each leaving `main` working:
+**Architecture:** One PR (user, 2026-11-20) built in four stages; each stage ends with the full suite green and a push, so CI checks every stage:
 1. `Volunteer` becomes `Person` (rename, keeps data), `VolunteerRequest` folds into it.
 2. `VolunteerRole` becomes `Role`, `VolunteerAssignment` becomes `RoleAssignment`, `StaffGrant` folds into role assignments; capabilities come from assignments.
 3. `soccer.Referee` hangs on a Person; its identity fields go.
@@ -23,7 +23,7 @@ Clean cutover in every stage: callers migrate, old names are deleted, no aliases
 - New lists and tables follow `docs/DESIGN.md` § Filters and tables (`core/saved_filters.py`, `templates/_saved_filter_bar.html`, `filter_bar_context`, count in the bar as "x of y"). Status tabs are `page_tabs` with separate URLs, never a saved filter.
 - Every new model is `audit_register`ed and tagged in `core/activity_tags.py`; personal fields of Person are masked as `Volunteer`'s are today.
 - Migrations: `core` continues after the single leaf `0074_system_mail_template_drop_surveys`; `soccer` after `0069_drop_inspection_models`. Data migrations use `apps.get_model` (precedent `core/migrations/0032_team_contacts.py`) and get a migration test (precedent `core/tests/test_migration_0060_0061_step7.py`).
-- Claimed issues: #551, #251. PR bodies: `Refs #551`, `Refs #251`, `Refs #189`, `Refs #282` one per line; `see #283`, `see #397`.
+- Claimed issues: #551, #251. PR body: `Refs #551`, `Refs #251`, `Refs #189`, `Refs #282` one per line; `see #283`, `see #397`. Open the PR as a draft after Stage 1, mark it ready after Stage 4.
 - Before each push follow the CI rule in `../AGENTS.md` (`gh run list --limit 10 --json status,headBranch`).
 - Checks per task: the named test file(s) with `uv run pytest <files> -q`; per stage before the PR: `uv run ruff check . && uv run ruff format --check . && uv run pytest -q -n auto`.
 
@@ -37,7 +37,7 @@ Clean cutover in every stage: callers migrate, old names are deleted, no aliases
 
 ---
 
-## Stage 1: Person replaces Volunteer and VolunteerRequest (PR 1)
+## Stage 1: Person replaces Volunteer and VolunteerRequest
 
 ### Task 1.1: Rename `Volunteer` to `Person`, add application fields
 
@@ -82,11 +82,11 @@ Clean cutover in every stage: callers migrate, old names are deleted, no aliases
 - [ ] **Step 3: Write `0076`**: for each request, find Person by `(tournament, user)`, then by `Lower(email) == Lower(user.email)`; create one if none; map status `pending→applied`, `approved→approved`, `denied→declined` (never lower an existing Person's status); copy `decided_by`, `decided_at`, `join_link`, `referee→wants_referee`, `note→application_note`; then delete the model.
 - [ ] **Step 4: Migrate callers** listed above to `Person(status="applied")`. `ensure_volunteer` disappears: approval sets `status="approved"`, `decided_by`, `decided_at` on the existing Person.
 - [ ] **Step 5: Run** `uv run pytest core/tests/test_migration_0076_requests_to_people.py core/tests/test_volunteer_request_views.py core/tests/test_join_views.py core/tests/test_volunteer_peers.py core/tests/test_join_summary.py -q` → pass. `test_migration_0052_volunteer_requests.py` now pins removed models: delete it.
-- [ ] **Step 6: Stage check and PR 1** (Global Constraints commands), push per CI rule, PR "People: one Person record replaces Volunteer and volunteer requests".
+- [ ] **Step 6: Stage check** (Global Constraints commands), push per CI rule, open the draft PR "People: one person record, roles and volunteer applications".
 
 ---
 
-## Stage 2: Roles and role assignments replace StaffGrant (PR 2)
+## Stage 2: Roles and role assignments replace StaffGrant
 
 ### Task 2.1: `Role` and `RoleAssignment`
 
@@ -174,11 +174,11 @@ Clean cutover in every stage: callers migrate, old names are deleted, no aliases
   - `test_only_organizers_may_edit_roles`.
   - `test_link_people_links_all_tournaments_once` (two tournaments, case-different e-mail).
 - [ ] **Step 2: Run** → fail. **Step 3: Implement**, migrate callers. **Step 4: Run** `uv run pytest core/tests/test_role_assignment.py core/tests/test_staff_roles.py core/tests/test_volunteer_views.py core/tests/test_volunteer_peers.py -q` → pass.
-- [ ] **Step 5: Stage check and PR 2**, push per CI rule.
+- [ ] **Step 5: Stage check**, push per CI rule.
 
 ---
 
-## Stage 3: Referee as a soccer add-on (PR 3)
+## Stage 3: Referee as a soccer add-on
 
 ### Task 3.1: `Referee.person`
 
@@ -226,11 +226,11 @@ Clean cutover in every stage: callers migrate, old names are deleted, no aliases
 
 - [ ] **Step 1: Test** in `soccer/tests/test_catigoal_committer.py`: `test_reimport_does_not_duplicate_referee_people` (import twice → one Person per name; two different names without e-mail → two persons, no `IntegrityError`) (Review Focus 4).
 - [ ] **Step 2–4:** run → fail, implement, run `uv run pytest soccer/tests/test_catigoal_committer.py soccer/tests/test_import_catigoal_command.py soccer/tests/test_seed_demo_command.py -q` → pass.
-- [ ] **Step 5: Stage check and PR 3**, push per CI rule.
+- [ ] **Step 5: Stage check**, push per CI rule.
 
 ---
 
-## Stage 4: People pages, volunteer applications, volunteer form (PR 4)
+## Stage 4: People pages, volunteer applications, volunteer form
 
 ### Task 4.1: Sidebar group and URLs
 
@@ -289,4 +289,4 @@ Clean cutover in every stage: callers migrate, old names are deleted, no aliases
 
 - [ ] **Step 1:** update the docs; run `uv run pytest core/tests/test_glossary_words.py -q` → pass.
 - [ ] **Step 2:** write the browser test; run `scripts/browser-tests.sh tests/browser/test_people.py` → pass.
-- [ ] **Step 3: Stage check and PR 4**, push per CI rule; after all PRs: wait for lint, test shards and browser-smoke and report the three results.
+- [ ] **Step 3: Stage check**, push per CI rule, mark the PR ready; wait for lint, test shards and browser-smoke and report the three results.
