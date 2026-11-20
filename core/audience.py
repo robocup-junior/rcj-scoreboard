@@ -262,7 +262,7 @@ class Directory:
 
         out: dict[int, set] = {}
         for volunteer_id, league_id in VolunteerAssignment.objects.filter(
-            role__tournament=self.tournament
+            role__tournament=self.tournament, person__status="approved"
         ).values_list("person_id", "role__league_id"):
             out.setdefault(volunteer_id, set()).add(league_id)
         return out
@@ -442,7 +442,7 @@ def tree(tournament) -> list[dict]:
         refs.setdefault(league_id, set()).add(referee_id)
     vols: dict = {}
     for league_id, volunteer_id in VolunteerAssignment.objects.filter(
-        role__tournament=tournament
+        role__tournament=tournament, person__status="approved"
     ).values_list("role__league_id", "person_id"):
         vols.setdefault(league_id, set()).add(volunteer_id)
     out = [{"id": "everyone", "label": "Everyone in the tournament", "children": []}]

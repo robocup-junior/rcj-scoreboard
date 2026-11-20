@@ -224,9 +224,6 @@ class VolunteerRequestView(LoginRequiredVisibleMixin, FormView):
                     )
         except TournamentArchived as exc:
             return archived_response(self.request, exc.tournament)
-        except IntegrityError:
-            # A double submit: the first POST already made their person.
-            return redirect("tournament:volunteer_request", slug=tournament.slug)
         if person.status == Person.Status.APPROVED:
             # A host added them already: nothing waits for a decision.
             messages.info(
@@ -252,9 +249,11 @@ def approve(person, *, decided_by, disciplines=()) -> None:
         sports = {league.league_type for league in person.wish_leagues()} | set(disciplines)
         current = [sports.pop()] if len(sports) == 1 else []
     person.set_disciplines([*current, *disciplines])
-    person.status = Person.Status.APPROVED
-    person.decided_by = decided_by
-    person.decided_at = timezone.now()
+    if person.status != Person.Status.APPROVED:
+        # An approved person keeps who approved them and when.
+        person.status = Person.Status.APPROVED
+        person.decided_by = decided_by
+        person.decided_at = timezone.now()
     person.save(update_fields=["status", "decided_by", "decided_at", "league_type", "disciplines"])
 
 

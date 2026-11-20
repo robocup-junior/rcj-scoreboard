@@ -132,6 +132,25 @@ def test_general_volunteers_and_named_people(tournament, world):
     assert r.volunteers == {world["general"].pk} and r.users == {world["grant"].user_id}
 
 
+@pytest.mark.parametrize("status", ["applied", "declined"])
+def test_a_person_not_approved_is_no_recipient_even_with_a_role(tournament, world, status):
+    waiting = PersonFactory(tournament=tournament, status=status)
+    VolunteerAssignmentFactory(
+        person=waiting, role=VolunteerRoleFactory(tournament=tournament, league=world["se"])
+    )
+    VolunteerAssignmentFactory(
+        person=waiting, role=VolunteerRoleFactory(tournament=tournament, league=None)
+    )
+    for audience in (
+        {**aud.empty(), "everyone": True},
+        {**aud.empty(), "disciplines": ["soccer"]},
+        {**aud.empty(), "sections": [{"kind": "volunteers", "discipline": None, "all": True}]},
+    ):
+        assert waiting.pk not in aud.resolve(tournament, audience).volunteers
+    tree = aud.tree(tournament)
+    assert tree[-1]["id"] == "volunteers:general" and tree[-1]["count"] == 1
+
+
 def test_rows_of_other_tournaments_are_never_reached(tournament, world):
     from core.tests.factories import TournamentFactory
 

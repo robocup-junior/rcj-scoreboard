@@ -4,8 +4,7 @@ new one; the oldest request goes first, so the latest decides, but a person's st
 lowered (declined < applied < approved). League wishes become ``preferred_roles`` "Referee"
 wishes, the preferred leagues ranked before the ones they only can referee."""
 
-import django.db.models.deletion
-from django.db import migrations, models
+from django.db import migrations
 from django.db.models.functions import Lower
 
 STATUS = {"pending": "applied", "approved": "approved", "denied": "declined"}
@@ -81,30 +80,9 @@ def forwards(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("core", "0075_person"),
+        ("core", "0076_person_application_fields"),
     ]
 
     operations = [
-        migrations.AddField(
-            model_name="person",
-            name="join_link",
-            field=models.ForeignKey(
-                blank=True,
-                help_text="The join link they applied through, if any.",
-                null=True,
-                on_delete=django.db.models.deletion.SET_NULL,
-                related_name="people",
-                to="core.joinlink",
-            ),
-        ),
-        migrations.AddField(
-            model_name="person",
-            name="wants_referee",
-            field=models.BooleanField(
-                default=False,
-                help_text="They offered to referee: approving them also makes them a referee.",
-            ),
-        ),
         migrations.RunPython(forwards, migrations.RunPython.noop),
-        migrations.DeleteModel(name="VolunteerRequest"),
     ]

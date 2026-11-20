@@ -390,6 +390,22 @@ class Person(models.Model):
             {**wish, "rank": rank} for rank, wish in enumerate([*others, *refereeing], start=1)
         ]
 
+    def add_referee_wishes(self, leagues) -> None:
+        """Add Referee wishes for the ``leagues`` not wished yet, ranked after every wish they
+        have; the caller saves."""
+        wishes = list(self.preferred_roles or [])
+        wished = {
+            wish["league"].strip().casefold()
+            for wish in wishes
+            if wish["role_name"] == REFEREE_WISH and wish["league"]
+        }
+        rank = max((wish["rank"] for wish in wishes), default=0)
+        for league in dict.fromkeys(leagues):
+            if league.name.strip().casefold() not in wished:
+                rank += 1
+                wishes.append({"rank": rank, "role_name": REFEREE_WISH, "league": league.name})
+        self.preferred_roles = wishes
+
 
 def share_leagues(people, tournament) -> list:
     """``people`` as a list sharing one lookup of ``tournament``'s leagues for ``wish_leagues``."""

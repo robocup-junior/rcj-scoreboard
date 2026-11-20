@@ -12,9 +12,10 @@ import django_ratelimit.core
 import pytest
 from django.core import mail
 from django.core.cache import cache
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.test import Client
 from django.urls import reverse
+from django.utils import timezone
 
 from core.default_roles import configured_keys
 from core.models import JoinLink, PendingToast, StaffGrant
@@ -29,6 +30,7 @@ from core.tests.factories import (
 from core.views import join as join_views
 from core.views import volunteer_request as volunteer_views
 from core.views.volunteer_request import VolunteerRequestView
+from core.volunteer_requests import record_application
 from soccer.models import Referee
 from soccer.tests.factories import RefereeFactory
 from tests.helpers import assert_access, make_caller
@@ -816,6 +818,41 @@ class TestAcceptingMakesAVolunteer:
             True,
         )
         assert public_tournament.people.count() == 1
+
+    def test_an_approved_person_keeps_decision_wishes_and_referee_offer(
+        self, client, volunteer, public_tournament
+    ):
+        ir = LeagueFactory(tournament=public_tournament, abbrev="IR")
+        vis = LeagueFactory(tournament=public_tournament, abbrev="VIS")
+        host = UserFactory()
+        applied_at = timezone.now() - datetime.timedelta(days=3)
+        person = make_applicant(
+            tournament=public_tournament,
+            user=volunteer,
+            status="approved",
+            applied_at=applied_at,
+            decided_by=host,
+            decided_at=applied_at,
+            leagues=[ir],
+        )
+        with transaction.atomic():
+            record_application(
+                public_tournament,
+                volunteer,
+                first_name="X",
+                last_name="Y",
+                leagues=[vis, ir],
+                wants_referee=False,
+            )
+            volunteer_views.approve(person, decided_by=UserFactory())
+        person.refresh_from_db()
+        assert (person.status, person.decided_by, person.decided_at) == (
+            "approved",
+            host,
+            applied_at,
+        )
+        assert person.applied_at == applied_at and person.wants_referee is True
+        assert person.wish_leagues() == [ir, vis]
 
     def test_the_request_form_asks_whether_they_referee(self, client, volunteer, public_tournament):
         LeagueFactory(tournament=public_tournament, abbrev="IR")

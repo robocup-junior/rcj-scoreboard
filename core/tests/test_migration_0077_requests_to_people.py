@@ -1,4 +1,4 @@
-"""0076: each volunteer request folds into the requester's Person (one per user per tournament)."""
+"""0076-0078: each volunteer request folds into the requester's Person (one per user per tournament)."""
 
 import datetime
 
@@ -7,7 +7,7 @@ from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 
 BEFORE = [("core", "0075_person")]
-AFTER = [("core", "0076_requests_to_people")]
+AFTER = [("core", "0078_delete_volunteerrequest")]
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

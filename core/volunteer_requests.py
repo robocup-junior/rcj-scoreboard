@@ -85,8 +85,9 @@ def record_application(
     """``user``'s person at ``tournament``, now waiting with this application (``applied``).
 
     Found by account, then as an unlinked person with their e-mail (linked now), else created.
-    An approved person stays approved, with name and decision unchanged: the application only
-    updates their wishes. The caller holds the tournament lock.
+    An approved person stays approved, with name, decision and ``applied_at`` unchanged: the
+    application only adds to their wishes (and an offer to referee or a note, if made). The
+    caller holds the tournament lock.
     """
     person = tournament.people.filter(user=user).first()
     email = (user.email or "").strip().lower()
@@ -103,15 +104,19 @@ def record_application(
             email="" if taken else email,
             status=Person.Status.APPLIED,
         )
-    if person.status != Person.Status.APPROVED:
+    if person.status == Person.Status.APPROVED:
+        person.add_referee_wishes(leagues)
+        person.wants_referee = person.wants_referee or wants_referee
+        person.application_note = note or person.application_note
+    else:
         person.first_name, person.last_name = first_name, last_name
         person.status = Person.Status.APPLIED
         person.decided_by = person.decided_at = None
-    person.applied_at = timezone.now()
-    person.set_referee_wishes(leagues)
-    person.wants_referee = wants_referee
+        person.applied_at = timezone.now()
+        person.set_referee_wishes(leagues)
+        person.wants_referee = wants_referee
+        person.application_note = note
     person.join_link = join_link
-    person.application_note = note
     person.save()
     return person
 
