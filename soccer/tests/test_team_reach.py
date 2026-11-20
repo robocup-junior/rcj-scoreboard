@@ -6,9 +6,10 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils.timezone import now
 
-from core.models import StaffGrant, TeamContact
+from core.models import TeamContact
 from core.tests.factories import TeamFactory, UserFactory
 from soccer.tests.factories import MatchFactory
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -38,7 +39,7 @@ def match(tournament, league, stage):
 def _client(client, tournament, role):
     user = UserFactory()
     if role:
-        StaffGrant.objects.create(user=user, tournament=tournament, role=role)
+        give_permission(user, tournament, role)
     client.force_login(user)
     return client
 

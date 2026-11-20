@@ -9,8 +9,9 @@ from django.views.generic import View
 from core.archive import TournamentArchived, lock_tournament
 from core.builtin_roles import add_grant, notify_grant, remove_grant
 from core.mixins import RoleRequiredMixin, archived_response
-from core.models import StaffGrant, User
+from core.models import User
 from core.nav import safe_next_url
+from core.people import held_permissions
 from core.roles import ROLES
 from core.volunteer_peers import can_take_back, may_manage_peers, viewer_columns
 
@@ -56,7 +57,12 @@ class VolunteerPeerRolesView(_PeerRolesGate, View):
         user_id = request.POST.get("user", "")
         person = User.objects.filter(pk=user_id).first() if user_id.isdigit() else None
         grants = (
-            {g.role: g for g in StaffGrant.objects.filter(tournament=tournament, user=person)}
+            {
+                g.role.permission: g
+                for g in held_permissions(
+                    person__tournament=tournament, person__user=person
+                ).select_related("person", "role")
+            }
             if person
             else {}
         )

@@ -7,20 +7,19 @@ from django.test import Client
 from django.urls import reverse
 
 from core.csv_import_volunteer import COLUMN_ORDER
-from core.models import Person, Role, StaffGrant
+from core.models import Person, Role
 from core.roles import ROLES
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
     RoleAssignmentFactory,
     RoleFactory,
-    StaffGrantFactory,
     UserFactory,
     VolunteerEventFactory,
     volunteer_csv,
 )
 from core.tests.volunteer_import_helpers import post_confirm
-from tests.helpers import assert_access
+from tests.helpers import assert_access, give_permission, held_keys
 
 pytestmark = pytest.mark.django_db
 
@@ -112,7 +111,7 @@ def _sport_url(sport, tournament):
 
 def _committee_client(client, tournament, sport):
     user = UserFactory()
-    StaffGrantFactory(tournament=tournament, user=user, role=f"{sport}.committee")
+    give_permission(user, tournament, f"{sport}.committee")
     client.force_login(user)
     return client
 
@@ -157,11 +156,11 @@ def test_a_committee_save_stays_within_its_sport(client, tournament, vocabulary)
             f"row_type_{theirs.pk}": "rescue",
         },
     )
-    assert set(ours.assignments.values_list("role", flat=True)) == {
+    assert set(ours.assignments.filter(role__permission="").values_list("role", flat=True)) == {
         vocabulary["maze"].pk,
         vocabulary["timekeeper"].pk,
     }
-    roles = set(StaffGrant.objects.filter(user=ours.user).values_list("role", flat=True))
+    roles = held_keys(ours.tournament, ours.user)
     assert roles == {"soccer.scorekeeper"}
     theirs.refresh_from_db()
     assert theirs.league_type == "soccer", "another sport's volunteer is out of reach"
@@ -631,7 +630,7 @@ def _listed(host_client, tour, **params):
 
 def test_the_role_filter_and_no_role_filter_see_built_in_roles(host_client, tour, vocabulary):
     scorer = PersonFactory(tournament=tour, last_name="Scorer", user=UserFactory())
-    StaffGrant.objects.create(tournament=tour, user=scorer.user, role="soccer.scorekeeper")
+    give_permission(scorer.user, tour, "soccer.scorekeeper")
     nobody = PersonFactory(tournament=tour, last_name="Nobody")
 
     def listed(**params):
@@ -697,7 +696,7 @@ def test_sport_pages_are_for_hosts_and_that_sports_committee(client_for, client,
 def test_a_committee_save_keeps_the_other_sports_roles(client, tour, vocabulary):
     volunteer = PersonFactory(tournament=tour, league_type="rescue", user=UserFactory())
     RoleAssignmentFactory(person=volunteer, role=vocabulary["timekeeper"])
-    StaffGrant.objects.create(tournament=tour, user=volunteer.user, role="soccer.scorekeeper")
+    give_permission(volunteer.user, tour, "soccer.scorekeeper")
     _committee_client(client, tour, "rescue").post(
         f"{_url('volunteer_inline_assign', tour)}?sport=rescue",
         {
@@ -707,11 +706,13 @@ def test_a_committee_save_keeps_the_other_sports_roles(client, tour, vocabulary)
             f"row_roles_{volunteer.pk}": [vocabulary["maze"].pk, "rescue.committee"],
         },
     )
-    assert set(volunteer.assignments.values_list("role", flat=True)) == {
+    assert set(
+        volunteer.assignments.filter(role__permission="").values_list("role", flat=True)
+    ) == {
         vocabulary["maze"].pk,
         vocabulary["timekeeper"].pk,
     }
-    roles = set(StaffGrant.objects.filter(user=volunteer.user).values_list("role", flat=True))
+    roles = held_keys(volunteer.tournament, volunteer.user)
     assert roles == {"soccer.scorekeeper"}
 
 
@@ -731,7 +732,7 @@ def test_the_list_shows_preferences_and_every_held_role(host_client, tour, vocab
         tournament=tour, preferences="Maze judge, else referee", user=UserFactory()
     )
     RoleAssignmentFactory(person=volunteer, role=vocabulary["maze"])
-    StaffGrant.objects.create(tournament=tour, user=volunteer.user, role="rescue.judge")
+    give_permission(volunteer.user, tour, "rescue.judge")
 
     body = host_client.get(_url("volunteer_list", tour)).content.decode()
     assert "Maze judge, else referee" in body
@@ -785,10 +786,10 @@ def test_the_statistics_count_assignments_and_volunteers(host_client, tour, voca
 
 def test_the_statistics_count_built_in_roles_too(host_client, tour, vocabulary):
     judge = PersonFactory(tournament=tour, user=UserFactory())
-    StaffGrant.objects.create(tournament=tour, user=judge.user, role="rescue.judge")
+    give_permission(judge.user, tour, "rescue.judge")
     RoleAssignmentFactory(person=judge, role=vocabulary["maze"])
     scorer = PersonFactory(tournament=tour, user=UserFactory())
-    StaffGrant.objects.create(tournament=tour, user=scorer.user, role="soccer.scorekeeper")
+    give_permission(scorer.user, tour, "soccer.scorekeeper")
     PersonFactory(tournament=tour)
 
     ctx = host_client.get(_url("volunteer_list", tour)).context

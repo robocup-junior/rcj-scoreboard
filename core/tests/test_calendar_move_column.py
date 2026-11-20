@@ -5,11 +5,11 @@ import json
 import pytest
 from django.urls import reverse
 
-from core.models import StaffGrant
 from core.tests.factories import UserFactory
 from soccer.models import FieldAvailability, Match
 from soccer.tests.scheduling_helpers import at, open_field, scheduled_match, slot_25
 from tests.calendar_tokens import displayed_tokens, with_tokens
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -111,7 +111,7 @@ def test_matches_of_other_leagues_are_refused_for_a_caller_who_may_not_edit_them
     broken, spare = tables
     match = on(stage, broken, 10)
     viewer = UserFactory()
-    StaffGrant.objects.create(tournament=tournament, user=viewer, role="soccer.scorekeeper")
+    give_permission(viewer, tournament, "soccer.scorekeeper")
     client.force_login(viewer)
     data = move(client, tournament, matches=[match.pk], target=spare.pk).json()
     assert data["refused"] and "may not change" in data["refused"][0]["messages"][0]

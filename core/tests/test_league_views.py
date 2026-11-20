@@ -7,7 +7,6 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import StaffGrant
 from core.tests.factories import (
     LeagueFactory,
     StageEntryFactory,
@@ -26,7 +25,7 @@ from soccer.models import (
 )
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
 from tests.audit_guard import unlogged_writes
-from tests.helpers import assert_access
+from tests.helpers import assert_access, give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -92,7 +91,7 @@ def test_host_only_pages(client_for, public_tournament, league, name):
 
 def test_committee_edits_but_cannot_delete_a_league(client, public_tournament, league):
     committee = UserFactory()
-    StaffGrant.objects.create(user=committee, tournament=public_tournament, role="soccer.committee")
+    give_permission(committee, public_tournament, "soccer.committee")
     client.force_login(committee)
     delete = _league_url("league_delete", league)
     assert client.get(_league_url("league_edit", league)).status_code == 200

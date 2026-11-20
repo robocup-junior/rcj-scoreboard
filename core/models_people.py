@@ -2,9 +2,8 @@
 host-configurable custom roles and past events, and the custom roles people were assigned.
 
 Custom roles belong to the tournament's own ``core.League`` rows (or to none: general
-roles) and are labels only. The app's own staff roles are not stored here: a person
-holds them through the ``StaffGrant`` of their login account, written and read by
-``core.builtin_roles``.
+roles). A role whose ``permission`` names one of the app's staff roles gives its approved
+holders that permission set (``core.people``); the others are labels only.
 
 Lives beside ``core.models`` (which imports it, so Django registers these under the
 ``core`` app label) only to keep that module readable. FKs are declared as strings so
@@ -462,7 +461,7 @@ def next_external_id(tournament) -> str:
 
 
 class RoleAssignment(models.Model):
-    """A custom role a person was given. Built-in roles live elsewhere (module docstring)."""
+    """A role a person was given; with its ``permission``, what they may change here."""
 
     person = models.ForeignKey(Person, on_delete=models.CASCADE, related_name="assignments")
     role = models.ForeignKey(Role, on_delete=models.CASCADE, related_name="assignments")

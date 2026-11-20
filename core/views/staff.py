@@ -1,9 +1,10 @@
 """Users & roles: hosts and committee members hand out the hardcoded staff roles.
 
 Hosts (and site/region admins) grant any role, including tournament host; a committee
-member grants the non-committee roles of their own sport. The reviewer role is written to
-``documents.Reviewer`` because review assignments hang off that row. Grants go
-through ``core.builtin_roles`` so a linked volunteer's assignments follow.
+member grants the non-committee roles of their own sport. A role is held by assigning the
+tournament's role carrying that permission set to the person (``core.people``). The reviewer
+role is mirrored to ``documents.Reviewer`` because review assignments hang off that row.
+Grants go through ``core.builtin_roles`` so the volunteer pages show the same assignments.
 """
 
 import logging
@@ -25,12 +26,12 @@ from core.join_links import ensure_default_join_links
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import (
     RegionAdmin,
-    StaffGrant,
     TodoDismissal,
     TournamentMembership,
 )
 from core.models_people import Person, share_leagues
 from core.nav import safe_next_url
+from core.people import held_permissions
 from core.roles import CAP_LABELS, REVIEWER_ROLES, ROLES, SPORTS_ORDERED, Cap, Role
 from core.scopes import grantable_roles
 from core.views.auth import _get_or_create_user
@@ -57,13 +58,19 @@ def _known_accounts(tournament) -> list:
     from soccer.models import Referee
 
     in_scope = Q(tournament=tournament)
+    person_scope = Q(person__tournament=tournament)
     reviewer_scope = Q(league__tournament=tournament)
     if tournament.region:
         in_scope |= Q(tournament__region=tournament.region)
+        person_scope |= Q(person__tournament__region=tournament.region)
         reviewer_scope |= Q(league__tournament__region=tournament.region)
     ids = (
         set(TournamentMembership.objects.filter(in_scope).values_list("user", flat=True))
-        | set(StaffGrant.objects.filter(in_scope).values_list("user", flat=True))
+        | set(
+            held_permissions(person_scope, person__user__isnull=False).values_list(
+                "person__user", flat=True
+            )
+        )
         | set(Reviewer.objects.filter(reviewer_scope).values_list("user", flat=True))
         | set(Referee.objects.filter(in_scope, user__isnull=False).values_list("user", flat=True))
         | set(RegionAdmin.objects.filter(region=tournament.region).values_list("user", flat=True))
@@ -97,22 +104,22 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         is_host = Cap.TOURNAMENT_HOSTS_MANAGE in self.staff.caps()
 
         grant_rows = []
-        grants = StaffGrant.objects.filter(tournament=tournament).select_related(
-            "user", "granted_by"
-        )
-        for grant in grants.order_by("role", "user__email"):
-            role = ROLES.get(grant.role)
+        grants = held_permissions(
+            person__tournament=tournament, person__user__isnull=False
+        ).select_related("person__user", "role", "granted_by")
+        for grant in grants.order_by("role__permission", "person__user__email"):
+            role = ROLES.get(grant.role.permission)
             if role is None:
                 continue
             grant_rows.append(
                 {
                     "kind": "grant",
                     "pk": grant.pk,
-                    "user": grant.user,
+                    "user": grant.person.user,
                     "role": role,
                     "league": None,
                     "granted_by": grant.granted_by,
-                    "can_revoke": grant.role in self.grantable,
+                    "can_revoke": role.key in self.grantable,
                 }
             )
         grant_rows.sort(key=lambda r: (r["role"].sport, not r["role"].committee, r["role"].label))
@@ -139,13 +146,14 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         # One table: a row per person, a column per role (the old list is this table).
         people_rows = []
         held: dict[int, dict] = {}
-        for grant in grants.order_by("user__email"):
-            if grant.role in ROLES:
+        for grant in grants.order_by("person__user__email"):
+            key = grant.role.permission
+            if key in ROLES:
                 entry = held.setdefault(
-                    grant.user_id, {"user": grant.user, "roles": set(), "by": {}}
+                    grant.person.user_id, {"user": grant.person.user, "roles": set(), "by": {}}
                 )
-                entry["roles"].add(grant.role)
-                entry["by"][grant.role] = grant.granted_by
+                entry["roles"].add(key)
+                entry["by"][key] = grant.granted_by
         role_columns = [role for group in role_groups for role in group["roles"]]
         from documents.coverage import counting_reviews, no_longer_count
 
@@ -358,8 +366,11 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         if pk is None:
             raise Http404
         if kind == "grant":
-            grant = get_object_or_404(StaffGrant, pk=pk, tournament=tournament)
-            if grant.role not in self.grantable:
+            grant = get_object_or_404(
+                held_permissions(person__tournament=tournament).select_related("person", "role"),
+                pk=pk,
+            )
+            if grant.role.permission not in self.grantable:
                 raise PermissionDenied("You cannot revoke this role.")
             remove_grant(tournament, grant)
         else:
@@ -384,17 +395,17 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         held = {}
         if user_id is not None:
             held = {
-                g.role: g
-                for g in StaffGrant.objects.filter(
-                    tournament=tournament, user_id=user_id
-                ).select_related("user")
-                if g.role in ROLES
+                g.role.permission: g
+                for g in held_permissions(
+                    person__tournament=tournament, person__user_id=user_id
+                ).select_related("person__user", "role")
+                if g.role.permission in ROLES
             }
         if not held:
             return self._roles_saved(
                 request, "This person holds no role here any more. Reload the page.", status=404
             )
-        person = next(iter(held.values())).user
+        person = next(iter(held.values())).person.user
         wanted = {key for key in request.POST.getlist("roles") if key in ROLES}
         added = wanted - held.keys()
         removed = held.keys() - wanted

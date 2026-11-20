@@ -3,8 +3,9 @@
 import pytest
 from django.urls import reverse
 
-from core.models import League, StaffGrant
+from core.models import League
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, UserFactory
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -70,7 +71,7 @@ def test_signed_in_account_without_a_role_is_refused_the_internal_pages(client, 
 
 def test_judge_keeps_the_public_pages_of_a_private_tournament(client, world, tournament):
     judge = UserFactory()
-    StaffGrant.objects.create(user=judge, tournament=tournament, role="rescue.judge")
+    give_permission(judge, tournament, "rescue.judge")
     client.force_login(judge)
 
     for url in _public_urls(world):

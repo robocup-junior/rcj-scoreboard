@@ -1,10 +1,10 @@
 """The app's own roles on the volunteer pages: what holding and assigning one means.
 
-Besides the host's custom roles (``Role``, labels only), a volunteer can be
-given the staff roles of ``core.roles.ROLES``. Those are not copied into the volunteer
-tables: giving one is a ``StaffGrant`` for the volunteer's login account, linked (or
-created) from their email the first time one is given. So Users & roles and the
-volunteer pages edit the same rows, and nothing needs syncing.
+Besides the host's custom roles (``Role`` without a ``permission``, labels only), a volunteer
+can be given the staff roles of ``core.roles.ROLES``. Giving one assigns the tournament's role
+carrying that permission (``core.people.grant_permission``) to the volunteer, whose login
+account is linked (or created) from their email the first time one is given. So Users & roles
+and the volunteer pages edit the same rows, and nothing needs syncing.
 
 The pages address a role by a token: a custom role's pk as a string, or a staff role key.
 
@@ -24,8 +24,9 @@ from django.db.models import Exists, OuterRef
 from django.urls import reverse
 
 from core import scopes
-from core.models import Person, RoleAssignment, StaffGrant
-from core.roles import REVIEWER_ROLE_KEYS, ROLES
+from core.models import Person, RoleAssignment
+from core.people import grant_permission, held_permissions, revoke_permission
+from core.roles import ROLES
 
 logger = logging.getLogger(__name__)
 
@@ -85,7 +86,7 @@ def role_options(tournament) -> list[RoleOption]:
         *(RoleOption(r.key, r.label, r.label) for r in ROLES.values()),
         *(
             RoleOption(str(r.pk), r.label, r.name, league=r.league)
-            for r in tournament.roles.select_related("league")
+            for r in tournament.roles.filter(permission="").select_related("league")
         ),
     ]
 
@@ -118,11 +119,10 @@ def held_builtins(tournament, volunteers) -> dict[int, set[str]]:
     """``{volunteer pk: staff role keys they hold}`` for ``volunteers`` of ``tournament``."""
     volunteers = list(volunteers)
     held = {volunteer.pk: set() for volunteer in volunteers}
-    by_user = {v.user_id: v.pk for v in volunteers if v.user_id is not None}
-    for user_id, role in StaffGrant.objects.filter(
-        tournament=tournament, user_id__in=list(by_user)
-    ).values_list("user_id", "role"):
-        held[by_user[user_id]].add(role)
+    for volunteer_id, key in held_permissions(person__in=volunteers).values_list(
+        "person_id", "role__permission"
+    ):
+        held[volunteer_id].add(key)
     return held
 
 
@@ -130,31 +130,25 @@ def assigned_tokens(tournament, volunteers) -> dict[int, set[str]]:
     """Every role each volunteer holds, as tokens: custom assignments plus staff roles."""
     volunteers = list(volunteers)
     tokens = held_builtins(tournament, volunteers)
-    for volunteer_id, role_id in RoleAssignment.objects.filter(person__in=volunteers).values_list(
-        "person_id", "role_id"
-    ):
+    for volunteer_id, role_id in RoleAssignment.objects.filter(
+        person__in=volunteers, role__permission=""
+    ).values_list("person_id", "role_id"):
         tokens[volunteer_id].add(str(role_id))
     return tokens
-
-
-def _holds_staff_role(tournament, key):
-    """An ``Exists`` on ``Person`` rows: holds the staff role ``key``."""
-    return Exists(StaffGrant.objects.filter(tournament=tournament, user=OuterRef("user"), role=key))
 
 
 def holding(queryset, tournament, token):
     """``queryset`` narrowed to volunteers holding the role ``token``."""
     if token in ROLES:
-        return queryset.filter(_holds_staff_role(tournament, token))
+        return queryset.filter(
+            Exists(held_permissions(person=OuterRef("pk"), role__permission=token))
+        )
     return queryset.filter(assignments__role_id=int(token))
 
 
 def without_roles(queryset, tournament):
     """``queryset`` narrowed to volunteers holding no role at all, built-in or custom."""
-    queryset = queryset.filter(assignments__isnull=True)
-    for key in ROLES:
-        queryset = queryset.exclude(_holds_staff_role(tournament, key))
-    return queryset
+    return queryset.filter(assignments__isnull=True)
 
 
 # -- staff grants -----------------------------------------------------------------
@@ -201,27 +195,13 @@ def notify_grant(
 
 
 def add_grant(tournament, person, role_key: str, granted_by):
-    """Give ``person`` a staff role; the reviewer role also mirrors per-league rows."""
-    from documents.models import sync_reviewer_rows
-
-    grant, created = StaffGrant.objects.get_or_create(
-        user=person,
-        tournament=tournament,
-        role=role_key,
-        defaults={"granted_by": granted_by},
-    )
-    if role_key in REVIEWER_ROLE_KEYS:
-        sync_reviewer_rows(tournament)
-    return grant, created
+    """Give the account ``person`` a staff role; the reviewer role also mirrors per-league rows.
+    Returns ``(assignment, created)``."""
+    return grant_permission(person, tournament, role_key, by=granted_by)
 
 
-def remove_grant(tournament, grant: StaffGrant) -> None:
-    from documents.models import sync_reviewer_rows
-
-    with transaction.atomic():
-        grant.delete()
-        if grant.role in REVIEWER_ROLE_KEYS:
-            sync_reviewer_rows(tournament, revoked=grant)
+def remove_grant(tournament, grant: RoleAssignment) -> None:
+    revoke_permission(grant)
 
 
 def account_for_email(email: str):
@@ -282,9 +262,7 @@ def refused_message(keys) -> str:
 def _grant_staff(volunteer, key: str, granted_by) -> bool:
     """Give the volunteer's account the staff role ``key``; True if it is new."""
     person = link_account(volunteer)
-    if StaffGrant.objects.filter(
-        tournament_id=volunteer.tournament_id, user=person, role=key
-    ).exists():
+    if RoleAssignment.objects.filter(person=volunteer, role__permission=key).exists():
         return False
     if not person.is_active:
         raise ValidationError(DEACTIVATED.format(email=person.email))
@@ -311,11 +289,9 @@ def grant_staff_defaults(volunteer, keys, *, granted_by) -> list[str]:
 
 
 def _revoke_staff(volunteer, key: str) -> None:
-    if volunteer.user_id is None:
-        return
-    for grant in StaffGrant.objects.filter(
-        tournament_id=volunteer.tournament_id, user_id=volunteer.user_id, role=key
-    ):
+    for grant in RoleAssignment.objects.filter(
+        person=volunteer, role__permission=key
+    ).select_related("person", "role"):
         remove_grant(volunteer.tournament, grant)
 
 
@@ -340,7 +316,13 @@ def assign_roles(volunteer, tokens, *, granted_by, shown=None, grantable=None) -
             grantable = grantable_keys(granted_by, volunteer.tournament)
         if refused := changes - grantable:
             raise ValidationError(refused_message(refused))
-    RoleAssignment.sync(volunteer, {int(t) for t in tokens if t.isdigit()})
+    # The roles carrying a permission change below, through the staff role keys.
+    permission_roles = set(
+        RoleAssignment.objects.filter(person=volunteer)
+        .exclude(role__permission="")
+        .values_list("role_id", flat=True)
+    )
+    RoleAssignment.sync(volunteer, {int(t) for t in tokens if t.isdigit()} | permission_roles)
     newly_granted = [
         key for key in sorted(wanted - shown) if _grant_staff(volunteer, key, granted_by)
     ]

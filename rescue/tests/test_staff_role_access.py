@@ -3,7 +3,7 @@
 import pytest
 from django.urls import reverse
 
-from core.models import League, StaffGrant
+from core.models import League
 from core.tests.factories import (
     LeagueFactory,
     StageFactory,
@@ -12,6 +12,7 @@ from core.tests.factories import (
 )
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -27,7 +28,7 @@ def stage():
 
 def _login(client, stage, role):
     user = UserFactory()
-    StaffGrant.objects.create(user=user, tournament=stage.league.tournament, role=role)
+    give_permission(user, stage.league.tournament, role)
     client.force_login(user)
 
 

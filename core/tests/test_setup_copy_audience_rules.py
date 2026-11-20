@@ -5,7 +5,6 @@ import datetime as dt
 import pytest
 
 from core import audience
-from core.models import StaffGrant
 from core.setup_copy import CopyReport, _copy_blocks, _shift, copy_setup
 from core.team_events import save_team_event
 from core.tests.factories import (
@@ -16,6 +15,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from soccer.tests.factories import RefereeFactory, RefereeLeagueEligibilityFactory
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -39,7 +39,7 @@ def test_league_contact_kind_survives_without_named_people():
     source, target = TournamentFactory(), TournamentFactory()
     league = LeagueFactory(tournament=source)
     person = UserFactory()
-    StaffGrant.objects.create(tournament=source, user=person, role="soccer.scorekeeper")
+    give_permission(person, source, "soccer.scorekeeper")
     rule = audience.from_values(
         [f"l:teams:{league.pk}", "c:soccer:mentor", f"u:{person.pk}"], source
     )
@@ -80,7 +80,7 @@ def test_explicit_team_events_and_people_only_events_are_not_copied():
     source, target = TournamentFactory(), TournamentFactory()
     team = TeamFactory(league=LeagueFactory(tournament=source))
     person = UserFactory()
-    StaffGrant.objects.create(tournament=source, user=person, role="soccer.scorekeeper")
+    give_permission(person, source, "soccer.scorekeeper")
     make(source, audience.from_values([f"t:{team.pk}"], source), "Team-specific", "ceremony")
     make(source, audience.from_values([f"u:{person.pk}"], source), "Named person", "ceremony")
     report = copy_setup(source, target)

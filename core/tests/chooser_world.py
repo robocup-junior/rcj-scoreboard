@@ -5,8 +5,8 @@ that makes every chooser show up with entity names in it.
 neither ``test_access_matrix.py`` nor ``test_reachability.py`` is edited.
 
 Added here: four more teams with distinctive names (so a chooser that lists teams is recognised
-by its texts), a second referee and field, a volunteer with a login and a staff grant (the
-"Approved volunteers" panel needs a peer row), and a second volunteer role.
+by its texts), a second referee and field, a volunteer with a login and a role with permissions
+(the "Approved volunteers" panel needs a peer row), and a second volunteer role.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from core.models import Field, Person, StaffGrant, Team
+from core.models import Field, Person, Team
 from core.tests.factories import (
     FieldFactory,
     PersonFactory,
@@ -33,6 +33,7 @@ from rescue.models import RescueField
 from rescue.tests.factories import RescueFieldFactory
 from soccer.models import Referee
 from soccer.tests.factories import RefereeFactory
+from tests.helpers import give_permission
 
 SOCCER, RESCUE = "soccer", "rescue"
 
@@ -74,7 +75,7 @@ def chooser_world(public: bool = True) -> ChooserWorld:
         last_name="Twentyfour",
         email=user.email,
     )
-    StaffGrant.objects.create(user=user, tournament=world.tournament, role="soccer.scorekeeper")
+    give_permission(user, world.tournament, "soccer.scorekeeper")
 
     tid = world.tournament
     models = {

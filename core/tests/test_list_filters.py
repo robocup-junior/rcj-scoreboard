@@ -7,12 +7,13 @@ from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import StaffGrant, UserPreference
+from core.models import UserPreference
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from inspection.models import LeagueInspection
 from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
 from soccer.tests.factories import RefereeFactory, RefereeLeagueEligibilityFactory
 from tests.audit_guard import unlogged_writes
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -31,7 +32,7 @@ def client_as(client_for, tournament):
         if role != "inspector":
             return client_for(role)
         user = UserFactory()
-        StaffGrant.objects.create(user=user, tournament=tournament, role="soccer.inspector")
+        give_permission(user, tournament, "soccer.inspector")
         new_client = Client()
         new_client.force_login(user)
         return new_client
@@ -225,7 +226,7 @@ def test_rescue_league_with_inspection_points_gets_the_inspection_filter(tournam
     LeagueInspectionFactory(league=rescue, category="rescue_line", robots_per_team=1)
     TeamFactory(league=rescue, name="Rescuer")
     user = UserFactory()
-    StaffGrant.objects.create(user=user, tournament=tournament, role="rescue.inspector")
+    give_permission(user, tournament, "rescue.inspector")
     client = Client()
     client.force_login(user)
     response = client.get(teams_url(tournament), {"league": rescue.pk, "inspection": "failed"})

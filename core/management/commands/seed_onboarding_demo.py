@@ -17,13 +17,13 @@ from core.models import (
     JoinLink,
     League,
     OrganizerRequest,
-    StaffGrant,
     Team,
     Tournament,
     TournamentMembership,
     User,
 )
 from core.models_people import Person
+from core.people import grant_permission
 from core.regions import region_for_country
 from soccer.models import Referee, RefereeLeagueEligibility
 from soccer.models.referee import fill_availability_from_time_window
@@ -134,9 +134,7 @@ class Command(BaseCommand):
         Role = TournamentMembership.Role
         TournamentMembership.objects.create(user=host, tournament=a, role=Role.HOST)
         # What a former editor became: a soccer scorekeeper.
-        StaffGrant.objects.create(
-            user=users["editor@example.com"], tournament=a, role="soccer.scorekeeper"
-        )
+        grant_permission(users["editor@example.com"], a, "soccer.scorekeeper")
 
         # Catalog leagues, created the way the league picker does it.
         open_ = League.objects.create(tournament=a, name="Soccer Open", abbrev="OPEN", order=1)

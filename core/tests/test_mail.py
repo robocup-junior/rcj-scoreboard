@@ -25,7 +25,7 @@ from core.tests.factories import (
 from core.tests.factories import (
     TeamFactory as LegacyTeamFactory,
 )
-from tests.helpers import make_caller
+from tests.helpers import give_permission, make_caller
 
 
 def TeamFactory(**kwargs):
@@ -724,10 +724,9 @@ def two_sports():
 
 
 def _committee(tournament, role_key):
-    from core.models import StaffGrant
 
     user = UserFactory()
-    StaffGrant.objects.create(user=user, tournament=tournament, role=role_key)
+    give_permission(user, tournament, role_key)
     return user
 
 

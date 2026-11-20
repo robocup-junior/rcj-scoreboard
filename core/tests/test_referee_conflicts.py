@@ -263,8 +263,8 @@ def test_a_confirm_only_post_links_no_account_and_grants_no_default_roles(
     """#421's default roles come after #393's confirm step: the first post saves nothing."""
     from django.core import mail
 
-    from core.models import StaffGrant
     from core.tests.factories import UserFactory
+    from tests.helpers import permission_assignments
 
     UserFactory(email="ada@example.test")
     match = scheduled_match(StageFactory(league=league), home_team=alpha, away_team=beta)
@@ -277,7 +277,7 @@ def test_a_confirm_only_post_links_no_account_and_grants_no_default_roles(
     assert response.status_code == 200  # asks to confirm the unassignment
     referee.refresh_from_db()
     assert referee.user_id is None
-    assert not StaffGrant.objects.filter(tournament=tour, user__email="ada@example.test").exists()
+    assert not permission_assignments(tour).filter(person__user__email="ada@example.test").exists()
     assert mail.outbox == []
 
     response = host_client.post(url, {**data, "unassign_step": "1", "unassign_matches": match.pk})
@@ -285,7 +285,7 @@ def test_a_confirm_only_post_links_no_account_and_grants_no_default_roles(
     assert response.status_code == 302
     referee.refresh_from_db()
     assert referee.user.email == "ada@example.test"
-    assert StaffGrant.objects.filter(tournament=tour, user=referee.user).exists()
+    assert permission_assignments(tour, referee.user).exists()
 
 
 def test_a_match_assigned_after_the_confirm_page_asks_again(

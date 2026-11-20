@@ -345,7 +345,7 @@ class Tournament(models.Model):
 
 
 class TournamentMembership(models.Model):
-    """A tournament host. Every narrower right is a ``StaffGrant`` role."""
+    """A tournament host. Every narrower right comes from a role with a ``permission``."""
 
     class Role(models.TextChoices):
         HOST = "host", "Host"

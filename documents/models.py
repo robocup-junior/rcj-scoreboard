@@ -11,13 +11,14 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator
 from django.db import models
-from django.db.models.signals import post_delete, post_save
+from django.db.models.signals import post_delete, post_save, pre_delete
 from django.dispatch import receiver
 from django.utils import timezone
 
 from core.audit import audit_register, created_changes, log_bulk, not_yet_logged
-from core.models import League, StaffGrant
-from core.roles import REVIEWER_ROLES
+from core.models import League
+from core.people import held_permissions
+from core.roles import REVIEWER_ROLES, ROLES
 from core.storage import delete_storage_file_on_commit
 
 #: The question types of the team-facing form; a ``run`` question is review-only and rejected by
@@ -746,7 +747,7 @@ def _delete_submission_image(sender, instance, **kwargs):
 
 class Reviewer(models.Model):
     """Grants ``user`` review rights over one league's document submissions. Review assignments
-    hang off this per-league row. A ``core.StaffGrant`` reviewer role is mirrored into these
+    hang off this per-league row. A role carrying a reviewer permission is mirrored into these
     rows by :func:`sync_reviewer_rows`, the only place that creates them."""
 
     user = models.ForeignKey("core.User", on_delete=models.CASCADE, related_name="reviewer_grants")
@@ -803,53 +804,39 @@ class RankingSettings(models.Model):
         return f"Ranking settings of {self.league}"
 
 
-def sync_reviewer_rows(tournament, *, revoked=None) -> None:
-    """Keep a ``Reviewer`` row in every league of the sport for each reviewer grant.
+def sync_reviewer_rows(person, role, *, revoked: bool = False) -> None:
+    """Mirror ``person``'s reviewer ``role`` into a ``Reviewer`` row in every league of its sport.
 
-    Each sport has its own reviewer role (``REVIEWER_ROLES``: ``rescue.reviewer``,
-    ``soccer.reviewer``, ``onstage.reviewer``) and a grant covers every league of that
-    sport. Called after a reviewer grant is added, after a league is created, and (with
-    ``revoked``, already deleted) after a grant is removed; on revoke the revoked role's sport
-    rows (and their review assignments) are deleted, unless another grant of the same role
-    remains.
+    Each sport has its own reviewer permission (``REVIEWER_ROLES``: ``rescue.reviewer``,
+    ``soccer.reviewer``, ``onstage.reviewer``) covering every league of that sport. Called after
+    such a role is assigned, after a league is created, and (``revoked=True``, the assignment
+    already deleted) after one is taken back; then the sport's rows (and their review
+    assignments) go, unless another of the person's roles still carries the permission. Rows
+    belong to a sign-in account: a person without one is skipped.
     """
-    grants = list(
-        StaffGrant.objects.filter(
-            tournament=tournament, role__in=list(REVIEWER_ROLES.values())
-        ).values_list("user_id", "role")
-    )
-    if not grants and revoked is None:
+    if person.user_id is None or role.permission not in REVIEWER_ROLES.values():
         return
-    for sport, role_key in REVIEWER_ROLES.items():
-        granted_users = {user_id for user_id, role in grants if role == role_key}
-        league_ids = set(
-            League.objects.filter(tournament=tournament, league_type=sport).values_list(
-                "pk", flat=True
-            )
-        )
+    league_ids = set(
+        League.objects.filter(
+            tournament_id=person.tournament_id, league_type=ROLES[role.permission].sport
+        ).values_list("pk", flat=True)
+    )
+    if held_permissions(person=person, role__permission=role.permission).exists():
         Reviewer.objects.bulk_create(
-            [
-                Reviewer(user_id=user_id, league_id=league_id)
-                for user_id in granted_users
-                for league_id in league_ids
-            ],
+            [Reviewer(user_id=person.user_id, league_id=league_id) for league_id in league_ids],
             ignore_conflicts=True,
         )
         # ignore_conflicts leaves the pks unset: re-read, skipping rows a racing writer logged.
         log_bulk(
             not_yet_logged(
-                Reviewer.objects.filter(user_id__in=granted_users, league_id__in=league_ids)
+                Reviewer.objects.filter(user_id=person.user_id, league_id__in=league_ids)
             ),
             action=LogEntry.Action.CREATE,
             changes_for=created_changes,
         )
-        if (
-            revoked is not None
-            and revoked.role == role_key
-            and revoked.user_id not in granted_users
-        ):
-            Reviewer.objects.filter(user_id=revoked.user_id, league_id__in=league_ids).delete()
-            _sync_coverage_in(league_ids)
+    elif revoked:
+        Reviewer.objects.filter(user_id=person.user_id, league_id__in=league_ids).delete()
+        _sync_coverage_in(league_ids)
 
 
 def _sync_coverage_in(league_ids) -> None:
@@ -1065,6 +1052,29 @@ audit_register(
 
 @receiver(post_save, sender=League)
 def _new_league_gets_reviewer_rows(sender, instance, created, raw=False, **kwargs):
-    """Reviewer grants cover leagues created after them, whichever path creates the league."""
+    """Reviewer roles cover leagues created after them, whichever path creates the league."""
     if created and not raw and instance.league_type in REVIEWER_ROLES:
-        sync_reviewer_rows(instance.tournament)
+        for assignment in held_permissions(
+            person__tournament_id=instance.tournament_id,
+            person__user__isnull=False,
+            role__permission=REVIEWER_ROLES[instance.league_type],
+        ).select_related("person", "role"):
+            sync_reviewer_rows(assignment.person, assignment.role)
+
+
+@receiver(pre_delete, sender="core.Person")
+def _remember_reviewer_roles(sender, instance, **kwargs):
+    """The person's reviewer roles, read before the cascade deletes their assignments."""
+    instance._reviewer_roles = [
+        assignment.role
+        for assignment in instance.assignments.filter(
+            role__permission__in=list(REVIEWER_ROLES.values())
+        ).select_related("role")
+    ]
+
+
+@receiver(post_delete, sender="core.Person")
+def _deleted_person_loses_reviewer_rows(sender, instance, **kwargs):
+    """Deleting a person takes their roles, so their reviewer rows (and reviews) go too."""
+    for role in getattr(instance, "_reviewer_roles", ()):
+        sync_reviewer_rows(instance, role, revoked=True)

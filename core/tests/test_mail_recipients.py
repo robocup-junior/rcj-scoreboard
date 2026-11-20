@@ -12,7 +12,6 @@ from core.tests.factories import (
     PersonFactory,
     RoleAssignmentFactory,
     RoleFactory,
-    StaffGrantFactory,
     TeamFactory,
     TournamentFactory,
     UserFactory,
@@ -20,6 +19,7 @@ from core.tests.factories import (
 from documents.tests.factories import DocumentFactory, SubmissionFactory
 from soccer.models import RefereeLeagueEligibility
 from soccer.tests.factories import RefereeFactory
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -128,7 +128,7 @@ def test_other_sections_resolve_and_deduplicate(world):
     twin = PersonFactory(tournament=t, email="ref@x.test")  # same address as the referee
     RoleAssignmentFactory(person=twin, role=RoleFactory(tournament=t, league=world["se"]))
     committee = UserFactory(email="comm@x.test")
-    StaffGrantFactory(user=committee, tournament=t, role="soccer.committee")
+    give_permission(committee, t, "soccer.committee")
     audience = {
         "sections": [
             {"kind": "referees", "discipline": "soccer", "leagues": [world["se"].pk]},

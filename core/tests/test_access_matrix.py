@@ -764,25 +764,29 @@ EXCEPTIONS: dict[str, Rule] = {
     "tournament:volunteer_request_decide": Rule(
         lambda c, w: (
             c.referee_linked
+            or (w.tournament.volunteers_may_decide_requests and bool(c.roles))
             or any(
                 {Cap.TOURNAMENT_SETTINGS, Cap.VOLUNTEERS_MANAGE} & c.caps(sport)
                 for sport in (SOCCER, RESCUE, ONSTAGE)
             )
         ),
-        "organizers, a committee (the world's request names no league), or a referee of the "
-        "tournament (Q11, referees_may_decide_requests is on by default); other volunteers are "
-        "tested in test_volunteer_request_views.py",
+        "organizers, a committee (the world's request names no league), a referee of the "
+        "tournament (Q11, referees_may_decide_requests is on by default) or an approved volunteer: "
+        "a role holder is one (volunteers_may_decide_requests); other volunteers are tested in "
+        "test_volunteer_request_views.py",
     ),
     "tournament:volunteer_peer_roles": Rule(
         lambda c, w: (
             c.referee_linked
+            or (w.tournament.volunteers_may_decide_requests and bool(c.roles))
             or any(
                 {Cap.TOURNAMENT_SETTINGS, Cap.VOLUNTEERS_MANAGE} & c.caps(sport)
                 for sport in (SOCCER, RESCUE, ONSTAGE)
             )
         ),
-        "organizers, a committee, or a referee of the tournament (referees_may_decide_requests is on "
-        "by default); other volunteers and the take-back rule are tested in test_volunteer_peers.py",
+        "organizers, a committee, a referee of the tournament (referees_may_decide_requests is on "
+        "by default) or an approved volunteer: a role holder is one; other volunteers and the "
+        "take-back rule are tested in test_volunteer_peers.py",
     ),
     "tournament:volunteer_request": Rule(
         lambda c, w: (w.tournament.is_public and not w.tournament.is_archived) or c.referee_linked,

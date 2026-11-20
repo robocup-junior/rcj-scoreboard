@@ -13,7 +13,6 @@ from django.contrib.messages import get_messages
 from django.db import connection, transaction
 from django.urls import reverse
 
-from core.models import StaffGrant
 from core.tests.factories import (
     FieldFactory,
     StageEntryFactory,
@@ -41,6 +40,7 @@ from soccer.tests.factories import (
 )
 from soccer.views.autoplace import _UNPLACED_REASON_LABELS, _unplaced_detail_text, build_plan
 from tests.audit_guard import unlogged_writes
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -173,7 +173,7 @@ class TestConfirmPage:
         _break_timezone(frozen_stage)
         tournament = frozen_stage.league.tournament
         committee = UserFactory()
-        StaffGrant.objects.create(user=committee, tournament=tournament, role="soccer.committee")
+        give_permission(committee, tournament, "soccer.committee")
         edit_url = reverse("tournament:edit", kwargs={"slug": tournament.slug})
         fields_url = reverse(
             "tournament:field_list",
@@ -478,9 +478,7 @@ class TestRefereeRule:
 
     def test_change_link_is_a_hint_without_settings_rights(self, client, frozen_stage):
         committee = UserFactory()
-        StaffGrant.objects.create(
-            user=committee, tournament=frozen_stage.league.tournament, role="soccer.committee"
-        )
+        give_permission(committee, frozen_stage.league.tournament, "soccer.committee")
         client.force_login(committee)
         body = client.get(_url(frozen_stage)).content.decode()
         assert "Ask an organizer to change it" in body

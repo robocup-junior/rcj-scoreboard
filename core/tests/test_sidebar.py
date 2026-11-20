@@ -8,7 +8,6 @@ from django.test import RequestFactory
 from django.urls import get_resolver, resolve, reverse
 
 from core.context_processors import _TOURNAMENT_SCOPED_NAMESPACES, nav
-from core.models import StaffGrant
 from core.roles import Cap
 from core.tests.factories import (
     LeagueFactory,
@@ -18,6 +17,7 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
 )
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -76,7 +76,7 @@ def test_tournament_role_label_outranks_account_label(
     if membership:
         TournamentMembershipFactory(user=user, tournament=public_tournament, role=membership)
     if staff_role:
-        StaffGrant.objects.create(user=user, tournament=public_tournament, role=staff_role)
+        give_permission(user, public_tournament, staff_role)
     assert nav_for(user, dashboard(public_tournament))["role_label"] == label
 
 
@@ -87,7 +87,7 @@ def test_a_referee_with_a_staff_role_is_labelled_a_referee_too(public_tournament
     user = UserFactory()
     RefereeFactory(tournament=public_tournament, user=user)
     assert nav_for(user, dashboard(public_tournament)).get("role_label") == "Referee"
-    StaffGrant.objects.create(user=user, tournament=public_tournament, role="soccer.scorekeeper")
+    give_permission(user, public_tournament, "soccer.scorekeeper")
     assert nav_for(user, dashboard(public_tournament))["role_label"] == "Referee, Scorekeeper"
 
 
@@ -139,7 +139,7 @@ def test_nav_can_enter_results(public_tournament, role, expected):
         TournamentMembershipFactory(user=user, tournament=public_tournament, role=role)
     elif role == "scorer":
         for staff_role in ("rescue.judge", "soccer.scorekeeper"):
-            StaffGrant.objects.create(user=user, tournament=public_tournament, role=staff_role)
+            give_permission(user, public_tournament, staff_role)
     elif role == "region_admin":
         RegionAdminFactory(user=user, region=public_tournament.region)
     elif role == "other_region_admin":
@@ -279,7 +279,7 @@ def test_sport_tools_follow_the_callers_roles(
     user = host
     if staff_role:
         user = UserFactory()
-        StaffGrant.objects.create(user=user, tournament=public_tournament, role=staff_role)
+        give_permission(user, public_tournament, staff_role)
     client.force_login(user)
     groups = _sport_groups(client, dashboard(public_tournament))
     tools = {tool.label for group in groups.values() for tool in group.tools}

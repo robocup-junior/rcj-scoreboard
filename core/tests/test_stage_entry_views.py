@@ -8,7 +8,7 @@ from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 
-from core.models import League, StaffGrant, StageEntry, StageRound
+from core.models import League, StageEntry, StageRound
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
@@ -23,7 +23,7 @@ from soccer.fixtures import generate_round_robin, generate_swiss_round
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match, SoccerStageConfig
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from tests.audit_guard import unlogged_writes
-from tests.helpers import assert_access
+from tests.helpers import assert_access, give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -117,7 +117,7 @@ def test_stage_actions_are_offered_only_on_soccer_stages(client, tournament, app
     with unlogged_writes("test data: a match in a non-soccer league"):
         Match.objects.bulk_create([Match(stage=stage, sequence=1, status=Match.Status.SCHEDULED)])
     committee = UserFactory()
-    StaffGrant.objects.create(user=committee, tournament=tournament, role=f"{app}.committee")
+    give_permission(committee, tournament, f"{app}.committee")
     client.force_login(committee)
 
     body = client.get(_url("entry_list", stage)).content.decode()

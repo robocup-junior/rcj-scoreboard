@@ -17,7 +17,7 @@ from core.tests.factories import (
     add_staff,
 )
 from documents.auto_assign import apply_proposal, build_proposal, eligible_reviewers
-from documents.models import ReviewAssignment, sync_reviewer_rows
+from documents.models import ReviewAssignment
 from documents.tests.factories import (
     DocumentFactory,
     ReviewAssignmentFactory,
@@ -56,7 +56,7 @@ def _volunteer(tournament, sport, *, time=3, wishes=(), role_league=None, grant=
             person=volunteer,
             role=RoleFactory(tournament=tournament, league=role_league),
         )
-    sync_reviewer_rows(tournament)
+
     return volunteer
 
 

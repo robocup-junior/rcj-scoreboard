@@ -6,7 +6,7 @@ from django.test import RequestFactory
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import StaffGrant
+from core.models import RoleAssignment
 from soccer.api.auth import authenticate_capability_token
 from soccer.api.views import MatchDetailAPIView, MatchResultAPIView
 from soccer.models import ResultSubmission
@@ -90,7 +90,7 @@ def test_expired_or_revoked_token_fails(minted, field, value):
 
 def test_minter_losing_scoring_rights_fails(minted):
     _token, raw, scorer = minted
-    StaffGrant.objects.filter(user=scorer).delete()
+    RoleAssignment.objects.filter(person__user=scorer).delete()
     assert _auth(f"Bearer {raw}") is None
 
 

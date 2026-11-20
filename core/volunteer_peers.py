@@ -10,8 +10,8 @@ Accounts instead, and this panel is not shown to them.
 from __future__ import annotations
 
 from core.default_roles import assignable_keys
-from core.models import StaffGrant
 from core.models_people import Person
+from core.people import held_permissions
 from core.roles import ROLES, Cap, Sport
 from core.scopes import is_linked_referee
 
@@ -55,14 +55,16 @@ def peer_rows(user, tournament) -> list[dict]:
     columns = viewer_columns(user, tournament)
     held: dict[int, dict] = {}
     for grant in (
-        StaffGrant.objects.filter(tournament=tournament)
-        .select_related("user", "granted_by")
-        .order_by("user__email", "role")
+        held_permissions(person__tournament=tournament, person__user__isnull=False)
+        .select_related("person__user", "role", "granted_by")
+        .order_by("person__user__email", "role__permission")
     ):
-        if grant.role not in ROLES:
+        key = grant.role.permission
+        if key not in ROLES:
             continue
-        entry = held.setdefault(grant.user_id, {"user": grant.user, "grants": {}})
-        entry["grants"][grant.role] = grant
+        holder = grant.person.user
+        entry = held.setdefault(holder.pk, {"user": holder, "grants": {}})
+        entry["grants"][key] = grant
     rows = []
     for entry in held.values():
         cells = []

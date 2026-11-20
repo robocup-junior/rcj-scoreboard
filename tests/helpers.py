@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from core.roles import REVIEWER_ROLE_KEYS, ROLES
+from core.roles import ROLES
 
 ANON_REDIRECT = "login"
 
@@ -38,15 +38,43 @@ def run_node(script, *args, cwd=None):
     return json.loads(result.stdout) if result.stdout.strip() else None
 
 
+def give_permission(user, tournament, key, *, by=None):
+    """Give ``user`` the permission set ``key`` in ``tournament`` the way the app does: their
+    approved Person there holds the tournament's role with that ``permission``. Returns the
+    ``RoleAssignment``."""
+    from core.people import grant_permission
+
+    return grant_permission(user, tournament, key, by=by)[0]
+
+
+def permission_assignments(tournament, user=None, key=None):
+    """The role assignments carrying a permission in ``tournament`` (of ``user``, of ``key``),
+    whatever the person's status: what was written, not what counts."""
+    from core.models_people import RoleAssignment
+
+    rows = RoleAssignment.objects.filter(person__tournament=tournament).exclude(role__permission="")
+    if user is not None:
+        rows = rows.filter(person__user=user)
+    if key is not None:
+        rows = rows.filter(role__permission=key)
+    return rows
+
+
+def held_keys(tournament, user) -> set[str]:
+    """The permission keys ``user`` was given in ``tournament`` (none without an account)."""
+    if user is None:
+        return set()
+    return set(permission_assignments(tournament, user).values_list("role__permission", flat=True))
+
+
 def make_scorer(tournament, user=None):
     """What a former EDITOR became (migration ``core/0026``): a sport-wide Rescue judge
     plus a sport-wide soccer Scorekeeper. Returns the user."""
-    from core.models import StaffGrant
     from core.tests.factories import UserFactory
 
     user = user or UserFactory()
     for role in ("rescue.judge", "soccer.scorekeeper"):
-        StaffGrant.objects.create(user=user, tournament=tournament, role=role)
+        give_permission(user, tournament, role)
     return user
 
 
@@ -88,7 +116,7 @@ def make_caller(kind, tournament, *, match=None):
     elif kind in ("host", "inactive_host"):
         Membership(user=user, tournament=tournament, role="host")
     elif kind in ROLES:
-        _grant_role(user, tournament, kind)
+        give_permission(user, tournament, kind)
     elif kind == "reviewer_row":
         _add_reviewer_rows(user, tournament)
     elif kind in ("referee", "assigned_referee"):
@@ -105,17 +133,6 @@ def _assign_reviewer_rows(user, tournament):
     for row in Reviewer.objects.filter(user=user, league__tournament=tournament):
         for block in ReviewBlock.objects.filter(document__league=row.league):
             ReviewAssignment.objects.get_or_create(review_block=block, reviewer=row, team=None)
-
-
-def _grant_role(user, tournament, role):
-    from core.models import StaffGrant
-
-    StaffGrant.objects.create(user=user, tournament=tournament, role=role)
-    if role in REVIEWER_ROLE_KEYS:
-        # What the grant flow does: a reviewer grant is mirrored into per-league reviewer rows.
-        from documents.models import sync_reviewer_rows
-
-        sync_reviewer_rows(tournament)
 
 
 def _add_reviewer_rows(user, tournament):
@@ -146,7 +163,7 @@ CALLER_KINDS = (
     "foreign_admin",  # admin of some other region
     "superuser",
     "inactive_superuser",
-    *ROLES,  # one StaffGrant of that role
+    *ROLES,  # holds the role carrying that permission set
     "reviewer_row",  # a Reviewer row mirroring a grant
     "referee",  # linked to a Referee of the tournament, assigned to no match
     "assigned_referee",  # the same, assigned to the ``match`` passed to make_caller

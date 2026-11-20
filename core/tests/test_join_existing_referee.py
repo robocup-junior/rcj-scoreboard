@@ -4,10 +4,10 @@ import pytest
 from django.core.cache import cache
 from django.urls import reverse
 
-from core.models import StaffGrant
 from core.models_people import Person
 from core.tests.test_join_link_discipline_boundary import setup_link
 from soccer.models import Referee
+from tests.helpers import held_keys
 
 pytestmark = pytest.mark.django_db
 
@@ -37,9 +37,7 @@ def test_existing_referee_can_join_rescue(client, auto):
         )
         assert client.post(decision, {"action": "approve"}).status_code == 302
     assert "rescue" in Person.objects.get(tournament=tournament, user=user).discipline_list
-    assert set(
-        StaffGrant.objects.filter(tournament=tournament, user=user).values_list("role", flat=True)
-    ) == set(link.role_keys)
+    assert held_keys(tournament, user) == set(link.role_keys)
     assert list(Referee.objects.filter(tournament=tournament, user=user)) == [referee]
 
 

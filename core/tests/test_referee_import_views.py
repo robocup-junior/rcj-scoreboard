@@ -13,7 +13,6 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
 from django.urls import reverse
 
-from core.models import StaffGrant
 from core.referee_import import COLUMNS, LEGACY_POSITION_WARNING
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
 from soccer.models import Match, Referee, RefereeAvailability
@@ -26,7 +25,7 @@ from soccer.tests.factories import (
     RefereeTeamConflictFactory,
 )
 from tests.audit_guard import unlogged_writes
-from tests.helpers import assert_access
+from tests.helpers import assert_access, give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -369,7 +368,7 @@ def client_as(client_for, tournament):
         if "." not in role:
             return client_for(role)
         user = UserFactory()
-        StaffGrant.objects.create(user=user, tournament=tournament, role=role)
+        give_permission(user, tournament, role)
         new_client = Client()
         new_client.force_login(user)
         return new_client

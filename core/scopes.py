@@ -9,11 +9,11 @@ from core.models import (
     League,
     OrganizerRequest,
     RegionAdmin,
-    StaffGrant,
     Tournament,
     TournamentMembership,
     User,
 )
+from core.people import held_permissions
 from core.regions import RCJ_REGIONS
 from core.roles import (
     REVIEWER_CAPS,
@@ -109,7 +109,7 @@ class StaffSnapshot:
     """
 
     everything: bool = False  # site admin, region admin or host
-    grants: frozenset[str] = frozenset()  # role keys
+    grants: frozenset[str] = frozenset()  # permission keys of their roles
     reviewed: frozenset[int] = frozenset()  # league ids with a Reviewer row
     reviewed_sports: frozenset[str] = frozenset()  # the sports of those leagues
 
@@ -177,9 +177,10 @@ def staff_snapshot(
         )
     if is_admin or membership_role == TournamentMembership.Role.HOST:
         return _EVERYTHING
+    person = {f"person__{key}": value for key, value in where.items()}
     return StaffSnapshot(
         grants=frozenset(
-            StaffGrant.objects.filter(user=user, **where).values_list("role", flat=True)
+            held_permissions(person__user=user, **person).values_list("role__permission", flat=True)
         ),
         **(_reviewed_leagues(user, **where) if with_reviews else {}),
     )
@@ -237,11 +238,11 @@ def _chair_sports(user: User, tournament: Tournament) -> set[str]:
     """Sports in which ``user`` sits on the committee."""
     return {
         ROLES[key].sport
-        for key in StaffGrant.objects.filter(
-            user=user,
-            tournament=tournament,
-            role__in=[r.key for r in ROLES.values() if r.committee],
-        ).values_list("role", flat=True)
+        for key in held_permissions(
+            person__user=user,
+            person__tournament=tournament,
+            role__permission__in=[r.key for r in ROLES.values() if r.committee],
+        ).values_list("role__permission", flat=True)
     }
 
 

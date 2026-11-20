@@ -14,7 +14,7 @@ from soccer.tests.factories import (
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
 )
-from tests.helpers import assert_access
+from tests.helpers import assert_access, give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -267,11 +267,10 @@ def test_availability_is_hidden_from_the_public(client_for, tour, referee, windo
 
 @pytest.mark.parametrize("role, sees", [("soccer.committee", True), ("soccer.scorekeeper", False)])
 def test_availability_follows_the_referee_manage_cap(client, tour, referee, window, role, sees):
-    from core.models import StaffGrant
     from core.tests.factories import UserFactory
 
     user = UserFactory()
-    StaffGrant.objects.create(user=user, tournament=tour, role=role)
+    give_permission(user, tour, role)
     client.force_login(user)
     detail = client.get(_url("referee_detail", tour, pk=referee.pk)).content.decode()
     listing = client.get(_url("referee_list", tour)).content.decode()

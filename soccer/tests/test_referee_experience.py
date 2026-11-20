@@ -13,6 +13,7 @@ from soccer.models import MatchReferee, Referee
 from soccer.models.referee import EXPERIENCED_LEVEL
 from soccer.tests.factories import RefereeFactory
 from soccer.tests.scheduling_helpers import eligible_referee, open_field, pending_match
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -201,7 +202,6 @@ def test_a_referee_manager_edits_the_settings_audited_and_the_label_follows(clie
 
 
 def test_the_settings_refuse_inverted_thresholds_and_need_referee_manage(client):
-    from core.models import StaffGrant
     from core.tests.factories import UserFactory
     from soccer.models.refplan import RefereePlanSettings
 
@@ -213,6 +213,6 @@ def test_the_settings_refuse_inverted_thresholds_and_need_referee_manage(client)
     )
     assert bad.status_code == 400 and not RefereePlanSettings.objects.exists()
     other = UserFactory()
-    StaffGrant.objects.create(user=other, tournament=tournament, role="soccer.reviewer")
+    give_permission(other, tournament, "soccer.reviewer")
     client.force_login(other)
     assert client.post(_settings_url(tournament), _valid()).status_code == 403

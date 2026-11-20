@@ -4,7 +4,7 @@
 assigned roles (built-in and custom, addressed by token) and an opt-in login account.
 The view pins ``tournament`` and calls :meth:`VolunteerForm.sync_related` after save,
 inside its transaction; assignments go through ``core.builtin_roles``, which turns a
-staff role into a ``StaffGrant``.
+staff role into an assignment of the role carrying that permission.
 """
 
 from auditlog.models import LogEntry

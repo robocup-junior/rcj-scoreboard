@@ -136,15 +136,6 @@ class VolunteerEventFactory(factory.django.DjangoModelFactory):
     year = 2019
 
 
-class StaffGrantFactory(factory.django.DjangoModelFactory):
-    class Meta:
-        model = "core.StaffGrant"
-
-    user = factory.SubFactory(UserFactory)
-    tournament = factory.SubFactory(TournamentFactory)
-    role = "rescue.judge"
-
-
 class PersonFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = "core.Person"
@@ -160,14 +151,21 @@ class PersonFactory(factory.django.DjangoModelFactory):
     @factory.post_generation
     def staff_roles(self, create, roles, **kwargs):
         """``staff_roles=["rescue.judge"]``: link a login account (``user``, else one on the
-        volunteer's email) that holds those staff roles here."""
+        volunteer's email) and assign the roles carrying those permissions here (a reviewer
+        role also gets its reviewer rows, as the app does)."""
         if not create or not roles:
             return
+        from core.models_people import RoleAssignment
+        from core.people import permission_role
+        from documents.models import sync_reviewer_rows
+
         if self.user_id is None:
             self.user = UserFactory(email=self.email)
             self.save(update_fields=["user"])
-        for role in roles:
-            StaffGrantFactory(user=self.user, tournament=self.tournament, role=role)
+        for key in roles:
+            role = permission_role(self.tournament, key)
+            RoleAssignment.objects.create(person=self, role=role)
+            sync_reviewer_rows(self, role)
 
 
 def make_applicant(*, leagues=(), **fields):
@@ -297,9 +295,11 @@ def add_member(tournament, role):
 
 
 def add_staff(tournament, role):
-    """A new user with a StaffGrant of ``role``."""
+    """A new user given the permission set ``role``."""
+    from tests.helpers import give_permission
+
     user = UserFactory()
-    StaffGrantFactory(user=user, tournament=tournament, role=role)
+    give_permission(user, tournament, role)
     return user
 
 

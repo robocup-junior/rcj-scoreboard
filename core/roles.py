@@ -3,7 +3,7 @@
 Roles are fixed in code on purpose (2026-10-13 meeting, #280): views guard on a
 :class:`Cap`, never on a role name, and a host can only hand out roles from this
 list. Every staff role belongs to rescue, soccer or onstage and covers the whole sport
-(:class:`core.models.StaffGrant`).
+(held through a :class:`core.models_people.Role` whose ``permission`` is its key).
 
 Who holds what, outside this list: site admins, region admins of the tournament's
 region and tournament hosts hold every capability in every sport. The old
@@ -119,7 +119,7 @@ CAP_LABELS: dict[Cap, str] = {
 
 @dataclass(frozen=True)
 class Role:
-    key: str  # stored in StaffGrant.role, e.g. "rescue.judge"
+    key: str  # stored in Role.permission, e.g. "rescue.judge"
     sport: Sport
     label: str
     summary: str  # one line for the Users & roles panel

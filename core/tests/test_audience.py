@@ -11,10 +11,11 @@ from core.tests.factories import (
     PersonFactory,
     RoleAssignmentFactory,
     RoleFactory,
-    StaffGrantFactory,
     TeamFactory,
+    UserFactory,
 )
 from soccer.tests.factories import RefereeFactory, RefereeLeagueEligibilityFactory
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -46,7 +47,7 @@ def world(tournament):
     RoleAssignmentFactory(person=lena, role=RoleFactory(tournament=tournament, league=se))
     general = PersonFactory(tournament=tournament)
     RoleAssignmentFactory(person=general, role=RoleFactory(tournament=tournament, league=None))
-    grant = StaffGrantFactory(tournament=tournament, role="soccer.committee")
+    grant = give_permission(UserFactory(), tournament, "soccer.committee").person
     return {
         "se": se,
         "sl": sl,

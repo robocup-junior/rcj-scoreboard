@@ -36,12 +36,13 @@ from core.audit import (
     scoped_models,
     site_entries,
 )
-from core.models import Field, RegionAdmin, StaffGrant, Team
+from core.models import Field, RegionAdmin, Team
 from core.tests import factories
 from soccer.fixtures import generate_fixtures
 from soccer.models import Match, MatchCapabilityToken
 from soccer.tests import factories as soccer_factories
 from soccer.tests.referee_api_helpers import mint_scorer_token
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -269,9 +270,7 @@ def test_archive_hosts_and_roles_are_access_entries(tournament):
     )
     membership = factories.TournamentMembershipFactory(tournament=tournament)
     assert _latest(membership, CREATE).additional_data["event"] == "host_added"
-    grant = StaffGrant.objects.create(
-        user=factories.UserFactory(), tournament=tournament, role="soccer.scorekeeper"
-    )
+    grant = give_permission(factories.UserFactory(), tournament, "soccer.scorekeeper")
     assert _latest(grant, CREATE).additional_data["event"] == "role_granted"
 
 

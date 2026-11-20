@@ -2,14 +2,20 @@
 
 import pytest
 
-from core.models import PendingToast, StaffGrant
+from core.models import PendingToast
 from core.roles import Cap, Sport
 from core.scopes import staff_snapshot
-from core.tests.factories import StaffGrantFactory, TournamentMembershipFactory, UserFactory
+from core.tests.factories import (
+    TournamentFactory,
+    TournamentMembershipFactory,
+    UserFactory,
+    add_staff,
+)
 from soccer import assignments
 from soccer.conflict_alerts import notify_new_conflicts, referee_managers
 from soccer.models import RefereeTeamConflict
 from soccer.tests.scheduling_helpers import eligible_referee, scheduled_match
+from tests.helpers import give_permission, permission_assignments
 
 pytestmark = pytest.mark.django_db
 
@@ -27,7 +33,7 @@ pytestmark = pytest.mark.django_db
 def test_recipients_follow_soccer_management_permission(tournament, roles, active, expected):
     user = UserFactory(is_active=active)
     for role in roles:
-        StaffGrantFactory(tournament=tournament, user=user, role=role)
+        give_permission(user, tournament, role)
     permitted = Cap.REFEREES_MANAGE in staff_snapshot(user, tournament).caps(sport=Sport.SOCCER)
     assert permitted == expected
     assert (user in referee_managers(tournament)) == expected
@@ -36,9 +42,9 @@ def test_recipients_follow_soccer_management_permission(tournament, roles, activ
 def test_real_conflict_toast_excludes_rescue_only_and_foreign_managers(stage):
     tournament = stage.league.tournament
     host = TournamentMembershipFactory(tournament=tournament).user
-    soccer = StaffGrantFactory(tournament=tournament, role="soccer.committee").user
-    rescue = StaffGrantFactory(tournament=tournament, role="rescue.committee").user
-    foreign = StaffGrantFactory(role="soccer.committee").user
+    soccer = add_staff(tournament, "soccer.committee")
+    rescue = add_staff(tournament, "rescue.committee")
+    foreign = add_staff(TournamentFactory(), "soccer.committee")
     inactive_host = TournamentMembershipFactory(tournament=tournament).user
     inactive_host.is_active = False
     inactive_host.save(update_fields=["is_active"])
@@ -55,5 +61,5 @@ def test_real_conflict_toast_excludes_rescue_only_and_foreign_managers(stage):
     assert not toasts.filter(recipient__in=[rescue, foreign, inactive_host]).exists()
     assert all(match.home_team.name in toast.text and match.code in toast.text for toast in toasts)
     assert notify_new_conflicts(tournament) == 0
-    StaffGrant.objects.filter(tournament=tournament, user=soccer).delete()
+    permission_assignments(tournament, soccer).delete()
     assert soccer not in referee_managers(tournament)

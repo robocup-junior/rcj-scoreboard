@@ -3,7 +3,7 @@
 import pytest
 from django.urls import reverse
 
-from core.models import StaffGrant, Team
+from core.models import Team
 from core.tests.factories import (
     LeagueFactory,
     StageEntryFactory,
@@ -13,7 +13,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from soccer.tests.factories import MatchFactory
-from tests.helpers import assert_access
+from tests.helpers import assert_access, give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -120,7 +120,7 @@ def test_list_all_gates_members_and_chrome_per_league(client, public_tournament,
     rescue = LeagueFactory(tournament=public_tournament, abbrev="RS", league_type="rescue")
     TeamFactory(league=rescue, name="Rescuers", mentor_name="Rescue Mentor")
     committee = UserFactory()
-    StaffGrant.objects.create(user=committee, tournament=public_tournament, role="soccer.committee")
+    give_permission(committee, public_tournament, "soccer.committee")
     client.force_login(committee)
     url = reverse("tournament:team_list_all", kwargs={"slug": public_tournament.slug})
     body = client.get(url).content.decode()

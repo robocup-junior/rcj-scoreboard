@@ -130,7 +130,6 @@ def test_an_approved_nonreferee_can_request_after_volunteer_membership_removal(a
     requester, request, path = approve(False)
     # Removed as a volunteer: the person goes, and with it the roles approval gave them.
     request.tournament.people.get(user=request.user).delete()
-    request.user.staff_grants.filter(tournament=request.tournament).delete()
     Reviewer.objects.filter(user=request.user).delete()
     response = requester.get(path)
     assert response.status_code == 200

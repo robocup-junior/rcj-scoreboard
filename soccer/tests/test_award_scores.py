@@ -7,10 +7,11 @@ import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
 
-from core.models import StaffGrant, TournamentMembership
+from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from soccer import award_ranking as ar
 from soccer.models import AwardScore
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -31,7 +32,7 @@ def _url(league):
 
 def _as(client, league, role):
     person = UserFactory()
-    StaffGrant.objects.create(user=person, tournament=league.tournament, role=role)
+    give_permission(person, league.tournament, role)
     client.force_login(person)
     return person
 

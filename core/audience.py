@@ -257,26 +257,26 @@ class Directory:
     @cached_property
     def volunteer_leagues(self) -> dict:
         """``{volunteer id: {league id or None}}``: the leagues of their roles (None: a role with
-        no league)."""
+        no league). Roles carrying a permission are reached through ``grants`` instead."""
         from core.models_people import RoleAssignment
 
         out: dict[int, set] = {}
         for volunteer_id, league_id in RoleAssignment.objects.filter(
-            role__tournament=self.tournament, person__status="approved"
+            role__tournament=self.tournament, person__status="approved", role__permission=""
         ).values_list("person_id", "role__league_id"):
             out.setdefault(volunteer_id, set()).add(league_id)
         return out
 
     @cached_property
     def grants(self) -> dict:
-        """``{discipline: {user id}}``: holders of a role of that sport (``soccer.*``)."""
-        from core.models import StaffGrant
+        """``{discipline: {user id}}``: holders of a permission of that sport (``soccer.*``)."""
+        from core.people import held_permissions
 
         out: dict[str, set] = {}
-        for user_id, role in StaffGrant.objects.filter(tournament=self.tournament).values_list(
-            "user_id", "role"
-        ):
-            out.setdefault(role.split(".")[0], set()).add(user_id)
+        for user_id, key in held_permissions(
+            person__tournament=self.tournament, person__user__isnull=False
+        ).values_list("person__user_id", "role__permission"):
+            out.setdefault(key.split(".")[0], set()).add(user_id)
         return out
 
     @cached_property
@@ -442,7 +442,7 @@ def tree(tournament) -> list[dict]:
         refs.setdefault(league_id, set()).add(referee_id)
     vols: dict = {}
     for league_id, volunteer_id in RoleAssignment.objects.filter(
-        role__tournament=tournament, person__status="approved"
+        role__tournament=tournament, person__status="approved", role__permission=""
     ).values_list("role__league_id", "person_id"):
         vols.setdefault(league_id, set()).add(volunteer_id)
     out = [{"id": "everyone", "label": "Everyone in the tournament", "children": []}]

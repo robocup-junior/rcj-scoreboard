@@ -18,7 +18,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.default_roles import configured_keys
-from core.models import JoinLink, PendingToast, StaffGrant
+from core.models import JoinLink, PendingToast
 from core.models_people import Person
 from core.tests.factories import (
     LeagueFactory,
@@ -33,7 +33,13 @@ from core.views.volunteer_request import VolunteerRequestView
 from core.volunteer_requests import record_application
 from soccer.models import Referee
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import assert_access, make_caller
+from tests.helpers import (
+    assert_access,
+    give_permission,
+    held_keys,
+    make_caller,
+    permission_assignments,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -79,8 +85,9 @@ class TestAccess:
             anon="login",
             viewer=200,
             referee=302,
-            # Someone who already holds a role is sent back to the Dashboard (VA-03).
-            scorer=302,
+            # A role holder is an approved person here: the page answers with their own record
+            # instead of sending them away.
+            scorer=200,
             host=302,
             region_admin=302,
         )
@@ -151,16 +158,14 @@ class TestForm:
         TournamentMembershipFactory(
             tournament=public_tournament, role="host", user=UserFactory(is_active=False)
         )
-        StaffGrant.objects.create(
-            user=UserFactory(), tournament=public_tournament, role="soccer.scorekeeper"
-        )
+        give_permission(UserFactory(), public_tournament, "soccer.scorekeeper")
         response = client.post(
             _url(public_tournament),
             _payload(first_name="Gracie", leagues=[ir.pk], note="Refereed at RoboCup 2025."),
         )
         assert response.status_code == 302
         assert response["Location"] == _url(public_tournament)
-        req = Person.objects.get()
+        req = Person.objects.get(user=volunteer)
         assert (req.tournament, req.user, req.status) == (public_tournament, volunteer, "applied")
         assert (req.first_name, req.last_name) == ("Gracie", "Hopper")
         assert req.application_note == "Refereed at RoboCup 2025."
@@ -378,7 +383,7 @@ class TestDecide:
             anon=404,
             viewer=403,
             referee=302,  # Q11: referees decide too
-            scorer=403,
+            scorer=302,  # a role holder is an approved person: volunteers may decide
             host=302,
             region_admin=302,
         )
@@ -435,13 +440,15 @@ class TestDecide:
         assert f"http://testserver{_my_matches(tournament)}" in message.body
 
     def test_approving_keeps_an_existing_staff_grant(self, host_client, tournament, req):
-        StaffGrant.objects.create(user=req.user, tournament=tournament, role="soccer.scorekeeper")
+        from core.models import RoleAssignment
+        from core.people import permission_role
+
+        RoleAssignment.objects.create(
+            person=req, role=permission_role(tournament, "soccer.scorekeeper")
+        )
         host_client.post(_decide_url(req), {"action": "approve"})
         assert Referee.objects.filter(tournament=tournament, user=req.user).exists()
-        assert (
-            req.user.staff_grants.filter(tournament=tournament, role="soccer.scorekeeper").count()
-            == 1
-        )
+        assert permission_assignments(tournament, req.user, "soccer.scorekeeper").count() == 1
 
     def test_approving_an_existing_referee_just_marks_it_approved(
         self, host_client, tournament, req
@@ -794,7 +801,7 @@ class TestAcceptingMakesAVolunteer:
             "soccer",
         )
         assert Referee.objects.filter(tournament=pending.tournament, user=pending.user).exists()
-        keys = set(pending.user.staff_grants.values_list("role", flat=True))
+        keys = held_keys(pending.tournament, pending.user)
         assert keys == set(configured_keys(pending.tournament))
 
     def test_not_ticking_refereeing_makes_only_the_volunteer(self, host_client, pending):
@@ -869,12 +876,11 @@ class TestWhoMayDecide:
     def _as(self, tournament, role=None, *, volunteer=False):
         user = make_caller(role, tournament) if role else UserFactory()
         if volunteer:
-            Person.objects.create(
+            # A role holder already is an approved person here.
+            Person.objects.get_or_create(
                 tournament=tournament,
-                first_name="V",
-                last_name="V",
-                email=f"v{user.pk}@example.test",
                 user=user,
+                defaults={"first_name": "V", "last_name": "V", "email": f"v{user.pk}@example.test"},
             )
         client = Client()
         client.force_login(user)
@@ -893,6 +899,10 @@ class TestWhoMayDecide:
         ],
     )
     def test_roles(self, tournament, pending, role, allowed):
+        # Committee scope alone: a role holder is an approved person, so the volunteers'
+        # setting would let every one of them decide.
+        tournament.volunteers_may_decide_requests = False
+        tournament.save(update_fields=["volunteers_may_decide_requests"])
         response = self._as(tournament, role).post(_decide_url(pending), {"action": "approve"})
         assert response.status_code == (302 if allowed else 403)
         pending.refresh_from_db()
@@ -932,20 +942,20 @@ class TestWhoMayDecide:
     def test_a_peer_acceptance_follows_the_self_added_setting(self, tournament, pending):
         # The peer holds a role, so there is something to pass on (Q11a).
         peer = self._as(tournament, volunteer=True)
-        StaffGrant.objects.create(
-            user=Person.objects.get(tournament=tournament, status="approved").user,
-            tournament=tournament,
-            role="soccer.scorekeeper",
+        give_permission(
+            Person.objects.get(tournament=tournament, status="approved").user,
+            tournament,
+            "soccer.scorekeeper",
         )
         peer.post(_decide_url(pending), {"action": "approve"})
-        assert pending.user.staff_grants.filter(tournament=tournament).exists()
+        assert held_keys(tournament, pending.user)
         other = make_applicant(tournament=tournament)
         tournament.default_roles_for_self_added = False
         tournament.save()
         self._as(tournament, "soccer.scorekeeper", volunteer=True).post(
             _decide_url(other), {"action": "approve"}
         )
-        assert not other.user.staff_grants.filter(tournament=tournament).exists()
+        assert not held_keys(tournament, other.user)
         assert tournament.people.filter(user=other.user).exists()  # still a volunteer
 
     def test_a_peer_grants_only_the_roles_they_hold(self, tournament, pending):
@@ -953,14 +963,12 @@ class TestWhoMayDecide:
         self._as(tournament, "soccer.scorekeeper", volunteer=True).post(
             _decide_url(pending), {"action": "approve"}
         )
-        roles = set(
-            pending.user.staff_grants.filter(tournament=tournament).values_list("role", flat=True)
-        )
+        roles = held_keys(tournament, pending.user)
         assert roles == {"soccer.scorekeeper"}
 
     def test_a_peer_without_roles_grants_none(self, tournament, pending):
         self._as(tournament, volunteer=True).post(_decide_url(pending), {"action": "approve"})
-        assert not pending.user.staff_grants.filter(tournament=tournament).exists()
+        assert not held_keys(tournament, pending.user)
         assert tournament.people.filter(user=pending.user).exists()
 
     def test_a_host_acceptance_ignores_the_self_added_setting(
@@ -969,7 +977,7 @@ class TestWhoMayDecide:
         tournament.default_roles_for_self_added = False
         tournament.save()
         host_client.post(_decide_url(pending), {"action": "approve"})
-        assert pending.user.staff_grants.filter(tournament=tournament).exists()
+        assert held_keys(tournament, pending.user)
 
     def test_deciders_see_their_requests_on_the_dashboard(self, tournament, pending):
         page = self._as(tournament, "soccer.committee").get(

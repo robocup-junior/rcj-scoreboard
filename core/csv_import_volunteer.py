@@ -31,7 +31,8 @@ from core.csv_import import (
     summarize,
 )
 from core.csv_safe import csv_safe, csv_unsafe
-from core.models import Person, StaffGrant
+from core.models import Person
+from core.people import held_permissions
 
 # Documented order for the header row shown on the upload page.
 COLUMN_ORDER = (
@@ -108,7 +109,7 @@ class _Catalog:
         # Display labels ("RMZ Judge"), consulted only when no role has that bare name,
         # so an exact general-role name always wins. Values: (pk, league pk, name).
         self.role_labels: dict[str, object] = {}
-        for role in tournament.roles.all():
+        for role in tournament.roles.filter(permission=""):
             for token in league_tokens.get(role.league_id, ()):
                 _put(self.roles, _role_key(token, role.name), role.pk)
             if role.league_id is not None:
@@ -144,7 +145,9 @@ class _Catalog:
             tournament.people.exclude(user=None).values_list("user_id", flat=True)
         )
         self.staff_grants = set(
-            StaffGrant.objects.filter(tournament=tournament).values_list("user_id", "role")
+            held_permissions(person__tournament=tournament, person__user__isnull=False).values_list(
+                "person__user_id", "role__permission"
+            )
         )
 
     def staff_account_problem(self, email: str, role_keys) -> str:

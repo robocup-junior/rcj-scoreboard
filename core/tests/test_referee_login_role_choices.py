@@ -5,10 +5,11 @@ from django.test import Client
 from django.urls import reverse
 
 from core.audit import audit_context
-from core.models import StaffGrant, TournamentMembership
+from core.models import TournamentMembership
 from core.tests.factories import TournamentFactory, UserFactory
 from soccer.referee_link import link_referees
 from soccer.tests.factories import RefereeFactory
+from tests.helpers import give_permission, held_keys
 
 pytestmark = pytest.mark.django_db
 
@@ -20,7 +21,7 @@ def test_explicit_host_edit_uses_the_role_editor_at_first_login(origin):
     TournamentMembership.objects.create(tournament=tournament, user=editor, role="host")
     creator = editor if origin == "same_host" else UserFactory()
     if origin == "other_committee":
-        StaffGrant.objects.create(tournament=tournament, user=creator, role="soccer.committee")
+        give_permission(creator, tournament, "soccer.committee")
     with audit_context(actor=None if origin == "unknown" else creator):
         referee = RefereeFactory(tournament=tournament, login_email="future@example.test")
     client = Client()
@@ -41,6 +42,4 @@ def test_explicit_host_edit_uses_the_role_editor_at_first_login(origin):
     assert referee.login_roles == ["rescue.judge"]
     person = UserFactory(email=referee.login_email)
     assert link_referees(person) == 1
-    assert set(
-        StaffGrant.objects.filter(tournament=tournament, user=person).values_list("role", flat=True)
-    ) == {"rescue.judge"}
+    assert held_keys(tournament, person) == {"rescue.judge"}

@@ -11,7 +11,6 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import StaffGrant
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.conflicts import conflict_reasons
 from documents.models import (
@@ -21,7 +20,6 @@ from documents.models import (
     Reviewer,
     ReviewQuestion,
     Submission,
-    sync_reviewer_rows,
 )
 from documents.rubric import sync_review_blocks
 from documents.tests.factories import (
@@ -33,6 +31,7 @@ from documents.tests.factories import (
 )
 from soccer.models import RefereeTeamConflict
 from soccer.tests.factories import RefereeFactory
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -48,8 +47,8 @@ def world(tournament, league):
         submitted_at=timezone.now(),
     )
     reviewer = UserFactory()
-    StaffGrant.objects.create(user=reviewer, tournament=tournament, role="soccer.reviewer")
-    sync_reviewer_rows(tournament)
+    give_permission(reviewer, tournament, "soccer.reviewer")
+
     row = Reviewer.objects.get(user=reviewer, league=league)
     for block in ReviewBlock.objects.filter(document=config):
         ReviewAssignment.objects.create(review_block=block, reviewer=row)
@@ -268,8 +267,8 @@ def test_rescue_documents_have_the_conflict_rules_too(client):
     block = ReviewBlockFactory(league=league)
     document = SubmissionFactory(team=TeamFactory(league=league), document=block.document)
     reviewer = UserFactory()
-    StaffGrant.objects.create(user=reviewer, tournament=tournament, role="rescue.reviewer")
-    sync_reviewer_rows(tournament)
+    give_permission(reviewer, tournament, "rescue.reviewer")
+
     set_mentor(document.team, reviewer.email)
     client.force_login(reviewer)
     url = reverse(

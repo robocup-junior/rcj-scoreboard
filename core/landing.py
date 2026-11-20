@@ -3,7 +3,8 @@
 from django.conf import settings
 from django.urls import reverse
 
-from core.models import StaffGrant, TournamentMembership
+from core.models import TournamentMembership
+from core.people import held_permissions
 from core.roles import REVIEWER_ROLE_KEYS
 from core.scopes import can_create_tournaments
 from core.team_contacts import linked_teams
@@ -25,7 +26,9 @@ def post_login_url(user) -> str:
         len(tournaments) != 1
         or can_create_tournaments(user)
         or TournamentMembership.objects.filter(user=user).exists()
-        or StaffGrant.objects.filter(user=user).exclude(role__in=REVIEWER_ROLE_KEYS).exists()
+        or held_permissions(person__user=user)
+        .exclude(role__permission__in=REVIEWER_ROLE_KEYS)
+        .exists()
         or linked_teams(user).exists()
         or user.referee_records.exists()
     ):

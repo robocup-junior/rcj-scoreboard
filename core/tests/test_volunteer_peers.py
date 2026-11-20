@@ -3,7 +3,6 @@
 import pytest
 from django.urls import reverse
 
-from core.models import StaffGrant
 from core.tests.factories import (
     PersonFactory,
     TournamentFactory,
@@ -11,6 +10,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from core.volunteer_peers import peer_rows, viewer_columns
+from tests.helpers import give_permission, held_keys, permission_assignments
 
 pytestmark = pytest.mark.django_db
 
@@ -24,9 +24,7 @@ def _volunteer(tournament, *roles, granted_by=None):
     user = UserFactory()
     PersonFactory(tournament=tournament, user=user)
     for role in roles:
-        StaffGrant.objects.create(
-            user=user, tournament=tournament, role=role, granted_by=granted_by
-        )
+        give_permission(user, tournament, role, by=granted_by)
     return user
 
 
@@ -61,7 +59,7 @@ def test_giving_a_role_you_hold_works(client, tournament):
     client.force_login(me)
     response = _post(client, tournament, other, ["soccer.scorekeeper"])
     assert response.status_code == 200 and response.json()["ok"]
-    grant = StaffGrant.objects.get(user=other, role="soccer.scorekeeper")
+    grant = permission_assignments(tournament, other, "soccer.scorekeeper").get()
     assert grant.granted_by == me
 
 
@@ -76,7 +74,7 @@ def test_a_role_you_do_not_hold_is_not_given(client, tournament):
         ["soccer.scorekeeper", "rescue.judge"],
         shown=("soccer.scorekeeper", "rescue.judge"),
     )
-    assert not StaffGrant.objects.filter(user=other, role="rescue.judge").exists()
+    assert "rescue.judge" not in held_keys(tournament, other)
 
 
 def test_you_may_take_back_only_what_you_gave_or_your_own(client, tournament):
@@ -86,12 +84,12 @@ def test_you_may_take_back_only_what_you_gave_or_your_own(client, tournament):
     theirs = _volunteer(tournament, "soccer.scorekeeper", granted_by=stranger)
     client.force_login(me)
     assert _post(client, tournament, theirs, []).status_code == 403
-    assert StaffGrant.objects.filter(user=theirs, role="soccer.scorekeeper").exists()
+    assert "soccer.scorekeeper" in held_keys(tournament, theirs)
     assert _post(client, tournament, mine, []).status_code == 200
-    assert not StaffGrant.objects.filter(user=mine, role="soccer.scorekeeper").exists()
+    assert "soccer.scorekeeper" not in held_keys(tournament, mine)
     # My own role: I may take it away from myself.
     assert _post(client, tournament, me, []).status_code == 200
-    assert not StaffGrant.objects.filter(user=me).exists()
+    assert not held_keys(tournament, me)
 
 
 def test_the_panel_greys_out_roles_you_cannot_take_back(client, tournament):
@@ -112,7 +110,7 @@ def test_nobody_else_may_use_it(client, tournament):
     other = _volunteer(tournament, "soccer.scorekeeper")
     client.force_login(me)
     assert _post(client, tournament, other, []).status_code == 403
-    assert StaffGrant.objects.filter(user=other).exists()
+    assert held_keys(tournament, other)
     outsider = UserFactory()
     client.force_login(outsider)
     assert _post(client, tournament, other, []).status_code in (403, 404)

@@ -7,11 +7,12 @@ from django.test import Client
 from django.urls import reverse
 
 from core.default_roles import assignable_keys, chosen_role_keys, role_ticks
-from core.models import JoinLink, Person, StaffGrant
+from core.models import JoinLink
 from core.roles import ROLES
 from core.tests.factories import TournamentFactory, UserFactory, make_applicant
 from soccer.referee_link import link_referees
 from soccer.tests.factories import RefereeFactory
+from tests.helpers import give_permission, held_keys, permission_assignments
 
 pytestmark = pytest.mark.django_db
 
@@ -22,12 +23,6 @@ def _url(name, tournament, **kwargs):
     return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
 
 
-def _held(tournament, user):
-    return set(
-        StaffGrant.objects.filter(tournament=tournament, user=user).values_list("role", flat=True)
-    )
-
-
 def _client(user):
     client = Client()
     client.force_login(user)
@@ -36,7 +31,7 @@ def _client(user):
 
 def _grant(tournament, user, *roles):
     for role in roles:
-        StaffGrant.objects.create(user=user, tournament=tournament, role=role)
+        give_permission(user, tournament, role)
     return user
 
 
@@ -106,10 +101,8 @@ def test_approval_pre_ticks_the_defaults_on_the_page(host_client, tournament, pe
 
 def test_host_approval_grants_exactly_the_ticked_roles(host_client, tournament, pending):
     _approve(host_client, pending, ["soccer.scorekeeper", "soccer.inspector"])
-    assert _held(tournament, pending.user) == {"soccer.scorekeeper", "soccer.inspector"}
-    entries = LogEntry.objects.get_for_objects(
-        StaffGrant.objects.filter(tournament=tournament, user=pending.user)
-    )
+    assert held_keys(tournament, pending.user) == {"soccer.scorekeeper", "soccer.inspector"}
+    entries = LogEntry.objects.get_for_objects(permission_assignments(tournament, pending.user))
     assert entries.count() == 2
     assert {e.additional_data["reason"] for e in entries} == {"volunteer request approved"}
     assert {e.actor_id for e in entries} == {
@@ -119,25 +112,29 @@ def test_host_approval_grants_exactly_the_ticked_roles(host_client, tournament, 
 
 def test_host_approval_with_nothing_ticked_grants_nothing(host_client, tournament, pending):
     _approve(host_client, pending, [])
-    assert _held(tournament, pending.user) == set()
+    assert held_keys(tournament, pending.user) == set()
     assert tournament.people.filter(user=pending.user).exists()
 
 
 def test_host_cannot_grant_host_by_post(host_client, tournament, pending):
     _approve(host_client, pending, ["host", "tournament.host"])
-    assert _held(tournament, pending.user) == set()
+    assert held_keys(tournament, pending.user) == set()
     assert not tournament.memberships.filter(user=pending.user).exists()
 
 
 def test_approval_without_a_tick_list_grants_the_defaults(host_client, tournament, pending):
     _approve(host_client, pending)
-    assert _held(tournament, pending.user) == ALL
+    assert held_keys(tournament, pending.user) == ALL
 
 
 def test_committee_scope_counts_the_leagues_a_requester_can_referee(tournament):
     from core.tests.factories import LeagueFactory
 
     soccer = LeagueFactory(tournament=tournament, league_type="soccer")
+    # A committee member is an approved person too: switch off "volunteers may decide" so only
+    # the committee's own scope counts.
+    tournament.volunteers_may_decide_requests = False
+    tournament.save(update_fields=["volunteers_may_decide_requests"])
     rescue_chair = _grant(tournament, UserFactory(), "rescue.committee")
     soccer_chair = _grant(tournament, UserFactory(), "soccer.committee")
     # Ticked only "can referee": still a refereeing wish for the league.
@@ -157,9 +154,6 @@ def test_the_dashboard_request_row_shows_the_leagues_they_can_referee(tournament
 
 def test_a_non_host_approver_cannot_grant_a_role_they_lack(tournament, pending):
     approver = _grant(tournament, UserFactory(), "soccer.scorekeeper")
-    Person.objects.create(
-        tournament=tournament, first_name="A", last_name="B", email="a@x.test", user=approver
-    )
     # Crafted: roles the approver does not hold, plus host.
     response = _approve(
         _client(approver),
@@ -167,23 +161,17 @@ def test_a_non_host_approver_cannot_grant_a_role_they_lack(tournament, pending):
         ["soccer.scorekeeper", "soccer.inspector", "soccer.committee", "host"],
     )
     assert response.status_code == 302
-    assert _held(tournament, pending.user) == {"soccer.scorekeeper"}
+    assert held_keys(tournament, pending.user) == {"soccer.scorekeeper"}
 
 
 def test_a_non_host_approver_without_a_tick_list_gets_only_their_own_roles(tournament, pending):
     approver = _grant(tournament, UserFactory(), "soccer.scorekeeper")
-    Person.objects.create(
-        tournament=tournament, first_name="A", last_name="B", email="a@x.test", user=approver
-    )
     _approve(_client(approver), pending)
-    assert _held(tournament, pending.user) == {"soccer.scorekeeper"}
+    assert held_keys(tournament, pending.user) == {"soccer.scorekeeper"}
 
 
 def test_the_dashboard_shows_unheld_roles_disabled(tournament, pending):
     approver = _grant(tournament, UserFactory(), "soccer.scorekeeper")
-    Person.objects.create(
-        tournament=tournament, first_name="A", last_name="B", email="a@x.test", user=approver
-    )
     page = _client(approver).get(_url("dashboard", tournament))
     ticks = {t.key: t for t in page.context["decidable_requests"][0].role_ticks}
     assert ticks["soccer.scorekeeper"].checked and not ticks["soccer.scorekeeper"].disabled
@@ -209,7 +197,7 @@ def test_a_referee_can_approve_when_the_option_is_on(tournament, pending):
     assert response.status_code == 302
     pending.refresh_from_db()
     assert pending.status == "approved"
-    assert _held(tournament, pending.user) == set()  # the referee holds no staff role to give
+    assert held_keys(tournament, pending.user) == set()  # the referee holds no staff role to give
 
 
 def test_a_referee_cannot_approve_when_the_option_is_off(tournament, pending):
@@ -237,7 +225,7 @@ def test_a_referee_who_holds_a_role_can_pass_it_on(tournament, pending):
     user = _referee_user(tournament)
     _grant(tournament, user, "soccer.scorekeeper")
     _approve(_client(user), pending, ["soccer.scorekeeper", "soccer.inspector"])
-    assert _held(tournament, pending.user) == {"soccer.scorekeeper"}
+    assert held_keys(tournament, pending.user) == {"soccer.scorekeeper"}
 
 
 def test_self_approval_is_still_refused(tournament):
@@ -278,7 +266,7 @@ def test_referee_form_existing_account_gets_exactly_the_ticked_roles(host_client
         grant_roles_shown="1",
         grant_roles=["soccer.scorekeeper"],
     )
-    assert _held(tournament, user) == {"soccer.scorekeeper"}
+    assert held_keys(tournament, user) == {"soccer.scorekeeper"}
 
 
 def test_referee_form_ticks_are_kept_for_the_first_login(host_client, tournament):
@@ -292,7 +280,7 @@ def test_referee_form_ticks_are_kept_for_the_first_login(host_client, tournament
     assert tournament.referees.get(first_name="Ada").login_roles == ["soccer.inspector"]
     user = UserFactory(email="ada@example.test")
     assert link_referees(user) == 1
-    assert _held(tournament, user) == {"soccer.inspector"}
+    assert held_keys(tournament, user) == {"soccer.inspector"}
 
 
 def test_referee_form_crafted_roles_are_clamped_for_a_committee(tournament):
@@ -305,7 +293,7 @@ def test_referee_form_crafted_roles_are_clamped_for_a_committee(tournament):
         grant_roles_shown="1",
         grant_roles=["soccer.scorekeeper", "rescue.judge", "soccer.committee", "host"],
     )
-    assert _held(tournament, user) == {"soccer.scorekeeper"}
+    assert held_keys(tournament, user) == {"soccer.scorekeeper"}
 
 
 def test_referee_form_without_ticks_stores_the_clamped_default_for_a_committee(tournament):
@@ -316,8 +304,8 @@ def test_referee_form_without_ticks_stores_the_clamped_default_for_a_committee(t
     assert "rescue.judge" not in stored
     user = UserFactory(email="ada@example.test")
     assert link_referees(user) == 1
-    assert "soccer.committee" not in _held(tournament, user)
-    assert "rescue.committee" not in _held(tournament, user)
+    assert "soccer.committee" not in held_keys(tournament, user)
+    assert "rescue.committee" not in held_keys(tournament, user)
 
 
 def test_a_committee_changing_the_login_email_does_not_pass_on_a_hosts_roles(
@@ -344,7 +332,7 @@ def test_a_committee_changing_the_login_email_does_not_pass_on_a_hosts_roles(
 def test_referee_form_without_ticks_keeps_non_committee_defaults(host_client, tournament):
     user = UserFactory(email="ada@example.test")
     _referee_post(host_client, tournament, email="ada@example.test")
-    assert _held(tournament, user) == {key for key in ALL if not ROLES[key].committee}
+    assert held_keys(tournament, user) == {key for key in ALL if not ROLES[key].committee}
 
 
 # -- referee CSV import ------------------------------------------------------------------
@@ -383,17 +371,17 @@ def test_import_with_a_custom_role_selection(host_client, tournament):
         grant_roles_shown="1",
         grant_roles=["soccer.scorekeeper", "soccer.inspector"],
     )
-    assert _held(tournament, existing) == {"soccer.scorekeeper", "soccer.inspector"}
+    assert held_keys(tournament, existing) == {"soccer.scorekeeper", "soccer.inspector"}
     grace = UserFactory(email="grace@example.test")
     link_referees(grace)
-    assert _held(tournament, grace) == {"soccer.scorekeeper", "soccer.inspector"}
+    assert held_keys(tournament, grace) == {"soccer.scorekeeper", "soccer.inspector"}
 
 
 def test_import_without_ticks_keeps_the_default(host_client, tournament):
     existing = UserFactory(email="ada@example.test")
     _csv_upload(host_client, tournament, "Ada,Lovelace,ada@example.test")
     _csv_confirm(host_client, tournament)
-    assert _held(tournament, existing) == ALL
+    assert held_keys(tournament, existing) == ALL
 
 
 def test_import_clamps_a_crafted_selection(tournament):
@@ -407,14 +395,14 @@ def test_import_clamps_a_crafted_selection(tournament):
         grant_roles_shown="1",
         grant_roles=["soccer.scorekeeper", "rescue.judge", "host"],
     )
-    assert _held(tournament, existing) == {"soccer.scorekeeper"}
+    assert held_keys(tournament, existing) == {"soccer.scorekeeper"}
 
 
 def test_a_join_link_without_roles_grants_no_roles(tournament):
     user = UserFactory()
     code = JoinLink.create_for(tournament, auto_approve=True).code
     _client(user).post(reverse("core:join_code", args=[code]))
-    assert _held(tournament, user) == set()
+    assert held_keys(tournament, user) == set()
 
 
 def test_rescue_join_request_is_decidable_by_rescue_committee_only(client, tournament):
@@ -434,6 +422,8 @@ def test_rescue_join_request_is_decidable_by_rescue_committee_only(client, tourn
     assert response.status_code == 302
     request = tournament.people.get(user=joiner)
     assert request.preferred_roles == []
+    tournament.volunteers_may_decide_requests = False  # only committee scope, as above
+    tournament.save(update_fields=["volunteers_may_decide_requests"])
     soccer_chair = _grant(tournament, UserFactory(), "soccer.committee")
     rescue_chair = _grant(tournament, UserFactory(), "rescue.committee")
     assert _approve(_client(soccer_chair), request).status_code == 403

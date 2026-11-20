@@ -12,7 +12,7 @@ from django.core.cache import cache
 from django.db import IntegrityError
 from django.urls import reverse
 
-from core.models import JoinLink, PendingToast, StaffGrant, TournamentMembership
+from core.models import JoinLink, PendingToast, TournamentMembership
 from core.models_people import Person
 from core.tests.factories import (
     LeagueFactory,
@@ -26,7 +26,7 @@ from core.views import join as join_views
 from core.views.join import JoinView
 from soccer.models import Referee
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import assert_access
+from tests.helpers import assert_access, give_permission, held_keys
 
 pytestmark = pytest.mark.django_db
 
@@ -162,9 +162,7 @@ class TestJoinPage:
         TournamentMembershipFactory(
             tournament=tournament, role="host", user=UserFactory(is_active=False)
         )
-        StaffGrant.objects.create(
-            user=UserFactory(), tournament=tournament, role="soccer.scorekeeper"
-        )
+        give_permission(UserFactory(), tournament, "soccer.scorekeeper")
         response = client.post(
             _join_url(code), {"first_name": "Grace", "last_name": "Hopper", "leagues": [ir.pk]}
         )
@@ -498,7 +496,7 @@ class TestJoinThroughALink:
         )
         assert response["Location"] == _join_url(request_code)
         assert not Referee.objects.filter(user=joiner).exists()
-        assert not StaffGrant.objects.filter(user=joiner).exists()
+        assert not held_keys(tournament, joiner)
         req = Person.objects.get(user=joiner)
         assert req.status == Person.Status.APPLIED
         assert req.join_link.label == "Helpers Saturday"
@@ -543,11 +541,7 @@ class TestJoinThroughALink:
             ),
             {"action": "approve"},
         )
-        assert set(
-            StaffGrant.objects.filter(user=joiner, tournament=tournament).values_list(
-                "role", flat=True
-            )
-        ) == {"soccer.scorekeeper"}
+        assert held_keys(tournament, joiner) == {"soccer.scorekeeper"}
         assert Referee.objects.filter(tournament=tournament, user=joiner).exists()
 
     def test_an_approving_referee_cannot_give_more_than_they_hold(
@@ -570,9 +564,7 @@ class TestJoinThroughALink:
         )
         req.refresh_from_db()
         assert req.status == Person.Status.APPROVED
-        assert not StaffGrant.objects.filter(
-            user=joiner, tournament=tournament, role__in=["soccer.scorekeeper", "rescue.judge"]
-        ).exists()
+        assert not held_keys(tournament, joiner) & {"soccer.scorekeeper", "rescue.judge"}
 
     def test_a_disabled_link_is_invalid(self, client, joiner, tournament, request_code):
         _switch_off(tournament)
@@ -596,8 +588,7 @@ class TestAutoApproveLink:
         response = client.post(_join_url(link.code), {"first_name": "Grace", "last_name": "Hopper"})
         assert response["Location"] == _my_matches(tournament)
         assert Referee.objects.filter(tournament=tournament, user=joiner).exists()
-        grant = StaffGrant.objects.get(user=joiner, tournament=tournament)
-        assert grant.role == "soccer.scorekeeper"
+        assert held_keys(tournament, joiner) == {"soccer.scorekeeper"}
         req = Person.objects.get(user=joiner)
         assert req.status == Person.Status.APPROVED and req.join_link == link
 

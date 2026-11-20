@@ -5,7 +5,7 @@ from django.core.cache import cache
 from django.urls import reverse
 
 from core.join_links import discipline_label, discipline_role_keys
-from core.models import JoinLink, StaffGrant
+from core.models import JoinLink
 from core.models_people import Person
 from core.tests.factories import (
     LeagueFactory,
@@ -14,6 +14,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from soccer.models import Referee
+from tests.helpers import held_keys
 
 pytestmark = pytest.mark.django_db
 
@@ -99,9 +100,7 @@ def test_following_rendered_join_form_preserves_discipline_through_approval(
         # Check the non-Soccer redirect after checking persisted state below.
         destination = reverse(expected, kwargs={"slug": tournament.slug})
     assert Person.objects.filter(tournament=tournament, user=user).exists()
-    assert set(
-        StaffGrant.objects.filter(tournament=tournament, user=user).values_list("role", flat=True)
-    ) == set(link.role_keys)
+    assert held_keys(tournament, user) == set(link.role_keys)
     assert Referee.objects.filter(tournament=tournament, user=user).exists() == (
         discipline == "soccer"
     )
@@ -146,7 +145,7 @@ def test_non_soccer_join_records_discipline_through_approval(client, discipline,
             "tournament:dashboard", kwargs={"slug": tournament.slug}
         )
         assert request.status == Person.Status.APPROVED and request.join_link == link
-        assert not StaffGrant.objects.filter(tournament=tournament, user=user).exists()
+        assert not held_keys(tournament, user)
         assert "already a volunteer" in client.get(response["Location"]).content.decode()
     elif not link.approves_at_once:
         client.force_login(host)

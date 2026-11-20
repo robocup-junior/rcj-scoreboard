@@ -1,7 +1,7 @@
 import pytest
 
 from core.forms.volunteer import VolunteerForm, VolunteerRoleCreateForm, VolunteerRoleForm
-from core.models import StaffGrant, TournamentMembership, User
+from core.models import TournamentMembership, User
 from core.roles import ROLES
 from core.tests.factories import (
     LeagueFactory,
@@ -11,6 +11,7 @@ from core.tests.factories import (
     TournamentFactory,
     UserFactory,
 )
+from tests.helpers import held_keys
 
 pytestmark = pytest.mark.django_db
 
@@ -36,12 +37,6 @@ def _save(form):
     )
     form.sync_related(volunteer, granted_by=host)
     return volunteer
-
-
-def _granted(tournament, user):
-    return set(
-        StaffGrant.objects.filter(tournament=tournament, user=user).values_list("role", flat=True)
-    )
 
 
 def test_only_this_tournaments_custom_roles_are_offered_and_accepted(tournament, vocabulary):
@@ -117,7 +112,7 @@ def test_a_staff_role_needs_a_login_account(tournament):
     )
     assert form.is_valid(), form.errors
     volunteer = _save(form)
-    assert _granted(tournament, volunteer.user) == {"rescue.judge"}
+    assert held_keys(tournament, volunteer.user) == {"rescue.judge"}
 
 
 def test_link_account_without_an_email_is_an_error(tournament):
@@ -150,7 +145,7 @@ def test_unlinking_revokes_the_staff_roles_the_form_showed(tournament):
 
     saved.refresh_from_db()
     assert saved.user is None
-    assert _granted(tournament, account) == set()
+    assert held_keys(tournament, account) == set()
 
 
 def test_an_email_or_id_differing_only_in_case_from_an_existing_volunteer_is_rejected(tournament):
@@ -180,7 +175,7 @@ def test_editing_a_linked_volunteers_email_keeps_their_account_and_grants(tourna
     assert saved.email == "ada.lovelace@example.org"
     assert saved.user == account
     assert not User.objects.filter(email="ada.lovelace@example.org").exists()
-    assert _granted(tournament, account) == {"rescue.judge"}
+    assert held_keys(tournament, account) == {"rescue.judge"}
 
 
 def test_one_account_cannot_back_two_volunteers_in_one_tournament(tournament):

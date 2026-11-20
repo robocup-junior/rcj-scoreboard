@@ -7,13 +7,14 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import StaffGrant, TournamentMembership
+from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.models import RankingSettings
 from documents.ranking import settings_of
 from documents.tests.test_scoring import _scored_document
 from soccer import award_ranking as ar
 from soccer.models import AwardScore
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -34,7 +35,7 @@ def _login(client, league, role):
     if role == "host":
         TournamentMembership.objects.create(user=person, tournament=league.tournament, role="host")
     else:
-        StaffGrant.objects.create(user=person, tournament=league.tournament, role=role)
+        give_permission(person, league.tournament, role)
     client.force_login(person)
     return person
 

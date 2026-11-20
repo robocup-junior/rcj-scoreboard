@@ -3,7 +3,7 @@
 import pytest
 from django.urls import reverse
 
-from core.models import PendingToast, StaffGrant
+from core.models import PendingToast
 from core.scopes import StaffSnapshot
 from core.tests.factories import TournamentMembershipFactory, UserFactory
 from core.todo import TodoContext, league_todo
@@ -18,6 +18,7 @@ from soccer.conflict_alerts import (
 )
 from soccer.models import RefereeTeamConflict
 from soccer.tests.scheduling_helpers import eligible_referee, scheduled_match
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -83,9 +84,9 @@ def test_referee_managers_are_hosts_and_roles_that_assign(match):
     tournament = match.stage.league.tournament
     host = TournamentMembershipFactory(tournament=tournament).user
     committee = UserFactory()
-    StaffGrant.objects.create(user=committee, tournament=tournament, role="soccer.committee")
+    give_permission(committee, tournament, "soccer.committee")
     scorer = UserFactory()
-    StaffGrant.objects.create(user=scorer, tournament=tournament, role="soccer.scorekeeper")
+    give_permission(scorer, tournament, "soccer.scorekeeper")
     found = set(referee_managers(tournament))
     assert host in found and committee in found and scorer not in found
 

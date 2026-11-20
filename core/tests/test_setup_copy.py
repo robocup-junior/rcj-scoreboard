@@ -6,7 +6,7 @@ import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
 
-from core.models import StaffGrant, Stage, Team, Tournament, TournamentMembership
+from core.models import Stage, Team, Tournament, TournamentMembership
 from core.setup_copy import copy_setup
 from core.tests.factories import (
     FieldFactory,
@@ -30,6 +30,7 @@ from soccer.tests.factories import (
     RefereeFactory,
     SoccerStageConfigFactory,
 )
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -108,7 +109,7 @@ def source():
     team = TeamFactory(league=sir)
     RefereeFactory(tournament=t)
     PersonFactory(tournament=t)
-    StaffGrant.objects.create(user=UserFactory(), tournament=t, role="soccer.scorekeeper")
+    give_permission(UserFactory(), t, "soccer.scorekeeper")
     TournamentMembership.objects.create(user=UserFactory(), tournament=t, role="host")
     MatchFactory(stage=finals, home_team=team)
     return t
@@ -233,7 +234,7 @@ def test_nothing_personal_or_recorded_is_copied(source):
     assert not Team.objects.filter(league__tournament=target).exists()
     assert not target.referees.exists()
     assert not target.people.exists()
-    assert not target.staff_grants.exists()
+    assert not target.roles.filter(assignments__isnull=False).exists()
     assert not target.memberships.exists()
     assert not target.leagues.filter(stages__matches__isnull=False).exists()
     # The source is untouched.

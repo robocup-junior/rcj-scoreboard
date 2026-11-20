@@ -214,7 +214,7 @@ TAGS: dict[str, Tags] = {
     "core.Person": _none(SETUP, "people are tournament-wide"),
     "core.Role": Tags(SETUP, leagues=("league_id",)),  # league is null for a tournament-wide role
     "core.VolunteerEvent": _none(SETUP, "volunteer setup"),
-    "core.RoleAssignment": _none(SETUP, "volunteer setup"),
+    "core.RoleAssignment": _none(ACCESS, "a role a person holds; its role may carry permissions"),
     "core.TodoDismissal": _none(SETUP, "the to-do list is shared by the whole tournament"),
     "soccer.Match": Tags(
         GAMEPLAY,
@@ -501,6 +501,7 @@ _EVENT_RULES: dict[str, Callable[[int, Mapping, Mapping], str | None]] = {
     "core.Tournament": _tournament_event,
     "core.TournamentMembership": _on_create_delete("host_added", "host_removed"),
     "core.StaffGrant": _on_create_delete("role_granted", "role_revoked"),
+    "core.RoleAssignment": _on_create_delete("role_granted", "role_revoked"),
 }
 
 
