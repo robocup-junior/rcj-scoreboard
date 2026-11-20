@@ -52,7 +52,8 @@ def _assignments(match):
 def _assigned_referee_client(client, match):
     user = UserFactory()
     MatchRefereeFactory(
-        match=match, referee=RefereeFactory(tournament=match.stage.league.tournament, user=user)
+        match=match,
+        referee=RefereeFactory(tournament=match.stage.league.tournament, person__user=user),
     )
     client.force_login(user)
     return client

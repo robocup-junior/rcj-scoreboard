@@ -168,7 +168,7 @@ STAMPED = [
     (soccer_factories.ModuleFactory, lambda o: o.tournament, None),
     (isf.InspectionFactory, lambda o: o.robot.team.league.tournament, None),
     (isf.PhotoFactory, lambda o: o.robot.team.league.tournament, None),
-    (soccer_factories.RefereeFactory, lambda o: o.tournament, "first_name"),
+    (soccer_factories.RefereeFactory, lambda o: o.tournament, None),
     (soccer_factories.RefereeAvailabilityFactory, lambda o: o.referee.tournament, None),
     (soccer_factories.RefereeLeagueEligibilityFactory, lambda o: o.referee.tournament, None),
     (soccer_factories.RefereeTeamConflictFactory, lambda o: o.referee.tournament, None),
@@ -366,9 +366,9 @@ def test_log_change_merges_extra_data():
 
 def test_update_entries_store_the_rest_of_the_record(tournament):
     referee = soccer_factories.RefereeFactory(
-        tournament=tournament, first_name="Ada", last_name="Lovelace"
+        tournament=tournament, experience_level=3, past_events=None
     )
-    referee.first_name = "Grace"
+    referee.active = False
     referee.save()
     referee.delete()
     created, updated, deleted = LogEntry.objects.filter(content_type__model="referee").order_by(
@@ -378,16 +378,16 @@ def test_update_entries_store_the_rest_of_the_record(tournament):
     assert "unchanged" not in created.additional_data
     assert "unchanged" not in deleted.additional_data
     unchanged = updated.additional_data["unchanged"]
-    assert unchanged["last_name"] == "Lovelace"
-    assert "first_name" not in unchanged  # the entry's own change, not repeated
-    assert unchanged["user"] == "None"  # None is stored, so a missing field means unknown
+    assert unchanged["organizations"] == "[]"
+    assert "active" not in unchanged  # the entry's own change, not repeated
+    assert unchanged["past_events"] == "None"  # None is stored, so a missing field means unknown
 
 
 def test_deferred_fields_stay_out_of_the_stored_record(tournament):
     referee = soccer_factories.RefereeFactory(
-        tournament=tournament, notes="private", experience_level=3
+        tournament=tournament, organizations=["School"], experience_level=3, past_events=4
     )
-    deferred = Referee.objects.defer("notes", "experience_level").get(pk=referee.pk)
+    deferred = Referee.objects.defer("organizations", "experience_level").get(pk=referee.pk)
     deferred.active = False
     deferred.save(update_fields=["active"])
 
@@ -396,8 +396,8 @@ def test_deferred_fields_stay_out_of_the_stored_record(tournament):
         .get(action=LogEntry.Action.UPDATE)
         .additional_data["unchanged"]
     )
-    assert "notes" not in unchanged and "experience_level" not in unchanged  # unknown, not guessed
-    assert unchanged["first_name"] == referee.first_name
+    assert "organizations" not in unchanged and "experience_level" not in unchanged
+    assert unchanged["past_events"] == "4"
 
 
 def test_hand_written_update_stores_the_rest_of_the_record_without_its_changes():

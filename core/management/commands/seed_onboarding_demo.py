@@ -166,13 +166,16 @@ class Command(BaseCommand):
                 )
 
         def referee(first, last, chosen, *, account=None):
-            r = Referee.objects.create(
+            person = (
+                Person.objects.filter(tournament=a, user=account).first() if account else None
+            ) or Person.objects.create(
                 tournament=a,
                 first_name=first,
                 last_name=last,
                 user=account,
-                active=True,
+                email=account.email if account else "",
             )
+            r = Referee.objects.create(tournament=a, person=person, active=True)
             for lg in chosen:
                 RefereeLeagueEligibility.objects.create(referee=r, league=lg)
             fill_availability_from_time_window(r, chosen)

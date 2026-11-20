@@ -168,7 +168,9 @@ def test_row_renders_every_column(scorer_client, tournament, league, stage):
         field=field,
         duration=dt.timedelta(minutes=25),
     )
-    referee = RefereeFactory(tournament=tournament, first_name="Alice", last_name="Smith")
+    referee = RefereeFactory(
+        tournament=tournament, person__first_name="Alice", person__last_name="Smith"
+    )
     RefereeAvailabilityFactory(
         referee=referee,
         starts_at=timezone.make_aware(dt.datetime(2026, 5, 1, 8, 0)),

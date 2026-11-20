@@ -32,7 +32,7 @@
       <div class="alert alert-warning" id="unassign-confirm" role="alert" data-affiliation-confirm>
         <p class="mb-2"><strong>The new organization or region makes {{ form.affiliation_rows|length }} assigned referee{{ form.affiliation_rows|length|pluralize }} conflict with {{ object.name }}.</strong>
           Saving unassigns them, and each match then needs a referee. Played and cancelled matches keep theirs.</p>
-        <ul class="mb-2">{% for match, referee in form.affiliation_rows %}<li>{{ match.code }}: {{ referee.first_name }} {{ referee.last_name }}</li>{% endfor %}</ul>
+        <ul class="mb-2">{% for match, referee in form.affiliation_rows %}<li>{{ match.code }}: {{ referee.person.full_name }}</li>{% endfor %}</ul>
         <input type="hidden" name="unassign_step" value="1">
         <div class="form-check">
           <input class="form-check-input{% if form.affiliation_retry %} is-invalid{% endif %}" type="checkbox" name="unassign_matches" id="id_unassign_matches" value="{{ form.affiliation_ids }}">

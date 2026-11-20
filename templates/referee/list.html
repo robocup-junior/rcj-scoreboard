@@ -84,7 +84,7 @@
       {% for referee in referees %}
         <tr>
           <td class="stack-title">
-            <a href="{% url_with_next 'tournament:referee_detail' slug=tournament.slug pk=referee.pk%}">{{ referee.first_name }} {{ referee.last_name }}</a>
+            <a href="{% url_with_next 'tournament:referee_detail' slug=tournament.slug pk=referee.pk%}">{{ referee.person.full_name }}</a>
           </td>
           <td data-label="Active">{% if referee.active %}<span class="pill ok">Active</span>{% else %}<span class="pill mute">Inactive</span>{% endif %}</td>
           {% if "referees.manage" in caps %}<td data-label="Experience">{% if referee.experience_level is not None %}{{ referee.experience_level }}{% else %}<span class="text-muted">&mdash;</span>{% endif %}</td>{% endif %}

@@ -85,7 +85,7 @@ def test_a_referee_with_a_staff_role_is_labelled_a_referee_too(public_tournament
     from soccer.tests.factories import RefereeFactory
 
     user = UserFactory()
-    RefereeFactory(tournament=public_tournament, user=user)
+    RefereeFactory(tournament=public_tournament, person__user=user)
     assert nav_for(user, dashboard(public_tournament)).get("role_label") == "Referee"
     give_permission(user, public_tournament, "soccer.scorekeeper")
     assert nav_for(user, dashboard(public_tournament))["role_label"] == "Referee, Scorekeeper"

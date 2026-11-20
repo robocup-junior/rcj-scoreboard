@@ -9,7 +9,6 @@ from django.core import mail
 from django.urls import reverse
 from django.utils import timezone
 
-from core.audit import audit_context
 from core.csv_import_volunteer import COLUMN_ORDER
 from core.default_roles import (
     SELF_ADDED,
@@ -20,10 +19,10 @@ from core.default_roles import (
 )
 from core.forms.volunteer import VolunteerForm
 from core.models import Person, Role, RoleAssignment, Tournament, TournamentMembership
+from core.people import link_people, person_for
 from core.roles import ROLES
-from core.tests.factories import UserFactory
+from core.tests.factories import PersonFactory, UserFactory
 from core.tests.volunteer_import_helpers import post_confirm
-from soccer.referee_link import link_referees
 from soccer.tests.factories import RefereeFactory
 from tests.audit_guard import unlogged_writes
 from tests.helpers import give_permission, permission_assignments
@@ -111,9 +110,10 @@ def test_a_default_role_without_a_permission_set_is_given_only_by_an_organizer(
     assert desk in default_roles_for(tournament, self_added=False)
     assert "" not in default_keys_given_by(tournament, host)  # a tick list posts keys only
     user = UserFactory(email="new@example.test")
-    newly = grant_default_roles(None, tournament, user, actor=soccer_chair)
+    holder = person_for(user, tournament)
+    newly = grant_default_roles(None, holder, actor=soccer_chair)
     assert desk not in newly
-    newly = grant_default_roles(None, tournament, user, actor=host)
+    newly = grant_default_roles(None, holder, actor=host)
     assert desk in newly
     assert RoleAssignment.objects.filter(person__user=user, role=desk).exists()
 
@@ -128,9 +128,10 @@ def test_self_added_follows_the_setting(tournament, host):
 
 def test_grant_default_roles_grants_audits_and_mails_once(tournament, rf):
     person = UserFactory(email="new@example.test")
+    holder = person_for(person, tournament)
     request = rf.get("/")
     request.user = person
-    newly = grant_default_roles(request, tournament, person, actor=None)
+    newly = grant_default_roles(request, holder, actor=None)
     assert {role.permission for role in newly} == ALL
     assert _held(tournament, "new@example.test") == {role.permission for role in newly}
     assert len(mail.outbox) == 1
@@ -142,13 +143,14 @@ def test_grant_default_roles_grants_audits_and_mails_once(tournament, rf):
         object_pk__in=[str(g.pk) for g in permission_assignments(tournament, person)],
     ).count() == len(newly)
     # A second run grants nothing and sends nothing.
-    assert grant_default_roles(request, tournament, person, actor=None) == []
+    assert grant_default_roles(request, holder, actor=None) == []
     assert len(mail.outbox) == 1
 
 
 def test_grant_default_roles_skips_an_inactive_account(tournament, rf):
     person = UserFactory(is_active=False)
-    assert grant_default_roles(rf.get("/"), tournament, person) == []
+    holder = PersonFactory(tournament=tournament, user=person)
+    assert grant_default_roles(rf.get("/"), holder) == []
     assert not RoleAssignment.objects.filter(person__user=person).exists()
 
 
@@ -383,63 +385,37 @@ def test_a_committee_member_cannot_post_a_role_it_may_not_grant(client, tourname
     assert not RoleAssignment.objects.filter(person__user__email="p@example.test").exists()
 
 
-# -- referee login link ---------------------------------------------------------
+# -- referee form: the roles hang on the person ---------------------------------
 
 
-def test_referee_login_grants_only_roles_the_creator_may_grant(client, tournament, soccer_chair):
+def test_referee_form_roles_wait_on_the_person_until_sign_in(client, tournament, soccer_chair):
     client.force_login(soccer_chair)
     response = _referee_post(client, tournament, email="ref@example.test")
     assert response.status_code == 302
-    referee = tournament.referees.get()
-    assert referee.user_id is None
-    assert not RoleAssignment.objects.filter(person__user__email="ref@example.test").exists()
+    person = tournament.referees.get().person
+    assert person.user_id is None
+    assert (
+        set(
+            person.assignments.exclude(role__permission="").values_list(
+                "role__permission", flat=True
+            )
+        )
+        == SOCCER_PEER
+    )
 
     user = UserFactory(email="ref@example.test")
-    assert link_referees(user) == 1
-    referee.refresh_from_db()
-    assert referee.user_id == user.pk
+    assert link_people(user) == [person]
+    person.refresh_from_db()
+    assert person.user_id == user.pk
     assert _held(tournament, user.email) == SOCCER_PEER
 
 
-@pytest.mark.parametrize("missing_entry", [False, True])
-def test_referee_login_without_a_known_creator_links_without_grants(tournament, missing_entry):
-    referee = RefereeFactory(tournament=tournament, login_email="ref@example.test")
-    if missing_entry:
-        LogEntry.objects.get_for_object(referee).delete()
+def test_a_factory_referee_gets_no_roles_at_sign_in(tournament):
+    """Roles come from a role assignment on the person, never from the sign-in itself."""
+    referee = RefereeFactory(tournament=tournament, person__email="ref@example.test")
     user = UserFactory(email="ref@example.test")
-    assert link_referees(user) == 1
-    referee.refresh_from_db()
-    assert referee.user_id == user.pk
+    assert link_people(user) == [referee.person]
     assert not permission_assignments(tournament, user).exists()
-
-
-def test_linking_a_referee_login_grants_the_default_set_without_committee_roles(
-    tournament, client, host
-):
-    with audit_context(actor=host):
-        RefereeFactory(tournament=tournament, login_email="ref@example.test")
-    user = UserFactory(email="ref@example.test")
-    request = client.get("/").wsgi_request
-    request.user = user
-    assert link_referees(user, request) == 1
-    assert _held(tournament, "ref@example.test") == NON_COMMITTEE  # no implicit committee grants
-    assert not TournamentMembership.objects.filter(user=user).exists()
-    assert len(mail.outbox) == 1
-    assert "You were made" in mail.outbox[0].body  # not "ref@example.test made you"
-
-
-def test_login_time_grants_carry_an_audit_reason(tournament, client, host):
-    with audit_context(actor=host):
-        RefereeFactory(tournament=tournament, login_email="ref@example.test")
-    user = UserFactory(email="ref@example.test")
-    request = client.get("/").wsgi_request
-    request.user = user
-    link_referees(user, request)
-    grants = permission_assignments(tournament, user)
-    assert grants.count() == len(NON_COMMITTEE)
-    entries = LogEntry.objects.get_for_objects(grants)
-    assert entries.count() == len(NON_COMMITTEE)
-    assert {e.additional_data["reason"] for e in entries} == {"referee sign-in link"}
 
 
 def test_referee_form_grant_is_inside_the_save(host_client, tournament, monkeypatch):
@@ -452,59 +428,15 @@ def test_referee_form_grant_is_inside_the_save(host_client, tournament, monkeypa
     with pytest.raises(RuntimeError):
         _referee_post(host_client, tournament, email="ref@example.test")
     # The link rolled back with the failed grant: nothing half-saved.
-    assert not tournament.referees.filter(first_name="Ada").exists()
+    assert not tournament.referees.filter(person__first_name="Ada").exists()
+    assert not Person.objects.filter(tournament=tournament, first_name="Ada").exists()
 
 
-def test_linking_a_referee_login_honours_a_narrowed_set(tournament, host):
+def test_referee_form_honours_a_narrowed_default_set(host_client, tournament):
     _narrow(tournament, ["soccer.inspector"])
-    with audit_context(actor=host):
-        RefereeFactory(tournament=tournament, login_email="ref@example.test")
-    user = UserFactory(email="ref@example.test")
-    link_referees(user)
+    UserFactory(email="ref@example.test")
+    _referee_post(host_client, tournament, email="ref@example.test")
     assert _held(tournament, "ref@example.test") == {"soccer.inspector"}
-
-
-def test_the_self_added_setting_does_not_gate_a_host_typed_referee(tournament, host):
-    tournament.default_roles_for_self_added = False
-    tournament.save()
-    with audit_context(actor=host):
-        RefereeFactory(tournament=tournament, login_email="ref@example.test")
-    user = UserFactory(email="ref@example.test")
-    link_referees(user)
-    assert _held(tournament, "ref@example.test")
-
-
-def test_linking_in_an_archived_tournament_grants_nothing():
-    from core.tests.factories import TournamentFactory
-
-    archived = TournamentFactory(is_archived=True)
-    with audit_context(actor=UserFactory(is_superuser=True)):
-        RefereeFactory(tournament=archived, login_email="ref@example.test")
-    user = UserFactory(email="ref@example.test")
-    assert link_referees(user) == 1
-    assert not RoleAssignment.objects.filter(person__user=user).exists()
-
-
-def test_legacy_login_defaults_do_not_grant_committee_roles_even_when_they_are_defaults(
-    tournament, host
-):
-    assert _default_keys(tournament) == ALL
-    with audit_context(actor=host):
-        RefereeFactory(tournament=tournament, login_email="ref@example.test")
-    user = UserFactory(email="ref@example.test")
-    link_referees(user)
-    held = _held(tournament, "ref@example.test")
-    assert not {"soccer.committee", "rescue.committee"} & held
-    assert held == NON_COMMITTEE
-
-
-def test_a_role_excluded_from_the_defaults_is_not_granted_at_login(tournament, host):
-    _narrow(tournament, sorted(ALL - {"soccer.inspector"}))
-    with audit_context(actor=host):
-        RefereeFactory(tournament=tournament, login_email="ref@example.test")
-    user = UserFactory(email="ref@example.test")
-    link_referees(user)
-    assert _held(tournament, "ref@example.test") == NON_COMMITTEE - {"soccer.inspector"}
 
 
 # -- referee form with an existing account ---------------------------------------
@@ -523,7 +455,7 @@ def test_referee_form_without_posted_ticks_grants_only_non_committee_defaults(
     assert all(f'value="{key}"' in html for key in ROLES)  # PR532 now offers explicit ticks
     response = _referee_post(host_client, tournament, email="ref@example.test")
     assert response.status_code == 302
-    assert tournament.referees.get().user_id == person.pk
+    assert tournament.referees.get().person.user_id == person.pk
     assert _held(tournament, "ref@example.test") == NON_COMMITTEE
     assert not TournamentMembership.objects.filter(user=person).exists()
     assert len(mail.outbox) == 1
@@ -546,16 +478,20 @@ def test_a_login_link_typed_by_a_committee_member_grants_no_committee_role(
     client.force_login(soccer_chair)
     assert _referee_post(client, tournament, email="later@example.test").status_code == 302
     user = UserFactory(email="later@example.test")
-    assert link_referees(user) == 1
+    assert len(link_people(user)) == 1
     held = _held(tournament, "later@example.test")
     assert held == SOCCER_PEER
     assert not {"soccer.committee", "rescue.committee"} & held
 
 
-def test_referee_form_with_an_unknown_email_grants_nothing_yet(host_client, tournament):
+def test_referee_form_with_an_unknown_email_gives_the_roles_to_the_person(host_client, tournament):
     _referee_post(host_client, tournament, email="new@example.test")
-    assert not _held(tournament, "new@example.test")
-    assert len(mail.outbox) == 0
+    assert not _held(tournament, "new@example.test")  # no account yet: nothing applies
+    held = RoleAssignment.objects.filter(person__email="new@example.test").exclude(
+        role__permission=""
+    )
+    assert set(held.values_list("role__permission", flat=True)) == NON_COMMITTEE
+    assert mail.outbox[0].to == ["new@example.test"]
 
 
 def test_resaving_a_linked_referee_does_not_regrant(host_client, tournament):

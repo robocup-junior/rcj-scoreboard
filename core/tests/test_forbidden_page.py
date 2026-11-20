@@ -76,7 +76,7 @@ def test_403_for_assigned_referee_of_private_tournament_links_back_to_it(client,
     """A linked referee sees their private tournament (#240), so the way back goes there."""
     match = MatchFactory(stage=stage, scheduled_start=timezone.now() + datetime.timedelta(days=1))
     user = UserFactory()
-    referee = RefereeFactory(tournament=stage.league.tournament, user=user)
+    referee = RefereeFactory(tournament=stage.league.tournament, person__user=user)
     MatchRefereeFactory(match=match, referee=referee)
     client.force_login(user)
     url = reverse(

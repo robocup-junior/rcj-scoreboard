@@ -119,13 +119,13 @@ def test_match_lifecycle_before_and_after(lifecycle):
 
 
 def test_delete_shows_only_before(tournament):
-    referee = RefereeFactory(tournament=tournament, first_name="Ada")
+    referee = RefereeFactory(tournament=tournament, experience_level=3)
     referee.delete()
     deleted = LogEntry.objects.get(action=DELETE, content_type__model="referee")
 
     before, after, _, _ = states(deleted)
     assert after is None
-    assert before["first name"] == "Ada"
+    assert before["experience level"] == "3"
 
 
 def _strip_record(entry):
@@ -179,17 +179,17 @@ def test_unknown_when_nothing_else_is_logged_and_the_row_is_gone(stage):
 
 
 def test_masked_fields_stay_masked(tournament):
-    referee = RefereeFactory(tournament=tournament, notes="lives at 1 Secret Road")
-    referee.first_name = "Renamed"
-    referee.save()
-    entry = LogEntry.objects.get_for_object(referee).get(action=UPDATE)
+    person = RefereeFactory(tournament=tournament, person__notes="lives at 1 Secret Road").person
+    person.first_name = "Renamed"
+    person.save()
+    entry = LogEntry.objects.get_for_object(person).get(action=UPDATE)
 
     assert "Secret" not in json.dumps(entry.additional_data)
     before, after, _, _ = states(entry)
     assert before["notes"] == after["notes"] == "[redacted]"
     # A reconstructed record reads the current row through the same mask.
     _strip_record(entry)
-    LogEntry.objects.get_for_object(referee).filter(action=CREATE).delete()
+    LogEntry.objects.get_for_object(person).filter(action=CREATE).delete()
     before, after, _, rebuilt = states(entry)
     assert rebuilt == (True, True)
     assert after["notes"] == "[redacted]"

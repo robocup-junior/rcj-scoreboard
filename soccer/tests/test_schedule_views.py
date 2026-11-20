@@ -86,11 +86,16 @@ def test_row_shows_code_teams_kickoff_field_referees_and_score(client, auckland,
         away_team=TeamFactory(league=stage.league, name="Away Bots"),
     )
     MatchRefereeFactory(
-        match=match, referee=RefereeFactory(tournament=auckland, first_name="Ada", last_name="Ng")
+        match=match,
+        referee=RefereeFactory(
+            tournament=auckland, person__first_name="Ada", person__last_name="Ng"
+        ),
     )
     MatchRefereeFactory(
         match=match,
-        referee=RefereeFactory(tournament=auckland, first_name="Bo", last_name="Li"),
+        referee=RefereeFactory(
+            tournament=auckland, person__first_name="Bo", person__last_name="Li"
+        ),
         role="assistant",
     )
     # Past the referee checks: the reported-result invariants are not under test here.
@@ -115,7 +120,9 @@ def test_referees_are_listed_main_then_assistant_then_reserve(client, public_tou
     match = MatchFactory(stage=stage, scheduled_start=local(12, 9))
     # Created reserve-first so referee-id order would be the reverse of role order.
     for role, name in (("reserve", "Rae"), ("assistant", "Asa"), ("main", "Max")):
-        referee = RefereeFactory(tournament=public_tournament, first_name=name, last_name="Ref")
+        referee = RefereeFactory(
+            tournament=public_tournament, person__first_name=name, person__last_name="Ref"
+        )
         MatchRefereeFactory(match=match, referee=referee, role=role)
 
     html = get_html(client, schedule_url(public_tournament))
@@ -259,7 +266,10 @@ def test_never_renders_member_pii_or_referee_private_fields(client, public_tourn
     )
     match = MatchFactory(stage=stage, home_team=team, scheduled_start=local(12, 9))
     referee = RefereeFactory(
-        tournament=public_tournament, first_name="Ref", last_name="Public", notes="Note Secret"
+        tournament=public_tournament,
+        person__first_name="Ref",
+        person__last_name="Public",
+        person__notes="Note Secret",
     )
     RefereeTeamConflictFactory(referee=referee, team=TeamFactory(league=stage.league), reason="Why")
     MatchRefereeFactory(match=match, referee=referee)

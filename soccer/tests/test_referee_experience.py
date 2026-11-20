@@ -48,11 +48,11 @@ def test_database_rejects_values_off_the_scale(value):
 
 def test_most_experienced_first_and_unrated_last():
     tournament = RefereeFactory().tournament
-    RefereeFactory(tournament=tournament, last_name="Aaa", experience_level=None)
-    RefereeFactory(tournament=tournament, last_name="Bbb", experience_level=Decimal("2.5"))
-    RefereeFactory(tournament=tournament, last_name="Ccc", experience_level=Decimal("4"))
-    RefereeFactory(tournament=tournament, last_name="Ddd", experience_level=Decimal("2.5"))
-    names = [r.last_name for r in Referee.objects.filter(tournament=tournament)]
+    RefereeFactory(tournament=tournament, person__last_name="Aaa", experience_level=None)
+    RefereeFactory(tournament=tournament, person__last_name="Bbb", experience_level=Decimal("2.5"))
+    RefereeFactory(tournament=tournament, person__last_name="Ccc", experience_level=Decimal("4"))
+    RefereeFactory(tournament=tournament, person__last_name="Ddd", experience_level=Decimal("2.5"))
+    names = [r.person.last_name for r in Referee.objects.filter(tournament=tournament)]
     assert [n for n in names if n in ("Aaa", "Bbb", "Ccc", "Ddd")] == [
         "Ccc",
         "Bbb",

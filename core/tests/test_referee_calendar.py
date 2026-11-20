@@ -52,10 +52,16 @@ def refs(tournament):
     league = LeagueFactory(tournament=tournament, league_type="soccer", abbrev="SE")
     other = LeagueFactory(tournament=tournament, league_type="soccer", abbrev="SL")
     anna = RefereeFactory(
-        tournament=tournament, first_name="Anna", last_name="Berg", experience_level="4.5"
+        tournament=tournament,
+        person__first_name="Anna",
+        person__last_name="Berg",
+        experience_level="4.5",
     )
     jonas = RefereeFactory(
-        tournament=tournament, first_name="Jonas", last_name="Mayer", experience_level="1.0"
+        tournament=tournament,
+        person__first_name="Jonas",
+        person__last_name="Mayer",
+        experience_level="1.0",
     )
     RefereeLeagueEligibility.objects.create(referee=anna, league=league)
     RefereeLeagueEligibility.objects.create(referee=jonas, league=other)
@@ -65,7 +71,7 @@ def refs(tournament):
 
 
 def test_filters_league_experience_and_name(tournament, refs):
-    names = lambda **kw: {r.first_name for r in rc.filter_referees(tournament, **kw)}  # noqa: E731
+    names = lambda **kw: {r.person.first_name for r in rc.filter_referees(tournament, **kw)}  # noqa: E731
     assert names() == {"Anna", "Jonas"}
     assert names(league_ids=[refs["league"].pk]) == {"Anna"}
     assert names(experience="very") == {"Anna"}

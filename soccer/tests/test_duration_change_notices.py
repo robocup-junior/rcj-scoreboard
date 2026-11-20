@@ -16,7 +16,7 @@ world = base.world
 
 def setup_recipient_states(world):
     match = world.match(1, home_team=world.mine, away_team=world.rival)
-    ref = RefereeFactory(tournament=world.t, login_email="ref@example.test")
+    ref = RefereeFactory(tournament=world.t, person__email="ref@example.test")
     MatchRefereeFactory(match=match, referee=ref)
     record_optin(world.t, "ref@example.test", source="host")
     base.publish(world, match)

@@ -65,7 +65,7 @@ def test_any_other_role_keeps_the_default(extra):
     elif extra == "contact":
         TeamFactory(league=league).contacts.create(email=user.email, kind="mentor")
     elif extra == "referee":
-        RefereeFactory(tournament=tournament, user=user)
+        RefereeFactory(tournament=tournament, person__user=user)
     elif extra == "two":
         ReviewerFactory(user=user, league=make_rescue_league(TournamentFactory(), abbrev="RSC"))
     elif extra == "admin":

@@ -185,7 +185,7 @@ class SoccerCalendar:
                     "away_team",
                     "field",
                 )
-                .prefetch_related("match_referees__referee")
+                .prefetch_related("match_referees__referee__person")
                 .order_by("scheduled_start", "pk")
             )
             # Internal matches only for those who can edit that league's schedule (Q6).

@@ -79,7 +79,11 @@ def _known_accounts(tournament) -> list:
             )
         )
         | set(Reviewer.objects.filter(reviewer_scope).values_list("user", flat=True))
-        | set(Referee.objects.filter(in_scope, user__isnull=False).values_list("user", flat=True))
+        | set(
+            Referee.objects.filter(in_scope, person__user__isnull=False).values_list(
+                "person__user", flat=True
+            )
+        )
         | set(RegionAdmin.objects.filter(region=tournament.region).values_list("user", flat=True))
     )
     return list(
@@ -282,7 +286,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
     def _waiting_requests(self):
         """People who applied and wait for a decision (VA-02): decided here, with a count in the
         sidebar. Roles they would get are ticked from the join link they came by."""
-        already_referee = Exists(self.tournament.referees.filter(user=OuterRef("user")))
+        already_referee = Exists(self.tournament.referees.filter(person=OuterRef("pk")))
         return add_role_ticks(
             self.request.user,
             self.tournament,

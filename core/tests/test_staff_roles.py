@@ -290,7 +290,7 @@ def test_linked_referee_reaches_my_matches_on_a_private_tournament(client, tourn
     from soccer.tests.factories import RefereeFactory
 
     user = UserFactory()
-    RefereeFactory(tournament=tournament, user=user)
+    RefereeFactory(tournament=tournament, person__user=user)
     client.force_login(user)
     slug = tournament.slug
 

@@ -22,7 +22,6 @@ from core.people import (
     grantable_keys,
     notify_grant,
     permission_role,
-    person_for,
 )
 from core.roles import ROLES
 from core.scopes import staff_snapshot
@@ -96,6 +95,18 @@ def assignable_keys(actor, tournament) -> frozenset[str]:
     held = snapshot.grants
     own = {key for key in held if key in ROLES and not ROLES[key].committee}
     return frozenset(own | grantable_keys(actor, tournament))
+
+
+def may_move_account(actor, person) -> bool:
+    """Whether ``actor`` may change the sign-in e-mail (so the account) of ``person``: only if
+    they could give every role ``person`` holds, or a committee member could hand a host's
+    roles to an account of their choosing."""
+    allowed = assignable_keys(actor, person.tournament)
+    return all(
+        may_give(assignment.role, allowed)
+        for assignment in person.assignments.select_related("role")
+        if assignment.role.permission
+    )
 
 
 @dataclass(frozen=True)
@@ -173,30 +184,8 @@ def roles_for_keys(tournament, keys) -> list[Role]:
     return [permission_role(tournament, key) for key in ROLES if key in keys]
 
 
-def stored_login_roles(actor, tournament, *, posted, previous, email_changed) -> list[str] | None:
-    """The roles to store on a referee for the later grant at first login.
-
-    ``posted`` is the ticked keys, or None when the post carried no tick list; ``previous`` is
-    what is stored now. Clamp explicit choices to what the saving ``actor`` may give.
-    None keeps the legacy default path, which checks the known creator's current authority.
-    It is stored only when ``actor`` may give everything. Roles another host set that ``actor``
-    cannot give stay only while the login email is unchanged: they belonged to that person.
-    """
-    if actor is None:
-        return previous
-    allowed = assignable_keys(actor, tournament)
-    if posted is None:
-        if previous is not None and not email_changed:
-            return previous
-        return None if allowed >= frozenset(ROLES) else default_keys_given_by(tournament, actor)
-    chosen = [role.permission for role in chosen_roles(posted, tournament, actor)]
-    kept = [] if email_changed else [key for key in previous or () if key not in allowed]
-    return [*chosen, *[key for key in kept if key not in chosen]]
-
-
 def grant_default_roles(
     request,
-    tournament,
     person,
     *,
     actor=None,
@@ -206,20 +195,22 @@ def grant_default_roles(
     roles=None,
     skip_committee=False,
 ) -> list[Role]:
-    """Give ``person`` the default roles and mail them once; returns the roles newly given.
+    """Give ``person`` (a ``Person``) the default roles and mail them once; returns the roles
+    newly given.
 
-    For grants with no role form: referee links pass their creator at login or the saving
-    actor on the referee form, and use ``skip_committee=True`` to grant only non-committee
-    defaults that actor may grant. ``granted_by`` is recorded on each grant. An inactive
-    account or an archived tournament gets nothing. No ``request``: no mail. ``reason`` is recorded on
-    the audit entries (``additional_data["reason"]``): grants with no signed-in actor need
-    it to explain themselves in the Activity log. ``roles`` is an explicit list instead of the
-    default list: ``actor`` limits what may be given.
-    ``skip_committee`` leaves committee roles out when no explicit role choice was posted.
-    Without ``granted_by`` the mail says the roles came automatically; ``actor`` only limits
-    which roles may be granted.
+    For grants with no role form: the referee form and import pass the saving actor and use
+    ``skip_committee=True`` to grant only non-committee defaults that actor may grant.
+    ``granted_by`` is recorded on each grant. A person with an inactive account or of an archived
+    tournament gets nothing. No ``request``: no mail; the mail goes to the person's account, or
+    to their e-mail before they have one. ``reason`` is recorded on the audit entries
+    (``additional_data["reason"]``): grants with no signed-in actor need it to explain themselves
+    in the Activity log. ``roles`` is an explicit list instead of the default list: ``actor``
+    limits what may be given. ``skip_committee`` leaves committee roles out when no explicit role
+    choice was posted. Without ``granted_by`` the mail says the roles came automatically;
+    ``actor`` only limits which roles may be granted.
     """
-    if not person.is_active or tournament.is_archived:
+    tournament = person.tournament
+    if (person.user_id is not None and not person.user.is_active) or tournament.is_archived:
         return []
     if roles is None:
         roles = default_roles_given_by(tournament, actor, added_by=added_by)
@@ -231,12 +222,12 @@ def grant_default_roles(
     if not roles:
         return []
     with audit_context(additional_data={"reason": reason}) if reason else nullcontext():
-        holder = person_for(person, tournament, by=granted_by)
-        newly = [role for role in roles if give_role(holder, role, by=granted_by)[1]]
-    if newly and request is not None:
+        newly = [role for role in roles if give_role(person, role, by=granted_by)[1]]
+    recipient = person.user if person.user_id is not None else person
+    if newly and request is not None and recipient.email:
         notify_grant(
             request,
-            person,
+            recipient,
             tournament,
             [
                 ROLES[role.permission].label if role.permission in ROLES else role.label

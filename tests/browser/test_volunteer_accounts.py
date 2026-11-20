@@ -49,7 +49,7 @@ def test_ck_vol_54_non_soccer_link_does_not_make_a_referee(host_page, smoke, spo
         expect(page.get_by_text("You joined", exact=False).first).to_be_visible()
     else:
         expect(page.get_by_text("Your request", exact=False).first).to_be_visible()
-    assert not smoke.tournament.referees.filter(user=smoke.host).exists()
+    assert not smoke.tournament.referees.filter(person__user=smoke.host).exists()
     assert Person.objects.get(user=smoke.host, tournament=smoke.tournament).wants_referee is False
 
 

@@ -264,14 +264,14 @@ class TestStatus:
     def test_a_linked_referee_goes_to_my_matches(
         self, client, volunteer, public_tournament, method
     ):
-        RefereeFactory(tournament=public_tournament, user=volunteer)
+        RefereeFactory(tournament=public_tournament, person__user=volunteer)
         response = getattr(client, method)(_url(public_tournament), _payload())
         assert response["Location"] == _my_matches(public_tournament)
-        assert not Person.objects.exists()
+        assert not Person.objects.filter(status="applied").exists()  # no application made
 
     def test_an_approved_referee_sees_the_approval(self, client, volunteer, public_tournament):
-        RefereeFactory(tournament=public_tournament, user=volunteer)
         req = make_applicant(tournament=public_tournament, user=volunteer, status="approved")
+        RefereeFactory(tournament=public_tournament, person=req)
         response = client.get(_url(public_tournament))
         assert response.status_code == 200
         assert response.context["volunteer_request"] == req
@@ -421,8 +421,9 @@ class TestDecide:
         req.refresh_from_db()
         assert (req.status, req.decided_by) == ("approved", host)
         assert req.decided_at is not None
-        referee = Referee.objects.get(tournament=tournament, user=req.user)
-        assert (referee.first_name, referee.last_name, referee.active) == ("Grace", "Hopper", True)
+        referee = Referee.objects.get(tournament=tournament, person__user=req.user)
+        person = referee.person
+        assert (person.first_name, person.last_name, referee.active) == ("Grace", "Hopper", True)
         assert list(referee.league_eligibilities.values_list("league_id", flat=True)) == [ir.pk]
         tz = zoneinfo.ZoneInfo(tournament.timezone)
         windows = referee.availability.order_by("starts_at")
@@ -446,7 +447,7 @@ class TestDecide:
             person=req, role=permission_role(tournament, "soccer.scorekeeper")
         )
         host_client.post(_decide_url(req), {"action": "approve"})
-        assert Referee.objects.filter(tournament=tournament, user=req.user).exists()
+        assert Referee.objects.filter(tournament=tournament, person__user=req.user).exists()
         assert permission_assignments(tournament, req.user, "soccer.scorekeeper").count() == 1
 
     def test_approving_an_existing_referee_just_marks_it_approved(
@@ -456,13 +457,12 @@ class TestDecide:
         LeagueFactory(tournament=tournament)
         req.set_referee_wishes([LeagueFactory(tournament=tournament)])
         req.save()
-        referee = RefereeFactory(tournament=tournament, user=req.user, first_name="Gracie")
+        referee = RefereeFactory(tournament=tournament, person=req)
         host_client.post(_decide_url(req), {"action": "approve"})
         req.refresh_from_db()
         assert req.status == "approved"
-        assert list(Referee.objects.filter(user=req.user)) == [referee]
+        assert list(Referee.objects.filter(person__user=req.user)) == [referee]
         referee.refresh_from_db()
-        assert referee.first_name == "Gracie"
         assert not referee.league_eligibilities.exists()
         assert len(_approval_mails()) == 1
 
@@ -471,9 +471,9 @@ class TestDecide:
     ):
         """The join link's referee lands between our check and our insert."""
 
-        def joined_meanwhile(tournament, user, **kwargs):
-            RefereeFactory(tournament=tournament, user=user)
-            raise IntegrityError("referee_one_account_per_tournament")
+        def joined_meanwhile(person, **kwargs):
+            RefereeFactory(tournament=person.tournament, person=person)
+            raise IntegrityError("soccer_referee_person_id_key")
 
         monkeypatch.setattr(volunteer_views, "enlist_referee", joined_meanwhile)
         response = host_client.post(_decide_url(req), {"action": "approve"})
@@ -485,7 +485,7 @@ class TestDecide:
         host_client.post(_decide_url(req), {"action": "approve"})
         response = host_client.post(_decide_url(req), {"action": "approve"}, follow=True)
         assert b"was already decided" in response.content
-        assert Referee.objects.filter(user=req.user).count() == 1
+        assert Referee.objects.filter(person__user=req.user).count() == 1
         assert len(_approval_mails()) == 1
         assert PendingToast.objects.filter(recipient=req.user).count() == 1
 
@@ -526,7 +526,7 @@ class TestDecide:
         self, host_client, tournament, req
     ):
         """E.g. they used the join link while the request waited; the host clears it."""
-        referee = RefereeFactory(tournament=tournament, user=req.user, active=True)
+        referee = RefereeFactory(tournament=tournament, person=req, active=True)
         response = host_client.post(_decide_url(req), {"action": "deny"}, follow=True)
         req.refresh_from_db()
         assert req.status == "declined"
@@ -650,9 +650,9 @@ class TestHostSection:
 
     def test_flags_a_requester_who_is_already_a_referee(self, client_for, tournament):
         joined = make_applicant(tournament=tournament, last_name="Joined")
-        RefereeFactory(tournament=tournament, user=joined.user)
+        RefereeFactory(tournament=tournament, person=joined)
         waiting = make_applicant(tournament=tournament, last_name="Waiting")
-        RefereeFactory(user=waiting.user)  # a referee elsewhere is not one here
+        RefereeFactory(person__user=waiting.user)  # a referee elsewhere is not one here
         response = client_for("host").get(
             reverse("tournament:staff_roles", kwargs={"slug": tournament.slug})
         )
@@ -799,7 +799,9 @@ class TestAcceptingMakesAVolunteer:
             "grace@example.test",
             "soccer",
         )
-        assert Referee.objects.filter(tournament=pending.tournament, user=pending.user).exists()
+        assert Referee.objects.filter(
+            tournament=pending.tournament, person__user=pending.user
+        ).exists()
         keys = held_keys(pending.tournament, pending.user)
         defaults = default_roles_for(pending.tournament, self_added=False)
         assert keys == {role.permission for role in defaults} and keys
@@ -809,7 +811,7 @@ class TestAcceptingMakesAVolunteer:
         pending.save()
         host_client.post(_decide_url(pending), {"action": "approve"})
         assert pending.tournament.people.filter(user=pending.user).exists()
-        assert not Referee.objects.filter(user=pending.user).exists()
+        assert not Referee.objects.filter(person__user=pending.user).exists()
 
     def test_an_existing_volunteer_is_reused(self, client, volunteer, public_tournament):
         existing = Person.objects.create(
@@ -934,7 +936,7 @@ class TestWhoMayDecide:
         assert client.post(_decide_url(pending), {"action": "approve"}).status_code == 403
 
     def test_nobody_decides_their_own_request(self, tournament, pending):
-        RefereeFactory(tournament=tournament, user=pending.user)  # referees decide (Q11)
+        RefereeFactory(tournament=tournament, person=pending)  # referees decide (Q11)
         client = Client()
         client.force_login(pending.user)
         assert client.post(_decide_url(pending), {"action": "approve"}).status_code == 403

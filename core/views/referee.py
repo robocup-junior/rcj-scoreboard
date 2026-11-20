@@ -53,7 +53,7 @@ from soccer.past_events import counts_for
 
 
 def _full_name(referee) -> str:
-    return f"{referee.first_name} {referee.last_name}"
+    return referee.person.full_name
 
 
 class _RefereeScopedMixin(TournamentScopedMixin):
@@ -104,15 +104,20 @@ class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
             self.tournament.referees.annotate(
                 availability_count=Count("availability", distinct=True),
                 conflict_count=Count("conflicts", distinct=True),
-            ).prefetch_related("league_eligibilities__league")
+            )
+            .select_related("person")
+            .prefetch_related("league_eligibilities__league")
         )
         if Cap.REFEREES_MANAGE in self.staff.caps(None, Sport.SOCCER):
             referees = referees.order_by(
-                F("experience_level").desc(nulls_last=True), "last_name", "first_name", "id"
+                F("experience_level").desc(nulls_last=True),
+                "person__last_name",
+                "person__first_name",
+                "id",
             )
         else:
             # Staff only: the order must not reveal the experience ranking.
-            referees = referees.order_by("last_name", "first_name", "id")
+            referees = referees.order_by("person__last_name", "person__first_name", "id")
         values = self.filter_state.values
         if "league" in values:
             referees = referees.filter(league_eligibilities__league__in=values["league"]).distinct()
@@ -121,7 +126,7 @@ class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
             # "Schulz, Mia" both find her.
             for term in values["q"].replace(",", " ").split():
                 referees = referees.filter(
-                    Q(first_name__icontains=term) | Q(last_name__icontains=term)
+                    Q(person__first_name__icontains=term) | Q(person__last_name__icontains=term)
                 )
         if "status" in values:
             referees = referees.filter(active=values["status"] == "active")
@@ -170,7 +175,7 @@ class RefereeReadonlyPage(NextUrlMixin, PublicOrMemberMixin, _RefereeScopedMixin
         ]
         # Availability is private: roster managers and the referee themself only (#198).
         ctx["can_see_availability"] = (
-            self.request.user.is_authenticated and referee.user_id == self.request.user.pk
+            self.request.user.is_authenticated and referee.person.user_id == self.request.user.pk
         )
         return ctx
 
@@ -275,7 +280,7 @@ class _ScheduleMixin:
         """Events this referee runs, linked on the event; drafts only on their own page."""
         from core.team_events import events_for_staff
 
-        own = getattr(self, "request", None) and self.request.user == referee.user
+        own = getattr(self, "request", None) and self.request.user == referee.person.user
         return list(
             events_for_staff(
                 referee.tournament,
@@ -301,7 +306,7 @@ class MyMatchesView(_ScheduleMixin, LoginRequiredVisibleMixin, TemplateView):
     title_prefix = "My matches — "
 
     def get_referee(self):
-        referee = self.tournament.referees.filter(user=self.request.user).first()
+        referee = self.tournament.referees.filter(person__user=self.request.user).first()
         if referee is None:
             raise Http404("You are not a referee in this tournament.")
         return referee
@@ -332,7 +337,6 @@ class _RefereeFormMixin(
         }
 
     def form_valid(self, form):
-        before = form.instance.user_id
         try:
             # The mixin locked the tournament before anything else, the order the CSV
             # import locks in: saving first would let an edit and an import deadlock on
@@ -343,16 +347,15 @@ class _RefereeFormMixin(
                 form.sync_conflicts(self.object)
                 form.sync_affiliation(self.object)
                 form.record_notification_choice(self.object)
-                if self.object.user_id not in (None, before):
-                    # An existing account gets the chosen roles the saving actor may grant,
-                    # or non-committee defaults when the role tick list was not posted.
-                    # Grant after conflict sync so a confirm-only post grants nothing, and
-                    # inside the block so a failed save leaves neither link nor grants.
+                if form.email_set:
+                    # A new sign-in email gets the chosen roles the saving actor may grant, or
+                    # non-committee defaults when the role tick list was not posted; they apply
+                    # once the account is linked. Granted after conflict sync so a confirm-only
+                    # post grants nothing, and inside the block so a failed save grants nothing.
                     chosen = form.chosen_roles
                     grant_default_roles(
                         self.request,
-                        self.tournament,
-                        self.object.user,
+                        self.object.person,
                         actor=self.request.user,
                         granted_by=self.request.user,
                         roles=chosen,

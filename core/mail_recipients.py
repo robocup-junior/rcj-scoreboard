@@ -109,7 +109,7 @@ def _resolve_audience(tournament, audience: dict) -> dict:
             r.pk: r
             for r in Referee.objects.filter(
                 tournament=tournament, active=True, pk__in=found.referees
-            ).select_related("user")
+            ).select_related("person__user")
         }
         if found.referees
         else {}
@@ -175,9 +175,13 @@ def evaluate(rule, tournament=None, now=None) -> Recipients:
             out.skipped_teams.append(team)
     out.referees = [
         _person(
-            f"{r.first_name} {r.last_name}", (r.user.email if r.user_id else "") or r.login_email
+            r.person.full_name,
+            (r.person.user.email if r.person.user_id else "") or r.person.email,
         )
-        for r in sorted(resolved["referees"].values(), key=lambda r: (r.last_name, r.first_name))
+        for r in sorted(
+            resolved["referees"].values(),
+            key=lambda r: (r.person.last_name, r.person.first_name),
+        )
     ]
     out.volunteers = [
         _person(f"{v.first_name} {v.last_name}", v.email or (v.user.email if v.user_id else ""))

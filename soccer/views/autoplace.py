@@ -100,9 +100,7 @@ def _proposed_row(
         match_number=placement.match.number,
         start_iso=placement.start.isoformat(timespec="minutes"),
         field_name=placement.field.name,
-        referee_names=", ".join(
-            f"{ref.first_name} {ref.last_name}" for ref, _role in placement.assignments
-        ),
+        referee_names=", ".join(ref.person.full_name for ref, _role in placement.assignments),
         time_label=_time_label(placement.start, tz_name),
         staffing_label=(
             f"{len(placement.assignments)} of {placement.required} referees"

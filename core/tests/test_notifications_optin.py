@@ -61,7 +61,7 @@ def test_optin_matches_contacts_and_referees_and_ignores_strangers(world):
     tournament, _, team = world
     team.contacts.create(email="m@example.test", kind="mentor")
     ref_user = UserFactory(email="ref@example.test")
-    referee = RefereeFactory(tournament=tournament, user=ref_user)
+    referee = RefereeFactory(tournament=tournament, person__user=ref_user)
     for email in ("m@example.test", "ref@example.test", "nobody@example.test"):
         optins.record_optin(tournament, email, source="host")
     reach = audience(tournament)
@@ -70,7 +70,8 @@ def test_optin_matches_contacts_and_referees_and_ignores_strangers(world):
     assert reach["ref@example.test"].referee_ids == {referee.pk}
     referee.active = False
     referee.save()
-    assert set(audience(tournament)) == {"m@example.test"}
+    # Still an approved person with an account, but no longer a referee seat.
+    assert audience(tournament)["ref@example.test"].referee_ids == set()
 
 
 def test_optin_survives_deleting_and_recreating_the_contact(world):
@@ -99,7 +100,7 @@ def test_self_optin_for_a_contact_and_toggle_off(world, client):
 def test_self_optin_for_a_linked_referee(world, client):
     tournament, _, _ = world
     user = UserFactory()
-    RefereeFactory(tournament=tournament, user=user)
+    RefereeFactory(tournament=tournament, person__user=user)
     client.force_login(user)
     assert client.post(my_url(tournament), {"action": "on"}).status_code == 302
     assert NotificationOptIn.objects.filter(email=user.email).exists()
@@ -208,8 +209,8 @@ def referee_post(host_client, referee, **extra):
         "tournament:referee_edit", kwargs={"slug": referee.tournament.slug, "pk": referee.pk}
     )
     data = {
-        "first_name": referee.first_name,
-        "last_name": referee.last_name,
+        "first_name": referee.person.first_name,
+        "last_name": referee.person.last_name,
         "active": "on",
         "email": "ref@example.test",
         **extra,
@@ -242,8 +243,8 @@ def test_host_recorded_referee_consent_stores_who_when_how_and_welcomes_once(hos
     assert OutboundEmail.objects.filter(kind="welcome").count() == 1
     assert LogEntry.objects.filter(content_type__model="notificationoptin").exists()
     # linked now, so the referee is in the audience
-    referee.refresh_from_db()
-    assert referee.user == ref_user
+    referee.person.refresh_from_db()
+    assert referee.person.user == ref_user
     assert audience(tournament)["ref@example.test"].referee_ids == {referee.pk}
     # saving again with the box still ticked records and welcomes nothing more
     referee_post(host_client, referee, notify="on")
@@ -422,7 +423,7 @@ def test_a_repeated_archive_post_does_not_purge_again(world, optin, client):
 
 def test_a_referee_with_only_a_login_email_is_in_the_audience(world):
     tournament = world[0]
-    referee = RefereeFactory(tournament=tournament, login_email="ref@example.test")
+    referee = RefereeFactory(tournament=tournament, person__email="ref@example.test")
     optins.record_optin(tournament, "ref@example.test", source="host")
     assert audience(tournament)["ref@example.test"].referee_ids == {referee.pk}
 
@@ -522,7 +523,7 @@ def test_a_welcome_mail_is_scoped_to_its_teams_sport_and_referee_flag(host_clien
     assert welcome.team_id == team.pk and list(welcome.teams.all()) == [team]
     assert not welcome.for_referee
     # A referee-only address is soccer referee mail.
-    referee = RefereeFactory(tournament=tournament, login_email="ref2@example.test", active=True)
+    referee = RefereeFactory(tournament=tournament, person__email="ref2@example.test", active=True)
     row, _ = optins.record_optin(tournament, "ref2@example.test", source="host")
     mail_row = optins.queue_welcome(row)
     assert mail_row.for_referee and mail_row.sport == "soccer" and referee.pk
@@ -596,7 +597,7 @@ def _enable(tournament, **fields):
 def test_unactivated_referees_are_left_out_while_the_setting_is_off(world):
     tournament, _league, _team = world
     _enable(tournament)
-    RefereeFactory(tournament=tournament, login_email="new@example.org")
+    RefereeFactory(tournament=tournament, person__email="new@example.org")
     assert optins.enroll_unactivated_referees(tournament) == 0
     assert not NotificationOptIn.objects.exists()
 
@@ -608,7 +609,7 @@ def test_the_setting_is_off_by_default():
 def test_unactivated_referees_get_a_welcome_when_the_setting_is_on(world):
     tournament, _league, _team = world
     _enable(tournament, email_unactivated_referees=True)
-    RefereeFactory(tournament=tournament, login_email="New@Example.org")
+    RefereeFactory(tournament=tournament, person__email="New@Example.org")
     assert optins.enroll_unactivated_referees(tournament) == 1
     assert NotificationOptIn.objects.get().email == "new@example.org"
     assert OutboundEmail.objects.filter(to_email="new@example.org").count() == 1
@@ -617,17 +618,17 @@ def test_unactivated_referees_get_a_welcome_when_the_setting_is_on(world):
 
 
 def test_disabled_rejected_activated_and_opted_out_referees_are_never_emailed(world):
-    from core.tests.factories import make_applicant
+    from core.tests.factories import PersonFactory
 
     tournament, _league, _team = world
     _enable(tournament, email_unactivated_referees=True)
-    RefereeFactory(tournament=tournament, login_email="off@example.org", active=False)
-    make_applicant(
-        tournament=tournament, user=UserFactory(email="no@example.org"), status="declined"
+    RefereeFactory(tournament=tournament, person__email="off@example.org", active=False)
+    declined = PersonFactory(tournament=tournament, email="no@example.org", status="declined")
+    RefereeFactory(tournament=tournament, person=declined)
+    RefereeFactory(
+        tournament=tournament, person__email="in@example.org", person__user=UserFactory()
     )
-    RefereeFactory(tournament=tournament, login_email="no@example.org")
-    RefereeFactory(tournament=tournament, login_email="in@example.org", user=UserFactory())
-    RefereeFactory(tournament=tournament, login_email="out@example.org")
+    RefereeFactory(tournament=tournament, person__email="out@example.org")
     row, _ = optins.record_optin(tournament, "out@example.org", source="host")
     optins.opt_out(row)
     assert optins.enroll_unactivated_referees(tournament) == 0
@@ -647,8 +648,8 @@ def _settings_form(**extra):
 def test_switching_the_referee_setting_on_shows_the_count_confirm_page_first(host_client, world):
     tournament, _league, _team = world
     _enable(tournament)
-    RefereeFactory(tournament=tournament, login_email="one@example.org")
-    RefereeFactory(tournament=tournament, login_email="two@example.org")
+    RefereeFactory(tournament=tournament, person__email="one@example.org")
+    RefereeFactory(tournament=tournament, person__email="two@example.org")
     url = reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})
     form = _settings_form(email_unactivated_referees="on")
     first = host_client.post(url, form)
@@ -667,7 +668,7 @@ def test_switching_the_referee_setting_on_shows_the_count_confirm_page_first(hos
 
 def test_switching_notifications_on_counts_the_unactivated_referees_too(host_client, world):
     tournament, _league, _team = world
-    RefereeFactory(tournament=tournament, login_email="one@example.org")
+    RefereeFactory(tournament=tournament, person__email="one@example.org")
     url = reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})
     form = _settings_form(email_unactivated_referees="on")
     first = host_client.post(url, form)

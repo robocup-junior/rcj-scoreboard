@@ -11,6 +11,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
+from core.models import Person
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.conflicts import conflict_reasons
 from documents.models import (
@@ -181,7 +182,7 @@ def test_a_contact_of_the_team_cannot_review_it(client, world):
 def test_recorded_organization_and_region_conflicts(world):
     referee = RefereeFactory(
         tournament=world["tournament"],
-        user=world["reviewer"],
+        person=Person.objects.get(tournament=world["tournament"], user=world["reviewer"]),
         organizations=["Springfield High"],
         regions=["usa"],
     )

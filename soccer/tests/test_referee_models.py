@@ -114,7 +114,9 @@ def test_availability_str_is_in_tournament_time_zone():
     from auditlog.models import LogEntry
 
     tournament = TournamentFactory(timezone="Europe/London", start_date=datetime.date(2026, 6, 27))
-    ref = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
+    ref = RefereeFactory(
+        tournament=tournament, person__first_name="Mia", person__last_name="Schulz"
+    )
     tz = zoneinfo.ZoneInfo("Europe/London")
     start = datetime.datetime(2026, 6, 27, 9, 0, tzinfo=tz)
     window = RefereeAvailability.objects.create(

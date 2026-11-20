@@ -207,23 +207,31 @@ class Directory:
 
     @cached_property
     def referees(self) -> dict:
-        """``{referee id: {name, active, user_id, email}}`` (email: the account's, else the login)."""
+        """``{referee id: {name, active, user_id, email}}`` (email: the person's account's, else
+        the person's own)."""
         from soccer.models import Referee
 
+        rows = (
+            Referee.objects.filter(tournament=self.tournament)
+            .order_by("person__last_name", "person__first_name", "pk")
+            .values_list(
+                "pk",
+                "person__first_name",
+                "person__last_name",
+                "active",
+                "person__user_id",
+                "person__user__email",
+                "person__email",
+            )
+        )
         return {
             pk: {
                 "name": f"{first} {last}".strip(),
                 "active": active,
                 "user_id": user_id,
-                "email": (user_email or login_email or "").lower(),
+                "email": (user_email or email or "").lower(),
             }
-            for pk, first, last, active, user_id, user_email, login_email in Referee.objects.filter(
-                tournament=self.tournament
-            )
-            .order_by("last_name", "first_name", "pk")
-            .values_list(
-                "pk", "first_name", "last_name", "active", "user_id", "user__email", "login_email"
-            )
+            for pk, first, last, active, user_id, user_email, email in rows
         }
 
     @cached_property

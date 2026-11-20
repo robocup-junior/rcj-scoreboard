@@ -152,7 +152,7 @@ class CalendarView(CapabilityRequiredMixin, TemplateView):
                 "home_team",
                 "away_team",
             )
-            .prefetch_related("match_referees__referee")
+            .prefetch_related("match_referees__referee__person")
             .first()
         )
         if (

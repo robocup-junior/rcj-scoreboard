@@ -7,6 +7,8 @@ import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
+from core.models import Person
+from core.people import link_people
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
@@ -17,7 +19,6 @@ from core.tests.factories import (
 )
 from soccer.models import Match, Referee
 from soccer.past_events import counts_for, fill_if_blank
-from soccer.referee_link import link_referees
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
@@ -48,11 +49,13 @@ def _worked(referee, status=Match.Status.COMPLETED):
 
 def _worked_elsewhere(user, events):
     for _ in range(events):
-        _worked(RefereeFactory(tournament=TournamentFactory(), user=user))
+        _worked(RefereeFactory(tournament=TournamentFactory(), person__user=user))
 
 
 def _volunteer(user, tournament, ticks):
-    volunteer = PersonFactory(tournament=tournament, user=user)
+    volunteer = Person.objects.filter(tournament=tournament, user=user).first() or PersonFactory(
+        tournament=tournament, user=user
+    )
     for _ in range(ticks):
         volunteer.experience.add(VolunteerEventFactory(tournament=tournament))
     return volunteer
@@ -60,7 +63,7 @@ def _volunteer(user, tournament, ticks):
 
 def test_the_count_is_the_larger_of_the_two_and_each_is_kept_for_the_hover(tournament):
     user = UserFactory()
-    referee = RefereeFactory(tournament=tournament, user=user)
+    referee = RefereeFactory(tournament=tournament, person__user=user)
     _worked_elsewhere(user, 2)
     _volunteer(user, tournament, 4)
     counts = counts_for(referee)
@@ -73,7 +76,7 @@ def test_the_count_is_the_larger_of_the_two_and_each_is_kept_for_the_hover(tourn
 
 def test_this_tournament_does_not_count_as_a_past_event(tournament):
     user = UserFactory()
-    referee = RefereeFactory(tournament=tournament, user=user)
+    referee = RefereeFactory(tournament=tournament, person__user=user)
     _worked(referee)
     assert counts_for(referee).system == 0
 
@@ -86,23 +89,23 @@ def test_a_referee_without_an_account_has_nothing_to_suggest(tournament):
 def test_linking_fills_a_blank_but_never_overwrites_a_number(tournament):
     user = UserFactory(email="ada@example.test")
     _worked_elsewhere(user, 3)
-    blank = RefereeFactory(tournament=tournament, login_email="ada@example.test")
-    link_referees(user)
+    blank = RefereeFactory(tournament=tournament, person__email="ada@example.test")
+    link_people(user)
     blank.refresh_from_db()
-    assert (blank.user, blank.past_events) == (user, 3)
+    assert (blank.person.user, blank.past_events) == (user, 3)
 
     user2 = UserFactory(email="bo@example.test")
     _worked_elsewhere(user2, 5)
-    entered = RefereeFactory(tournament=tournament, login_email="bo@example.test", past_events=1)
-    link_referees(user2)
+    entered = RefereeFactory(tournament=tournament, person__email="bo@example.test", past_events=1)
+    link_people(user2)
     entered.refresh_from_db()
-    assert (entered.user, entered.past_events) == (user2, 1)
+    assert (entered.person.user, entered.past_events) == (user2, 1)
 
 
 def test_fill_if_blank_leaves_a_number_alone(tournament):
     user = UserFactory()
     _worked_elsewhere(user, 3)
-    referee = RefereeFactory(tournament=tournament, user=user, past_events=0)
+    referee = RefereeFactory(tournament=tournament, person__user=user, past_events=0)
     assert fill_if_blank(referee) is False
     referee.refresh_from_db()
     assert referee.past_events == 0
@@ -110,7 +113,7 @@ def test_fill_if_blank_leaves_a_number_alone(tournament):
 
 def test_the_edit_form_prefills_and_shows_both_numbers_on_hover(host_client, tournament):
     user = UserFactory()
-    referee = RefereeFactory(tournament=tournament, user=user)
+    referee = RefereeFactory(tournament=tournament, person__user=user)
     _worked_elsewhere(user, 2)
     _volunteer(user, tournament, 3)
     url = reverse("tournament:referee_detail", kwargs={"slug": tournament.slug, "pk": referee.pk})
@@ -121,7 +124,7 @@ def test_the_edit_form_prefills_and_shows_both_numbers_on_hover(host_client, tou
 
 def test_the_detail_page_asks_when_the_stored_number_differs(host_client, tournament):
     user = UserFactory()
-    referee = RefereeFactory(tournament=tournament, user=user, past_events=1)
+    referee = RefereeFactory(tournament=tournament, person__user=user, past_events=1)
     _worked_elsewhere(user, 2)
     _volunteer(user, tournament, 4)
     url = reverse("tournament:referee_detail", kwargs={"slug": tournament.slug, "pk": referee.pk})
@@ -139,7 +142,7 @@ def test_the_detail_page_asks_when_the_stored_number_differs(host_client, tourna
 
 def test_nothing_is_asked_when_the_numbers_agree(host_client, tournament):
     user = UserFactory()
-    referee = RefereeFactory(tournament=tournament, user=user, past_events=2)
+    referee = RefereeFactory(tournament=tournament, person__user=user, past_events=2)
     _worked_elsewhere(user, 2)
     url = reverse("tournament:referee_detail", kwargs={"slug": tournament.slug, "pk": referee.pk})
     assert "data-past-events-ask" not in host_client.get(url).content.decode()
@@ -175,7 +178,9 @@ def _import(client, tournament, rows, **confirm):
 def test_an_import_that_would_replace_a_number_asks_and_keeps_it_by_default(
     host_client, tournament
 ):
-    referee = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Ng", past_events=5)
+    referee = RefereeFactory(
+        tournament=tournament, person__first_name="Mia", person__last_name="Ng", past_events=5
+    )
     preview = _import(host_client, tournament, ["Mia,Ng,2"])
     assert "data-past-events-choice" in preview.content.decode()
     referee.refresh_from_db()
@@ -183,7 +188,9 @@ def test_an_import_that_would_replace_a_number_asks_and_keeps_it_by_default(
 
 
 def test_an_import_takes_the_files_number_only_when_the_host_chose_it(host_client, tournament):
-    referee = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Ng", past_events=5)
+    referee = RefereeFactory(
+        tournament=tournament, person__first_name="Mia", person__last_name="Ng", past_events=5
+    )
     row_number = 2
     _import(host_client, tournament, ["Mia,Ng,2"], **{f"past_events_choice_{row_number}": "file"})
     referee.refresh_from_db()
@@ -191,7 +198,9 @@ def test_an_import_takes_the_files_number_only_when_the_host_chose_it(host_clien
 
 
 def test_an_import_fills_a_blank_without_asking(host_client, tournament):
-    referee = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Ng")
+    referee = RefereeFactory(
+        tournament=tournament, person__first_name="Mia", person__last_name="Ng"
+    )
     preview = _import(host_client, tournament, ["Mia,Ng,2"])
     assert "data-past-events-choice" not in preview.content.decode()
     referee.refresh_from_db()
@@ -201,9 +210,9 @@ def test_an_import_fills_a_blank_without_asking(host_client, tournament):
 
 def test_only_played_matches_count_as_worked(tournament):
     user = UserFactory()
-    referee = RefereeFactory(tournament=tournament, user=user)
+    referee = RefereeFactory(tournament=tournament, person__user=user)
     for status in (Match.Status.SCHEDULED, Match.Status.CANCELLED):
-        _worked(RefereeFactory(tournament=TournamentFactory(), user=user), status=status)
+        _worked(RefereeFactory(tournament=TournamentFactory(), person__user=user), status=status)
     assert counts_for(referee).system == 0
-    _worked(RefereeFactory(tournament=TournamentFactory(), user=user))
+    _worked(RefereeFactory(tournament=TournamentFactory(), person__user=user))
     assert counts_for(referee).system == 1

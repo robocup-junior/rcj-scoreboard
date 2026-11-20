@@ -58,7 +58,9 @@ def chooser_world(public: bool = True) -> ChooserWorld:
     ]
     # More than ten teams, so that team keys are two digits (the rule reads keys from 10 up).
     teams += [TeamFactory(league=so, name=f"Zq Team {n}") for n in range(25, 33)]
-    RefereeFactory(tournament=world.tournament, first_name="Zqref", last_name="Twentyone")
+    RefereeFactory(
+        tournament=world.tournament, person__first_name="Zqref", person__last_name="Twentyone"
+    )
     FieldFactory(tournament=world.tournament, name="Zq Field 22").leagues.add(so, rl)
     RoleFactory(tournament=world.tournament, name="Zq Role 23")
     arena = RescueFieldFactory(tournament=world.tournament, name="Zq Arena 33")

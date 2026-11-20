@@ -7,6 +7,7 @@ import factory
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
+    PersonFactory,
     StageFactory,
     TeamFactory,
     TournamentFactory,
@@ -82,8 +83,14 @@ class RefereeFactory(factory.django.DjangoModelFactory):
         model = "soccer.Referee"
 
     tournament = factory.SubFactory(TournamentFactory)
-    first_name = factory.Sequence(lambda n: f"Ref{n}")
-    last_name = factory.Sequence(lambda n: f"Surname{n}")
+    # Pass ``person__user=...``, ``person__email=...`` for the person's sign-in account.
+    person = factory.SubFactory(
+        PersonFactory,
+        tournament=factory.SelfAttribute("..tournament"),
+        first_name=factory.Sequence(lambda n: f"Ref{n}"),
+        last_name=factory.Sequence(lambda n: f"Surname{n}"),
+        email="",
+    )
 
 
 class FieldHoursDayFactory(factory.django.DjangoModelFactory):

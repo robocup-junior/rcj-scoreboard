@@ -8,9 +8,9 @@ from django.urls import reverse
 
 from core.default_roles import assignable_keys, chosen_roles, role_ticks, roles_for_keys
 from core.models import JoinLink
+from core.people import link_people
 from core.roles import ROLES
 from core.tests.factories import TournamentFactory, UserFactory, make_applicant
-from soccer.referee_link import link_referees
 from soccer.tests.factories import RefereeFactory
 from tests.helpers import give_permission, held_keys, permission_assignments
 
@@ -187,7 +187,7 @@ def test_the_dashboard_shows_unheld_roles_disabled(tournament, pending):
 
 def _referee_user(tournament):
     user = UserFactory()
-    RefereeFactory(tournament=tournament, user=user)
+    RefereeFactory(tournament=tournament, person__user=user)
     return user
 
 
@@ -204,7 +204,9 @@ def test_a_referee_can_approve_when_the_option_is_on(tournament, pending):
 
 
 def test_a_referee_cannot_approve_when_the_option_is_off(tournament, pending):
+    # A referee is an approved person, so the volunteers' switch must be off too.
     tournament.referees_may_decide_requests = False
+    tournament.volunteers_may_decide_requests = False
     tournament.save()
     response = _approve(_client(_referee_user(tournament)), pending)
     assert response.status_code == 403
@@ -220,6 +222,7 @@ def test_a_referee_sees_the_request_on_the_dashboard_only_while_on(tournament, p
     client = _client(_referee_user(tournament))
     assert len(client.get(_url("dashboard", tournament)).context["decidable_requests"]) == 1
     tournament.referees_may_decide_requests = False
+    tournament.volunteers_may_decide_requests = False
     tournament.save()
     assert client.get(_url("dashboard", tournament)).context["decidable_requests"] == []
 
@@ -232,8 +235,9 @@ def test_a_referee_who_holds_a_role_can_pass_it_on(tournament, pending):
 
 
 def test_self_approval_is_still_refused(tournament):
-    user = _referee_user(tournament)
-    own = make_applicant(tournament=tournament, user=user)
+    own = make_applicant(tournament=tournament)
+    RefereeFactory(tournament=tournament, person=own)
+    user = own.user
     assert _approve(_client(user), own).status_code == 403
     own.refresh_from_db()
     assert own.status == "applied"
@@ -272,7 +276,14 @@ def test_referee_form_existing_account_gets_exactly_the_ticked_roles(host_client
     assert held_keys(tournament, user) == {"soccer.scorekeeper"}
 
 
-def test_referee_form_ticks_are_kept_for_the_first_login(host_client, tournament):
+def _person_keys(tournament, first_name="Ada"):
+    person = tournament.referees.get(person__first_name=first_name).person
+    return set(
+        person.assignments.exclude(role__permission="").values_list("role__permission", flat=True)
+    )
+
+
+def test_referee_form_ticks_wait_on_the_person_for_the_first_login(host_client, tournament):
     _referee_post(
         host_client,
         tournament,
@@ -280,9 +291,9 @@ def test_referee_form_ticks_are_kept_for_the_first_login(host_client, tournament
         grant_roles_shown="1",
         grant_roles=["soccer.inspector"],
     )
-    assert tournament.referees.get(first_name="Ada").login_roles == ["soccer.inspector"]
+    assert _person_keys(tournament) == {"soccer.inspector"}
     user = UserFactory(email="ada@example.test")
-    assert link_referees(user) == 1
+    assert len(link_people(user)) == 1
     assert held_keys(tournament, user) == {"soccer.inspector"}
 
 
@@ -299,37 +310,37 @@ def test_referee_form_crafted_roles_are_clamped_for_a_committee(tournament):
     assert held_keys(tournament, user) == {"soccer.scorekeeper"}
 
 
-def test_referee_form_without_ticks_stores_the_clamped_default_for_a_committee(tournament):
+def test_referee_form_without_ticks_gives_the_clamped_default_for_a_committee(tournament):
     chair = _grant(tournament, UserFactory(), "soccer.committee")
     _referee_post(_client(chair), tournament, email="ada@example.test")
-    stored = tournament.referees.get(first_name="Ada").login_roles
-    assert stored is not None and "soccer.committee" not in stored
-    assert "rescue.judge" not in stored
+    keys = _person_keys(tournament)
+    assert keys and "soccer.committee" not in keys
+    assert "rescue.judge" not in keys
     user = UserFactory(email="ada@example.test")
-    assert link_referees(user) == 1
+    assert len(link_people(user)) == 1
     assert "soccer.committee" not in held_keys(tournament, user)
     assert "rescue.committee" not in held_keys(tournament, user)
 
 
-def test_a_committee_changing_the_login_email_does_not_pass_on_a_hosts_roles(
-    host_client, tournament
-):
+def test_a_committee_cannot_move_a_hosts_roles_to_another_account(tournament):
+    """The roles hang on the person and the account follows the e-mail: a committee member
+    changing the e-mail of someone holding a host's roles would hand them to any account."""
+    from core.people import give_role, permission_role
+
     chair = _grant(tournament, UserFactory(), "soccer.committee")
-    referee = RefereeFactory(
-        tournament=tournament,
-        login_email="old@example.test",
-        login_roles=["soccer.committee", "rescue.committee"],
-    )
+    referee = RefereeFactory(tournament=tournament, person__email="old@example.test")
+    give_role(referee.person, permission_role(tournament, "rescue.committee"))
     data = {
-        "first_name": referee.first_name,
-        "last_name": referee.last_name,
+        "first_name": referee.person.first_name,
+        "last_name": referee.person.last_name,
         "active": "on",
         "email": "new@example.test",
     }
-    _client(chair).post(_url("referee_edit", tournament, pk=referee.pk), data)
-    referee.refresh_from_db()
-    assert referee.login_email == "new@example.test"
-    assert not {"soccer.committee", "rescue.committee"} & set(referee.login_roles or ())
+    response = _client(chair).post(_url("referee_edit", tournament, pk=referee.pk), data)
+    assert response.status_code == 400
+    assert "only an organizer can change" in response.content.decode()
+    referee.person.refresh_from_db()
+    assert referee.person.email == "old@example.test"
 
 
 def test_referee_form_without_ticks_keeps_non_committee_defaults(host_client, tournament):
@@ -376,7 +387,7 @@ def test_import_with_a_custom_role_selection(host_client, tournament):
     )
     assert held_keys(tournament, existing) == {"soccer.scorekeeper", "soccer.inspector"}
     grace = UserFactory(email="grace@example.test")
-    link_referees(grace)
+    link_people(grace)
     assert held_keys(tournament, grace) == {"soccer.scorekeeper", "soccer.inspector"}
 
 

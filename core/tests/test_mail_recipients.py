@@ -41,7 +41,7 @@ def world():
     TeamContact.objects.create(team=rescue_team, email="r@x.test", kind="mentor")
     SubmissionFactory(team=done, document=poster, submitted_at=timezone.now())
     # "video" is optional: handed in by nobody, so both SE teams "still have" it
-    ref = RefereeFactory(tournament=t, login_email="ref@x.test")
+    ref = RefereeFactory(tournament=t, person__email="ref@x.test")
     RefereeLeagueEligibility.objects.create(referee=ref, league=se)
     host = UserFactory(email="chris@x.test")
     return dict(t=t, se=se, sl=sl, rl=rl, done=done, gap=gap, other=other, ref=ref, host=host)
@@ -125,7 +125,7 @@ def test_other_sections_resolve_and_deduplicate(world):
     RoleAssignmentFactory(person=se_vol, role=RoleFactory(tournament=t, league=world["se"]))
     general = PersonFactory(tournament=t, email="gen@x.test")
     RoleAssignmentFactory(person=general, role=RoleFactory(tournament=t, league=None))
-    twin = PersonFactory(tournament=t, email="ref@x.test")  # same address as the referee
+    twin = t.referees.get().person  # the referee's person, with a role too
     RoleAssignmentFactory(person=twin, role=RoleFactory(tournament=t, league=world["se"]))
     committee = UserFactory(email="comm@x.test")
     give_permission(committee, t, "soccer.committee")

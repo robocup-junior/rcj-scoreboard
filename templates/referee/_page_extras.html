@@ -19,7 +19,7 @@
   {% if referee.regions %}Region{{ referee.regions|pluralize }}: {{ referee.regions|region_names }}{% endif %}
 </p>
 {% endif %}
-{% if referee.user %}<p class="text-muted">Sign-in account: <code>{{ referee.user.email }}</code></p>{% endif %}
+{% if referee.person.user %}<p class="text-muted">Sign-in account: <code>{{ referee.person.user.email }}</code></p>{% endif %}
 <p class="mt-4">Hours: on the referee calendar &rarr;
   <a class="btn btn-sm btn-outline-primary" href="{% url 'tournament:calendar_referees' slug=tournament.slug %}?referee={{ referee.pk }}">Show on the referee calendar</a></p>
 

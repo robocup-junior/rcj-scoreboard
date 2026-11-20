@@ -98,7 +98,7 @@ class _Api(CapabilityRequiredMixin, View):
                 "away_team",
                 "field",
             )
-            .prefetch_related("match_referees__referee")
+            .prefetch_related("match_referees__referee__person")
             .first()
         )
         if match is None:

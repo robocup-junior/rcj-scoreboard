@@ -13,6 +13,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
 from django.urls import reverse
 
+from core.models import Person
 from core.referee_import import COLUMNS, LEGACY_POSITION_WARNING
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
 from soccer.models import Match, Referee, RefereeAvailability
@@ -102,8 +103,8 @@ def test_upload_preview_and_confirm_creates(host_client, tournament, league, vis
     response = _confirm(host_client, tournament)
     assert response.redirect_chain == [(_url("referee_list", tournament), 302)]
     assert "Import complete: 2 created, 0 overwritten." in _flash(response)
-    mia = Referee.objects.get(tournament=tournament, first_name="Mia")
-    assert (mia.last_name, mia.active, mia.experience_level) == ("Schulz", True, 2)
+    mia = Referee.objects.get(tournament=tournament, person__first_name="Mia")
+    assert (mia.person.last_name, mia.active, mia.experience_level) == ("Schulz", True, 2)
     assert set(mia.league_eligibilities.values_list("league__abbrev", flat=True)) == {"IR", "VIS"}
     tz = zoneinfo.ZoneInfo(tournament.timezone)
     assert [
@@ -111,7 +112,7 @@ def test_upload_preview_and_confirm_creates(host_client, tournament, league, vis
         for a in mia.availability.order_by("starts_at")
     ] == [("09:00", "12:00"), ("13:00", "17:00")]
     assert list(mia.conflicts.values_list("team_id", flat=True)) == [team.pk]
-    assert Referee.objects.filter(tournament=tournament, first_name="Tim").exists()
+    assert Referee.objects.filter(tournament=tournament, person__first_name="Tim").exists()
     assert _stash_key(tournament) not in host_client.session
 
 
@@ -123,7 +124,7 @@ def test_json_upload_creates(host_client, tournament, league):
     )
     assert b"1 new" in response.content
     _confirm(host_client, tournament)
-    mia = Referee.objects.get(tournament=tournament, first_name="Mia")
+    mia = Referee.objects.get(tournament=tournament, person__first_name="Mia")
     assert list(mia.league_eligibilities.values_list("league__abbrev", flat=True)) == ["IR"]
 
 
@@ -160,9 +161,9 @@ def test_errors_block_confirm(host_client, tournament, league):
 def _existing_mia(tournament, league, vis):
     mia = RefereeFactory(
         tournament=tournament,
-        first_name="Mia",
-        last_name="Schulz",
-        notes="keep me",
+        person__first_name="Mia",
+        person__last_name="Schulz",
+        person__notes="keep me",
         experience_level=4,
     )
     RefereeLeagueEligibilityFactory(referee=mia, league=league)
@@ -196,7 +197,8 @@ def test_overwrite_requires_tick(host_client, tournament, league, vis):
     response = _confirm(host_client, tournament, confirm_overwrite="on")
     assert "Import complete: 0 created, 1 overwritten." in _flash(response)
     mia.refresh_from_db()
-    assert (mia.experience_level, mia.notes) == (3, "keep me")
+    mia.person.refresh_from_db()
+    assert (mia.experience_level, mia.person.notes) == (3, "keep me")
     assert list(mia.league_eligibilities.values_list("league__abbrev", flat=True)) == ["IR"]
     assert mia.conflicts.count() == 0
     tz = zoneinfo.ZoneInfo(tournament.timezone)
@@ -222,14 +224,15 @@ def test_overwrite_tick_script_runs_after_the_import_button(host_client, tournam
 
 def test_overwrite_keeps_user_link_and_absent_columns(host_client, tournament, league, vis):
     mia = _existing_mia(tournament, league, vis)
-    mia.user = UserFactory()
-    mia.save()
+    mia.person.user = UserFactory()
+    mia.person.save()
     # Only names + experience: leagues, windows and conflicts are not in the file.
     _upload(host_client, tournament, "Mia,Schulz,2", header="first_name,last_name,experience")
     _confirm(host_client, tournament, confirm_overwrite="on")
     mia.refresh_from_db()
     assert mia.experience_level == 2
-    assert mia.user is not None
+    mia.person.refresh_from_db()
+    assert mia.person.user is not None
     assert mia.league_eligibilities.count() == 2
     assert mia.availability.count() == 1
     assert mia.conflicts.count() == 1
@@ -264,7 +267,9 @@ def test_hand_edits_to_absent_columns_survive_confirm(host_client, tournament, l
 
 
 def test_assignment_conflict_detected_at_confirm(host_client, tournament, league, stage):
-    mia = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
+    mia = RefereeFactory(
+        tournament=tournament, person__first_name="Mia", person__last_name="Schulz"
+    )
     day = _day(tournament)
     _upload(host_client, tournament, f'Mia,Schulz,yes,,IR,"{day} 09:00-12:00",')
     assert host_client.session[_stash_key(tournament)]["summary"]["update"] == 1
@@ -285,7 +290,9 @@ def test_assignment_conflict_detected_at_confirm(host_client, tournament, league
 
 
 def _conflict_setup(host_client, tournament, stage, *, played=False):
-    mia = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
+    mia = RefereeFactory(
+        tournament=tournament, person__first_name="Mia", person__last_name="Schulz"
+    )
     day = _day(tournament)
     start = datetime.datetime.combine(
         tournament.start_date, datetime.time(10, 0), tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
@@ -400,7 +407,7 @@ def test_needs_referees_manage(client_as, tournament):
 def test_import_is_audited(host_client, tournament, league):
     _upload(host_client, tournament, "Mia,Schulz,,,IR,,")
     _confirm(host_client, tournament)
-    mia = Referee.objects.get(tournament=tournament, first_name="Mia")
+    mia = Referee.objects.get(tournament=tournament, person__first_name="Mia")
     entries = LogEntry.objects.get_for_object(mia)
     assert entries.filter(action=LogEntry.Action.CREATE).exists()
     assert all(e.additional_data["tournament_id"] == tournament.pk for e in entries)
@@ -539,7 +546,9 @@ def test_resubmitting_a_confirmed_import_is_not_an_error(host_client, tournament
 def test_preexisting_assignment_problem_does_not_block_confirm(host_client, tournament, stage):
     from soccer.assignments import assign_referee
 
-    mia = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
+    mia = RefereeFactory(
+        tournament=tournament, person__first_name="Mia", person__last_name="Schulz"
+    )
     start = datetime.datetime.combine(
         tournament.start_date, datetime.time(14, 0), tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
     )
@@ -591,7 +600,7 @@ def test_reimport_with_one_window_changed_logs_only_that_window(host_client, tou
     TeamFactory(league=league, name="Robonauts")
     _upload(host_client, tournament, *_ten_referee_file(tournament))
     _confirm(host_client, tournament)
-    ref9 = Referee.objects.get(tournament=tournament, first_name="Ref9")
+    ref9 = Referee.objects.get(tournament=tournament, person__first_name="Ref9")
     kept = set(ref9.availability.values_list("pk", flat=True))
 
     before = LogEntry.objects.order_by("-pk").values_list("pk", flat=True).first()
@@ -613,7 +622,12 @@ def test_reimport_with_one_window_changed_logs_only_that_window(host_client, tou
 
 
 def test_overwrite_box_shows_active_and_experience_changes(host_client, tournament):
-    RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz", experience_level=3)
+    RefereeFactory(
+        tournament=tournament,
+        person__first_name="Mia",
+        person__last_name="Schulz",
+        experience_level=3,
+    )
     response = _upload(
         host_client, tournament, "Mia,Schulz,no,", header="first_name,last_name,active,experience"
     )
@@ -634,13 +648,15 @@ def test_confirm_from_an_older_preview_is_refused(host_client, tournament, leagu
 
     response = _confirm(host_client, tournament)
     assert "Import complete: 1 created, 0 overwritten." in _flash(response)
-    assert list(Referee.objects.values_list("first_name", flat=True)) == ["Sophie"]
+    assert list(Referee.objects.values_list("person__first_name", flat=True)) == ["Sophie"]
 
 
 def test_duplicate_stored_windows_count_as_a_change(host_client, tournament, league):
     tz = zoneinfo.ZoneInfo(tournament.timezone)
     start = datetime.datetime.combine(tournament.start_date, datetime.time(9), tzinfo=tz)
-    mia = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
+    mia = RefereeFactory(
+        tournament=tournament, person__first_name="Mia", person__last_name="Schulz"
+    )
     RefereeLeagueEligibilityFactory(referee=mia, league=league)
     for _ in range(2):  # the same window entered twice by hand
         RefereeAvailability.objects.create(
@@ -678,13 +694,14 @@ def _berlin(tournament):
 def _state(referee):
     """Everything an import may touch on one referee, as plain values."""
     referee.refresh_from_db()
+    referee.person.refresh_from_db()
     return (
-        referee.first_name,
-        referee.last_name,
+        referee.person.first_name,
+        referee.person.last_name,
         referee.active,
         referee.experience_level,
         referee.past_events,
-        referee.notes,
+        referee.person.notes,
         sorted(referee.league_eligibilities.values_list("pk", "league_id")),
         sorted(referee.availability.values_list("pk", "starts_at", "ends_at")),
         sorted(referee.conflicts.values_list("pk", "team_id")),
@@ -694,13 +711,19 @@ def _state(referee):
 def test_overwrite_changes_only_the_confirmed_referee(host_client, tournament, league, vis):
     mia = _existing_mia(tournament, league, vis)
     tim = RefereeFactory(
-        tournament=tournament, first_name="Tim", last_name="Roth", experience_level=2
+        tournament=tournament,
+        person__first_name="Tim",
+        person__last_name="Roth",
+        experience_level=2,
     )
     RefereeLeagueEligibilityFactory(referee=tim, league=league)
     RefereeAvailabilityFactory(referee=tim)
     RefereeTeamConflictFactory(referee=tim, team=TeamFactory(league=league, name="Robonauts"))
     ana = RefereeFactory(
-        tournament=tournament, first_name="Ana", last_name="Lang", experience_level=4
+        tournament=tournament,
+        person__first_name="Ana",
+        person__last_name="Lang",
+        experience_level=4,
     )
     RefereeLeagueEligibilityFactory(referee=ana, league=league)
     tim_before, ana_before = _state(tim), _state(ana)
@@ -721,7 +744,8 @@ def test_overwrite_changes_only_the_confirmed_referee(host_client, tournament, l
     assert _state(tim) == tim_before
     assert _state(ana) == ana_before
     mia.refresh_from_db()
-    assert (mia.active, mia.experience_level, mia.notes) == (False, 3, "keep me")
+    mia.person.refresh_from_db()
+    assert (mia.active, mia.experience_level, mia.person.notes) == (False, 3, "keep me")
     # Child rows log as "<referee> ...", so this also covers Tim's and Ana's windows etc.
     logged = [e.object_repr for e in _logged_since(before)]
     assert logged
@@ -777,7 +801,7 @@ def test_windows_are_stored_as_the_tournaments_local_time(host_client, tournamen
     assert "2027-03-03 09:00-17:00" in response.content.decode()
     _confirm(host_client, tournament)
 
-    mia = Referee.objects.get(tournament=tournament, first_name="Mia")
+    mia = Referee.objects.get(tournament=tournament, person__first_name="Mia")
     utc = datetime.UTC
     assert list(mia.availability.order_by("starts_at").values_list("starts_at", "ends_at")) == [
         (
@@ -804,7 +828,10 @@ def test_every_written_row_is_logged_once_with_the_host_as_actor(
     TeamFactory(league=league, name="Robonauts")
     TeamFactory(league=vis, name="Seekers")
     eva = RefereeFactory(
-        tournament=tournament, first_name="Eva", last_name="Berg", experience_level=2
+        tournament=tournament,
+        person__first_name="Eva",
+        person__last_name="Berg",
+        experience_level=2,
     )
     RefereeLeagueEligibilityFactory(referee=eva, league=league)
     before = LogEntry.objects.order_by("-pk").values_list("pk", flat=True).first()
@@ -828,6 +855,7 @@ def test_every_written_row_is_logged_once_with_the_host_as_actor(
         counts[key] = counts.get(key, 0) + 1
     create, update = LogEntry.Action.CREATE, LogEntry.Action.UPDATE
     assert counts == {
+        ("person", create): 2,
         ("referee", create): 2,
         ("referee", update): 1,
         ("refereeleagueeligibility", create): 2,
@@ -872,11 +900,16 @@ def test_confirm_by_a_caller_without_referees_manage_writes_nothing(
         client = client_as(role)
         response = client.post(_url("referee_import_confirm", tournament), {"preview_id": "x"})
         assert response.status_code == 403, role
-    assert not Referee.objects.filter(tournament=tournament, first_name="Mia").exists()
+    assert not Referee.objects.filter(tournament=tournament, person__first_name="Mia").exists()
 
 
 def test_preview_shows_active_and_experience_for_every_row(host_client, tournament, league):
-    RefereeFactory(tournament=tournament, first_name="Eva", last_name="Berg", experience_level=2)
+    RefereeFactory(
+        tournament=tournament,
+        person__first_name="Eva",
+        person__last_name="Berg",
+        experience_level=2,
+    )
     response = _upload(
         host_client,
         tournament,
@@ -957,7 +990,7 @@ def test_overlapping_windows_warn_and_import_as_written(host_client, tournament,
     assert stash["summary"]["error"] == 0
 
     assert "Import complete: 2 created" in _flash(_confirm(host_client, tournament))[0]
-    mia = Referee.objects.get(tournament=tournament, first_name="Mia")
+    mia = Referee.objects.get(tournament=tournament, person__first_name="Mia")
     tz = zoneinfo.ZoneInfo(tournament.timezone)
     assert [
         (a.starts_at.astimezone(tz).strftime("%H:%M"), a.ends_at.astimezone(tz).strftime("%H:%M"))
@@ -966,7 +999,7 @@ def test_overlapping_windows_warn_and_import_as_written(host_client, tournament,
 
 
 def test_warnings_survive_the_missing_tick_rerender(host_client, tournament, league):
-    RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
+    RefereeFactory(tournament=tournament, person__first_name="Mia", person__last_name="Schulz")
     day = tournament.start_date.isoformat()
     _upload(host_client, tournament, f'Mia,Schulz,no,,IR,"{day} 09:00-12:00; {day} 12:00-14:00",')
     response = _confirm(host_client, tournament)  # no tick
@@ -992,8 +1025,8 @@ def test_experience_and_past_events_import_round_trip(host_client, tournament, l
         header="first_name,last_name,experience,past_events",
     )
     _confirm(host_client, tournament)
-    mia = Referee.objects.get(tournament=tournament, first_name="Mia")
-    tim = Referee.objects.get(tournament=tournament, first_name="Tim")
+    mia = Referee.objects.get(tournament=tournament, person__first_name="Mia")
+    tim = Referee.objects.get(tournament=tournament, person__first_name="Tim")
     assert (mia.experience_level, mia.past_events) == (Decimal("2.5"), 4)
     assert (tim.experience_level, tim.past_events) == (None, None)
 
@@ -1028,7 +1061,7 @@ def test_position_column_warns_on_the_preview_and_is_ignored(host_client, tourna
     assert response.status_code == 200
     assert LEGACY_POSITION_WARNING in response.content.decode()
     _confirm(host_client, tournament)
-    mia = Referee.objects.get(tournament=tournament, first_name="Mia")
+    mia = Referee.objects.get(tournament=tournament, person__first_name="Mia")
     assert mia.experience_level is None
 
 
@@ -1052,7 +1085,10 @@ def test_notify_consent_yes_records_a_csv_consent_for_a_referee_with_a_login_ema
     from core.models import NotificationOptIn
 
     mia = RefereeFactory(
-        tournament=tournament, first_name="Mia", last_name="Schulz", login_email="mia@example.test"
+        tournament=tournament,
+        person__first_name="Mia",
+        person__last_name="Schulz",
+        person__email="mia@example.test",
     )
     response = _consent_upload(host_client, tournament, "Mia,Schulz,yes")
     assert "schedule emails" in response.content.decode()
@@ -1066,7 +1102,7 @@ def test_notify_consent_yes_records_a_csv_consent_for_a_referee_with_a_login_ema
 def test_notify_consent_without_a_login_email_warns_and_records_nothing(host_client, tournament):
     from core.models import NotificationOptIn
 
-    RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
+    RefereeFactory(tournament=tournament, person__first_name="Mia", person__last_name="Schulz")
     response = _consent_upload(host_client, tournament, "Mia,Schulz,yes", "New,Person,yes")
     assert response.content.decode().count("has no sign-in email") == 2
     _confirm(host_client, tournament, confirm_overwrite="on")
@@ -1077,7 +1113,10 @@ def test_notify_consent_no_or_blank_changes_nothing_and_junk_is_an_error(host_cl
     from core.models import NotificationOptIn
 
     RefereeFactory(
-        tournament=tournament, first_name="Mia", last_name="Schulz", login_email="mia@example.test"
+        tournament=tournament,
+        person__first_name="Mia",
+        person__last_name="Schulz",
+        person__email="mia@example.test",
     )
     response = _consent_upload(host_client, tournament, "Mia,Schulz,no", "Tim,Roth,maybe")
     assert "Not a yes/no value" in response.content.decode()
@@ -1112,18 +1151,21 @@ def test_login_email_column_sets_the_login_email_and_notify_consent_applies_to_n
     )
     assert response.status_code == 200 and "Not an email" not in response.content.decode()
     _confirm(host_client, tournament)
-    mia = Referee.objects.get(first_name="Mia")
-    assert mia.login_email == "mia@example.test" and mia.user == account
-    tim = Referee.objects.get(first_name="Tim")
-    assert tim.login_email == "tim@example.test" and tim.user is None
-    assert Referee.objects.get(first_name="Eva").login_email == ""
+    mia = Person.objects.get(first_name="Mia")
+    assert mia.email == "mia@example.test" and mia.user == account
+    tim = Person.objects.get(first_name="Tim")
+    assert tim.email == "tim@example.test" and tim.user is None
+    assert Person.objects.get(first_name="Eva").email == ""
     row = NotificationOptIn.objects.get()
     assert row.email == "mia@example.test" and row.source == "host" and row.recorded_by
 
 
 def test_login_email_is_validated_and_unique(host_client, tournament):
     RefereeFactory(
-        tournament=tournament, first_name="Old", last_name="Ref", login_email="x@example.test"
+        tournament=tournament,
+        person__first_name="Old",
+        person__last_name="Ref",
+        person__email="x@example.test",
     )
     response = _login_upload(
         host_client,
@@ -1143,21 +1185,24 @@ def test_login_email_overwrite_shows_the_change_and_blank_clears_but_absent_keep
     host_client, tournament
 ):
     mia = RefereeFactory(
-        tournament=tournament, first_name="Mia", last_name="Schulz", login_email="old@example.test"
+        tournament=tournament,
+        person__first_name="Mia",
+        person__last_name="Schulz",
+        person__email="old@example.test",
     )
     response = _login_upload(host_client, tournament, "Mia,Schulz,new@example.test,")
     assert "old@example.test → new@example.test" in response.content.decode()
     _confirm(host_client, tournament, confirm_overwrite="on")
-    mia.refresh_from_db()
-    assert mia.login_email == "new@example.test"
+    mia.person.refresh_from_db()
+    assert mia.person.email == "new@example.test"
     _upload(host_client, tournament, "Mia,Schulz,yes", header="first_name,last_name,active")
     _confirm(host_client, tournament, confirm_overwrite="on")
-    mia.refresh_from_db()
-    assert mia.login_email == "new@example.test"
+    mia.person.refresh_from_db()
+    assert mia.person.email == "new@example.test"
     _login_upload(host_client, tournament, "Mia,Schulz,,")
     _confirm(host_client, tournament, confirm_overwrite="on")
-    mia.refresh_from_db()
-    assert mia.login_email == "" and mia.user is None
+    mia.person.refresh_from_db()
+    assert mia.person.email == "" and mia.person.user is None
 
 
 # --- V2-5: a re-import never re-activates an opt-out --------------------------------------
@@ -1169,7 +1214,10 @@ def test_a_csv_yes_never_reactivates_an_address_that_opted_out(host_client, tour
     from core.models import NotificationOptIn, OutboundEmail
 
     RefereeFactory(
-        tournament=tournament, first_name="Mia", last_name="Schulz", login_email="mia@example.test"
+        tournament=tournament,
+        person__first_name="Mia",
+        person__last_name="Schulz",
+        person__email="mia@example.test",
     )
     optin = NotificationOptIn.objects.create(
         tournament=tournament,
@@ -1192,39 +1240,42 @@ def test_blank_login_email_keeps_a_linked_account_without_the_unlink_tick(host_c
     account = UserFactory(email="mia@example.test")
     mia = RefereeFactory(
         tournament=tournament,
-        first_name="Mia",
-        last_name="Schulz",
-        login_email="mia@example.test",
-        user=account,
+        person__first_name="Mia",
+        person__last_name="Schulz",
+        person__email="mia@example.test",
+        person__user=account,
     )
     response = _login_upload(host_client, tournament, "Mia,Schulz,,")
     assert "would be unlinked" in response.content.decode()
     _confirm(host_client, tournament, confirm_overwrite="on")
-    mia.refresh_from_db()
-    assert mia.user == account and mia.login_email == "mia@example.test"
+    mia.person.refresh_from_db()
+    assert mia.person.user == account and mia.person.email == "mia@example.test"
 
 
 def test_the_unlink_tick_unlinks_the_account(host_client, tournament):
     account = UserFactory(email="mia@example.test")
     mia = RefereeFactory(
         tournament=tournament,
-        first_name="Mia",
-        last_name="Schulz",
-        login_email="mia@example.test",
-        user=account,
+        person__first_name="Mia",
+        person__last_name="Schulz",
+        person__email="mia@example.test",
+        person__user=account,
     )
     _login_upload(host_client, tournament, "Mia,Schulz,,")
     _confirm(host_client, tournament, confirm_overwrite="on", confirm_unlink="on")
-    mia.refresh_from_db()
-    assert mia.user is None and mia.login_email == ""
+    mia.person.refresh_from_db()
+    assert mia.person.user is None and mia.person.email == ""
 
 
 def test_a_blank_cell_for_an_unlinked_referee_needs_no_tick(host_client, tournament):
     mia = RefereeFactory(
-        tournament=tournament, first_name="Mia", last_name="Schulz", login_email="old@example.test"
+        tournament=tournament,
+        person__first_name="Mia",
+        person__last_name="Schulz",
+        person__email="old@example.test",
     )
     response = _login_upload(host_client, tournament, "Mia,Schulz,,")
     assert "would be unlinked" not in response.content.decode()
     _confirm(host_client, tournament, confirm_overwrite="on")
-    mia.refresh_from_db()
-    assert mia.login_email == ""
+    mia.person.refresh_from_db()
+    assert mia.person.email == ""

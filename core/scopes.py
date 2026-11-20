@@ -237,5 +237,5 @@ def is_linked_referee(user, slug: str) -> bool:
 
     cache = user.__dict__.setdefault("_linked_referee", {})
     if slug not in cache:
-        cache[slug] = Referee.objects.filter(tournament__slug=slug, user=user).exists()
+        cache[slug] = Referee.objects.filter(tournament__slug=slug, person__user=user).exists()
     return cache[slug]

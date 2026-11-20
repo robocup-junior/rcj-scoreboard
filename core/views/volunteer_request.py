@@ -121,7 +121,7 @@ class VolunteerRequestView(LoginRequiredVisibleMixin, FormView):
         status = person.status if person is not None else None
         # Approved after applying: a person a host added never applied, so has no request.
         applied_and_approved = status == Person.Status.APPROVED and person.applied_at is not None
-        if tournament.referees.filter(user=self.request.user).exists():
+        if tournament.referees.filter(person__user=self.request.user).exists():
             if applied_and_approved:
                 return self._render(volunteer_request=person)
             messages.info(self.request, f"You are already a referee in {tournament.name}.")
@@ -253,10 +253,10 @@ def approve(person, *, decided_by, disciplines=()) -> None:
 
 def approve_without_decider(
     request, link, first_name, last_name, can, wanted, *, referee=True
-) -> None:
+) -> Person:
     """A join link marked auto-approve (R16): record the application approved and give the link's
     preset roles, with nobody deciding. The host who set the link up chose this, and is shown as
-    the granter."""
+    the granter. Returns their person."""
     tournament, user = link.tournament, request.user
     person = record_application(
         tournament,
@@ -270,12 +270,12 @@ def approve_without_decider(
     approve(person, decided_by=None, disciplines=link.join_disciplines)
     grant_default_roles(
         request,
-        tournament,
-        user,
+        person,
         granted_by=link.created_by,
         reason=f"joined through the auto-approve join link {link.label!r}",
         roles=list(link.roles.all()),
     )
+    return person
 
 
 def _notify_requester(person, *, level, text, subject, body):
@@ -361,7 +361,7 @@ class VolunteerRequestDecideView(_VolunteerRequestDeciderMixin, View):
                 f"Accepted {req.full_name}: now a volunteer"
                 + (" and a referee." if req.wants_referee else "."),
             )
-        elif req.wants_referee and self.tournament.referees.filter(user=req.user).exists():
+        elif req.wants_referee and self.tournament.referees.filter(person=req).exists():
             # They joined another way while it waited; "declined" would tell a referee otherwise.
             messages.info(
                 request,
@@ -383,20 +383,12 @@ class VolunteerRequestDecideView(_VolunteerRequestDeciderMixin, View):
     def _enlist(self, req):
         """Make the requester a referee, unless they became one meanwhile (e.g. the join link)."""
         tournament = self.tournament
-        if not tournament.referees.filter(user=req.user).exists():
+        if not tournament.referees.filter(person=req).exists():
             try:
                 with transaction.atomic():
                     # Every refereeing wish is a league they want (the ranks do not say "can only").
                     leagues = req.wish_leagues(REFEREE_WISH)
-                    enlist_referee(
-                        tournament,
-                        req.user,
-                        first_name=req.first_name,
-                        last_name=req.last_name,
-                        leagues=leagues,
-                        wanted=leagues,
-                        actor=self.request.user,
-                    )
+                    enlist_referee(req, leagues=leagues, wanted=leagues, actor=self.request.user)
                 return
             except IntegrityError:
                 pass  # they joined with the join link a moment ago
@@ -408,7 +400,7 @@ class VolunteerRequestDecideView(_VolunteerRequestDeciderMixin, View):
         grant); another volunteer accepting is a peer add, so the tournament's self/peer-added
         setting decides whether the default roles apply at all.
         """
-        tournament, user = self.tournament, req.user
+        tournament = self.tournament
         approve(
             req,
             decided_by=self.request.user,
@@ -428,8 +420,7 @@ class VolunteerRequestDecideView(_VolunteerRequestDeciderMixin, View):
             )
         grant_default_roles(
             self.request,
-            tournament,
-            user,
+            req,
             actor=actor,
             granted_by=actor,
             reason="volunteer request approved",
@@ -464,9 +455,7 @@ class VolunteerRequestDecideView(_VolunteerRequestDeciderMixin, View):
     def _notify_denied(self, req):
         tournament = self.tournament
         body = f"Your request to volunteer at {tournament.name} was declined.\n"
-        already_referee = (
-            not req.wants_referee and tournament.referees.filter(user=req.user).exists()
-        )
+        already_referee = not req.wants_referee and tournament.referees.filter(person=req).exists()
         if tournament.accepts_volunteer_requests and not already_referee:
             # The same offer the volunteer page makes after a decline.
             volunteer_url = self.request.build_absolute_uri(

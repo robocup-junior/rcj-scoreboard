@@ -4,10 +4,11 @@ from django.contrib.auth import get_user_model
 from core import default_roles
 from core.affiliation import OrganizationsField, add_regions_fields, clean_regions_fields
 from core.csv_import import MAX_ROWS
-from core.default_roles import role_ticks, stored_login_roles
+from core.default_roles import may_move_account, role_ticks
 from core.ids import parse_pk
-from core.models import League, Team
+from core.models import League, Person, Team
 from core.notifications import optin
+from core.people import referee_email_holder, set_account, set_status
 from core.widgets import PickList
 from soccer.assignments import (
     conflicted_assignments,
@@ -105,16 +106,28 @@ class UnassignConfirmMixin:
         self.unassign_matches = exc.matches
         self.unassign_affiliation = getattr(exc, "affiliation", False)
         self.unassign_ids = ",".join(str(match.pk) for match in exc.matches)
-        self.unassign_referee_name = f"{exc.referee.first_name} {exc.referee.last_name}"
+        self.unassign_referee_name = exc.referee.person.full_name
         self.unassign_retry = bool(self.data.get(UNASSIGN_STEP_FIELD))
 
 
 class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
-    """A referee plus two proxy fields: ``leagues`` (eligibility rows) and ``email`` (login).
+    """A referee and its person: the person's name, notes and ``email`` (the sign-in email: an
+    existing account is linked at once, otherwise when they first sign in), plus ``leagues``
+    (eligibility rows). A new referee whose email is a person's without a referee here becomes
+    that person's referee.
 
     The view pins ``tournament`` and calls :meth:`sync_eligibility` after save,
     inside its transaction.
     """
+
+    first_name = forms.CharField(max_length=100)
+    last_name = forms.CharField(max_length=100)
+    notes = forms.CharField(
+        required=False,
+        max_length=1000,
+        widget=forms.Textarea(attrs={"rows": 3}),
+        help_text=Person._meta.get_field("notes").help_text,
+    )
 
     leagues = forms.ModelMultipleChoiceField(
         queryset=League.objects.none(),
@@ -168,13 +181,20 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
             "organizations",
             "notes",
         ]
-        widgets = {"notes": forms.Textarea(attrs={"rows": 3})}
 
     def __init__(self, *args, tournament, recorded_by=None, **kwargs):
         super().__init__(*args, **kwargs)
         self._tournament = tournament
         self.recorded_by = recorded_by
         self._linked_user = None
+        self._match = None
+        person = self.instance.person if self.instance.person_id else None
+        self.email_before = ""
+        if person is not None:
+            self.email_before = person.user.email.lower() if person.user_id else person.email
+            self.initial.update(
+                first_name=person.first_name, last_name=person.last_name, notes=person.notes
+            )
         add_regions_fields(self, self.instance.regions or [])
         self._had_past_events = self.instance.past_events is not None
         if self.instance.pk is not None:
@@ -207,10 +227,8 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
             )
         )
         self.fields["conflict_teams"].initial = sorted(self._conflict_team_ids())
-        if self.instance.user_id is not None:
-            self.fields["email"].initial = self.instance.user.email
-        elif self.instance.login_email:
-            self.fields["email"].initial = self.instance.login_email
+        if self.email_before:
+            self.fields["email"].initial = self.email_before
         self.fields["notify"].initial = bool(
             self.fields["email"].initial
             and optin.has_active_optin(tournament, self.fields["email"].initial)
@@ -235,32 +253,48 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
         return set(self.cleaned_data.get("conflict_teams") or ())
 
     def clean_email(self):
+        """The sign-in email; another person here with it (or its account) is refused, except a
+        person without a referee whom a new referee joins (``_match``)."""
         email = (self.cleaned_data.get("email") or "").strip().lower()
         self._linked_user = None
-        if email:
-            self._linked_user = get_user_model().objects.filter(email__iexact=email).first()
-        if self._linked_user is not None:
-            clash = (
-                Referee.objects.filter(tournament=self._tournament, user=self._linked_user)
-                .exclude(pk=self.instance.pk or 0)
-                .exists()
+        self._match = None
+        if not email:
+            return email
+        if (
+            self.instance.person_id is not None
+            and email != self.email_before
+            and self.recorded_by is not None
+            and not may_move_account(self.recorded_by, self.instance.person)
+        ):
+            raise forms.ValidationError(
+                "This person holds roles you cannot give, so only an organizer can change "
+                "their sign-in email."
             )
-            if clash:
-                raise forms.ValidationError(
-                    "That account is already linked to another referee in this tournament."
-                )
-        if email:
-            other = (
-                Referee.objects.filter(tournament=self._tournament, login_email__iexact=email)
-                .exclude(pk=self.instance.pk or 0)
-                .first()
+        self._linked_user = get_user_model().objects.filter(email__iexact=email).first()
+        kind, other = referee_email_holder(
+            self._tournament,
+            email,
+            self._linked_user,
+            person_id=self.instance.person_id,
+            new=self.instance.person_id is None,
+        )
+        if kind == "referee_account":
+            raise forms.ValidationError(
+                "That account is already linked to another referee in this tournament."
             )
-            if other is not None:
-                raise forms.ValidationError(
-                    "That sign-in email is already set on another referee in this "
-                    "tournament (%(name)s). Only one referee can use it.",
-                    params={"name": f"{other.first_name} {other.last_name}"},
-                )
+        if kind == "referee_email":
+            raise forms.ValidationError(
+                "That sign-in email is already set on another referee in this "
+                "tournament (%(name)s). Only one referee can use it.",
+                params={"name": other.full_name},
+            )
+        if kind == "person":
+            raise forms.ValidationError(
+                "Another person in this tournament already uses that email or its sign-in "
+                "account (%(name)s).",
+                params={"name": other.full_name},
+            )
+        self._match = other  # "join", or nobody
         return email
 
     def _clean_notify(self, cleaned):
@@ -311,22 +345,28 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
 
     @property
     def role_ticks(self):
-        """The tick list for the template: the stored choice, the posted one, or the default."""
+        """The tick list for the template: the posted choice, the person's permission roles, or
+        the default."""
         if self.is_bound and self.roles_shown:
             ticked = self.data.getlist("grant_roles")
         else:
-            ticked = self.instance.login_roles  # None: the tournament's default roles
+            held = (
+                list(
+                    self.instance.person.assignments.exclude(role__permission="").values_list(
+                        "role__permission", flat=True
+                    )
+                )
+                if self.instance.person_id
+                else []
+            )
+            ticked = held or None  # None: the tournament's default roles
         return role_ticks(self._tournament, self.recorded_by, ticked=ticked)
 
-    def _stored_login_roles(self, email):
-        """Store explicit login choices or keep the legacy default path."""
-        return stored_login_roles(
-            self.recorded_by,
-            self._tournament,
-            posted=self.data.getlist("grant_roles") if self.roles_shown else None,
-            previous=self.instance.login_roles,
-            email_changed=(self.instance.login_email or "").lower() != email.lower(),
-        )
+    @property
+    def email_set(self) -> bool:
+        """The save gives the person a new sign-in email: the moment the ticked roles are given."""
+        email = self.cleaned_data.get("email") or ""
+        return bool(email) and email != self.email_before
 
     def clean(self):
         cleaned = super().clean()
@@ -371,28 +411,43 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
         self._conflicts_before = (
             conflicted_assignments(referee=self.instance) if self.instance.pk else {}
         )
-        email = self.cleaned_data.get("email", "")
-        stored_roles = self._stored_login_roles(email) if email else None
-        self.instance.login_email = email
-        self.instance.login_roles = stored_roles
-        if not email:
-            self.instance.user = None
-        else:
-            # Never create an account here: an existing one is linked now (re-checked, it
-            # may have signed up since clean() ran); otherwise ``link_referees`` links the
-            # referee at their first login.
-            self.instance.user = (
-                self._linked_user or get_user_model().objects.filter(email__iexact=email).first()
-            )
+        self.instance.tournament = self._tournament
+        self.instance.person = self._save_person()
         if (
-            self.instance.user is not None
+            self.instance.person.user_id is not None
             and not self._had_past_events
             and self.cleaned_data.get("past_events") is None
         ):
             # A blank is filled from our records and the volunteer's ticks; never a number.
-            self.instance.tournament = self._tournament
             self.instance.past_events = counts_for(self.instance).suggested
         return super().save(commit=commit)
+
+    def _save_person(self) -> Person:
+        """Write the person's fields. Never create an account here: an existing one is linked
+        now (looked up again, it may have signed up since clean() ran); otherwise
+        ``core.people.link_people`` links the person at their first sign-in. A blank email
+        unlinks."""
+        data = self.cleaned_data
+        person = self.instance.person if self.instance.person_id else self._match
+        notes = data.get("notes") or ""
+        if person is None:
+            person = Person(tournament=self._tournament, status=Person.Status.APPROVED)
+        elif self.instance.person_id is None and person.notes:
+            notes = f"{person.notes}\n\n{notes}" if notes else person.notes
+        person.first_name, person.last_name, person.notes = (
+            data["first_name"],
+            data["last_name"],
+            notes,
+        )
+        email = data.get("email") or ""
+        person.email = email
+        account = get_user_model().objects.filter(email__iexact=email).first() if email else None
+        person.save()
+        # The account follows the email; the person's roles stay, their reviewer rows move.
+        set_account(person, account)
+        # An existing referee wins over an old application or a decline.
+        set_status(person, Person.Status.APPROVED, by=self.recorded_by)
+        return person
 
     def sync_conflicts(self, referee):
         """Add the newly ticked teams (no reason) and drop the unticked ones.

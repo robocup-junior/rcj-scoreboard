@@ -29,7 +29,7 @@
       {% include "soccer/_setup_field.html" with field=form.last_name %}
     </div>
     {% include "soccer/_setup_field.html" with field=form.email %}
-    {% include "_role_ticks.html" with ticks=form.role_ticks name="grant_roles" shown_name="grant_roles_shown" idp="referee-role" legend="Roles this person gets when linked" intro="Given when the sign-in e-mail links to an account: now if the account exists, otherwise at their first login. Untick any to leave it out." %}
+    {% include "_role_ticks.html" with ticks=form.role_ticks name="grant_roles" shown_name="grant_roles_shown" idp="referee-role" legend="Roles this person gets" intro="Given when you save a new sign-in e-mail. They take effect once the person signs in with it. Untick any to leave it out." %}
     <div class="setup-choice">
       {{ form.notify|render_with_error_aria }}
       <label for="{{ form.notify.id_for_label }}">Schedule emails</label>

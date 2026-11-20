@@ -24,10 +24,16 @@ def world(client):
     league = LeagueFactory(tournament=tournament)
     other = LeagueFactory(tournament=tournament)
     anna = RefereeFactory(
-        tournament=tournament, first_name="Anna", last_name="Berg", experience_level="4.5"
+        tournament=tournament,
+        person__first_name="Anna",
+        person__last_name="Berg",
+        experience_level="4.5",
     )
     jonas = RefereeFactory(
-        tournament=tournament, first_name="Jonas", last_name="Mayer", experience_level="1.0"
+        tournament=tournament,
+        person__first_name="Jonas",
+        person__last_name="Mayer",
+        experience_level="1.0",
     )
     tz = ZoneInfo(tournament.timezone)
     start = dt.datetime.combine(tournament.start_date, dt.time(8), tzinfo=tz)

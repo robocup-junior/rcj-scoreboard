@@ -48,7 +48,7 @@ def tour(public_tournament):
 
 @pytest.fixture
 def referee(tour):
-    return RefereeFactory(tournament=tour, first_name="Ada", last_name="Lovelace")
+    return RefereeFactory(tournament=tour, person__first_name="Ada", person__last_name="Lovelace")
 
 
 @pytest.fixture
@@ -103,7 +103,7 @@ def test_create_saves_referee_with_eligibility(host_client, tour, next_value):
     if next_value:
         data["next"] = next_value
     response = host_client.post(_url("referee_create", tour), data)
-    referee = Referee.objects.get(tournament=tour, last_name="Lovelace")
+    referee = Referee.objects.get(tournament=tour, person__last_name="Lovelace")
     assert set(referee.league_eligibilities.values_list("league_id", flat=True)) == {ir.pk, vis.pk}
     detail = _url("referee_detail", tour, pk=referee.pk)
     assert response.status_code == 302
@@ -117,7 +117,7 @@ def test_create_saves_referee_with_eligibility(host_client, tour, next_value):
 def test_edit_renames_syncs_eligibility_and_carries_next(host_client, tour):
     ir = LeagueFactory(tournament=tour, abbrev="IR")
     vis = LeagueFactory(tournament=tour, abbrev="VIS")
-    referee = RefereeFactory(tournament=tour, first_name="Old")
+    referee = RefereeFactory(tournament=tour, person__first_name="Old")
     RefereeLeagueEligibilityFactory(referee=referee, league=ir)
     RefereeLeagueEligibilityFactory(referee=referee, league=vis)
     response = host_client.post(
@@ -133,8 +133,8 @@ def test_edit_renames_syncs_eligibility_and_carries_next(host_client, tour):
     assert response.status_code == 302
     assert response.url.startswith(_url("referee_detail", tour, pk=referee.pk))
     assert BACK_ENCODED in response.url
-    referee.refresh_from_db()
-    assert referee.first_name == "New"
+    referee.person.refresh_from_db()
+    assert referee.person.first_name == "New"
     assert list(referee.league_eligibilities.values_list("league_id", flat=True)) == [ir.pk]
 
 
@@ -159,8 +159,8 @@ def test_detail_for_host_shows_notes_and_points_hours_to_the_referee_calendar(
     host_client, tour, window
 ):
     referee = window.referee
-    referee.notes = "SECRET-internal-note"
-    referee.save()
+    referee.person.notes = "SECRET-internal-note"
+    referee.person.save()
     response = host_client.get(_url("referee_detail", tour, pk=referee.pk))
     assert b"SECRET-internal-note" in response.content
     assert b"Show on the referee calendar" in response.content
@@ -175,8 +175,8 @@ def test_detail_for_anon_hides_notes_and_shows_eligibility(client, tour, referee
     RefereeLeagueEligibilityFactory(
         referee=referee, league=LeagueFactory(tournament=tour, abbrev="IR")
     )
-    referee.notes = "SECRET-internal-note"
-    referee.save()
+    referee.person.notes = "SECRET-internal-note"
+    referee.person.save()
     response = client.get(_url("referee_detail", tour, pk=referee.pk))
     assert response.status_code == 200
     assert b"<code>IR</code>" in response.content
@@ -196,8 +196,8 @@ def test_list_links_carry_next(host_client, tour, referee):
 
 
 def test_list_orders_most_experienced_first_and_unrated_last(host_client, tour):
-    RefereeFactory(tournament=tour, experience_level=None, last_name="Zzz")
-    RefereeFactory(tournament=tour, experience_level="2.5", last_name="Aaa")
+    RefereeFactory(tournament=tour, experience_level=None, person__last_name="Zzz")
+    RefereeFactory(tournament=tour, experience_level="2.5", person__last_name="Aaa")
     html = host_client.get(_url("referee_list", tour)).content
     assert html.index(b"Aaa") < html.index(b"Zzz")
 
@@ -205,7 +205,11 @@ def test_list_orders_most_experienced_first_and_unrated_last(host_client, tour):
 @pytest.fixture
 def rated(tour):
     return RefereeFactory(
-        tournament=tour, first_name="Rae", last_name="Rated", experience_level="2.5", past_events=7
+        tournament=tour,
+        person__first_name="Rae",
+        person__last_name="Rated",
+        experience_level="2.5",
+        past_events=7,
     )
 
 
@@ -223,8 +227,8 @@ def test_experience_is_staff_only_on_list_and_detail(client_for, tour, rated, wh
 
 
 def test_list_order_does_not_reveal_experience_to_non_managers(client_for, tour):
-    RefereeFactory(tournament=tour, experience_level="4.0", last_name="Zzz")
-    RefereeFactory(tournament=tour, experience_level=None, last_name="Aaa")
+    RefereeFactory(tournament=tour, experience_level="4.0", person__last_name="Zzz")
+    RefereeFactory(tournament=tour, experience_level=None, person__last_name="Aaa")
     html = client_for("anon").get(_url("referee_list", tour)).content
     assert html.index(b"Aaa") < html.index(b"Zzz")
 
@@ -282,9 +286,9 @@ def test_availability_follows_the_referee_manage_cap(client, tour, referee, wind
 def test_referee_sees_own_availability(client, tour, referee, window):
     from core.tests.factories import UserFactory
 
-    referee.user = UserFactory()
-    referee.save(update_fields=["user"])
-    client.force_login(referee.user)
+    referee.person.user = UserFactory()
+    referee.person.save(update_fields=["user"])
+    client.force_login(referee.person.user)
     assert (
         "Show on the referee calendar"
         in client.get(_url("referee_detail", tour, pk=referee.pk)).content.decode()
@@ -297,7 +301,7 @@ def test_referee_create_needs_no_time_and_stores_none(host_client, tournament):
         {"first_name": "New", "last_name": "Referee", "active": "on"},
     )
     assert response.status_code == 302
-    assert not tournament.referees.get(first_name="New").availability.exists()
+    assert not tournament.referees.get(person__first_name="New").availability.exists()
 
 
 def test_the_edit_url_forwards_to_the_one_page_and_keeps_next(host_client, tour, referee):
@@ -322,8 +326,8 @@ def test_the_one_page_saves_on_post(host_client, tour, referee):
         {"first_name": "Renamed", "last_name": "Person", "active": "on"},
     )
     assert response.status_code == 302
-    referee.refresh_from_db()
-    assert referee.first_name == "Renamed"
+    referee.person.refresh_from_db()
+    assert referee.person.first_name == "Renamed"
 
 
 @pytest.mark.parametrize("who", ["anon", "viewer", "scorer"])
@@ -339,4 +343,5 @@ def test_without_the_capability_the_page_is_read_only(client_for, tour, referee,
     )
     assert response.status_code in (302, 403, 404)  # never a save
     referee.refresh_from_db()
-    assert referee.first_name != "X"
+    referee.person.refresh_from_db()
+    assert referee.person.first_name != "X"

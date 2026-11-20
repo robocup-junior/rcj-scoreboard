@@ -161,7 +161,7 @@ def _add_reviewer_rows(user, tournament):
 def _link_referee(user, tournament, match):
     from soccer.tests.factories import MatchRefereeFactory, RefereeFactory
 
-    referee = RefereeFactory(tournament=tournament, user=user)
+    referee = RefereeFactory(tournament=tournament, person__user=user)
     if match is not None:
         MatchRefereeFactory(match=match, referee=referee)
 

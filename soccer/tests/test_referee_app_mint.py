@@ -134,9 +134,14 @@ def test_minting_a_link_is_audited_without_the_secret(scorer_client, scorer, mat
 
 
 def _linked_referee(match, user, **kwargs):
+    from core.models import Person
     from soccer.tests.factories import RefereeFactory
 
-    return RefereeFactory(tournament=match.stage.league.tournament, user=user, **kwargs)
+    tournament = match.stage.league.tournament
+    person = Person.objects.filter(tournament=tournament, user=user).first()
+    if person is not None:  # a scorer is a person already
+        return RefereeFactory(tournament=tournament, person=person, **kwargs)
+    return RefereeFactory(tournament=tournament, person__user=user, **kwargs)
 
 
 def test_minting_adds_the_opening_referee_to_the_match(scorer_client, scorer, match):

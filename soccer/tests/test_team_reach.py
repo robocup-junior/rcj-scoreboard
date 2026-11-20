@@ -96,7 +96,7 @@ def test_assigned_referee_does_not_see_it(client, tournament, stage, match):
     match.scheduled_start = now()
     match.save()
     user = UserFactory()
-    referee = RefereeFactory(tournament=tournament, user=user)
+    referee = RefereeFactory(tournament=tournament, person__user=user)
     MatchRefereeFactory(match=match, referee=referee)
     client.force_login(user)
     response = client.get(_pages(tournament, stage, match)["edit"])

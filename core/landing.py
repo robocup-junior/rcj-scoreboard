@@ -30,7 +30,7 @@ def post_login_url(user) -> str:
         .exclude(role__permission__in=REVIEWER_ROLE_KEYS)
         .exists()
         or linked_teams(user).exists()
-        or user.referee_records.exists()
+        or user.person_records.filter(referee__isnull=False).exists()
     ):
         return settings.LOGIN_REDIRECT_URL
     return reverse("documents:my_reviews", kwargs={"slug": next(iter(tournaments))})

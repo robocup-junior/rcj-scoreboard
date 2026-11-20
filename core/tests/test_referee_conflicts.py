@@ -59,7 +59,7 @@ def beta(league):
 
 @pytest.fixture
 def referee(tour):
-    return RefereeFactory(tournament=tour, first_name="Ada", last_name="Lovelace")
+    return RefereeFactory(tournament=tour, person__first_name="Ada", person__last_name="Lovelace")
 
 
 @pytest.fixture
@@ -275,17 +275,17 @@ def test_a_confirm_only_post_links_no_account_and_grants_no_default_roles(
     response = host_client.post(url, data)
 
     assert response.status_code == 200  # asks to confirm the unassignment
-    referee.refresh_from_db()
-    assert referee.user_id is None
+    referee.person.refresh_from_db()
+    assert referee.person.user_id is None
     assert not permission_assignments(tour).filter(person__user__email="ada@example.test").exists()
     assert mail.outbox == []
 
     response = host_client.post(url, {**data, "unassign_step": "1", "unassign_matches": match.pk})
 
     assert response.status_code == 302
-    referee.refresh_from_db()
-    assert referee.user.email == "ada@example.test"
-    assert permission_assignments(tour, referee.user).exists()
+    referee.person.refresh_from_db()
+    assert referee.person.user.email == "ada@example.test"
+    assert permission_assignments(tour, referee.person.user).exists()
 
 
 def test_a_match_assigned_after_the_confirm_page_asks_again(
@@ -527,8 +527,8 @@ def test_referee_edit_locks_the_tournament_before_the_referee(host_client, tour,
             pytest.fail("the edit locked the referee before the tournament")
     thread.join(timeout=10)
     assert results == [302]
-    referee.refresh_from_db()
-    assert referee.first_name == "Edited"
+    referee.person.refresh_from_db()
+    assert referee.person.first_name == "Edited"
     assert _teams(referee) == {"Beta"}
 
 

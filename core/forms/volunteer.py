@@ -25,6 +25,7 @@ from core.people import (
     group_options,
     league_label,
     role_options,
+    set_account,
 )
 from core.roles import ROLES
 from core.widgets import PickList
@@ -367,11 +368,15 @@ class VolunteerForm(_TournamentPinnedForm):
         # account still linked, which needs the link to exist until then.
         self.instance.set_disciplines(self.cleaned_data.get("disciplines") or [])
         self._unlink = not self.cleaned_data.get("link_account")
+        account = None
         if not self._unlink and self.instance.user_id is None:
             # Looked up again: the address may have signed up since clean() ran. A linked
             # volunteer keeps their account, so editing the email never strands its grants.
-            self.instance.user = account_for_email(self.cleaned_data["email"])
-        return super().save(commit=commit)
+            account = account_for_email(self.cleaned_data["email"])
+        saved = super().save(commit=commit)
+        if account is not None and commit:
+            set_account(saved, account)
+        return saved
 
     def sync_related(self, volunteer, *, granted_by) -> list[str]:
         """Write the proxy fields; called inside the view's transaction.
@@ -384,6 +389,5 @@ class VolunteerForm(_TournamentPinnedForm):
             volunteer, data["assigned_roles"], by=granted_by, shown=self._shown
         )
         if self._unlink and volunteer.user_id is not None:
-            volunteer.user = None
-            volunteer.save(update_fields=["user"])
+            set_account(volunteer, None)
         return newly_granted

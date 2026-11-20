@@ -92,7 +92,7 @@ def _reviewer(world):
 
 def _referee(world):
     user = UserFactory()
-    referee = RefereeFactory(tournament=world["tournament"], user=user)
+    referee = RefereeFactory(tournament=world["tournament"], person__user=user)
     MatchRefereeFactory(match=world["match"], referee=referee)
     return user
 

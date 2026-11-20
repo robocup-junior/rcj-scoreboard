@@ -443,7 +443,7 @@ def test_a_referee_assignment_follows_the_snapshot_for_notifications(world):
     from soccer.tests.factories import MatchRefereeFactory, RefereeFactory
 
     m = world.match(1, home_team=world.mine, away_team=world.rival)
-    ref = RefereeFactory(tournament=world.t, login_email="ref@example.test")
+    ref = RefereeFactory(tournament=world.t, person__email="ref@example.test")
     MatchRefereeFactory(match=m, referee=ref)
     publish(world, m)
     resave(m, scheduled_start=at(16))
@@ -582,7 +582,7 @@ def test_a_referees_own_list_reads_the_published_version(world):
 
     m = world.match(1, home_team=world.mine, away_team=world.rival)
     user = UserFactory(email="ref@example.test")
-    ref = RefereeFactory(tournament=world.t, user=user, login_email="ref@example.test")
+    ref = RefereeFactory(tournament=world.t, person__user=user, person__email="ref@example.test")
     MatchRefereeFactory(match=m, referee=ref)
     publish(world, m)
     resave(m, field=world.t5)

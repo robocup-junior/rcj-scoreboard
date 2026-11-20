@@ -398,11 +398,13 @@ def _tournament_url(name, tournament, **kwargs):
 def test_referee_edit_refuses_an_archive_after_dispatch(
     host_client, tournament, archive_after_dispatch
 ):
-    referee = RefereeFactory(tournament=tournament, first_name="Ada", last_name="Lovelace")
+    referee = RefereeFactory(
+        tournament=tournament, person__first_name="Ada", person__last_name="Lovelace"
+    )
     url = _tournament_url("referee_edit", tournament, pk=referee.pk)
     data = {"first_name": "Renamed", "last_name": "Lovelace", "active": "on"}
     _assert_locked_page(host_client.post(url, data))
-    assert Referee.objects.get(pk=referee.pk).first_name == "Ada"
+    assert Referee.objects.get(pk=referee.pk).person.first_name == "Ada"
 
 
 def test_conflict_add_and_remove_refuse_an_archive_after_dispatch(

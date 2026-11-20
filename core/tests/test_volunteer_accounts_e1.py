@@ -136,7 +136,7 @@ def test_only_soccer_links_enlist_referees(client_for, public_t, client):
         {"first_name": "Rex", "last_name": "Rescue"},
     )
     assert response.status_code == 302
-    assert not public_t.referees.filter(user=user).exists()
+    assert not public_t.referees.filter(person__user=user).exists()
 
 
 def test_role_ticks_carry_the_kind_of_league():

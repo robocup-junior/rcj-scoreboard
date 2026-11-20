@@ -69,8 +69,8 @@ class ScheduleView(PublicOrMemberMixin, TemplateView):
             .prefetch_related(
                 Prefetch(
                     "match_referees",
-                    queryset=MatchReferee.objects.select_related("referee").order_by(
-                        ROLE_RANK, "referee__last_name", "referee__first_name"
+                    queryset=MatchReferee.objects.select_related("referee__person").order_by(
+                        ROLE_RANK, "referee__person__last_name", "referee__person__first_name"
                     ),
                 )
             )

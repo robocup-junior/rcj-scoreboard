@@ -41,6 +41,7 @@ from core.models import (
     TournamentMembership,
     default_tiebreak_order,
 )
+from core.models_people import Person
 from core.regions import region_for_country
 from soccer import ranking, standings
 from soccer.catigoal.replay_input import FORMAT
@@ -293,12 +294,12 @@ class Replay:
 
         self.referees = {}
         for spec in self.data["referees"]:
-            ref = Referee.objects.create(
+            person = Person.objects.create(
                 tournament=self.tournament,
                 first_name=spec["first_name"][:100] or "?",
                 last_name=spec["last_name"][:100],
-                active=True,
             )
+            ref = Referee.objects.create(tournament=self.tournament, person=person, active=True)
             self.referees[spec["key"]] = ref
             for abbrev in spec["leagues"]:
                 if abbrev in self.leagues:

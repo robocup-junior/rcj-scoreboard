@@ -117,8 +117,8 @@ def test_referee_pages_show_school_and_region_only_to_referee_managers(
 ):
     referee = RefereeFactory(
         tournament=public_tournament,
-        first_name="Mia",
-        last_name="Schulz",
+        person__first_name="Mia",
+        person__last_name="Schulz",
         organizations=[SCHOOL, OTHER_SCHOOL],
         regions=["slovakia", "japan"],
     )
@@ -305,8 +305,8 @@ def test_referee_import_round_trips_several_organizations_and_regions(host_clien
     row = f'Mia,Schulz,"{SCHOOL}; {OTHER_SCHOOL}; {SCHOOL.lower()}","Slovakia; germany"'
     _ref_upload(host_client, tournament, row, "Tim,Roth,,", header=header)
     _ref_confirm(host_client, tournament)
-    mia = Referee.objects.get(tournament=tournament, first_name="Mia")
-    tim = Referee.objects.get(tournament=tournament, first_name="Tim")
+    mia = Referee.objects.get(tournament=tournament, person__first_name="Mia")
+    tim = Referee.objects.get(tournament=tournament, person__first_name="Tim")
     assert (mia.organizations, mia.regions) == ([SCHOOL, OTHER_SCHOOL], ["slovakia", "germany"])
     assert (tim.organizations, tim.regions) == ([], [])
 
@@ -318,8 +318,8 @@ def test_referee_import_round_trips_several_organizations_and_regions(host_clien
 def test_referee_import_update_shows_before_and_after(host_client, tournament):
     RefereeFactory(
         tournament=tournament,
-        first_name="Mia",
-        last_name="Schulz",
+        person__first_name="Mia",
+        person__last_name="Schulz",
         organizations=[SCHOOL],
         regions=["germany"],
     )
@@ -333,7 +333,7 @@ def test_referee_import_update_shows_before_and_after(host_client, tournament):
     assert f"organizations {SCHOOL} → {SCHOOL}; {OTHER_SCHOOL}" in html
     assert "regions Germany → Japan; Germany" in html
     _ref_confirm(host_client, tournament, confirm_overwrite="on")
-    mia = Referee.objects.get(tournament=tournament, first_name="Mia")
+    mia = Referee.objects.get(tournament=tournament, person__first_name="Mia")
     assert (mia.organizations, mia.regions) == ([SCHOOL, OTHER_SCHOOL], ["japan", "germany"])
     entry = LogEntry.objects.get_for_object(mia).filter(action=LogEntry.Action.UPDATE).first()
     assert set(entry.changes) >= {"organizations", "regions"}
@@ -342,8 +342,8 @@ def test_referee_import_update_shows_before_and_after(host_client, tournament):
 def test_referee_import_absent_columns_leave_the_affiliation_alone(host_client, tournament):
     mia = RefereeFactory(
         tournament=tournament,
-        first_name="Mia",
-        last_name="Schulz",
+        person__first_name="Mia",
+        person__last_name="Schulz",
         organizations=[SCHOOL],
         regions=["germany", "austria"],
     )

@@ -26,11 +26,12 @@ from core.archive import TournamentArchived, lock_tournament
 from core.audit import import_context
 from core.crud import FormPageMixin
 from core.csv_safe import csv_safe
-from core.default_roles import chosen_roles, grant_default_roles, role_ticks, stored_login_roles
+from core.default_roles import chosen_roles, grant_default_roles, may_move_account, role_ticks
 from core.forms.referee import RefereeImportUploadForm
 from core.mixins import CapabilityRequiredMixin, archived_response
-from core.models import League, Team
+from core.models import League, Person, Team
 from core.notifications import optin
+from core.people import referee_email_holder, set_account, set_status
 from core.referee_import import (
     COLUMNS,
     assignment_problems,
@@ -164,7 +165,9 @@ def _unlinking_names(tournament, rows, columns) -> list[str]:
         return []
     linked = set(
         Referee.objects.filter(
-            tournament=tournament, pk__in=[r.existing_pk for r in updates], user__isnull=False
+            tournament=tournament,
+            pk__in=[r.existing_pk for r in updates],
+            person__user__isnull=False,
         ).values_list("pk", flat=True)
     )
     return [full_name(r.data) for r in updates if r.existing_pk in linked]
@@ -483,7 +486,7 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
             taken = {
                 normalize_name(f"{first} {last}")
                 for first, last in Referee.objects.filter(tournament=self.tournament).values_list(
-                    "first_name", "last_name"
+                    "person__first_name", "person__last_name"
                 )
             }
             for row in creates:
@@ -498,40 +501,63 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
             referee = referees[row["existing_pk"]] if row["action"] == "update" else None
             if referee is None:
                 referee = Referee(tournament=self.tournament)
-            # An overwrite keeps ``notes`` and ``user``; everything else comes from the file.
+            # An overwrite keeps the person's notes; everything else comes from the file.
             is_new = referee.pk is None
-            fields = {"first_name": data["first_name"], "last_name": data["last_name"]}
+            person = None if is_new else referee.person
+            fields = {}
             # A column the file lacks leaves that field as it is now, not as it was at preview.
             for field in ("active", "experience", "past_events", "organizations", "regions"):
                 if is_new or field in columns:
                     fields[field] = data[field]
             email = data.get("login_email") or ""
             # A blank cell would unlink a linked account: only on the preview's tick.
-            keeps_link = not email and referee.user_id is not None and not confirm_unlink
-            if (
+            keeps_link = (
+                not email and person is not None and person.user_id is not None
+            ) and not confirm_unlink
+            relink = (
                 (is_new or "login_email" in columns)
-                and email != referee_email(referee)
+                and email != (referee_email(referee) if person else "")
                 and not keeps_link
-            ):
-                # Like the referee form: an existing account is linked now, otherwise the
-                # referee is linked at their first login; clearing it unlinks.
-                fields["login_email"] = email
-                # For the login-time grant, when no account exists yet (U007).
-                fields["login_roles"] = (
-                    stored_login_roles(
-                        self.request.user,
-                        self.tournament,
-                        posted=self.posted_roles,
-                        previous=referee.login_roles,
-                        email_changed=True,
+            )
+            account = (
+                get_user_model().objects.filter(email__iexact=email).first()
+                if relink and email
+                else None
+            )
+            if relink and email and person and not may_move_account(self.request.user, person):
+                raise _ImportAborted(
+                    f"{person.full_name} holds roles you cannot give, so only an organizer can "
+                    "change their sign-in email."
+                )
+            if relink and email:
+                kind, other = referee_email_holder(
+                    self.tournament,
+                    email,
+                    account,
+                    person_id=person.pk if person else None,
+                    new=is_new,
+                )
+                if kind == "join":
+                    person = other
+                elif kind:
+                    raise _ImportAborted(
+                        f"{email} was given to someone else here after the preview. "
+                        "Please re-upload."
                     )
-                    if email
-                    else None
-                )
-                fields["user"] = (
-                    get_user_model().objects.filter(email__iexact=email).first() if email else None
-                )
-            before_user = referee.user_id
+            if person is None:
+                person = Person(tournament=self.tournament, status=Person.Status.APPROVED)
+            person.first_name, person.last_name = data["first_name"], data["last_name"]
+            if relink:
+                # Like the referee form: an existing account is linked now, otherwise the
+                # person is linked at their first sign-in; clearing it unlinks.
+                person.email = email
+            person.save()
+            if relink:
+                set_account(person, account)
+            if is_new:
+                # An existing referee wins over an old application or a decline.
+                set_status(person, Person.Status.APPROVED, by=self.request.user)
+                referee.person = person
             if fields.get("experience") is not None:
                 fields["experience"] = Decimal(fields["experience"])
             if "experience" in fields:
@@ -546,13 +572,13 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
             )
             for name, value in changed.items():
                 setattr(referee, name, value)
-            if changed:
+            if changed or is_new:
                 referee.save()
-            if referee.user_id not in (None, before_user):
+            if relink and email:
+                # A new sign-in email gets the chosen roles, applying once the account links.
                 grant_default_roles(
                     self.request,
-                    self.tournament,
-                    referee.user,
+                    person,
                     actor=self.request.user,
                     granted_by=self.request.user,
                     roles=self.chosen_roles,
@@ -644,7 +670,7 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
             except UnassignNeedsConfirmation as exc:
                 codes = ", ".join(match.code for match in exc.matches)
                 raise _ImportAborted(
-                    f"{referee.first_name} {referee.last_name} is now also assigned to {codes} "
+                    f"{referee.person.full_name} is now also assigned to {codes} "
                     "with a team the file marks as a conflict (not shown in the preview). "
                     "Please re-upload."
                 ) from None

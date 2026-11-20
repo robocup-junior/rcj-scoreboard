@@ -285,7 +285,7 @@ def _fresh_changes(changes):
         match.pk: match
         for match in Match.objects.filter(pk__in=ids, stage__league__tournament=tournament)
         .select_related("stage__league__tournament__schedule_template")
-        .prefetch_related("match_referees__referee")
+        .prefetch_related("match_referees__referee__person")
     }
     # The form chose the field before the tournament lock; read it again under the lock so a
     # field deleted or restricted to other leagues meanwhile is refused, not saved.

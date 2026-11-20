@@ -78,7 +78,7 @@ def _add_stage(abbrev, name, position=None):
 
 def _officials(match):
     return {
-        (mr.referee.first_name, mr.referee.last_name): mr.role
+        (mr.referee.person.first_name, mr.referee.person.last_name): mr.role
         for mr in MatchReferee.objects.filter(match=match)
     }
 

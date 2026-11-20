@@ -171,8 +171,9 @@ class TestJoinPage:
         )
         assert response.status_code == 302
         assert response["Location"] == _my_matches(tournament)
-        referee = Referee.objects.get(tournament=tournament, user=joiner)
-        assert (referee.first_name, referee.last_name, referee.active) == ("Grace", "Hopper", True)
+        referee = Referee.objects.get(tournament=tournament, person__user=joiner)
+        person = referee.person
+        assert (person.first_name, person.last_name, referee.active) == ("Grace", "Hopper", True)
         assert list(referee.league_eligibilities.values_list("league_id", flat=True)) == [ir.pk]
         toasts = PendingToast.objects.all()
         assert [t.recipient for t in toasts] == [host]
@@ -207,7 +208,7 @@ class TestJoinPage:
     ):
         TournamentMembershipFactory(tournament=tournament, user=joiner, role="host")
         client.post(_join_url(code), {"first_name": "Grace", "last_name": "Hopper"})
-        assert Referee.objects.filter(tournament=tournament, user=joiner).exists()
+        assert Referee.objects.filter(tournament=tournament, person__user=joiner).exists()
         membership = TournamentMembership.objects.get(tournament=tournament, user=joiner)
         assert membership.role == TournamentMembership.Role.HOST
         assert not PendingToast.objects.exists()
@@ -226,7 +227,7 @@ class TestJoinPage:
             {"first_name": "Grace", "last_name": "Hopper", "leagues": [early.pk, inherits.pk]},
         )
         tz = zoneinfo.ZoneInfo(tournament.timezone)
-        windows = Referee.objects.get(user=joiner).availability.order_by("starts_at")
+        windows = Referee.objects.get(person__user=joiner).availability.order_by("starts_at")
         days = [tournament.start_date + datetime.timedelta(days=n) for n in range(3)]
         assert [(w.starts_at.astimezone(tz), w.ends_at.astimezone(tz)) for w in windows] == [
             (
@@ -240,7 +241,7 @@ class TestJoinPage:
         self, client, joiner, tournament, code
     ):
         client.post(_join_url(code), {"first_name": "Grace", "last_name": "Hopper"})
-        assert not Referee.objects.get(user=joiner).availability.exists()
+        assert not Referee.objects.get(person__user=joiner).availability.exists()
 
     def test_availability_is_part_of_the_join_transaction(
         self, client, joiner, tournament, code, monkeypatch
@@ -273,7 +274,7 @@ class TestJoinPage:
         response = client.get(_join_url(code))
         assert "leagues" not in response.context["form"].fields
         client.post(_join_url(code), {"first_name": "Grace", "last_name": "Hopper"})
-        assert Referee.objects.get(user=joiner).league_eligibilities.count() == 0
+        assert Referee.objects.get(person__user=joiner).league_eligibilities.count() == 0
 
     def test_a_foreign_league_is_rejected(self, client, joiner, tournament, code):
         LeagueFactory(tournament=tournament)
@@ -289,22 +290,22 @@ class TestJoinPage:
     def test_an_already_linked_user_goes_to_my_matches(
         self, client, joiner, tournament, code, method
     ):
-        RefereeFactory(tournament=tournament, user=joiner)
+        RefereeFactory(tournament=tournament, person__user=joiner)
         response = getattr(client, method)(
             _join_url(code), {"first_name": "Again", "last_name": "Again"}
         )
         assert response["Location"] == _my_matches(tournament)
-        assert Referee.objects.filter(user=joiner).count() == 1
+        assert Referee.objects.filter(person__user=joiner).count() == 1
 
     def test_a_double_submit_lands_on_my_matches(
         self, client, joiner, tournament, code, monkeypatch
     ):
         """The second POST of a double click passes dispatch before the first commits."""
-        RefereeFactory(tournament=tournament, user=joiner)
+        RefereeFactory(tournament=tournament, person__user=joiner)
         monkeypatch.setattr(JoinView, "existing_referee", None)
         response = client.post(_join_url(code), {"first_name": "Grace", "last_name": "Hopper"})
         assert response["Location"] == _my_matches(tournament)
-        assert Referee.objects.filter(user=joiner).count() == 1
+        assert Referee.objects.filter(person__user=joiner).count() == 1
 
     def test_any_other_integrity_error_is_not_passed_off_as_a_double_submit(
         self, client, joiner, tournament, code, monkeypatch
@@ -500,7 +501,7 @@ class TestJoinThroughALink:
             {"first_name": "Grace", "last_name": "Hopper", "leagues": [ir.pk]},
         )
         assert response["Location"] == _join_url(request_code)
-        assert not Referee.objects.filter(user=joiner).exists()
+        assert not Referee.objects.filter(person__user=joiner).exists()
         assert not held_keys(tournament, joiner)
         req = Person.objects.get(user=joiner)
         assert req.status == Person.Status.APPLIED
@@ -546,7 +547,7 @@ class TestJoinThroughALink:
             {"action": "approve"},
         )
         assert held_keys(tournament, joiner) == {"soccer.scorekeeper"}
-        assert Referee.objects.filter(tournament=tournament, user=joiner).exists()
+        assert Referee.objects.filter(tournament=tournament, person__user=joiner).exists()
 
     def test_an_approving_referee_cannot_give_more_than_they_hold(
         self, client_for, tournament, request_code
@@ -590,7 +591,7 @@ class TestAutoApproveLink:
         )
         response = client.post(_join_url(link.code), {"first_name": "Grace", "last_name": "Hopper"})
         assert response["Location"] == _my_matches(tournament)
-        assert Referee.objects.filter(tournament=tournament, user=joiner).exists()
+        assert Referee.objects.filter(tournament=tournament, person__user=joiner).exists()
         assert held_keys(tournament, joiner) == {"soccer.scorekeeper"}
         req = Person.objects.get(user=joiner)
         assert req.status == Person.Status.APPROVED and req.join_link == link
@@ -625,7 +626,7 @@ class TestCanVersusWant:
         )
         rows = {
             e.league.abbrev: e.wants
-            for e in Referee.objects.get(user=joiner).league_eligibilities.all()
+            for e in Referee.objects.get(person__user=joiner).league_eligibilities.all()
         }
         assert rows == {"AA": False, "BB": True, "CC": True}
 
@@ -650,7 +651,7 @@ class TestCanVersusWant:
         )
         rows = {
             e.league.abbrev: e.wants
-            for e in Referee.objects.get(user=joiner).league_eligibilities.all()
+            for e in Referee.objects.get(person__user=joiner).league_eligibilities.all()
         }
         assert rows == {"AA": True, "BB": True}
 
@@ -661,7 +662,7 @@ class TestCanVersusWant:
         )
         rows = {
             e.league.abbrev: e.wants
-            for e in Referee.objects.get(user=joiner).league_eligibilities.all()
+            for e in Referee.objects.get(person__user=joiner).league_eligibilities.all()
         }
         assert rows == {"BB": True}
 
@@ -669,7 +670,7 @@ class TestCanVersusWant:
         LeagueFactory(tournament=tournament, abbrev="AA")
         response = client.post(_join_url(code), {"first_name": "G", "last_name": "H"})
         assert response.status_code == 200
-        assert not Referee.objects.filter(user=joiner).exists()
+        assert not Referee.objects.filter(person__user=joiner).exists()
 
     def test_the_form_has_two_separate_choices_per_league(self, client, joiner, tournament, code):
         LeagueFactory(tournament=tournament, abbrev="AA")

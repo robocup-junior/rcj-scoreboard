@@ -20,6 +20,7 @@ from core.default_roles import (
     role_ticks,
 )
 from core.models_people import Person, share_leagues
+from core.people import set_account
 from core.roles import Cap, Sport
 
 HOST_OR_COMMITTEE = "host_or_committee"
@@ -47,7 +48,10 @@ def decider_kind(user, tournament, staff, applicant) -> str | None:
         and tournament.people.filter(user=user, status=Person.Status.APPROVED).exists()
     ):
         return PEER
-    if tournament.referees_may_decide_requests and tournament.referees.filter(user=user).exists():
+    if (
+        tournament.referees_may_decide_requests
+        and tournament.referees.filter(person__user=user).exists()
+    ):
         return PEER
     return None
 
@@ -99,8 +103,6 @@ def record_application(
     email = (user.email or "").strip().lower()
     if person is None and email:
         person = tournament.people.filter(email__iexact=email, user=None).first()
-        if person is not None:
-            person.user = user
     if person is None:
         # The address may belong to another account's person here: then this one has none.
         taken = bool(email) and tournament.people.filter(email__iexact=email).exists()
@@ -124,6 +126,7 @@ def record_application(
         person.application_note = note
     person.join_link = join_link
     person.save()
+    set_account(person, user)  # an unlinked person found by their e-mail is linked now
     return person
 
 

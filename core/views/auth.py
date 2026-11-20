@@ -33,7 +33,6 @@ from core.landing import post_login_url
 from core.nav import safe_next_url
 from core.people import link_people
 from core.ratelimit import client_ip
-from soccer.referee_link import link_referees
 
 User = get_user_model()
 logger = logging.getLogger(__name__)
@@ -223,7 +222,6 @@ def verify_view(request):
     next_url = request.session.pop(SESSION_NEXT_KEY, None)
     login(request, user)
     link_people(user)
-    link_referees(user, request)
     return HttpResponseRedirect(next_url or post_login_url(user))
 
 

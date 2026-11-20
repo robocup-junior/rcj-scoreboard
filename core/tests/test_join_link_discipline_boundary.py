@@ -64,7 +64,7 @@ def test_non_soccer_helper_can_submit_their_name_without_referee_selection(clien
     )
     assert response.status_code == 302
     assert Person.objects.filter(tournament=tournament, user=user).exists()
-    assert not Referee.objects.filter(tournament=tournament, user=user).exists()
+    assert not Referee.objects.filter(tournament=tournament, person__user=user).exists()
 
 
 @pytest.mark.parametrize(
@@ -84,7 +84,7 @@ def test_following_rendered_join_form_preserves_discipline_through_approval(
     request = Person.objects.get(tournament=tournament, user=user)
     if not link.approves_at_once:
         assert request.status == Person.Status.APPLIED
-        assert not Referee.objects.filter(tournament=tournament, user=user).exists()
+        assert not Referee.objects.filter(tournament=tournament, person__user=user).exists()
         client.force_login(host)
         response = client.post(
             reverse(
@@ -101,7 +101,7 @@ def test_following_rendered_join_form_preserves_discipline_through_approval(
         destination = reverse(expected, kwargs={"slug": tournament.slug})
     assert Person.objects.filter(tournament=tournament, user=user).exists()
     assert held_keys(tournament, user) == set(link_keys(link))
-    assert Referee.objects.filter(tournament=tournament, user=user).exists() == (
+    assert Referee.objects.filter(tournament=tournament, person__user=user).exists() == (
         discipline == "soccer"
     )
     request.refresh_from_db()
@@ -109,7 +109,7 @@ def test_following_rendered_join_form_preserves_discipline_through_approval(
     if discipline != "soccer":
         assert request.preferred_roles == []
     if discipline == "soccer":
-        referee = Referee.objects.get(tournament=tournament, user=user)
+        referee = Referee.objects.get(tournament=tournament, person__user=user)
         assert list(referee.league_eligibilities.values_list("league_id", flat=True)) == [league.pk]
         assert referee.league_eligibilities.get().wants
     if link.approves_at_once:

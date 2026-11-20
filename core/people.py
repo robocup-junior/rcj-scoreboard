@@ -102,9 +102,7 @@ def person_for(user, tournament, *, by=None) -> Person:
             tournament=tournament, email__iexact=email, user__isnull=True
         ).first()
         if person is not None:
-            person.user = user
-            person.save(update_fields=["user"])
-            _sync_reviewer_rows_of(person)
+            set_account(person, user)
     if person is None:
         taken = Person.objects.filter(tournament=tournament, email__iexact=email).exists()
         return Person.objects.create(
@@ -124,7 +122,11 @@ def person_for(user, tournament, *, by=None) -> Person:
 def link_people(user) -> list[Person]:
     """Link ``user`` to every unlinked Person with their email (any case), at most one per
     tournament and none where the account already has a Person. Their reviewer roles get
-    their reviewer rows now that there is an account. Returns the people linked."""
+    their reviewer rows now that there is an account, and a referee's blank past tournaments
+    are filled in from our records (``soccer.past_events``). Returns the people linked."""
+    from soccer.models import Referee
+    from soccer.past_events import fill_if_blank
+
     email = (user.email or "").strip()
     if not email:
         return []
@@ -136,13 +138,57 @@ def link_people(user) -> list[Person]:
     for person in pending.order_by("pk"):
         try:
             with transaction.atomic():
-                person.user = user
-                person.save(update_fields=["user"])
+                set_account(person, user)
         except IntegrityError:  # a concurrent sign-in linked one first
             continue
-        _sync_reviewer_rows_of(person)
         linked.append(person)
+    for referee in Referee.objects.filter(person__in=linked):
+        fill_if_blank(referee)  # a blank only; a number a host entered is asked about
     return linked
+
+
+def set_account(person, user) -> None:
+    """Link ``person`` (saved) to the account ``user``, or unlink it (``None``); the caller
+    checked that no other person here has ``user``. Every change of ``person.user`` goes
+    through here: the old account loses the reviewer rows this person's reviewer roles gave
+    it, the new one gets them."""
+    from documents.models import drop_reviewer_rows
+
+    if person.user_id == getattr(user, "pk", None):
+        return
+    drop_reviewer_rows(person)
+    person.user = user
+    person.save(update_fields=["user"])
+    _sync_reviewer_rows_of(person)
+
+
+def referee_email_holder(
+    tournament, email: str, account, *, person_id=None, new: bool = False
+) -> tuple[str, Person | None]:
+    """Who else here holds a referee's sign-in ``email`` or its ``account`` (None: no account
+    yet), besides the referee's own person ``person_id``: ``("", None)`` nobody;
+    ``("join", person)`` a person without a referee whom a ``new`` referee joins (unlinked or on
+    that account); else the refusal, ``("referee_account" | "referee_email" | "person", them)``.
+    """
+    same = Q(email__iexact=email)
+    if account is not None:
+        same |= Q(user=account)
+    others = list(
+        Person.objects.filter(same, tournament=tournament)
+        .exclude(pk=person_id or 0)
+        .select_related("referee")
+        .order_by("pk")
+    )
+    for other in others:
+        if hasattr(other, "referee"):
+            on_account = account is not None and other.user_id == account.pk
+            return ("referee_account" if on_account else "referee_email"), other
+    if not others:
+        return "", None
+    match = others[0]
+    if new and len(others) == 1 and match.user_id in (None, getattr(account, "pk", None)):
+        return "join", match
+    return "person", match
 
 
 def account_for_email(email: str):
@@ -177,8 +223,7 @@ def link_account(person):
         .exists()
     ):
         raise ValidationError(LINKED_ELSEWHERE.format(email=email))
-    person.user = user
-    person.save(update_fields=["user"])
+    set_account(person, user)
     return user
 
 

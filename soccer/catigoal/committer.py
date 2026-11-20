@@ -27,6 +27,7 @@ from core.models import (
     Tournament,
     TournamentMembership,
 )
+from core.models_people import Person
 from core.regions import region_for_country
 from core.team_events import write_imported_event
 from core.visibility import Visibility
@@ -348,9 +349,17 @@ def commit_plan(plan, params, *, actor):
         )
     referee_by_name = {}
     for pr in plan.referees:
-        referee_by_name[(pr.first_name, pr.last_name)], _ = Referee.objects.get_or_create(
-            tournament=tournament, first_name=pr.first_name, last_name=pr.last_name
-        )
+        referee = Referee.objects.filter(
+            tournament=tournament,
+            person__first_name=pr.first_name,
+            person__last_name=pr.last_name,
+        ).first()
+        if referee is None:
+            person = Person.objects.create(
+                tournament=tournament, first_name=pr.first_name, last_name=pr.last_name
+            )
+            referee = Referee.objects.create(tournament=tournament, person=person)
+        referee_by_name[(pr.first_name, pr.last_name)] = referee
 
     usable_field_pks = {}  # league pk -> pks of its Field.usable_by fields
     new_objs = []

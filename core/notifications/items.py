@@ -180,14 +180,16 @@ def soccer_referee_items(tournament) -> list[Item]:
         if pairs is None:
             pairs = [[mr.referee_id, mr.role] for mr in match.match_referees.all()]
         assigned[match.pk] = pairs
-    referees = Referee.objects.in_bulk({rid for pairs in assigned.values() for rid, _role in pairs})
+    referees = Referee.objects.select_related("person").in_bulk(
+        {rid for pairs in assigned.values() for rid, _role in pairs}
+    )
     items = []
     for match in published_view(matches):
         for referee_id, role in assigned[match.pk]:
             referee = referees.get(referee_id)
             if referee is None or not referee.active:
                 continue
-            if referee.user_id is None and not referee.login_email:
+            if referee.person.user_id is None and not referee.person.email:
                 continue
             home = _referee_side(match, "home")
             away = _referee_side(match, "away")

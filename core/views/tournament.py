@@ -87,7 +87,9 @@ class HomeView(TemplateView):
                 .order_by("-applied_at")
             )
             ctx["pending_tournament_ids"] = {r.tournament_id for r in ctx["pending_requests"]}
-            referee_ids = list(user.referee_records.values_list("pk", flat=True))
+            referee_ids = list(
+                user.person_records.filter(referee__isnull=False).values_list("referee", flat=True)
+            )
             if referee_ids:
                 upcoming, _unscheduled, _past = partition_assignments(
                     published_assignments(list(referee_assignments_qs(referee_ids)))

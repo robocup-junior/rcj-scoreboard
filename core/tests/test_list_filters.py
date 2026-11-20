@@ -49,7 +49,7 @@ def teams_url(tournament):
 
 
 def referee_names(response):
-    return [r.first_name for r in response.context["referees"]]
+    return [r.person.first_name for r in response.context["referees"]]
 
 
 def team_names(response):
@@ -59,9 +59,15 @@ def team_names(response):
 @pytest.fixture
 def referees(tournament, league):
     other = LeagueFactory(tournament=tournament, abbrev="VS", name="Vision")
-    ann = RefereeFactory(tournament=tournament, first_name="Ann", last_name="Archer")
-    bob = RefereeFactory(tournament=tournament, first_name="Bob", last_name="Banner", active=False)
-    cid = RefereeFactory(tournament=tournament, first_name="Cid", last_name="Carter")
+    ann = RefereeFactory(
+        tournament=tournament, person__first_name="Ann", person__last_name="Archer"
+    )
+    bob = RefereeFactory(
+        tournament=tournament, person__first_name="Bob", person__last_name="Banner", active=False
+    )
+    cid = RefereeFactory(
+        tournament=tournament, person__first_name="Cid", person__last_name="Carter"
+    )
     RefereeLeagueEligibilityFactory(referee=ann, league=league)
     RefereeLeagueEligibilityFactory(referee=bob, league=league)
     RefereeLeagueEligibilityFactory(referee=cid, league=other)

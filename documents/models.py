@@ -839,6 +839,28 @@ def sync_reviewer_rows(person, role, *, revoked: bool = False) -> None:
         _sync_coverage_in(league_ids)
 
 
+def drop_reviewer_rows(person) -> None:
+    """Remove the ``Reviewer`` rows ``person``'s reviewer roles gave their current account,
+    before the account is unlinked or replaced (``core.people.set_account``)."""
+    from core.models_people import RoleAssignment
+
+    if person.user_id is None or person.pk is None:
+        return
+    keys = RoleAssignment.objects.filter(
+        person=person, role__permission__in=REVIEWER_ROLES.values()
+    ).values_list("role__permission", flat=True)
+    sports = {ROLES[key].sport for key in keys}
+    if not sports:
+        return
+    league_ids = set(
+        League.objects.filter(
+            tournament_id=person.tournament_id, league_type__in=sports
+        ).values_list("pk", flat=True)
+    )
+    Reviewer.objects.filter(user_id=person.user_id, league_id__in=league_ids).delete()
+    _sync_coverage_in(league_ids)
+
+
 def _sync_coverage_in(league_ids) -> None:
     """Re-read who covers which team in the documents of ``league_ids`` (the assignments of a
     revoked reviewer are gone)."""

@@ -37,8 +37,12 @@ def world(client):
         timezone="Europe/Bratislava", start_date=dt.date(2030, 3, 14), end_date=dt.date(2030, 3, 15)
     )
     league = LeagueFactory(tournament=tournament)
-    anna = RefereeFactory(tournament=tournament, first_name="Anna", last_name="Berg")
-    jonas = RefereeFactory(tournament=tournament, first_name="Jonas", last_name="Mayer")
+    anna = RefereeFactory(
+        tournament=tournament, person__first_name="Anna", person__last_name="Berg"
+    )
+    jonas = RefereeFactory(
+        tournament=tournament, person__first_name="Jonas", person__last_name="Mayer"
+    )
     result = SimpleNamespace(
         tournament=tournament,
         stage=StageFactory(league=league, status="open"),

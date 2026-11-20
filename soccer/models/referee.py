@@ -5,15 +5,9 @@ import zoneinfo
 from decimal import Decimal
 
 from auditlog.models import LogEntry
-from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.core.validators import (
-    MaxLengthValidator,
-    MaxValueValidator,
-    MinValueValidator,
-)
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
-from django.db.models.functions import Lower
 from django.db.models.signals import m2m_changed
 from django.dispatch import receiver
 from django.utils import timezone as dj_timezone
@@ -37,13 +31,13 @@ def format_window(start: datetime.datetime, end: datetime.datetime, tz) -> str:
 
 
 class Referee(models.Model):
-    """``notes`` is host-only free text; keep it out of list/search views."""
+    """The soccer add-on of a person (``core.Person``): their refereeing data and matches. The
+    name, e-mail, sign-in account and notes are the person's."""
 
     tournament = models.ForeignKey(
         "core.Tournament", on_delete=models.CASCADE, related_name="referees"
     )
-    first_name = models.CharField(max_length=100)
-    last_name = models.CharField(max_length=100)
+    person = models.OneToOneField("core.Person", on_delete=models.PROTECT, related_name="referee")
     active = models.BooleanField(default=True)
     experience_level = models.DecimalField(
         max_digits=3,
@@ -81,52 +75,14 @@ class Referee(models.Model):
             "never shown publicly."
         ),
     )
-    notes = models.TextField(
-        blank=True,
-        default="",
-        max_length=1000,
-        validators=[MaxLengthValidator(1000)],
-        help_text=(
-            "Internal notes for organizers. Don't enter ID or passport numbers, "
-            "health or emergency-contact data."
-        ),
-    )
     created_at = models.DateTimeField(auto_now_add=True)
-    login_email = models.EmailField(
-        blank=True,
-        default="",
-        help_text=(
-            "Email the referee signs in with. The account is linked (``user``) when "
-            "they first sign in with it; an existing account is linked at once."
-        ),
-    )
-    login_roles = models.JSONField(
-        null=True,
-        blank=True,
-        default=None,
-        help_text=(
-            "Staff role keys an organizer ticked for this person; granted when the sign-in email "
-            "links to an account. Empty (null) means the tournament's default roles."
-        ),
-    )
-    user = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="referee_records",
-        help_text=(
-            "Sign-in account for this referee, used to show them their own "
-            "match schedule. Optional; linked from ``login_email`` at first sign-in."
-        ),
-    )
 
     class Meta:
         # nulls_last pinned explicitly so SQLite and PostgreSQL order alike.
         ordering = [
             models.F("experience_level").desc(nulls_last=True),
-            "last_name",
-            "first_name",
+            "person__last_name",
+            "person__first_name",
             "id",
         ]
         constraints = [
@@ -135,23 +91,19 @@ class Referee(models.Model):
                 | models.Q(experience_level__gte=0, experience_level__lte=5),
                 name="referee_experience_level_0_to_5",
             ),
-            models.UniqueConstraint(
-                fields=["tournament", "user"],
-                condition=models.Q(user__isnull=False),
-                name="referee_one_account_per_tournament",
-            ),
-            # link_referees links one referee per login and skips the rest, so two
-            # referees in a tournament must not share a login email (any case).
-            models.UniqueConstraint(
-                models.F("tournament"),
-                Lower("login_email"),
-                condition=~models.Q(login_email=""),
-                name="referee_one_login_email_per_tournament",
-            ),
         ]
 
     def __str__(self):
-        return f"{self.last_name}, {self.first_name}"
+        return str(self.person)
+
+    def clean(self):
+        super().clean()
+        if (
+            self.person_id is not None
+            and self.tournament_id is not None
+            and self.person.tournament_id != self.tournament_id
+        ):
+            raise ValidationError({"person": "Person must belong to the same tournament."})
 
     @property
     def home_region(self) -> str:

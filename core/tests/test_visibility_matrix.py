@@ -102,7 +102,7 @@ def world(public_tournament):
     stage = StageFactory(league=league, name="Finals")
     mine = TeamFactory(league=league, name="Mine")
     rival = TeamFactory(league=league, name="Rival")
-    referee = RefereeFactory(tournament=public_tournament, user=UserFactory())
+    referee = RefereeFactory(tournament=public_tournament, person__user=UserFactory())
     return {
         "t": public_tournament,
         "league": league,

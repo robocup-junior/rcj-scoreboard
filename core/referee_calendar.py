@@ -38,12 +38,14 @@ def filter_referees(tournament, *, league_ids=(), experience="any", q="", only=N
     from soccer.models import Referee
     from soccer.models.referee import VERY_EXPERIENCED_LEVEL
 
-    rows = Referee.objects.filter(tournament=tournament, active=True).prefetch_related(
-        "league_eligibilities", "availability"
+    rows = (
+        Referee.objects.filter(tournament=tournament, active=True)
+        .select_related("person")
+        .prefetch_related("league_eligibilities", "availability")
     )
     if only:
         rows = rows.filter(pk__in=list(only))
-    rows = list(rows.order_by("last_name", "first_name", "pk"))
+    rows = list(rows.order_by("person__last_name", "person__first_name", "pk"))
     league_ids = set(league_ids)
     out = []
     needle = (q or "").strip().casefold()
@@ -59,7 +61,7 @@ def filter_referees(tournament, *, league_ids=(), experience="any", q="", only=N
             and (referee.experience_level or Decimal(0)) < VERY_EXPERIENCED_LEVEL
         ):
             continue
-        if needle and needle not in f"{referee.first_name} {referee.last_name}".casefold():
+        if needle and needle not in referee.person.full_name.casefold():
             continue
         out.append(referee)
     return out
@@ -73,8 +75,9 @@ def referee_choices(tournament) -> list:
 
     rows = list(
         Referee.objects.filter(tournament=tournament, active=True)
+        .select_related("person")
         .prefetch_related("league_eligibilities")
-        .order_by("last_name", "first_name", "pk")
+        .order_by("person__last_name", "person__first_name", "pk")
     )
     by_league: dict[int, list] = {}
     nowhere = []
@@ -95,7 +98,7 @@ def referee_choices(tournament) -> list:
 
 
 def rname(referee) -> str:
-    return f"{referee.first_name} {referee.last_name}".strip()
+    return referee.person.full_name.strip()
 
 
 def _tz(tournament):

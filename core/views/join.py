@@ -222,7 +222,7 @@ class JoinView(FormView):
 
     @cached_property
     def existing_referee(self) -> Referee | None:
-        return self.tournament.referees.filter(user=self.request.user).first()
+        return self.tournament.referees.filter(person__user=self.request.user).first()
 
     @cached_property
     def pending_request(self) -> Person | None:
@@ -295,7 +295,7 @@ class JoinView(FormView):
         except IntegrityError:
             # A double submit: the first POST already linked this account. Any other clash
             # rolled the join back, so my-matches would 404 on a private tournament.
-            if link.enlists_referee and tournament.referees.filter(user=user).exists():
+            if link.enlists_referee and tournament.referees.filter(person__user=user).exists():
                 return self._my_matches()
             raise
         if link.approves_at_once:
@@ -331,42 +331,30 @@ class JoinView(FormView):
         # Imported here: volunteer_request imports this module.
         from core.views.volunteer_request import approve_without_decider
 
-        user, link = self.request.user, self.link
-        referee = None
-        if link.enlists_referee:
-            referee = enlist_referee(
-                self.tournament,
-                user,
-                first_name=data["first_name"],
-                last_name=data["last_name"],
-                leagues=can,
-                wanted=wanted,
-            )
-        approve_without_decider(
+        link = self.link
+        person = approve_without_decider(
             self.request,
             link,
             data["first_name"],
             data["last_name"],
             can,
             wanted,
-            referee=referee is not None,
+            referee=link.enlists_referee,
         )
-        return referee
+        if not link.enlists_referee:
+            return None
+        return enlist_referee(person, leagues=can, wanted=wanted)
 
 
-def enlist_referee(
-    tournament, user, *, first_name, last_name, leagues, wanted=None, actor=None
-) -> Referee:
-    """Make ``user`` an active referee of ``tournament`` who can referee ``leagues``.
+def enlist_referee(person, *, leagues, wanted=None, actor=None) -> Referee:
+    """Make ``person`` an active referee of their tournament who can referee ``leagues``.
 
     ``wanted`` are the leagues they also want to referee (R32); None means all of them.
-    The linked referee row is what lets them see their matches (``is_linked_referee``);
+    The referee row is what lets their account see their matches (``is_linked_referee``);
     they also get availability from the leagues' time windows. Call it inside the caller's
-    transaction; raises ``IntegrityError`` if ``user`` already referees there.
+    transaction; raises ``IntegrityError`` if ``person`` already referees there.
     """
-    referee = Referee.objects.create(
-        tournament=tournament, user=user, first_name=first_name, last_name=last_name, active=True
-    )
+    referee = Referee.objects.create(tournament=person.tournament, person=person, active=True)
     leagues = list(leagues)
     wanted_ids = None if wanted is None else {league.pk for league in wanted}
     eligibilities = RefereeLeagueEligibility.objects.bulk_create(
@@ -378,10 +366,10 @@ def enlist_referee(
     log_bulk(
         eligibilities,
         action=LogEntry.Action.CREATE,
-        actor=actor or user,
+        actor=actor or person.user,
         changes_for=created_changes,
     )
-    fill_availability_from_time_window(referee, leagues, actor=actor or user)
+    fill_availability_from_time_window(referee, leagues, actor=actor or person.user)
     return referee
 
 

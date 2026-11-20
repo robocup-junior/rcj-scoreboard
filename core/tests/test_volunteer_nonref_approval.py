@@ -44,7 +44,7 @@ def approve(public_tournament):
         request.refresh_from_db()
         assert request.status == "approved"
         assert public_tournament.people.filter(user=user).exists()
-        assert public_tournament.referees.filter(user=user).exists() is referee
+        assert public_tournament.referees.filter(person__user=user).exists() is referee
         return requester, request, path
 
     yield action
@@ -109,7 +109,7 @@ def test_approval_mail_destination_is_reachable_for_the_actual_role(approve, ref
 
 def test_an_approved_former_referee_can_still_request_after_role_removal(approve):
     requester, request, path = approve(True)
-    request.tournament.referees.get(user=request.user).delete()
+    request.tournament.referees.get(person__user=request.user).delete()
     response = requester.get(path)
     assert response.status_code == 200
     assert b'name="first_name"' in response.content
