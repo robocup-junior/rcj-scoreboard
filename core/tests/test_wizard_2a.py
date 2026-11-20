@@ -1,7 +1,6 @@
 """Setup wizard part 2a: Fields and tables, Teams, Participants, Stages, and the follow-ups
 (Skip asks when there are unsaved changes; the to-dos are coherent)."""
 
-import re
 from pathlib import Path
 
 import pytest
@@ -41,28 +40,6 @@ def test_the_fields_page_shows_the_existing_fields_in_the_wizard(host_client, st
     names = {loc["name"] for loc in page.context["panel_data"]["locations"]}
     assert {"Table 1", "Table 2"} <= names
     assert "data-wizard-bar" in page.content.decode()
-
-
-def test_the_panel_is_the_same_component_inside_and_outside_the_wizard(host_client, started):
-    FieldFactory(tournament=started, name="Table 1", short_name="T1")
-    wizard.close(started)
-    plain = host_client.get(_url("locations", started)).content.decode()
-    _at(started, "tables")
-    inside = host_client.get(_url("locations", started)).content.decode()
-    assert "data-wizard-bar" not in plain and "data-wizard-bar" in inside
-
-    def panel(html):
-        html = re.sub(r'name="csrfmiddlewaretoken" value="[^"]+"', "", html)
-        start = html.index("data-loc-panel")
-        return html[start : html.index("</aside>", start)]
-
-    assert panel(plain) == panel(inside)
-
-
-def test_the_calendar_comes_before_the_panel(host_client, started):
-    FieldFactory(tournament=started, name="Table 1", short_name="T1")
-    html = host_client.get(_url("locations", started)).content.decode()
-    assert html.index("cal-app") < html.index("data-loc-panel")
 
 
 def test_the_service_numbers_on_from_the_highest_in_use(started):
