@@ -23,9 +23,10 @@ def _has_staff_role(user) -> bool:
 
 def member_portal_url(user) -> str | None:
     """The team portal when the user's only link is one ``member`` contact row and they hold no
-    other role (reviewer, staff, referee, admin); else None. A removed row lands on Home."""
+    other role or link (``own_tournament_roles``: reviewer, staff, referee, volunteer, pending
+    request; nor admin); else None. A removed row lands on Home."""
     from core.models import TeamContact
-    from documents.models import Reviewer
+    from core.scopes import own_tournament_roles
     from documents.portal import portal_url
 
     if not user.is_authenticated or not user.is_active or not user.email:
@@ -38,7 +39,11 @@ def member_portal_url(user) -> str | None:
     if (
         len(rows) != 1
         or rows[0].kind != TeamContact.Kind.MEMBER
-        or Reviewer.objects.filter(user=user).exists()
+        or any(
+            label != "Team contact"
+            for labels in own_tournament_roles(user).values()
+            for label in labels
+        )
         or _has_staff_role(user)
     ):
         return None

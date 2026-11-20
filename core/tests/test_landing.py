@@ -12,6 +12,8 @@ from core.tests.factories import (
     TeamFactory,
     TournamentFactory,
     UserFactory,
+    VolunteerFactory,
+    VolunteerRequestFactory,
     add_member,
     make_rescue_league,
 )
@@ -89,7 +91,8 @@ def test_a_member_with_one_team_lands_in_the_portal():
 
 
 @pytest.mark.parametrize(
-    "case", ["mentor", "two_tournaments", "one_tournament", "referee", "removed"]
+    "case",
+    ["mentor", "two_tournaments", "one_tournament", "referee", "volunteer", "request", "removed"],
 )
 def test_who_stays_on_home(case):
     user = UserFactory()
@@ -100,6 +103,10 @@ def test_who_stays_on_home(case):
         TeamFactory(league=team.league, name="Other").contacts.create(email=user.email)
     elif case == "referee":
         RefereeFactory(tournament=team.league.tournament, user=user)
+    elif case == "volunteer":
+        VolunteerFactory(tournament=team.league.tournament, user=user)
+    elif case == "request":
+        VolunteerRequestFactory(tournament=team.league.tournament, user=user)
     elif case == "removed":
         team.contacts.all().delete()
     assert post_login_url(user) == settings.LOGIN_REDIRECT_URL
