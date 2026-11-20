@@ -475,11 +475,11 @@ def test_writes_leave_no_unlogged_row(host_client, tournament, league, team):
 
 def test_a_volunteers_account_can_be_chosen_to_run_an_event(tournament):
     from core.forms.team_event import staff_users_for
-    from core.models import Volunteer
+    from core.models import Person
     from core.tests.factories import UserFactory
 
     user = UserFactory()
-    Volunteer.objects.create(tournament=tournament, user=user, first_name="V", last_name="Olunteer")
+    Person.objects.create(tournament=tournament, user=user, first_name="V", last_name="Olunteer")
     assert user in staff_users_for(tournament)
 
 

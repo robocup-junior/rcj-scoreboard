@@ -10,10 +10,10 @@ from core.setup_copy import CopyReport, _copy_blocks, _shift, copy_setup
 from core.team_events import save_team_event
 from core.tests.factories import (
     LeagueFactory,
+    PersonFactory,
     TeamFactory,
     TournamentFactory,
     UserFactory,
-    VolunteerFactory,
 )
 from soccer.tests.factories import RefereeFactory, RefereeLeagueEligibilityFactory
 
@@ -103,13 +103,13 @@ def test_referee_group_remaps_its_league_without_copying_named_referees_or_volun
     league = LeagueFactory(tournament=source)
     old_ref = RefereeFactory(tournament=source)
     RefereeLeagueEligibilityFactory(referee=old_ref, league=league)
-    volunteer = VolunteerFactory(tournament=source, league_type="soccer")
+    volunteer = PersonFactory(tournament=source, league_type="soccer")
     rule = audience.from_values(
         [f"l:referees:{league.pk}", f"r:{old_ref.pk}", f"v:{volunteer.pk}"], source
     )
     make(source, rule, kind="briefing")
     copy_setup(source, target)
-    assert not target.referees.exists() and not target.volunteers.exists()
+    assert not target.referees.exists() and not target.people.exists()
     new_ref = RefereeFactory(tournament=target)
     RefereeLeagueEligibilityFactory(referee=new_ref, league=target.leagues.get())
     copied = target.team_events.get()

@@ -4,7 +4,7 @@ import pytest
 from django.urls import reverse
 
 from core.models import StaffGrant
-from core.tests.factories import LeagueFactory, StaffGrantFactory, UserFactory, VolunteerFactory
+from core.tests.factories import LeagueFactory, PersonFactory, StaffGrantFactory, UserFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -42,7 +42,7 @@ def test_secondary_committee_can_save_roles_from_the_rendered_page(
 ):
     for sport in (primary, secondary):
         LeagueFactory(tournament=tournament, league_type=sport)
-    volunteer = VolunteerFactory(
+    volunteer = PersonFactory(
         tournament=tournament,
         league_type=primary,
         disciplines=f"{primary},{secondary}",
@@ -75,7 +75,7 @@ def test_secondary_committee_can_save_roles_from_the_rendered_page(
 
 @pytest.mark.parametrize("target", ["rescue", "onstage", ""])
 def test_secondary_committee_cannot_change_even_to_its_own_primary_type(client, tournament, target):
-    volunteer = VolunteerFactory(
+    volunteer = PersonFactory(
         tournament=tournament, league_type="soccer", disciplines="soccer,rescue"
     )
     committee(client, tournament, "rescue")
@@ -88,7 +88,7 @@ def test_secondary_committee_cannot_change_even_to_its_own_primary_type(client, 
 
 
 def test_primary_committee_can_still_save_its_roles(client, tournament):
-    volunteer = VolunteerFactory(tournament=tournament, league_type="rescue")
+    volunteer = PersonFactory(tournament=tournament, league_type="rescue")
     committee(client, tournament, "rescue")
     response = save(client, tournament, "rescue", volunteer, "rescue")
     assert response.status_code == 200 and response.json()["ok"]

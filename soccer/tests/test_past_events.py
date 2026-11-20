@@ -9,11 +9,11 @@ from django.urls import reverse
 
 from core.tests.factories import (
     LeagueFactory,
+    PersonFactory,
     StageFactory,
     TournamentFactory,
     UserFactory,
     VolunteerEventFactory,
-    VolunteerFactory,
 )
 from soccer.models import Match, Referee
 from soccer.past_events import counts_for, fill_if_blank
@@ -52,7 +52,7 @@ def _worked_elsewhere(user, events):
 
 
 def _volunteer(user, tournament, ticks):
-    volunteer = VolunteerFactory(tournament=tournament, user=user)
+    volunteer = PersonFactory(tournament=tournament, user=user)
     for _ in range(ticks):
         volunteer.experience.add(VolunteerEventFactory(tournament=tournament))
     return volunteer

@@ -14,7 +14,7 @@ from django.db import transaction
 
 from core.audit import audit_context, created_changes, log_bulk, not_yet_logged
 from core.models import User
-from core.models_volunteer import Volunteer
+from core.models_people import Person
 from documents.conflicts import conflict_reasons
 from documents.models import Review, ReviewAssignment, ReviewBlock, Reviewer
 
@@ -122,7 +122,7 @@ def _holds_league_role(volunteer, league) -> bool:
 
 
 def eligible_reviewers(league) -> list[tuple]:
-    """``(Reviewer, Volunteer)`` pairs who may be auto-assigned to a document of ``league``
+    """``(Reviewer, Person)`` pairs who may be auto-assigned to a document of ``league``
     before any conflict is looked at.
 
     The volunteer has a login account with a ``Reviewer`` row for the league (the sport's
@@ -133,7 +133,7 @@ def eligible_reviewers(league) -> list[tuple]:
         r.user_id: r for r in Reviewer.objects.filter(league=league).select_related("user")
     }
     volunteers = (
-        Volunteer.objects.filter(
+        Person.objects.filter(
             tournament_id=league.tournament_id,
             user_id__in=list(reviewers),
             review_time__isnull=False,
@@ -154,7 +154,7 @@ def eligible_reviewers(league) -> list[tuple]:
 @dataclass
 class ProposedReviewer:
     reviewer: Reviewer
-    volunteer: Volunteer
+    volunteer: Person
     existing: int  # teams of the document they review already
     teams: list  # teams added by the proposal
 

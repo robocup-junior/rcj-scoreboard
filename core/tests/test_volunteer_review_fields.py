@@ -1,10 +1,10 @@
-"""``Volunteer.preferred_roles`` and ``review_time``: what validation accepts."""
+"""``Person.preferred_roles`` and ``review_time``: what validation accepts."""
 
 import pytest
 from django.core.exceptions import ValidationError
 
-from core.models_volunteer import validate_preferred_roles
-from core.tests.factories import VolunteerFactory
+from core.models_people import validate_preferred_roles
+from core.tests.factories import PersonFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -38,7 +38,7 @@ def test_preferred_roles_unknown_value_is_refused(bad):
 
 
 def test_review_time_outside_1_to_5_is_refused():
-    volunteer = VolunteerFactory()
+    volunteer = PersonFactory()
     assert volunteer.preferred_roles == [] and volunteer.review_time is None
     volunteer.full_clean()
     for bad in (0, 6):

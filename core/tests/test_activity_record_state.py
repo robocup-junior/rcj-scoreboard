@@ -15,14 +15,14 @@ from django.utils import dateformat
 
 from core.activity import UNKNOWN, record_states
 from core.audit import LINKS_EXACT, created_changes, log_change
-from core.models import League, Volunteer, VolunteerAssignment
+from core.models import League, Person, VolunteerAssignment
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
+    PersonFactory,
     UserFactory,
     VolunteerAssignmentFactory,
     VolunteerEventFactory,
-    VolunteerFactory,
     VolunteerRoleFactory,
 )
 from soccer.models import Match, MatchReferee
@@ -272,7 +272,7 @@ def _league_role_assignments(tournament, count):
         role = VolunteerRoleFactory(
             tournament=tournament, league=LeagueFactory(tournament=tournament)
         )
-        VolunteerAssignmentFactory(volunteer__tournament=tournament, role=role)
+        VolunteerAssignmentFactory(person__tournament=tournament, role=role)
 
 
 def test_query_count_does_not_grow_with_nullable_foreign_keys(host_client, tournament):
@@ -295,29 +295,26 @@ def test_query_count_does_not_grow_with_nullable_foreign_keys(host_client, tourn
 
 
 def test_masked_choices_read_as_redacted_on_the_page_and_in_the_csv(host_client, tournament):
-    # gender and country have choices; a masked value is none of them, and must still read
+    # country has choices; a masked value is none of them, and must still read
     # as set ("[redacted]"), never as blank, while a cleared one reads as blank.
-    volunteer = VolunteerFactory(
-        tournament=tournament, notes="Secret allergy", external_id="EXT-9917"
-    )
-    volunteer.gender, volunteer.country = "male", "DE"
+    volunteer = PersonFactory(tournament=tournament, notes="Secret allergy", external_id="EXT-9917")
+    volunteer.country = "DE"
     volunteer.save()
-    volunteer.gender = ""
+    volunteer.country = ""
     volunteer.save()
     url = reverse("tournament:activity", kwargs={"slug": tournament.slug})
-    volunteers_only = {"what": ContentType.objects.get_for_model(Volunteer).pk}
+    volunteers_only = {"what": ContentType.objects.get_for_model(Person).pk}
 
     response = host_client.get(url, volunteers_only)
     cleared, changed, _created = response.context["rows"]  # newest first
-    assert ("gender", "[redacted]", "[redacted]") in changed["changes"]
     assert ("country", "[redacted]", "[redacted]") in changed["changes"]
-    assert ("gender", "[redacted]", "—") in cleared["changes"]
+    assert ("country", "[redacted]", "—") in cleared["changes"]
     before = {label: value for label, value, _ in changed["before"].rows}
     after = {label: value for label, value, _ in cleared["after"].rows}
-    assert before["gender"] == before["country"] == "[redacted]"
-    assert after["gender"] == "—" and after["country"] == "[redacted]"
+    assert before["country"] == "[redacted]"
+    assert after["country"] == "—"
     html = response.content.decode()
-    for secret in ("Secret", "Female", "Male", "Slovakia", "Germany", "EXT-9917"):
+    for secret in ("Secret", "Slovakia", "Germany", "EXT-9917"):
         assert secret not in html
     assert before["external id"] == "[redacted]"
 
@@ -326,9 +323,8 @@ def test_masked_choices_read_as_redacted_on_the_page_and_in_the_csv(host_client,
             reverse("tournament:activity_csv", kwargs={"slug": tournament.slug}), volunteers_only
         ).streaming_content
     ).decode()
-    assert "gender: [redacted] → [redacted]" in body
-    assert "country: [redacted]" in body
-    for secret in ("Secret", "Female", "Male", "Slovakia", "Germany", "EXT-9917"):
+    assert "country: [redacted] → [redacted]" in body
+    for secret in ("Secret", "Slovakia", "Germany", "EXT-9917"):
         assert secret not in body
     assert "external id: [redacted]" in body
 
@@ -362,7 +358,7 @@ def test_many_to_many_fields_show_their_full_membership(tournament):
 
 def test_many_to_many_membership_of_an_older_entry_and_a_volunteer(tournament):
     role = VolunteerEventFactory(tournament=tournament)
-    volunteer = VolunteerFactory(tournament=tournament)
+    volunteer = PersonFactory(tournament=tournament)
     volunteer.experience.add(role)
     volunteer.first_name = "Renamed"
     volunteer.save()

@@ -30,7 +30,7 @@ from core.default_roles import (
 )
 from core.mixins import LoginRequiredVisibleMixin, RoleRequiredMixin, archived_response
 from core.models import PendingToast, VolunteerRequest
-from core.models_volunteer import Volunteer
+from core.models_people import Person
 from core.roles import Cap
 from core.views.join import JoinForm, enlist_referee, notify_hosts, qr_svg
 from core.volunteer_requests import PEER, decider_kind
@@ -131,7 +131,7 @@ class VolunteerRequestView(LoginRequiredVisibleMixin, FormView):
             latest is not None
             and latest.status == VolunteerRequest.Status.APPROVED
             and not latest.referee
-            and tournament.volunteers.filter(user=self.request.user).exists()
+            and tournament.people.filter(user=self.request.user).exists()
         ):
             return self._render(volunteer_request=latest)
         if latest is not None and latest.status == VolunteerRequest.Status.PENDING:
@@ -237,18 +237,18 @@ class VolunteerRequestView(LoginRequiredVisibleMixin, FormView):
 
 def ensure_volunteer(
     tournament, user, *, first_name, last_name, leagues, note="", disciplines=()
-) -> Volunteer:
+) -> Person:
     """The volunteer-manager row for ``user``: one linked to the account, or one with the same
     email (now linked), else a new one."""
-    volunteer = tournament.volunteers.filter(user=user).first()
+    volunteer = tournament.people.filter(user=user).first()
     if volunteer is None and user.email:
-        volunteer = tournament.volunteers.filter(email__iexact=user.email, user=None).first()
+        volunteer = tournament.people.filter(email__iexact=user.email, user=None).first()
         if volunteer is not None:
             volunteer.user = user
             volunteer.save(update_fields=["user"])
     if volunteer is None:
         sports = {lg.league_type for lg in leagues} | set(disciplines)
-        volunteer = Volunteer.objects.create(
+        volunteer = Person.objects.create(
             tournament=tournament,
             first_name=first_name,
             last_name=last_name,

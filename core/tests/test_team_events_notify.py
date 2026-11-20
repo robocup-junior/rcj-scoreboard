@@ -362,10 +362,10 @@ def test_publish_counts_include_the_staff_addresses_once(world):
 
 
 def staff_account(w, email="vol@example.test", *, optin=True):
-    from core.models import Volunteer
+    from core.models import Person
 
     user = UserFactory(email=email)
-    Volunteer.objects.create(tournament=w.tournament, user=user, first_name="V", last_name="O")
+    Person.objects.create(tournament=w.tournament, user=user, first_name="V", last_name="O")
     if optin:
         optins.record_optin(w.tournament, email, source="host")
     return user

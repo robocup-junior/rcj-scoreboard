@@ -31,7 +31,7 @@ from core.csv_import import (
     summarize,
 )
 from core.csv_safe import csv_safe, csv_unsafe
-from core.models import StaffGrant, Volunteer
+from core.models import Person, StaffGrant
 
 # Documented order for the header row shown on the upload page.
 COLUMN_ORDER = (
@@ -39,8 +39,6 @@ COLUMN_ORDER = (
     "first_name",
     "last_name",
     "email",
-    "gender",
-    "age",
     "country",
     "english_proficiency",
     "experience",
@@ -123,7 +121,7 @@ class _Catalog:
         self.by_external_id: dict[str, int] = {}
         self.by_email: dict[str, int] = {}
         self.by_name: dict[tuple[str, str], object] = {}
-        for pk, first, last, email, external_id in tournament.volunteers.values_list(
+        for pk, first, last, email, external_id in tournament.people.values_list(
             "pk", "first_name", "last_name", "email", "external_id"
         ):
             if external_id:
@@ -143,7 +141,7 @@ class _Catalog:
             ):
                 self.accounts.setdefault(email, (pk, is_active))
         self.linked_users = set(
-            tournament.volunteers.exclude(user=None).values_list("user_id", flat=True)
+            tournament.people.exclude(user=None).values_list("user_id", flat=True)
         )
         self.staff_grants = set(
             StaffGrant.objects.filter(tournament=tournament).values_list("user_id", "role")
@@ -272,20 +270,6 @@ def _resolve_roles(entries, catalog, errors) -> list[dict]:
     return specs
 
 
-def _parse_age(value: str, errors: dict) -> int | None:
-    if not value:
-        return None
-    try:
-        age = int(value)
-    except ValueError:
-        errors["age"] = f"Not a whole number: {value!r}"
-        return None
-    if not 10 <= age <= 120:
-        errors["age"] = "Age must be between 10 and 120."
-        return None
-    return age
-
-
 def _parse_row(raw: dict, row_number: int, catalog: _Catalog) -> ParsedRow:
     errors: dict[str, str] = {}
 
@@ -311,8 +295,6 @@ def _parse_row(raw: dict, row_number: int, catalog: _Catalog) -> ParsedRow:
         except ValidationError:
             errors["email"] = f"Not a valid email: {email!r}"
 
-    age = _parse_age(cell("age"), errors)
-
     country = cell("country").upper()
     if country and country not in _COUNTRY_CODES:
         errors["country"] = f"Not a valid ISO-2 country code: {cell('country')!r}"
@@ -328,11 +310,9 @@ def _parse_row(raw: dict, row_number: int, catalog: _Catalog) -> ParsedRow:
         "first_name": first_name,
         "last_name": last_name,
         "email": email,
-        "gender": _match_choice(cell("gender"), Volunteer.Gender, "gender", errors),
-        "age": age,
         "country": country,
         "english_proficiency": _match_choice(
-            cell("english_proficiency"), Volunteer.English, "english_proficiency", errors
+            cell("english_proficiency"), Person.English, "english_proficiency", errors
         ),
         "notes": notes,
         "preferences": preferences,
@@ -523,8 +503,6 @@ def csv_template(tournament) -> str:
         "first_name": "Ada",
         "last_name": "Lovelace",
         "email": "ada@example.org",
-        "gender": "female",
-        "age": "31",
         "country": "GB",
         "english_proficiency": "fluent",
         # Host-typed names: made spreadsheet-safe below like every non-literal cell.

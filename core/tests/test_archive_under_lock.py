@@ -18,16 +18,16 @@ from django.utils import timezone
 from core.archive import ARCHIVED_MESSAGE, TournamentArchived, lock_tournament
 from core.csv_import_volunteer import COLUMN_ORDER as VOLUNTEER_COLUMNS
 from core.forms.tournament import blank_if_none
-from core.models import Field, League, Stage, StageEntry, Tournament, Volunteer
+from core.models import Field, League, Person, Stage, StageEntry, Tournament
 from core.referee_import import COLUMNS
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
+    PersonFactory,
     StageEntryFactory,
     StageFactory,
     TeamFactory,
     UserFactory,
-    VolunteerFactory,
 )
 from core.tests.volunteer_import_helpers import post_confirm
 from rescue import views as rescue_views
@@ -791,7 +791,7 @@ def _delete_target(name, league):
     if name == "referee_delete":
         referee = RefereeFactory(tournament=tournament)
         return referee, _tournament_url(name, tournament, pk=referee.pk), {}
-    volunteer = VolunteerFactory(tournament=tournament)
+    volunteer = PersonFactory(tournament=tournament)
     return volunteer, _tournament_url(name, tournament, pk=volunteer.pk), {}
 
 
@@ -851,10 +851,10 @@ def test_volunteer_import_confirm_rechecks_the_archive_under_the_lock(
     response = post_confirm(host_client, tournament)
     if archived:
         _assert_locked_page(response)
-        assert not Volunteer.objects.exists()
+        assert not Person.objects.exists()
     else:
         assert response.status_code == 302
-        assert Volunteer.objects.filter(last_name="Late").exists()
+        assert Person.objects.filter(last_name="Late").exists()
 
 
 # Rescue writers that lock a run, map, league or profile row take the tournament lock first.

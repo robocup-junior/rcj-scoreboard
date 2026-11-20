@@ -6,7 +6,7 @@ from django.urls import reverse
 
 from core.join_links import discipline_label, discipline_role_keys
 from core.models import JoinLink, StaffGrant, VolunteerRequest
-from core.models_volunteer import Volunteer
+from core.models_people import Person
 from core.tests.factories import (
     LeagueFactory,
     TournamentFactory,
@@ -98,7 +98,7 @@ def test_following_rendered_join_form_preserves_discipline_through_approval(
         expected = "tournament:my_matches" if discipline == "soccer" else "tournament:dashboard"
         # Check the non-Soccer redirect after checking persisted state below.
         destination = reverse(expected, kwargs={"slug": tournament.slug})
-    assert Volunteer.objects.filter(tournament=tournament, user=user).exists()
+    assert Person.objects.filter(tournament=tournament, user=user).exists()
     assert set(
         StaffGrant.objects.filter(tournament=tournament, user=user).values_list("role", flat=True)
     ) == set(link.role_keys)
@@ -123,11 +123,11 @@ def test_following_rendered_join_form_preserves_discipline_through_approval(
 )
 @pytest.mark.parametrize("existing", [False, True])
 def test_non_soccer_join_records_discipline_through_approval(client, discipline, auto, existing):
-    from core.models_volunteer import in_discipline
+    from core.models_people import in_discipline
 
     tournament, _, host, link, user = setup_link(client, discipline, auto)
     if existing:
-        volunteer = Volunteer.objects.create(
+        volunteer = Person.objects.create(
             tournament=tournament,
             user=user,
             first_name="Ava",
@@ -152,9 +152,9 @@ def test_non_soccer_join_records_discipline_through_approval(client, discipline,
             ).status_code
             == 302
         )
-    volunteer = Volunteer.objects.get(tournament=tournament, user=user)
+    volunteer = Person.objects.get(tournament=tournament, user=user)
     assert discipline in volunteer.discipline_list
-    assert in_discipline(Volunteer.objects.filter(pk=volunteer.pk), discipline).exists()
+    assert in_discipline(Person.objects.filter(pk=volunteer.pk), discipline).exists()
     if existing:
         assert "soccer" in volunteer.discipline_list
 
@@ -192,5 +192,5 @@ def test_renamed_seeded_onstage_link_remains_onstage(client):
         ).status_code
         == 302
     )
-    volunteer = Volunteer.objects.get(tournament=tournament, user=user)
+    volunteer = Person.objects.get(tournament=tournament, user=user)
     assert "onstage" in volunteer.discipline_list

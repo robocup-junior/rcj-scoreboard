@@ -243,13 +243,11 @@ class Directory:
     @cached_property
     def volunteers(self) -> dict:
         """``{volunteer id: {name, user_id, email}}``."""
-        from core.models_volunteer import Volunteer
+        from core.models_people import Person
 
         return {
             pk: {"name": f"{first} {last}".strip(), "user_id": user_id, "email": email.lower()}
-            for pk, first, last, user_id, email in Volunteer.objects.filter(
-                tournament=self.tournament
-            )
+            for pk, first, last, user_id, email in Person.objects.filter(tournament=self.tournament)
             .order_by("last_name", "first_name", "pk")
             .values_list("pk", "first_name", "last_name", "user_id", "email")
         }
@@ -258,12 +256,12 @@ class Directory:
     def volunteer_leagues(self) -> dict:
         """``{volunteer id: {league id or None}}``: the leagues of their roles (None: a role with
         no league)."""
-        from core.models_volunteer import VolunteerAssignment
+        from core.models_people import VolunteerAssignment
 
         out: dict[int, set] = {}
         for volunteer_id, league_id in VolunteerAssignment.objects.filter(
             role__tournament=self.tournament
-        ).values_list("volunteer_id", "role__league_id"):
+        ).values_list("person_id", "role__league_id"):
             out.setdefault(volunteer_id, set()).add(league_id)
         return out
 
@@ -426,7 +424,7 @@ def tree(tournament) -> list[dict]:
     """The options with counts: per discipline its three sections and the leagues under them,
     plus Everyone and General volunteers at the top."""
     from core.models import Team
-    from core.models_volunteer import VolunteerAssignment
+    from core.models_people import VolunteerAssignment
     from soccer.models import RefereeLeagueEligibility
 
     by_discipline = _disciplines(tournament)
@@ -443,7 +441,7 @@ def tree(tournament) -> list[dict]:
     vols: dict = {}
     for league_id, volunteer_id in VolunteerAssignment.objects.filter(
         role__tournament=tournament
-    ).values_list("role__league_id", "volunteer_id"):
+    ).values_list("role__league_id", "person_id"):
         vols.setdefault(league_id, set()).add(volunteer_id)
     out = [{"id": "everyone", "label": "Everyone in the tournament", "children": []}]
     for discipline, leagues in by_discipline.items():

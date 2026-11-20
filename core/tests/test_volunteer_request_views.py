@@ -18,7 +18,7 @@ from django.urls import reverse
 
 from core.default_roles import configured_keys
 from core.models import JoinLink, PendingToast, StaffGrant, VolunteerRequest
-from core.models_volunteer import Volunteer
+from core.models_people import Person
 from core.tests.factories import (
     LeagueFactory,
     TournamentFactory,
@@ -781,7 +781,7 @@ class TestAcceptingMakesAVolunteer:
 
     def test_a_volunteer_row_and_a_referee_with_the_default_roles(self, host_client, pending):
         host_client.post(_decide_url(pending), {"action": "approve"})
-        volunteer = pending.tournament.volunteers.get(user=pending.user)
+        volunteer = pending.tournament.people.get(user=pending.user)
         assert (volunteer.first_name, volunteer.email, volunteer.league_type) == (
             pending.first_name,
             "grace@example.test",
@@ -795,17 +795,17 @@ class TestAcceptingMakesAVolunteer:
         pending.referee = False
         pending.save()
         host_client.post(_decide_url(pending), {"action": "approve"})
-        assert pending.tournament.volunteers.filter(user=pending.user).exists()
+        assert pending.tournament.people.filter(user=pending.user).exists()
         assert not Referee.objects.filter(user=pending.user).exists()
 
     def test_an_existing_volunteer_is_reused(self, host_client, pending):
-        existing = Volunteer.objects.create(
+        existing = Person.objects.create(
             tournament=pending.tournament, first_name="G", last_name="H", email="grace@example.test"
         )
         host_client.post(_decide_url(pending), {"action": "approve"})
         existing.refresh_from_db()
         assert existing.user == pending.user
-        assert pending.tournament.volunteers.count() == 1
+        assert pending.tournament.people.count() == 1
 
     def test_the_request_form_asks_whether_they_referee(self, client, volunteer, public_tournament):
         LeagueFactory(tournament=public_tournament, abbrev="IR")
@@ -824,7 +824,7 @@ class TestWhoMayDecide:
     def _as(self, tournament, role=None, *, volunteer=False):
         user = make_caller(role, tournament) if role else UserFactory()
         if volunteer:
-            Volunteer.objects.create(
+            Person.objects.create(
                 tournament=tournament,
                 first_name="V",
                 last_name="V",
@@ -879,7 +879,7 @@ class TestWhoMayDecide:
         assert client.post(_decide_url(pending), {"action": "approve"}).status_code == 403
 
     def test_nobody_decides_their_own_request(self, tournament, pending):
-        Volunteer.objects.create(
+        Person.objects.create(
             tournament=tournament,
             first_name="G",
             last_name="H",
@@ -894,7 +894,7 @@ class TestWhoMayDecide:
         # The peer holds a role, so there is something to pass on (Q11a).
         peer = self._as(tournament, volunteer=True)
         StaffGrant.objects.create(
-            user=Volunteer.objects.get(tournament=tournament).user,
+            user=Person.objects.get(tournament=tournament).user,
             tournament=tournament,
             role="soccer.scorekeeper",
         )
@@ -907,7 +907,7 @@ class TestWhoMayDecide:
             _decide_url(other), {"action": "approve"}
         )
         assert not other.user.staff_grants.filter(tournament=tournament).exists()
-        assert tournament.volunteers.filter(user=other.user).exists()  # still a volunteer
+        assert tournament.people.filter(user=other.user).exists()  # still a volunteer
 
     def test_a_peer_grants_only_the_roles_they_hold(self, tournament, pending):
         # V5-1: no committee roles and no roles the approver lacks.
@@ -922,7 +922,7 @@ class TestWhoMayDecide:
     def test_a_peer_without_roles_grants_none(self, tournament, pending):
         self._as(tournament, volunteer=True).post(_decide_url(pending), {"action": "approve"})
         assert not pending.user.staff_grants.filter(tournament=tournament).exists()
-        assert tournament.volunteers.filter(user=pending.user).exists()
+        assert tournament.people.filter(user=pending.user).exists()
 
     def test_a_host_acceptance_ignores_the_self_added_setting(
         self, tournament, pending, host_client

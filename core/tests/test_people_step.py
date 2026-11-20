@@ -7,7 +7,7 @@ from django.test import Client
 from django.urls import reverse
 
 from core.default_roles import assignable_keys, chosen_role_keys, role_ticks
-from core.models import JoinLink, StaffGrant, Volunteer
+from core.models import JoinLink, Person, StaffGrant
 from core.roles import ROLES
 from core.tests.factories import TournamentFactory, UserFactory, VolunteerRequestFactory
 from soccer.referee_link import link_referees
@@ -120,7 +120,7 @@ def test_host_approval_grants_exactly_the_ticked_roles(host_client, tournament, 
 def test_host_approval_with_nothing_ticked_grants_nothing(host_client, tournament, pending):
     _approve(host_client, pending, [])
     assert _held(tournament, pending.user) == set()
-    assert tournament.volunteers.filter(user=pending.user).exists()
+    assert tournament.people.filter(user=pending.user).exists()
 
 
 def test_host_cannot_grant_host_by_post(host_client, tournament, pending):
@@ -158,7 +158,7 @@ def test_the_dashboard_request_row_shows_the_leagues_they_can_referee(tournament
 
 def test_a_non_host_approver_cannot_grant_a_role_they_lack(tournament, pending):
     approver = _grant(tournament, UserFactory(), "soccer.scorekeeper")
-    Volunteer.objects.create(
+    Person.objects.create(
         tournament=tournament, first_name="A", last_name="B", email="a@x.test", user=approver
     )
     # Crafted: roles the approver does not hold, plus host.
@@ -173,7 +173,7 @@ def test_a_non_host_approver_cannot_grant_a_role_they_lack(tournament, pending):
 
 def test_a_non_host_approver_without_a_tick_list_gets_only_their_own_roles(tournament, pending):
     approver = _grant(tournament, UserFactory(), "soccer.scorekeeper")
-    Volunteer.objects.create(
+    Person.objects.create(
         tournament=tournament, first_name="A", last_name="B", email="a@x.test", user=approver
     )
     _approve(_client(approver), pending)
@@ -182,7 +182,7 @@ def test_a_non_host_approver_without_a_tick_list_gets_only_their_own_roles(tourn
 
 def test_the_dashboard_shows_unheld_roles_disabled(tournament, pending):
     approver = _grant(tournament, UserFactory(), "soccer.scorekeeper")
-    Volunteer.objects.create(
+    Person.objects.create(
         tournament=tournament, first_name="A", last_name="B", email="a@x.test", user=approver
     )
     page = _client(approver).get(_url("dashboard", tournament))

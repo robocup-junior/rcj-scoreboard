@@ -154,17 +154,15 @@ class StaffGrantFactory(factory.django.DjangoModelFactory):
     role = "rescue.judge"
 
 
-class VolunteerFactory(factory.django.DjangoModelFactory):
+class PersonFactory(factory.django.DjangoModelFactory):
     class Meta:
-        model = "core.Volunteer"
+        model = "core.Person"
         skip_postgeneration_save = True  # ``staff_roles`` saves what it changes
 
     tournament = factory.SubFactory(TournamentFactory)
     first_name = factory.Sequence(lambda n: f"Vol{n}")
     last_name = factory.Sequence(lambda n: f"Unteer{n}")
     email = factory.Sequence(lambda n: f"volunteer{n}@example.test")
-    gender = "female"
-    age = 27
     country = "SK"
     english_proficiency = "fluent"
 
@@ -185,8 +183,8 @@ class VolunteerAssignmentFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = "core.VolunteerAssignment"
 
-    volunteer = factory.SubFactory(VolunteerFactory)
-    role = factory.LazyAttribute(lambda o: VolunteerRoleFactory(tournament=o.volunteer.tournament))
+    person = factory.SubFactory(PersonFactory)
+    role = factory.LazyAttribute(lambda o: VolunteerRoleFactory(tournament=o.person.tournament))
 
 
 class MailTemplateFactory(factory.django.DjangoModelFactory):

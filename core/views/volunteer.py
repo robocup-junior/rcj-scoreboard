@@ -52,8 +52,8 @@ from core.forms.volunteer import (
     VolunteerRoleForm,
 )
 from core.mixins import CapabilityRequiredMixin
-from core.models import League, Volunteer, VolunteerEvent, VolunteerRole
-from core.models_volunteer import in_discipline
+from core.models import League, Person, VolunteerEvent, VolunteerRole
+from core.models_people import in_discipline
 from core.nav import NextUrlMixin, safe_next_url
 from core.roles import ROLES, Cap
 from core.views.team_import import failure_reason
@@ -81,9 +81,9 @@ def _notify(request, granted) -> None:
 
 class _VolunteerScopedMixin(_VolunteerManagerMixin):
     @cached_property
-    def volunteer(self) -> Volunteer:
+    def volunteer(self) -> Person:
         # Scoped to the URL tournament so a foreign volunteer pk 404s.
-        return get_object_or_404(self.tournament.volunteers, pk=self.kwargs["pk"])
+        return get_object_or_404(self.tournament.people, pk=self.kwargs["pk"])
 
     def get_object(self, queryset=None):
         return self.volunteer
@@ -171,9 +171,7 @@ class VolunteerListView(_VolunteerAccessMixin, ListView):
 
     def get_queryset(self):
         filters = self.filters
-        qs = self.tournament.volunteers.annotate(
-            experience_count=Count("experience", distinct=True)
-        )
+        qs = self.tournament.people.annotate(experience_count=Count("experience", distinct=True))
         if filters["q"]:
             query = filters["q"]
             qs = qs.filter(
@@ -190,14 +188,14 @@ class VolunteerListView(_VolunteerAccessMixin, ListView):
                     wanted |= Q(league_type="")
                 else:
                     wanted |= Q(
-                        pk__in=in_discipline(self.tournament.volunteers.all(), kind).values("pk")
+                        pk__in=in_discipline(self.tournament.people.all(), kind).values("pk")
                     )
             qs = qs.filter(wanted)
         if filters["roles"]:
             held_pks = set()
             for token in filters["roles"]:
                 held_pks |= set(
-                    holding(self.tournament.volunteers.all(), self.tournament, token).values_list(
+                    holding(self.tournament.people.all(), self.tournament, token).values_list(
                         "pk", flat=True
                     )
                 )
@@ -324,7 +322,7 @@ def assignment_stats(tournament, sport="") -> dict:
     """Staffing counts over the whole tournament (on a sport's page, the whole sport), never
     the filtered page, so a filter cannot hide what is left to do. Built-in roles count too.
     """
-    volunteers = tournament.volunteers.only("pk", "user_id")
+    volunteers = tournament.people.only("pk", "user_id")
     leagues = tournament.leagues.all()
     options = sport_options(tournament, sport)
     if sport:
@@ -377,7 +375,7 @@ class VolunteerInlineAssignView(_VolunteerAccessMixin, View):
 
     def post(self, request, *args, **kwargs):
         row_pks = [pk for pk in request.POST.getlist("row") if pk.isdigit()]
-        rows = self.tournament.volunteers.filter(pk__in=row_pks)
+        rows = self.tournament.people.filter(pk__in=row_pks)
         if not self.is_host:
             rows = in_discipline(rows, self.sport)
         volunteers = list(rows)
@@ -647,8 +645,6 @@ _VOLUNTEER_DIFF = (
     ("first_name", "first name"),
     ("last_name", "last name"),
     ("email", "email"),
-    ("gender", "gender"),
-    ("age", "age"),
     ("country", "country"),
     ("english_proficiency", "English"),
     ("notes", "notes"),
@@ -669,7 +665,7 @@ def volunteer_replace_text(rows, tournament) -> dict:
     """
     updates = [r for r in rows if _row_attr(r, "action") == "update"]
     pks = [_row_attr(r, "existing_pk") for r in updates]
-    existing = Volunteer.objects.in_bulk(pks)
+    existing = Person.objects.in_bulk(pks)
     notes = []
     for row in updates:
         volunteer = existing.get(_row_attr(row, "existing_pk"))
@@ -751,8 +747,6 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
         "first_name",
         "last_name",
         "email",
-        "gender",
-        "age",
         "country",
         "english_proficiency",
         "notes",
@@ -813,7 +807,7 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
                 {**stash["summary"], **unconfirmed.effects},
                 default_keys=self.default_keys,
             )
-        except Volunteer.DoesNotExist:
+        except Person.DoesNotExist:
             return self.fail(f"Import failed{_where(row)}: volunteer was deleted after preview.")
         except (IntegrityError, ValidationError) as exc:
             return self.fail(
@@ -865,9 +859,9 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
         data = row["data"]
         creating = row["action"] == "create"
         if creating:
-            volunteer = Volunteer(tournament=self.tournament)
+            volunteer = Person(tournament=self.tournament)
         else:
-            volunteer = Volunteer.objects.select_for_update().get(
+            volunteer = Person.objects.select_for_update().get(
                 pk=row["existing_pk"], tournament=self.tournament
             )
         for field_name in self.SCALAR_FIELDS:
@@ -1021,7 +1015,7 @@ class VolunteerRoleUpdateView(_SetupFormMixin, UpdateView):
         """What replacing this custom role by the built-in role ``key`` takes and gives."""
         role = VolunteerRole.objects.select_related("league").get(pk=self.object.pk)
         holders = list(
-            Volunteer.objects.filter(assignments__role=role).distinct().order_by("last_name")
+            Person.objects.filter(assignments__role=role).distinct().order_by("last_name")
         )
         names = ", ".join(v.full_name for v in holders[:8])
         if len(holders) > 8:

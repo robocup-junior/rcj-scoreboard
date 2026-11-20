@@ -41,7 +41,7 @@ def approve(public_tournament):
         assert host.post(decision, {"action": "approve"}).status_code == 302
         request.refresh_from_db()
         assert request.status == "approved"
-        assert public_tournament.volunteers.filter(user=user).exists()
+        assert public_tournament.people.filter(user=user).exists()
         assert public_tournament.referees.filter(user=user).exists() is referee
         return requester, request, path
 
@@ -129,7 +129,7 @@ def test_current_approved_member_cannot_create_a_duplicate_request(approve, refe
 
 def test_an_approved_nonreferee_can_request_after_volunteer_membership_removal(approve):
     requester, request, path = approve(False)
-    request.tournament.volunteers.get(user=request.user).delete()
+    request.tournament.people.get(user=request.user).delete()
     response = requester.get(path)
     assert response.status_code == 200
     assert b'name="first_name"' in response.content

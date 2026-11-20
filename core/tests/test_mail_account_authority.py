@@ -11,7 +11,7 @@ from core.mail_models import Mailing, OutboundEmail
 from core.mail_recipients import evaluate
 from core.models import StaffGrant
 from core.notifications.outbox import expand_due_mailings
-from core.tests.factories import TournamentMembershipFactory, UserFactory, VolunteerFactory
+from core.tests.factories import PersonFactory, TournamentMembershipFactory, UserFactory
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
@@ -39,7 +39,7 @@ def test_current_tournament_accounts_remain_valid_named_mail_recipients(tourname
     elif seat == "grant":
         StaffGrant.objects.create(tournament=tournament, user=user, role="soccer.scorekeeper")
     else:
-        VolunteerFactory(tournament=tournament, user=user)
+        PersonFactory(tournament=tournament, user=user)
     result = evaluate({"audience": {"people": [user.pk]}}, tournament=tournament)
     assert result.addresses() == [{"email": user.email, "team_id": None}]
 

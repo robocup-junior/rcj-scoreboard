@@ -36,10 +36,7 @@ def decider_kind(user, tournament, staff, volunteer_request) -> str | None:
         )
     if committee:
         return HOST_OR_COMMITTEE
-    if (
-        tournament.volunteers_may_decide_requests
-        and tournament.volunteers.filter(user=user).exists()
-    ):
+    if tournament.volunteers_may_decide_requests and tournament.people.filter(user=user).exists():
         return PEER
     if tournament.referees_may_decide_requests and tournament.referees.filter(user=user).exists():
         return PEER

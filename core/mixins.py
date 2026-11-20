@@ -74,7 +74,7 @@ class TournamentScopedMixin:
             return False
         return (
             is_linked_referee(user, self.tournament.slug)
-            or self.tournament.volunteers.filter(user=user).exists()
+            or self.tournament.people.filter(user=user).exists()
         )
 
     def url_kwargs(self) -> dict:

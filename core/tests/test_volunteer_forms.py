@@ -5,10 +5,10 @@ from core.models import StaffGrant, TournamentMembership, User
 from core.roles import ROLES
 from core.tests.factories import (
     LeagueFactory,
+    PersonFactory,
     TournamentFactory,
     UserFactory,
     VolunteerAssignmentFactory,
-    VolunteerFactory,
     VolunteerRoleFactory,
 )
 
@@ -20,8 +20,6 @@ def _payload(**overrides):
         "first_name": "Ada",
         "last_name": "Lovelace",
         "email": "ada@example.org",
-        "gender": "female",
-        "age": "31",
         "country": "GB",
         "english_proficiency": "native",
         "notes": "",
@@ -60,8 +58,8 @@ def test_only_this_tournaments_custom_roles_are_offered_and_accepted(tournament,
 
 
 def test_stored_values_preselect_the_form(tournament, vocabulary):
-    volunteer = VolunteerFactory(tournament=tournament, preferences="Maze judge please")
-    VolunteerAssignmentFactory(volunteer=volunteer, role=vocabulary["timekeeper"])
+    volunteer = PersonFactory(tournament=tournament, preferences="Maze judge please")
+    VolunteerAssignmentFactory(person=volunteer, role=vocabulary["timekeeper"])
     volunteer.experience.add(vocabulary["event"])
 
     form = VolunteerForm(tournament=tournament, instance=volunteer)
@@ -141,7 +139,7 @@ def test_link_account_reuses_or_creates_the_account_case_insensitively(tournamen
 
 
 def test_unlinking_revokes_the_staff_roles_the_form_showed(tournament):
-    volunteer = VolunteerFactory(
+    volunteer = PersonFactory(
         tournament=tournament, email="ada@example.org", staff_roles=["rescue.judge"]
     )
     account = volunteer.user
@@ -156,7 +154,7 @@ def test_unlinking_revokes_the_staff_roles_the_form_showed(tournament):
 
 
 def test_an_email_or_id_differing_only_in_case_from_an_existing_volunteer_is_rejected(tournament):
-    VolunteerFactory(tournament=tournament, email="Ada@Example.org", external_id="AB")
+    PersonFactory(tournament=tournament, email="Ada@Example.org", external_id="AB")
     form = VolunteerForm(_payload(email="ada@example.org", external_id="ab"), tournament=tournament)
     assert not form.is_valid()
     assert form.errors["email"]
@@ -164,7 +162,7 @@ def test_an_email_or_id_differing_only_in_case_from_an_existing_volunteer_is_rej
 
 
 def test_editing_a_linked_volunteers_email_keeps_their_account_and_grants(tournament):
-    volunteer = VolunteerFactory(
+    volunteer = PersonFactory(
         tournament=tournament, email="ada@example.org", staff_roles=["rescue.judge"]
     )
     account = volunteer.user
@@ -187,7 +185,7 @@ def test_editing_a_linked_volunteers_email_keeps_their_account_and_grants(tourna
 
 def test_one_account_cannot_back_two_volunteers_in_one_tournament(tournament):
     account = UserFactory(email="ada@example.org")
-    VolunteerFactory(tournament=tournament, email="other@example.org", user=account)
+    PersonFactory(tournament=tournament, email="other@example.org", user=account)
 
     form = VolunteerForm(_payload(link_account="on"), tournament=tournament)
     assert not form.is_valid()
@@ -195,7 +193,7 @@ def test_one_account_cannot_back_two_volunteers_in_one_tournament(tournament):
 
 
 def test_the_same_email_in_another_tournament_is_allowed_and_stored_lowercased(tournament):
-    VolunteerFactory(tournament=TournamentFactory(), email="ada@example.org")
+    PersonFactory(tournament=TournamentFactory(), email="ada@example.org")
     form = VolunteerForm(_payload(email="Ada@Example.ORG"), tournament=tournament)
     assert form.is_valid(), form.errors
     volunteer = form.save()

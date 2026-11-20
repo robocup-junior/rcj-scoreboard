@@ -11,9 +11,9 @@ from core.csv_import_volunteer import (
 )
 from core.tests.factories import (
     LeagueFactory,
+    PersonFactory,
     UserFactory,
     VolunteerEventFactory,
-    VolunteerFactory,
     VolunteerRoleFactory,
     volunteer_csv,
 )
@@ -62,13 +62,13 @@ def test_a_wrong_header_is_a_file_error(tournament):
     ],
 )
 def test_a_row_updates_the_volunteer_it_matches(tournament, existing, row):
-    volunteer = VolunteerFactory(tournament=tournament, **existing)
+    volunteer = PersonFactory(tournament=tournament, **existing)
     parsed_row = _parse(tournament, {**PERSON, **row}).rows[0]
     assert (parsed_row.action, parsed_row.existing_pk) == ("update", volunteer.pk)
 
 
 def test_volunteers_from_another_tournament_are_not_matched(tournament):
-    VolunteerFactory(email="ada@example.org")  # different tournament
+    PersonFactory(email="ada@example.org")  # different tournament
     assert _parse(tournament, {**PERSON, "email": "ada@example.org"}).rows[0].action == "create"
 
 
@@ -91,7 +91,7 @@ def test_volunteers_from_another_tournament_are_not_matched(tournament):
 )
 def test_an_unresolvable_match_is_a_row_error(tournament, existing, row, field):
     for kwargs in existing:
-        VolunteerFactory(tournament=tournament, **kwargs)
+        PersonFactory(tournament=tournament, **kwargs)
     parsed_row = _parse(tournament, {**PERSON, **row}).rows[0]
     assert parsed_row.action == "error"
     assert field in parsed_row.errors
@@ -127,7 +127,7 @@ def test_an_unresolvable_match_is_a_row_error(tournament, existing, row, field):
 )
 def test_rows_for_one_person_in_the_same_file_are_all_flagged(tournament, existing, rows, actions):
     if existing:
-        VolunteerFactory(tournament=tournament, **existing)
+        PersonFactory(tournament=tournament, **existing)
     parsed = _parse(tournament, *({**PERSON, **row} for row in rows))
     assert [row.action for row in parsed.rows] == actions
     for row in parsed.rows:
@@ -162,7 +162,7 @@ def test_a_new_volunteers_staff_role_needs_a_usable_account(
     if account is not None:
         user = UserFactory(email="ada@example.org", **account)
         if linked:
-            VolunteerFactory(tournament=tournament, email="other@example.org", user=user)
+            PersonFactory(tournament=tournament, email="other@example.org", user=user)
     _, row = _roles_cell(tournament, roles, email=email)
     assert row.action == expected
     assert error in row.errors.get("assigned_roles", "")
@@ -249,9 +249,6 @@ def test_event_matches_with_and_without_the_year(tournament, vocabulary):
 @pytest.mark.parametrize(
     ("column", "value"),
     [
-        ("gender", "alien"),
-        ("age", "nine"),
-        ("age", "9"),
         ("country", "XX"),
         ("email", "not-an-email"),
         ("first_name", ""),
@@ -278,9 +275,8 @@ def test_bad_values_error_but_keep_the_row_renderable(tournament, column, value)
 
 
 def test_choice_labels_are_accepted_as_well_as_values(tournament):
-    row = _parse(tournament, {**PERSON, "gender": "Female", "age": "31"}).rows[0]
-    assert row.data["gender"] == "female"
-    assert row.data["age"] == 31
+    row = _parse(tournament, {**PERSON, "english_proficiency": "Fluent"}).rows[0]
+    assert row.data["english_proficiency"] == "fluent"
 
 
 @pytest.mark.parametrize("configured", [True, False], ids=["with leagues", "bare tournament"])
@@ -342,15 +338,15 @@ def test_missing_columns_are_a_file_error(tournament):
     parsed = parse_volunteers_csv(_csv(header="first_name,last_name"), tournament)
     assert parsed.rows == []
     assert "Missing columns" in parsed.file_errors[0]
-    assert "gender" in parsed.file_errors[0]
+    assert "country" in parsed.file_errors[0]
 
 
 def test_unexpected_and_duplicate_columns_are_file_errors(tournament):
     parsed = parse_volunteers_csv(_csv(header=f"{HEADER},shoe_size"), tournament)
     assert parsed.file_errors == ["Unexpected columns: shoe_size"]
 
-    parsed = parse_volunteers_csv(_csv(header=f"{HEADER},gender"), tournament)
-    assert parsed.file_errors == ["Duplicate column(s): gender"]
+    parsed = parse_volunteers_csv(_csv(header=f"{HEADER},country"), tournament)
+    assert parsed.file_errors == ["Duplicate column(s): country"]
 
 
 def test_non_utf8_file_is_rejected(tournament):
@@ -367,7 +363,7 @@ def test_row_cap_is_enforced(tournament, monkeypatch):
 
 
 def test_email_match_classifies_as_update_case_insensitively(tournament):
-    existing = VolunteerFactory(tournament=tournament, email="ada@example.org")
+    existing = PersonFactory(tournament=tournament, email="ada@example.org")
     parsed = parse_volunteers_csv(
         _csv({"first_name": "Ada", "last_name": "L", "email": "ADA@Example.ORG"}), tournament
     )
@@ -385,7 +381,7 @@ def test_email_match_classifies_as_update_case_insensitively(tournament):
 
 
 def test_name_match_is_used_when_the_email_cell_is_empty(tournament):
-    existing = VolunteerFactory(
+    existing = PersonFactory(
         tournament=tournament, first_name="Ada", last_name="Lovelace", email=""
     )
     parsed = parse_volunteers_csv(_csv({"first_name": "ada", "last_name": "LOVELACE"}), tournament)
@@ -393,7 +389,7 @@ def test_name_match_is_used_when_the_email_cell_is_empty(tournament):
 
 
 def test_the_id_matches_even_when_the_name_and_email_changed(tournament):
-    existing = VolunteerFactory(
+    existing = PersonFactory(
         tournament=tournament, external_id="42", first_name="Ada", email="ada@example.org"
     )
     parsed = parse_volunteers_csv(
@@ -409,7 +405,7 @@ def test_the_id_matches_even_when_the_name_and_email_changed(tournament):
 
 def test_an_unknown_id_with_a_known_email_is_flagged_at_preview(tournament):
     """A new id is a new person, so the email clash is caught before confirm, not during."""
-    VolunteerFactory(tournament=tournament, external_id="", email="ada@example.org")
+    PersonFactory(tournament=tournament, external_id="", email="ada@example.org")
     parsed = parse_volunteers_csv(
         _csv({"id": "99", "first_name": "Ada", "last_name": "L", "email": "ada@example.org"}),
         tournament,
@@ -421,7 +417,7 @@ def test_an_unknown_id_with_a_known_email_is_flagged_at_preview(tournament):
 
 def test_ambiguous_name_pair_is_a_row_error(tournament):
     for _ in range(2):
-        VolunteerFactory(tournament=tournament, first_name="Ada", last_name="Lovelace", email="")
+        PersonFactory(tournament=tournament, first_name="Ada", last_name="Lovelace", email="")
     parsed = parse_volunteers_csv(_csv({"first_name": "Ada", "last_name": "Lovelace"}), tournament)
     row = parsed.rows[0]
     assert row.action == "error"
@@ -429,7 +425,7 @@ def test_ambiguous_name_pair_is_a_row_error(tournament):
 
 
 def test_an_id_row_and_an_email_row_for_one_existing_person_are_both_flagged(tournament):
-    VolunteerFactory(tournament=tournament, external_id="5", email="ada@example.org")
+    PersonFactory(tournament=tournament, external_id="5", email="ada@example.org")
     parsed = parse_volunteers_csv(
         _csv(
             {"id": "5", "first_name": "Ada", "last_name": "L"},
@@ -455,7 +451,7 @@ def test_two_new_rows_with_different_ids_but_one_email_are_both_flagged(tourname
 
 
 def test_a_file_id_differing_only_in_case_updates_the_existing_volunteer(tournament):
-    existing = VolunteerFactory(tournament=tournament, external_id="AB", email="a@example.org")
+    existing = PersonFactory(tournament=tournament, external_id="AB", email="a@example.org")
     parsed = parse_volunteers_csv(
         _csv({"id": "ab", "first_name": "A", "last_name": "B"}), tournament
     )
@@ -558,7 +554,7 @@ def test_a_staff_role_for_an_account_linked_to_another_volunteer_is_a_row_error(
     tournament, vocabulary
 ):
     account = UserFactory(email="ada@example.org")
-    VolunteerFactory(tournament=tournament, email="other@example.org", user=account)
+    PersonFactory(tournament=tournament, email="other@example.org", user=account)
     parsed = parse_volunteers_csv(
         _csv(
             {

@@ -32,8 +32,6 @@
         <th scope="col">First name</th>
         <th scope="col">Last name</th>
         <th scope="col">Email</th>
-        <th scope="col">Gender</th>
-        <th scope="col">Age</th>
         <th scope="col">Country</th>
         <th scope="col">English</th>
         <th scope="col" class="text-end">Experience</th>
@@ -60,8 +58,6 @@
         <td>{{ r.data.first_name }}</td>
         <td>{{ r.data.last_name }}</td>
         <td>{{ r.data.email }}</td>
-        <td>{{ r.data.gender }}</td>
-        <td>{{ r.data.age|default:"—" }}</td>
         <td>{{ r.data.country }}</td>
         <td>{{ r.data.english_proficiency }}</td>
         <td class="text-end">{{ r.data.experience_pks|length }}</td>
@@ -71,7 +67,7 @@
       </tr>
       {% if r.errors %}
       <tr class="table-danger">
-        <td colspan="14">
+        <td colspan="12">
           <small>
             {% for field, msg in r.errors.items %}
               <strong>{{ field }}:</strong> {{ msg }}{% if not forloop.last %} &middot; {% endif %}

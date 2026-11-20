@@ -11,7 +11,7 @@ from core import audience as audience_module
 from core.event_categories import categories_of, default_scheduling
 from core.forms.audience import AudienceField
 from core.forms.datetime import TournamentDateTimeField
-from core.models import Field, StaffGrant, TournamentMembership, User, Volunteer
+from core.models import Field, Person, StaffGrant, TournamentMembership, User
 from core.numbering import natural_name_key
 from core.team_event_models import AVOID, VENUE_KINDS, TeamEvent
 from core.widgets import PickList
@@ -25,7 +25,7 @@ def staff_users_for(tournament):
         TournamentMembership.objects.filter(tournament=tournament).values_list("user_id", flat=True)
     )
     ids |= set(
-        Volunteer.objects.filter(tournament=tournament, user__isnull=False).values_list(
+        Person.objects.filter(tournament=tournament, user__isnull=False).values_list(
             "user_id", flat=True
         )
     )

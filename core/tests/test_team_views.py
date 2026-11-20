@@ -278,10 +278,10 @@ SCHEDULE_BUTTON = b">Public team schedule</a>"
 
 
 def _links_volunteer(client, tournament):
-    from core.tests.factories import VolunteerFactory
+    from core.tests.factories import PersonFactory
 
     user = UserFactory()
-    VolunteerFactory(tournament=tournament, user=user)
+    PersonFactory(tournament=tournament, user=user)
     client.force_login(user)
     return client
 

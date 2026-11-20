@@ -23,8 +23,8 @@ from core.builtin_roles import (
 )
 from core.default_roles import default_role_keys_for
 from core.forms.team import PinnedParentUniqueMixin
-from core.models import League, Volunteer, VolunteerEvent, VolunteerRole
-from core.models_volunteer import next_external_id
+from core.models import League, Person, VolunteerEvent, VolunteerRole
+from core.models_people import next_external_id
 from core.roles import ROLES
 from core.widgets import PickList
 
@@ -203,14 +203,12 @@ class VolunteerForm(_TournamentPinnedForm):
     )
 
     class Meta:
-        model = Volunteer
+        model = Person
         fields = [
             "external_id",
             "first_name",
             "last_name",
             "email",
-            "gender",
-            "age",
             "country",
             "english_proficiency",
             "review_time",
@@ -287,7 +285,7 @@ class VolunteerForm(_TournamentPinnedForm):
     def _taken(self, **lookup) -> bool:
         """Another volunteer in this tournament already holds ``lookup``."""
         return (
-            Volunteer.objects.filter(tournament=self.instance.tournament, **lookup)
+            Person.objects.filter(tournament=self.instance.tournament, **lookup)
             .exclude(pk=self.instance.pk or 0)
             .exists()
         )

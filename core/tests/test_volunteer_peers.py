@@ -5,10 +5,10 @@ from django.urls import reverse
 
 from core.models import StaffGrant
 from core.tests.factories import (
+    PersonFactory,
     TournamentFactory,
     TournamentMembershipFactory,
     UserFactory,
-    VolunteerFactory,
 )
 from core.volunteer_peers import peer_rows, viewer_columns
 
@@ -22,7 +22,7 @@ def tournament():
 
 def _volunteer(tournament, *roles, granted_by=None):
     user = UserFactory()
-    VolunteerFactory(tournament=tournament, user=user)
+    PersonFactory(tournament=tournament, user=user)
     for role in roles:
         StaffGrant.objects.create(
             user=user, tournament=tournament, role=role, granted_by=granted_by

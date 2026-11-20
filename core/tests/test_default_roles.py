@@ -18,7 +18,7 @@ from core.default_roles import (
     grant_default_roles,
 )
 from core.forms.volunteer import VolunteerForm
-from core.models import StaffGrant, Tournament, TournamentMembership, Volunteer
+from core.models import Person, StaffGrant, Tournament, TournamentMembership
 from core.roles import ROLES
 from core.tests.factories import UserFactory
 from core.tests.volunteer_import_helpers import post_confirm
@@ -144,7 +144,7 @@ def test_new_volunteer_form_pre_ticks_only_the_narrowed_set(tournament, host):
 
 
 def test_editing_a_volunteer_does_not_pre_tick(tournament, host):
-    volunteer = Volunteer.objects.create(
+    volunteer = Person.objects.create(
         tournament=tournament, first_name="A", last_name="B", email="a@example.test"
     )
     form = VolunteerForm(tournament=tournament, actor=host, instance=volunteer)
@@ -168,8 +168,6 @@ def test_untick_on_create_is_honoured_and_one_mail_lists_all_roles(host_client, 
             "first_name": "Ada",
             "last_name": "Lovelace",
             "email": "ada@example.org",
-            "gender": "female",
-            "age": "31",
             "country": "GB",
             "english_proficiency": "native",
             "notes": "",
@@ -237,7 +235,7 @@ def test_import_preview_lists_who_gets_an_account_and_a_roles_email(host_client,
 def test_import_grants_defaults_to_new_volunteers_with_an_email_only(host_client, tournament):
     _import(host_client, tournament, ROWS)
     assert _held(tournament, "judy@example.test") == ALL
-    assert Volunteer.objects.get(first_name="Nomail").user_id is None
+    assert Person.objects.get(first_name="Nomail").user_id is None
     assert len(mail.outbox) == 1
 
 
@@ -251,7 +249,7 @@ def test_import_preview_counts_the_default_roles_as_staff_grants(host_client, to
 def test_import_confirm_without_the_staff_tick_grants_no_default_roles(host_client, tournament):
     host_client.post(_url("volunteer_import", tournament), {"csv_file": _upload(*ROWS)})
     post_confirm(host_client, tournament)
-    assert not Volunteer.objects.exists()
+    assert not Person.objects.exists()
     assert not StaffGrant.objects.filter(tournament=tournament).exists()
 
 
@@ -289,7 +287,7 @@ def test_import_keeps_default_role_choices_alongside_a_file_role(
     response = post_confirm(host_client, tournament, payload)
     if not confirm_staff:
         assert response.status_code == 400
-        assert not Volunteer.objects.exists()
+        assert not Person.objects.exists()
         assert mail.outbox == []
         # Submit the retry page's role controls as a browser would.
         payload = {"confirm_staff": "on", "default_roles": []}

@@ -9,10 +9,10 @@ from core.models import TeamContact
 from core.roles import REVIEWER_ROLES
 from core.tests.factories import (
     LeagueFactory,
+    PersonFactory,
     TeamFactory,
     TournamentFactory,
     VolunteerAssignmentFactory,
-    VolunteerFactory,
     VolunteerRoleFactory,
     add_staff,
 )
@@ -44,7 +44,7 @@ def _wish(role_name, league, rank=1):
 def _volunteer(tournament, sport, *, time=3, wishes=(), role_league=None, grant=True, **extra):
     """A volunteer with a login, the sport's Document reviewer role (a ``Reviewer`` row in each
     of its leagues), a review time, wishes and optionally a volunteer role of ``role_league``."""
-    volunteer = VolunteerFactory(
+    volunteer = PersonFactory(
         tournament=tournament,
         review_time=time,
         preferred_roles=list(wishes),
@@ -53,7 +53,7 @@ def _volunteer(tournament, sport, *, time=3, wishes=(), role_league=None, grant=
     )
     if role_league is not None:
         VolunteerAssignmentFactory(
-            volunteer=volunteer,
+            person=volunteer,
             role=VolunteerRoleFactory(tournament=tournament, league=role_league),
         )
     sync_reviewer_rows(tournament)
@@ -111,7 +111,7 @@ def test_soccer_and_onstage_reviewers_need_a_role_of_the_league_not_a_wish(sport
     wish_only = _volunteer(tournament, sport, wishes=[_wish("Document reviewer", league.name)])
     general_role = _volunteer(tournament, sport)
     VolunteerAssignmentFactory(
-        volunteer=general_role, role=VolunteerRoleFactory(tournament=tournament, league=None)
+        person=general_role, role=VolunteerRoleFactory(tournament=tournament, league=None)
     )
 
     assert _names(league) == {holder.pk}
@@ -128,9 +128,9 @@ def test_a_volunteer_needs_a_login_the_reviewer_role_and_a_review_time():
     no_time.review_time = None
     no_time.save()
     _volunteer(tournament, "soccer", role_league=league, grant=False)  # no reviewer role
-    no_login = VolunteerFactory(tournament=tournament, review_time=4)
+    no_login = PersonFactory(tournament=tournament, review_time=4)
     VolunteerAssignmentFactory(
-        volunteer=no_login, role=VolunteerRoleFactory(tournament=tournament, league=league)
+        person=no_login, role=VolunteerRoleFactory(tournament=tournament, league=league)
     )
     _volunteer(tournament, "onstage", role_league=league)  # the onstage grant has no soccer row
     other_tournament = _volunteer(TournamentFactory(), "soccer")

@@ -11,11 +11,11 @@ from core.setup_copy import copy_setup
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
+    PersonFactory,
     StageFactory,
     TeamFactory,
     TournamentFactory,
     UserFactory,
-    VolunteerFactory,
     make_event_block,
 )
 from inspection.tests.factories import LeagueInspectionFactory
@@ -107,7 +107,7 @@ def source():
     # People and results, which must never be copied.
     team = TeamFactory(league=sir)
     RefereeFactory(tournament=t)
-    VolunteerFactory(tournament=t)
+    PersonFactory(tournament=t)
     StaffGrant.objects.create(user=UserFactory(), tournament=t, role="soccer.scorekeeper")
     TournamentMembership.objects.create(user=UserFactory(), tournament=t, role="host")
     MatchFactory(stage=finals, home_team=team)
@@ -232,7 +232,7 @@ def test_nothing_personal_or_recorded_is_copied(source):
     copy_setup(source, target)
     assert not Team.objects.filter(league__tournament=target).exists()
     assert not target.referees.exists()
-    assert not target.volunteers.exists()
+    assert not target.people.exists()
     assert not target.staff_grants.exists()
     assert not target.memberships.exists()
     assert not target.volunteer_requests.exists()

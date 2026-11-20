@@ -108,7 +108,7 @@ def test_copy_already_shifts_working_dates_and_scope_relations_without_people(co
     assert (local.date(), local.hour) == (copied.target.start_date, 12)
     assert list(copied.copy.leagues.all()) == [copied.copied_league]
     assert not copied.copy.teams.exists()
-    assert not copied.target.referees.exists() and not copied.target.volunteers.exists()
+    assert not copied.target.referees.exists() and not copied.target.people.exists()
     assert copied.event.published_snapshot["scope"]["leagues"] == [copied.league.pk]
 
 

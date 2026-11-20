@@ -24,10 +24,7 @@ def may_manage_peers(user, tournament, staff) -> bool:
         return True
     if any(Cap.VOLUNTEERS_MANAGE in staff.caps(None, sport) for sport in Sport):
         return True
-    if (
-        tournament.volunteers_may_decide_requests
-        and tournament.volunteers.filter(user=user).exists()
-    ):
+    if tournament.volunteers_may_decide_requests and tournament.people.filter(user=user).exists():
         return True
     # The shared, remembered referee check: the dashboard and its sidebar ask it once.
     return bool(

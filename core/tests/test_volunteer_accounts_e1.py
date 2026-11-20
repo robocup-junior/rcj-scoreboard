@@ -176,7 +176,7 @@ def test_glossary_term_is_waiting_for_approval():
 def test_a_volunteer_can_be_saved_with_several_kinds_of_league_and_a_warning(
     host_client, tournament
 ):
-    from core.models_volunteer import Volunteer
+    from core.models_people import Person
 
     url = reverse("tournament:volunteer_create", kwargs={"slug": tournament.slug})
     response = host_client.post(
@@ -190,7 +190,7 @@ def test_a_volunteer_can_be_saved_with_several_kinds_of_league_and_a_warning(
         },
         follow=True,
     )
-    volunteer = Volunteer.objects.get(email="ada@example.org")
+    volunteer = Person.objects.get(email="ada@example.org")
     assert volunteer.discipline_list == ["rescue", "soccer", "onstage"]
     assert volunteer.league_type == "rescue"
     texts = [str(m) for m in response.context["messages"]]
@@ -201,15 +201,15 @@ def test_the_grid_save_keeps_every_kind_when_the_primary_kind_is_unchanged(host_
     """F's inline grid posts one kind per row. Unchanged, it must not collapse the list. (A change
     of the primary kind in the grid still replaces the list with that one kind: W3-E6 stores the
     kinds as one list and fixes that save.)"""
-    from core.models_volunteer import Volunteer
-    from core.tests.factories import VolunteerFactory
+    from core.models_people import Person
+    from core.tests.factories import PersonFactory
 
-    volunteer = VolunteerFactory(tournament=tournament, league_type="rescue")
+    volunteer = PersonFactory(tournament=tournament, league_type="rescue")
     volunteer.set_disciplines(["rescue", "soccer"])
     volunteer.save(update_fields=["league_type", "disciplines"])
     url = reverse("tournament:volunteer_inline_assign", kwargs={"slug": tournament.slug})
     host_client.post(url, {"row": [volunteer.pk], f"row_type_{volunteer.pk}": "rescue"})
-    assert Volunteer.objects.get(pk=volunteer.pk).discipline_list == ["rescue", "soccer"]
+    assert Person.objects.get(pk=volunteer.pk).discipline_list == ["rescue", "soccer"]
 
 
 # --- VA-03: the request page for someone who already holds a role -----------------------------

@@ -95,11 +95,11 @@ class Recipients:
 
 def _resolve_audience(tournament, audience: dict) -> dict:
     """The audience's people as rows: ``{"teams": {team pk: contact kinds}, "referees": {pk:
-    Referee}, "volunteers": {pk: Volunteer}, "users": {pk: User}}``. The reading is
+    Referee}, "volunteers": {pk: Person}, "users": {pk: User}}``. The reading is
     ``core.audience.resolve``, the one resolver every "who is it for" uses (P-M15b)."""
     from core import audience as aud
     from core.models import User
-    from core.models_volunteer import Volunteer
+    from core.models_people import Person
     from soccer.models import Referee
 
     directory = aud.Directory(tournament)
@@ -117,7 +117,7 @@ def _resolve_audience(tournament, audience: dict) -> dict:
     volunteers = (
         {
             v.pk: v
-            for v in Volunteer.objects.filter(
+            for v in Person.objects.filter(
                 tournament=tournament, pk__in=found.volunteers
             ).select_related("user")
         }

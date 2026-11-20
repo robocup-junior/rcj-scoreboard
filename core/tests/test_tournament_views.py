@@ -15,13 +15,13 @@ from core.regions import region_choices
 from core.roles import ROLES
 from core.tests.factories import (
     LeagueFactory,
+    PersonFactory,
     RegionAdminFactory,
     StageEntryFactory,
     StageFactory,
     TeamFactory,
     TournamentFactory,
     UserFactory,
-    VolunteerFactory,
 )
 from soccer.models import ScheduleTemplate
 from soccer.tests.factories import MatchFactory, RefereeFactory
@@ -111,7 +111,7 @@ class TestScheduleFinder:
 
     def test_linked_volunteer_does_not_see_the_finder(self, client, public_tournament):
         user = UserFactory()
-        VolunteerFactory(tournament=public_tournament, user=user)
+        PersonFactory(tournament=public_tournament, user=user)
         client.force_login(user)
         response = client.get(f"/t/{public_tournament.slug}/")
         assert FINDER not in response.content
@@ -119,8 +119,8 @@ class TestScheduleFinder:
 
     def test_volunteer_linked_elsewhere_sees_the_finder(self, client, public_tournament):
         user = UserFactory()
-        VolunteerFactory(tournament=TournamentFactory(), user=user)
-        VolunteerFactory(tournament=public_tournament, user=None)
+        PersonFactory(tournament=TournamentFactory(), user=user)
+        PersonFactory(tournament=public_tournament, user=None)
         client.force_login(user)
         assert FINDER in client.get(f"/t/{public_tournament.slug}/").content
 

@@ -8,10 +8,10 @@ from core import audience as aud
 from core.models import TeamEvent
 from core.tests.factories import (
     LeagueFactory,
+    PersonFactory,
     StaffGrantFactory,
     TeamFactory,
     VolunteerAssignmentFactory,
-    VolunteerFactory,
     VolunteerRoleFactory,
 )
 from soccer.tests.factories import RefereeFactory, RefereeLeagueEligibilityFactory
@@ -42,13 +42,13 @@ def world(tournament):
     RefereeLeagueEligibilityFactory(referee=anna, league=sl)
     jonas = RefereeFactory(tournament=tournament)
     RefereeLeagueEligibilityFactory(referee=jonas, league=sl)
-    lena = VolunteerFactory(tournament=tournament)
+    lena = PersonFactory(tournament=tournament)
     VolunteerAssignmentFactory(
-        volunteer=lena, role=VolunteerRoleFactory(tournament=tournament, league=se)
+        person=lena, role=VolunteerRoleFactory(tournament=tournament, league=se)
     )
-    general = VolunteerFactory(tournament=tournament)
+    general = PersonFactory(tournament=tournament)
     VolunteerAssignmentFactory(
-        volunteer=general, role=VolunteerRoleFactory(tournament=tournament, league=None)
+        person=general, role=VolunteerRoleFactory(tournament=tournament, league=None)
     )
     grant = StaffGrantFactory(tournament=tournament, role="soccer.committee")
     return {

@@ -1,8 +1,8 @@
-"""Volunteer manager: host-configurable custom roles and past events, volunteer
-profiles with their wishes in their own words, and the custom roles they were assigned.
+"""People: one record per human per tournament (volunteers, applicants, ...), the
+host-configurable custom roles and past events, and the custom roles people were assigned.
 
 Custom roles belong to the tournament's own ``core.League`` rows (or to none: general
-roles) and are labels only. The app's own staff roles are not stored here: a volunteer
+roles) and are labels only. The app's own staff roles are not stored here: a person
 holds them through the ``StaffGrant`` of their login account, written and read by
 ``core.builtin_roles``.
 
@@ -128,7 +128,7 @@ class VolunteerEvent(models.Model):
 
 
 def validate_preferred_roles(value):
-    """``Volunteer.preferred_roles``: a list of ``{"rank": int, "role_name": str, "league": str|None}``
+    """``Person.preferred_roles``: a list of ``{"rank": int, "role_name": str, "league": str|None}``
     wishes, as the slot manager sends them."""
     if not isinstance(value, list):
         raise ValidationError("Preferred roles must be a list.")
@@ -147,17 +147,27 @@ def validate_preferred_roles(value):
             )
 
 
-class Volunteer(models.Model):
-    """A person offering to help at this tournament.
+class Person(models.Model):
+    """A person at this tournament: a volunteer, or someone applying to be one.
 
-    Holds personal data (gender, age, country): host-only in every view. ``notes`` and
-    ``preferences`` are free text and must not collect anything more sensitive.
+    Holds personal data (country, languages, the application note): host-only in every
+    view. ``notes`` and ``preferences`` are free text and must not collect anything more
+    sensitive.
     """
 
-    class Gender(models.TextChoices):
-        MALE = "male", "Male"
-        FEMALE = "female", "Female"
-        UNISEX = "unisex", "Unisex"
+    class Status(models.TextChoices):
+        APPLIED = "applied", "Applied"
+        APPROVED = "approved", "Approved"
+        DECLINED = "declined", "Declined"
+
+    class TShirt(models.TextChoices):
+        XS = "xs", "XS"
+        S = "s", "S"
+        M = "m", "M"
+        L = "l", "L"
+        XL = "xl", "XL"
+        XXL = "xxl", "XXL"
+        XXXL = "xxxl", "XXXL"
 
     class English(models.TextChoices):
         NONE = "none", "None"
@@ -167,7 +177,7 @@ class Volunteer(models.Model):
         NATIVE = "native", "Native"
 
     tournament = models.ForeignKey(
-        "core.Tournament", on_delete=models.CASCADE, related_name="volunteers"
+        "core.Tournament", on_delete=models.CASCADE, related_name="people"
     )
     external_id = models.CharField(
         max_length=64,
@@ -184,10 +194,6 @@ class Volunteer(models.Model):
         blank=True,
         default="",
         help_text="Contact address; the fallback a re-import matches on when there is no id.",
-    )
-    gender = models.CharField(max_length=10, choices=Gender.choices, blank=True, default="")
-    age = models.PositiveSmallIntegerField(
-        null=True, blank=True, validators=[MinValueValidator(10), MaxValueValidator(120)]
     )
     country = CountryField(blank=True)
     english_proficiency = models.CharField(
@@ -221,8 +227,8 @@ class Volunteer(models.Model):
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
-        related_name="volunteer_records",
-        help_text="Sign-in account, so the volunteer can be granted permissions to this tournament.",
+        related_name="person_records",
+        help_text="Sign-in account, so the person can be granted permissions to this tournament.",
     )
     league_type = models.CharField(
         max_length=16,
@@ -255,6 +261,24 @@ class Volunteer(models.Model):
         validators=[MinValueValidator(1), MaxValueValidator(5)],
         help_text="How much time they offer for document review: 5 a lot, 1 little.",
     )
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.APPROVED)
+    days_available = models.JSONField(
+        default=list, blank=True, help_text="The days they can help, as ISO dates."
+    )
+    tshirt_size = models.CharField(max_length=4, choices=TShirt.choices, blank=True, default="")
+    languages = models.CharField(max_length=200, blank=True, default="")
+    application_note = models.TextField(
+        blank=True, default="", max_length=1000, validators=[MaxLengthValidator(1000)]
+    )
+    applied_at = models.DateTimeField(null=True, blank=True)
+    decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    decided_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -262,33 +286,31 @@ class Volunteer(models.Model):
         constraints = [
             models.CheckConstraint(
                 condition=models.Q(league_type__in=["", "soccer", "rescue", "onstage"]),
-                name="core_volunteer_league_type_valid",
+                name="core_person_league_type_valid",
             ),
             models.UniqueConstraint(
                 fields=["tournament", "user"],
                 condition=models.Q(user__isnull=False),
-                name="core_volunteer_one_account_per_tournament",
+                name="core_person_one_account_per_tournament",
                 violation_error_message=(
-                    "That sign-in account is already linked to another volunteer here."
+                    "That sign-in account is already linked to another person here."
                 ),
             ),
             models.UniqueConstraint(
                 models.F("tournament"),
                 Lower("email"),
                 condition=~models.Q(email=""),
-                name="core_volunteer_email_per_tournament",
+                name="core_person_email_per_tournament",
                 violation_error_message=(
-                    "Another volunteer in this tournament already uses that email address."
+                    "Another person in this tournament already uses that email address."
                 ),
             ),
             models.UniqueConstraint(
                 models.F("tournament"),
                 Lower("external_id"),
                 condition=~models.Q(external_id=""),
-                name="core_volunteer_external_id_per_tournament",
-                violation_error_message=(
-                    "Another volunteer in this tournament already has that id."
-                ),
+                name="core_person_external_id_per_tournament",
+                violation_error_message=("Another person in this tournament already has that id."),
             ),
         ]
 
@@ -325,73 +347,65 @@ def next_external_id(tournament) -> str:
     guessing a successor for ``VOL-2026/a`` would be worse than suggesting nothing.
     """
     highest = 0
-    for value in tournament.volunteers.exclude(external_id="").values_list(
-        "external_id", flat=True
-    ):
+    for value in tournament.people.exclude(external_id="").values_list("external_id", flat=True):
         if value.isdigit():
             highest = max(highest, int(value))
     return str(highest + 1)
 
 
 class VolunteerAssignment(models.Model):
-    """A custom role a volunteer was given. Built-in roles live elsewhere (module docstring)."""
+    """A custom role a person was given. Built-in roles live elsewhere (module docstring)."""
 
-    volunteer = models.ForeignKey(Volunteer, on_delete=models.CASCADE, related_name="assignments")
+    person = models.ForeignKey(Person, on_delete=models.CASCADE, related_name="assignments")
     role = models.ForeignKey(VolunteerRole, on_delete=models.CASCADE, related_name="assignments")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["role", "id"]
         constraints = [
-            models.UniqueConstraint(
-                fields=["volunteer", "role"], name="core_volunteerassignment_uniq"
-            )
+            models.UniqueConstraint(fields=["person", "role"], name="core_volunteerassignment_uniq")
         ]
 
     def __str__(self):
-        return f"{self.volunteer} -> {self.role}"
+        return f"{self.person} -> {self.role}"
 
     @classmethod
-    def sync(cls, volunteer, wanted) -> None:
-        """Make ``volunteer``'s assignments exactly the role pks in ``wanted``."""
+    def sync(cls, person, wanted) -> None:
+        """Make ``person``'s assignments exactly the role pks in ``wanted``."""
         wanted = set(wanted)
-        stored = set(cls.objects.filter(volunteer=volunteer).values_list("role_id", flat=True))
+        stored = set(cls.objects.filter(person=person).values_list("role_id", flat=True))
         if wanted == stored:
             return
-        cls.objects.filter(volunteer=volunteer, role_id__in=stored - wanted).delete()
-        added = cls.objects.bulk_create(
-            cls(volunteer=volunteer, role_id=pk) for pk in wanted - stored
-        )
+        cls.objects.filter(person=person, role_id__in=stored - wanted).delete()
+        added = cls.objects.bulk_create(cls(person=person, role_id=pk) for pk in wanted - stored)
         # bulk_create skips auditlog (the delete above does not).
         log_bulk(added, action=LogEntry.Action.CREATE, changes_for=created_changes)
 
     def clean(self):
         super().clean()
-        if self.volunteer_id is None or self.role_id is None:
+        if self.person_id is None or self.role_id is None:
             return
-        if self.role.tournament_id != self.volunteer.tournament_id:
-            raise ValidationError({"role": "Role must belong to the volunteer's tournament."})
+        if self.role.tournament_id != self.person.tournament_id:
+            raise ValidationError({"role": "Role must belong to the person's tournament."})
 
 
-@receiver(m2m_changed, sender=Volunteer.experience.through)
-def _validate_volunteer_experience_invariant(sender, instance, action, pk_set, reverse, **kwargs):
-    """``volunteer.experience.add`` bypasses ``clean()``; keep events in-tournament."""
+@receiver(m2m_changed, sender=Person.experience.through)
+def _validate_person_experience_invariant(sender, instance, action, pk_set, reverse, **kwargs):
+    """``person.experience.add`` bypasses ``clean()``; keep events in-tournament."""
     if action != "pre_add" or not pk_set:
         return
     if reverse:
-        volunteers = Volunteer.objects.filter(pk__in=pk_set).exclude(
-            tournament_id=instance.tournament_id
-        )
-        names = ", ".join(str(v) for v in volunteers.order_by("last_name", "first_name"))
+        people = Person.objects.filter(pk__in=pk_set).exclude(tournament_id=instance.tournament_id)
+        names = ", ".join(str(p) for p in people.order_by("last_name", "first_name"))
     else:
         events = VolunteerEvent.objects.filter(pk__in=pk_set).exclude(
             tournament_id=instance.tournament_id
         )
         names = ", ".join(str(e) for e in events.order_by("-year", "name"))
     if names:
-        raise ValueError(f"Cannot link volunteer experience across tournaments: {names}")
+        raise ValueError(f"Cannot link experience across tournaments: {names}")
 
 
 def in_discipline(queryset, sport: str):
-    """Volunteers who help with ``sport`` (their primary ``league_type`` or any listed one)."""
+    """People who help with ``sport`` (their primary ``league_type`` or any listed one)."""
     return queryset.filter(models.Q(league_type=sport) | models.Q(disciplines__contains=sport))

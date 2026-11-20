@@ -24,7 +24,7 @@ from django.db.models import Exists, OuterRef
 from django.urls import reverse
 
 from core import scopes
-from core.models import StaffGrant, Volunteer, VolunteerAssignment
+from core.models import Person, StaffGrant, VolunteerAssignment
 from core.roles import REVIEWER_ROLE_KEYS, ROLES
 
 logger = logging.getLogger(__name__)
@@ -131,14 +131,14 @@ def assigned_tokens(tournament, volunteers) -> dict[int, set[str]]:
     volunteers = list(volunteers)
     tokens = held_builtins(tournament, volunteers)
     for volunteer_id, role_id in VolunteerAssignment.objects.filter(
-        volunteer__in=volunteers
-    ).values_list("volunteer_id", "role_id"):
+        person__in=volunteers
+    ).values_list("person_id", "role_id"):
         tokens[volunteer_id].add(str(role_id))
     return tokens
 
 
 def _holds_staff_role(tournament, key):
-    """An ``Exists`` on ``Volunteer`` rows: holds the staff role ``key``."""
+    """An ``Exists`` on ``Person`` rows: holds the staff role ``key``."""
     return Exists(StaffGrant.objects.filter(tournament=tournament, user=OuterRef("user"), role=key))
 
 
@@ -251,7 +251,7 @@ def link_account(volunteer):
         )
     user = account_for_email(email)
     if (
-        Volunteer.objects.filter(tournament_id=volunteer.tournament_id, user=user)
+        Person.objects.filter(tournament_id=volunteer.tournament_id, user=user)
         .exclude(pk=volunteer.pk)
         .exists()
     ):
@@ -356,7 +356,7 @@ def merge_into_builtin(role, key: str, *, granted_by) -> list[tuple]:
     judge). The custom role is deleted. Returns ``(volunteer, newly granted staff keys)``
     pairs for the caller to mail.
     """
-    holders = list(Volunteer.objects.filter(assignments__role=role))
+    holders = list(Person.objects.filter(assignments__role=role))
     granted = [
         (volunteer, [key] if _grant_staff(volunteer, key, granted_by) else [])
         for volunteer in holders

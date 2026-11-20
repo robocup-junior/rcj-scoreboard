@@ -11,11 +11,11 @@ from core.models import TeamEvent
 from core.team_events import publish_events, save_team_event
 from core.tests.factories import (
     LeagueFactory,
+    PersonFactory,
     StaffGrantFactory,
     TeamFactory,
     TournamentFactory,
     VolunteerAssignmentFactory,
-    VolunteerFactory,
     VolunteerRoleFactory,
 )
 from soccer.tests.factories import RefereeFactory, RefereeLeagueEligibilityFactory
@@ -73,8 +73,8 @@ def test_team_delete_preserves_published_event_for_surviving_mixed_audience(worl
         role = VolunteerRoleFactory(tournament=world.tournament, league=world.surviving)
         survivor = None
         if remaining == "volunteers":
-            survivor = VolunteerFactory(tournament=world.tournament)
-            VolunteerAssignmentFactory(volunteer=survivor, role=role)
+            survivor = PersonFactory(tournament=world.tournament)
+            VolunteerAssignmentFactory(person=survivor, role=role)
         wanted.append(f"l:volunteers:{world.surviving.pk}")
     elif remaining == "referees":
         survivor = RefereeFactory(tournament=world.tournament, active=True)

@@ -33,7 +33,7 @@ class PastEventCounts:
 
 def counts_for(referee) -> PastEventCounts:
     """The two numbers for ``referee`` (None for a source that does not apply)."""
-    from core.models_volunteer import Volunteer
+    from core.models_people import Person
     from soccer.models import Match, MatchReferee
 
     if referee.user_id is None:
@@ -48,7 +48,7 @@ def counts_for(referee) -> PastEventCounts:
         .count()
     )
     ticked = list(
-        Volunteer.objects.filter(user_id=referee.user_id, tournament_id=referee.tournament_id)
+        Person.objects.filter(user_id=referee.user_id, tournament_id=referee.tournament_id)
         .annotate(n=Count("experience"))
         .values_list("n", flat=True)
     )

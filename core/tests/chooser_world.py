@@ -14,12 +14,12 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from core.models import Field, StaffGrant, Team, Volunteer
+from core.models import Field, Person, StaffGrant, Team
 from core.tests.factories import (
     FieldFactory,
+    PersonFactory,
     TeamFactory,
     UserFactory,
-    VolunteerFactory,
     VolunteerRoleFactory,
 )
 from core.tests.test_access_matrix import (  # noqa: F401  (re-exported for the test)
@@ -67,7 +67,7 @@ def chooser_world(public: bool = True) -> ChooserWorld:
     # A second approved volunteer with a login: the dashboard's "Approved volunteers" panel
     # lists every holder of a staff role.
     user = UserFactory(email="zq.peer24@example.test")
-    VolunteerFactory(
+    PersonFactory(
         tournament=world.tournament,
         user=user,
         first_name="Zqvol",
@@ -81,7 +81,7 @@ def chooser_world(public: bool = True) -> ChooserWorld:
         "Team": Team.objects.filter(league__tournament=tid),
         "League": tid.leagues.all(),
         "Referee": Referee.objects.filter(tournament=tid),
-        "Volunteer": Volunteer.objects.filter(tournament=tid),
+        "Person": Person.objects.filter(tournament=tid),
     }
     models["Field"] = Field.objects.filter(tournament=tid)
     models["RescueField"] = RescueField.objects.filter(tournament=tid)
@@ -99,7 +99,7 @@ def chooser_world(public: bool = True) -> ChooserWorld:
                 rf"^(?:{re.escape(league.abbrev)}\s*[\u00b7\u2014\u2013-]\s*)?{re.escape(league.name)}$"
             )
         )
-    for obj in (*models["Referee"], *models["Volunteer"]):
+    for obj in (*models["Referee"], *models["Person"]):
         cw.names.update({obj.first_name, obj.last_name})
     for obj in (*models["Field"], *models["RescueField"]):
         cw.names.add(obj.name)

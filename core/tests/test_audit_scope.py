@@ -158,8 +158,8 @@ STAMPED = [
     (factories.TournamentMembershipFactory, lambda o: o.tournament, None),
     (factories.VolunteerRoleFactory, lambda o: o.tournament, "name"),
     (factories.VolunteerEventFactory, lambda o: o.tournament, "name"),
-    (factories.VolunteerFactory, lambda o: o.tournament, "first_name"),
-    (factories.VolunteerAssignmentFactory, lambda o: o.volunteer.tournament, None),
+    (factories.PersonFactory, lambda o: o.tournament, "first_name"),
+    (factories.VolunteerAssignmentFactory, lambda o: o.person.tournament, None),
     (soccer_factories.MatchFactory, lambda o: o.stage.league.tournament, "comment"),
     (soccer_factories.ScheduleTemplateFactory, lambda o: o.tournament, None),
     (isf.LeagueInspectionFactory, lambda o: o.league.tournament, None),
@@ -453,15 +453,16 @@ def _values_under(data, key):
 def test_volunteer_personal_data_stays_masked(tournament):
     # Fixed names and email: the factory sequences count up over the whole test run, so
     # ``Vol27`` or ``volunteer31@`` would hold a "secret" digit pair by chance.
-    volunteer = factories.VolunteerFactory(
+    volunteer = factories.PersonFactory(
         tournament=tournament,
         first_name="Ada",
         last_name="Lovelace",
         email="ada@example.test",
         notes="allergic to peanuts",
         preferences="maze judge",
+        languages="Basque",
     )
-    volunteer.age = 31
+    volunteer.languages = "Welsh"
     volunteer.notes = ""
     volunteer.first_name = "Renamed"
     volunteer.save()
@@ -469,23 +470,22 @@ def test_volunteer_personal_data_stays_masked(tournament):
 
     entries = [created.changes, created.additional_data, updated.changes, updated.additional_data]
     text = json.dumps(_without_times(entries))
-    for secret in ("female", "peanuts", "maze"):
+    for secret in ("Basque", "Welsh", "peanuts", "maze"):
         assert secret not in text
-    # Short values (an age, a country code) are checked by field, not by searching the text:
+    # Short values (a country code) are checked by field, not by searching the text:
     # their digits and letters turn up in ids by chance (``tournament: "277"`` held "27").
     for entry in entries:
-        for field in ("gender", "age", "country", "notes", "preferences"):
+        for field in ("country", "notes", "preferences", "languages", "application_note"):
             for value in _values_under(entry, field):
                 assert value in _MASKED_OR_EMPTY, (field, value)
-    # ...and the ages that were really written are among the masked ones, not just absent.
-    assert (created.changes["age"], updated.changes["age"]) == (
+    # ...and the languages that were really written are among the masked ones, not just absent.
+    assert (created.changes["languages"], updated.changes["languages"]) == (
         ["None", "[redacted]"],
         ["[redacted]", "[redacted]"],
     )
-    assert updated.changes["age"] == ["[redacted]", "[redacted]"]
     assert updated.changes["notes"] == ["[redacted]", ""]  # cleared, still visible as cleared
     assert updated.changes["first_name"][1] == "Renamed"
-    assert updated.additional_data["unchanged"]["gender"] == "[redacted]"
+    assert updated.additional_data["unchanged"]["country"] == "[redacted]"
 
 
 def test_volunteer_role_and_assignment_bulk_writes_are_logged(tournament):
@@ -500,9 +500,9 @@ def test_volunteer_role_and_assignment_bulk_writes_are_logged(tournament):
     (role,) = form.save()
     assert LogEntry.objects.get_for_object(role).filter(action=LogEntry.Action.CREATE).exists()
 
-    volunteer = factories.VolunteerFactory(tournament=tournament)
+    volunteer = factories.PersonFactory(tournament=tournament)
     VolunteerAssignment.sync(volunteer, {role.pk})
-    assignment = VolunteerAssignment.objects.get(volunteer=volunteer)
+    assignment = VolunteerAssignment.objects.get(person=volunteer)
     created = LogEntry.objects.get_for_object(assignment).get(action=LogEntry.Action.CREATE)
     assert created.additional_data["tournament_id"] == tournament.pk
     VolunteerAssignment.sync(volunteer, set())
