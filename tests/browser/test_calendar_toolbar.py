@@ -151,6 +151,36 @@ def test_reminders_open_as_a_modal_without_an_empty_bullet(host_page, smoke):
     expect(dialog).to_be_hidden()
 
 
+def test_remove_all_reminders_asks_on_top_of_the_reminders_dialog(host_page, smoke):
+    from core.notification_models import ReminderRule
+
+    page = host_page
+    page.set_viewport_size({"width": 1600, "height": 1000})
+    ev = item(smoke, "Briefing R", smoke.tournament.start_date, 10)
+    rule = ReminderRule.objects.create(
+        tournament=smoke.tournament, item_key=f"event:{ev.pk}", reminders=[{"before": 30}]
+    )
+    page.goto(
+        f"/t/{smoke.tournament.slug}/calendar/?view=list&day={smoke.tournament.start_date.isoformat()}"
+    )
+    page.locator(f'[data-item="event:{ev.pk}"] [data-row-select]').check()
+    page.locator("[data-rem-btn]").click()
+    dialog = page.locator("#cal2-rem")
+    now = dialog.locator("[data-rem-now]")
+    expect(now).to_contain_text("(from its own reminders)")
+    assert ": none" not in now.text_content()
+
+    dialog.get_by_role("button", name="Remove all reminders").click()
+    question = page.locator(".rcj-dialog", has_text="Remove all reminders?")
+    expect(question).to_be_visible()
+    question.get_by_role("button", name="Remove all reminders").click()
+
+    expect(page.locator("[data-toast]")).to_have_text("Saved the reminders")
+    expect(now).to_contain_text(": none (from its own reminders)")
+    rule.refresh_from_db()
+    assert rule.reminders == []
+
+
 def test_on_a_phone_the_tools_fold_behind_one_button(host_page, smoke):
     page = host_page
     page.set_viewport_size({"width": 390, "height": 844})

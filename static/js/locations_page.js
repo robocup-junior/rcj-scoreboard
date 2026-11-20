@@ -30,6 +30,7 @@
   const leagues = window.RCJLocLeagues;
   const TYPED = ['soccer', 'rescue'];
   let shown = false; // the card shows a location
+  let dirty = false; // something was typed or ticked in the card since it opened
   const digests = {}; // the times each location had when the page loaded
 
   const off = (node, hidden) => { node.hidden = hidden; };
@@ -96,6 +97,17 @@
     fitWidth();
     // After the calendar redrew the picked column (and moved focus to its header).
     setTimeout(() => card.scrollIntoView({ block: 'start', behavior: 'smooth' }), 80);
+    dirty = !!values; // a refused save shows what was typed: still unsaved
+  }
+
+  /* Leaving the card (another column, Escape) asks first when it has unsaved changes. */
+  function mayLeave() {
+    if (!shown || !dirty) return Promise.resolve(true);
+    return rcj.dialog.confirm({
+      title: 'Discard the changes to ' + el.title.textContent + '?',
+      body: 'What you changed in the card is not saved.',
+      action: 'Discard changes', cancel: 'Keep editing',
+    });
   }
 
   function close() {
@@ -119,8 +131,13 @@
   }
   const gridHost = app.querySelector('[data-calendar-host]');
   if (gridHost) new ResizeObserver(() => { if (!card.hidden) fitWidth(); }).observe(gridHost);
-  app.addEventListener('rcj-calendar-column', (e) => {
-    const id = e.detail.id;
+  // A pick list's search box has no name: typing a search changes nothing.
+  for (const ev of ['input', 'change']) form.addEventListener(ev, (e) => { if (e.target.name) dirty = true; });
+  form.addEventListener('picklist:change', () => { dirty = true; });
+  app.addEventListener('rcj-calendar-column', async (e) => {
+    const id = e.detail.id, was = shown ? +el.pk.value : null;
+    if (id != null && id === was) return; // its own header: the card stays as it is
+    if (!(await mayLeave())) { if (cal()) cal().selectColumn(was); return; }
     if (id == null) { if (shown) { shown = false; card.hidden = true; } return; }
     if (LOC[id]) open(LOC[id]);
   });
@@ -143,7 +160,10 @@
     const now = new URLSearchParams(location.search);
     for (const keep of form.querySelectorAll('[data-loc-keep]')) keep.value = now.get(keep.dataset.locKeep) || '';
   });
-  addEventListener('keydown', (e) => { if (e.key === 'Escape' && shown && !document.querySelector('dialog[open]') && !e.target.closest('[data-drop]')) close(); });
+  addEventListener('keydown', async (e) => {
+    if (e.key !== 'Escape' || !shown || document.querySelector('dialog[open]') || e.target.closest('[data-drop]')) return;
+    if (await mayLeave()) close();
+  });
 
   /* --- the first state: a refused save, or ?location= (an old field link, a refused delete).
      After every deferred script ran, so the pick lists are set up. --- */

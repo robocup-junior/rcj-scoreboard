@@ -35,6 +35,41 @@ def test_renaming_a_field_from_its_column_header(host_page, smoke):
     assert not field.leagues.exists()  # none picked: every soccer league plays here
 
 
+def test_leaving_an_edited_card_asks_before_the_changes_are_dropped(host_page, smoke):
+    page = host_page
+    page.set_viewport_size({"width": 1600, "height": 1000})
+    for n in (7, 8):
+        FieldFactory(tournament=smoke.tournament, name=f"Field {n}", short_name=f"F{n}")
+    page.goto(f"/t/{smoke.tournament.slug}/fields/?day={smoke.tournament.start_date.isoformat()}")
+    title, name = page.locator("[data-loc-title]"), page.locator("[data-loc-name]")
+    question = page.locator(".rcj-dialog", has_text="Discard the changes to Field 7?")
+
+    page.locator(".cal2-lhbtn", has_text="Field 7").first.click()
+    name.fill("Pitch 7")
+    page.locator(".cal2-lhbtn", has_text="Field 7").first.click()  # its own header: kept
+    expect(question).to_have_count(0)
+    expect(name).to_have_value("Pitch 7")
+
+    page.locator(".cal2-lhbtn", has_text="Field 8").first.click()
+    question.get_by_role("button", name="Keep editing").click()
+    expect(title).to_have_text("Field 7")
+    expect(name).to_have_value("Pitch 7")
+
+    name.press("Escape")
+    question.get_by_role("button", name="Keep editing").click()
+    expect(page.locator("[data-loc-panel]")).to_be_visible()
+    expect(name).to_have_value("Pitch 7")
+
+    page.locator(".cal2-lhbtn", has_text="Field 8").first.click()
+    question.get_by_role("button", name="Discard changes").click()
+    expect(title).to_have_text("Field 8")
+    expect(name).to_have_value("Field 8")
+
+    page.locator(".cal2-lhbtn", has_text="Field 7").first.click()  # nothing changed: no question
+    expect(title).to_have_text("Field 7")
+    expect(page.locator(".rcj-dialog")).to_have_count(0)
+
+
 def test_a_sports_entry_hides_the_other_sports_fields_and_keeps_the_rooms(host_page, smoke):
     from core.models import Field, League
     from core.tests.factories import LeagueFactory

@@ -198,6 +198,65 @@ def test_scheduling_without_a_category_places_every_instance_under_the_typed_nam
     expect(page.locator(".cal2-mini .cal2-prop")).to_have_count(2)  # both drawn at once
 
 
+def test_a_bad_time_then_multiple_times_still_saves(host_page, smoke):
+    page = host_page
+    page.goto(add_url(smoke))
+    expect(page.locator("[data-place-status]")).to_have_text("1 calendar item scheduled")
+    page.locator('input[name="name"]').fill("Quiz")
+    page.get_by_role("button", name="Add Lunch").click()
+    page.get_by_role("button", name="+ search or pick to add").click()
+    page.get_by_label("Everyone in the tournament").check()
+    page.wait_for_timeout(500)  # each change places again 400 ms later
+    page.wait_for_load_state("networkidle")
+    page.locator("[data-item-to]").fill("")
+    expect(page.locator("[data-when-error]")).to_have_text("Give a day, a From and a To.")
+    page.get_by_label("Multiple times").check()
+    page.locator('input[name="instances"]').fill("2")
+    expect(page.locator("[data-place-status]")).to_have_text("2 calendar items scheduled")
+    page.get_by_role("button", name="Add calendar items").click()
+    page.wait_for_url(re.compile(r"/calendar/"))
+    names = TeamEvent.objects.filter(tournament=smoke.tournament).values_list("name", flat=True)
+    assert sorted(names) == ["Quiz 1/2", "Quiz 2/2"]
+
+
+def test_one_team_slot_dragged_to_another_room_stays_there(host_page, smoke):
+    from core.tests.factories import TeamFactory
+
+    t = smoke.tournament
+    TeamFactory(league=smoke.league, name="Alpha")
+    main, side = room(t, "Main hall"), room(t, "Side hall")
+    page = host_page
+    page.set_viewport_size({"width": 1600, "height": 900})
+    page.goto(add_url(smoke) + f"?tables={main.pk}")
+    page.get_by_label("One slot per team").check()
+    page.locator("[data-slot-pick]").get_by_label("Alpha").check()
+    expect(page.locator("[data-place-status]")).to_have_text("1 calendar item scheduled")
+    page.wait_for_load_state("networkidle")
+    planned = json.loads(page.locator('[name="items_json"]').input_value())[0]
+    assert planned["tables"] == [main.pk]
+
+    mini = page.locator(".cal2-mini")
+    moving = mini.locator(".cal2-prop")
+    moving.scroll_into_view_if_needed()
+    head = mini.locator(".cal2-lh", has_text="Side hall").bounding_box()
+    moving.hover(position={"x": 10, "y": 5})
+    box = moving.bounding_box()
+    page.mouse.down()
+    page.mouse.move(head["x"] + head["width"] / 2, box["y"] + 5 + 45, steps=8)  # 30 min later
+    page.mouse.up()
+
+    start = datetime.datetime.fromisoformat(planned["start"]) + datetime.timedelta(minutes=30)
+    want = f'"start":"{start:%Y-%m-%dT%H:%M}"'
+    out = page.locator('[name="items_json"]')
+    expect(out).to_have_value(re.compile(re.escape(want)))
+    page.wait_for_timeout(600)  # a re-plan would come 400 ms after the change
+    page.wait_for_load_state("networkidle")
+    items = json.loads(out.input_value())
+    assert len(items) == 1
+    assert items[0]["start"] == f"{start:%Y-%m-%dT%H:%M}"
+    assert items[0]["tables"] == [side.pk]
+
+
 @pytest.mark.console_errors_ok("the plan request is aborted on purpose: the browser logs it")
 def test_a_plan_request_that_gets_no_answer_says_so(host_page, smoke):
     page = host_page

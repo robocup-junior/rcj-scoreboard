@@ -162,6 +162,7 @@
     for (const el of $$('[data-when-field="instances"]')) el.hidden = m !== 'multiple';
     const teams = $('[data-slot-teams]'); if (teams) teams.hidden = m !== 'per_team';
     const once = $('[data-when-once]'); if (once) once.hidden = m !== 'once';
+    if (m !== 'once' && whenBad) whenProblem(''); // the Day and From-to are hidden: their error must not block Save
   }
   for (const n of ['name', 'length', 'instances']) if (field(n)) field(n).addEventListener('input', () => { syncMode(); schedule(); });
   form.addEventListener('change', (e) => { if (e.target && e.target.name === 'categories') { syncMode(); schedule(); } });
@@ -174,7 +175,8 @@
   }
   form.addEventListener('change', (e) => { if (e.target && e.target.name === 'tables') tablesChanged(); });
   const locList = $('[data-loc-pick] [data-picklist]');
-  if (locList) locList.addEventListener('picklist:change', (e) => { if (!e.detail || e.detail.name === 'tables') tablesChanged(); });
+  let locSync = false; // the pick list follows a drag: the dragged items stay, nothing is placed again
+  if (locList) locList.addEventListener('picklist:change', (e) => { if (!locSync && (!e.detail || e.detail.name === 'tables')) tablesChanged(); });
   const tree = $('[data-audience-tree]');
   if (tree) for (const ev of ['change', 'picklist:change']) tree.addEventListener(ev, schedule);
   const placeBtn = $('[data-place]'); if (placeBtn) placeBtn.addEventListener('click', () => { useDrag = false; place(); });
@@ -183,7 +185,7 @@
     const items = e.detail.items;
     if (items.length === 1) {
       const p = items[0], want = (p.tables || []).map(String), list = $('[data-loc-pick] [data-picklist]');
-      if (list && list.picklist && want.join() !== checked('tables').join()) { list.picklist.set(want); drawLocations(); }
+      if (list && list.picklist && want.join() !== checked('tables').join()) { locSync = true; list.picklist.set(want); locSync = false; drawLocations(); }
       if (!edit && mode() === 'once') { day0 = p.day; start0 = hh(p.start); useDrag = true; if (field('length')) field('length').value = String(p.end - p.start); }
     }
     reprobe();
