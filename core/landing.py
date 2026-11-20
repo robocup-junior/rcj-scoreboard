@@ -11,26 +11,57 @@ from core.scopes import can_create_tournaments
 from core.team_contacts import linked_teams
 
 
+def _has_staff_role(user) -> bool:
+    """Site admin, tournament member, non-reviewer staff grant or referee."""
+    return (
+        can_create_tournaments(user)
+        or TournamentMembership.objects.filter(user=user).exists()
+        or StaffGrant.objects.filter(user=user).exclude(role__in=REVIEWER_ROLE_KEYS).exists()
+        or user.referee_records.exists()
+    )
+
+
+def member_portal_url(user) -> str | None:
+    """The team portal when the user's only link is one ``member`` contact row and they hold no
+    other role (reviewer, staff, referee, admin); else None. A removed row lands on Home."""
+    from core.models import TeamContact
+    from documents.models import Reviewer
+    from documents.portal import portal_url
+
+    if not user.is_authenticated or not user.is_active or not user.email:
+        return None
+    rows = list(
+        TeamContact.objects.filter(email__iexact=user.email).select_related(
+            "team__league__tournament"
+        )[:2]
+    )
+    if (
+        len(rows) != 1
+        or rows[0].kind != TeamContact.Kind.MEMBER
+        or Reviewer.objects.filter(user=user).exists()
+        or _has_staff_role(user)
+    ):
+        return None
+    team = rows[0].team
+    return portal_url(team, team.league.tournament)
+
+
 def post_login_url(user) -> str:
-    """My reviews when the user's only role is document reviewer in exactly one tournament (a
-    reviewer who is also a host, staff, team contact, referee or admin keeps the home page, which
-    lists everything); else ``settings.LOGIN_REDIRECT_URL``."""
+    """The team portal for a member of exactly one team with no other role
+    (``member_portal_url``); My reviews when the user's only role is document reviewer in
+    exactly one tournament (a reviewer who is also a host, staff, team contact, referee or admin
+    keeps the home page, which lists everything); else ``settings.LOGIN_REDIRECT_URL``."""
     from documents.models import Reviewer
 
+    if url := member_portal_url(user):
+        return url
     tournaments = {
         slug
         for slug in Reviewer.objects.filter(user=user).values_list(
             "league__tournament__slug", flat=True
         )
     }
-    if (
-        len(tournaments) != 1
-        or can_create_tournaments(user)
-        or TournamentMembership.objects.filter(user=user).exists()
-        or StaffGrant.objects.filter(user=user).exclude(role__in=REVIEWER_ROLE_KEYS).exists()
-        or linked_teams(user).exists()
-        or user.referee_records.exists()
-    ):
+    if len(tournaments) != 1 or linked_teams(user).exists() or _has_staff_role(user):
         return settings.LOGIN_REDIRECT_URL
     return reverse("documents:my_reviews", kwargs={"slug": next(iter(tournaments))})
 
