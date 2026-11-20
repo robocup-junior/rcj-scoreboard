@@ -129,7 +129,8 @@ class TestMigrationPlacesToRooms:
         on_pitch = event("C", "field 1")
         nowhere = event("D", "")
 
-        new_apps = _migrate(AFTER)
+        # The rescue app stays at its latest migration: its run model must match the table.
+        new_apps = _migrate([*AFTER, ("rescue", "0021_run_version")])
 
         Field_ = new_apps.get_model("core", "Field")
         TeamEvent_ = new_apps.get_model("core", "TeamEvent")
@@ -152,6 +153,16 @@ class TestMigrationPlacesToRooms:
             tournament_id=tournament.pk, group="room", name="Jury room", short_name="Jury"
         )
         TeamEvent_.objects.get(pk=nowhere.pk).fields.add(jury)
+        # A room a rescue run is in cannot go: it stays a field and the audit says so.
+        hall = Field_.objects.create(
+            tournament_id=tournament.pk, group="room", name="Hall", short_name="Hall"
+        )
+        stage = new_apps.get_model("core", "Stage").objects.create(
+            league_id=rescue.pk, name="Main", order=1, league_app="rescue", stage_type="line"
+        )
+        new_apps.get_model("rescue", "RescueRun").objects.create(
+            stage=stage, field=hall, start_time=start
+        )
 
         back = _migrate(BEFORE)
 
@@ -167,7 +178,19 @@ class TestMigrationPlacesToRooms:
         assert [f.pk for f in rows.get(pk=on_pitch.pk).fields.all()] == [pitch.pk]
         assert not rows.filter(pk=nowhere.pk, fields__isnull=False).exists()
         locations = back.get_model("core", "Field").objects.filter(tournament_id=tournament.pk)
-        assert list(locations.values_list("name", "group")) == [("Field 1", "soccer")]
+        assert sorted(locations.values_list("name", flat=True)) == ["Field 1", "Hall"]
+        audit = (
+            back.get_model("auditlog", "LogEntry")
+            .objects.filter(
+                object_pk=str(tournament.pk),
+                additional_data__migration="core.0077_teamevent_place_rooms",
+            )
+            .latest("pk")
+        )
+        assert audit.changes == {
+            "rooms": ["Room B, Jury room", ""],
+            "rooms kept as fields (still used by matches or runs)": ["", "Hall"],
+        }
 
 
 # --- Venue-wide items keep their location; bands follow the location groups ----------------

@@ -1,11 +1,12 @@
 """A calendar item's free-text place becomes a location: one room per name (case and spaces
 ignored) unless a location of that name exists, held by the item. Published snapshots follow.
 
-The reverse writes the place text back from the item's rooms (a place that matched an existing
-field or other location is not restored: the item keeps holding that location), takes the rooms
-out of the items and published snapshots, and deletes every room, made here or later: before
-this migration there are no rooms, and a room left behind would be a field any league may use.
-A room still in use by a match or rescue run is kept (as a field) and named in the audit."""
+The reverse writes the place text back from the item's rooms, takes the rooms out of the items
+and published snapshots, and deletes every room, made here or later: before this migration there
+are no rooms, and a room left behind would be a field any league may use. A room still in use by
+a match or rescue run is kept (as a field) and named in the audit. A place that matched an
+existing location is not written back: the item keeps holding that location, except a rescue
+location without leagues, which the reverse of rescue 0019 deletes, so that item loses the place."""
 
 from collections import defaultdict
 

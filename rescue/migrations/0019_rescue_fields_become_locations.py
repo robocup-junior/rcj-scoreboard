@@ -2,10 +2,10 @@
 rescue group and its runs follow it. Every row is kept.
 
 The reverse turns every rescue location (made here, regrouped by core 0075, or added later, with
-or without leagues and runs) back into a ``RescueField`` and moves its runs there, then deletes
-the location: left behind it would be a field soccer may use. A location with leagues that a
-calendar item or match still uses is kept as a field too (before core 0075 such a field was
-linked to its rescue leagues only) and named in the audit."""
+or without leagues and runs) back into a ``RescueField`` and moves its runs there. A location
+without leagues is then deleted: left behind it would be a field any league may use. One with
+leagues stays a field as well (core 0075 regrouped such fields, and one listing only rescue
+leagues is not offered to soccer), so nothing is lost; the audit names both lists."""
 
 import re
 from collections import defaultdict
@@ -67,23 +67,12 @@ def forward(apps, schema_editor):
     _flush_constraints(schema_editor)
 
 
-def _in_use(location) -> bool:
-    """Whether a calendar item holds the location or a match or run points at it; links that
-    cascade (soccer availability) do not count."""
-    for rel in location._meta.related_objects:
-        if rel.one_to_many and rel.on_delete is models.CASCADE:
-            continue
-        if rel.related_model._base_manager.filter(**{rel.field.name: location}).exists():
-            return True
-    return False
-
-
 def backward(apps, schema_editor):
     RescueField = apps.get_model("rescue", "RescueField")
     RescueRun = apps.get_model("rescue", "RescueRun")
     Field = apps.get_model("core", "Field")
     marked = re.compile(rf"{re.escape(MARK)}(?: \d+)?$")
-    moved, kept = defaultdict(list), defaultdict(list)
+    moved, deleted, kept = defaultdict(list), defaultdict(list), defaultdict(list)
     for location in Field.objects.filter(group="rescue").order_by("pk"):
         taken = set(
             RescueField.objects.filter(tournament_id=location.tournament_id).values_list(
@@ -96,14 +85,17 @@ def backward(apps, schema_editor):
         )
         RescueRun.objects.filter(location_id=location.pk).update(field=old, location=None)
         moved[location.tournament_id].append(old.name)
-        if location.leagues.exists() and _in_use(location):
+        if location.leagues.exists():
             kept[location.tournament_id].append(location.name)
         else:
+            deleted[location.tournament_id].append(location.name)
             location.delete()
     for tournament_id in moved:
-        changes = {"rescue fields": [", ".join(moved[tournament_id]), ""]}
+        changes = {"rescue fields": ["", ", ".join(moved[tournament_id])]}
+        if deleted[tournament_id]:
+            changes["locations without leagues"] = [", ".join(deleted[tournament_id]), ""]
         if kept[tournament_id]:
-            changes["rescue fields also kept as fields (in use)"] = [
+            changes["locations kept as fields (they list rescue leagues)"] = [
                 "",
                 ", ".join(kept[tournament_id]),
             ]

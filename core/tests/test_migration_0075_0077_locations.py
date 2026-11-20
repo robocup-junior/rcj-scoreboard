@@ -134,14 +134,10 @@ def test_rescue_fields_become_locations_before_places_map_to_them():
     assert by_run == {runs[0].pk: "Line 1 (Rescue)", runs[1].pk: "F2", runs[2].pk: "F2"}
     held = new.get_model("core", "TeamEvent").objects.get(pk=item.pk).fields.all()
     assert [(f.name, f.group) for f in held] == [("F2", "rescue")]
-    # Added by a host afterwards, ticked for the rescue league, no runs; one held by the item.
-    for name in ("Line C", "Line D"):
-        Field_.objects.create(
-            tournament_id=tournament.pk, group="rescue", name=name, short_name=name
-        ).leagues.set([league.pk])
-    new.get_model("core", "TeamEvent").objects.get(pk=item.pk).fields.add(
-        Field_.objects.get(tournament_id=tournament.pk, name="Line D")
-    )
+    # Added by a host afterwards, ticked for the rescue league, no runs yet.
+    Field_.objects.create(
+        tournament_id=tournament.pk, group="rescue", name="Line C", short_name="Line C"
+    ).leagues.set([league.pk])
 
     back = _migrate(
         [("core", "0076_field_leagues_in_group"), ("rescue", "0018_ranking_run_counting")]
@@ -155,17 +151,12 @@ def test_rescue_fields_become_locations_before_places_map_to_them():
     rescue_fields = back.get_model("rescue", "RescueField").objects.filter(
         tournament_id=tournament.pk
     )
-    assert sorted(rescue_fields.values_list("name", flat=True)) == [
-        "F2",
-        "Line 1",
-        "Line C",
-        "Line D",
-    ]
-    # Only the soccer field and the rescue field the item still holds stay core fields.
+    assert sorted(rescue_fields.values_list("name", flat=True)) == ["F2", "Line 1", "Line C"]
+    # The league-less rescue locations go; the one listing the rescue league stays a field too.
     core_fields = back.get_model("core", "Field").objects.filter(tournament_id=tournament.pk)
     assert sorted(core_fields.values_list("name", "group")) == [
         ("Line 1", "soccer"),
-        ("Line D", "rescue"),
+        ("Line C", "rescue"),
     ]
     audit = (
         back.get_model("auditlog", "LogEntry")
@@ -175,4 +166,40 @@ def test_rescue_fields_become_locations_before_places_map_to_them():
         )
         .latest("pk")
     )
-    assert audit.changes["rescue fields also kept as fields (in use)"] == ["", "Line D"]
+    assert audit.changes["locations kept as fields (they list rescue leagues)"] == ["", "Line C"]
+
+
+MAIN = [
+    ("core", "0074_system_mail_template_drop_surveys"),
+    ("rescue", "0018_ranking_run_counting"),
+    ("soccer", "0069_drop_inspection_models"),
+]
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("at_leaf")
+def test_a_field_of_a_rescue_league_from_before_survives_the_rollback_with_its_hours():
+    old = _migrate(MAIN)
+    tournament = _tournament(old, "t-rescue-keep")
+    league = _league(old, tournament, "RL", "rescue")
+    field = old.get_model("core", "Field").objects.create(
+        tournament=tournament, name="Line A", short_name="Line A"
+    )
+    field.leagues.set([league])
+    old.get_model("soccer", "FieldAvailability").objects.create(
+        field=field, date=DAY, starts_at=datetime.time(9), ends_at=datetime.time(17)
+    )
+
+    new = _migrate([("core", "0077_teamevent_place_rooms")])
+    assert new.get_model("core", "Field").objects.get(pk=field.pk).group == "rescue"
+
+    back = _migrate(MAIN)
+
+    kept = back.get_model("core", "Field").objects.get(pk=field.pk)
+    assert (kept.name, [lg.abbrev for lg in kept.leagues.all()]) == ("Line A", ["RL"])
+    hours = back.get_model("soccer", "FieldAvailability").objects.filter(field_id=field.pk)
+    assert list(hours.values_list("starts_at", "ends_at")) == [
+        (datetime.time(9), datetime.time(17))
+    ]
+    rescue = back.get_model("rescue", "RescueField").objects.filter(tournament_id=tournament.pk)
+    assert list(rescue.values_list("name", flat=True)) == ["Line A"]
