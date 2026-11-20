@@ -99,11 +99,7 @@ class TestMigrationPlacesToRooms:
     def old_apps(self):
         apps = _migrate(BEFORE)
         yield apps
-        executor = MigrationExecutor(connection)
-        if AFTER[0] not in executor.loader.applied_migrations:
-            for model in ("TeamEvent", "Field", "League", "Tournament"):
-                apps.get_model("core", model).objects.all().delete()
-        _migrate(executor.loader.graph.leaf_nodes())
+        _migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())
 
     def test_places_become_one_room_per_name_and_fields_keep_their_own_leagues(self, old_apps):
         Tournament = old_apps.get_model("core", "Tournament")
@@ -150,6 +146,28 @@ class TestMigrationPlacesToRooms:
         assert TeamEvent_.objects.get(pk=first.pk).published_snapshot == {"tables": [room.pk]}
         kept = Field_.objects.get(pk=pitch.pk)
         assert [lg.abbrev for lg in kept.leagues.all()] == ["SOC"]
+
+        # A room a host adds after the migration goes back the same way.
+        jury = Field_.objects.create(
+            tournament_id=tournament.pk, group="room", name="Jury room", short_name="Jury"
+        )
+        TeamEvent_.objects.get(pk=nowhere.pk).fields.add(jury)
+
+        back = _migrate(BEFORE)
+
+        BackEvent = back.get_model("core", "TeamEvent")
+        rows = BackEvent.objects.filter(tournament_id=tournament.pk)
+        assert dict(rows.values_list("name", "place")) == {
+            "A": "Room B",
+            "B": "Room B",
+            "C": "",
+            "D": "Jury room",
+        }
+        assert rows.get(pk=first.pk).published_snapshot == {"place": "Room B", "tables": []}
+        assert [f.pk for f in rows.get(pk=on_pitch.pk).fields.all()] == [pitch.pk]
+        assert not rows.filter(pk=nowhere.pk, fields__isnull=False).exists()
+        locations = back.get_model("core", "Field").objects.filter(tournament_id=tournament.pk)
+        assert list(locations.values_list("name", "group")) == [("Field 1", "soccer")]
 
 
 # --- Venue-wide items keep their location; bands follow the location groups ----------------

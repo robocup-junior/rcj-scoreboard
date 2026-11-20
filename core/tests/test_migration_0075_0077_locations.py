@@ -134,6 +134,14 @@ def test_rescue_fields_become_locations_before_places_map_to_them():
     assert by_run == {runs[0].pk: "Line 1 (Rescue)", runs[1].pk: "F2", runs[2].pk: "F2"}
     held = new.get_model("core", "TeamEvent").objects.get(pk=item.pk).fields.all()
     assert [(f.name, f.group) for f in held] == [("F2", "rescue")]
+    # Added by a host afterwards, ticked for the rescue league, no runs; one held by the item.
+    for name in ("Line C", "Line D"):
+        Field_.objects.create(
+            tournament_id=tournament.pk, group="rescue", name=name, short_name=name
+        ).leagues.set([league.pk])
+    new.get_model("core", "TeamEvent").objects.get(pk=item.pk).fields.add(
+        Field_.objects.get(tournament_id=tournament.pk, name="Line D")
+    )
 
     back = _migrate(
         [("core", "0076_field_leagues_in_group"), ("rescue", "0018_ranking_run_counting")]
@@ -144,8 +152,27 @@ def test_rescue_fields_become_locations_before_places_map_to_them():
         .values_list("pk", "field__name")
     )
     assert old_fields == {runs[0].pk: "Line 1", runs[1].pk: "F2", runs[2].pk: "F2"}
-    assert list(
-        back.get_model("core", "Field")
-        .objects.filter(tournament_id=tournament.pk)
-        .values_list("name", flat=True)
-    ) == ["Line 1"]
+    rescue_fields = back.get_model("rescue", "RescueField").objects.filter(
+        tournament_id=tournament.pk
+    )
+    assert sorted(rescue_fields.values_list("name", flat=True)) == [
+        "F2",
+        "Line 1",
+        "Line C",
+        "Line D",
+    ]
+    # Only the soccer field and the rescue field the item still holds stay core fields.
+    core_fields = back.get_model("core", "Field").objects.filter(tournament_id=tournament.pk)
+    assert sorted(core_fields.values_list("name", "group")) == [
+        ("Line 1", "soccer"),
+        ("Line D", "rescue"),
+    ]
+    audit = (
+        back.get_model("auditlog", "LogEntry")
+        .objects.filter(
+            object_pk=str(tournament.pk),
+            additional_data__migration="rescue.0019_rescue_fields_become_locations",
+        )
+        .latest("pk")
+    )
+    assert audit.changes["rescue fields also kept as fields (in use)"] == ["", "Line D"]

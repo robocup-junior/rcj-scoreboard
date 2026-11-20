@@ -1,5 +1,11 @@
 """A calendar item's free-text place becomes a location: one room per name (case and spaces
-ignored) unless a location of that name exists, held by the item. Published snapshots follow."""
+ignored) unless a location of that name exists, held by the item. Published snapshots follow.
+
+The reverse writes the place text back from the item's rooms (a place that matched an existing
+field or other location is not restored: the item keeps holding that location), takes the rooms
+out of the items and published snapshots, and deletes every room, made here or later: before
+this migration there are no rooms, and a room left behind would be a field any league may use.
+A room still in use by a match or rescue run is kept (as a field) and named in the audit."""
 
 from collections import defaultdict
 
@@ -82,19 +88,73 @@ def places_to_rooms(apps, schema_editor):
             note="Calendar item places became locations: each new name is a room.",
             migration="core.0077_teamevent_place_rooms",
         )
-    # Check the deferred foreign keys of the rows written above now: PostgreSQL refuses the
-    # ALTER TABLE that follows (the place column goes) while trigger events are pending.
+    _flush_constraints(schema_editor)
+
+
+def _flush_constraints(schema_editor):
+    """Check the deferred foreign keys of the rows written above now: PostgreSQL refuses an
+    ALTER TABLE in the same transaction while trigger events are pending."""
     if schema_editor.connection.vendor == "postgresql":
         schema_editor.execute("SET CONSTRAINTS ALL IMMEDIATE")
 
 
+def _in_use(location) -> bool:
+    """Whether a row that deleting would change or refuse (a match, a rescue run) points at it;
+    links that cascade (availability, calendar holds) do not count."""
+    for rel in location._meta.related_objects:
+        if not rel.one_to_many or rel.on_delete is models.CASCADE:
+            continue
+        if rel.related_model._base_manager.filter(**{rel.field.name: location}).exists():
+            return True
+    return False
+
+
+def _places(rooms: dict, pks) -> str:
+    return ", ".join(sorted(rooms[pk] for pk in pks if pk in rooms))[:120]
+
+
 def rooms_to_places(apps, schema_editor):
-    """The place text comes back from the item's rooms only: a place that matched an existing
-    field or other non-room location is not restored (the item keeps holding that location)."""
+    Field = apps.get_model("core", "Field")
     TeamEvent = apps.get_model("core", "TeamEvent")
-    for event in TeamEvent.objects.filter(fields__group="room").distinct().iterator():
-        names = sorted(f.name for f in event.fields.filter(group="room"))
-        TeamEvent.objects.filter(pk=event.pk).update(place=", ".join(names)[:120])
+    rooms = dict(Field.objects.filter(group="room").values_list("pk", "name"))
+    for event in TeamEvent.objects.iterator():
+        update = {}
+        held = set(event.fields.values_list("pk", flat=True)) & rooms.keys()
+        if held:
+            update["place"] = _places(rooms, held)
+            event.fields.remove(*held)
+        snap = event.published_snapshot
+        if snap:
+            tables = snap.get("tables", [])
+            snap["place"] = _places(rooms, tables)
+            snap["tables"] = [pk for pk in tables if pk not in rooms]
+            update["published_snapshot"] = snap
+        if update:
+            TeamEvent.objects.filter(pk=event.pk).update(**update)
+    deleted, kept = defaultdict(list), defaultdict(list)
+    for room in Field.objects.filter(group="room").order_by("pk"):
+        if _in_use(room):
+            kept[room.tournament_id].append(room.name)
+        else:
+            deleted[room.tournament_id].append(room.name)
+            room.delete()
+    for tournament_id in {*deleted, *kept}:
+        changes = {}
+        if deleted[tournament_id]:
+            changes["rooms"] = [", ".join(deleted[tournament_id]), ""]
+        if kept[tournament_id]:
+            changes["rooms kept as fields (still used by matches or runs)"] = [
+                "",
+                ", ".join(kept[tournament_id]),
+            ]
+        summary(
+            apps,
+            tournament_id=tournament_id,
+            changes=changes,
+            note="Rooms went back to the place text of their calendar items.",
+            migration="core.0077_teamevent_place_rooms",
+        )
+    _flush_constraints(schema_editor)
 
 
 class Migration(migrations.Migration):
