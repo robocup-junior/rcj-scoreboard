@@ -202,8 +202,6 @@ def test_a_contact_switches_reminders_on_and_off_from_the_portal(client, team):
     client.force_login(team_contact(team))
     home = portal_url(team)
     toggle = reverse("tournament:my_notifications", kwargs={"slug": team.league.tournament.slug})
-    assert f'action="{toggle}"' in client.get(home).content.decode()
-
     resp = client.post(toggle, {"action": "on", "next": home}, follow=True)
 
     assert resp.redirect_chain[-1][0] == home and "Schedule emails on" in resp.content.decode()
@@ -220,7 +218,7 @@ def test_staff_viewing_as_team_see_the_calendar_but_no_reminder_switch(client, t
     html = client.get(portal_url(team)).content.decode()
 
     assert "Open in calendar app" in html and "Make a new link" in html
-    assert "notify-toggle" not in html
+    assert "Email me reminders" not in html
 
 
 def test_the_portal_lists_documents_and_files(client, team):

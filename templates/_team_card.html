@@ -16,6 +16,7 @@
       <span aria-hidden="true">·</span>
       <span>{{ t.name }}</span>
     </span>
+    {% if card.status != "past" %}
     <span class="t-card-next">
       {% if item %}
         Next: {{ item.title }} ·
@@ -24,6 +25,7 @@
         <span class="muted">Nothing scheduled yet</span>
       {% endif %}
     </span>
+    {% endif %}
   </span>
 </a>
 {% endwith %}

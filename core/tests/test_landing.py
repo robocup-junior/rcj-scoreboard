@@ -8,6 +8,7 @@ from django.utils import timezone
 from core.landing import post_login_url
 from core.models import TournamentMembership
 from core.tests.factories import (
+    OrganizerRequestFactory,
     StaffGrantFactory,
     TeamFactory,
     TournamentFactory,
@@ -92,7 +93,16 @@ def test_a_member_with_one_team_lands_in_the_portal():
 
 @pytest.mark.parametrize(
     "case",
-    ["mentor", "two_tournaments", "one_tournament", "referee", "volunteer", "request", "removed"],
+    [
+        "mentor",
+        "two_tournaments",
+        "one_tournament",
+        "referee",
+        "volunteer",
+        "request",
+        "organizer request",
+        "removed",
+    ],
 )
 def test_who_stays_on_home(case):
     user = UserFactory()
@@ -107,6 +117,8 @@ def test_who_stays_on_home(case):
         VolunteerFactory(tournament=team.league.tournament, user=user)
     elif case == "request":
         VolunteerRequestFactory(tournament=team.league.tournament, user=user)
+    elif case == "organizer request":
+        OrganizerRequestFactory(requester=user)
     elif case == "removed":
         team.contacts.all().delete()
     assert post_login_url(user) == settings.LOGIN_REDIRECT_URL
