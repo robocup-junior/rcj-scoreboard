@@ -21,18 +21,6 @@ from django.views.generic.edit import CreateView, FormView, UpdateView
 
 from core.archive import lock_tournament
 from core.audit import import_context
-from core.builtin_roles import (
-    assign_roles,
-    assigned_tokens,
-    grant_staff_defaults,
-    grantable_keys,
-    group_options,
-    holding,
-    merge_into_builtin,
-    notify_grant,
-    role_options,
-    without_roles,
-)
 from core.crud import ConfirmDeleteView, FormPageMixin
 from core.csv_import import MAX_ROWS
 from core.csv_import_volunteer import (
@@ -55,6 +43,19 @@ from core.mixins import CapabilityRequiredMixin
 from core.models import League, Person, Role, VolunteerEvent
 from core.models_people import in_discipline
 from core.nav import NextUrlMixin, safe_next_url
+from core.people import (
+    assign_roles,
+    assigned_tokens,
+    grant_staff_defaults,
+    grantable_keys,
+    group_options,
+    holding,
+    may_edit_roles,
+    merge_into_builtin,
+    notify_grant,
+    role_options,
+    without_roles,
+)
 from core.roles import ROLES, Cap
 from core.views.team_import import failure_reason
 
@@ -197,13 +198,11 @@ class VolunteerListView(_VolunteerAccessMixin, ListView):
             held_pks = set()
             for token in filters["roles"]:
                 held_pks |= set(
-                    holding(self.tournament.people.all(), self.tournament, token).values_list(
-                        "pk", flat=True
-                    )
+                    holding(self.tournament.people.all(), token).values_list("pk", flat=True)
                 )
             qs = qs.filter(pk__in=held_pks)
         if filters["unassigned"]:
-            qs = without_roles(qs, self.tournament)
+            qs = without_roles(qs)
         # Pre-sorted by league type so a host works through one family at a time; those
         # with none set come last.
         not_set = Case(
@@ -239,7 +238,7 @@ class VolunteerListView(_VolunteerAccessMixin, ListView):
         ctx["role_pick"] = [(o.token, o.label) for o in self.options]
         ctx["layout"] = self.layout
         ctx["layout_queries"] = self.layout_queries()
-        tokens = assigned_tokens(self.tournament, ctx["volunteers"])
+        tokens = assigned_tokens(ctx["volunteers"])
         for volunteer in ctx["volunteers"]:
             # Read off one query per source so the inline checkboxes can tick themselves.
             volunteer.assigned_tokens = tokens[volunteer.pk]
@@ -330,7 +329,7 @@ def assignment_stats(tournament, sport="") -> dict:
     if sport:
         volunteers = in_discipline(volunteers, sport)
         leagues = leagues.filter(league_type=sport)
-    held = assigned_tokens(tournament, volunteers)
+    held = assigned_tokens(volunteers)
     per_volunteer = [len(tokens) for tokens in held.values()]
     counts = Counter(token for tokens in held.values() for token in tokens)
     groups = [
@@ -401,12 +400,11 @@ class VolunteerInlineAssignView(_VolunteerAccessMixin, View):
                     ok=False,
                 )
 
-        held = assigned_tokens(self.tournament, volunteers)
-        grantable = grantable_keys(request.user, self.tournament)
+        held = assigned_tokens(volunteers)
         granted = []
         try:
             with transaction.atomic():
-                granted = [self.save_row(v, types[v.pk], held[v.pk], grantable) for v in volunteers]
+                granted = [self.save_row(v, types[v.pk], held[v.pk]) for v in volunteers]
         except ValidationError as exc:
             return self.respond(request, " ".join(exc.messages), ok=False)
         except IntegrityError:
@@ -430,7 +428,7 @@ class VolunteerInlineAssignView(_VolunteerAccessMixin, View):
             message = f"Saved {len(volunteers)} row(s)."
         return self.respond(request, message, ok=True)
 
-    def save_row(self, volunteer, league_type: str, held: set[str], grantable) -> tuple:
+    def save_row(self, volunteer, league_type: str, held: set[str]) -> tuple:
         """Write one row's league type and roles; returns ``(volunteer, newly granted keys)``.
 
         ``held`` is what the volunteer holds now: roles this page doesn't show carry over.
@@ -446,9 +444,7 @@ class VolunteerInlineAssignView(_VolunteerAccessMixin, View):
         # The staff roles this row displayed: only a change against those is meant, so a
         # stale page never revokes what another tab granted since.
         shown = {t for t in posted.getlist(f"shown_{volunteer.pk}") if t in ROLES}
-        keys = assign_roles(
-            volunteer, wanted, granted_by=self.request.user, shown=shown, grantable=grantable
-        )
+        keys = assign_roles(volunteer, wanted, by=self.request.user, shown=shown)
         return volunteer, keys
 
     def respond(self, request, message: str, *, ok: bool):
@@ -789,7 +785,6 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
         row = None
         self.created_roles = 0
         self.granted = []
-        self.grantable = grantable_keys(request.user, self.tournament)
         users = get_user_model().objects
         try:
             with import_context("volunteer_csv"), transaction.atomic():
@@ -885,8 +880,7 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
             keys = assign_roles(
                 volunteer,
                 {self.role_token(spec) for spec in data["assigned_role_specs"]},
-                granted_by=self.request.user,
-                grantable=self.grantable,
+                by=self.request.user,
             )
             self.granted.append((volunteer, keys))
         # New people get the tournament's default roles too (#413), on top of the file's.
@@ -895,7 +889,7 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
             keys = grant_staff_defaults(
                 volunteer,
                 self.default_keys,
-                granted_by=self.request.user,
+                by=self.request.user,
             )
             if keys:
                 previous = next((g for g in self.granted if g[0] is volunteer), None)
@@ -985,7 +979,14 @@ class _SetupDeleteMixin(_SetupObjectMixin):
         return f"Delete {self.noun} {self.object}?"
 
 
-class VolunteerRoleCreateView(_SetupFormMixin, FormView):
+class _RoleEditGate:
+    """The role pages: organizers only (``core.people.may_edit_roles``)."""
+
+    def has_required_role(self, user, tournament) -> bool:
+        return super().has_required_role(user, tournament) and may_edit_roles(user, tournament)
+
+
+class VolunteerRoleCreateView(_RoleEditGate, _SetupFormMixin, FormView):
     """A custom role: one name ticked across several leagues becomes one role per league."""
 
     form_class = VolunteerRoleCreateForm
@@ -1000,7 +1001,9 @@ class VolunteerRoleCreateView(_SetupFormMixin, FormView):
         return redirect(self.get_success_url())
 
 
-class VolunteerRoleUpdateView(_SetupFormMixin, UpdateView):
+class VolunteerRoleUpdateView(_RoleEditGate, _SetupFormMixin, UpdateView):
+    """A role without a permission; the referee role only gets a new name or position."""
+
     form_class = VolunteerRoleForm
     model = Role
     lookup = {"permission": ""}
@@ -1019,7 +1022,7 @@ class VolunteerRoleUpdateView(_SetupFormMixin, UpdateView):
         label = role.label
         try:
             with transaction.atomic():
-                granted = merge_into_builtin(role, key, granted_by=self.request.user)
+                granted = merge_into_builtin(role, key, by=self.request.user)
         except ValidationError as exc:
             form.add_error("merge_into", exc)
             return self.form_invalid(form)
@@ -1059,11 +1062,11 @@ class VolunteerRoleUpdateView(_SetupFormMixin, UpdateView):
         }
 
 
-class VolunteerRoleDeleteView(_SetupDeleteMixin, ConfirmDeleteView):
-    """Custom roles only: the built-in roles belong to the app and are not stored here."""
+class VolunteerRoleDeleteView(_RoleEditGate, _SetupDeleteMixin, ConfirmDeleteView):
+    """Custom roles only: the built-in roles (with a permission, or the referee role) stay."""
 
     model = Role
-    lookup = {"permission": ""}
+    lookup = {"permission": "", "is_referee": False}
     noun = "volunteer role"
 
     def get_confirm_warning(self):

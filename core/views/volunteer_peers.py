@@ -1,4 +1,7 @@
-"""POST of the "Approved volunteers" panel: tick or untick the roles the viewer holds."""
+"""POST of the "Approved volunteers" panel: tick or untick the roles the viewer holds.
+
+The panel has its own gate (the viewer gives roles they hold, takes back what they gave), so it
+gives and takes through ``core.people.give_role`` and ``take_role`` directly."""
 
 from django.contrib import messages
 from django.db import transaction
@@ -7,11 +10,10 @@ from django.shortcuts import redirect
 from django.views.generic import View
 
 from core.archive import TournamentArchived, lock_tournament
-from core.builtin_roles import add_grant, notify_grant, remove_grant
 from core.mixins import RoleRequiredMixin, archived_response
 from core.models import User
 from core.nav import safe_next_url
-from core.people import held_permissions
+from core.people import give_role, held_permissions, notify_grant, permission_role, take_role
 from core.roles import ROLES
 from core.volunteer_peers import can_take_back, may_manage_peers, viewer_columns
 
@@ -92,13 +94,14 @@ class VolunteerPeerRolesView(_PeerRolesGate, View):
                 ok=False,
                 status=400,
             )
-        newly = []
-        for key in sorted(added):
-            _grant, created = add_grant(tournament, person, key, actor)
-            if created:
-                newly.append(key)
+        holder = next(iter(grants.values())).person
+        newly = [
+            key
+            for key in sorted(added)
+            if give_role(holder, permission_role(tournament, key), by=actor)[1]
+        ]
         for key in sorted(removed):
-            remove_grant(tournament, grants[key])
+            take_role(holder, grants[key].role)
         if newly:
             notify_grant(request, person, tournament, [ROLES[k].label for k in newly])
         message = f"Roles updated for {person.email}." if (added or removed) else ""

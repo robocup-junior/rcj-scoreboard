@@ -15,11 +15,17 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 
 from core.audit import audit_context
-from core.builtin_roles import notify_grant
 from core.models_people import Role
-from core.people import ensure_builtin_roles, give_role, permission_role
+from core.people import (
+    ensure_builtin_roles,
+    give_role,
+    grantable_keys,
+    notify_grant,
+    permission_role,
+    person_for,
+)
 from core.roles import ROLES
-from core.scopes import grantable_roles, staff_snapshot
+from core.scopes import staff_snapshot
 
 HOST_ADDED = "host"
 SELF_ADDED = "self"  # open sign-up, peer invites: nothing uses it yet
@@ -63,7 +69,7 @@ def default_roles_given_by(tournament, actor=None, *, added_by=HOST_ADDED) -> li
     roles = default_roles_for(tournament, self_added=added_by == SELF_ADDED)
     if actor is None:
         return roles
-    allowed = frozenset(role.key for role in grantable_roles(actor, tournament))
+    allowed = grantable_keys(actor, tournament)
     return [role for role in roles if may_give(role, allowed)]
 
 
@@ -89,7 +95,7 @@ def assignable_keys(actor, tournament) -> frozenset[str]:
         return frozenset(ROLES)
     held = snapshot.grants
     own = {key for key in held if key in ROLES and not ROLES[key].committee}
-    return frozenset(own | {role.key for role in grantable_roles(actor, tournament)})
+    return frozenset(own | grantable_keys(actor, tournament))
 
 
 @dataclass(frozen=True)
@@ -222,8 +228,11 @@ def grant_default_roles(
         roles = [role for role in roles if may_give(role, allowed)]
     if skip_committee:
         roles = [role for role in roles if not _is_committee(role)]
+    if not roles:
+        return []
     with audit_context(additional_data={"reason": reason}) if reason else nullcontext():
-        newly = [role for role in roles if give_role(person, role, by=granted_by)[1]]
+        holder = person_for(person, tournament, by=granted_by)
+        newly = [role for role in roles if give_role(holder, role, by=granted_by)[1]]
     if newly and request is not None:
         notify_grant(
             request,

@@ -4,7 +4,7 @@ import pytest
 from django.urls import reverse
 
 from core.models import League
-from core.people import revoke_permission
+from core.people import take_role
 from core.roles import Cap
 from core.scopes import can, staff_snapshot
 from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
@@ -50,7 +50,8 @@ def test_revoking_one_sport_keeps_the_other(world):
     user = UserFactory()
     for role in ("soccer.reviewer", "rescue.reviewer"):
         give_permission(user, tournament, role)
-    revoke_permission(permission_assignments(tournament, user, "soccer.reviewer").get())
+    grant = permission_assignments(tournament, user, "soccer.reviewer").get()
+    take_role(grant.person, grant.role)
     assert set(Reviewer.objects.filter(user=user).values_list("league", flat=True)) == {rescue.pk}
 
 

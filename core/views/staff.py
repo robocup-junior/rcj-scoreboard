@@ -4,7 +4,8 @@ Hosts (and site/region admins) grant any role, including tournament host; a comm
 member grants the non-committee roles of their own sport. A role is held by assigning the
 tournament's role carrying that permission set to the person (``core.people``). The reviewer
 role is mirrored to ``documents.Reviewer`` because review assignments hang off that row.
-Grants go through ``core.builtin_roles`` so the volunteer pages show the same assignments.
+Grants go through ``core.people.assign_role`` and ``unassign_role``, the one gated path, so the
+volunteer pages show the same assignments.
 """
 
 import logging
@@ -19,7 +20,6 @@ from django.shortcuts import get_object_or_404, redirect
 from django.views.generic import TemplateView, View
 
 from core.archive import TournamentArchived, lock_tournament
-from core.builtin_roles import add_grant, notify_grant, remove_grant
 from core.default_roles import assignable_keys, default_keys_given_by
 from core.ids import parse_pk
 from core.join_links import ensure_default_join_links
@@ -31,9 +31,16 @@ from core.models import (
 )
 from core.models_people import Person, share_leagues
 from core.nav import safe_next_url
-from core.people import held_permissions
+from core.people import (
+    assign_role,
+    grantable_keys,
+    held_permissions,
+    notify_grant,
+    permission_role,
+    person_for,
+    unassign_role,
+)
 from core.roles import CAP_LABELS, REVIEWER_ROLES, ROLES, SPORTS_ORDERED, Cap, Role
-from core.scopes import grantable_roles
 from core.views.auth import _get_or_create_user
 from core.views.join import join_links, link_role_ticks
 from core.views.volunteer_request import volunteer_link
@@ -96,7 +103,8 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
     @cached_property
     def grantable(self) -> dict[str, Role]:
         """The roles the caller may grant and revoke, by key."""
-        return {r.key: r for r in grantable_roles(self.request.user, self.tournament)}
+        keys = grantable_keys(self.request.user, self.tournament)
+        return {key: role for key, role in ROLES.items() if key in keys}
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -339,9 +347,9 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                 )
                 if created:
                     labels.append("an organizer")
+            holder = person_for(person, tournament, by=request.user) if role_keys else None
             for key in role_keys:
-                _, created = add_grant(tournament, person, key, request.user)
-                if created:
+                if assign_role(holder, permission_role(tournament, key), by=request.user):
                     labels.append(ROLES[key].label)
         if make_host:
             messages.success(request, f"{person.email} is now an organizer.")
@@ -370,9 +378,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                 held_permissions(person__tournament=tournament).select_related("person", "role"),
                 pk=pk,
             )
-            if grant.role.permission not in self.grantable:
-                raise PermissionDenied("You cannot revoke this role.")
-            remove_grant(tournament, grant)
+            unassign_role(grant.person, grant.role, by=request.user)
         else:
             membership = get_object_or_404(TournamentMembership, pk=pk, tournament=tournament)
             if Cap.TOURNAMENT_HOSTS_MANAGE not in self.staff.caps():
@@ -418,13 +424,13 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
             )
 
         newly_granted = []
+        holder = next(iter(held.values())).person
         with transaction.atomic():
             for key in sorted(added):
-                _, created = add_grant(tournament, person, key, request.user)
-                if created:
+                if assign_role(holder, permission_role(tournament, key), by=request.user):
                     newly_granted.append(key)
             for key in sorted(removed):
-                remove_grant(tournament, held[key])
+                unassign_role(held[key].person, held[key].role, by=request.user)
         if newly_granted:
             notify_grant(request, person, tournament, [ROLES[k].label for k in newly_granted])
         if not wanted:

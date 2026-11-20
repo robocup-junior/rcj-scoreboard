@@ -680,10 +680,8 @@ def test_a_sports_page_counts_only_that_sport(host_client, tour, vocabulary):
     ctx = host_client.get(_sport_url("rescue", tour)).context
     assert ctx["stats_totals"]["volunteers"] == 2
     assert ctx["stats_totals"]["without_role"] == 1
-    assert _role_counts(ctx["stats_groups"]) == {
-        ("RES · Rescue", "Maze Judge"): 1,
-        ("General roles", "Referee"): 0,  # general roles show on every sport's page
-    }
+    # The Referee role has no league but is a soccer role, so the rescue page leaves it out.
+    assert _role_counts(ctx["stats_groups"]) == {("RES · Rescue", "Maze Judge"): 1}
 
 
 @pytest.mark.parametrize("sport", ["rescue", "soccer"])

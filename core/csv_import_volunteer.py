@@ -14,12 +14,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db.models.functions import Lower
 
-from core.builtin_roles import (
-    BUILTIN_BY_LABEL,
-    DEACTIVATED,
-    LINKED_ELSEWHERE,
-    refused_message,
-)
 from core.csv_import import (
     _COUNTRY_CODES,
     _EXTRA_CELLS_KEY,
@@ -32,7 +26,14 @@ from core.csv_import import (
 )
 from core.csv_safe import csv_safe, csv_unsafe
 from core.models import Person
-from core.people import held_permissions
+from core.people import (
+    BUILTIN_BY_LABEL,
+    DEACTIVATED,
+    LINKED_ELSEWHERE,
+    held_permissions,
+    refused_message,
+)
+from core.roles import ROLES
 
 # Documented order for the header row shown on the upload page.
 COLUMN_ORDER = (
@@ -153,7 +154,7 @@ class _Catalog:
         )
 
     def staff_account_problem(self, email: str, role_keys) -> str:
-        """Why ``builtin_roles._grant_staff`` would refuse this new volunteer, or ``""``."""
+        """Why ``core.people.assign_roles`` would refuse this new volunteer, or ``""``."""
         account = self.accounts.get(email)
         if account is None:
             return ""
@@ -363,7 +364,7 @@ def _check_staff_account(row: ParsedRow, catalog: _Catalog) -> None:
     email = row.data["email"]
     refused = set(staff_keys) - catalog.grantable if catalog.grantable is not None else set()
     if refused:
-        problem = refused_message(refused)
+        problem = refused_message(ROLES[key].label for key in refused)
     elif not email:
         problem = "Staff roles are given to a sign-in account, which needs an email address."
     else:

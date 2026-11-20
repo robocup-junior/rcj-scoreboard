@@ -99,7 +99,7 @@ ADMIN_ONLY: dict[str, str] = {
     "core.NotifierStatus": "single-row heartbeat of the notification sender; read on the notifications page",
     "soccer.MatchCapabilityToken": "minted by the match page for the referee app; revoked from there",
     "core.JoinLink": "minted by JoinLink.create_for when a tournament is made; shown and rotated on the join settings page",
-    "core.RoleAssignment": "synced from the roles a volunteer holds (builtin_roles.sync); shown on the volunteer pages",
+    "core.RoleAssignment": "given and taken through core.people (assign_role, assign_roles); shown on the volunteer pages",
     "core.RegionAdmin": "granted in Django admin by site admins (VA-09 a); a page is backlog NB-37",
     "inspection.ChecklistVersion": "immutable snapshot written when an inspection is recorded; needs no screen of its own",
 }

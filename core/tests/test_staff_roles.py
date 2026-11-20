@@ -8,12 +8,9 @@ from django.urls import reverse
 from django.utils.html import escape
 
 from core.models import League, Role, RoleAssignment, TournamentMembership
+from core.people import grantable_keys
 from core.roles import CAP_LABELS, ROLES, TOURNAMENT_CAPS, Cap
-from core.scopes import (
-    can,
-    grantable_roles,
-    leagues_for,
-)
+from core.scopes import can, leagues_for
 from core.tests.factories import (
     LeagueFactory,
     StageFactory,
@@ -83,10 +80,6 @@ def rl(tournament):
 @pytest.fixture
 def so(tournament):
     return LeagueFactory(tournament=tournament, abbrev="SO", league_type=League.Type.SOCCER)
-
-
-def grantable_keys(user, tournament):
-    return {role.key for role in grantable_roles(user, tournament)}
 
 
 def test_judge_holds_no_capability_anywhere(tournament, rl, so):

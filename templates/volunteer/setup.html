@@ -81,8 +81,10 @@
             <span class="row-actions">
               <a class="btn btn-sm btn-outline-secondary"
                  href="{% url 'tournament:volunteer_role_edit' slug=tournament.slug pk=role.pk %}">Edit</a>
+              {% if not role.is_referee %}
               <a class="btn btn-sm btn-outline-danger"
                  href="{% url 'tournament:volunteer_role_delete' slug=tournament.slug pk=role.pk %}">Delete</a>
+              {% endif %}
             </span>
           </td>
         </tr>

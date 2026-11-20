@@ -3,7 +3,7 @@
 ``VolunteerForm`` carries proxy fields the model has no column for: ticked experience,
 assigned roles (built-in and custom, addressed by token) and an opt-in login account.
 The view pins ``tournament`` and calls :meth:`VolunteerForm.sync_related` after save,
-inside its transaction; assignments go through ``core.builtin_roles``, which turns a
+inside its transaction; assignments go through ``core.people.assign_roles``, which turns a
 staff role into an assignment of the role carrying that permission.
 """
 
@@ -12,19 +12,20 @@ from django import forms
 from django.contrib.auth import get_user_model
 
 from core.audit import created_changes, log_bulk
-from core.builtin_roles import (
-    BUILTIN_BY_LABEL,
-    account_for_email,
-    assign_roles,
-    assigned_tokens,
-    group_options,
-    league_label,
-    role_options,
-)
 from core.default_roles import default_keys_given_by
 from core.forms.team import PinnedParentUniqueMixin
 from core.models import League, Person, Role, VolunteerEvent
 from core.models_people import next_external_id
+from core.people import (
+    BUILTIN_BY_LABEL,
+    account_for_email,
+    assign_roles,
+    assigned_tokens,
+    builtin_role_names,
+    group_options,
+    league_label,
+    role_options,
+)
 from core.roles import ROLES
 from core.widgets import PickList
 
@@ -39,12 +40,23 @@ class _TournamentPinnedForm(PinnedParentUniqueMixin, forms.ModelForm):
         self.instance.tournament = tournament
 
 
+def _sport_choices():
+    return [("", "— no sport —"), *Role._meta.get_field("sport").choices]
+
+
+SPORT_HELP = (
+    "For a general role: the sport whose committee may assign it, or none. A league role "
+    "takes its league's sport."
+)
+
+
 class VolunteerRoleForm(_TournamentPinnedForm):
-    """Edit one custom role. New roles go through :class:`VolunteerRoleCreateForm`.
+    """Edit one role without a permission. New roles go through :class:`VolunteerRoleCreateForm`.
 
     A custom role that means one of the staff roles can be replaced by it
     (``merge_into``): its holders get the staff role and this role is deleted, applied
-    by the view through ``core.builtin_roles.merge_into_builtin``.
+    by the view through ``core.people.merge_into_builtin``. The referee role is built in:
+    it keeps its sport and league, only its name and position change.
     """
 
     merge_into = forms.ChoiceField(
@@ -59,14 +71,20 @@ class VolunteerRoleForm(_TournamentPinnedForm):
 
     class Meta:
         model = Role
-        fields = ["league", "name", "position"]
+        fields = ["league", "sport", "name", "position"]
+        help_texts = {"sport": SPORT_HELP}
 
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, tournament=tournament, **kwargs)
+        if self.instance.is_referee:
+            for name in ("league", "sport", "merge_into"):
+                del self.fields[name]
+            return
         self.fields["merge_into"].choices = [
             ("", "No, keep it a custom role"),
             *((role.key, role.label) for role in ROLES.values()),
         ]
+        self.fields["sport"].choices = _sport_choices()
         league_field = self.fields["league"]
         league_field.queryset = tournament.leagues.all()
         league_field.empty_label = "— general role (no league) —"
@@ -75,23 +93,24 @@ class VolunteerRoleForm(_TournamentPinnedForm):
     def clean(self):
         cleaned = super().clean()
         if cleaned.get("league"):
-            self.instance.sport = cleaned["league"].league_type  # a league role takes its sport
+            cleaned["sport"] = cleaned["league"].league_type  # a league role takes its sport
         # Replacing it deletes the name, so only a kept name must not pose as a built-in.
         if "name" in cleaned and not cleaned.get("merge_into"):
             try:
-                _custom_name(cleaned["name"])
+                _custom_name(cleaned["name"], self.instance.tournament, exclude=self.instance.pk)
             except forms.ValidationError as exc:
                 self.add_error("name", exc)
         return cleaned
 
 
-def _custom_name(name: str) -> str:
-    """A custom role may not pose as a built-in one: it would look the same and do nothing."""
-    builtin = BUILTIN_BY_LABEL.get(name.strip().lower())
-    if builtin is not None:
+def _custom_name(name: str, tournament, *, exclude=None) -> str:
+    """A custom role may not pose as a built-in one: it would look the same and do nothing.
+    ``exclude``: the pk of the role being renamed."""
+    if name.strip().lower() in builtin_role_names(tournament, exclude=exclude):
+        builtin = BUILTIN_BY_LABEL.get(name.strip().lower())
         raise forms.ValidationError(
-            f"{builtin.label!r} is a built-in role, which every tournament "
-            "already has: assign that one, so it has its effect."
+            f"{builtin.label if builtin else name.strip()!r} is a built-in role, which every "
+            "tournament already has: assign that one, so it has its effect."
         )
     return name
 
@@ -120,15 +139,17 @@ class VolunteerRoleCreateForm(forms.Form):
         initial=0,
         help_text=Role._meta.get_field("position").help_text,
     )
+    sport = forms.ChoiceField(required=False, help_text=SPORT_HELP)
 
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, **kwargs)
         self.tournament = tournament
         self.fields["leagues"].queryset = tournament.leagues.all()
         self.fields["leagues"].label_from_instance = league_label
+        self.fields["sport"].choices = _sport_choices()
 
     def clean_name(self):
-        return _custom_name(self.cleaned_data["name"].strip())
+        return _custom_name(self.cleaned_data["name"].strip(), self.tournament)
 
     def clean(self):
         cleaned = super().clean()
@@ -153,7 +174,7 @@ class VolunteerRoleCreateForm(forms.Form):
             Role(
                 tournament=self.tournament,
                 league=league,
-                sport=league.league_type if league else "",
+                sport=league.league_type if league else data.get("sport", ""),
                 name=data["name"],
                 position=data["position"],
             )
@@ -243,7 +264,7 @@ class VolunteerForm(_TournamentPinnedForm):
 
         volunteer = self.instance
         if volunteer.pk is not None:
-            held = assigned_tokens(tournament, [volunteer])[volunteer.pk]
+            held = assigned_tokens([volunteer])[volunteer.pk]
             # What this form displays as built-in roles: only these can be taken away by it.
             self._shown = held & ROLES.keys()
             initial = {
@@ -355,12 +376,12 @@ class VolunteerForm(_TournamentPinnedForm):
     def sync_related(self, volunteer, *, granted_by) -> list[str]:
         """Write the proxy fields; called inside the view's transaction.
 
-        Returns the staff role keys newly granted (``core.builtin_roles.assign_roles``).
+        Returns the staff role keys newly granted (``core.people.assign_roles``).
         """
         data = self.cleaned_data
         volunteer.experience.set(data["experience"])
         newly_granted = assign_roles(
-            volunteer, data["assigned_roles"], granted_by=granted_by, shown=self._shown
+            volunteer, data["assigned_roles"], by=granted_by, shown=self._shown
         )
         if self._unlink and volunteer.user_id is not None:
             volunteer.user = None

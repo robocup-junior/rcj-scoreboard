@@ -25,6 +25,7 @@ from core.default_roles import chosen_roles, default_roles_for, grant_default_ro
 from core.mixins import LoginRequiredVisibleMixin, RoleRequiredMixin, archived_response
 from core.models import PendingToast
 from core.models_people import REFEREE_WISH, Person
+from core.people import set_status
 from core.roles import Cap
 from core.views.join import JoinForm, enlist_referee, notify_hosts, qr_svg
 from core.volunteer_requests import PEER, decider_kind, record_application
@@ -245,12 +246,9 @@ def approve(person, *, decided_by, disciplines=()) -> None:
         sports = {league.league_type for league in person.wish_leagues()} | set(disciplines)
         current = [sports.pop()] if len(sports) == 1 else []
     person.set_disciplines([*current, *disciplines])
-    if person.status != Person.Status.APPROVED:
-        # An approved person keeps who approved them and when.
-        person.status = Person.Status.APPROVED
-        person.decided_by = decided_by
-        person.decided_at = timezone.now()
-    person.save(update_fields=["status", "decided_by", "decided_at", "league_type", "disciplines"])
+    person.save(update_fields=["league_type", "disciplines"])
+    # An approved person keeps who approved them and when; their reviewer roles take effect.
+    set_status(person, Person.Status.APPROVED, by=decided_by)
 
 
 def approve_without_decider(
@@ -353,10 +351,7 @@ class VolunteerRequestDecideView(_VolunteerRequestDeciderMixin, View):
                         self._enlist(req)
                     self._add_volunteer(req)
                 else:
-                    req.status = Person.Status.DECLINED
-                    req.decided_by = request.user
-                    req.decided_at = timezone.now()
-                    req.save(update_fields=["status", "decided_by", "decided_at"])
+                    set_status(req, Person.Status.DECLINED, by=request.user)
         if req is None:
             messages.info(request, f"The request from {target.full_name} was already decided.")
         elif action == "approve":

@@ -20,7 +20,6 @@ from core.roles import (
     REVIEWER_ROLES,
     ROLES,
     Cap,
-    Role,
 )
 
 
@@ -227,38 +226,6 @@ def leagues_for(
     if snapshot.everything:
         return leagues
     return leagues.filter(pk__in=[lg.pk for lg in leagues if cap in snapshot.caps(lg)])
-
-
-# ---------------------------------------------------------------------------
-# Who may grant which role (Users & roles panel).
-# ---------------------------------------------------------------------------
-
-
-def _chair_sports(user: User, tournament: Tournament) -> set[str]:
-    """Sports in which ``user`` sits on the committee."""
-    return {
-        ROLES[key].sport
-        for key in held_permissions(
-            person__user=user,
-            person__tournament=tournament,
-            role__permission__in=[r.key for r in ROLES.values() if r.committee],
-        ).values_list("role__permission", flat=True)
-    }
-
-
-def grantable_roles(user_or_token, tournament: Tournament) -> list[Role]:
-    """The roles the caller may grant and revoke.
-
-    Hosts and admins: every role. A committee member: the non-committee roles of their
-    sport.
-    """
-    user = _resolve_principal(user_or_token)
-    if user is None:
-        return []
-    if staff_snapshot(user, tournament).everything:
-        return list(ROLES.values())
-    chair_sports = _chair_sports(user, tournament)
-    return [r for r in ROLES.values() if r.sport in chair_sports and not r.committee]
 
 
 def is_linked_referee(user, slug: str) -> bool:

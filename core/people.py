@@ -1,19 +1,52 @@
-"""What a person may do: the permission sets of the roles assigned to them.
+"""What a person may do, and the one path to give and take their roles.
 
 A ``Role`` may carry a ``permission`` (a key of :data:`core.roles.ROLES`). Every approved
 ``Person`` holding such a role gets that permission set in the role's sport; applicants and
 declined people get nothing (:func:`held_permissions` is the one filter).
+
+Roles are given and taken by :func:`give_role` and :func:`take_role`, which also keep the
+reviewer rows (``documents.Reviewer``) in step. A person giving roles goes through the gate
+:func:`assignable_roles`: :func:`assign_role` and :func:`unassign_role` for one role,
+:func:`assign_roles` for the volunteer pages. Organizers (hosts, region admins, site admins)
+give every role; a sport committee the non-committee roles of its sport and general roles
+without a permission. Paths that limit roles themselves (default roles, a volunteer handing
+on a role they hold) call :func:`give_role` directly.
+
+The volunteer pages address a role by a token: a permission key for a role carrying a
+permission set, else the role's pk as a string.
 """
 
-from django.core.exceptions import ValidationError
+import logging
+import smtplib
+from dataclasses import dataclass
+
+from django.contrib.auth import get_user_model
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.mail import send_mail
 from django.db import IntegrityError, transaction
+from django.db.models import Exists, OuterRef, Q
+from django.urls import reverse
 from django.utils import timezone
 
 from core.models_people import Person, Role, RoleAssignment
 from core.roles import REVIEWER_ROLE_KEYS, ROLES, Sport
 
+logger = logging.getLogger(__name__)
+
 #: The name of the soccer role whose holders referee (``Role.is_referee``).
 REFEREE_ROLE = "Referee"
+
+BUILTIN_GROUP_LABEL = "Built-in roles"
+GENERAL_GROUP_LABEL = "General roles"
+# By label ("Scorekeeper") and by the name of the role carrying it ("Soccer: Scorekeeper").
+BUILTIN_BY_LABEL = {
+    name.lower(): role for role in ROLES.values() for name in (role.label, role.display_label)
+}
+LINKED_ELSEWHERE = "{email}'s sign-in account is already linked to another volunteer here."
+DEACTIVATED = "{email} is deactivated, so they cannot be given staff roles."
+
+
+# -- what a person may do -----------------------------------------------------------
 
 
 def held_permissions(*q, **where):
@@ -34,6 +67,31 @@ def permission_keys(user, tournament) -> frozenset[str]:
     )
 
 
+# -- people -------------------------------------------------------------------------
+
+
+def _sync_reviewer_rows_of(person) -> None:
+    """Bring ``person``'s reviewer rows in line with their status and reviewer roles: an
+    approved person with an account has them, anyone else has none."""
+    from documents.models import sync_reviewer_rows
+
+    revoked = person.status != Person.Status.APPROVED
+    for role in Role.objects.filter(assignments__person=person, permission__in=REVIEWER_ROLE_KEYS):
+        sync_reviewer_rows(person, role, revoked=revoked)
+
+
+def set_status(person, status: str, *, by) -> None:
+    """Approve or decline ``person`` (or send them back to ``applied``), recording who decided
+    and when; their reviewer rows follow. Setting the status they have changes nothing."""
+    if person.status == status:
+        return
+    person.status = status
+    person.decided_by = by
+    person.decided_at = timezone.now()
+    person.save(update_fields=["status", "decided_by", "decided_at"])
+    _sync_reviewer_rows_of(person)
+
+
 def person_for(user, tournament, *, by=None) -> Person:
     """``user``'s approved Person in ``tournament``: theirs, an unlinked one with their email
     (linked), else a new one. One that applied or was declined is approved by ``by``."""
@@ -46,6 +104,7 @@ def person_for(user, tournament, *, by=None) -> Person:
         if person is not None:
             person.user = user
             person.save(update_fields=["user"])
+            _sync_reviewer_rows_of(person)
     if person is None:
         taken = Person.objects.filter(tournament=tournament, email__iexact=email).exists()
         return Person.objects.create(
@@ -58,12 +117,72 @@ def person_for(user, tournament, *, by=None) -> Person:
             decided_by=by,
             decided_at=timezone.now(),
         )
-    if person.status != Person.Status.APPROVED:
-        person.status = Person.Status.APPROVED
-        person.decided_by = by
-        person.decided_at = timezone.now()
-        person.save(update_fields=["status", "decided_by", "decided_at"])
+    set_status(person, Person.Status.APPROVED, by=by)
     return person
+
+
+def link_people(user) -> list[Person]:
+    """Link ``user`` to every unlinked Person with their email (any case), at most one per
+    tournament and none where the account already has a Person. Their reviewer roles get
+    their reviewer rows now that there is an account. Returns the people linked."""
+    email = (user.email or "").strip()
+    if not email:
+        return []
+    linked = []
+    with_account = Person.objects.filter(user=user).values("tournament_id")
+    pending = Person.objects.filter(email__iexact=email, user__isnull=True).exclude(
+        tournament_id__in=with_account
+    )
+    for person in pending.order_by("pk"):
+        try:
+            with transaction.atomic():
+                person.user = user
+                person.save(update_fields=["user"])
+        except IntegrityError:  # a concurrent sign-in linked one first
+            continue
+        _sync_reviewer_rows_of(person)
+        linked.append(person)
+    return linked
+
+
+def account_for_email(email: str):
+    """The login account for ``email`` (any case), created when there is none yet."""
+    email = email.strip().lower()
+    users = get_user_model().objects
+    user = users.filter(email__iexact=email).first()
+    if user is None:
+        try:
+            with transaction.atomic():
+                user = users.create_user(email=email)
+        except IntegrityError:
+            # A concurrent request created the same new account.
+            user = users.get(email__iexact=email)
+    return user
+
+
+def link_account(person):
+    """The person's login account, linked (or created) from their email when first needed."""
+    if person.user_id is not None:
+        return person.user
+    email = (person.email or "").strip().lower()
+    if not email:
+        raise ValidationError(
+            f"{person.full_name} needs an email address first: staff roles are given "
+            "to a sign-in account, which is keyed on it."
+        )
+    user = account_for_email(email)
+    if (
+        Person.objects.filter(tournament_id=person.tournament_id, user=user)
+        .exclude(pk=person.pk)
+        .exists()
+    ):
+        raise ValidationError(LINKED_ELSEWHERE.format(email=email))
+    person.user = user
+    person.save(update_fields=["user"])
+    return user
+
+
+# -- the built-in roles -------------------------------------------------------------
 
 
 def permission_role(tournament, key: str) -> Role:
@@ -106,12 +225,86 @@ def ensure_builtin_roles(tournament) -> dict[str, Role]:
     return roles
 
 
-def give_role(user, role: Role, *, by=None) -> tuple[RoleAssignment, bool]:
-    """Assign ``role`` to ``user``'s Person in the role's tournament (:func:`person_for`).
-    Returns ``(assignment, created)``; a reviewer set also gets its per-league reviewer rows."""
+def builtin_role_names(tournament, *, exclude=None) -> set[str]:
+    """Lower-cased names a custom role may not take: every built-in role's label and
+    ``display_label``, and the names the tournament's built-in roles carry now (``exclude``:
+    a role's own pk)."""
+    names = set(BUILTIN_BY_LABEL)
+    stored = Role.objects.filter(
+        Q(tournament=tournament) & (~Q(permission="") | Q(is_referee=True))
+    )
+    if exclude is not None:
+        stored = stored.exclude(pk=exclude)
+    names |= {name.lower() for name in stored.values_list("name", flat=True)}
+    return names
+
+
+# -- who may give which role --------------------------------------------------------
+
+
+def _snapshot(user, tournament):
+    from core.scopes import staff_snapshot
+
+    return staff_snapshot(user, tournament)
+
+
+def _committee_sports(snapshot) -> set[str]:
+    return {ROLES[key].sport for key in snapshot.grants if key in ROLES and ROLES[key].committee}
+
+
+def _keys_of(sports) -> list[str]:
+    """The permission keys a committee of ``sports`` gives: its sports' non-committee sets."""
+    return [key for key, preset in ROLES.items() if preset.sport in sports and not preset.committee]
+
+
+def assignable_roles(user, tournament):
+    """The roles ``user`` may give and take in ``tournament``.
+
+    Organizers (hosts, region admins, site admins): every role. A sport committee member: the
+    roles of their committee's sports without a permission or with a non-committee one, and
+    the general roles (no sport) without a permission. Anybody else: none."""
+    roles = Role.objects.filter(tournament=tournament)
+    snapshot = _snapshot(user, tournament)
+    if snapshot.everything:
+        return roles
+    sports = _committee_sports(snapshot)
+    if not sports:
+        return roles.none()
+    return roles.filter(
+        Q(permission__in=_keys_of(sports)) | Q(permission="", sport__in=[*sports, ""])
+    )
+
+
+def grantable_keys(user, tournament) -> frozenset[str]:
+    """The permission keys of the roles ``user`` may give and take (:func:`assignable_roles`)."""
+    snapshot = _snapshot(user, tournament)
+    if snapshot.everything:
+        return frozenset(ROLES)
+    return frozenset(_keys_of(_committee_sports(snapshot)))
+
+
+def may_edit_roles(user, tournament) -> bool:
+    """Whether ``user`` may create, rename and delete the tournament's roles and set what they
+    carry (``permission``, ``is_referee``): organizers only."""
+    return _snapshot(user, tournament).everything
+
+
+def refused_message(labels) -> str:
+    return (
+        f"You cannot give or take away {', '.join(sorted(labels))}: Volunteer Accounts shows "
+        "the roles you can grant."
+    )
+
+
+# -- giving and taking --------------------------------------------------------------
+
+
+def give_role(person, role: Role, *, by=None) -> tuple[RoleAssignment, bool]:
+    """Assign ``role`` to ``person``, recording ``by``; a reviewer set also gets its
+    per-league reviewer rows. No gate: callers limit what may be given. Returns
+    ``(assignment, created)``."""
     from documents.models import sync_reviewer_rows
 
-    person = person_for(user, role.tournament, by=by)
     assignment, created = RoleAssignment.objects.get_or_create(
         person=person, role=role, defaults={"granted_by": by}
     )
@@ -120,13 +313,277 @@ def give_role(user, role: Role, *, by=None) -> tuple[RoleAssignment, bool]:
     return assignment, created
 
 
+def take_role(person, role: Role) -> bool:
+    """Take ``role`` back from ``person``; a reviewer set also loses its reviewer rows unless
+    another of the person's roles carries it (``documents.models`` does that on delete).
+    No gate. Returns whether they held it. The Person stays."""
+    deleted, _ = RoleAssignment.objects.filter(person=person, role=role).delete()
+    return bool(deleted)
+
+
+def _gate(person, role: Role, by) -> None:
+    if not assignable_roles(by, person.tournament).filter(pk=role.pk).exists():
+        raise PermissionDenied(f"You cannot give or take away {role.label}.")
+
+
+def assign_role(person, role: Role, *, by) -> bool:
+    """Give ``person`` the role ``role`` as ``by``, who must be able to
+    (:func:`assignable_roles`, else ``PermissionDenied``). False when they held it already.
+    Callers mail the new roles (:func:`notify_grant`), once per save."""
+    _gate(person, role, by)
+    return give_role(person, role, by=by)[1]
+
+
+def unassign_role(person, role: Role, *, by) -> bool:
+    """Take ``role`` back from ``person`` as ``by``, through the gate of :func:`assign_role`.
+    False when they did not hold it."""
+    _gate(person, role, by)
+    return take_role(person, role)
+
+
 def grant_permission(user, tournament, key: str, *, by=None) -> tuple[RoleAssignment, bool]:
-    """Give ``user`` the permission set ``key`` in ``tournament``: their Person holds the
-    role carrying it (:func:`give_role`)."""
-    return give_role(user, permission_role(tournament, key), by=by)
+    """Give ``user`` the permission set ``key`` in ``tournament``, with no gate: their approved
+    Person (:func:`person_for`) holds the role carrying it."""
+    return give_role(person_for(user, tournament, by=by), permission_role(tournament, key), by=by)
 
 
-def revoke_permission(assignment: RoleAssignment) -> None:
-    """Take back one role assignment; a reviewer set also loses its reviewer rows unless
-    another of the person's roles carries it (``documents.models`` does that on delete)."""
-    assignment.delete()
+def notify_grant(
+    request, person, tournament, label: str | list[str], *, automatic: bool = False
+) -> None:
+    """Tell a newly added person what they got and where to sign in.
+
+    Login links only work in the browser that requested them, so this mail points at
+    the sign-in page instead of carrying a link. A mail failure never undoes the grant.
+    ``label`` may be a list of roles: one mail per grant, not per role. ``automatic``
+    leaves out who made them, for grants nobody clicked.
+    """
+    labels = [label] if isinstance(label, str) else list(label)
+    if not labels:
+        return
+    many = len(labels) > 1
+    label = ", ".join(labels[:-1]) + " and " + labels[-1] if many else labels[0]
+    sign_in = request.build_absolute_uri(reverse("accounts:login"))
+    dashboard = request.build_absolute_uri(
+        reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+    )
+    who = "You were made" if automatic else f"{request.user.email} made you"
+    try:
+        send_mail(
+            subject=(
+                f"Your roles at {tournament.name}"
+                if many
+                else f"You are now {label} at {tournament.name}"
+            ),
+            message=(
+                f"{who} {label} at {tournament.name}.\n\n"
+                f"Sign in with this email address at {sign_in}\n"
+                f"then open {dashboard}\n"
+            ),
+            from_email=None,
+            recipient_list=[person.email],
+            fail_silently=False,
+        )
+    except (ValueError, smtplib.SMTPException, OSError) as exc:
+        logger.warning("send_mail failed for role notification: %s", exc)
+
+
+# -- the roles a volunteer page offers ------------------------------------------------
+
+
+@dataclass(frozen=True)
+class RoleOption:
+    """One role a volunteer page can show or assign, built-in or custom."""
+
+    token: str  # a permission key, or a custom role's pk as a string
+    label: str  # "Rescue judge", "RMZ Judge"
+    name: str  # the short column header: the label, or the custom role's bare name
+    league: object = None
+    sport: str = ""  # a custom role's sport ("" for a role of no sport)
+
+    @property
+    def builtin(self) -> bool:
+        return self.token in ROLES
+
+    @property
+    def league_type(self) -> str:
+        """The sport the role belongs to ("" for a role of no sport)."""
+        return ROLES[self.token].sport.value if self.builtin else self.sport
+
+    @property
+    def group_key(self):
+        """Built-in roles share a group; custom ones group by league (None: general)."""
+        if self.builtin:
+            return BUILTIN_GROUP_LABEL
+        return self.league.pk if self.league is not None else None
+
+
+@dataclass(frozen=True)
+class RoleGroup:
+    label: str
+    league: object  # the League, or None for the built-in and general groups
+    options: list
+
+
+def league_label(league) -> str:
+    """``League.__str__`` appends the tournament, which is noise inside one tournament."""
+    return f"{league.abbrev} · {league.name}"
+
+
+def role_options(tournament) -> list[RoleOption]:
+    """The built-in roles, then the tournament's custom roles in their order."""
+    return [
+        *(RoleOption(r.key, r.label, r.label) for r in ROLES.values()),
+        *(
+            RoleOption(str(r.pk), r.label, r.name, league=r.league, sport=r.sport)
+            for r in tournament.roles.filter(permission="").select_related("league")
+        ),
+    ]
+
+
+def group_options(options, leagues) -> list[RoleGroup]:
+    """Options grouped: built-in roles, general roles, then each league that has roles.
+
+    Leagues come in the order ``leagues`` gives them; one without roles has no group.
+    """
+    by_group: dict[object, list[RoleOption]] = {}
+    for option in options:
+        by_group.setdefault(option.group_key, []).append(option)
+    groups = []
+    if BUILTIN_GROUP_LABEL in by_group:
+        groups.append(RoleGroup(BUILTIN_GROUP_LABEL, None, by_group[BUILTIN_GROUP_LABEL]))
+    if None in by_group:
+        groups.append(RoleGroup(GENERAL_GROUP_LABEL, None, by_group[None]))
+    groups += [
+        RoleGroup(league_label(league), league, by_group[league.pk])
+        for league in leagues
+        if league.pk in by_group
+    ]
+    return groups
+
+
+# -- who holds which role, as tokens --------------------------------------------------
+
+
+def held_builtins(people) -> dict[int, set[str]]:
+    """``{person pk: permission keys they hold}`` for ``people``."""
+    people = list(people)
+    held = {person.pk: set() for person in people}
+    for person_id, key in held_permissions(person__in=people).values_list(
+        "person_id", "role__permission"
+    ):
+        held[person_id].add(key)
+    return held
+
+
+def assigned_tokens(people) -> dict[int, set[str]]:
+    """Every role each person holds, as tokens: custom assignments plus permission keys."""
+    people = list(people)
+    tokens = held_builtins(people)
+    for person_id, role_id in RoleAssignment.objects.filter(
+        person__in=people, role__permission=""
+    ).values_list("person_id", "role_id"):
+        tokens[person_id].add(str(role_id))
+    return tokens
+
+
+def holding(queryset, token):
+    """``queryset`` narrowed to people holding the role ``token``."""
+    if token in ROLES:
+        return queryset.filter(
+            Exists(held_permissions(person=OuterRef("pk"), role__permission=token))
+        )
+    return queryset.filter(assignments__role_id=int(token))
+
+
+def without_roles(queryset):
+    """``queryset`` narrowed to people holding no role at all, built-in or custom."""
+    return queryset.filter(assignments__isnull=True)
+
+
+# -- assigning on the volunteer pages -----------------------------------------------
+
+
+def _grant_staff(person, key: str, by) -> bool:
+    """Give ``person`` (and the sign-in account it links) the permission set ``key``; True if
+    it is new. No gate: callers check what ``by`` may give."""
+    user = link_account(person)
+    role = permission_role(person.tournament, key)
+    if RoleAssignment.objects.filter(person=person, role=role).exists():
+        return False
+    if not user.is_active:
+        raise ValidationError(DEACTIVATED.format(email=user.email))
+    return give_role(person, role, by=by)[1]
+
+
+def grant_staff_defaults(person, keys, *, by) -> list[str]:
+    """Give ``person`` each permission set of ``keys``, skipping what cannot be given.
+
+    For default roles (#413), which are a convenience: a missing email, an account
+    linked to another person or a deactivated one yields no grant, never an error.
+    Returns the keys newly granted.
+    """
+    granted = []
+    for key in keys:
+        try:
+            with transaction.atomic():
+                if _grant_staff(person, key, by):
+                    granted.append(key)
+        except ValidationError:
+            break
+    return granted
+
+
+def assign_roles(person, tokens, *, by, shown=None) -> list[str]:
+    """Give ``person`` exactly the roles ``tokens`` and return the permission keys newly given.
+
+    Roles without a permission are replaced outright. Permission roles change by what differs
+    from ``shown``, the ones the page displayed (default: what they hold now), so a page
+    rendered before an account was linked never takes roles it could not show. Unknown pks
+    are ignored. A change ``by`` may not make (:func:`assignable_roles`) is a
+    ``ValidationError`` and changes nothing.
+    """
+    tournament = person.tournament
+    tokens = set(tokens)
+    held = assigned_tokens([person])[person.pk]
+    held_keys = held & ROLES.keys()
+    shown = set(held_keys if shown is None else shown) & ROLES.keys()
+    wanted_keys = tokens & ROLES.keys()
+    add_keys = sorted((wanted_keys - shown) - held_keys)
+    drop_keys = sorted((shown - wanted_keys) & held_keys)
+    wanted_pks = {int(t) for t in tokens if t.isdigit()}
+    held_pks = {int(t) for t in held if t.isdigit()}
+    custom = tournament.roles.filter(permission="").in_bulk(wanted_pks ^ held_pks)
+    add_custom = [custom[pk] for pk in sorted(wanted_pks - held_pks) if pk in custom]
+    drop_custom = [custom[pk] for pk in sorted(held_pks - wanted_pks) if pk in custom]
+    drop_roles = [
+        *drop_custom,
+        *Role.objects.filter(assignments__person=person, permission__in=drop_keys),
+    ]
+    changes = [*add_custom, *drop_roles, *(permission_role(tournament, k) for k in add_keys)]
+    if changes:
+        allowed = set(assignable_roles(by, tournament).values_list("pk", flat=True))
+        if refused := [role for role in changes if role.pk not in allowed]:
+            raise ValidationError(
+                refused_message(
+                    ROLES[r.permission].label if r.permission else r.label for r in refused
+                )
+            )
+    for role in add_custom:
+        give_role(person, role, by=by)
+    newly_granted = [key for key in add_keys if _grant_staff(person, key, by)]
+    for role in drop_roles:
+        take_role(person, role)
+    return newly_granted
+
+
+def merge_into_builtin(role, key: str, *, by) -> list[tuple]:
+    """Replace a custom role by the permission role ``key``: its holders get that role.
+
+    For a custom role that means one of the app's own (an earlier "RL Judge" for Rescue
+    judge). The custom role is deleted. Returns ``(person, newly granted keys)`` pairs for
+    the caller to mail. No gate: only organizers reach it (:func:`may_edit_roles`).
+    """
+    holders = list(Person.objects.filter(assignments__role=role))
+    granted = [(person, [key] if _grant_staff(person, key, by) else []) for person in holders]
+    role.delete()
+    return granted

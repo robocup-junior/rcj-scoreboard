@@ -305,10 +305,12 @@ EXPECTED_GATES = {
         "tournament:volunteer_import_template",
         "tournament:volunteer_inline_assign",
         "tournament:volunteer_list",
+        "tournament:volunteer_setup",
+    },
+    "CapabilityRequiredMixin(TOURNAMENT_VOLUNTEERS_MANAGE; has_required_role=_RoleEditGate)": {
         "tournament:volunteer_role_create",
         "tournament:volunteer_role_delete",
         "tournament:volunteer_role_edit",
-        "tournament:volunteer_setup",
     },
     "CapabilityRequiredMixin(TOURNAMENT_CATIGOAL_REFRESH)": {
         "tournament:catigoal_refresh",
