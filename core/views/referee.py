@@ -348,14 +348,15 @@ class _RefereeFormMixin(
                     # or non-committee defaults when the role tick list was not posted.
                     # Grant after conflict sync so a confirm-only post grants nothing, and
                     # inside the block so a failed save leaves neither link nor grants.
+                    chosen = form.chosen_roles
                     grant_default_roles(
                         self.request,
                         self.tournament,
                         self.object.user,
                         actor=self.request.user,
                         granted_by=self.request.user,
-                        keys=form.chosen_roles,
-                        skip_committee=form.chosen_roles is None,
+                        roles=chosen,
+                        skip_committee=chosen is None,
                     )
         except UnassignNeedsConfirmation as exc:
             # Nothing was saved: show the matches and ask before unassigning.

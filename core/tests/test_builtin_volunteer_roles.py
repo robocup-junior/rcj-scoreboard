@@ -424,10 +424,6 @@ def _import(host_client, tournament, *rows):
 
 
 def test_importing_a_new_volunteer_applies_built_in_roles(host_client, tournament):
-    tournament.default_roles_excluded = list(
-        ROLES
-    )  # the defaults have their own tests (test_default_roles)
-    tournament.save()
     _import(
         host_client,
         tournament,
@@ -455,14 +451,6 @@ def test_importing_the_removed_referee_role_makes_a_custom_general_role(host_cli
     assert role.league is None
     assert list(volunteer.assignments.values_list("role", flat=True)) == [role.pk]
     assert not permission_assignments(tournament).exists()
-
-
-@pytest.fixture(autouse=True)
-def no_default_roles(tournament):
-    """These tests count the staff grants a file asks for; a default role (#413) would add
-    its own to every new volunteer with an email."""
-    tournament.default_roles_excluded = list(ROLES)
-    tournament.save()
 
 
 @pytest.fixture

@@ -10,7 +10,6 @@ from django.utils.safestring import mark_safe
 
 from core import field_types, setup_templates
 from core.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
-from core.default_roles import configured_keys
 from core.forms import RegionPickerMixin, TimezoneField
 from core.forms.team import PinnedParentUniqueMixin
 from core.models import (
@@ -28,6 +27,7 @@ from core.models import (
     Tournament,
     validate_tiebreak_order,
 )
+from core.people import permission_role
 from core.regions import timezone_aliases
 from core.roles import ROLES, SPORTS_ORDERED
 from core.scopes import tournaments_editable_by
@@ -181,7 +181,11 @@ class TournamentSettingsForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.initial["default_roles"] = configured_keys(self.instance)
+        self.initial["default_roles"] = (
+            [role.permission for role in self.instance.default_roles.all() if role.permission]
+            if self.instance.pk
+            else list(ROLES)
+        )
 
     @property
     def setup_option_rows(self):
@@ -204,11 +208,15 @@ class TournamentSettingsForm(forms.ModelForm):
         defaults), for the "default" / "changed" markers."""
         return {name: Tournament._meta.get_field(name).default for name in SETUP_OPTION_NAMES}
 
-    def save(self, commit=True):
-        # The checklist shows the roles given by default; the unticked ones are stored.
-        chosen = set(self.cleaned_data["default_roles"])
-        self.instance.default_roles_excluded = [key for key in ROLES if key not in chosen]
-        return super().save(commit=commit)
+    def _save_m2m(self):
+        # ModelForm runs this after the tournament is saved, with ``commit`` or by save_m2m().
+        super()._save_m2m()
+        # The checklist shows the permission roles; a default role without one stays.
+        tournament, chosen = self.instance, set(self.cleaned_data["default_roles"])
+        kept = [role for role in tournament.default_roles.all() if not role.permission]
+        tournament.default_roles.set(
+            [*kept, *(permission_role(tournament, key) for key in ROLES if key in chosen)]
+        )
 
     @property
     def sections(self):

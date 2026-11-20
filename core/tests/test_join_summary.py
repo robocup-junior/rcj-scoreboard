@@ -6,6 +6,7 @@ from django.urls import reverse
 from core.models import JoinLink, TodoDismissal
 from core.tests.factories import TournamentFactory, TournamentMembershipFactory, UserFactory
 from core.volunteer_requests import SENTENCES, join_summary
+from tests.helpers import roles
 
 pytestmark = pytest.mark.django_db
 
@@ -17,7 +18,7 @@ def tournament():
 
 def _at_once(tournament, label="Soccer volunteers"):
     return JoinLink.create_for(
-        tournament, label=label, auto_approve=True, role_keys=["soccer.scorekeeper"]
+        tournament, label=label, auto_approve=True, roles=roles(tournament, "soccer.scorekeeper")
     )
 
 
@@ -54,7 +55,7 @@ def test_each_switch_has_one_sentence_per_state(tournament, changes, index, key)
 
 def test_links_say_what_happens_and_a_no_roles_link_waits(tournament):
     _at_once(tournament)
-    JoinLink.create_for(tournament, label="Referees", role_keys=["soccer.committee"])
+    JoinLink.create_for(tournament, label="Referees", roles=roles(tournament, "soccer.committee"))
     JoinLink.create_for(tournament, label="Bare", auto_approve=True)  # no roles
     lines = join_summary(tournament, list(tournament.join_links.all()))["lines"]
     assert any("Referees lands on the wait list with" in line for line in lines)

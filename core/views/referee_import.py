@@ -26,7 +26,7 @@ from core.archive import TournamentArchived, lock_tournament
 from core.audit import import_context
 from core.crud import FormPageMixin
 from core.csv_safe import csv_safe
-from core.default_roles import chosen_role_keys, grant_default_roles, role_ticks, stored_login_roles
+from core.default_roles import chosen_roles, grant_default_roles, role_ticks, stored_login_roles
 from core.forms.referee import RefereeImportUploadForm
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import League, Team
@@ -446,7 +446,7 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
         post = self.request.POST
         self.posted_roles = post.getlist("grant_roles") if post.get("grant_roles_shown") else None
         self.chosen_roles = (
-            chosen_role_keys(self.posted_roles, self.tournament, self.request.user)
+            chosen_roles(self.posted_roles, self.tournament, self.request.user)
             if self.posted_roles is not None
             else None
         )
@@ -555,7 +555,7 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
                     referee.user,
                     actor=self.request.user,
                     granted_by=self.request.user,
-                    keys=self.chosen_roles,
+                    roles=self.chosen_roles,
                 )
             self.sync_children(referee, data, columns, is_new=is_new)
             if data.get("notify_consent") and (is_new or "notify_consent" in columns):

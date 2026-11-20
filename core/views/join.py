@@ -21,11 +21,7 @@ from django_ratelimit.core import is_ratelimited
 
 from core.archive import TournamentArchived, lock_tournament
 from core.audit import created_changes, log_bulk
-from core.default_roles import (
-    HOST_ADDED,
-    chosen_role_keys,
-    role_ticks,
-)
+from core.default_roles import HOST_ADDED, chosen_roles, in_role_order, role_ticks
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import (
     JoinLink,
@@ -37,7 +33,7 @@ from core.models import (
 from core.models_people import Person
 from core.nav import safe_next_url
 from core.ratelimit import client_ip
-from core.roles import ROLES, Cap
+from core.roles import Cap
 from core.volunteer_requests import record_application
 from core.widgets import PickList
 from soccer.models import Referee, RefereeLeagueEligibility
@@ -71,13 +67,13 @@ def join_link_context(request, link) -> dict:
         "entry_url": request.build_absolute_uri(reverse("core:join")),
         "code": link.code,
         "qr_svg": qr_svg(url, title=f"QR code for the join link {link.label}"),
-        "roles": [ROLES[key].display_label for key in link.role_keys if key in ROLES],
+        "roles": [role.label for role in in_role_order(link.roles.all())],
     }
 
 
 def join_links(request, tournament, *, only_active=True) -> list[dict]:
     """The tournament's join links as template contexts (active ones unless told otherwise)."""
-    links = tournament.join_links.all()
+    links = tournament.join_links.prefetch_related("roles")
     if only_active:
         links = links.filter(active=True)
     return [join_link_context(request, link) for link in links]
@@ -435,7 +431,7 @@ class JoinLinkActionView(CapabilityRequiredMixin, View):
         fields = {"label": label, "auto_approve": request.POST.get("auto_approve") == "on"}
         # A post that carried no tick list (a stale form, a script) leaves the roles as they are.
         if "roles_shown" in request.POST or "roles" in request.POST:
-            fields["role_keys"] = chosen_role_keys(
+            fields["roles"] = chosen_roles(
                 request.POST.getlist("roles"), self.tournament, request.user
             )
         return fields
@@ -454,9 +450,13 @@ class JoinLinkActionView(CapabilityRequiredMixin, View):
         if action == "save":
             fields = self._fields(request)
             if fields is not None:
+                roles = fields.pop("roles", None)
                 for key, value in fields.items():
                     setattr(link, key, value)
                 link.save(update_fields=list(fields))
+                if roles is not None:
+                    # The tick list shows the permission roles; a role without one stays.
+                    link.roles.set([*link.roles.filter(permission=""), *roles])
                 messages.success(request, f"Join link {link.label!r} saved.")
         elif action == "deactivate" and not link.is_revoked:
             link.deactivate()
@@ -485,5 +485,5 @@ def link_role_ticks(tournament, actor, link=None, *, allowed=None):
     """The tick list for a join link form: the link's roles, or the tournament default.
 
     ``allowed`` is ``assignable_keys(actor, tournament)`` when the caller builds many lists."""
-    ticked = None if link is None else link.role_keys
+    ticked = None if link is None else [role.permission for role in link.roles.all()]
     return role_ticks(tournament, actor, ticked=ticked, added_by=HOST_ADDED, allowed=allowed)

@@ -10,7 +10,10 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from core.models_people import Person, Role, RoleAssignment
-from core.roles import REVIEWER_ROLE_KEYS, ROLES
+from core.roles import REVIEWER_ROLE_KEYS, ROLES, Sport
+
+#: The name of the soccer role whose holders referee (``Role.is_referee``).
+REFEREE_ROLE = "Referee"
 
 
 def held_permissions(*q, **where):
@@ -89,20 +92,38 @@ def permission_role(tournament, key: str) -> Role:
         return role
 
 
-def grant_permission(user, tournament, key: str, *, by=None) -> tuple[RoleAssignment, bool]:
-    """Give ``user`` the permission set ``key`` in ``tournament``: their Person holds the
-    role carrying it. Returns ``(assignment, created)``; a reviewer set also gets its
-    per-league reviewer rows."""
+def ensure_builtin_roles(tournament) -> dict[str, Role]:
+    """The tournament's built-in roles, created where missing: the role carrying each permission
+    set (keyed by its key, :func:`permission_role`) and the soccer referee role (keyed
+    :data:`REFEREE_ROLE`)."""
+    roles = {key: permission_role(tournament, key) for key in ROLES}
+    referee = Role.objects.filter(tournament=tournament, is_referee=True).first()
+    if referee is None:
+        referee = Role.objects.create(
+            tournament=tournament, name=REFEREE_ROLE, sport=Sport.SOCCER, is_referee=True
+        )
+    roles[REFEREE_ROLE] = referee
+    return roles
+
+
+def give_role(user, role: Role, *, by=None) -> tuple[RoleAssignment, bool]:
+    """Assign ``role`` to ``user``'s Person in the role's tournament (:func:`person_for`).
+    Returns ``(assignment, created)``; a reviewer set also gets its per-league reviewer rows."""
     from documents.models import sync_reviewer_rows
 
-    person = person_for(user, tournament, by=by)
-    role = permission_role(tournament, key)
+    person = person_for(user, role.tournament, by=by)
     assignment, created = RoleAssignment.objects.get_or_create(
         person=person, role=role, defaults={"granted_by": by}
     )
-    if key in REVIEWER_ROLE_KEYS:
+    if role.permission in REVIEWER_ROLE_KEYS:
         sync_reviewer_rows(person, role)
     return assignment, created
+
+
+def grant_permission(user, tournament, key: str, *, by=None) -> tuple[RoleAssignment, bool]:
+    """Give ``user`` the permission set ``key`` in ``tournament``: their Person holds the
+    role carrying it (:func:`give_role`)."""
+    return give_role(user, permission_role(tournament, key), by=by)
 
 
 def revoke_permission(assignment: RoleAssignment) -> None:

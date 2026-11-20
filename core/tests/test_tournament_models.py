@@ -138,7 +138,7 @@ class TestJoinCode:
         first = link.code
         assert len(first) == 8
         assert set(first) <= set(JOIN_CODE_ALPHABET)
-        assert (link.label, link.auto_approve, link.active, link.role_keys) == (
+        assert (link.label, link.auto_approve, link.active, list(link.roles.all())) == (
             "Helpers",
             False,
             True,

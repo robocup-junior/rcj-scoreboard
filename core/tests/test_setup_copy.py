@@ -6,7 +6,9 @@ import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
 
-from core.models import Stage, Team, Tournament, TournamentMembership
+from core.default_roles import start_role_list
+from core.models import Role, RoleAssignment, Stage, Team, Tournament, TournamentMembership
+from core.roles import ROLES
 from core.setup_copy import copy_setup
 from core.tests.factories import (
     FieldFactory,
@@ -384,6 +386,57 @@ def test_the_create_form_copies_from_a_tournament_the_user_runs(client, source):
     assert created.leagues.count() == 2
     assert not created.referees.exists()
     assert created.memberships.filter(user=admin).exists()  # the creator is host, as always
+
+
+def test_a_created_tournament_has_the_builtin_roles_and_the_ticked_defaults(client):
+    from core.tests.factories import RegionAdminFactory
+
+    client.force_login(RegionAdminFactory(region="germany").user)
+    response = client.post(
+        reverse("core:tournament_create"),
+        _payload("germany", default_roles=["rescue.judge", "soccer.scorekeeper"]),
+    )
+    assert response.status_code == 302
+    created = Tournament.objects.get(slug="this-year")
+    permission_roles = created.roles.exclude(permission="")
+    assert sorted(permission_roles.values_list("permission", flat=True)) == sorted(ROLES)
+    assert list(created.roles.filter(is_referee=True).values_list("name", "sport")) == [
+        ("Referee", "soccer")
+    ]
+    assert set(created.default_roles.values_list("permission", flat=True)) == {
+        "rescue.judge",
+        "soccer.scorekeeper",
+    }
+
+
+def test_the_create_form_copies_the_role_list_without_its_holders(client, source):
+    from core.tests.factories import RegionAdminFactory
+
+    start_role_list(source)
+    sir = source.leagues.get(abbrev="SIR")
+    judge = Role.objects.create(
+        tournament=source, league=sir, sport="soccer", name="Field judge", position=2
+    )
+    desk = Role.objects.create(tournament=source, name="Desk")
+    source.default_roles.add(desk)
+    RoleAssignment.objects.create(person=PersonFactory(tournament=source), role=judge)
+    client.force_login(RegionAdminFactory(region=source.region).user)
+    client.post(
+        reverse("core:tournament_create"),
+        _payload(source.region, copy_from="last-year", default_roles=["rescue.judge"]),
+    )
+    created = Tournament.objects.get(slug="this-year")
+    copied = created.roles.get(name="Field judge")
+    assert (copied.league.abbrev, copied.league.tournament_id) == ("SIR", created.pk)
+    assert (copied.sport, copied.position, copied.permission) == ("soccer", 2, "")
+    # Copied roles bring their default mark; the built-in ones keep the create form's choice.
+    assert {role.name for role in created.default_roles.filter(permission="")} == {"Desk"}
+    assert set(
+        created.default_roles.exclude(permission="").values_list("permission", flat=True)
+    ) == {"rescue.judge"}
+    assert created.roles.filter(is_referee=True).count() == 1
+    assert created.roles.exclude(permission="").count() == len(ROLES)
+    assert not RoleAssignment.objects.filter(role__tournament=created).exists()
 
 
 def test_a_tournament_the_user_does_not_run_cannot_be_copied(client, source, tournament):

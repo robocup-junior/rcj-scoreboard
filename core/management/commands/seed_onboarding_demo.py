@@ -12,6 +12,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from core.archive import TournamentArchived, lock_tournament
+from core.default_roles import start_role_list
 from core.models import (
     Field,
     JoinLink,
@@ -133,6 +134,7 @@ class Command(BaseCommand):
         )
         Role = TournamentMembership.Role
         TournamentMembership.objects.create(user=host, tournament=a, role=Role.HOST)
+        start_role_list(a)
         # What a former editor became: a soccer scorekeeper.
         grant_permission(users["editor@example.com"], a, "soccer.scorekeeper")
 
@@ -229,6 +231,7 @@ class Command(BaseCommand):
             description="A tournament that still needs its leagues, fields and teams.",
         )
         TournamentMembership.objects.create(user=host, tournament=b, role=Role.HOST)
+        start_role_list(b)
 
         # An organizer request waiting for a site or region admin.
         req_start = today + datetime.timedelta(days=120)

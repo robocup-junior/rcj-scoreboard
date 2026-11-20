@@ -13,12 +13,14 @@ from core.audit import audit_context
 from core.csv_import_volunteer import COLUMN_ORDER
 from core.default_roles import (
     SELF_ADDED,
-    configured_keys,
-    default_role_keys_for,
+    default_keys_given_by,
+    default_roles_for,
     grant_default_roles,
+    roles_for_keys,
+    start_role_list,
 )
 from core.forms.volunteer import VolunteerForm
-from core.models import Person, RoleAssignment, Tournament, TournamentMembership
+from core.models import Person, Role, RoleAssignment, Tournament, TournamentMembership
 from core.roles import ROLES
 from core.tests.factories import UserFactory
 from core.tests.volunteer_import_helpers import post_confirm
@@ -38,6 +40,20 @@ def _url(name, tournament, **kwargs):
     return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
 
 
+@pytest.fixture(autouse=True)
+def _role_list(tournament):
+    """The built-in roles, every permission role a default: what a created tournament has."""
+    start_role_list(tournament)
+
+
+def _narrow(tournament, keys):
+    tournament.default_roles.set(roles_for_keys(tournament, keys))
+
+
+def _default_keys(tournament):
+    return {role.permission for role in tournament.default_roles.all()}
+
+
 def _held(tournament, email):
     return set(
         permission_assignments(tournament)
@@ -53,53 +69,55 @@ def soccer_chair(tournament):
     return user
 
 
-def test_a_new_tournament_defaults_to_every_role_and_never_host(tournament):
-    assert tournament.default_roles_excluded == []
-    assert set(configured_keys(tournament)) == ALL
-    assert "host" not in configured_keys(tournament)
+def test_a_new_tournament_defaults_to_every_permission_role_and_never_host(tournament):
+    roles = default_roles_for(tournament, self_added=False)
+    assert [role.permission for role in roles] == list(ROLES)
+    assert not any(role.is_referee for role in roles)
     assert tournament.default_roles_for_self_added is True
 
 
 def test_host_gets_every_role_pre_ticked(tournament, host):
-    assert set(default_role_keys_for(tournament, host)) == ALL
+    assert set(default_keys_given_by(tournament, host)) == ALL
 
 
-def test_narrowed_set_is_what_gets_pre_ticked_and_unknown_keys_are_ignored(tournament, host):
-    tournament.default_roles_excluded = [k for k in ROLES if k != "soccer.scorekeeper"] + [
-        "nonsense"
-    ]
-    tournament.save()
-    assert default_role_keys_for(tournament, host) == ["soccer.scorekeeper"]
+def test_narrowed_set_is_what_gets_pre_ticked(tournament, host):
+    _narrow(tournament, ["soccer.scorekeeper"])
+    assert default_keys_given_by(tournament, host) == ["soccer.scorekeeper"]
 
 
 def test_committee_scoping_leaves_out_committee_and_the_other_sport(tournament, soccer_chair):
-    assert set(default_role_keys_for(tournament, soccer_chair)) == SOCCER_PEER
+    assert set(default_keys_given_by(tournament, soccer_chair)) == SOCCER_PEER
     assert not any(
-        key.startswith("rescue.") for key in default_role_keys_for(tournament, soccer_chair)
+        key.startswith("rescue.") for key in default_keys_given_by(tournament, soccer_chair)
     )
 
 
 def test_no_actor_gets_the_whole_default_set_committee_included(tournament):
-    assert set(default_role_keys_for(tournament, None)) == ALL
-    assert any(ROLES[k].committee for k in default_role_keys_for(tournament, None))
+    assert set(default_keys_given_by(tournament, None)) == ALL
+    assert any(ROLES[k].committee for k in default_keys_given_by(tournament, None))
 
 
-def test_a_role_added_to_the_code_later_is_a_default_unless_excluded(tournament, monkeypatch):
-    from core import default_roles
-
-    tournament.default_roles_excluded = ["soccer.inspector"]
-    fake = dict(ROLES, **{"future.role": ROLES["soccer.scorekeeper"]})
-    monkeypatch.setattr(default_roles, "ROLES", fake)
-    keys = configured_keys(tournament)
-    assert "future.role" in keys and "soccer.inspector" not in keys
+def test_a_default_role_without_a_permission_set_is_given_only_by_an_organizer(
+    tournament, host, soccer_chair
+):
+    desk = Role.objects.create(tournament=tournament, name="Desk")
+    tournament.default_roles.add(desk)
+    assert desk in default_roles_for(tournament, self_added=False)
+    assert "" not in default_keys_given_by(tournament, host)  # a tick list posts keys only
+    user = UserFactory(email="new@example.test")
+    newly = grant_default_roles(None, tournament, user, actor=soccer_chair)
+    assert desk not in newly
+    newly = grant_default_roles(None, tournament, user, actor=host)
+    assert desk in newly
+    assert RoleAssignment.objects.filter(person__user=user, role=desk).exists()
 
 
 def test_self_added_follows_the_setting(tournament, host):
-    assert default_role_keys_for(tournament, host, added_by=SELF_ADDED)
+    assert default_keys_given_by(tournament, host, added_by=SELF_ADDED)
     tournament.default_roles_for_self_added = False
     tournament.save()
-    assert default_role_keys_for(tournament, host, added_by=SELF_ADDED) == []
-    assert default_role_keys_for(tournament, host)  # host-added is unaffected
+    assert default_keys_given_by(tournament, host, added_by=SELF_ADDED) == []
+    assert default_keys_given_by(tournament, host)  # host-added is unaffected
 
 
 def test_grant_default_roles_grants_audits_and_mails_once(tournament, rf):
@@ -107,12 +125,12 @@ def test_grant_default_roles_grants_audits_and_mails_once(tournament, rf):
     request = rf.get("/")
     request.user = person
     newly = grant_default_roles(request, tournament, person, actor=None)
-    assert set(newly) == ALL
-    assert _held(tournament, "new@example.test") == set(newly)
+    assert {role.permission for role in newly} == ALL
+    assert _held(tournament, "new@example.test") == {role.permission for role in newly}
     assert len(mail.outbox) == 1
     assert mail.outbox[0].to == ["new@example.test"]
-    for key in newly:
-        assert ROLES[key].label in mail.outbox[0].body
+    for role in newly:
+        assert ROLES[role.permission].label in mail.outbox[0].body
     assert LogEntry.objects.filter(
         content_type__model="roleassignment",
         object_pk__in=[str(g.pk) for g in permission_assignments(tournament, person)],
@@ -138,8 +156,7 @@ def test_new_volunteer_form_pre_ticks_defaults_and_the_login_account(tournament,
 
 
 def test_new_volunteer_form_pre_ticks_only_the_narrowed_set(tournament, host):
-    tournament.default_roles_excluded = [k for k in ROLES if k != "rescue.judge"]
-    tournament.save()
+    _narrow(tournament, ["rescue.judge"])
     form = VolunteerForm(tournament=tournament, actor=host)
     assert form.fields["assigned_roles"].initial == ["rescue.judge"]
 
@@ -433,8 +450,7 @@ def test_referee_form_grant_is_inside_the_save(host_client, tournament, monkeypa
 
 
 def test_linking_a_referee_login_honours_a_narrowed_set(tournament, host):
-    tournament.default_roles_excluded = [k for k in ROLES if k != "soccer.inspector"]
-    tournament.save()
+    _narrow(tournament, ["soccer.inspector"])
     with audit_context(actor=host):
         RefereeFactory(tournament=tournament, login_email="ref@example.test")
     user = UserFactory(email="ref@example.test")
@@ -463,10 +479,10 @@ def test_linking_in_an_archived_tournament_grants_nothing():
     assert not RoleAssignment.objects.filter(person__user=user).exists()
 
 
-def test_legacy_login_defaults_do_not_grant_committee_roles_even_with_no_exclusions(
+def test_legacy_login_defaults_do_not_grant_committee_roles_even_when_they_are_defaults(
     tournament, host
 ):
-    assert tournament.default_roles_excluded == []
+    assert _default_keys(tournament) == ALL
     with audit_context(actor=host):
         RefereeFactory(tournament=tournament, login_email="ref@example.test")
     user = UserFactory(email="ref@example.test")
@@ -477,8 +493,7 @@ def test_legacy_login_defaults_do_not_grant_committee_roles_even_with_no_exclusi
 
 
 def test_a_role_excluded_from_the_defaults_is_not_granted_at_login(tournament, host):
-    tournament.default_roles_excluded = ["soccer.inspector"]
-    tournament.save()
+    _narrow(tournament, sorted(ALL - {"soccer.inspector"}))
     with audit_context(actor=host):
         RefereeFactory(tournament=tournament, login_email="ref@example.test")
     user = UserFactory(email="ref@example.test")
@@ -565,13 +580,24 @@ def _settings_post(tournament, **overrides):
     return {k: v for k, v in data.items() if v is not None}
 
 
-def test_settings_form_stores_the_unticked_roles_as_exclusions(host_client, tournament):
+def test_settings_form_stores_the_ticked_roles_as_the_default_list(host_client, tournament):
     host_client.post(
         _url("edit", tournament),
         _settings_post(tournament, default_roles=sorted(ALL - {"rescue.judge"})),
     )
-    tournament.refresh_from_db()
-    assert tournament.default_roles_excluded == ["rescue.judge"]
+    assert _default_keys(tournament) == ALL - {"rescue.judge"}
+
+
+def test_settings_form_keeps_a_default_role_it_does_not_show(host_client, tournament):
+    desk = Role.objects.create(tournament=tournament, name="Desk")
+    tournament.default_roles.add(desk)
+    host_client.post(
+        _url("edit", tournament), _settings_post(tournament, default_roles=["rescue.judge"])
+    )
+    assert set(tournament.default_roles.all()) == {
+        desk,
+        Role.objects.get(tournament=tournament, permission="rescue.judge"),
+    }
 
 
 def test_settings_form_saves_the_narrowed_set_and_the_switch(host_client, tournament):
@@ -581,16 +607,12 @@ def test_settings_form_saves_the_narrowed_set_and_the_switch(host_client, tourna
     )
     assert response.status_code == 302
     tournament.refresh_from_db()
-    assert set(ROLES) - set(tournament.default_roles_excluded) == {
-        "rescue.judge",
-        "soccer.scorekeeper",
-    }
+    assert _default_keys(tournament) == {"rescue.judge", "soccer.scorekeeper"}
     assert tournament.default_roles_for_self_added is False  # unticked box posts nothing
 
 
 def test_settings_form_shows_current_values(host_client, tournament):
-    tournament.default_roles_excluded = [k for k in ROLES if k != "rescue.judge"]
-    tournament.save()
+    _narrow(tournament, ["rescue.judge"])
     html = host_client.get(_url("edit", tournament)).content.decode()
     boxes = [line for line in html.splitlines() if 'name="default_roles"' in line]
     assert len(boxes) == len(ROLES)
@@ -602,8 +624,7 @@ def test_a_non_host_cannot_change_the_defaults(client, tournament, soccer_chair)
     client.force_login(soccer_chair)
     response = client.post(_url("edit", tournament), _settings_post(tournament, default_roles=[]))
     assert response.status_code == 403
-    tournament.refresh_from_db()
-    assert tournament.default_roles_excluded == []
+    assert _default_keys(tournament) == ALL
 
 
 def test_settings_are_locked_when_archived(host_client, tournament):
@@ -616,18 +637,17 @@ def test_settings_are_locked_when_archived(host_client, tournament):
         _url("edit", tournament), _settings_post(tournament, default_roles=[])
     )
     assert response.status_code == 423
-    tournament.refresh_from_db()
-    assert tournament.default_roles_excluded == []
+    assert _default_keys(tournament) == ALL
 
 
 def test_changing_the_defaults_is_audit_logged(host_client, tournament):
     host_client.post(
         _url("edit", tournament), _settings_post(tournament, default_roles=["rescue.judge"])
     )
-    entry = LogEntry.objects.filter(
+    entries = LogEntry.objects.filter(
         content_type__model="tournament", object_pk=str(tournament.pk)
-    ).first()
-    assert entry is not None and "default_roles_excluded" in entry.changes
+    )
+    assert any("default_roles" in entry.changes for entry in entries)
 
 
 def test_settings_form_groups_the_default_roles_by_sport_and_says_who_they_apply_to(

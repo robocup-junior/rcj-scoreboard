@@ -3,7 +3,7 @@
 from auditlog.models import LogEntry
 from django.db import IntegrityError, transaction
 
-from core.default_roles import HOST_ADDED, grant_default_roles
+from core.default_roles import HOST_ADDED, grant_default_roles, roles_for_keys
 from soccer.models import Referee
 from soccer.past_events import fill_if_blank
 
@@ -56,7 +56,11 @@ def link_referees(user, request=None) -> int:
             actor=actor,
             added_by=HOST_ADDED,
             reason="referee sign-in link",
-            keys=referee.login_roles,
+            roles=(
+                None
+                if referee.login_roles is None
+                else roles_for_keys(referee.tournament, referee.login_roles)
+            ),
             skip_committee=referee.login_roles is None,
         )
     return linked

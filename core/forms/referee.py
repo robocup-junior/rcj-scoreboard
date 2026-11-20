@@ -1,9 +1,10 @@
 from django import forms
 from django.contrib.auth import get_user_model
 
+from core import default_roles
 from core.affiliation import OrganizationsField, add_regions_fields, clean_regions_fields
 from core.csv_import import MAX_ROWS
-from core.default_roles import chosen_role_keys, role_ticks, stored_login_roles
+from core.default_roles import role_ticks, stored_login_roles
 from core.ids import parse_pk
 from core.models import League, Team
 from core.notifications import optin
@@ -300,11 +301,11 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
         return self.is_bound and bool(self.data.get("grant_roles_shown"))
 
     @property
-    def chosen_roles(self) -> list[str] | None:
+    def chosen_roles(self) -> list | None:
         """The ticked roles this actor may give, or None when the tick list was not posted."""
         if not self.roles_shown or self.recorded_by is None:
             return None
-        return chosen_role_keys(
+        return default_roles.chosen_roles(
             self.data.getlist("grant_roles"), self._tournament, self.recorded_by
         )
 

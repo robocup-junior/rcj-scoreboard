@@ -11,6 +11,7 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
 )
+from tests.helpers import link_keys
 
 pytestmark = pytest.mark.django_db
 
@@ -42,8 +43,9 @@ def test_first_visit_creates_one_link_per_discipline_with_a_league(client, tourn
     assert set(links) == {"Soccer volunteers", "Rescue volunteers"}
     soccer = links["Soccer volunteers"]
     assert soccer.active and soccer.auto_approve and soccer.approves_at_once
-    assert soccer.role_keys and all(k.startswith("soccer.") for k in soccer.role_keys)
-    assert "soccer.committee" not in soccer.role_keys
+    keys = link_keys(soccer)
+    assert keys and all(k.startswith("soccer.") for k in keys)
+    assert "soccer.committee" not in keys
     assert (
         "Soccer volunteers" in html
         and "join-qr" in html
@@ -66,7 +68,7 @@ def test_an_onstage_league_gets_a_link_with_the_onstage_roles(client, tournament
     LeagueFactory(tournament=tournament, league_type="onstage", abbrev="OS")
     html = client.get(_page(tournament)).content.decode()
     link = tournament.join_links.get(label=discipline_label("onstage"))
-    assert link.role_keys == ["onstage.judge", "onstage.reviewer"] and link.auto_approve
+    assert link_keys(link) == ["onstage.judge", "onstage.reviewer"] and link.auto_approve
     assert link.approves_at_once
     assert "No roles: whoever joins gets nothing to do" not in html
 
@@ -80,7 +82,7 @@ def test_every_setting_of_a_default_link_is_editable(client, tournament, host):
     )
     assert response.status_code == 302
     link.refresh_from_db()
-    assert (link.label, link.role_keys, link.auto_approve) == ("Referees only", [], False)
+    assert (link.label, link_keys(link), link.auto_approve) == ("Referees only", [], False)
     # The renamed link is not recreated under its old label by hand; the old label is now free.
     assert ensure_default_join_links(tournament)[0].label == "Soccer volunteers"
 

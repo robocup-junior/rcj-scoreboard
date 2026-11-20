@@ -21,13 +21,7 @@ from django.views.generic.edit import FormView
 from django_ratelimit.core import is_ratelimited
 
 from core.archive import TournamentArchived, lock_tournament
-from core.default_roles import (
-    HOST_ADDED,
-    SELF_ADDED,
-    chosen_role_keys,
-    grant_default_roles,
-    role_ticks,
-)
+from core.default_roles import chosen_roles, default_roles_for, grant_default_roles
 from core.mixins import LoginRequiredVisibleMixin, RoleRequiredMixin, archived_response
 from core.models import PendingToast
 from core.models_people import REFEREE_WISH, Person
@@ -282,7 +276,7 @@ def approve_without_decider(
         user,
         granted_by=link.created_by,
         reason=f"joined through the auto-approve join link {link.label!r}",
-        keys=link.role_keys,
+        roles=list(link.roles.all()),
     )
 
 
@@ -428,20 +422,15 @@ class VolunteerRequestDecideView(_VolunteerRequestDeciderMixin, View):
         actor = self.request.user
         post = self.request.POST
         if post.get("grant_roles_shown"):
-            keys = chosen_role_keys(post.getlist("grant_roles"), tournament, actor)
+            roles = chosen_roles(post.getlist("grant_roles"), tournament, actor)
         else:
             # No tick list posted: the pre-ticked defaults (the join link's roles, if the request
             # came through one), still only what the approver may give.
-            keys = [
-                tick.key
-                for tick in role_ticks(
-                    tournament,
-                    actor,
-                    ticked=req.join_link.role_keys if req.join_link_id else None,
-                    added_by=SELF_ADDED if self.decider == PEER else HOST_ADDED,
-                )
-                if tick.checked
-            ]
+            roles = (
+                list(req.join_link.roles.all())
+                if req.join_link_id
+                else default_roles_for(tournament, self_added=self.decider == PEER)
+            )
         grant_default_roles(
             self.request,
             tournament,
@@ -449,7 +438,7 @@ class VolunteerRequestDecideView(_VolunteerRequestDeciderMixin, View):
             actor=actor,
             granted_by=actor,
             reason="volunteer request approved",
-            keys=keys,
+            roles=roles,
         )
 
     def _notify_approved(self, req):

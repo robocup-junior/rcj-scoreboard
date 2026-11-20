@@ -21,7 +21,7 @@ from core.builtin_roles import (
     league_label,
     role_options,
 )
-from core.default_roles import default_role_keys_for
+from core.default_roles import default_keys_given_by
 from core.forms.team import PinnedParentUniqueMixin
 from core.models import League, Person, Role, VolunteerEvent
 from core.models_people import next_external_id
@@ -256,7 +256,7 @@ class VolunteerForm(_TournamentPinnedForm):
         else:
             # The tournament's default roles come pre-ticked (#413), with the login account
             # they need; the host sees them and can untick any.
-            defaults = default_role_keys_for(tournament, actor)
+            defaults = default_keys_given_by(tournament, actor)
             if defaults:
                 self.fields["assigned_roles"].initial = defaults
                 self.fields["link_account"].initial = True

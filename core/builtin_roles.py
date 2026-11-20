@@ -32,7 +32,10 @@ logger = logging.getLogger(__name__)
 
 BUILTIN_GROUP_LABEL = "Built-in roles"
 GENERAL_GROUP_LABEL = "General roles"
-BUILTIN_BY_LABEL = {role.label.lower(): role for role in ROLES.values()}
+# By label ("Scorekeeper") and by the name of the role carrying it ("Soccer: Scorekeeper").
+BUILTIN_BY_LABEL = {
+    name.lower(): role for role in ROLES.values() for name in (role.label, role.display_label)
+}
 LINKED_ELSEWHERE = "{email}'s sign-in account is already linked to another volunteer here."
 DEACTIVATED = "{email} is deactivated, so they cannot be given staff roles."
 

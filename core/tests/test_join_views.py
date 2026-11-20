@@ -26,7 +26,7 @@ from core.views import join as join_views
 from core.views.join import JoinView
 from soccer.models import Referee
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import assert_access, give_permission, held_keys
+from tests.helpers import assert_access, give_permission, held_keys, link_keys, roles
 
 pytestmark = pytest.mark.django_db
 
@@ -61,7 +61,10 @@ def _switch_off(tournament):
 def code(tournament):
     """An auto-approve link for the (private) ``tournament``: the old join code. It needs a role:
     a link without roles always waits for approval."""
-    return JoinLink.create_for(tournament, auto_approve=True, role_keys=["soccer.scorekeeper"]).code
+    link = JoinLink.create_for(
+        tournament, auto_approve=True, roles=roles(tournament, "soccer.scorekeeper")
+    )
+    return link.code
 
 
 @pytest.fixture
@@ -378,8 +381,8 @@ class TestJoinLinkActions:
         )
         client.post(url, {"action": "create", "label": "Helpers Saturday"})
         referees, helpers = tournament.join_links.order_by("id")
-        assert (referees.label, referees.role_keys) == ("Referees", ["soccer.scorekeeper"])
-        assert (helpers.label, helpers.role_keys) == ("Helpers Saturday", [])
+        assert (referees.label, link_keys(referees)) == ("Referees", ["soccer.scorekeeper"])
+        assert (helpers.label, link_keys(helpers)) == ("Helpers Saturday", [])
         assert not referees.auto_approve and not helpers.auto_approve  # off by default
         assert referees.code != helpers.code
         assert referees.created_by is not None
@@ -393,7 +396,7 @@ class TestJoinLinkActions:
             self._create(tournament),
             {"action": "create", "label": "X", "roles": ["host", "nonsense", "soccer.scorekeeper"]},
         )
-        assert tournament.join_links.get().role_keys == ["soccer.scorekeeper"]
+        assert link_keys(tournament.join_links.get()) == ["soccer.scorekeeper"]
 
     def test_auto_approve_is_only_set_when_ticked(self, client_for, tournament):
         client_for("host").post(
@@ -408,17 +411,17 @@ class TestJoinLinkActions:
             {"action": "save", "label": "New", "roles": ["soccer.scorekeeper"]},
         )
         link.refresh_from_db()
-        assert (link.label, link.role_keys, link.auto_approve) == (
+        assert (link.label, link_keys(link), link.auto_approve) == (
             "New",
             ["soccer.scorekeeper"],
             False,
         )
 
     def test_save_without_a_tick_list_keeps_the_preset_roles(self, client_for, tournament):
-        link = JoinLink.create_for(tournament, role_keys=["soccer.scorekeeper"])
+        link = JoinLink.create_for(tournament, roles=roles(tournament, "soccer.scorekeeper"))
         client_for("host").post(self._url(tournament, link), {"action": "save", "label": "New"})
         link.refresh_from_db()
-        assert (link.label, link.role_keys) == ("New", ["soccer.scorekeeper"])
+        assert (link.label, link_keys(link)) == ("New", ["soccer.scorekeeper"])
 
     def test_disable_enable(self, client_for, tournament):
         client = client_for("host")
@@ -438,7 +441,9 @@ class TestJoinLinkActions:
         self, client_for, tournament
     ):
         host = client_for("host")
-        link = JoinLink.create_for(tournament, role_keys=["soccer.scorekeeper"], auto_approve=True)
+        link = JoinLink.create_for(
+            tournament, roles=roles(tournament, "soccer.scorekeeper"), auto_approve=True
+        )
         url, first = self._url(tournament, link), link.code
         host.post(url, {"action": "rotate"})
         link.refresh_from_db()
@@ -519,8 +524,7 @@ class TestJoinThroughALink:
         self, client_for, tournament, request_code
     ):
         link = tournament.join_links.get()
-        link.role_keys = ["soccer.scorekeeper"]
-        link.save()
+        link.roles.set(roles(tournament, "soccer.scorekeeper"))
         joiner = UserFactory()
         req = make_applicant(
             tournament=tournament, user=joiner, first_name="G", last_name="H", join_link=link
@@ -549,8 +553,7 @@ class TestJoinThroughALink:
     ):
         """The approver's grant cap applies, whatever the link presets (Q11a)."""
         link = tournament.join_links.get()
-        link.role_keys = ["soccer.scorekeeper", "rescue.judge"]
-        link.save()
+        link.roles.set(roles(tournament, "soccer.scorekeeper", "rescue.judge"))
         joiner = UserFactory()
         req = make_applicant(
             tournament=tournament, user=joiner, first_name="G", last_name="H", join_link=link
@@ -582,7 +585,7 @@ class TestAutoApproveLink:
             tournament,
             label="Trusted",
             auto_approve=True,
-            role_keys=["soccer.scorekeeper"],
+            roles=roles(tournament, "soccer.scorekeeper"),
             created_by=host,
         )
         response = client.post(_join_url(link.code), {"first_name": "Grace", "last_name": "Hopper"})
@@ -598,7 +601,9 @@ class TestAutoApproveLink:
         roleless_html = client.get(_join_url(roleless_link.code)).content.decode()
         assert "Send request" in roleless_html  # no preset roles means approval is still required
         assert "Join as referee" not in roleless_html
-        link = JoinLink.create_for(tournament, auto_approve=True, role_keys=["soccer.scorekeeper"])
+        link = JoinLink.create_for(
+            tournament, auto_approve=True, roles=roles(tournament, "soccer.scorekeeper")
+        )
         assert "Join as referee" in client.get(_join_url(link.code)).content.decode()
 
 

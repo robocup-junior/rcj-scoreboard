@@ -42,6 +42,7 @@ from core.models import (
 from core.models_people import Person
 from core.nav import NextUrlMixin
 from core.notifications.archive import purge_for_archive as purge_notifications_for_archive
+from core.people import ensure_builtin_roles
 from core.roles import Cap
 from core.schedule import partition_assignments, published_assignments, referee_assignments_qs
 from core.scopes import (
@@ -276,7 +277,8 @@ def create_tournament(form: TournamentCreateForm, host) -> Tournament:
     it and race at the UNIQUE constraint.
     """
     with transaction.atomic():
-        tournament = form.save()
+        tournament = form.save()  # with the default roles ticked on the form
+        ensure_builtin_roles(tournament)
         if host is not None:
             TournamentMembership.objects.create(
                 user=host, tournament=tournament, role=TournamentMembership.Role.HOST

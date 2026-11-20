@@ -1,12 +1,13 @@
 """Default roles for people added to a tournament (#413).
 
-The tournament stores the roles it does NOT give by default
-(``Tournament.default_roles_excluded``), so the default set is every staff role except
-those, and a role added to the code later is a default at once. It also stores whether it also applies to people who added
-themselves or were added by another volunteer. "Host" is a membership, never a staff
-role, so no default ever grants it.
+The tournament keeps a list of the roles it gives by default (``Tournament.default_roles``; a new
+tournament starts with the built-in permission roles ticked on its form). It also stores whether
+the list applies to people who added themselves or were added by another volunteer. "Host" is a
+membership, never a role, so no default ever grants it.
 
-Forms pre-tick :func:`default_role_keys_for`; paths with no form call
+Tick lists show the built-in permission roles (``core.roles.ROLES``, in that order) and post
+their permission keys; :func:`chosen_roles` turns a posted list into the tournament's roles
+carrying them. Forms pre-tick :func:`default_roles_for`; paths with no form call
 :func:`grant_default_roles`.
 """
 
@@ -14,42 +15,65 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 
 from core.audit import audit_context
-from core.builtin_roles import add_grant, notify_grant
+from core.builtin_roles import notify_grant
+from core.models_people import Role
+from core.people import ensure_builtin_roles, give_role, permission_role
 from core.roles import ROLES
 from core.scopes import grantable_roles, staff_snapshot
 
 HOST_ADDED = "host"
 SELF_ADDED = "self"  # open sign-up, peer invites: nothing uses it yet
 
-
-def configured_keys(tournament) -> list[str]:
-    """The tournament's default role set, in role order, without unknown keys."""
-    excluded = set(tournament.default_roles_excluded or ())
-    return [key for key in ROLES if key not in excluded]
+_ORDER = {key: index for index, key in enumerate(ROLES)}
 
 
-def default_role_keys_for(
-    tournament, actor=None, *, added_by=HOST_ADDED, limit_to=None
-) -> list[str]:
-    """The staff role keys a newly added person gets by default.
+def in_role_order(roles) -> list[Role]:
+    """``roles`` with the permission roles first, in ``ROLES`` order, then the others by name."""
+    return sorted(roles, key=lambda role: (_ORDER.get(role.permission, len(_ORDER)), role.name))
 
-    Only roles ``actor`` may grant: a committee member never hands out the other
-    sport's roles or a committee role. Without an actor the whole default set applies,
-    committee roles included. Referee links supply the creator or saving actor and
-    exclude committee roles when no explicit referee role choice was posted.
-    ``added_by=SELF_ADDED`` yields nothing when the tournament switched that off.
-    ``limit_to`` (a set of role keys) narrows the result: a peer approver grants at most the
-    roles they hold themselves.
-    """
-    if added_by == SELF_ADDED and not tournament.default_roles_for_self_added:
+
+def default_roles_for(tournament, *, self_added: bool) -> list[Role]:
+    """The tournament's default roles; none for a person who added themselves or was added by
+    another volunteer when the tournament switched that off."""
+    if self_added and not tournament.default_roles_for_self_added:
         return []
-    keys = configured_keys(tournament)
-    if limit_to is not None:
-        keys = [key for key in keys if key in limit_to]
+    return in_role_order(tournament.default_roles.all())
+
+
+def start_role_list(tournament) -> None:
+    """For a tournament created without the tournament form: its built-in roles, with every
+    permission role a default (as the form starts ticked)."""
+    roles = ensure_builtin_roles(tournament)
+    tournament.default_roles.set([role for key, role in roles.items() if key in ROLES])
+
+
+def may_give(role: Role, allowed: frozenset[str]) -> bool:
+    """Whether someone who may give the permission sets ``allowed`` may give ``role``: a role
+    with a set when that set is allowed, one without only when every set is (an organizer)."""
+    return role.permission in allowed if role.permission else allowed >= frozenset(ROLES)
+
+
+def default_roles_given_by(tournament, actor=None, *, added_by=HOST_ADDED) -> list[Role]:
+    """The default roles a person added by ``actor`` gets.
+
+    Only roles ``actor`` may grant: a committee member never hands out the other sport's roles
+    or a committee role. Without an actor the whole default list applies, committee roles
+    included. ``added_by=SELF_ADDED`` yields nothing when the tournament switched that off.
+    """
+    roles = default_roles_for(tournament, self_added=added_by == SELF_ADDED)
     if actor is None:
-        return keys
-    allowed = {role.key for role in grantable_roles(actor, tournament)}
-    return [key for key in keys if key in allowed]
+        return roles
+    allowed = frozenset(role.key for role in grantable_roles(actor, tournament))
+    return [role for role in roles if may_give(role, allowed)]
+
+
+def default_keys_given_by(tournament, actor=None, *, added_by=HOST_ADDED) -> list[str]:
+    """:func:`default_roles_given_by` as the permission keys a tick list posts."""
+    return [
+        role.permission
+        for role in default_roles_given_by(tournament, actor, added_by=added_by)
+        if role.permission
+    ]
 
 
 def assignable_keys(actor, tournament) -> frozenset[str]:
@@ -97,20 +121,19 @@ NOT_HELD_REASON = "You can only give roles you hold yourself."
 def role_ticks(
     tournament, actor, *, ticked=None, added_by=HOST_ADDED, allowed=None
 ) -> list[RoleTick]:
-    """The checkbox list for "these roles are granted": every role, the unavailable disabled.
+    """The checkbox list for "these roles are granted": every permission role, the unavailable
+    disabled.
 
-    Pre-ticked: the tournament's default roles (everything except host unless the tournament
-    excluded some) that ``actor`` may give, or ``ticked`` (a re-rendered form's own choice).
+    Pre-ticked: the tournament's default roles that ``actor`` may give, or ``ticked`` (the
+    permission keys of a link's roles or of a re-rendered form's own choice).
     """
     if allowed is None:
         allowed = assignable_keys(actor, tournament)
     if ticked is None:
-        defaults = (
-            []
-            if added_by == SELF_ADDED and not tournament.default_roles_for_self_added
-            else configured_keys(tournament)
-        )
-        ticked = defaults
+        ticked = [
+            role.permission
+            for role in default_roles_for(tournament, self_added=added_by == SELF_ADDED)
+        ]
     ticked = set(ticked)
     return [
         RoleTick(
@@ -125,15 +148,23 @@ def role_ticks(
     ]
 
 
-def chosen_role_keys(posted, tournament, actor) -> list[str]:
-    """The keys of a posted tick list that ``actor`` may give, in role order.
+def chosen_roles(posted, tournament, actor) -> list[Role]:
+    """The tournament's roles carrying the posted permission keys ``actor`` may give, in role
+    order.
 
     The server side of :func:`role_ticks`: a crafted post cannot add a role the form showed
     disabled, nor an unknown key such as ``host``.
     """
     allowed = assignable_keys(actor, tournament)
     posted = set(posted)
-    return [key for key in ROLES if key in posted and key in allowed]
+    return [permission_role(tournament, key) for key in ROLES if key in posted and key in allowed]
+
+
+def roles_for_keys(tournament, keys) -> list[Role]:
+    """The tournament's roles carrying the permission ``keys`` (stored before roles existed),
+    in role order; unknown keys are dropped."""
+    keys = set(keys)
+    return [permission_role(tournament, key) for key in ROLES if key in keys]
 
 
 def stored_login_roles(actor, tournament, *, posted, previous, email_changed) -> list[str] | None:
@@ -151,8 +182,8 @@ def stored_login_roles(actor, tournament, *, posted, previous, email_changed) ->
     if posted is None:
         if previous is not None and not email_changed:
             return previous
-        return None if allowed >= frozenset(ROLES) else default_role_keys_for(tournament, actor)
-    chosen = chosen_role_keys(posted, tournament, actor)
+        return None if allowed >= frozenset(ROLES) else default_keys_given_by(tournament, actor)
+    chosen = [role.permission for role in chosen_roles(posted, tournament, actor)]
     kept = [] if email_changed else [key for key in previous or () if key not in allowed]
     return [*chosen, *[key for key in kept if key not in chosen]]
 
@@ -166,41 +197,47 @@ def grant_default_roles(
     added_by=HOST_ADDED,
     granted_by=None,
     reason="",
-    keys=None,
-    limit_to=None,
+    roles=None,
     skip_committee=False,
-) -> list[str]:
-    """Give ``person`` the default roles and mail them once; returns the keys newly granted.
+) -> list[Role]:
+    """Give ``person`` the default roles and mail them once; returns the roles newly given.
 
     For grants with no role form: referee links pass their creator at login or the saving
     actor on the referee form, and use ``skip_committee=True`` to grant only non-committee
     defaults that actor may grant. ``granted_by`` is recorded on each grant. An inactive
     account or an archived tournament gets nothing. No ``request``: no mail. ``reason`` is recorded on
     the audit entries (``additional_data["reason"]``): grants with no signed-in actor need
-    it to explain themselves in the Activity log. ``keys`` is an explicit tick list instead
-    of the default set: unknown keys are dropped and ``actor`` limits what may be given.
+    it to explain themselves in the Activity log. ``roles`` is an explicit list instead of the
+    default list: ``actor`` limits what may be given.
     ``skip_committee`` leaves committee roles out when no explicit role choice was posted.
     Without ``granted_by`` the mail says the roles came automatically; ``actor`` only limits
     which roles may be granted.
     """
     if not person.is_active or tournament.is_archived:
         return []
-    if keys is None:
-        keys = default_role_keys_for(tournament, actor, added_by=added_by, limit_to=limit_to)
+    if roles is None:
+        roles = default_roles_given_by(tournament, actor, added_by=added_by)
     elif actor is not None:
-        keys = chosen_role_keys(keys, tournament, actor)
-    else:
-        keys = [key for key in ROLES if key in set(keys)]
+        allowed = assignable_keys(actor, tournament)
+        roles = [role for role in roles if may_give(role, allowed)]
     if skip_committee:
-        keys = [key for key in keys if not ROLES[key].committee]
+        roles = [role for role in roles if not _is_committee(role)]
     with audit_context(additional_data={"reason": reason}) if reason else nullcontext():
-        newly = [key for key in keys if add_grant(tournament, person, key, granted_by)[1]]
+        newly = [role for role in roles if give_role(person, role, by=granted_by)[1]]
     if newly and request is not None:
         notify_grant(
             request,
             person,
             tournament,
-            [ROLES[key].label for key in newly],
+            [
+                ROLES[role.permission].label if role.permission in ROLES else role.label
+                for role in newly
+            ],
             automatic=granted_by is None,
         )
     return newly
+
+
+def _is_committee(role: Role) -> bool:
+    preset = ROLES.get(role.permission)
+    return preset is not None and preset.committee

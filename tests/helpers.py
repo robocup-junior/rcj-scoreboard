@@ -67,6 +67,20 @@ def held_keys(tournament, user) -> set[str]:
     return set(permission_assignments(tournament, user).values_list("role__permission", flat=True))
 
 
+def link_keys(link) -> list[str]:
+    """The permission keys of a join link's roles, in role order."""
+    from core.default_roles import in_role_order
+
+    return [role.permission for role in in_role_order(link.roles.all())]
+
+
+def roles(tournament, *keys) -> list:
+    """The tournament's roles carrying the permission ``keys`` (created where missing)."""
+    from core.default_roles import roles_for_keys
+
+    return roles_for_keys(tournament, keys)
+
+
 def make_scorer(tournament, user=None):
     """What a former EDITOR became (migration ``core/0026``): a sport-wide Rescue judge
     plus a sport-wide soccer Scorekeeper. Returns the user."""

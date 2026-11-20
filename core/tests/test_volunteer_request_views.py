@@ -17,7 +17,7 @@ from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
-from core.default_roles import configured_keys
+from core.default_roles import default_roles_for, start_role_list
 from core.models import JoinLink, PendingToast
 from core.models_people import Person
 from core.tests.factories import (
@@ -792,6 +792,7 @@ class TestAcceptingMakesAVolunteer:
         )
 
     def test_a_volunteer_row_and_a_referee_with_the_default_roles(self, host_client, pending):
+        start_role_list(pending.tournament)
         host_client.post(_decide_url(pending), {"action": "approve"})
         volunteer = pending.tournament.people.get(user=pending.user)
         assert (volunteer.status, volunteer.email, volunteer.league_type) == (
@@ -801,7 +802,8 @@ class TestAcceptingMakesAVolunteer:
         )
         assert Referee.objects.filter(tournament=pending.tournament, user=pending.user).exists()
         keys = held_keys(pending.tournament, pending.user)
-        assert keys == set(configured_keys(pending.tournament))
+        defaults = default_roles_for(pending.tournament, self_added=False)
+        assert keys == {role.permission for role in defaults} and keys
 
     def test_not_ticking_refereeing_makes_only_the_volunteer(self, host_client, pending):
         pending.wants_referee = False
@@ -869,6 +871,7 @@ class TestAcceptingMakesAVolunteer:
 class TestWhoMayDecide:
     @pytest.fixture
     def pending(self, tournament):
+        start_role_list(tournament)  # what an accepted applicant gets
         soccer = LeagueFactory(tournament=tournament, abbrev="SIR", league_type="soccer")
         return make_applicant(tournament=tournament, leagues=[soccer])
 

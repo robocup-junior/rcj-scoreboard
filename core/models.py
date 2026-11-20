@@ -20,7 +20,6 @@ from django.utils.timezone import now
 from core.affiliation import home_region, validate_organizations, validate_regions
 from core.audit import audit_register, audit_register_site, audit_scope
 from core.regions import region_choices
-from core.roles import ROLES
 
 logger = logging.getLogger(__name__)
 
@@ -223,10 +222,10 @@ class Tournament(models.Model):
     points_win = models.PositiveSmallIntegerField(default=3)
     points_draw = models.PositiveSmallIntegerField(default=1)
     points_loss = models.PositiveSmallIntegerField(default=0)
-    # Roles NOT given by default to people added to the tournament (#413). Stored as
-    # exclusions so a role added to the code later is a default automatically. Host is a
-    # membership, never a role, so it is never a default. Unknown keys are ignored.
-    default_roles_excluded = models.JSONField(default=list, blank=True)
+    # The roles people added to the tournament get by default (#413): the built-in roles
+    # (``core.people.ensure_builtin_roles``) a host left ticked. Host is a membership, never a
+    # role, so it is never a default.
+    default_roles = models.ManyToManyField("core.Role", blank=True, related_name="+")
     default_roles_for_self_added = models.BooleanField(default=True)
     # The soccer award ranking's own settings (#402): ``top_points`` (30, 27, 25 for the first
     # places), ``base`` (a later place scores ``base - place``) and the hand overrides. Empty means
@@ -370,39 +369,6 @@ class TournamentMembership(models.Model):
         return f"{self.user} — {self.tournament} ({self.get_role_display()})"
 
 
-class StaffGrant(models.Model):
-    """One hardcoded staff role (``core.roles.ROLES``), covering the role's whole sport.
-
-    Hosts grant any role; committee members grant the non-committee roles of their own
-    sport.
-    """
-
-    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="staff_grants")
-    tournament = models.ForeignKey(
-        Tournament, on_delete=models.CASCADE, related_name="staff_grants"
-    )
-    role = models.CharField(max_length=40)
-    granted_by = models.ForeignKey(
-        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
-    )
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        constraints = [
-            models.UniqueConstraint(
-                fields=["user", "tournament", "role"],
-                name="core_staffgrant_user_tournament_role_uniq",
-            ),
-        ]
-
-    def __str__(self):
-        return f"{self.user} — {self.role}"
-
-    def clean(self):
-        if self.role not in ROLES:
-            raise ValidationError({"role": "Unknown role."})
-
-
 class OrganizerRequest(models.Model):
     """A non-admin's request for a tournament, decided by an admin of ``region`` (a slug).
 
@@ -474,7 +440,7 @@ class JoinLink(models.Model):
     """One of a tournament's join links (R16): a code for ``/join/<code>/``, a label, preset roles.
 
     Joining through a link makes a volunteer request that people who may decide requests approve
-    (the approver's grant cap applies, Q11a). ``role_keys`` only pre-ticks the roles on that
+    (the approver's grant cap applies, Q11a). ``roles`` only pre-ticks the roles on that
     request. Only a link a host marked ``auto_approve`` skips the approval: the joiner becomes a
     referee and gets the preset roles at once, which is why it is off by default.
     """
@@ -484,9 +450,10 @@ class JoinLink(models.Model):
         max_length=100, help_text='Tells the links apart, e.g. "Referees" or "Volunteers Saturday".'
     )
     code = models.CharField(max_length=JOIN_CODE_LENGTH, unique=True, editable=False)
-    role_keys = models.JSONField(
-        default=list,
+    roles = models.ManyToManyField(
+        "core.Role",
         blank=True,
+        related_name="join_links",
         help_text="The roles pre-ticked when the request is approved. Never includes host.",
     )
     seed_discipline = models.CharField(max_length=16, blank=True, default="", editable=False)
@@ -525,15 +492,16 @@ class JoinLink(models.Model):
     @property
     def approves_at_once(self) -> bool:
         """Auto-approve counts only for a link that gives roles: one with no roles always waits."""
-        return bool(self.auto_approve and self.role_keys)
+        return bool(self.auto_approve and self.roles.all())
 
     @property
     def join_disciplines(self) -> list[str]:
         """Disciplines represented by preset roles or a roleless default link."""
         from core.join_links import discipline_label
 
-        sports = {ROLES[key].sport.value for key in self.role_keys if key in ROLES}
-        if not self.role_keys:
+        roles = self.roles.all()
+        sports = {role.sport for role in roles if role.sport}
+        if not roles:
             if self.seed_discipline:
                 sports = {self.seed_discipline}
             else:
@@ -552,28 +520,29 @@ class JoinLink(models.Model):
         otherwise use the saved default discipline, then the legacy label fallback."""
         from core.join_links import discipline_label
 
-        if self.role_keys:
-            return any(
-                ROLES[k].sport.value == League.Type.SOCCER for k in self.role_keys if k in ROLES
-            )
+        roles = self.roles.all()
+        if roles:
+            return any(role.sport == League.Type.SOCCER for role in roles)
         if self.seed_discipline:
             return self.seed_discipline == League.Type.SOCCER
         others = (v for v, _ in League.Type.choices if v != League.Type.SOCCER)
         return self.label not in {discipline_label(v) for v in others}
 
     @classmethod
-    def create_for(cls, tournament, **fields) -> JoinLink:
-        """A new link with a fresh unused code."""
+    def create_for(cls, tournament, *, roles=(), **fields) -> JoinLink:
+        """A new link with a fresh unused code, presetting ``roles``."""
         fields.setdefault("label", "Referees")
         for _ in range(_JOIN_CODE_ATTEMPTS):
             try:
                 # Savepoint: a clash must not break a caller's surrounding transaction.
                 with transaction.atomic():
-                    return cls.objects.create(
+                    link = cls.objects.create(
                         tournament=tournament, code=generate_join_code(), **fields
                     )
             except IntegrityError:
                 continue
+            link.roles.set(roles)
+            return link
         raise IntegrityError("Could not draw an unused join code.")
 
     def deactivate(self) -> None:
@@ -1441,14 +1410,12 @@ class QualifyOverride(models.Model):
 
 
 for _model, _path in (
-    (Tournament, "self"),
     (PlaceOverride, "stage__league__tournament"),
     (QualifyOverride, "stage__league__tournament"),
     (League, "tournament"),
     (Stage, "league__tournament"),
     (StageEntry, "stage__league__tournament"),
     (StageRound, "stage__league__tournament"),
-    (StaffGrant, "tournament"),
     (TournamentMembership, "tournament"),
     (TodoDismissal, "tournament"),
 ):
@@ -1465,7 +1432,8 @@ audit_register(
 )
 audit_register(Field, tournament="tournament", m2m_fields={"leagues"})
 # The code is a credential, so it never reaches the log.
-audit_register(JoinLink, tournament="tournament", exclude_fields=["code"])
+audit_register(JoinLink, tournament="tournament", exclude_fields=["code"], m2m_fields={"roles"})
+audit_register(Tournament, tournament="self", m2m_fields={"default_roles"})
 # Above any tournament: their entries are site-scoped (core.audit.SITE_MODELS). The password
 # hash never reaches the log, a login is not a change to the account, and the sidebar's
 # sport order is personal UI state.

@@ -1,9 +1,11 @@
 """People: one record per human per tournament (volunteers, applicants, ...), the
-host-configurable custom roles and past events, and the custom roles people were assigned.
+tournament's one role list, past events, and the roles people were assigned.
 
-Custom roles belong to the tournament's own ``core.League`` rows (or to none: general
-roles). A role whose ``permission`` names one of the app's staff roles gives its approved
-holders that permission set (``core.people``); the others are labels only.
+Roles belong to the tournament's own ``core.League`` rows (or to none: general roles). Every
+tournament has the built-in roles (``core.people.ensure_builtin_roles``): one carrying each
+permission set of ``core.roles.ROLES`` and the soccer "Referee" role; hosts add their own. A
+role whose ``permission`` names a permission set gives its approved holders that set
+(``core.people``); the assignments are the only place permissions come from.
 
 Lives beside ``core.models`` (which imports it, so Django registers these under the
 ``core`` app label) only to keep that module readable. FKs are declared as strings so
@@ -470,7 +472,9 @@ def next_external_id(tournament) -> str:
 
 
 class RoleAssignment(models.Model):
-    """A role a person was given; with its ``permission``, what they may change here."""
+    """A role a person was given (staff grants became these, migration ``0082``). A role with a
+    ``permission`` makes it what an approved person may change here; deleting it also drops
+    the reviewer rows that permission made (``documents.models``)."""
 
     person = models.ForeignKey(Person, on_delete=models.CASCADE, related_name="assignments")
     role = models.ForeignKey(Role, on_delete=models.CASCADE, related_name="assignments")

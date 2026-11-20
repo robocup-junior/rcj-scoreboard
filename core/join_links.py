@@ -9,6 +9,8 @@ under the same label.
 from __future__ import annotations
 
 from core.models import JoinLink, League
+from core.models_people import Role
+from core.people import permission_role
 from core.roles import ROLES
 
 NO_ROLES_WARNING = "No roles: whoever joins gets nothing to do."
@@ -18,9 +20,13 @@ def discipline_label(league_type: str) -> str:
     return f"{League.Type(league_type).label} volunteers"
 
 
-def discipline_role_keys(league_type: str) -> list[str]:
-    """The non-committee roles of a discipline (empty for one without roles)."""
-    return [r.key for r in ROLES.values() if r.sport.value == league_type and not r.committee]
+def discipline_roles(tournament, league_type: str) -> list[Role]:
+    """The tournament's non-committee permission roles of a discipline (none for one without)."""
+    return [
+        permission_role(tournament, r.key)
+        for r in ROLES.values()
+        if r.sport.value == league_type and not r.committee
+    ]
 
 
 def ensure_default_join_links(tournament, actor=None) -> list[JoinLink]:
@@ -40,7 +46,7 @@ def ensure_default_join_links(tournament, actor=None) -> list[JoinLink]:
                 created_by=actor,
                 label=label,
                 seed_discipline=value,
-                role_keys=discipline_role_keys(value),
+                roles=discipline_roles(tournament, value),
                 auto_approve=True,
             )
         )

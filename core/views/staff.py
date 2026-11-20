@@ -20,7 +20,7 @@ from django.views.generic import TemplateView, View
 
 from core.archive import TournamentArchived, lock_tournament
 from core.builtin_roles import add_grant, notify_grant, remove_grant
-from core.default_roles import assignable_keys, default_role_keys_for
+from core.default_roles import assignable_keys, default_keys_given_by
 from core.ids import parse_pk
 from core.join_links import ensure_default_join_links
 from core.mixins import CapabilityRequiredMixin, archived_response
@@ -176,7 +176,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
             ]
             entry["sports"] = sorted({ROLES[k].sport.value for k in entry["roles"]})
             people_rows.append(entry)
-        defaults = set(default_role_keys_for(tournament, self.request.user))
+        defaults = set(default_keys_given_by(tournament, self.request.user))
         # Only the roles the caller may give get a box; the others stay blank, so the columns
         # still line up with the table above.
         invite_cells = [
@@ -197,7 +197,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                 "inherited_admins": inherited,
                 "grant_rows": grant_rows,
                 "option_groups": option_groups,
-                "default_keys": set(default_role_keys_for(tournament, self.request.user)),
+                "default_keys": defaults,
                 "filter_roles": sorted({row["role"].label for row in grant_rows}),
                 "capability_rows": [
                     {
@@ -238,7 +238,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
             entry["ticks"] = link_role_ticks(
                 tournament, self.request.user, entry["link"], allowed=allowed
             )
-        raw_links = list(tournament.join_links.all())
+        raw_links = list(tournament.join_links.prefetch_related("roles"))
         summary = join_summary(tournament, raw_links)
         dismissed = (
             bool(summary["warning"])
@@ -255,7 +255,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                     "label": lk.label,
                     "live": lk.active and not lk.is_revoked,
                     "at_once": lk.approves_at_once,
-                    "has_roles": bool(lk.role_keys),
+                    "has_roles": bool(lk.roles.all()),
                     "roles": _role_names(lk),
                 }
                 for lk in raw_links
@@ -495,7 +495,7 @@ class JoinWarningDoneView(CapabilityRequiredMixin, View):
 
     def post(self, request, *args, **kwargs):
         tournament = self.tournament
-        summary = join_summary(tournament, list(tournament.join_links.all()))
+        summary = join_summary(tournament, list(tournament.join_links.prefetch_related("roles")))
         if request.POST.get("key") != summary["dismissed_key"] or not summary["warning"]:
             messages.info(request, "That warning has changed. Check it again.")
         else:

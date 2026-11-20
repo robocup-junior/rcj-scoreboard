@@ -4,7 +4,7 @@ import pytest
 from django.core.cache import cache
 from django.urls import reverse
 
-from core.join_links import discipline_label, discipline_role_keys
+from core.join_links import discipline_label, discipline_roles
 from core.models import JoinLink
 from core.models_people import Person
 from core.tests.factories import (
@@ -14,7 +14,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from soccer.models import Referee
-from tests.helpers import held_keys
+from tests.helpers import held_keys, link_keys
 
 pytestmark = pytest.mark.django_db
 
@@ -34,7 +34,7 @@ def setup_link(client, discipline, auto_approve):
         tournament,
         created_by=host,
         label=discipline_label(discipline),
-        role_keys=discipline_role_keys(discipline),
+        roles=discipline_roles(tournament, discipline),
         auto_approve=auto_approve,
     )
     user = UserFactory(first_name="Ava", last_name="Helper")
@@ -100,7 +100,7 @@ def test_following_rendered_join_form_preserves_discipline_through_approval(
         # Check the non-Soccer redirect after checking persisted state below.
         destination = reverse(expected, kwargs={"slug": tournament.slug})
     assert Person.objects.filter(tournament=tournament, user=user).exists()
-    assert held_keys(tournament, user) == set(link.role_keys)
+    assert held_keys(tournament, user) == set(link_keys(link))
     assert Referee.objects.filter(tournament=tournament, user=user).exists() == (
         discipline == "soccer"
     )

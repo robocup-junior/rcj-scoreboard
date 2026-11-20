@@ -12,7 +12,13 @@ their own application.
 
 from django.utils import timezone
 
-from core.default_roles import HOST_ADDED, SELF_ADDED, assignable_keys, role_ticks
+from core.default_roles import (
+    HOST_ADDED,
+    SELF_ADDED,
+    assignable_keys,
+    in_role_order,
+    role_ticks,
+)
 from core.models_people import Person, share_leagues
 from core.roles import Cap, Sport
 
@@ -71,7 +77,7 @@ def add_role_ticks(user, tournament, staff, requests, *, kinds=None) -> list[Per
             tournament,
             user,
             # A request that came through a join link starts from that link's roles (R16).
-            ticked=req.join_link.role_keys if req.join_link_id else None,
+            ticked=[r.permission for r in req.join_link.roles.all()] if req.join_link_id else None,
             added_by=SELF_ADDED if kind == PEER else HOST_ADDED,
             allowed=allowed,
         )
@@ -169,10 +175,13 @@ SENTENCES = {
 
 
 def _role_names(link) -> str:
-    from core.roles import ROLES
+    return ", ".join(role.label for role in in_role_order(link.roles.all()))
 
-    names = [ROLES[k].display_label for k in link.role_keys if k in ROLES]
-    return ", ".join(names)
+
+def _role_fingerprint(link) -> tuple:
+    """The link's roles as the to-do key sees them: permission keys (as stored before roles
+    existed, so a dismissal survives the cutover), else the role id."""
+    return tuple(role.permission or f"role:{role.pk}" for role in in_role_order(link.roles.all()))
 
 
 def join_summary(tournament, links, *, overrides=None) -> dict:
@@ -212,7 +221,7 @@ def join_summary(tournament, links, *, overrides=None) -> dict:
     for link in live:
         if link.approves_at_once:
             lines.append(S["link_at_once"].format(link=link.label, roles=_role_names(link)))
-        elif link.role_keys:
+        elif link.roles.all():
             lines.append(S["link_waits"].format(link=link.label, roles=_role_names(link)))
         else:
             lines.append(S["link_waits_no_roles"].format(link=link.label))
@@ -236,7 +245,7 @@ def join_summary(tournament, links, *, overrides=None) -> dict:
     fingerprint = repr(
         (
             sorted(state.items()),
-            [(lk.pk, lk.label, lk.approves_at_once, tuple(lk.role_keys)) for lk in live],
+            [(lk.pk, lk.label, lk.approves_at_once, _role_fingerprint(lk)) for lk in live],
         )
     )
     digest = hashlib.sha1(fingerprint.encode()).hexdigest()[:12]

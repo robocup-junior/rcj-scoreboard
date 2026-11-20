@@ -209,7 +209,6 @@ TAGS: dict[str, Tags] = {
     "core.ReminderRule": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),
     "core.ContactKind": _none(SETUP, "a kind of team contact is tournament-wide"),
     "core.EventCategory": _none(SETUP, "a category of calendar items is tournament-wide"),
-    "core.StaffGrant": _none(ACCESS, "a role over the whole tournament"),
     "core.TournamentMembership": _none(ACCESS, "an organizer of the whole tournament"),
     "core.Person": _none(SETUP, "people are tournament-wide"),
     "core.Role": Tags(SETUP, leagues=("league_id",)),  # league is null for a tournament-wide role
@@ -500,7 +499,6 @@ _EVENT_RULES: dict[str, Callable[[int, Mapping, Mapping], str | None]] = {
     "soccer.MatchCapabilityToken": _token_event,
     "core.Tournament": _tournament_event,
     "core.TournamentMembership": _on_create_delete("host_added", "host_removed"),
-    "core.StaffGrant": _on_create_delete("role_granted", "role_revoked"),
     "core.RoleAssignment": _on_create_delete("role_granted", "role_revoked"),
 }
 

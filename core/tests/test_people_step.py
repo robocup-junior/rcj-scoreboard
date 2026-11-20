@@ -6,7 +6,13 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
 from django.urls import reverse
 
-from core.default_roles import assignable_keys, chosen_role_keys, role_ticks
+from core.default_roles import (
+    assignable_keys,
+    chosen_roles,
+    role_ticks,
+    roles_for_keys,
+    start_role_list,
+)
 from core.models import JoinLink
 from core.roles import ROLES
 from core.tests.factories import TournamentFactory, UserFactory, make_applicant
@@ -17,6 +23,12 @@ from tests.helpers import give_permission, held_keys, permission_assignments
 pytestmark = pytest.mark.django_db
 
 ALL = set(ROLES)
+
+
+@pytest.fixture(autouse=True)
+def _role_list(tournament):
+    """The built-in roles, every permission role a default: what a created tournament has."""
+    start_role_list(tournament)
 
 
 def _url(name, tournament, **kwargs):
@@ -56,8 +68,8 @@ def test_default_ticks_are_every_role_but_host_for_a_host(tournament, host):
     assert "host" not in {t.key for t in ticks}
 
 
-def test_default_ticks_follow_the_tournaments_excluded_roles(tournament, host):
-    tournament.default_roles_excluded = ["soccer.committee"]
+def test_default_ticks_follow_the_tournaments_default_roles(tournament, host):
+    tournament.default_roles.remove(*roles_for_keys(tournament, ["soccer.committee"]))
     ticks = {t.key: t for t in role_ticks(tournament, host)}
     assert not ticks["soccer.committee"].checked
     assert not ticks["soccer.committee"].disabled  # a host may still tick it
@@ -71,9 +83,12 @@ def test_a_non_host_may_only_offer_what_they_hold(tournament):
     assert ticks["soccer.scorekeeper"].checked
     assert ticks["soccer.inspector"].disabled and ticks["soccer.inspector"].reason
     assert not ticks["soccer.inspector"].checked
-    assert chosen_role_keys(
-        ["soccer.scorekeeper", "soccer.inspector", "host"], tournament, user
-    ) == ["soccer.scorekeeper"]
+    assert [
+        role.permission
+        for role in chosen_roles(
+            ["soccer.scorekeeper", "soccer.inspector", "host"], tournament, user
+        )
+    ] == ["soccer.scorekeeper"]
 
 
 def test_a_committee_keeps_its_own_sports_non_committee_roles(tournament):
@@ -406,12 +421,12 @@ def test_a_join_link_without_roles_grants_no_roles(tournament):
 
 
 def test_rescue_join_request_is_decidable_by_rescue_committee_only(client, tournament):
-    from core.join_links import discipline_role_keys
+    from core.join_links import discipline_roles
     from core.tests.factories import LeagueFactory
 
     LeagueFactory(tournament=tournament, league_type="rescue")
     link = JoinLink.create_for(
-        tournament, label="Rescue volunteers", role_keys=discipline_role_keys("rescue")
+        tournament, label="Rescue volunteers", roles=discipline_roles(tournament, "rescue")
     )
     joiner = UserFactory()
     client.force_login(joiner)

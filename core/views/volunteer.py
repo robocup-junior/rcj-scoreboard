@@ -43,7 +43,7 @@ from core.csv_import_volunteer import (
     parse_volunteers_csv,
     spec_key,
 )
-from core.default_roles import default_role_keys_for
+from core.default_roles import default_keys_given_by
 from core.forms.team import CsvUploadForm
 from core.forms.volunteer import (
     VolunteerEventForm,
@@ -567,7 +567,7 @@ class VolunteerImportUploadView(FormPageMixin, _VolunteerManagerMixin, FormView)
         # A stash from an earlier upload must never outlive a newer, failing one: the old
         # Confirm button would import the old file.
         self.request.session.pop(_session_key_for(self.tournament), None)
-        default_keys = default_role_keys_for(self.tournament, self.request.user)
+        default_keys = default_keys_given_by(self.tournament, self.request.user)
         parsed = parse_volunteers_csv(
             form.cleaned_data["csv_file"],
             self.tournament,
@@ -775,7 +775,7 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
                 "uploaded. Check the latest preview below and confirm that one.",
             )
         # Keep the role selection separate from the staff-confirmation checkbox.
-        self.default_keys = default_role_keys_for(self.tournament, request.user)
+        self.default_keys = default_keys_given_by(self.tournament, request.user)
         if request.POST.get("default_roles_shown"):
             selected = set(request.POST.getlist("default_roles"))
             self.default_keys = [key for key in self.default_keys if key in selected]
@@ -907,7 +907,8 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
     def ensure_roles(self, rows) -> dict[tuple, int]:
         """Custom roles named in the file but missing here are created, not rejected.
 
-        ``get_or_create`` because two previews can race on the same new role name.
+        ``get_or_create`` because two previews can race on the same new role name; never a
+        role carrying a permission set (the parser resolves those names to built-in roles).
         """
         pks = {}
         sports = dict(self.tournament.leagues.values_list("pk", "league_type"))
@@ -916,6 +917,7 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
                 tournament=self.tournament,
                 league_id=spec["league_pk"],
                 name=spec["name"],
+                permission="",
                 defaults={"sport": sports.get(spec["league_pk"], "")},
             )
             self.created_roles += created
