@@ -133,22 +133,6 @@ def clean_text(raw: str) -> str | None:
     return raw
 
 
-def league_cleaner(tournament) -> Callable[[str], League | None]:
-    """Cleaner for a league id; one outside ``tournament`` (or since deleted) cleans to None."""
-
-    def clean(raw: str) -> League | None:
-        pk = parse_pk(raw)
-        if pk is None:
-            return None
-        return (
-            League.objects.filter(tournament=tournament, pk=pk)
-            .select_related("inspection_setup")
-            .first()
-        )
-
-    return clean
-
-
 def leagues_cleaner(tournament, within=None) -> Callable[[str], list[League] | None]:
     """Cleaner for a comma list of league ids (a ``multi`` field); ids outside ``tournament``
     (or, when given, outside the ``within`` league ids) drop, and none left cleans to None. The

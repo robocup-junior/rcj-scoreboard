@@ -63,8 +63,6 @@ from soccer.warnings import (
 
 # Amber kinds (one "... anyway" button) and red kinds (the stronger button) a host may confirm.
 CONFIRMABLE_KINDS = registry.CONFIRMABLE_KINDS
-# A test table: auto-place never uses one, a host may on purpose (R11).
-TEST_TABLE_WARNING = registry.get(TEST_TABLE).detail
 
 
 #: Red kinds a placement is asked about (never refused): the team clash and, since decision Q3
