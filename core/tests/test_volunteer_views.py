@@ -216,6 +216,7 @@ def test_the_statistics_cover_the_whole_tournament_whatever_the_filter(
         ("RES · Rescue", "Maze Judge"): 2,
         ("SOC · Soccer", "Timekeeper"): 0,
         ("General roles", "Desk"): 1,
+        ("General roles", "Referee"): 0,  # every tournament has the referee role
     }
 
 
@@ -596,9 +597,10 @@ def _csv_upload(*rows: dict):
 def tour(public_tournament):
     """Public on purpose: volunteer data must stay host-only even then.
 
-    No default roles (#413, a factory tournament has none): these tests are about the file's
-    own roles, and a default would add staff grants and the staff confirmation to every import.
+    No default roles (#413): these tests are about the file's own roles, and a default
+    would add staff grants and the staff confirmation to every import.
     """
+    public_tournament.default_roles.clear()
     return public_tournament
 
 
@@ -678,7 +680,10 @@ def test_a_sports_page_counts_only_that_sport(host_client, tour, vocabulary):
     ctx = host_client.get(_sport_url("rescue", tour)).context
     assert ctx["stats_totals"]["volunteers"] == 2
     assert ctx["stats_totals"]["without_role"] == 1
-    assert _role_counts(ctx["stats_groups"]) == {("RES · Rescue", "Maze Judge"): 1}
+    assert _role_counts(ctx["stats_groups"]) == {
+        ("RES · Rescue", "Maze Judge"): 1,
+        ("General roles", "Referee"): 0,  # general roles show on every sport's page
+    }
 
 
 @pytest.mark.parametrize("sport", ["rescue", "soccer"])
@@ -781,6 +786,7 @@ def test_the_statistics_count_assignments_and_volunteers(host_client, tour, voca
         ("RES · Rescue", "Maze Judge"): 2,
         ("SOC · Soccer", "Timekeeper"): 0,
         ("General roles", "Desk"): 1,
+        ("General roles", "Referee"): 0,
     }
 
 
@@ -829,6 +835,7 @@ def test_the_statistics_ignore_the_filters(host_client, tour, vocabulary):
     assert _role_counts(ctx["stats_groups"]) == {
         ("RES · Rescue", "Maze Judge"): 1,
         ("SOC · Soccer", "Timekeeper"): 1,
+        ("General roles", "Referee"): 0,
     }
 
 

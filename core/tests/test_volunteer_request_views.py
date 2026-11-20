@@ -17,7 +17,7 @@ from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
-from core.default_roles import default_roles_for, start_role_list
+from core.default_roles import default_roles_for
 from core.models import JoinLink, PendingToast
 from core.models_people import Person
 from core.tests.factories import (
@@ -792,7 +792,6 @@ class TestAcceptingMakesAVolunteer:
         )
 
     def test_a_volunteer_row_and_a_referee_with_the_default_roles(self, host_client, pending):
-        start_role_list(pending.tournament)
         host_client.post(_decide_url(pending), {"action": "approve"})
         volunteer = pending.tournament.people.get(user=pending.user)
         assert (volunteer.status, volunteer.email, volunteer.league_type) == (
@@ -871,7 +870,6 @@ class TestAcceptingMakesAVolunteer:
 class TestWhoMayDecide:
     @pytest.fixture
     def pending(self, tournament):
-        start_role_list(tournament)  # what an accepted applicant gets
         soccer = LeagueFactory(tournament=tournament, abbrev="SIR", league_type="soccer")
         return make_applicant(tournament=tournament, leagues=[soccer])
 

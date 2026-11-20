@@ -6,13 +6,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
 from django.urls import reverse
 
-from core.default_roles import (
-    assignable_keys,
-    chosen_roles,
-    role_ticks,
-    roles_for_keys,
-    start_role_list,
-)
+from core.default_roles import assignable_keys, chosen_roles, role_ticks, roles_for_keys
 from core.models import JoinLink
 from core.roles import ROLES
 from core.tests.factories import TournamentFactory, UserFactory, make_applicant
@@ -23,12 +17,6 @@ from tests.helpers import give_permission, held_keys, permission_assignments
 pytestmark = pytest.mark.django_db
 
 ALL = set(ROLES)
-
-
-@pytest.fixture(autouse=True)
-def _role_list(tournament):
-    """The built-in roles, every permission role a default: what a created tournament has."""
-    start_role_list(tournament)
 
 
 def _url(name, tournament, **kwargs):

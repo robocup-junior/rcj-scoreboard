@@ -482,13 +482,20 @@ class TestTournamentUpdateView:
         assert tournament.name.encode() in content
         # Points live on soccer leagues now, not on the tournament.
         assert b'name="points_win"' not in content
+        # The factory's starting role list was logged without an actor; this checks the post.
+        before = set(LogEntry.objects.get_for_object(tournament).values_list("pk", flat=True))
         response = host_client.post(
             url, _update_payload(tournament, name="Post-rename", is_public=True)
         )
         assert response["Location"] == f"/t/{tournament.slug}/"
         tournament.refresh_from_db()
         assert (tournament.name, tournament.is_public) == ("Post-rename", True)
-        assert _audit_actors(tournament, LogEntry.Action.UPDATE) == [host]
+        entries = (
+            LogEntry.objects.get_for_object(tournament)
+            .filter(action=LogEntry.Action.UPDATE)
+            .exclude(pk__in=before)
+        )
+        assert entries.exists() and {entry.actor for entry in entries} == {host}
 
     def test_host_can_hide_the_join_link_from_members(self, host_client, tournament, url):
         accounts = reverse("tournament:staff_roles", kwargs={"slug": tournament.slug})

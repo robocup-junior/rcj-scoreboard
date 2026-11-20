@@ -9,7 +9,6 @@ from django.db import DatabaseError, connection, transaction
 from django.urls import reverse
 
 from core.audit import REDACTED
-from core.default_roles import start_role_list
 from core.models import Tournament
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
 from soccer import scheduling
@@ -40,7 +39,6 @@ def _url(name, tour, **kwargs):
 
 @pytest.fixture
 def tour(public_tournament):
-    start_role_list(public_tournament)  # a linked sign-in gets the default roles
     return public_tournament
 
 

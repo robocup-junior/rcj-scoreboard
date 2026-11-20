@@ -143,6 +143,8 @@ _RESCUE_ALL = frozenset(Cap) - SOCCER_CAPS - TOURNAMENT_CAPS
 _SOCCER_ALL = frozenset(Cap) - TOURNAMENT_CAPS
 _ONSTAGE_ALL = frozenset(Cap) - SOCCER_CAPS - TOURNAMENT_CAPS
 
+# A new key becomes a role of every tournament created afterwards; existing tournaments need a
+# data migration to get the role (and, if wanted, to make it one of their default roles).
 ROLES: dict[str, Role] = {
     r.key: r
     for r in [

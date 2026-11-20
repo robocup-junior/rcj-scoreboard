@@ -400,9 +400,11 @@ def test_the_setup_page_lists_the_built_in_roles_read_only(host_client, tourname
     for label in ("Rescue judge", "Scorekeeper"):
         assert label in body
     assert [role.key for role in response.context["builtin_roles"]] == list(ROLES)
-    assert list(response.context["volunteer_roles"]) == [custom]
-    # Only the custom role has a delete link: the built-in ones are not stored.
-    assert body.count("btn-outline-danger") == 1, "no past tournaments exist, so one delete: custom"
+    referee = Role.objects.get(tournament=tournament, is_referee=True)
+    assert set(response.context["volunteer_roles"]) == {custom, referee}
+    # Roles without a permission set are the host's to edit, the referee role among them; the
+    # permission roles have no delete link.
+    assert body.count("btn-outline-danger") == 2, "no past tournaments exist: Desk and Referee"
     assert _url("volunteer_role_delete", tournament, pk=custom.pk) in body
 
 
@@ -439,7 +441,7 @@ def test_importing_a_new_volunteer_applies_built_in_roles(host_client, tournamen
     assert any("judy@example.test" in message.to for message in mail.outbox)
 
 
-def test_importing_the_removed_referee_role_makes_a_custom_general_role(host_client, tournament):
+def test_importing_the_removed_referee_role_lands_on_the_referee_role(host_client, tournament):
     _import(
         host_client,
         tournament,
@@ -448,9 +450,16 @@ def test_importing_the_removed_referee_role_makes_a_custom_general_role(host_cli
 
     volunteer = Person.objects.get(tournament=tournament)
     role = Role.objects.get(tournament=tournament, name="Referee")
-    assert role.league is None
+    assert role.league is None and role.is_referee
     assert list(volunteer.assignments.values_list("role", flat=True)) == [role.pk]
     assert not permission_assignments(tournament).exists()
+
+
+@pytest.fixture(autouse=True)
+def no_default_roles(tournament):
+    """These tests count the staff grants a file asks for; a default role (#413) would add
+    its own to every new volunteer with an email."""
+    tournament.default_roles.clear()
 
 
 @pytest.fixture

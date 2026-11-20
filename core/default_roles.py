@@ -41,8 +41,8 @@ def default_roles_for(tournament, *, self_added: bool) -> list[Role]:
 
 
 def start_role_list(tournament) -> None:
-    """For a tournament created without the tournament form: its built-in roles, with every
-    permission role a default (as the form starts ticked)."""
+    """A new tournament's built-in roles, with every permission role a default (as the form
+    starts ticked). Runs for every new tournament row (``post_save`` in ``core.models``)."""
     roles = ensure_builtin_roles(tournament)
     tournament.default_roles.set([role for key, role in roles.items() if key in ROLES])
 

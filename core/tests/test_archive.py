@@ -148,7 +148,8 @@ class TestArchiveAction:
         tournament.refresh_from_db()
         assert (tournament.is_archived, tournament.archived_at) == (False, None)
 
-        entries = LogEntry.objects.get_for_object(tournament).filter(action=LogEntry.Action.UPDATE)
+        # The toggles; the tournament's starting role list was logged when it was made.
+        entries = _toggle_entries(tournament)
         toggles = [e.changes_dict["is_archived"] for e in entries.order_by("timestamp", "pk")]
         assert toggles == [["False", "True"], ["True", "False"]]
         assert {e.actor for e in entries} == {host}
@@ -212,7 +213,11 @@ def _logged_time(value):
 
 
 def _toggle_entries(tournament):
-    return LogEntry.objects.get_for_object(tournament).filter(action=LogEntry.Action.UPDATE)
+    """The tournament's field updates that toggle the archive (a new tournament's default role
+    list is logged as an update of its own)."""
+    return LogEntry.objects.get_for_object(tournament).filter(
+        action=LogEntry.Action.UPDATE, changes__has_key="is_archived"
+    )
 
 
 class TestArchiveAuditLog:
@@ -295,6 +300,7 @@ class TestArchiveAuditLog:
         entries = activity.tournament_entries(tournament).filter(
             content_type=ContentType.objects.get_for_model(Tournament),
             action=LogEntry.Action.UPDATE,
+            changes__has_key="is_archived",
         )
         assert [e.changes_dict["is_archived"] for e in entries.order_by("timestamp", "pk")] == [
             ["False", "True"],

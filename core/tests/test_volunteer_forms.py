@@ -46,7 +46,12 @@ def test_only_this_tournaments_custom_roles_are_offered_and_accepted(tournament,
     choices = VolunteerForm(tournament=tournament).fields["assigned_roles"].choices
     tokens = [token for _, group in choices for token, _ in group]
     assert tokens[: len(ROLES)] == list(ROLES), "built-in roles first"
-    assert tokens[len(ROLES) :] == [str(vocabulary["maze"].pk), str(vocabulary["timekeeper"].pk)]
+    referee = tournament.roles.get(is_referee=True)  # every tournament's general referee role
+    assert tokens[len(ROLES) :] == [
+        str(referee.pk),
+        str(vocabulary["maze"].pk),
+        str(vocabulary["timekeeper"].pk),
+    ]
 
     for token in (str(foreign.pk), "rescue.nobody"):
         form = VolunteerForm(_payload(assigned_roles=[token]), tournament=tournament)

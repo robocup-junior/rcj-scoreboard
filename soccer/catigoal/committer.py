@@ -17,7 +17,6 @@ from django.utils import timezone as djtz
 
 from core.archive import TournamentArchived, lock_tournament
 from core.audit import created_changes, log_bulk, log_change, updated_changes
-from core.default_roles import start_role_list
 from core.models import (
     Field,
     League,
@@ -144,7 +143,6 @@ def _resolve_tournament(plan, params, actor, cat_slug):
             points_loss=params.points_loss,
             external_ref={"catigoal": cat_ref},
         )
-        start_role_list(tournament)
         # As in TournamentCreateView: a non-superuser creator gets a durable host seat.
         if actor is not None and not actor.is_superuser:
             TournamentMembership.objects.get_or_create(

@@ -221,9 +221,12 @@ def test_a_caller_with_a_role_is_sent_back_from_the_request_page(client_for, pub
     url = reverse("tournament:volunteer_request", kwargs={"slug": public_t.slug})
     got = client.get(url)
     assert got.status_code == 302 and got["Location"] == dashboard
-    # The form posts the same way: no request row appears.
+    # The form posts the same way: no application appears. A permission holder already is an
+    # approved person (Ruling P); that row stays exactly as it was.
+    people = list(Person.objects.filter(tournament=public_t).values())
     assert client.post(url, {"first_name": "A", "last_name": "B"}).status_code == 302
-    assert not Person.objects.filter(tournament=public_t).exists()
+    assert list(Person.objects.filter(tournament=public_t).values()) == people
+    assert not Person.objects.filter(tournament=public_t, status=Person.Status.APPLIED).exists()
 
 
 def test_a_caller_without_a_role_still_sees_the_request_form(client_for, public_t):

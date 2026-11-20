@@ -17,7 +17,6 @@ from core.default_roles import (
     default_roles_for,
     grant_default_roles,
     roles_for_keys,
-    start_role_list,
 )
 from core.forms.volunteer import VolunteerForm
 from core.models import Person, Role, RoleAssignment, Tournament, TournamentMembership
@@ -38,12 +37,6 @@ SOCCER_PEER = {"soccer.scorekeeper", "soccer.inspector", "soccer.reviewer"}
 
 def _url(name, tournament, **kwargs):
     return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
-
-
-@pytest.fixture(autouse=True)
-def _role_list(tournament):
-    """The built-in roles, every permission role a default: what a created tournament has."""
-    start_role_list(tournament)
 
 
 def _narrow(tournament, keys):
@@ -67,6 +60,19 @@ def soccer_chair(tournament):
     user = UserFactory()
     give_permission(user, tournament, "soccer.committee")
     return user
+
+
+def test_a_tournament_made_by_create_has_its_builtin_roles_and_default_list():
+    tournament = Tournament.objects.create(
+        name="Bare", slug="bare", region="germany", start_date="2026-01-01", end_date="2026-01-02"
+    )
+    assert sorted(tournament.roles.exclude(permission="").values_list("permission", flat=True)) == (
+        sorted(ROLES)
+    )
+    assert tournament.roles.filter(is_referee=True, name="Referee").count() == 1
+    assert {role.permission for role in tournament.default_roles.all()} == ALL
+    tournament.save()  # only a new row gets them
+    assert tournament.roles.count() == len(ROLES) + 1
 
 
 def test_a_new_tournament_defaults_to_every_permission_role_and_never_host(tournament):

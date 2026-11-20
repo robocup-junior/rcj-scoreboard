@@ -13,7 +13,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator, RegexValidator
 from django.db import IntegrityError, models, transaction
 from django.db.models.functions import Lower, Upper
-from django.db.models.signals import m2m_changed
+from django.db.models.signals import m2m_changed, post_save
 from django.dispatch import receiver
 from django.utils.timezone import now
 
@@ -1230,6 +1230,17 @@ def _validate_field_leagues_invariant(sender, instance, action, pk_set, reverse,
     names = _names_outside(candidates, instance.tournament_id)
     if names:
         raise ValueError(f"Cannot link Field to leagues from a different tournament: {names}")
+
+
+@receiver(post_save, sender=Tournament)
+def _start_role_list(sender, instance, created, raw=False, **kwargs):
+    """Every new tournament, however it is made, starts with its built-in roles and every
+    permission role a default; the create form then stores the host's ticks. Fixture loads
+    (``raw``) bring their own rows."""
+    if created and not raw:
+        from core.default_roles import start_role_list
+
+        start_role_list(instance)
 
 
 class StageRound(models.Model):

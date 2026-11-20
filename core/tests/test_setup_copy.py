@@ -6,7 +6,6 @@ import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
 
-from core.default_roles import start_role_list
 from core.models import Role, RoleAssignment, Stage, Team, Tournament, TournamentMembership
 from core.roles import ROLES
 from core.setup_copy import copy_setup
@@ -412,7 +411,6 @@ def test_a_created_tournament_has_the_builtin_roles_and_the_ticked_defaults(clie
 def test_the_create_form_copies_the_role_list_without_its_holders(client, source):
     from core.tests.factories import RegionAdminFactory
 
-    start_role_list(source)
     sir = source.leagues.get(abbrev="SIR")
     judge = Role.objects.create(
         tournament=source, league=sir, sport="soccer", name="Field judge", position=2
