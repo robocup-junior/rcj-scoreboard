@@ -33,10 +33,14 @@ class RescueFeed:
             ).exclude(stage__status=Stage.Status.DRAFT)
             word = "Rescue run"
         elif request.scope == "referee" and request.referee and request.referee.user_id:
-            runs = RescueRun.objects.filter(
-                stage__league__tournament=request.tournament,
-                people__user_id=request.referee.user_id,
-            ).distinct()
+            runs = (
+                RescueRun.objects.filter(
+                    stage__league__tournament=request.tournament,
+                    people__user_id=request.referee.user_id,
+                )
+                .exclude(stage__status=Stage.Status.DRAFT)
+                .distinct()
+            )
             word = "Judge"
         else:
             return []

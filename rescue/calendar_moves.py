@@ -42,6 +42,7 @@ from core.roles import Cap
 from core.team_events import events_overlapping, field_event_spans, seats_overlapping
 from rescue.models import RescueRun, RunPerson
 
+MAX_SHIFT_MINUTES = 14 * 1440  # a shift beyond two weeks is a typo, not a schedule change
 LOCATION = "run_location_busy"
 TEAM = "run_team_busy"
 JUDGE = "run_judge_busy"
@@ -327,6 +328,8 @@ def shift(api, request, body, minutes):
     """The selected runs (``runs``), each by ``minutes`` on its own field: ``preview`` answers
     per run for the drag, the first real call asks (amber clashes; a played run red), the call
     confirmed with the ``token`` of what was shown writes them all or none."""
+    if abs(minutes) > MAX_SHIFT_MINUTES:
+        raise BadRequest("Shift by at most 14 days at once.")
     rows = body.get("runs")
     if not isinstance(rows, list) or not rows:
         raise BadRequest("Select one or more runs.")

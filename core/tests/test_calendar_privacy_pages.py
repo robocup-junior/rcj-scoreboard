@@ -86,23 +86,45 @@ def test_a_team_contact_sees_the_item_and_run_but_no_staff_name(seated, which):
     _clean(home.content.decode())
 
 
-def test_the_public_schedule_and_calendar_show_no_staff_name(seated):
-    public = Client()
+@pytest.mark.parametrize(
+    ("which", "abbrev", "shown"), [("team", "SOC", "Talk"), ("rescuers", "RL", "Rescue run")]
+)
+def test_the_public_team_schedule_shows_the_item_but_no_staff_name(seated, which, abbrev, shown):
+    team = getattr(seated, which)
     url = reverse(
         "tournament:team_schedule",
-        kwargs={"slug": seated.t.slug, "abbrev": "RL", "team_pk": seated.rescuers.pk},
+        kwargs={"slug": seated.t.slug, "abbrev": abbrev, "team_pk": team.pk},
     )
-    page = public.get(url)
+    page = Client().get(url)
     assert page.status_code == 200
-    assert "Rescue run" in page.content.decode()
-    _clean(page.content.decode())
-    for query in ("", "?by=people"):
-        response = public.get(
-            reverse("tournament:calendar", kwargs={"slug": seated.t.slug}) + query
-        )
-        _clean(response.content.decode())
-        data = public.get(reverse("tournament:calendar_data", kwargs={"slug": seated.t.slug}))
-        _clean(data.content.decode())
+    text = page.content.decode()
+    assert shown in text
+    _clean(text)
+
+
+@pytest.mark.parametrize("name", ["tournament:calendar", "tournament:calendar_data"])
+def test_the_calendar_with_its_names_is_not_open_to_the_public(seated, name):
+    """The calendar shows who runs an item to whoever opens it, so it must stay staff-only."""
+    response = Client().get(reverse(name, kwargs={"slug": seated.t.slug}) + "?by=people")
+    assert response.status_code == 302
+    assert "login" in response["Location"]
+
+
+def test_a_judge_feed_carries_a_run_only_once_its_stage_is_published(seated):
+    jude = RunPerson.objects.get(run=seated.run).user
+    referee = RefereeFactory(tournament=seated.t, user=jude)
+    link = links.get_or_create_link(seated.t, "referee", referee=referee)[0]
+    stage = seated.run.stage
+    stage.status = Stage.Status.DRAFT
+    stage.save()
+    response, events = feed(link)
+    assert response.status_code == 200
+    assert [str(e["SUMMARY"]) for e in events] == []
+    stage.status = Stage.Status.OPEN
+    stage.save()
+    cache.clear()
+    _response, events = feed(link)
+    assert [str(e["SUMMARY"]) for e in events] == ["Judge: Rescuers (RL)"]
 
 
 def test_team_feeds_carry_no_staff_name_and_the_seated_referee_feed_has_the_item(seated):

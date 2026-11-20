@@ -224,6 +224,16 @@ def test_selected_runs_shift_together_after_the_question(host_client, w):
     assert starts == {w.run.pk: at(w.t, 9, 30), w.other.pk: at(w.t, 10, 30)}
 
 
+@pytest.mark.parametrize("minutes", [10**15, -(10**15), 14 * 1440 + 5])
+def test_a_shift_beyond_two_weeks_is_refused_and_nothing_moves(host_client, w, minutes):
+    rows = [{"id": w.run.pk, "version": w.run.version}]
+    r = post(host_client, w.t, "calendar_shift", {"kind": "run", "runs": rows, "minutes": minutes})
+    assert r.status_code == 400
+    assert "14 days" in r.content.decode()
+    w.run.refresh_from_db()
+    assert w.run.start_time == at(w.t, 9)
+
+
 @pytest.mark.parametrize("length_from", ["round slot", "map, no round"])
 def test_a_run_and_an_interview_side_by_side_warn_the_same_both_ways(host_client, w, length_from):
     """One run length everywhere (``RescueRun.length``): the round's slot, or with no round the

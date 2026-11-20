@@ -310,8 +310,12 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
             "name": " ".join(post.get("name", "").split()),
             "short_name": post.get("short_name", "") or location.short_name,
             "table_type": post.get("table_type", ""),
-            "feature_table": post.get("feature_table", ""),
-            "is_test": post.get("is_test", ""),
+            # As on the add page: a test field is a soccer or rescue field, a feature field a
+            # soccer one; the flags are dropped for any other location.
+            "feature_table": post.get("feature_table", "")
+            if location.group == Field.Group.SOCCER
+            else "",
+            "is_test": post.get("is_test", "") if location.group in Field.TYPED_GROUPS else "",
             "scope": LISTED_LEAGUES if leagues else ANY_LEAGUE,
             "leagues": leagues,
         }

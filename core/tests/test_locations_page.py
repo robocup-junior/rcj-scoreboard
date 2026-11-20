@@ -9,7 +9,13 @@ from django.test import Client
 from django.urls import reverse
 
 from core.models import Field, TeamEvent
-from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TeamFactory
+from core.tests.factories import (
+    FieldFactory,
+    LeagueFactory,
+    StageFactory,
+    TeamFactory,
+    TournamentFactory,
+)
 from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
 from soccer.models import FieldAvailability
 from soccer.tests.factories import FieldAvailabilityFactory
@@ -459,3 +465,52 @@ def test_add_applies_the_edit_cards_more_options_to_every_new_field(
         _add_page(tournament), {**data, "group": "room", "prefix": "Hall", "count": "1"}
     )
     assert not Field.objects.get(tournament=tournament, name="Hall 1").is_test
+
+
+def test_the_edit_card_keeps_test_and_feature_flags_to_the_groups_that_have_them(
+    host_client, tournament, rescue_league
+):
+    room = FieldFactory(tournament=tournament, name="Room 1", group="room")
+    line = RescueFieldFactory(tournament=tournament, name="Line 1")
+    assert _save(host_client, room, is_test="on", feature_table="on").status_code == 302
+    assert (
+        _save(host_client, line, rescue_league, is_test="on", feature_table="on").status_code == 302
+    )
+    room.refresh_from_db()
+    line.refresh_from_db()
+    assert (room.is_test, room.feature_table) == (False, False)
+    assert (line.is_test, line.feature_table) == (True, False)
+
+
+def test_another_tournaments_field_and_league_are_refused(host_client, tournament, league):
+    elsewhere = TournamentFactory()
+    theirs = FieldFactory(tournament=elsewhere, name="Their field")
+    window = FieldAvailabilityFactory(field=theirs)
+    their_league = LeagueFactory(tournament=elsewhere, abbrev="XL")
+
+    saved = host_client.post(
+        _page(tournament),
+        {"action": "save", "pk": theirs.pk, "name": "Mine now", "table_type": theirs.table_type},
+    )
+    deleted = host_client.post(_page(tournament), {"action": "delete", "pk": theirs.pk})
+    assert (saved.status_code, deleted.status_code) == (404, 404)
+    theirs.refresh_from_db()
+    assert theirs.name == "Their field"
+    assert FieldAvailability.objects.filter(pk=window.pk).exists()
+
+    mine = FieldFactory(tournament=tournament, name="Field 1")
+    assert _save(host_client, mine, their_league).status_code == 400
+    assert not mine.leagues.filter(pk=their_league.pk).exists()
+    added = host_client.post(
+        _add_page(tournament),
+        {
+            "action": "add",
+            "group": "soccer",
+            "table_type": "1v1",
+            "prefix": "Pitch",
+            "count": "1",
+            "leagues": [their_league.pk],
+        },
+    )
+    assert added.status_code == 400
+    assert not Field.objects.filter(tournament=tournament, name__startswith="Pitch").exists()
