@@ -326,9 +326,9 @@
 @media (max-width: 640px) {
   .cal2-addpreview .cal2-host, .cal2-addpreview .cal2-host.cal2-resizable[style*="height"] { max-height: 22rem; }
 }
-/* Fields & rooms: the grid's box ends at its last column instead of leaving an empty area, and
-   starts short (only the fields matter there); its grip resizes it like the calendar's. */
-.cal2-venue .cal2-host { width: fit-content; max-width: 100%; max-height: 28rem; }
+/* Fields & rooms: the grid fills the content width like the calendar's (a corner drag's stored
+   width wins) and starts short (only the fields matter there). */
+.cal2-venue .cal2-host { max-height: 28rem; }
 
 /* The small calendar (calendar/_mini.html): one day, a window of hours, a few columns. */
 .cal2-mini { gap: .4rem; }

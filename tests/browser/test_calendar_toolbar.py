@@ -216,3 +216,17 @@ def test_the_filter_card_is_as_wide_as_the_grid_after_a_resize_and_a_reset(host_
     page.locator("[data-grid-reset]").click()
     page.wait_for_function("document.querySelector('.cal2-filtercard').offsetWidth > 640")
     assert same_width()
+
+
+def test_fields_and_rooms_columns_fill_the_width_under_a_full_width_card(host_page, smoke):
+    from django.urls import reverse
+
+    page = host_page
+    page.set_viewport_size({"width": 1600, "height": 1000})
+    page.goto(reverse("tournament:locations", kwargs={"slug": smoke.tournament.slug}))
+    card = page.locator(".cal2-filtercard").bounding_box()
+    grid = page.locator("[data-calendar-host]").bounding_box()
+    main = page.locator(".cal2").bounding_box()
+    assert abs(card["width"] - grid["width"]) < 1 and abs(grid["width"] - main["width"]) < 1
+    last = page.locator(".cal2-col").last.bounding_box()
+    assert grid["x"] + grid["width"] - (last["x"] + last["width"]) < 12  # no empty area right

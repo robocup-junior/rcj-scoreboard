@@ -343,8 +343,8 @@
     const live = shown.filter((t) => !coll(t)), nEmpty = live.filter(empty).length, nFull = live.length - nEmpty;
     const one = days.length === 1, ew = one ? EMPTY_W : 28;
     const avail = (hostW - 50) / days.length - LW - (shown.length - live.length) * 12 - nEmpty * ew;
-    // The small calendar's few columns fill its box (sideways scrolling only below the minimum).
-    const cw = nFull ? clamp(Math.floor(avail / nFull), WINDOW ? 60 : one ? 80 : 38, WINDOW ? Infinity : one ? 220 : 120) : 0;
+    // The small calendar's and Fields & rooms' few columns fill their box (sideways scrolling only below the minimum).
+    const cw = nFull ? clamp(Math.floor(avail / nFull), WINDOW ? 60 : one ? 80 : 38, WINDOW || VENUE ? Infinity : one ? 220 : 120) : 0;
     let x = LW, prev = null;
     return shown.map((t) => {
       const col = coll(t), w = col ? 12 : empty(t) ? Math.min(ew, cw || ew) : cw;
