@@ -94,6 +94,8 @@
 .t-card-meta .mono { font-size: 12px; }
 .t-card-chips, .t-card-roles { display: flex; flex-wrap: wrap; gap: 6px; }
 .t-card-roles { margin-top: auto; padding-top: 4px; }
+.t-card-next { margin-top: auto; padding-top: 4px; font-size: 12.5px; color: var(--ink-2); }
+.t-card-next .mono { font-size: 12px; }
 .t-chip {
   display: inline-flex;
   align-items: center;

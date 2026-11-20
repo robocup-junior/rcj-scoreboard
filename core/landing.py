@@ -165,3 +165,35 @@ def tournament_cards(user) -> dict:
         mine = tournament.pk in roles or not tournament.is_public
         (yours if mine else others).append(card)
     return {"yours": _group(yours), "others": _group(others)}
+
+
+def team_cards(user) -> dict:
+    """The home page's "Your teams": one card per ``linked_teams`` team, grouped like
+    ``tournament_cards`` (``{"shown", "more_past", "count"}``). Each card is ``{"team",
+    "tournament", "league", "status", "days", "next_item", "url"}``; ``next_item`` is the team's
+    first upcoming schedule entry or None, ``url`` its portal."""
+    from core.models import tournament_tz
+    from core.team_schedule import team_schedule
+    from documents.portal import portal_url
+
+    teams = linked_teams(user).order_by(
+        "league__tournament__start_date", "league__order", "name"
+    )
+    cards = []
+    for team in teams:
+        tournament = team.league.tournament
+        status, days = tournament_status(tournament, datetime.now(tournament_tz(tournament)).date())
+        upcoming = team_schedule(team)["upcoming"]
+        cards.append(
+            {
+                "team": team,
+                "tournament": tournament,
+                "league": team.league,
+                "status": status,
+                "days": days,
+                "next_item": upcoming[0] if upcoming else None,
+                "url": portal_url(team, tournament),
+            }
+        )
+    # ``_group``'s sorts are stable, so teams of one tournament keep league order and name.
+    return _group(cards)

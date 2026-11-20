@@ -47,3 +47,28 @@ def test_only_six_past_tournaments_show_before_the_disclosure(client):
     shown, hidden = html.split("Show past tournaments")
     assert all(f"Past {y}" in shown for y in range(2012, 2018))
     assert "Past 2011" in hidden and "Past 2010" in hidden
+
+
+def test_home_lists_each_linked_team_with_its_tournament_and_portal(client):
+    from core.tests.factories import TeamFactory, make_rescue_league
+    from documents.portal import portal_url
+
+    user = UserFactory()
+    past = datetime.date(2020, 5, 1)
+    archived = TournamentFactory(
+        name="Old Private Cup", is_public=False, is_archived=True, start_date=past, end_date=past
+    )
+    teams = [
+        TeamFactory(name=name, league=make_rescue_league(tournament))
+        for name, tournament in (("Bolts", archived), ("Sparks", TournamentFactory(name="Open Cup")))
+    ]
+    for team in teams:
+        team.contacts.create(email=user.email.upper(), kind="mentor")
+    client.force_login(user)
+    yours = _section(client.get("/").content.decode(), "teams")
+    for text in ("Bolts", "Sparks", "Old Private Cup", "Open Cup", "Finished"):
+        assert text in yours
+    for team in teams:
+        assert f'href="{portal_url(team)}"' in yours
+    client.force_login(UserFactory())
+    assert "Your teams" not in client.get("/").content.decode()

@@ -1,0 +1,29 @@
+{# One linked team as a card (core.landing.team_cards). The whole card opens the team portal. #}
+{% load tz %}
+{% with t=card.tournament item=card.next_item %}
+<a class="t-card" href="{{ card.url }}">
+  <span class="t-card-band" aria-hidden="true"><span class="sport-{{ card.league.league_type }}"></span></span>
+  <span class="t-card-body">
+    <span class="t-card-status">
+      {% if card.status == "live" %}<span class="pill ok t-live">Live now</span>
+      {% elif card.status == "upcoming" %}<span class="pill accent">Upcoming · {% if card.days == 1 %}tomorrow{% else %}in {{ card.days }} days{% endif %}</span>
+      {% else %}<span class="pill mute">Finished</span>{% endif %}
+      {% if t.is_archived %}<span class="pill mute">Archived</span>{% endif %}
+    </span>
+    <span class="t-card-name">{{ card.team.name }}</span>
+    <span class="t-card-meta">
+      <span>{{ card.league.name }}</span>
+      <span aria-hidden="true">·</span>
+      <span>{{ t.name }}</span>
+    </span>
+    <span class="t-card-next">
+      {% if item %}
+        Next: {{ item.title }} ·
+        <time class="mono" datetime="{{ item.when|date:'c' }}">{% timezone t.timezone %}{{ item.when|date:"D j M H:i" }}{% endtimezone %}</time>
+      {% else %}
+        <span class="muted">Nothing scheduled yet</span>
+      {% endif %}
+    </span>
+  </span>
+</a>
+{% endwith %}
