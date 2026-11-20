@@ -734,9 +734,7 @@ class RescueScheduleGeneratorForm(forms.Form):
         self.fields["rounds"].queryset = RescueRound.objects.filter(tournament=tournament).order_by(
             "name"
         )
-        self.fields["fields_"].queryset = Field.objects.filter(
-            tournament=tournament, group=Field.Group.RESCUE
-        ).order_by("name")
+        self.fields["fields_"].queryset = Field.usable_by(stage.league).order_by("name")
         self.fields["maps"].queryset = stage.rescue_maps.order_by("name")
         # Default ``label_from_instance`` renders ``RescueMap.__str__``
         # ("<stage name> (<league name>): <map name>") -- redundant and

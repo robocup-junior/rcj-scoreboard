@@ -914,6 +914,7 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
                 f.name: f
                 for f in Field.objects.filter(tournament_id=tournament_id, group=Field.Group.RESCUE)
             }
+            usable = set(Field.usable_by(stage.league).values_list("pk", flat=True))
             maps_by_name = {m.name: m for m in stage.rescue_maps.all()}
             teams_by_name = {t.name: t for t in stage.league.teams.all()}
             stage_needs_map = _is_map_stage(stage)
@@ -928,6 +929,8 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
                 reasons = []
                 if field is None:
                     reasons.append(f"unknown field '{row['field']}'")
+                elif field.pk not in usable:
+                    reasons.append(f"{stage.league.abbrev} may not use field '{field.name}'")
                 if stage_needs_map and map_ is None:
                     reasons.append(f"unknown map '{row['map']}'")
                 if row["round"] and round_ is None:
