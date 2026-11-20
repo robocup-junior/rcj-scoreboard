@@ -1411,3 +1411,37 @@ def test_generator_keeps_runs_off_fields_the_league_may_not_use(client):
     resp = client.post(url, data)
     assert resp.status_code == 400
     assert "fields_" in resp.context["form"].errors
+
+
+def test_generator_keeps_runs_off_test_fields(client):
+    """A test field is for practice: like auto-place, the generator never puts runs on it."""
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    teams, rounds, fields, maps = _seed_schedule_inputs(
+        tournament, stage, n_teams=2, n_rounds=2, n_fields=2, n_maps=2
+    )
+    client.force_login(_staff(tournament, "rescue.committee"))
+    url = _schedule_url(tournament, stage.league, stage)
+    data = {
+        "action": "generate",
+        "teams": [t.pk for t in teams],
+        "rounds": [r.pk for r in rounds],
+        "fields_": [f.pk for f in fields],
+        "maps": [m.pk for m in maps],
+        "days": 1,
+        "slot_minutes": 12,
+        "small_break_multiplier": 3,
+        "lunch_minutes": 90,
+        "start_time": "2026-07-17T09:00",
+        "schedule_mode": "scrambled",
+    }
+    assert client.post(url, data).status_code in (302, 303)
+    fields[1].is_test = True
+    fields[1].save()
+
+    client.post(url, {"action": "execute"})
+
+    runs = RescueRun.objects.filter(stage=stage)
+    assert runs.exists()
+    assert not runs.filter(field=fields[1]).exists()
+    assert client.post(url, data).status_code == 400
