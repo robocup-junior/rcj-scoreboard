@@ -37,9 +37,9 @@ from core.models import (
     Team,
     Tournament,
     TournamentMembership,
-    VolunteerRequest,
     tournament_tz,
 )
+from core.models_people import Person
 from core.nav import NextUrlMixin
 from core.notifications.archive import purge_for_archive as purge_notifications_for_archive
 from core.roles import Cap
@@ -82,9 +82,9 @@ class HomeView(TemplateView):
         if user.is_authenticated:
             # A request someone has not decided yet stays visible here (W-24).
             ctx["pending_requests"] = list(
-                user.volunteer_requests.filter(status=VolunteerRequest.Status.PENDING)
+                user.person_records.filter(status=Person.Status.APPLIED)
                 .select_related("tournament", "join_link")
-                .order_by("-created_at")
+                .order_by("-applied_at")
             )
             ctx["pending_tournament_ids"] = {r.tournament_id for r in ctx["pending_requests"]}
             referee_ids = list(user.referee_records.values_list("pk", flat=True))

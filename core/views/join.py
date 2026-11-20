@@ -32,12 +32,13 @@ from core.models import (
     PendingToast,
     Tournament,
     TournamentMembership,
-    VolunteerRequest,
     normalize_join_code,
 )
+from core.models_people import Person
 from core.nav import safe_next_url
 from core.ratelimit import client_ip
 from core.roles import ROLES, Cap
+from core.volunteer_requests import record_application
 from core.widgets import PickList
 from soccer.models import Referee, RefereeLeagueEligibility
 from soccer.models.referee import fill_availability_from_time_window
@@ -228,11 +229,10 @@ class JoinView(FormView):
         return self.tournament.referees.filter(user=self.request.user).first()
 
     @cached_property
-    def pending_request(self) -> VolunteerRequest | None:
+    def pending_request(self) -> Person | None:
+        """The caller's waiting application here, if any."""
         return (
-            self.tournament.volunteer_requests.filter(
-                user=self.request.user, status=VolunteerRequest.Status.PENDING
-            )
+            self.tournament.people.filter(user=self.request.user, status=Person.Status.APPLIED)
             .select_related("join_link")
             .first()
         )
@@ -275,29 +275,32 @@ class JoinView(FormView):
                         + ("as a referee." if referee else "as a volunteer."),
                         exclude=user,
                     )
+                elif tournament.people.filter(user=user, status=Person.Status.APPLIED).exists():
+                    # A double submit: the first POST already left the application.
+                    return redirect("core:join_code", code=link.code)
                 else:
-                    volunteer_request = self._ask(data, can, wanted)
-                    notify_hosts(
-                        tournament,
-                        f"{volunteer_request.full_name} asked to join {tournament.name} "
-                        f"through the link {link.label!r}.",
-                        exclude=user,
-                    )
+                    applicant = self._ask(data, can, wanted)
+                    if applicant.status == Person.Status.APPROVED:
+                        # Already a volunteer: nothing waits, so the link's sports apply now;
+                        # its roles do not (organizers give roles).
+                        applicant.set_disciplines(
+                            [*applicant.discipline_list, *link.join_disciplines]
+                        )
+                        applicant.save(update_fields=["league_type", "disciplines"])
+                    else:
+                        notify_hosts(
+                            tournament,
+                            f"{applicant.full_name} asked to join {tournament.name} "
+                            f"through the link {link.label!r}.",
+                            exclude=user,
+                        )
         except TournamentArchived:
             return render(self.request, "join/invalid.html", status=404)
         except IntegrityError:
-            # A double submit: the first POST already linked this account or left a request.
-            # Any other clash rolled the join back, so my-matches would 404 on a private
-            # tournament.
+            # A double submit: the first POST already linked this account. Any other clash
+            # rolled the join back, so my-matches would 404 on a private tournament.
             if link.enlists_referee and tournament.referees.filter(user=user).exists():
                 return self._my_matches()
-            if (
-                self.pending_request is not None
-                or tournament.volunteer_requests.filter(
-                    user=user, status=VolunteerRequest.Status.PENDING
-                ).exists()
-            ):
-                return redirect("core:join_code", code=link.code)
             raise
         if link.approves_at_once:
             if link.enlists_referee:
@@ -305,23 +308,27 @@ class JoinView(FormView):
                 return self._my_matches()
             messages.success(self.request, f"You joined {tournament.name} as a volunteer.")
             return redirect("tournament:dashboard", slug=tournament.slug)
+        if applicant.status == Person.Status.APPROVED:
+            messages.info(
+                self.request,
+                f"You are already a volunteer at {tournament.name}. Your details were updated.",
+            )
+            return redirect("tournament:dashboard", slug=tournament.slug)
         messages.success(self.request, "Request sent. You will get an email once it is decided.")
         return redirect("core:join_code", code=link.code)
 
-    def _ask(self, data, can, wanted) -> VolunteerRequest:
-        """The pending request a person who joined through a link leaves for the approvers."""
-        user = self.request.user
-        volunteer_request = VolunteerRequest.objects.create(
-            tournament=self.tournament,
-            user=user,
+    def _ask(self, data, can, wanted) -> Person:
+        """The application a person who joined through a link leaves for the approvers: the
+        wanted leagues ranked before the ones they only can referee."""
+        return record_application(
+            self.tournament,
+            self.request.user,
             first_name=data["first_name"],
             last_name=data["last_name"],
-            referee=self.link.enlists_referee,
+            leagues=[*wanted, *(league for league in can if league not in wanted)],
+            wants_referee=self.link.enlists_referee,
             join_link=self.link,
         )
-        volunteer_request.leagues.set(wanted)
-        volunteer_request.can_leagues.set([league for league in can if league not in wanted])
-        return volunteer_request
 
     def _join_at_once(self, data, can, wanted) -> Referee | None:
         """Auto-approve: volunteer, optional referee and preset roles, with no approver."""

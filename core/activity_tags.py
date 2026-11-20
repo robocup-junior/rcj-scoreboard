@@ -182,13 +182,6 @@ TAGS: dict[str, Tags] = {
         on_update=frozenset({"leagues__id"}),
         links={"leagues": "league_ids"},
     ),
-    # Preferred leagues are set by a link entry after the insert, as for a field's leagues.
-    "core.VolunteerRequest": Tags(
-        SETUP,
-        leagues=("leagues__id", "can_leagues__id"),
-        on_update=frozenset({"leagues__id", "can_leagues__id"}),
-        links={"leagues": "league_ids", "can_leagues": "league_ids"},
-    ),
     "core.JoinLink": _none(ACCESS, "a join link is tournament-wide"),
     "core.NotificationOptIn": _none(SETUP, "consent is keyed by address, not by team"),
     "core.OutboundEmail": Tags(SETUP, teams=("team_id",)),

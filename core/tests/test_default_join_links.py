@@ -93,4 +93,4 @@ def test_a_no_roles_link_sends_a_request_even_with_auto_approve(client, tourname
         reverse("core:join_code", args=[link.code]),
         {"first_name": "A", "last_name": "B", "leagues": [tournament.leagues.first().pk]},
     )
-    assert tournament.volunteer_requests.filter(user=joiner, status="pending").exists()
+    assert tournament.people.filter(user=joiner, status="applied").exists()

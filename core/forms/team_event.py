@@ -25,9 +25,9 @@ def staff_users_for(tournament):
         TournamentMembership.objects.filter(tournament=tournament).values_list("user_id", flat=True)
     )
     ids |= set(
-        Person.objects.filter(tournament=tournament, user__isnull=False).values_list(
-            "user_id", flat=True
-        )
+        Person.objects.filter(
+            tournament=tournament, user__isnull=False, status=Person.Status.APPROVED
+        ).values_list("user_id", flat=True)
     )
     return User.objects.filter(pk__in=ids).order_by("email")
 

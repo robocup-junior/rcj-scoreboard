@@ -9,8 +9,10 @@ from django.core.cache import cache
 from django.test import Client
 from django.urls import reverse
 
-from core.models import PendingToast, VolunteerRequest
+from core.models import PendingToast
+from core.models_people import Person
 from core.tests.factories import LeagueFactory, UserFactory
+from documents.models import Reviewer
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
@@ -32,8 +34,8 @@ def approve(public_tournament):
         if referee:
             data.update(referee="on", leagues=[league.pk])
         assert requester.post(path, data).status_code == 302
-        request = VolunteerRequest.objects.get(tournament=public_tournament, user=user)
-        assert request.referee is referee
+        request = Person.objects.get(tournament=public_tournament, user=user)
+        assert request.wants_referee is referee
         decision = reverse(
             "tournament:volunteer_request_decide",
             kwargs={"slug": public_tournament.slug, "pk": request.pk},
@@ -119,21 +121,19 @@ def test_current_approved_member_cannot_create_a_duplicate_request(approve, refe
     response = requester.post(path, {"first_name": "Again", "last_name": "Again"})
     assert response.status_code == 200
     assert response.context.get("volunteer_request") == request
-    assert (
-        VolunteerRequest.objects.filter(tournament=request.tournament, user=request.user).count()
-        == 1
-    )
+    assert Person.objects.filter(tournament=request.tournament, user=request.user).count() == 1
     toast = PendingToast.objects.get(recipient=request.user)
     assert toast.delivered_at is not None
 
 
 def test_an_approved_nonreferee_can_request_after_volunteer_membership_removal(approve):
     requester, request, path = approve(False)
+    # Removed as a volunteer: the person goes, and with it the roles approval gave them.
     request.tournament.people.get(user=request.user).delete()
+    request.user.staff_grants.filter(tournament=request.tournament).delete()
+    Reviewer.objects.filter(user=request.user).delete()
     response = requester.get(path)
     assert response.status_code == 200
     assert b'name="first_name"' in response.content
     assert requester.post(path, {"first_name": "Grace", "last_name": "Hopper"}).status_code == 302
-    assert request.tournament.volunteer_requests.filter(
-        user=request.user, status="pending"
-    ).exists()
+    assert request.tournament.people.filter(user=request.user, status="applied").exists()

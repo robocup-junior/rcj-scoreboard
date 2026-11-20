@@ -171,7 +171,9 @@ class VolunteerListView(_VolunteerAccessMixin, ListView):
 
     def get_queryset(self):
         filters = self.filters
-        qs = self.tournament.people.annotate(experience_count=Count("experience", distinct=True))
+        qs = self.tournament.people.filter(status=Person.Status.APPROVED).annotate(
+            experience_count=Count("experience", distinct=True)
+        )
         if filters["q"]:
             query = filters["q"]
             qs = qs.filter(
@@ -322,7 +324,7 @@ def assignment_stats(tournament, sport="") -> dict:
     """Staffing counts over the whole tournament (on a sport's page, the whole sport), never
     the filtered page, so a filter cannot hide what is left to do. Built-in roles count too.
     """
-    volunteers = tournament.people.only("pk", "user_id")
+    volunteers = tournament.people.filter(status=Person.Status.APPROVED).only("pk", "user_id")
     leagues = tournament.leagues.all()
     options = sport_options(tournament, sport)
     if sport:
@@ -375,7 +377,7 @@ class VolunteerInlineAssignView(_VolunteerAccessMixin, View):
 
     def post(self, request, *args, **kwargs):
         row_pks = [pk for pk in request.POST.getlist("row") if pk.isdigit()]
-        rows = self.tournament.people.filter(pk__in=row_pks)
+        rows = self.tournament.people.filter(pk__in=row_pks, status=Person.Status.APPROVED)
         if not self.is_host:
             rows = in_discipline(rows, self.sport)
         volunteers = list(rows)

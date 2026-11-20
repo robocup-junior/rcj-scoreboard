@@ -598,77 +598,6 @@ class JoinLink(models.Model):
         raise IntegrityError("Could not draw an unused join code.")
 
 
-class VolunteerRequest(models.Model):
-    """A user's request to volunteer at a tournament, decided by one of its hosts.
-
-    Refereeing is the only volunteer role so far, so approval makes the user a
-    referee with the name and leagues given here. Other roles are future work (#189).
-    """
-
-    class Status(models.TextChoices):
-        PENDING = "pending", "Pending"
-        APPROVED = "approved", "Approved"
-        DENIED = "denied", "Declined"
-
-    tournament = models.ForeignKey(
-        Tournament, on_delete=models.CASCADE, related_name="volunteer_requests"
-    )
-    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="volunteer_requests")
-    first_name = models.CharField(max_length=100)
-    last_name = models.CharField(max_length=100)
-    leagues = models.ManyToManyField(
-        "League", blank=True, related_name="volunteer_requests", help_text="Preferred leagues."
-    )
-    can_leagues = models.ManyToManyField(
-        "League",
-        blank=True,
-        related_name="+",
-        help_text="Leagues they can referee but do not especially want to (R32).",
-    )
-    referee = models.BooleanField(
-        default=True,
-        help_text="They can referee: accepting the request also makes them a referee.",
-    )
-    join_link = models.ForeignKey(
-        JoinLink,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="volunteer_requests",
-        help_text="The join link they came through, if any.",
-    )
-    note = models.TextField(
-        blank=True, default="", max_length=1000, help_text="Free text from the volunteer."
-    )
-    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
-    decided_by = models.ForeignKey(
-        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
-    )
-    decided_at = models.DateTimeField(null=True, blank=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        ordering = ["-created_at", "-id"]
-        constraints = [
-            models.UniqueConstraint(
-                fields=["tournament", "user"],
-                condition=models.Q(status="pending"),
-                name="core_volunteerrequest_one_pending",
-            ),
-            models.CheckConstraint(
-                condition=models.Q(status__in=["pending", "approved", "denied"]),
-                name="core_volunteerrequest_status_valid",
-            ),
-        ]
-
-    def __str__(self):
-        return f"{self.user} at {self.tournament} ({self.get_status_display()})"
-
-    @property
-    def full_name(self) -> str:
-        return f"{self.first_name} {self.last_name}"
-
-
 @dataclass(frozen=True)
 class LeagueScoring:
     """Duck-types as a Tournament for scoring code."""
@@ -1535,7 +1464,6 @@ audit_register(
     mask_callable="core.audit.redact_for_audit",
 )
 audit_register(Field, tournament="tournament", m2m_fields={"leagues"})
-audit_register(VolunteerRequest, tournament="tournament", m2m_fields={"leagues", "can_leagues"})
 # The code is a credential, so it never reaches the log.
 audit_register(JoinLink, tournament="tournament", exclude_fields=["code"])
 # Above any tournament: their entries are site-scoped (core.audit.SITE_MODELS). The password

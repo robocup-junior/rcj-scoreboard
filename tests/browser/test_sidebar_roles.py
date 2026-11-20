@@ -5,8 +5,8 @@ from django.conf import settings
 from django.test import Client
 from playwright.sync_api import expect
 
-from core.models import TeamContact, VolunteerRequest
-from core.tests.factories import TeamFactory, UserFactory
+from core.models import TeamContact
+from core.tests.factories import TeamFactory, UserFactory, make_applicant
 from tests.helpers import make_caller
 
 
@@ -18,7 +18,7 @@ def test_ck_vol_51_sidebar_for_each_role(page, context, live_server, smoke, role
     if role in {"applicant", "mentor", "member"}:
         user = UserFactory()
         if role == "applicant":
-            VolunteerRequest.objects.create(
+            make_applicant(
                 tournament=smoke.tournament, user=user, first_name="Ada", last_name="Applicant"
             )
         else:

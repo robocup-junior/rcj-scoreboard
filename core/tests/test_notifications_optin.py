@@ -617,18 +617,13 @@ def test_unactivated_referees_get_a_welcome_when_the_setting_is_on(world):
 
 
 def test_disabled_rejected_activated_and_opted_out_referees_are_never_emailed(world):
-    from core.models import VolunteerRequest
+    from core.tests.factories import make_applicant
 
     tournament, _league, _team = world
     _enable(tournament, email_unactivated_referees=True)
     RefereeFactory(tournament=tournament, login_email="off@example.org", active=False)
-    denied = UserFactory(email="no@example.org")
-    VolunteerRequest.objects.create(
-        tournament=tournament,
-        user=denied,
-        first_name="N",
-        last_name="O",
-        status=VolunteerRequest.Status.DENIED,
+    make_applicant(
+        tournament=tournament, user=UserFactory(email="no@example.org"), status="declined"
     )
     RefereeFactory(tournament=tournament, login_email="no@example.org")
     RefereeFactory(tournament=tournament, login_email="in@example.org", user=UserFactory())

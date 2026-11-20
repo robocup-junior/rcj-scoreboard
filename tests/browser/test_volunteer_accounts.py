@@ -5,18 +5,15 @@ from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.join_links import ensure_default_join_links
-from core.models import JoinLink, VolunteerRequest
-from core.tests.factories import LeagueFactory, UserFactory
+from core.models import JoinLink
+from core.models_people import Person
+from core.tests.factories import LeagueFactory, make_applicant
 
 
 @pytest.mark.ledger("VA-02", "WORD-1", "FU2-Q1", "FU2-Q2")
 def test_ck_vol_52_approve_on_accounts_and_count_drops(host_page, smoke):
-    request = VolunteerRequest.objects.create(
-        tournament=smoke.tournament,
-        user=UserFactory(),
-        first_name="Mia",
-        last_name="Applicant",
-        referee=False,
+    request = make_applicant(
+        tournament=smoke.tournament, first_name="Mia", last_name="Applicant", wants_referee=False
     )
     page = host_page
     response = page.goto(reverse("tournament:staff_roles", kwargs={"slug": smoke.tournament.slug}))
@@ -53,9 +50,7 @@ def test_ck_vol_54_non_soccer_link_does_not_make_a_referee(host_page, smoke, spo
     else:
         expect(page.get_by_text("Your request", exact=False).first).to_be_visible()
     assert not smoke.tournament.referees.filter(user=smoke.host).exists()
-    assert (
-        VolunteerRequest.objects.get(user=smoke.host, tournament=smoke.tournament).referee is False
-    )
+    assert Person.objects.get(user=smoke.host, tournament=smoke.tournament).wants_referee is False
 
 
 @pytest.mark.ledger("VA-03")

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from core.default_roles import assignable_keys
 from core.models import StaffGrant
+from core.models_people import Person
 from core.roles import ROLES, Cap, Sport
 from core.scopes import is_linked_referee
 
@@ -24,7 +25,10 @@ def may_manage_peers(user, tournament, staff) -> bool:
         return True
     if any(Cap.VOLUNTEERS_MANAGE in staff.caps(None, sport) for sport in Sport):
         return True
-    if tournament.volunteers_may_decide_requests and tournament.people.filter(user=user).exists():
+    if (
+        tournament.volunteers_may_decide_requests
+        and tournament.people.filter(user=user, status=Person.Status.APPROVED).exists()
+    ):
         return True
     # The shared, remembered referee check: the dashboard and its sidebar ask it once.
     return bool(

@@ -135,6 +135,7 @@ def eligible_reviewers(league) -> list[tuple]:
     volunteers = (
         Person.objects.filter(
             tournament_id=league.tournament_id,
+            status=Person.Status.APPROVED,
             user_id__in=list(reviewers),
             review_time__isnull=False,
         )

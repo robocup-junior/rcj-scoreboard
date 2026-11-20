@@ -1,61 +1,64 @@
-"""Who may decide a volunteer request, and which requests a person may decide (#221, #354).
+"""Who may decide a volunteer application, and which ones a person may decide (#221, #354).
 
-Hosts decide any request. A committee member decides requests for leagues of their own sport
-(``Cap.VOLUNTEERS_MANAGE`` in the league), or a request that names no league or link discipline.
-A league-less join request is scoped to its link disciplines. If the tournament
-allows it (``volunteers_may_decide_requests``, on by default), any other volunteer of the
+A waiting application is a ``Person`` with status ``applied``. Hosts decide any. A committee
+member decides applications that wish for leagues of their own sport (``Cap.VOLUNTEERS_MANAGE``
+in the league), or one that names no league or link discipline. A league-less join application
+is scoped to its link disciplines. If the tournament allows it
+(``volunteers_may_decide_requests``, on by default), any other approved volunteer of the
 tournament, one linked to a login account, may decide too, and likewise every referee of the
-tournament when ``referees_may_decide_requests`` (on by default, Q11) is on. Nobody decides their own request.
+tournament when ``referees_may_decide_requests`` (on by default, Q11) is on. Nobody decides
+their own application.
 """
 
+from django.utils import timezone
+
 from core.default_roles import HOST_ADDED, SELF_ADDED, assignable_keys, role_ticks
-from core.models import VolunteerRequest
+from core.models_people import Person, share_leagues
 from core.roles import Cap, Sport
 
 HOST_OR_COMMITTEE = "host_or_committee"
 PEER = "peer"
 
 
-def decider_kind(user, tournament, staff, volunteer_request) -> str | None:
-    """``HOST_OR_COMMITTEE``, ``PEER`` or ``None``: how ``user`` may decide ``volunteer_request``."""
-    if not user.is_authenticated or user.pk == volunteer_request.user_id:
+def decider_kind(user, tournament, staff, applicant) -> str | None:
+    """``HOST_OR_COMMITTEE``, ``PEER`` or ``None``: how ``user`` may decide ``applicant``."""
+    if not user.is_authenticated or user.pk == applicant.user_id:
         return None
     if Cap.TOURNAMENT_SETTINGS in staff.caps():
         return HOST_OR_COMMITTEE
-    # What the person offers to referee counts too: a request ticking only "can referee" has an
-    # empty ``leagues`` but still names leagues.
-    leagues = [*volunteer_request.leagues.all(), *volunteer_request.can_leagues.all()]
+    leagues = applicant.wish_leagues()
     if leagues:
         committee = any(Cap.VOLUNTEERS_MANAGE in staff.caps(league) for league in leagues)
     else:
-        disciplines = (
-            volunteer_request.join_link.join_disciplines if volunteer_request.join_link_id else []
-        )
+        disciplines = applicant.join_link.join_disciplines if applicant.join_link_id else []
         committee = any(
             Cap.VOLUNTEERS_MANAGE in staff.caps(None, sport) for sport in (disciplines or Sport)
         )
     if committee:
         return HOST_OR_COMMITTEE
-    if tournament.volunteers_may_decide_requests and tournament.people.filter(user=user).exists():
+    if (
+        tournament.volunteers_may_decide_requests
+        and tournament.people.filter(user=user, status=Person.Status.APPROVED).exists()
+    ):
         return PEER
     if tournament.referees_may_decide_requests and tournament.referees.filter(user=user).exists():
         return PEER
     return None
 
 
-def decidable_requests(user, tournament, staff) -> list[VolunteerRequest]:
-    """The tournament's pending requests ``user`` may decide, oldest first."""
-    pending = (
-        tournament.volunteer_requests.filter(status=VolunteerRequest.Status.PENDING)
+def decidable_requests(user, tournament, staff) -> list[Person]:
+    """The tournament's waiting applications ``user`` may decide, oldest first."""
+    waiting = share_leagues(
+        tournament.people.filter(status=Person.Status.APPLIED)
         .select_related("user", "join_link")
-        .prefetch_related("leagues", "can_leagues")
-        .order_by("created_at", "id")
+        .order_by("applied_at", "id"),
+        tournament,
     )
-    kinds = {r.pk: decider_kind(user, tournament, staff, r) for r in pending}
-    return add_role_ticks(user, tournament, staff, [r for r in pending if kinds[r.pk]], kinds=kinds)
+    kinds = {r.pk: decider_kind(user, tournament, staff, r) for r in waiting}
+    return add_role_ticks(user, tournament, staff, [r for r in waiting if kinds[r.pk]], kinds=kinds)
 
 
-def add_role_ticks(user, tournament, staff, requests, *, kinds=None) -> list[VolunteerRequest]:
+def add_role_ticks(user, tournament, staff, requests, *, kinds=None) -> list[Person]:
     """Give each request ``role_ticks`` (U007) and ``role_idp``: the roles ``user`` may hand out.
 
     Pre-ticked: the tournament's default roles that ``user`` may give; a peer approver gets
@@ -74,6 +77,43 @@ def add_role_ticks(user, tournament, staff, requests, *, kinds=None) -> list[Vol
         )
         req.role_idp = f"request-{req.pk}-role"
     return list(requests)
+
+
+def record_application(
+    tournament, user, *, first_name, last_name, leagues, wants_referee, join_link=None, note=""
+) -> Person:
+    """``user``'s person at ``tournament``, now waiting with this application (``applied``).
+
+    Found by account, then as an unlinked person with their e-mail (linked now), else created.
+    An approved person stays approved, with name and decision unchanged: the application only
+    updates their wishes. The caller holds the tournament lock.
+    """
+    person = tournament.people.filter(user=user).first()
+    email = (user.email or "").strip().lower()
+    if person is None and email:
+        person = tournament.people.filter(email__iexact=email, user=None).first()
+        if person is not None:
+            person.user = user
+    if person is None:
+        # The address may belong to another account's person here: then this one has none.
+        taken = bool(email) and tournament.people.filter(email__iexact=email).exists()
+        person = Person(
+            tournament=tournament,
+            user=user,
+            email="" if taken else email,
+            status=Person.Status.APPLIED,
+        )
+    if person.status != Person.Status.APPROVED:
+        person.first_name, person.last_name = first_name, last_name
+        person.status = Person.Status.APPLIED
+        person.decided_by = person.decided_at = None
+    person.applied_at = timezone.now()
+    person.set_referee_wishes(leagues)
+    person.wants_referee = wants_referee
+    person.join_link = join_link
+    person.application_note = note
+    person.save()
+    return person
 
 
 # -- "What this means right now" (the Volunteer Accounts approvals box, CONCEPT-3) ----------------

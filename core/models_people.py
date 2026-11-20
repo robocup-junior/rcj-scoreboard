@@ -23,6 +23,7 @@ from django.db import models
 from django.db.models.functions import Lower
 from django.db.models.signals import m2m_changed
 from django.dispatch import receiver
+from django.utils.functional import cached_property
 from django_countries.fields import CountryField
 
 from core.audit import created_changes, log_bulk
@@ -125,6 +126,10 @@ class VolunteerEvent(models.Model):
 
     def __str__(self):
         return f"{self.name} ({self.year})"
+
+
+#: The ``role_name`` of a refereeing wish; its ``league`` is the league's name.
+REFEREE_WISH = "Referee"
 
 
 def validate_preferred_roles(value):
@@ -270,6 +275,18 @@ class Person(models.Model):
     application_note = models.TextField(
         blank=True, default="", max_length=1000, validators=[MaxLengthValidator(1000)]
     )
+    join_link = models.ForeignKey(
+        "core.JoinLink",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="people",
+        help_text="The join link they applied through, if any.",
+    )
+    wants_referee = models.BooleanField(
+        default=False,
+        help_text="They offered to referee: approving them also makes them a referee.",
+    )
     applied_at = models.DateTimeField(null=True, blank=True)
     decided_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -338,6 +355,49 @@ class Person(models.Model):
         super().clean()
         # Normalised here so the partial unique index can't be bypassed by case.
         self.email = (self.email or "").strip().lower()
+
+    @cached_property
+    def leagues_by_name(self) -> dict:
+        """The tournament's leagues by case-folded name (``share_leagues`` fills it for a list)."""
+        return {league.name.casefold(): league for league in self.tournament.leagues.all()}
+
+    def wish_leagues(self, role_name: str | None = None) -> list:
+        """The tournament's leagues their wishes name, best ranked first (only the wishes for
+        ``role_name`` if given). A league name that no longer exists is skipped."""
+        wishes = sorted(self.preferred_roles or [], key=lambda wish: wish["rank"])
+        names = [
+            wish["league"].strip().casefold()
+            for wish in wishes
+            if wish["league"] and (role_name is None or wish["role_name"] == role_name)
+        ]
+        if not names:
+            return []
+        found = (self.leagues_by_name.get(name) for name in names)
+        return list(dict.fromkeys(league for league in found if league is not None))
+
+    def set_referee_wishes(self, leagues) -> None:
+        """Make their Referee wishes ``leagues``, ranked in that order after their other wishes;
+        the caller saves."""
+        others = [
+            wish
+            for wish in sorted(self.preferred_roles or [], key=lambda wish: wish["rank"])
+            if wish["role_name"] != REFEREE_WISH
+        ]
+        refereeing = [
+            {"role_name": REFEREE_WISH, "league": league.name} for league in dict.fromkeys(leagues)
+        ]
+        self.preferred_roles = [
+            {**wish, "rank": rank} for rank, wish in enumerate([*others, *refereeing], start=1)
+        ]
+
+
+def share_leagues(people, tournament) -> list:
+    """``people`` as a list sharing one lookup of ``tournament``'s leagues for ``wish_leagues``."""
+    people = list(people)
+    by_name = {league.name.casefold(): league for league in tournament.leagues.all()}
+    for person in people:
+        person.leagues_by_name = by_name
+    return people
 
 
 def next_external_id(tournament) -> str:

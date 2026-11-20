@@ -9,7 +9,7 @@ from django.urls import reverse
 from core.default_roles import assignable_keys, chosen_role_keys, role_ticks
 from core.models import JoinLink, Person, StaffGrant
 from core.roles import ROLES
-from core.tests.factories import TournamentFactory, UserFactory, VolunteerRequestFactory
+from core.tests.factories import TournamentFactory, UserFactory, make_applicant
 from soccer.referee_link import link_referees
 from soccer.tests.factories import RefereeFactory
 
@@ -93,7 +93,7 @@ def test_a_committee_keeps_its_own_sports_non_committee_roles(tournament):
 
 @pytest.fixture
 def pending(tournament):
-    return VolunteerRequestFactory(tournament=tournament, user=UserFactory())
+    return make_applicant(tournament=tournament)
 
 
 def test_approval_pre_ticks_the_defaults_on_the_page(host_client, tournament, pending):
@@ -140,8 +140,8 @@ def test_committee_scope_counts_the_leagues_a_requester_can_referee(tournament):
     soccer = LeagueFactory(tournament=tournament, league_type="soccer")
     rescue_chair = _grant(tournament, UserFactory(), "rescue.committee")
     soccer_chair = _grant(tournament, UserFactory(), "soccer.committee")
-    req = VolunteerRequestFactory(tournament=tournament, referee=True)
-    req.can_leagues.set([soccer])  # ticked only "can referee": ``leagues`` stays empty
+    # Ticked only "can referee": still a refereeing wish for the league.
+    req = make_applicant(tournament=tournament, leagues=[soccer])
     assert _approve(_client(rescue_chair), req).status_code == 403
     assert _approve(_client(soccer_chair), req).status_code == 302
 
@@ -150,8 +150,7 @@ def test_the_dashboard_request_row_shows_the_leagues_they_can_referee(tournament
     from core.tests.factories import LeagueFactory
 
     league = LeagueFactory(tournament=tournament, abbrev="ZQ")
-    req = VolunteerRequestFactory(tournament=tournament, referee=True)
-    req.can_leagues.set([league])
+    make_applicant(tournament=tournament, leagues=[league])
     page = _client(_referee_user(tournament)).get(_url("dashboard", tournament)).content.decode()
     assert ">ZQ</code>" in page
 
@@ -219,7 +218,7 @@ def test_a_referee_cannot_approve_when_the_option_is_off(tournament, pending):
     response = _approve(_client(_referee_user(tournament)), pending)
     assert response.status_code == 403
     pending.refresh_from_db()
-    assert pending.status == "pending"
+    assert pending.status == "applied"
 
 
 def test_a_referee_of_another_tournament_cannot_approve(tournament, pending):
@@ -243,10 +242,10 @@ def test_a_referee_who_holds_a_role_can_pass_it_on(tournament, pending):
 
 def test_self_approval_is_still_refused(tournament):
     user = _referee_user(tournament)
-    own = VolunteerRequestFactory(tournament=tournament, user=user)
+    own = make_applicant(tournament=tournament, user=user)
     assert _approve(_client(user), own).status_code == 403
     own.refresh_from_db()
-    assert own.status == "pending"
+    assert own.status == "applied"
 
 
 def test_the_setting_is_on_volunteer_accounts(host_client, tournament):
@@ -433,13 +432,13 @@ def test_rescue_join_request_is_decidable_by_rescue_committee_only(client, tourn
         {"first_name": "Ava", "last_name": "Helper"},
     )
     assert response.status_code == 302
-    request = tournament.volunteer_requests.get(user=joiner)
-    assert not request.leagues.exists() and not request.can_leagues.exists()
+    request = tournament.people.get(user=joiner)
+    assert request.preferred_roles == []
     soccer_chair = _grant(tournament, UserFactory(), "soccer.committee")
     rescue_chair = _grant(tournament, UserFactory(), "rescue.committee")
     assert _approve(_client(soccer_chair), request).status_code == 403
     request.refresh_from_db()
-    assert request.status == "pending"
+    assert request.status == "applied"
     assert _approve(_client(rescue_chair), request).status_code == 302
     request.refresh_from_db()
     assert request.status == "approved"

@@ -57,16 +57,6 @@ class OrganizerRequestFactory(factory.django.DjangoModelFactory):
     timezone = "Europe/Berlin"
 
 
-class VolunteerRequestFactory(factory.django.DjangoModelFactory):
-    class Meta:
-        model = "core.VolunteerRequest"
-
-    tournament = factory.SubFactory(TournamentFactory)
-    user = factory.SubFactory(UserFactory)
-    first_name = "Ada"
-    last_name = factory.Sequence(lambda n: f"Volunteer{n}")
-
-
 class LeagueFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = "core.League"
@@ -177,6 +167,27 @@ class PersonFactory(factory.django.DjangoModelFactory):
             self.save(update_fields=["user"])
         for role in roles:
             StaffGrantFactory(user=self.user, tournament=self.tournament, role=role)
+
+
+def make_applicant(*, leagues=(), **fields):
+    """A waiting volunteer application: ``PersonFactory(status="applied")`` with an account (its
+    e-mail), offering to referee ``leagues`` (``Referee`` wishes in that order)."""
+    user = fields.pop("user", None) or UserFactory()
+    person = PersonFactory(
+        **{
+            "user": user,
+            "email": user.email,
+            "first_name": "Ada",
+            "status": "applied",
+            "wants_referee": True,
+            "applied_at": timezone.now(),
+            **fields,
+        }
+    )
+    if leagues:
+        person.set_referee_wishes(leagues)
+        person.save(update_fields=["preferred_roles"])
+    return person
 
 
 class VolunteerAssignmentFactory(factory.django.DjangoModelFactory):

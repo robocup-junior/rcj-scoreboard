@@ -142,9 +142,9 @@ def apply_host_choice(tournament, email: str, *, notify: bool, recorded_by, note
 def unactivated_referee_emails(tournament) -> list[str]:
     """Login emails of active referees with no account yet, who may be emailed (D-W2b-1).
 
-    Never a disabled referee, nor one whose volunteer request was rejected.
+    Never a disabled referee, nor one whose volunteer application was declined.
     """
-    from core.models import VolunteerRequest
+    from core.models_people import Person
     from soccer.models import Referee
 
     emails = (
@@ -154,8 +154,8 @@ def unactivated_referee_emails(tournament) -> list[str]:
     )
     rejected = {
         e.lower()
-        for e in VolunteerRequest.objects.filter(
-            tournament=tournament, status=VolunteerRequest.Status.DENIED
+        for e in Person.objects.filter(
+            tournament=tournament, status=Person.Status.DECLINED, user__isnull=False
         ).values_list("user__email", flat=True)
     }
     return sorted({e.lower() for e in emails} - rejected)

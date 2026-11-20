@@ -235,7 +235,6 @@ def test_nothing_personal_or_recorded_is_copied(source):
     assert not target.people.exists()
     assert not target.staff_grants.exists()
     assert not target.memberships.exists()
-    assert not target.volunteer_requests.exists()
     assert not target.leagues.filter(stages__matches__isnull=False).exists()
     # The source is untouched.
     assert source.leagues.count() == 2 and source.referees.count() == 1

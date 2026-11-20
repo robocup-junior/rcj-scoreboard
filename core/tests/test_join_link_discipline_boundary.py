@@ -5,7 +5,7 @@ from django.core.cache import cache
 from django.urls import reverse
 
 from core.join_links import discipline_label, discipline_role_keys
-from core.models import JoinLink, StaffGrant, VolunteerRequest
+from core.models import JoinLink, StaffGrant
 from core.models_people import Person
 from core.tests.factories import (
     LeagueFactory,
@@ -62,7 +62,7 @@ def test_non_soccer_helper_can_submit_their_name_without_referee_selection(clien
         {"first_name": "Ava", "last_name": "Helper"},
     )
     assert response.status_code == 302
-    assert VolunteerRequest.objects.filter(tournament=tournament, user=user).exists()
+    assert Person.objects.filter(tournament=tournament, user=user).exists()
     assert not Referee.objects.filter(tournament=tournament, user=user).exists()
 
 
@@ -80,9 +80,9 @@ def test_following_rendered_join_form_preserves_discipline_through_approval(
         url, {"first_name": "Ava", "last_name": "Helper", "wanted_leagues": [league.pk]}
     )
     assert response.status_code == 302
-    request = VolunteerRequest.objects.get(tournament=tournament, user=user)
+    request = Person.objects.get(tournament=tournament, user=user)
     if not link.approves_at_once:
-        assert request.status == VolunteerRequest.Status.PENDING
+        assert request.status == Person.Status.APPLIED
         assert not Referee.objects.filter(tournament=tournament, user=user).exists()
         client.force_login(host)
         response = client.post(
@@ -106,9 +106,9 @@ def test_following_rendered_join_form_preserves_discipline_through_approval(
         discipline == "soccer"
     )
     request.refresh_from_db()
-    assert request.referee == (discipline == "soccer")
+    assert request.wants_referee == (discipline == "soccer")
     if discipline != "soccer":
-        assert not request.leagues.exists() and not request.can_leagues.exists()
+        assert request.preferred_roles == []
     if discipline == "soccer":
         referee = Referee.objects.get(tournament=tournament, user=user)
         assert list(referee.league_eligibilities.values_list("league_id", flat=True)) == [league.pk]
@@ -139,8 +139,16 @@ def test_non_soccer_join_records_discipline_through_approval(client, discipline,
         reverse("core:join_code", args=[link.code]), {"first_name": "Ava", "last_name": "Helper"}
     )
     assert response.status_code == 302
-    request = VolunteerRequest.objects.get(tournament=tournament, user=user)
-    if not link.approves_at_once:
+    request = Person.objects.get(tournament=tournament, user=user)
+    if existing and not link.approves_at_once:
+        # Already a volunteer: nothing waits; the link's sport applies, its roles do not.
+        assert response["Location"] == reverse(
+            "tournament:dashboard", kwargs={"slug": tournament.slug}
+        )
+        assert request.status == Person.Status.APPROVED and request.join_link == link
+        assert not StaffGrant.objects.filter(tournament=tournament, user=user).exists()
+        assert "already a volunteer" in client.get(response["Location"]).content.decode()
+    elif not link.approves_at_once:
         client.force_login(host)
         assert (
             client.post(
@@ -179,8 +187,8 @@ def test_renamed_seeded_onstage_link_remains_onstage(client):
         ).status_code
         == 302
     )
-    assert not VolunteerRequest.objects.get(tournament=tournament, user=user).referee
-    request = VolunteerRequest.objects.get(tournament=tournament, user=user)
+    assert not Person.objects.get(tournament=tournament, user=user).wants_referee
+    request = Person.objects.get(tournament=tournament, user=user)
     client.force_login(host)
     assert (
         client.post(

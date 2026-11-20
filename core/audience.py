@@ -247,7 +247,9 @@ class Directory:
 
         return {
             pk: {"name": f"{first} {last}".strip(), "user_id": user_id, "email": email.lower()}
-            for pk, first, last, user_id, email in Person.objects.filter(tournament=self.tournament)
+            for pk, first, last, user_id, email in Person.objects.filter(
+                tournament=self.tournament, status=Person.Status.APPROVED
+            )
             .order_by("last_name", "first_name", "pk")
             .values_list("pk", "first_name", "last_name", "user_id", "email")
         }

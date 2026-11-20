@@ -10,7 +10,7 @@
 
 {% block tournament_content %}
 <div style="max-width:720px">
-  <h2 class="h4 mb-3">Volunteer{% if not volunteer_request or volunteer_request.referee %} as a referee{% endif %}</h2>
+  <h2 class="h4 mb-3">Volunteer{% if not volunteer_request or volunteer_request.wants_referee %} as a referee{% endif %}</h2>
 
   {% if rate_limited %}
     <p>
@@ -32,32 +32,32 @@
           <p>
             The organizers approved your request on
             {{ volunteer_request.decided_at|date:"Y-m-d" }}.
-            {% if volunteer_request.referee %}You are on the
+            {% if volunteer_request.wants_referee %}You are on the
             referee list of {{ tournament.name }}.{% else %}You are now a volunteer at {{ tournament.name }}.{% endif %}
           </p>
-          {% if volunteer_request.referee %}
+          {% if volunteer_request.wants_referee %}
           <a class="btn btn-primary" href="{% url 'tournament:my_matches' slug=tournament.slug %}">My matches →</a>
           {% else %}
           <a class="btn btn-primary" href="{% url 'tournament:dashboard' slug=tournament.slug %}">Tournament overview →</a>
           {% endif %}
         {% else %}
           <p class="mb-2">
-            Sent {{ volunteer_request.created_at|date:"Y-m-d H:i" }}. The organizers
+            Sent {{ volunteer_request.applied_at|date:"Y-m-d H:i" }}. The organizers
             have not decided yet. You will get an email at
             <strong>{{ request.user.email }}</strong> once they do.
           </p>
           <dl class="kv mb-0">
             <dt>Name</dt>
             <dd>{{ volunteer_request.full_name }}</dd>
-            {% with leagues=volunteer_request.leagues.all %}
+            {% with leagues=volunteer_request.wish_leagues %}
               {% if leagues %}
                 <dt>Preferred leagues</dt>
                 <dd>{% for league in leagues %}<code>{{ league.abbrev }}</code>{% if not forloop.last %} {% endif %}{% endfor %}</dd>
               {% endif %}
             {% endwith %}
-            {% if volunteer_request.note %}
+            {% if volunteer_request.application_note %}
               <dt>Note</dt>
-              <dd class="desc">{{ volunteer_request.note|linebreaksbr }}</dd>
+              <dd class="desc">{{ volunteer_request.application_note|linebreaksbr }}</dd>
             {% endif %}
           </dl>
         {% endif %}
@@ -69,7 +69,7 @@
       {% timezone tournament.timezone %}
       <div class="alert alert-warning" role="status">
         The organizers declined your request of
-        {{ denied_request.created_at|date:"Y-m-d" }}.
+        {{ denied_request.applied_at|date:"Y-m-d" }}.
         {% if form %}You can send a new one.{% endif %}
       </div>
       {% endtimezone %}

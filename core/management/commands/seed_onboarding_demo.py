@@ -22,8 +22,8 @@ from core.models import (
     Tournament,
     TournamentMembership,
     User,
-    VolunteerRequest,
 )
+from core.models_people import Person
 from core.regions import region_for_country
 from soccer.models import Referee, RefereeLeagueEligibility
 from soccer.models.referee import fill_availability_from_time_window
@@ -186,20 +186,24 @@ class Command(BaseCommand):
 
         self.join_link = JoinLink.create_for(a, label="Referees")
 
-        def volunteer(email, chosen, note, status=VolunteerRequest.Status.PENDING):
+        def volunteer(email, chosen, note, status=Person.Status.APPLIED):
             u = users[email]
-            decided = status != VolunteerRequest.Status.PENDING
-            req = VolunteerRequest.objects.create(
+            decided = status != Person.Status.APPLIED
+            person = Person(
                 tournament=a,
                 user=u,
                 first_name=u.first_name,
                 last_name=u.last_name,
-                note=note,
+                email=u.email,
+                application_note=note,
+                wants_referee=True,
                 status=status,
+                applied_at=timezone.now(),
                 decided_by=host if decided else None,
                 decided_at=timezone.now() if decided else None,
             )
-            req.leagues.set(chosen)
+            person.set_referee_wishes(chosen)
+            person.save()
 
         volunteer("vol1@example.com", [open_], "Refereed Soccer Open at the 2025 Portuguese Open.")
         volunteer(
@@ -211,7 +215,7 @@ class Command(BaseCommand):
             "vol3@example.com",
             [lw],
             "Can only help on the last afternoon.",
-            VolunteerRequest.Status.DENIED,
+            Person.Status.DECLINED,
         )
 
         # Tournament B: freshly created, nothing set up yet.

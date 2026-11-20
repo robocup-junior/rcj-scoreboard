@@ -28,8 +28,8 @@ from core.models import (
     StaffGrant,
     TodoDismissal,
     TournamentMembership,
-    VolunteerRequest,
 )
+from core.models_people import Person, share_leagues
 from core.nav import safe_next_url
 from core.roles import CAP_LABELS, REVIEWER_ROLES, ROLES, SPORTS_ORDERED, Cap, Role
 from core.scopes import grantable_roles
@@ -260,7 +260,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
             "join_links": links,
             "volunteer_link": volunteer_link(self.request, tournament),
             "tournament": tournament,
-            "pending_requests": tournament.volunteer_requests.filter(status="pending").count(),
+            "pending_requests": tournament.people.filter(status=Person.Status.APPLIED).count(),
         }
 
     def _waiting_requests(self):
@@ -271,11 +271,13 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
             self.request.user,
             self.tournament,
             self.staff,
-            self.tournament.volunteer_requests.filter(status=VolunteerRequest.Status.PENDING)
-            .annotate(already_referee=already_referee)
-            .select_related("user", "join_link")
-            .prefetch_related("leagues", "can_leagues")
-            .order_by("created_at", "id"),
+            share_leagues(
+                self.tournament.people.filter(status=Person.Status.APPLIED)
+                .annotate(already_referee=already_referee)
+                .select_related("user", "join_link")
+                .order_by("applied_at", "id"),
+                self.tournament,
+            ),
         )
 
     # -- writes ---------------------------------------------------------

@@ -55,8 +55,8 @@ from core.tests.factories import (
     TeamFactory,
     TournamentFactory,
     VolunteerEventFactory,
-    VolunteerRequestFactory,
     VolunteerRoleFactory,
+    make_applicant,
 )
 from documents.models import SubmissionImage
 from documents.tests.factories import (
@@ -1083,7 +1083,7 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         volunteer=PersonFactory(tournament=tournament),
         volunteer_role=VolunteerRoleFactory(tournament=tournament),
         volunteer_event=VolunteerEventFactory(tournament=tournament),
-        volunteer_request=VolunteerRequestFactory(tournament=tournament),
+        volunteer_request=make_applicant(tournament=tournament),
         export_link={
             SOCCER: get_or_create_link(tournament, "league", league=so)[0],
             RESCUE: get_or_create_link(tournament, "league", league=rl)[0],

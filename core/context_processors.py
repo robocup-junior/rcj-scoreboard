@@ -23,8 +23,8 @@ from core.models import (
     Tournament,
     TournamentMembership,
     UserPreference,
-    VolunteerRequest,
 )
+from core.models_people import Person
 from core.nav_sections import SHARED_NAMESPACES, resolve_section
 from core.roles import Cap
 from core.scopes import is_linked_referee, staff_snapshot, tournaments_visible_to
@@ -217,9 +217,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
         "nav_is_host": snapshot.everything,
         "nav_is_staff": snapshot.has_role,
         "nav_request_count": (
-            VolunteerRequest.objects.filter(
-                tournament__slug=slug, status=VolunteerRequest.Status.PENDING
-            ).count()
+            Person.objects.filter(tournament__slug=slug, status=Person.Status.APPLIED).count()
             if Cap.STAFF_GRANT in snapshot.caps()
             else 0
         ),

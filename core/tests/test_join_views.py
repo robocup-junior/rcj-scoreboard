@@ -12,13 +12,15 @@ from django.core.cache import cache
 from django.db import IntegrityError
 from django.urls import reverse
 
-from core.models import JoinLink, PendingToast, StaffGrant, TournamentMembership, VolunteerRequest
+from core.models import JoinLink, PendingToast, StaffGrant, TournamentMembership
+from core.models_people import Person
 from core.tests.factories import (
     LeagueFactory,
     TeamFactory,
     TournamentFactory,
     TournamentMembershipFactory,
     UserFactory,
+    make_applicant,
 )
 from core.views import join as join_views
 from core.views.join import JoinView
@@ -497,8 +499,8 @@ class TestJoinThroughALink:
         assert response["Location"] == _join_url(request_code)
         assert not Referee.objects.filter(user=joiner).exists()
         assert not StaffGrant.objects.filter(user=joiner).exists()
-        req = VolunteerRequest.objects.get(user=joiner)
-        assert req.status == VolunteerRequest.Status.PENDING
+        req = Person.objects.get(user=joiner)
+        assert req.status == Person.Status.APPLIED
         assert req.join_link.label == "Helpers Saturday"
         assert [t.recipient for t in PendingToast.objects.all()] == [host]
         page = client.get(_join_url(request_code))
@@ -509,7 +511,7 @@ class TestJoinThroughALink:
     ):
         client.post(_join_url(request_code), {"first_name": "G", "last_name": "H"})
         client.post(_join_url(request_code), {"first_name": "G", "last_name": "H"})
-        assert VolunteerRequest.objects.filter(user=joiner).count() == 1
+        assert Person.objects.filter(user=joiner).count() == 1
 
     def test_the_form_says_a_request_is_sent(self, client, joiner, tournament, request_code):
         html = client.get(_join_url(request_code)).content.decode()
@@ -522,7 +524,7 @@ class TestJoinThroughALink:
         link.role_keys = ["soccer.scorekeeper"]
         link.save()
         joiner = UserFactory()
-        req = VolunteerRequest.objects.create(
+        req = make_applicant(
             tournament=tournament, user=joiner, first_name="G", last_name="H", join_link=link
         )
         host = client_for("host")
@@ -556,7 +558,7 @@ class TestJoinThroughALink:
         link.role_keys = ["soccer.scorekeeper", "rescue.judge"]
         link.save()
         joiner = UserFactory()
-        req = VolunteerRequest.objects.create(
+        req = make_applicant(
             tournament=tournament, user=joiner, first_name="G", last_name="H", join_link=link
         )
         client_for("referee").post(
@@ -567,7 +569,7 @@ class TestJoinThroughALink:
             {"action": "approve"},
         )
         req.refresh_from_db()
-        assert req.status == VolunteerRequest.Status.APPROVED
+        assert req.status == Person.Status.APPROVED
         assert not StaffGrant.objects.filter(
             user=joiner, tournament=tournament, role__in=["soccer.scorekeeper", "rescue.judge"]
         ).exists()
@@ -596,8 +598,8 @@ class TestAutoApproveLink:
         assert Referee.objects.filter(tournament=tournament, user=joiner).exists()
         grant = StaffGrant.objects.get(user=joiner, tournament=tournament)
         assert grant.role == "soccer.scorekeeper"
-        req = VolunteerRequest.objects.get(user=joiner)
-        assert req.status == VolunteerRequest.Status.APPROVED and req.join_link == link
+        req = Person.objects.get(user=joiner)
+        assert req.status == Person.Status.APPROVED and req.join_link == link
 
     def test_form_reflects_effective_auto_approval(self, client, joiner, tournament):
         assert JoinLink.create_for(tournament).auto_approve is False
@@ -631,18 +633,18 @@ class TestCanVersusWant:
         }
         assert rows == {"AA": False, "BB": True, "CC": True}
 
-    def test_a_request_keeps_both_lists_and_approval_applies_them(
+    def test_a_request_ranks_wanted_leagues_first_and_approval_wants_them_all(
         self, client, client_for, joiner, tournament, request_code
     ):
+        """A waiting application keeps only ranked wishes, so approval wants every league."""
         a = LeagueFactory(tournament=tournament, abbrev="AA")
         b = LeagueFactory(tournament=tournament, abbrev="BB")
         client.post(
             _join_url(request_code),
             {"first_name": "G", "last_name": "H", "leagues": [a.pk], "wanted_leagues": [b.pk]},
         )
-        req = VolunteerRequest.objects.get(user=joiner)
-        assert [lg.abbrev for lg in req.leagues.all()] == ["BB"]
-        assert [lg.abbrev for lg in req.can_leagues.all()] == ["AA"]
+        req = Person.objects.get(user=joiner)
+        assert [lg.abbrev for lg in req.wish_leagues()] == ["BB", "AA"]
         client_for("host").post(
             reverse(
                 "tournament:volunteer_request_decide",
@@ -654,7 +656,7 @@ class TestCanVersusWant:
             e.league.abbrev: e.wants
             for e in Referee.objects.get(user=joiner).league_eligibilities.all()
         }
-        assert rows == {"AA": False, "BB": True}
+        assert rows == {"AA": True, "BB": True}
 
     def test_ticking_only_want_is_accepted(self, client, joiner, tournament, code):
         b = LeagueFactory(tournament=tournament, abbrev="BB")

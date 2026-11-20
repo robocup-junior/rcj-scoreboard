@@ -8,8 +8,9 @@ import pytest
 from django.urls import reverse
 
 from core.join_links import ensure_default_join_links
-from core.models import JoinLink, VolunteerRequest
-from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
+from core.models import JoinLink
+from core.models_people import Person
+from core.tests.factories import LeagueFactory, TeamFactory, UserFactory, make_applicant
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
@@ -85,9 +86,7 @@ def test_sidebar_team_count_includes_every_league(client_for, public_t):
 
 def test_requests_are_decided_on_volunteer_accounts_with_a_count(client_for, public_t):
     asker = UserFactory()
-    VolunteerRequest.objects.create(
-        tournament=public_t, user=asker, first_name="Mia", last_name="Kowalski"
-    )
+    make_applicant(tournament=public_t, user=asker, first_name="Mia", last_name="Kowalski")
     host = client_for("host")
     accounts = host.get(reverse("tournament:staff_roles", kwargs={"slug": public_t.slug}))
     body = accounts.content.decode()
@@ -96,7 +95,7 @@ def test_requests_are_decided_on_volunteer_accounts_with_a_count(client_for, pub
     referees = host.get(reverse("tournament:referee_list", kwargs={"slug": public_t.slug}))
     assert "Mia Kowalski" not in referees.content.decode()
     assert "awaiting your review" not in _dash(host, public_t)
-    req = VolunteerRequest.objects.get()
+    req = Person.objects.get()
     decide = reverse(
         "tournament:volunteer_request_decide", kwargs={"slug": public_t.slug, "pk": req.pk}
     )
@@ -104,7 +103,7 @@ def test_requests_are_decided_on_volunteer_accounts_with_a_count(client_for, pub
     assert response.status_code == 302
     assert response.url == reverse("tournament:staff_roles", kwargs={"slug": public_t.slug})
     req.refresh_from_db()
-    assert req.status == "denied"
+    assert req.status == "declined"
     assert (
         'title="Waiting for approval (1)"'
         not in host.get(
@@ -224,7 +223,7 @@ def test_a_caller_with_a_role_is_sent_back_from_the_request_page(client_for, pub
     assert got.status_code == 302 and got["Location"] == dashboard
     # The form posts the same way: no request row appears.
     assert client.post(url, {"first_name": "A", "last_name": "B"}).status_code == 302
-    assert not VolunteerRequest.objects.filter(tournament=public_t).exists()
+    assert not Person.objects.filter(tournament=public_t).exists()
 
 
 def test_a_caller_without_a_role_still_sees_the_request_form(client_for, public_t):

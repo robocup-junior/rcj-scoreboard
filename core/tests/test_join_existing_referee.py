@@ -4,7 +4,7 @@ import pytest
 from django.core.cache import cache
 from django.urls import reverse
 
-from core.models import StaffGrant, VolunteerRequest
+from core.models import StaffGrant
 from core.models_people import Person
 from core.tests.test_join_link_discipline_boundary import setup_link
 from soccer.models import Referee
@@ -28,7 +28,7 @@ def test_existing_referee_can_join_rescue(client, auto):
     url = reverse("core:join_code", args=[link.code])
     assert client.get(url).status_code == 200
     assert client.post(url, {"first_name": "Ava", "last_name": "Helper"}).status_code == 302
-    request = VolunteerRequest.objects.get(tournament=tournament, user=user)
+    request = Person.objects.get(tournament=tournament, user=user)
     if not auto:
         client.force_login(host)
         decision = reverse(
@@ -51,7 +51,7 @@ def test_existing_referee_still_redirects_from_soccer_link(client):
     assert response["Location"] == reverse(
         "tournament:my_matches", kwargs={"slug": tournament.slug}
     )
-    assert not VolunteerRequest.objects.filter(tournament=tournament, user=user).exists()
+    assert not Person.objects.filter(tournament=tournament, user=user).exists()
 
 
 def test_denying_existing_referees_rescue_request_notifies_them(client):
@@ -70,8 +70,8 @@ def test_denying_existing_referees_rescue_request_notifies_them(client):
         ).status_code
         == 302
     )
-    request = VolunteerRequest.objects.get(tournament=tournament, user=user)
-    assert not request.referee
+    request = Person.objects.get(tournament=tournament, user=user)
+    assert not request.wants_referee
     client.force_login(host)
     response = client.get(reverse("tournament:staff_roles", kwargs={"slug": tournament.slug}))
     page = response.content
@@ -84,7 +84,7 @@ def test_denying_existing_referees_rescue_request_notifies_them(client):
         follow=True,
     )
     request.refresh_from_db()
-    assert request.status == "denied"
+    assert request.status == "declined"
     assert Referee.objects.filter(pk=referee.pk).exists()
     assert PendingToast.objects.filter(recipient=user, level="warning").exists()
     assert any(
@@ -107,7 +107,7 @@ def test_denial_email_for_referees_nonref_request_has_usable_retry(client, activ
     Referee.objects.create(tournament=tournament, user=user, first_name="Ava", last_name="Helper")
     join_url = reverse("core:join_code", args=[link.code])
     assert client.post(join_url, {"first_name": "Ava", "last_name": "Helper"}).status_code == 302
-    request = VolunteerRequest.objects.get(tournament=tournament, user=user)
+    request = Person.objects.get(tournament=tournament, user=user)
     if not active:
         link.active = False
         link.save(update_fields=["active"])
@@ -136,4 +136,4 @@ def test_denial_email_for_referees_nonref_request_has_usable_retry(client, activ
         assert (
             client.post(join_url, {"first_name": "Ava", "last_name": "Helper"}).status_code == 302
         )
-        assert tournament.volunteer_requests.filter(user=user, status="pending").exists()
+        assert tournament.people.filter(user=user, status="applied").exists()

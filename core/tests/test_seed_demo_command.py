@@ -3,7 +3,8 @@ from io import StringIO
 import pytest
 from django.core.management import CommandError, call_command
 
-from core.models import OrganizerRequest, Tournament, User, VolunteerRequest
+from core.models import OrganizerRequest, Tournament, User
+from core.models_people import Person
 from soccer.models import Referee, RefereeAvailability
 
 pytestmark = pytest.mark.django_db
@@ -33,7 +34,7 @@ def test_seeds_every_flow(settings):
     assert a.fields.count() == 4
     assert Referee.objects.filter(tournament=a).count() == 4
     assert RefereeAvailability.objects.filter(referee__tournament=a).exists()
-    assert a.volunteer_requests.filter(status=VolunteerRequest.Status.PENDING).count() == 2
+    assert a.people.filter(status=Person.Status.APPLIED).count() == 2
     assert Referee.objects.filter(tournament=a, user__email="ref@example.com").exists()
     assert Tournament.objects.get(slug="setup-in-progress-cup").leagues.count() == 0
     assert OrganizerRequest.objects.filter(status="pending").count() == 1

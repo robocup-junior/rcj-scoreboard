@@ -11,7 +11,7 @@
         <tr>
           <th scope="col">Name</th>
           <th scope="col">Email</th>
-          <th scope="col">Leagues <span class="muted">(wants, can)</span></th>
+          <th scope="col">Leagues <span class="muted">(best first)</span></th>
           <th scope="col">Note</th>
           <th scope="col">Sent</th>
           <th scope="col" class="text-end">Decision</th>
@@ -27,11 +27,11 @@
             </td>
             <td data-label="Email">{{ req.user.email }}</td>
             <td data-label="Preferred leagues">
-              {% for league in req.leagues.all %}<code title="wants">{{ league.abbrev }}</code> {% endfor %}{% for league in req.can_leagues.all %}<code class="text-muted" title="can, does not especially want">{{ league.abbrev }}</code> {% endfor %}{% if not req.leagues.all and not req.can_leagues.all %}<span class="text-muted">—</span>{% endif %}
+              {% for league in req.wish_leagues %}<code>{{ league.abbrev }}</code> {% empty %}<span class="text-muted">—</span>{% endfor %}
               {% if req.join_link %}<div><small class="text-muted">via {{ req.join_link.label }}</small></div>{% endif %}
             </td>
-            <td data-label="Note">{% if req.note %}{{ req.note|linebreaksbr }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
-            <td data-label="Sent" class="mono">{% timezone tournament.timezone %}{{ req.created_at|date:"Y-m-d H:i" }}{% endtimezone %}</td>
+            <td data-label="Note">{% if req.application_note %}{{ req.application_note|linebreaksbr }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
+            <td data-label="Sent" class="mono">{% timezone tournament.timezone %}{{ req.applied_at|date:"Y-m-d H:i" }}{% endtimezone %}</td>
             <td class="text-end stack-actions" data-label="">
               <span class="row-actions">
                 <form method="post" action="{{ decide_action }}" class="d-inline">
@@ -43,7 +43,7 @@
                   <button type="submit" name="action" value="approve" class="btn btn-sm btn-primary">Approve</button>
                 </form>
                 <form method="post" action="{{ decide_action }}" class="d-inline"
-                      data-confirm-label="{% if req.referee and req.already_referee %}Close the request{% else %}Decline the request{% endif %}" data-confirm="{% if req.referee and req.already_referee %}Close the request from {{ req.full_name }}? They stay a referee and are not notified.{% else %}Decline the request from {{ req.full_name }}? They get an email and can ask again later.{% endif %}">
+                      data-confirm-label="{% if req.wants_referee and req.already_referee %}Close the request{% else %}Decline the request{% endif %}" data-confirm="{% if req.wants_referee and req.already_referee %}Close the request from {{ req.full_name }}? They stay a referee and are not notified.{% else %}Decline the request from {{ req.full_name }}? They get an email and can ask again later.{% endif %}">
                   {% csrf_token %}
                   <button type="submit" name="action" value="deny" class="btn btn-sm btn-outline-danger">Decline</button>
                 </form>
