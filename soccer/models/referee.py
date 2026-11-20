@@ -37,7 +37,8 @@ class Referee(models.Model):
     tournament = models.ForeignKey(
         "core.Tournament", on_delete=models.CASCADE, related_name="referees"
     )
-    person = models.OneToOneField("core.Person", on_delete=models.PROTECT, related_name="referee")
+    # RESTRICT, not PROTECT: deleting the person alone is refused, a tournament delete sweeps both.
+    person = models.OneToOneField("core.Person", on_delete=models.RESTRICT, related_name="referee")
     active = models.BooleanField(default=True)
     experience_level = models.DecimalField(
         max_digits=3,

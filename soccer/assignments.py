@@ -186,7 +186,10 @@ def ensure_user_assigned(match, user, *, actor=None):
     if user is None or not user.is_authenticated:
         return None
     referee = Referee.objects.filter(
-        person__user=user, tournament_id=match.stage.league.tournament_id, active=True
+        person__user=user,
+        person__status="approved",
+        tournament_id=match.stage.league.tournament_id,
+        active=True,
     ).first()
     if referee is None or MatchReferee.objects.filter(match=match, referee=referee).exists():
         return None

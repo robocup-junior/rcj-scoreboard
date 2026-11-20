@@ -50,7 +50,7 @@ def decider_kind(user, tournament, staff, applicant) -> str | None:
         return PEER
     if (
         tournament.referees_may_decide_requests
-        and tournament.referees.filter(person__user=user).exists()
+        and tournament.referees.filter(person__user=user, person__status="approved").exists()
     ):
         return PEER
     return None

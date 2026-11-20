@@ -357,7 +357,9 @@ class MyMatchesCalendarView(TournamentLockedPostMixin, LoginRequiredVisibleMixin
 
     @cached_property
     def referee(self):
-        return self.tournament.referees.filter(person__user=self.request.user).first()
+        return self.tournament.referees.filter(
+            person__user=self.request.user, person__status="approved"
+        ).first()
 
     def has_required_role(self, user, tournament) -> bool:
         # Before the archive lock: a non-referee gets the 404, only a referee the 423.

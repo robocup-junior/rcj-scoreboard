@@ -224,7 +224,9 @@ class MyNotificationsView(TournamentLockedPostMixin, LoginRequiredVisibleMixin, 
     def has_required_role(self, user, tournament) -> bool:
         return (
             linked_teams(user).filter(league__tournament=tournament).exists()
-            or tournament.referees.filter(person__user=user, active=True).exists()
+            or tournament.referees.filter(
+                person__user=user, person__status="approved", active=True
+            ).exists()
             or has_extra_role(user, tournament)
         )
 

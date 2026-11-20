@@ -191,7 +191,7 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
         person = self.instance.person if self.instance.person_id else None
         self.email_before = ""
         if person is not None:
-            self.email_before = person.user.email.lower() if person.user_id else person.email
+            self.email_before = (person.user.email if person.user_id else person.email).lower()
             self.initial.update(
                 first_name=person.first_name, last_name=person.last_name, notes=person.notes
             )

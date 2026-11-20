@@ -306,7 +306,9 @@ class MyMatchesView(_ScheduleMixin, LoginRequiredVisibleMixin, TemplateView):
     title_prefix = "My matches — "
 
     def get_referee(self):
-        referee = self.tournament.referees.filter(person__user=self.request.user).first()
+        referee = self.tournament.referees.filter(
+            person__user=self.request.user, person__status="approved"
+        ).first()
         if referee is None:
             raise Http404("You are not a referee in this tournament.")
         return referee

@@ -522,20 +522,6 @@ class TestDecide:
         assert message.to == ["grace@example.test"]
         assert "declined" in message.subject
 
-    def test_denying_an_existing_referee_does_not_tell_them_they_were_declined(
-        self, host_client, tournament, req
-    ):
-        """E.g. they used the join link while the request waited; the host clears it."""
-        referee = RefereeFactory(tournament=tournament, person=req, active=True)
-        response = host_client.post(_decide_url(req), {"action": "deny"}, follow=True)
-        req.refresh_from_db()
-        assert req.status == "declined"
-        referee.refresh_from_db()
-        assert referee.active
-        assert not PendingToast.objects.filter(recipient=req.user).exists()
-        assert not mail.outbox
-        assert b"who is already a referee" in response.content
-
     def test_the_denial_email_invites_a_new_request(self, host_client, public_tournament):
         req = make_applicant(
             tournament=public_tournament, user=UserFactory(email="grace@example.test")

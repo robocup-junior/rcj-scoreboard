@@ -17,7 +17,7 @@ class Migration(migrations.Migration):
             name="person",
             field=models.OneToOneField(
                 null=True,
-                on_delete=django.db.models.deletion.PROTECT,
+                on_delete=django.db.models.deletion.RESTRICT,
                 related_name="referee",
                 to="core.person",
             ),
