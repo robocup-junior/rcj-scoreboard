@@ -206,8 +206,7 @@ def test_a_bad_time_then_multiple_times_still_saves(host_page, smoke):
     page.get_by_role("button", name="Add Lunch").click()
     page.get_by_role("button", name="+ search or pick to add").click()
     page.get_by_label("Everyone in the tournament").check()
-    page.wait_for_timeout(500)  # each change places again 400 ms later
-    page.wait_for_load_state("networkidle")
+    # A placement still on its way is dropped once the time is wrong: no wait needed.
     page.locator("[data-item-to]").fill("")
     expect(page.locator("[data-when-error]")).to_have_text("Give a day, a From and a To.")
     page.get_by_label("Multiple times").check()
@@ -235,6 +234,7 @@ def test_one_team_slot_dragged_to_another_room_stays_there(host_page, smoke):
     planned = json.loads(page.locator('[name="items_json"]').input_value())[0]
     assert planned["tables"] == [main.pk]
 
+    page.clock.install()  # from here on the page's timers run only when the test says so
     mini = page.locator(".cal2-mini")
     moving = mini.locator(".cal2-prop")
     moving.scroll_into_view_if_needed()
@@ -249,7 +249,7 @@ def test_one_team_slot_dragged_to_another_room_stays_there(host_page, smoke):
     want = f'"start":"{start:%Y-%m-%dT%H:%M}"'
     out = page.locator('[name="items_json"]')
     expect(out).to_have_value(re.compile(re.escape(want)))
-    page.wait_for_timeout(600)  # a re-plan would come 400 ms after the change
+    page.clock.run_for(1000)  # a re-plan the drag scheduled (400 ms later) would run now
     page.wait_for_load_state("networkidle")
     items = json.loads(out.input_value())
     assert len(items) == 1

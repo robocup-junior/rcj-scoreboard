@@ -55,11 +55,14 @@ def test_layout_a_toolbar_groups_cards_and_selection(host_page, smoke):
     expect(card.locator(".cal2-q")).to_have_text("?")
     expect(card).to_have_class(re.compile(r"\bshort\b"))
 
-    # The selection's actions appear only once something is selected.
+    # The selection's actions appear only once something is selected, and appearing moves
+    # nothing: a double click on an item hits the same item twice.
     selbar = page.locator("[data-selbar]")
     expect(selbar).to_be_hidden()
+    before = card.bounding_box()["y"]
     card.click()
     expect(selbar).to_be_visible()
     expect(page.locator("[data-sel-count]")).to_have_text("1 selected")
+    assert card.bounding_box()["y"] == before
     page.locator("[data-sel-clear]").click()
     expect(selbar).to_be_hidden()

@@ -139,6 +139,8 @@
     if (id != null && id === was) return; // its own header: the card stays as it is
     if (!(await mayLeave())) { if (cal()) cal().selectColumn(was); return; }
     if (id == null) { if (shown) { shown = false; card.hidden = true; } return; }
+    // A press while the question was open re-picked a column: the calendar follows the card.
+    if (cal()) cal().selectColumn(id);
     if (LOC[id]) open(LOC[id]);
   });
   app.addEventListener('rcj-calendar-reload', (e) => { // painted times: the note no longer says where they come from

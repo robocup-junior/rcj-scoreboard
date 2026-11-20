@@ -158,7 +158,12 @@
 .cal2-pubmenu > button:hover, .cal2-pubmenu > a:hover, .cal2-pubmenu > :focus-visible { background: var(--surface-2); }
 .cal2-pubmenu > button:disabled { color: var(--ink-2); opacity: .6; }
 .cal2-shiftwarn { flex-basis: 100%; margin: 0; padding-left: 1.1rem; max-height: 6.5rem; overflow: auto; }
-.cal2-selbar.cal2-idle { display: none; } /* nothing selected: no empty band; the bar pushes the grid down when it appears */
+/* The selection bar comes after the grid and the list, so appearing moves nothing the user is
+   clicking (a double click on an item stays on it); it sticks to the bottom of the window while
+   the page runs on below. Nothing selected: no band at all. */
+.cal2-selbar { position: sticky; bottom: 0; z-index: 20; margin-top: .5rem; padding: .4rem .6rem; background: var(--surface); border: 1px solid var(--line-2); border-radius: 8px; box-shadow: 0 -4px 14px rgba(0,0,0,.08); }
+.cal2-selbar.cal2-idle { display: none; }
+.cal2-selbar .cal2-pubmenu { top: auto; bottom: calc(100% + 4px); } /* the bar sits low: its menu opens upwards */
 .cal2-badge { display: inline-block; min-width: 1.4em; padding: .1em .45em; border-radius: 99px; background: var(--ink); color: var(--surface); font-size: .78em; font-weight: 700; line-height: 1.3; text-align: center; }
 .btn-primary .cal2-badge { background: #fff; color: var(--bs-primary, #6b0f1a); }
 .cal2-band.draft { border-style: dashed; }

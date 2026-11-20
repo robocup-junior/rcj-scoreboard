@@ -97,25 +97,6 @@
 
   <div data-by-bar>{% include "calendar/_by_bar.html" %}</div>
 
-  <div class="cal2-bar cal2-selbar cal2-idle" role="toolbar" aria-label="Selection" data-selbar data-venue-hide>
-    <strong class="cal2-count" data-sel-count role="status" aria-live="polite">Nothing selected</strong>
-    <span class="cal2-bulk" data-bulk-actions>
-      {% if can_publish %}<span class="cal2-pub" data-calendar-publish>
-        <button type="button" class="btn btn-sm btn-primary" data-pub-open aria-haspopup="menu" aria-expanded="false">Publish <span class="cal2-caret" aria-hidden="true">&#9662;</span></button>
-        <span class="cal2-pubmenu" role="menu" aria-label="Publish" data-pub-menu hidden>
-          <button type="button" role="menuitem" data-pub-verb="publish">Publish the selected</button>
-          <button type="button" role="menuitem" data-pub-verb="unpublish">Make the selected internal</button>
-          <button type="button" role="menuitem" data-pub-verb="hide_placeholders" data-pub-open-side hidden title="Teams and the public see 'Opponent to be decided' where a side is still open">Public: show 'Opponent to be decided'</button>
-          <button type="button" role="menuitem" data-pub-verb="show_placeholders" data-pub-open-side hidden title="Teams and the public see where the open side comes from, such as 'Winner of SF1'">Public: show 'Winner of &hellip;'</button>
-        </span>
-      </span>{% endif %}
-      <button type="button" class="btn btn-sm" data-shift-btn disabled title="Move the selected matches or runs earlier or later; the preview draws them on the calendar first">Shift&hellip;</button>
-    </span>
-    {% if data.canAdd %}<button type="button" class="btn btn-sm" data-rem-btn title="Set the reminders of the selected items, or of everything like them">Reminders&hellip;</button>{% endif %}
-    <button type="button" class="btn btn-sm" data-unplace-btn disabled title="Take the selected matches and runs off the calendar (they wait under Matches without a time)">Unplace</button>
-    <button type="button" class="btn btn-sm" data-sel-clear>Unselect all</button>
-  </div>
-
   <div class="cal2-bar cal2-hoursbar" role="toolbar" aria-label="Open and closed times" data-hours-bar hidden>
     <div class="cal2-seg" role="group" aria-label="Paint as">
       <button type="button" data-hours-mode="available" aria-pressed="true" title="Drag over the hours a column is open">Open</button>
@@ -154,6 +135,25 @@
   <section class="cal2-list" data-list-host aria-label="Calendar list"{% if view != "list" %} hidden{% endif %}>
     {% include "calendar/_app_list.html" %}
   </section>
+
+  <div class="cal2-bar cal2-selbar cal2-idle" role="toolbar" aria-label="Selection" data-selbar data-venue-hide>
+    <strong class="cal2-count" data-sel-count role="status" aria-live="polite">Nothing selected</strong>
+    <span class="cal2-bulk" data-bulk-actions>
+      {% if can_publish %}<span class="cal2-pub" data-calendar-publish>
+        <button type="button" class="btn btn-sm btn-primary" data-pub-open aria-haspopup="menu" aria-expanded="false">Publish <span class="cal2-caret" aria-hidden="true">&#9662;</span></button>
+        <span class="cal2-pubmenu" role="menu" aria-label="Publish" data-pub-menu hidden>
+          <button type="button" role="menuitem" data-pub-verb="publish">Publish the selected</button>
+          <button type="button" role="menuitem" data-pub-verb="unpublish">Make the selected internal</button>
+          <button type="button" role="menuitem" data-pub-verb="hide_placeholders" data-pub-open-side hidden title="Teams and the public see 'Opponent to be decided' where a side is still open">Public: show 'Opponent to be decided'</button>
+          <button type="button" role="menuitem" data-pub-verb="show_placeholders" data-pub-open-side hidden title="Teams and the public see where the open side comes from, such as 'Winner of SF1'">Public: show 'Winner of &hellip;'</button>
+        </span>
+      </span>{% endif %}
+      <button type="button" class="btn btn-sm" data-shift-btn disabled title="Move the selected matches or runs earlier or later; the preview draws them on the calendar first">Shift&hellip;</button>
+    </span>
+    {% if data.canAdd %}<button type="button" class="btn btn-sm" data-rem-btn title="Set the reminders of the selected items, or of everything like them">Reminders&hellip;</button>{% endif %}
+    <button type="button" class="btn btn-sm" data-unplace-btn disabled title="Take the selected matches and runs off the calendar (they wait under Matches without a time)">Unplace</button>
+    <button type="button" class="btn btn-sm" data-sel-clear>Unselect all</button>
+  </div>
 
   <section class="cal2-tray panel" data-tray aria-label="Matches without a time" hidden>
     <div class="panel-head"><div class="panel-title">Matches without a time</div></div>
