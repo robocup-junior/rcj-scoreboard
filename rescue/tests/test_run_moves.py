@@ -435,3 +435,21 @@ def test_a_run_moved_into_an_avoid_period_of_its_league_warns(host_client, w, sc
     assert any("period Ceremony" in x for x in r.json()["warnings"])
     r = move(host_client, w.run, w.f1, "13:00")
     assert r.status_code == 200
+
+
+def test_a_judge_who_referees_a_match_then_warns(host_client, w, league, stage):
+    """The run side of the people clash: the judge's account referees an overlapping match."""
+    from soccer.tests.factories import MatchRefereeFactory
+    from soccer.tests.scheduling_helpers import eligible_referee, scheduled_match
+
+    judge = UserFactory(first_name="Jo", last_name="Judge")
+    ref = eligible_referee(league)
+    ref.user = judge
+    ref.save()
+    RunPerson.objects.create(run=w.run, user=judge, role="rescue.judge")
+    match = scheduled_match(stage, start=at(w.t, 11), field=open_field(w.t))
+    MatchRefereeFactory(match=match, referee=ref)
+
+    r = move(host_client, w.run, w.f1, "11:05")
+    assert r.status_code == 409
+    assert any(f"Jo Judge referees {match.code} then" in x for x in r.json()["warnings"])
