@@ -514,3 +514,28 @@ def test_another_tournaments_field_and_league_are_refused(host_client, tournamen
     )
     assert added.status_code == 400
     assert not Field.objects.filter(tournament=tournament, name__startswith="Pitch").exists()
+
+
+def test_a_room_a_published_item_still_shows_is_not_deleted(host_client, tournament):
+    """Teams see a calendar item as it was published: its published room stays until the move
+    to another room is published too."""
+    from core.publish_state import set_published
+
+    old, new = (FieldFactory(tournament=tournament, name=n, group="room") for n in ("A", "B"))
+    start = at(tournament, 12)
+    item = TeamEvent.objects.create(
+        tournament=tournament,
+        name="Interview",
+        kind="interview",
+        starts_at=start,
+        ends_at=start + datetime.timedelta(minutes=20),
+    )
+    item.fields.set([old])
+    set_published([item], "publish")
+    item.save()
+    item.fields.set([new])  # a move nobody has published yet
+
+    response = host_client.post(_page(tournament), {"action": "delete", "pk": old.pk})
+
+    assert _messages(response)[-1].startswith("A is not deleted: it is used by 1 calendar item")
+    assert Field.objects.filter(pk=old.pk).exists()

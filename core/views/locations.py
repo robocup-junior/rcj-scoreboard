@@ -120,7 +120,7 @@ def uses_of(field) -> list[str]:
                 for r in RescueRun.objects.filter(field=field).select_related("team")
             ],
         ),
-        ("calendar item", "calendar items", [e.name for e in field.team_events.order_by("name")]),
+        ("calendar item", "calendar items", _calendar_items_on(field)),
     )
     for one, many, names in groups:
         if not names:
@@ -130,6 +130,19 @@ def uses_of(field) -> list[str]:
             shown += f" and {len(names) - _NAMED} more"
         out.append(f"{len(names)} {one if len(names) == 1 else many} ({shown})")
     return out
+
+
+def _calendar_items_on(field) -> list[str]:
+    """Calendar items on ``field`` now or in what their teams see (the published snapshot):
+    a published item keeps its room until its move to another room is published too."""
+    from core.models import TeamEvent
+
+    names = {e.pk: e.name for e in field.team_events.all()}
+    published = TeamEvent.objects.filter(
+        tournament_id=field.tournament_id, published_snapshot__isnull=False
+    ).only("pk", "name", "published_snapshot")
+    names |= {e.pk: e.name for e in published if field.pk in e.published_snapshot.get("tables", ())}
+    return sorted(names.values())
 
 
 class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, TemplateView):
