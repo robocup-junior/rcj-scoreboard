@@ -1038,3 +1038,13 @@ def test_the_shift_preview_never_pulls_a_match_of_another_stage(host_client, w):
         assert any(w.m.code in line for line in j["warnings"])
     y.refresh_from_db()
     assert y.scheduled_start == at(w.t, 9, 50)
+
+
+@pytest.mark.parametrize("minutes", [10**15, -(10**15), 14 * 1440 + 5])
+def test_a_shift_beyond_two_weeks_is_refused_and_nothing_moves(host_client, w, minutes):
+    before = w.m.scheduled_start
+    r = post(host_client, api("calendar_shift", w.t), shift_body(w, [w.m], minutes))
+    assert r.status_code == 400
+    assert "14 days" in r.content.decode()
+    w.m.refresh_from_db()
+    assert w.m.scheduled_start == before

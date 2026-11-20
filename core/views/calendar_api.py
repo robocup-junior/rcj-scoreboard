@@ -53,6 +53,8 @@ from core.team_events import (
     unschedulable_leagues,
 )
 
+MAX_SHIFT_MINUTES = 14 * 1440  # a shift beyond two weeks is a typo, not a schedule change
+
 #: The publish verbs (the match mover's ``publish``), each with its toast word.
 PUBLISH_LABELS = {
     "publish": "Published",
@@ -431,6 +433,8 @@ class CalendarShiftView(_Api):
         minutes = body.get("minutes")
         if type(minutes) is not int or not minutes or minutes % 5:
             raise BadRequest("Shift by a number of minutes in steps of 5.")
+        if abs(minutes) > MAX_SHIFT_MINUTES:
+            raise BadRequest("Shift by at most 14 days at once.")
         return self.mover(body).shift(self, request, body, minutes)
 
 
