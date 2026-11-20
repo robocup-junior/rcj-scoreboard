@@ -506,8 +506,11 @@ def team_view(data: dict, state) -> dict:
                 copies.add(item, f"team:{team}")
     rest = []
     for event in data["events"]:
-        named = [t for t in event["scope"]["teams"] if t in shown]
-        if not named and not event["scope"]["teams"]:  # items only for teams not shown: left out
+        scope = event["scope"]
+        named = [t for t in scope["teams"] if t in shown]
+        # Its leagues and disciplines are bands (``covers``), next to the cards of its named
+        # teams: an audience is the union of the three. Items only for teams not shown: left out.
+        if not scope["teams"] or scope["leagues"] or scope["disciplines"]:
             rest.append(event)
         for team in named:
             for card in event_cards(event):
@@ -519,7 +522,10 @@ def team_view(data: dict, state) -> dict:
         return [
             f"team:{t}"
             for t in (x["id"] for x in teams)
-            if league_of[t] in scope["leagues"] or discipline[league_of[t]] in scope["disciplines"]
+            if t not in scope["teams"]  # a named team has the item as a card
+            and (
+                league_of[t] in scope["leagues"] or discipline[league_of[t]] in scope["disciplines"]
+            )
         ]
 
     return {
@@ -528,7 +534,10 @@ def team_view(data: dict, state) -> dict:
         "tables": columns,
         "matches": copies.items,
         "unplaced": [],
-        "events": band_events(rest, columns, covers),
+        # A named-team item covers no other column: its cards say it all (not the items lane).
+        "events": band_events(
+            [e for e in rest if not e["scope"]["teams"] or covers(e)], columns, covers
+        ),
         "canPaint": False,
         "teamNote": note,
     }

@@ -176,3 +176,30 @@ def test_the_run_overview_names_the_judge(host_client, tournament, world):
     )
     page = host_client.get(url).content.decode()
     assert "Jo Judge" in page
+
+
+def test_by_team_an_item_for_a_league_and_a_named_team_reaches_both(
+    host_client, tournament, league, world
+):
+    """An item for Beta and for the whole soccer league: a card in Beta's column and a band
+    across the league's teams, also when Beta is filtered out."""
+    alpha, beta, gamma = world["alpha"].pk, world["beta"].pk, world["other"].pk
+    briefing = TeamEvent.objects.create(
+        tournament=tournament,
+        name="Briefing",
+        kind="briefing",
+        starts_at=at(tournament, 13),
+        ends_at=at(tournament, 13, 30),
+    )
+    briefing.teams.set([world["beta"]])
+    briefing.leagues.set([league])
+
+    url = _url("calendar_data", tournament) + f"?by=team&team={alpha}&team={beta}&team={gamma}"
+    data = host_client.get(url).json()
+    assert f"event:{briefing.pk}" in _columns(data)[f"team:{beta}"]
+    (band,) = [e for e in data["events"] if e["id"] == briefing.pk]
+    assert set(band["tables"]) == {f"team:{alpha}", f"team:{gamma}"}
+
+    data = host_client.get(_url("calendar_data", tournament) + f"?by=team&team={alpha}").json()
+    (band,) = [e for e in data["events"] if e["id"] == briefing.pk]
+    assert band["tables"] == [f"team:{alpha}"]
