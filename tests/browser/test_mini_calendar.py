@@ -229,15 +229,21 @@ def test_one_team_slot_dragged_to_another_room_stays_there(host_page, smoke):
     page.goto(add_url(smoke) + f"?tables={main.pk}")
     page.get_by_label("One slot per team").check()
     page.locator("[data-slot-pick]").get_by_label("Alpha").check()
-    expect(page.locator("[data-place-status]")).to_have_text("1 calendar item scheduled")
-    page.wait_for_load_state("networkidle")
-    planned = json.loads(page.locator('[name="items_json"]').input_value())[0]
+    # Wait for Alpha's own plan: the status line already said "1 calendar item scheduled" for
+    # "Once", and a plan answer still on its way redraws the small calendar.
+    out = page.locator('[name="items_json"]')
+    expect(out).to_have_value(re.compile("Calendar item: Alpha"))
+    planned = json.loads(out.input_value())[0]
     assert planned["tables"] == [main.pk]
 
-    page.clock.install()  # from here on the page's timers run only when the test says so
     mini = page.locator(".cal2-mini")
     moving = mini.locator(".cal2-prop")
+    expect(moving).to_contain_text("Calendar item: Alpha")
     moving.scroll_into_view_if_needed()
+    # The page's timers stop here: a re-plan the drag might schedule (400 ms) runs only on run_for.
+    now = datetime.datetime.now(datetime.UTC)
+    page.clock.install(time=now)
+    page.clock.pause_at(now + datetime.timedelta(seconds=1))
     head = mini.locator(".cal2-lh", has_text="Side hall").bounding_box()
     moving.hover(position={"x": 10, "y": 5})
     box = moving.bounding_box()
@@ -247,10 +253,10 @@ def test_one_team_slot_dragged_to_another_room_stays_there(host_page, smoke):
 
     start = datetime.datetime.fromisoformat(planned["start"]) + datetime.timedelta(minutes=30)
     want = f'"start":"{start:%Y-%m-%dT%H:%M}"'
-    out = page.locator('[name="items_json"]')
     expect(out).to_have_value(re.compile(re.escape(want)))
-    page.clock.run_for(1000)  # a re-plan the drag scheduled (400 ms later) would run now
-    page.wait_for_load_state("networkidle")
+    page.clock.run_for(1000)
+    # A re-plan, had one run, says "Placing…" until its answer is in.
+    expect(page.locator("[data-place-status]")).to_have_text("1 calendar item scheduled")
     items = json.loads(out.input_value())
     assert len(items) == 1
     assert items[0]["start"] == f"{start:%Y-%m-%dT%H:%M}"
