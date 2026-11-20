@@ -13,6 +13,7 @@ from core.models import (
     TournamentMembership,
     User,
 )
+from core.models_people import Person
 from core.people import held_permissions
 from core.regions import RCJ_REGIONS
 from core.roles import (
@@ -238,6 +239,6 @@ def is_linked_referee(user, slug: str) -> bool:
     cache = user.__dict__.setdefault("_linked_referee", {})
     if slug not in cache:
         cache[slug] = Referee.objects.filter(
-            tournament__slug=slug, person__user=user, person__status="approved"
+            tournament__slug=slug, person__user=user, person__status=Person.Status.APPROVED
         ).exists()
     return cache[slug]

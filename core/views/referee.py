@@ -33,8 +33,10 @@ from core.mixins import (
     TournamentScopedMixin,
 )
 from core.models import Team
+from core.models_people import Person
 from core.nav import NextUrlMixin
 from core.notifications.optin import own_toggle
+from core.people import give_referee_role, take_referee_roles
 from core.roles import Cap, Sport
 from core.saved_filters import (
     FilterSpec,
@@ -307,7 +309,7 @@ class MyMatchesView(_ScheduleMixin, LoginRequiredVisibleMixin, TemplateView):
 
     def get_referee(self):
         referee = self.tournament.referees.filter(
-            person__user=self.request.user, person__status="approved"
+            person__user=self.request.user, person__status=Person.Status.APPROVED
         ).first()
         if referee is None:
             raise Http404("You are not a referee in this tournament.")
@@ -349,12 +351,15 @@ class _RefereeFormMixin(
                 form.sync_conflicts(self.object)
                 form.sync_affiliation(self.object)
                 form.record_notification_choice(self.object)
-                if form.email_set:
+                # An active referee holds the referee role (role ⇄ add-on).
+                given = give_referee_role(self.object, by=self.request.user)
+                if form.email_set or given:
                     # A new sign-in email gets the chosen roles the saving actor may grant, or
                     # non-committee defaults when the role tick list was not posted; they apply
                     # once the account is linked. Granted after conflict sync so a confirm-only
                     # post grants nothing, and inside the block so a failed save grants nothing.
-                    chosen = form.chosen_roles
+                    # One mail names them and a newly given referee role.
+                    chosen = form.chosen_roles if form.email_set else []
                     grant_default_roles(
                         self.request,
                         self.object.person,
@@ -362,6 +367,7 @@ class _RefereeFormMixin(
                         granted_by=self.request.user,
                         roles=chosen,
                         skip_committee=chosen is None,
+                        given=given,
                     )
         except UnassignNeedsConfirmation as exc:
             # Nothing was saved: show the matches and ask before unassigning.
@@ -439,6 +445,12 @@ class RefereeDeleteView(CapabilityRequiredMixin, _RefereeScopedMixin, ConfirmDel
     def get_success_url(self):
         return self.url("tournament:referee_list")
 
+    def form_valid(self, form):
+        # The person stays, with their other roles; only the referee role goes with the add-on.
+        # Inside the delete's transaction: a delete refused for its matches gives the role back.
+        take_referee_roles(self.object.person)
+        return super().form_valid(form)
+
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         assignments = self.object.match_assignments.count()
@@ -450,7 +462,8 @@ class RefereeDeleteView(CapabilityRequiredMixin, _RefereeScopedMixin, ConfirmDel
         else:
             warning = (
                 "Their league eligibility, availability windows and conflicts of interest "
-                "will be removed too."
+                "will be removed too, and they lose the referee role. The person stays, with "
+                "their other roles."
             )
         ctx.update(
             confirm_heading=f"Delete referee: {_full_name(self.object)}",

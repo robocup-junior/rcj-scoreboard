@@ -31,7 +31,13 @@ from core.forms.referee import RefereeImportUploadForm
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import League, Person, Team
 from core.notifications import optin
-from core.people import referee_email_holder, set_account, set_status
+from core.people import (
+    give_referee_role,
+    person_without_referee,
+    referee_email_holder,
+    set_account,
+    set_status,
+)
 from core.referee_import import (
     COLUMNS,
     assignment_problems,
@@ -544,9 +550,17 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
                         f"{email} was given to someone else here after the preview. "
                         "Please re-upload."
                     )
+            by_name = None
+            if person is None and not email:
+                # Like the referee form: a new referee without an e-mail joins the person of
+                # their name, who keeps their name, e-mail and account.
+                person = by_name = person_without_referee(
+                    self.tournament, data["first_name"], data["last_name"]
+                )
             if person is None:
                 person = Person(tournament=self.tournament, status=Person.Status.APPROVED)
-            person.first_name, person.last_name = data["first_name"], data["last_name"]
+            if by_name is None:
+                person.first_name, person.last_name = data["first_name"], data["last_name"]
             if relink:
                 # Like the referee form: an existing account is linked now, otherwise the
                 # person is linked at their first sign-in; clearing it unlinks.
@@ -574,14 +588,18 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
                 setattr(referee, name, value)
             if changed or is_new:
                 referee.save()
-            if relink and email:
-                # A new sign-in email gets the chosen roles, applying once the account links.
+            # An active referee holds the referee role (role ⇄ add-on).
+            given = give_referee_role(referee, by=self.request.user)
+            if (relink and email) or given:
+                # A new sign-in email gets the chosen roles, applying once the account links;
+                # one mail names them and a newly given referee role.
                 grant_default_roles(
                     self.request,
                     person,
                     actor=self.request.user,
                     granted_by=self.request.user,
-                    roles=self.chosen_roles,
+                    roles=self.chosen_roles if relink and email else [],
+                    given=given,
                 )
             self.sync_children(referee, data, columns, is_new=is_new)
             if data.get("notify_consent") and (is_new or "notify_consent" in columns):

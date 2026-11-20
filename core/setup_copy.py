@@ -422,9 +422,18 @@ def _copy_mail_texts(source, target, report) -> None:
 
 def _copy_roles(source, target, leagues, report) -> None:
     """The role list, never who holds a role. A role the target has already (a built-in role,
-    made with the tournament) keeps the target's default choice, made on the create form."""
+    made with the tournament) keeps the target's default choice, made on the create form. A
+    built-in role is the target's role carrying the same permission set, or its general
+    referee role, whatever either is named."""
     defaults = set(source.default_roles.values_list("pk", flat=True))
     for role in source.roles.order_by("pk"):
+        builtin = None
+        if role.permission:
+            builtin = target.roles.filter(permission=role.permission).first()
+        elif role.is_referee and role.league_id is None:
+            builtin = target.roles.filter(is_referee=True, league=None).first()
+        if builtin is not None:
+            continue
         copy, created = Role.objects.get_or_create(
             tournament=target,
             league=leagues.get(role.league_id),

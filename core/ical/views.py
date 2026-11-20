@@ -34,6 +34,7 @@ from core.mixins import (
     archived_response,
     role_denied_message,
 )
+from core.models_people import Person
 from core.ratelimit import client_ip
 from core.roles import Cap
 from core.scopes import staff_snapshot
@@ -358,7 +359,7 @@ class MyMatchesCalendarView(TournamentLockedPostMixin, LoginRequiredVisibleMixin
     @cached_property
     def referee(self):
         return self.tournament.referees.filter(
-            person__user=self.request.user, person__status="approved"
+            person__user=self.request.user, person__status=Person.Status.APPROVED
         ).first()
 
     def has_required_role(self, user, tournament) -> bool:

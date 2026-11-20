@@ -7,7 +7,6 @@ a crowd of referees on the event's shared network never throttles itself, but gu
 from functools import cached_property, lru_cache
 
 import segno
-from auditlog.models import LogEntry
 from django import forms
 from django.contrib import messages
 from django.contrib.auth.views import redirect_to_login
@@ -20,7 +19,6 @@ from django.views.generic.edit import FormView
 from django_ratelimit.core import is_ratelimited
 
 from core.archive import TournamentArchived, lock_tournament
-from core.audit import created_changes, log_bulk
 from core.default_roles import HOST_ADDED, chosen_roles, in_role_order, role_ticks
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import (
@@ -36,8 +34,7 @@ from core.ratelimit import client_ip
 from core.roles import Cap
 from core.volunteer_requests import record_application
 from core.widgets import PickList
-from soccer.models import Referee, RefereeLeagueEligibility
-from soccer.models.referee import fill_availability_from_time_window
+from soccer.models import Referee
 
 MISS_RATE = "20/h"
 _RATELIMIT_GROUP = "core.join.miss"
@@ -222,7 +219,9 @@ class JoinView(FormView):
 
     @cached_property
     def existing_referee(self) -> Referee | None:
-        return self.tournament.referees.filter(person__user=self.request.user).first()
+        return self.tournament.referees.filter(
+            person__user=self.request.user, person__status=Person.Status.APPROVED
+        ).first()
 
     @cached_property
     def pending_request(self) -> Person | None:
@@ -295,7 +294,12 @@ class JoinView(FormView):
         except IntegrityError:
             # A double submit: the first POST already linked this account. Any other clash
             # rolled the join back, so my-matches would 404 on a private tournament.
-            if link.enlists_referee and tournament.referees.filter(person__user=user).exists():
+            if (
+                link.enlists_referee
+                and tournament.referees.filter(
+                    person__user=user, person__status=Person.Status.APPROVED
+                ).exists()
+            ):
                 return self._my_matches()
             raise
         if link.approves_at_once:
@@ -322,7 +326,7 @@ class JoinView(FormView):
             first_name=data["first_name"],
             last_name=data["last_name"],
             leagues=[*wanted, *(league for league in can if league not in wanted)],
-            wants_referee=self.link.enlists_referee,
+            referee=self.link.enlists_referee,
             join_link=self.link,
         )
 
@@ -341,36 +345,7 @@ class JoinView(FormView):
             wanted,
             referee=link.enlists_referee,
         )
-        if not link.enlists_referee:
-            return None
-        return enlist_referee(person, leagues=can, wanted=wanted)
-
-
-def enlist_referee(person, *, leagues, wanted=None, actor=None) -> Referee:
-    """Make ``person`` an active referee of their tournament who can referee ``leagues``.
-
-    ``wanted`` are the leagues they also want to referee (R32); None means all of them.
-    The referee row is what lets their account see their matches (``is_linked_referee``);
-    they also get availability from the leagues' time windows. Call it inside the caller's
-    transaction; raises ``IntegrityError`` if ``person`` already referees there.
-    """
-    referee = Referee.objects.create(tournament=person.tournament, person=person, active=True)
-    leagues = list(leagues)
-    wanted_ids = None if wanted is None else {league.pk for league in wanted}
-    eligibilities = RefereeLeagueEligibility.objects.bulk_create(
-        RefereeLeagueEligibility(
-            referee=referee, league=league, wants=wanted_ids is None or league.pk in wanted_ids
-        )
-        for league in leagues
-    )
-    log_bulk(
-        eligibilities,
-        action=LogEntry.Action.CREATE,
-        actor=actor or person.user,
-        changes_for=created_changes,
-    )
-    fill_availability_from_time_window(referee, leagues, actor=actor or person.user)
-    return referee
+        return person.referee if link.enlists_referee else None
 
 
 def notify_hosts(tournament, text, *, exclude) -> None:

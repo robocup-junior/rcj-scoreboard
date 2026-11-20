@@ -15,6 +15,7 @@ from django.db.models import F, Q
 
 from core.archive import TournamentArchived, lock_tournament
 from core.audit import audit_context, created_changes, log_bulk, updated_changes
+from core.models_people import Person
 from soccer import warnings as registry
 from soccer.conflicts import conflict_map
 from soccer.models import (
@@ -187,7 +188,7 @@ def ensure_user_assigned(match, user, *, actor=None):
         return None
     referee = Referee.objects.filter(
         person__user=user,
-        person__status="approved",
+        person__status=Person.Status.APPROVED,
         tournament_id=match.stage.league.tournament_id,
         active=True,
     ).first()

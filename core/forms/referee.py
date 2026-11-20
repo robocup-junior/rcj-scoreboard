@@ -8,7 +8,7 @@ from core.default_roles import may_move_account, role_ticks
 from core.ids import parse_pk
 from core.models import League, Person, Team
 from core.notifications import optin
-from core.people import referee_email_holder, set_account, set_status
+from core.people import person_without_referee, referee_email_holder, set_account, set_status
 from core.widgets import PickList
 from soccer.assignments import (
     conflicted_assignments,
@@ -426,25 +426,33 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
         """Write the person's fields. Never create an account here: an existing one is linked
         now (looked up again, it may have signed up since clean() ran); otherwise
         ``core.people.link_people`` links the person at their first sign-in. A blank email
-        unlinks."""
+        unlinks, except for a new referee without one who joins the person of their name
+        (``person_without_referee``): that person keeps their name, e-mail and account."""
         data = self.cleaned_data
+        email = data.get("email") or ""
         person = self.instance.person if self.instance.person_id else self._match
+        by_name = None
+        if person is None and not email:
+            person = by_name = person_without_referee(
+                self._tournament, data["first_name"], data["last_name"]
+            )
         notes = data.get("notes") or ""
         if person is None:
             person = Person(tournament=self._tournament, status=Person.Status.APPROVED)
         elif self.instance.person_id is None and person.notes:
             notes = f"{person.notes}\n\n{notes}" if notes else person.notes
-        person.first_name, person.last_name, person.notes = (
-            data["first_name"],
-            data["last_name"],
-            notes,
-        )
-        email = data.get("email") or ""
-        person.email = email
-        account = get_user_model().objects.filter(email__iexact=email).first() if email else None
-        person.save()
-        # The account follows the email; the person's roles stay, their reviewer rows move.
-        set_account(person, account)
+        person.notes = notes
+        if by_name is not None:
+            person.save()
+        else:
+            person.first_name, person.last_name = data["first_name"], data["last_name"]
+            person.email = email
+            account = (
+                get_user_model().objects.filter(email__iexact=email).first() if email else None
+            )
+            person.save()
+            # The account follows the email; the person's roles stay, their reviewer rows move.
+            set_account(person, account)
         # An existing referee wins over an old application or a decline.
         set_status(person, Person.Status.APPROVED, by=self.recorded_by)
         return person

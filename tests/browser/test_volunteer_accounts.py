@@ -13,7 +13,7 @@ from core.tests.factories import LeagueFactory, make_applicant
 @pytest.mark.ledger("VA-02", "WORD-1", "FU2-Q1", "FU2-Q2")
 def test_ck_vol_52_approve_on_accounts_and_count_drops(host_page, smoke):
     request = make_applicant(
-        tournament=smoke.tournament, first_name="Mia", last_name="Applicant", wants_referee=False
+        tournament=smoke.tournament, first_name="Mia", last_name="Applicant", referee=False
     )
     page = host_page
     response = page.goto(reverse("tournament:staff_roles", kwargs={"slug": smoke.tournament.slug}))
@@ -50,7 +50,9 @@ def test_ck_vol_54_non_soccer_link_does_not_make_a_referee(host_page, smoke, spo
     else:
         expect(page.get_by_text("Your request", exact=False).first).to_be_visible()
     assert not smoke.tournament.referees.filter(person__user=smoke.host).exists()
-    assert Person.objects.get(user=smoke.host, tournament=smoke.tournament).wants_referee is False
+    assert (
+        Person.objects.get(user=smoke.host, tournament=smoke.tournament).offers_to_referee is False
+    )
 
 
 @pytest.mark.ledger("VA-03")

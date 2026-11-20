@@ -1,0 +1,214 @@
+"""The referee role and the referee add-on (``soccer.Referee``) follow each other."""
+
+import pytest
+from django.core import mail
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.urls import reverse
+
+from core.models_people import Person, Role, RoleAssignment
+from core.people import assign_role, referee_role, unassign_role
+from core.tests.factories import LeagueFactory, PersonFactory, StageFactory, UserFactory
+from soccer.models import Referee
+from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
+from tests.helpers import make_caller
+
+pytestmark = pytest.mark.django_db
+
+
+def _url(name, tournament, **kwargs):
+    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
+
+
+def _match(league):
+    import datetime
+    import zoneinfo
+
+    tournament = league.tournament
+    start = datetime.datetime.combine(
+        tournament.start_date, datetime.time(9, 0), tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
+    )
+    return MatchFactory(
+        stage=StageFactory(league=league),
+        scheduled_start=start,
+        duration=datetime.timedelta(minutes=25),
+    )
+
+
+def test_assigning_referee_role_creates_referee(tournament):
+    soccer = LeagueFactory(tournament=tournament, league_type="soccer")
+    LeagueFactory(tournament=tournament, league_type="rescue")
+    person = PersonFactory(tournament=tournament)
+    host = make_caller("host", tournament)
+
+    assert assign_role(person, referee_role(tournament), by=host) is True
+
+    referee = Referee.objects.get(person=person)
+    assert (referee.tournament, referee.active) == (tournament, True)
+    assert list(referee.league_eligibilities.values_list("league_id", flat=True)) == [soccer.pk]
+
+
+def test_a_league_referee_role_makes_a_referee_of_that_league(tournament):
+    sir = LeagueFactory(tournament=tournament, league_type="soccer")
+    LeagueFactory(tournament=tournament, league_type="soccer")
+    role = Role.objects.create(
+        tournament=tournament, league=sir, sport="soccer", name="Referee", is_referee=True
+    )
+    person = PersonFactory(tournament=tournament)
+
+    assign_role(person, role, by=make_caller("host", tournament))
+
+    eligible = person.referee.league_eligibilities.values_list("league_id", flat=True)
+    assert list(eligible) == [sir.pk]
+
+
+def test_assigning_the_role_again_reactivates_the_referee(tournament):
+    referee = RefereeFactory(tournament=tournament, active=False)
+    assign_role(referee.person, referee_role(tournament), by=make_caller("host", tournament))
+    referee.refresh_from_db()
+    assert referee.active is True
+    assert Referee.objects.filter(person=referee.person).count() == 1
+
+
+def test_removing_last_referee_role_deactivates_referee_with_matches(tournament):
+    league = LeagueFactory(tournament=tournament, league_type="soccer")
+    host = make_caller("host", tournament)
+    referee = RefereeFactory(tournament=tournament)
+    assignment = MatchRefereeFactory(referee=referee, match=_match(league))
+    general = referee_role(tournament)
+    league_role = Role.objects.create(
+        tournament=tournament, league=league, sport="soccer", name="Referee", is_referee=True
+    )
+    for role in (general, league_role):
+        assign_role(referee.person, role, by=host)
+
+    unassign_role(referee.person, league_role, by=host)
+    referee.refresh_from_db()
+    assert referee.active is True  # still holds the general referee role
+
+    unassign_role(referee.person, general, by=host)
+    referee.refresh_from_db()
+    assert referee.active is False
+    assert referee.match_assignments.get() == assignment  # the matches stay
+
+
+def test_referee_form_creates_person_and_role(client_for, tournament):
+    league = LeagueFactory(tournament=tournament, league_type="soccer")
+    response = client_for("host").post(
+        _url("referee_create", tournament),
+        {"first_name": "Ada", "last_name": "Lovelace", "active": True, "leagues": [league.pk]},
+    )
+    assert response.status_code == 302
+    person = Person.objects.get(tournament=tournament, last_name="Lovelace")
+    assert person.status == Person.Status.APPROVED
+    assert person.referee.league_eligibilities.get().league == league
+    assert RoleAssignment.objects.filter(person=person, role=referee_role(tournament)).exists()
+
+
+def test_referee_form_takes_the_person_of_the_same_name(client_for, tournament):
+    existing = PersonFactory(tournament=tournament, first_name="Ada", last_name="Lovelace")
+    client_for("host").post(
+        _url("referee_create", tournament),
+        {"first_name": " ada", "last_name": "LOVELACE ", "active": True},
+    )
+    assert (
+        Person.objects.filter(tournament=tournament).filter(last_name__iexact="lovelace").count()
+        == 1
+    )
+    assert Referee.objects.get(tournament=tournament).person == existing
+
+
+def test_referee_form_mails_the_referee_role_once(client_for, tournament):
+    UserFactory(email="ada@example.org")
+    client_for("host").post(
+        _url("referee_create", tournament),
+        {
+            "first_name": "Ada",
+            "last_name": "Lovelace",
+            "active": True,
+            "email": "ada@example.org",
+            "grant_roles_shown": "1",
+        },
+    )
+    mails = [m for m in mail.outbox if m.to == ["ada@example.org"]]
+    assert len(mails) == 1
+    assert "Referee" in mails[0].subject
+
+
+def test_referee_import_matches_existing_person_by_email(client_for, tournament):
+    existing = PersonFactory(tournament=tournament, email="ada@example.org")
+    client = client_for("host")
+    body = b"first_name,last_name,login_email\nAda,Lovelace,ada@example.org\n"
+    client.post(_url("referee_import", tournament), {"file": SimpleUploadedFile("refs.csv", body)})
+    client.post(
+        _url("referee_import_confirm", tournament),
+        {"preview_id": client.session[f"referee_import:{tournament.pk}"]["preview_id"]},
+    )
+    referee = Referee.objects.get(tournament=tournament)
+    assert referee.person == existing
+    assert RoleAssignment.objects.filter(person=existing, role=referee_role(tournament)).exists()
+
+
+def test_referee_import_matches_existing_person_by_name(client_for, tournament):
+    existing = PersonFactory(tournament=tournament, first_name="Ada", last_name="Lovelace")
+    client = client_for("host")
+    body = b"first_name,last_name\nada,lovelace\n"
+    client.post(_url("referee_import", tournament), {"file": SimpleUploadedFile("refs.csv", body)})
+    client.post(
+        _url("referee_import_confirm", tournament),
+        {"preview_id": client.session[f"referee_import:{tournament.pk}"]["preview_id"]},
+    )
+    assert Referee.objects.get(tournament=tournament).person == existing
+    assert Person.objects.filter(tournament=tournament, last_name__iexact="lovelace").count() == 1
+
+
+def test_deleting_a_referee_keeps_the_person_and_takes_the_role(client_for, tournament):
+    referee = RefereeFactory(tournament=tournament)
+    person = referee.person
+    host = make_caller("host", tournament)
+    assign_role(person, referee_role(tournament), by=host)
+    response = client_for("host").post(_url("referee_delete", tournament, pk=referee.pk))
+    assert response.status_code == 302
+    assert not Referee.objects.filter(pk=referee.pk).exists()
+    assert Person.objects.filter(pk=person.pk).exists()
+    assert not person.assignments.exists()
+
+
+def test_deleting_a_person_deletes_their_referee_without_matches(client_for, tournament):
+    referee = RefereeFactory(tournament=tournament)
+    response = client_for("host").post(_url("volunteer_delete", tournament, pk=referee.person.pk))
+    assert response.status_code == 302
+    assert not Person.objects.filter(pk=referee.person.pk).exists()
+    assert not Referee.objects.filter(pk=referee.pk).exists()
+
+
+def test_deleting_a_person_whose_referee_has_matches_names_them(client_for, tournament):
+    league = LeagueFactory(tournament=tournament, league_type="soccer")
+    referee = RefereeFactory(tournament=tournament)
+    assignment = MatchRefereeFactory(referee=referee, match=_match(league))
+    response = client_for("host").post(_url("volunteer_delete", tournament, pk=referee.person.pk))
+    assert response.status_code == 200
+    error = response.context["delete_error"]
+    assert str(assignment.match) in error and "referee" in error
+    assert Referee.objects.filter(pk=referee.pk).exists()
+
+
+def test_importing_the_referee_role_makes_a_referee(client_for, tournament):
+    from core.tests.factories import volunteer_csv
+    from core.tests.volunteer_import_helpers import post_confirm
+
+    league = LeagueFactory(tournament=tournament, league_type="soccer")
+    role = referee_role(tournament)
+    client = client_for("host")
+    client.post(
+        _url("volunteer_import", tournament),
+        {
+            "csv_file": volunteer_csv(
+                {"first_name": "Ada", "last_name": "Lovelace", "assigned_roles": "Referee"}
+            )
+        },
+    )
+    post_confirm(client, tournament, {"confirm_staff": "on"})
+    person = Person.objects.get(tournament=tournament, last_name="Lovelace")
+    assert list(person.assignments.values_list("role", flat=True)) == [role.pk]
+    assert person.referee.league_eligibilities.get().league == league
+    assert not Role.objects.filter(tournament=tournament, name="Referee", is_referee=False).exists()

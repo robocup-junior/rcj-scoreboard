@@ -191,6 +191,21 @@ def referee_email_holder(
     return "person", match
 
 
+def person_without_referee(tournament, first_name: str, last_name: str) -> Person | None:
+    """The one person here without a referee add-on whose name matches (case, spacing and
+    Unicode form ignored, ``core.affiliation.name_key``): who a new referee given without a
+    sign-in e-mail joins. None when nobody, or more than one, matches."""
+    from core.affiliation import name_key
+
+    key = name_key(f"{first_name} {last_name}")
+    matches = [
+        person
+        for person in Person.objects.filter(tournament=tournament, referee__isnull=True)
+        if name_key(person.full_name) == key
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
 def account_for_email(email: str):
     """The login account for ``email`` (any case), created when there is none yet."""
     email = email.strip().lower()
@@ -256,18 +271,76 @@ def permission_role(tournament, key: str) -> Role:
         return role
 
 
+def referee_role(tournament) -> Role:
+    """The tournament's built-in referee role (``is_referee``, no league), created when missing."""
+    role = Role.objects.filter(tournament=tournament, is_referee=True, league=None).first()
+    if role is None:
+        role = Role.objects.create(
+            tournament=tournament, name=REFEREE_ROLE, sport=Sport.SOCCER, is_referee=True
+        )
+    return role
+
+
 def ensure_builtin_roles(tournament) -> dict[str, Role]:
     """The tournament's built-in roles, created where missing: the role carrying each permission
     set (keyed by its key, :func:`permission_role`) and the soccer referee role (keyed
-    :data:`REFEREE_ROLE`)."""
+    :data:`REFEREE_ROLE`, :func:`referee_role`)."""
     roles = {key: permission_role(tournament, key) for key in ROLES}
-    referee = Role.objects.filter(tournament=tournament, is_referee=True).first()
-    if referee is None:
-        referee = Role.objects.create(
-            tournament=tournament, name=REFEREE_ROLE, sport=Sport.SOCCER, is_referee=True
-        )
-    roles[REFEREE_ROLE] = referee
+    roles[REFEREE_ROLE] = referee_role(tournament)
     return roles
+
+
+# -- the referee add-on ---------------------------------------------------------------
+
+
+def ensure_referee(person, *, leagues=None, wanted=None, actor=None):
+    """``person``'s referee add-on (``soccer.Referee``), active: created when missing, an
+    inactive one reactivated.
+
+    A new referee may referee ``leagues`` (None: every soccer league of the tournament) and
+    wants ``wanted`` of them (None: all, R32); it gets availability from the leagues' time
+    windows. An existing one keeps its leagues and availability. Call it inside the caller's
+    transaction."""
+    from auditlog.models import LogEntry
+
+    from core.audit import created_changes, log_bulk
+    from soccer.models import Referee, RefereeLeagueEligibility
+    from soccer.models.referee import fill_availability_from_time_window
+
+    actor = actor or person.user
+    referee = Referee.objects.filter(person=person).first()
+    if referee is not None:
+        if not referee.active:
+            referee.active = True
+            referee.save(update_fields=["active"])
+        return referee
+    if leagues is None:
+        leagues = person.tournament.leagues.filter(league_type=Sport.SOCCER).order_by("order")
+    leagues = list(leagues)
+    referee = Referee.objects.create(tournament=person.tournament, person=person, active=True)
+    wanted_ids = None if wanted is None else {league.pk for league in wanted}
+    eligibilities = RefereeLeagueEligibility.objects.bulk_create(
+        RefereeLeagueEligibility(
+            referee=referee, league=league, wants=wanted_ids is None or league.pk in wanted_ids
+        )
+        for league in leagues
+    )
+    log_bulk(eligibilities, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes)
+    fill_availability_from_time_window(referee, leagues, actor=actor)
+    return referee
+
+
+def _retire_referee(person) -> None:
+    """``person`` holds no referee role any more: their referee add-on, if any, goes inactive
+    (it keeps its matches)."""
+    from soccer.models import Referee
+
+    if RoleAssignment.objects.filter(person=person, role__is_referee=True).exists():
+        return
+    referee = Referee.objects.filter(person=person, active=True).first()
+    if referee is not None:
+        referee.active = False
+        referee.save(update_fields=["active"])
 
 
 def builtin_role_names(tournament, *, exclude=None) -> set[str]:
@@ -347,8 +420,9 @@ def refused_message(labels) -> str:
 def give_role(person, role: Role, *, by=None) -> tuple[RoleAssignment, bool]:
     """Assign ``role`` to ``person``, recording ``by``. A role carrying a permission approves
     the person (a permission holder is an approved Person, :func:`set_status`); a reviewer set
-    also gets its per-league reviewer rows. No gate: callers limit what may be given. Returns
-    ``(assignment, created)``."""
+    also gets its per-league reviewer rows; a newly given referee role makes them a referee
+    (:func:`ensure_referee`, of the role's league if it has one). No gate: callers limit what
+    may be given. Returns ``(assignment, created)``."""
     from documents.models import sync_reviewer_rows
 
     assignment, created = RoleAssignment.objects.get_or_create(
@@ -358,15 +432,35 @@ def give_role(person, role: Role, *, by=None) -> tuple[RoleAssignment, bool]:
         set_status(person, Person.Status.APPROVED, by=by)
     if role.permission in REVIEWER_ROLE_KEYS:
         sync_reviewer_rows(person, role)
+    if created and role.is_referee:
+        ensure_referee(person, leagues=[role.league] if role.league_id else None, actor=by)
     return assignment, created
 
 
 def take_role(person, role: Role) -> bool:
     """Take ``role`` back from ``person``; a reviewer set also loses its reviewer rows unless
-    another of the person's roles carries it (``documents.models`` does that on delete).
-    No gate. Returns whether they held it. The Person stays."""
+    another of the person's roles carries it (``documents.models`` does that on delete), and
+    their last referee role leaves their referee add-on inactive. No gate. Returns whether
+    they held it. The Person stays."""
     deleted, _ = RoleAssignment.objects.filter(person=person, role=role).delete()
+    if deleted and role.is_referee:
+        _retire_referee(person)
     return bool(deleted)
+
+
+def give_referee_role(referee, *, by) -> list[Role]:
+    """An active referee written by the referee form or import holds the tournament's referee
+    role: ``[role]`` when it was newly given (for the caller's one mail), else ``[]``."""
+    if not referee.active:
+        return []
+    role = referee_role(referee.tournament)
+    return [role] if give_role(referee.person, role, by=by)[1] else []
+
+
+def take_referee_roles(person) -> None:
+    """Take every referee role from ``person`` (their referee add-on is being deleted)."""
+    for role in Role.objects.filter(assignments__person=person, is_referee=True):
+        take_role(person, role)
 
 
 def _gate(person, role: Role, by) -> None:

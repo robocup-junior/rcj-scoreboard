@@ -14,7 +14,6 @@ from functools import cached_property
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Exists, OuterRef
 from django.http import Http404, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.views.generic import TemplateView, View
@@ -286,14 +285,12 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
     def _waiting_requests(self):
         """People who applied and wait for a decision (VA-02): decided here, with a count in the
         sidebar. Roles they would get are ticked from the join link they came by."""
-        already_referee = Exists(self.tournament.referees.filter(person=OuterRef("pk")))
         return add_role_ticks(
             self.request.user,
             self.tournament,
             self.staff,
             share_leagues(
                 self.tournament.people.filter(status=Person.Status.APPLIED)
-                .annotate(already_referee=already_referee)
                 .select_related("user", "join_link")
                 .order_by("applied_at", "id"),
                 self.tournament,

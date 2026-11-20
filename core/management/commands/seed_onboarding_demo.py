@@ -197,7 +197,6 @@ class Command(BaseCommand):
                 last_name=u.last_name,
                 email=u.email,
                 application_note=note,
-                wants_referee=True,
                 status=status,
                 applied_at=timezone.now(),
                 decided_by=host if decided else None,

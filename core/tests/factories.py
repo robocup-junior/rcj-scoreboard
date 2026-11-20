@@ -170,9 +170,10 @@ class PersonFactory(factory.django.DjangoModelFactory):
             sync_reviewer_rows(self, role)
 
 
-def make_applicant(*, leagues=(), **fields):
+def make_applicant(*, leagues=(), referee=True, **fields):
     """A waiting volunteer application: ``PersonFactory(status="applied")`` with an account (its
-    e-mail), offering to referee ``leagues`` (``Referee`` wishes in that order)."""
+    e-mail), offering to referee ``leagues`` (``Referee`` wishes in that order; one without a
+    league when none) unless ``referee=False``."""
     user = fields.pop("user", None) or UserFactory()
     person = PersonFactory(
         **{
@@ -180,14 +181,12 @@ def make_applicant(*, leagues=(), **fields):
             "email": user.email,
             "first_name": "Ada",
             "status": "applied",
-            "wants_referee": True,
             "applied_at": timezone.now(),
             **fields,
         }
     )
-    if leagues:
-        person.set_referee_wishes(leagues)
-        person.save(update_fields=["preferred_roles"])
+    person.set_referee_wishes(leagues, offer=referee)
+    person.save(update_fields=["preferred_roles"])
     return person
 
 

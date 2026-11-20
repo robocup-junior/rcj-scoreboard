@@ -35,7 +35,7 @@ def approve(public_tournament):
             data.update(referee="on", leagues=[league.pk])
         assert requester.post(path, data).status_code == 302
         request = Person.objects.get(tournament=public_tournament, user=user)
-        assert request.wants_referee is referee
+        assert request.offers_to_referee is referee
         decision = reverse(
             "tournament:volunteer_request_decide",
             kwargs={"slug": public_tournament.slug, "pk": request.pk},

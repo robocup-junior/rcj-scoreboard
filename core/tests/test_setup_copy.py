@@ -437,6 +437,25 @@ def test_the_create_form_copies_the_role_list_without_its_holders(client, source
     assert not RoleAssignment.objects.filter(role__tournament=created).exists()
 
 
+def test_a_renamed_builtin_role_is_not_copied_twice(client, source):
+    from core.people import ensure_builtin_roles, referee_role
+    from core.tests.factories import RegionAdminFactory
+
+    roles = ensure_builtin_roles(source)
+    for role, name in (
+        (referee_role(source), "Soccer referee"),
+        (roles["soccer.scorekeeper"], "Score desk"),
+    ):
+        role.name = name
+        role.save(update_fields=["name"])
+    client.force_login(RegionAdminFactory(region=source.region).user)
+    client.post(reverse("core:tournament_create"), _payload(source.region, copy_from="last-year"))
+    created = Tournament.objects.get(slug="this-year")
+    assert list(created.roles.filter(is_referee=True).values_list("name", flat=True)) == ["Referee"]
+    assert created.roles.exclude(permission="").count() == len(ROLES)
+    assert not created.roles.filter(name__in=["Soccer referee", "Score desk"]).exists()
+
+
 def test_a_tournament_the_user_does_not_run_cannot_be_copied(client, source, tournament):
     from core.tests.factories import RegionAdminFactory
 

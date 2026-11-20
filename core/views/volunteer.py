@@ -516,6 +516,27 @@ class VolunteerDeleteView(_VolunteerScopedMixin, ConfirmDeleteView):
     def get_confirm_heading(self):
         return f"Delete volunteer {self.object.full_name}?"
 
+    def check_deletable(self) -> str | None:
+        """A person whose referee add-on is on matches stays: the matches name them."""
+        from soccer.models import Match
+
+        matches = Match.objects.filter(match_referees__referee__person=self.object).order_by("pk")
+        if not matches:
+            return None
+        names = ", ".join(str(match) for match in matches)
+        return (
+            f"{self.object.full_name} is the referee of {names}. Remove them from those "
+            "matches first, then delete."
+        )
+
+    def form_valid(self, form):
+        # Their referee add-on has no matches (``check_deletable``): it goes first, as the
+        # person may not be deleted while it exists.
+        from soccer.models import Referee
+
+        Referee.objects.filter(person=self.object).delete()
+        return super().form_valid(form)
+
     def get_confirm_warning(self):
         return (
             "Their preferences, assignments and ticked experience go with them. Staff "

@@ -23,7 +23,6 @@
           <tr>
             <td class="stack-title">
               {{ req.full_name }}
-              {% if req.already_referee %}<span class="pill ok">already a referee</span>{% endif %}
             </td>
             <td data-label="Email">{{ req.user.email }}</td>
             <td data-label="Preferred leagues">
@@ -43,7 +42,7 @@
                   <button type="submit" name="action" value="approve" class="btn btn-sm btn-primary">Approve</button>
                 </form>
                 <form method="post" action="{{ decide_action }}" class="d-inline"
-                      data-confirm-label="{% if req.wants_referee and req.already_referee %}Close the request{% else %}Decline the request{% endif %}" data-confirm="{% if req.wants_referee and req.already_referee %}Close the request from {{ req.full_name }}? They stay a referee and are not notified.{% else %}Decline the request from {{ req.full_name }}? They get an email and can ask again later.{% endif %}">
+                      data-confirm-label="Decline the request" data-confirm="Decline the request from {{ req.full_name }}? They get an email and can ask again later.">
                   {% csrf_token %}
                   <button type="submit" name="action" value="deny" class="btn btn-sm btn-outline-danger">Decline</button>
                 </form>

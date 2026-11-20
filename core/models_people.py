@@ -323,10 +323,6 @@ class Person(models.Model):
         related_name="people",
         help_text="The join link they applied through, if any.",
     )
-    wants_referee = models.BooleanField(
-        default=False,
-        help_text="They offered to referee: approving them also makes them a referee.",
-    )
     applied_at = models.DateTimeField(null=True, blank=True)
     decided_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -415,9 +411,16 @@ class Person(models.Model):
         found = (self.leagues_by_name.get(name) for name in names)
         return list(dict.fromkeys(league for league in found if league is not None))
 
-    def set_referee_wishes(self, leagues) -> None:
-        """Make their Referee wishes ``leagues``, ranked in that order after their other wishes;
-        the caller saves."""
+    @property
+    def offers_to_referee(self) -> bool:
+        """They offered to referee (a Referee wish, with a league or none): approving their
+        application also makes them a referee."""
+        return any(wish["role_name"] == REFEREE_WISH for wish in self.preferred_roles or [])
+
+    def set_referee_wishes(self, leagues, *, offer: bool = True) -> None:
+        """Make their Referee wishes ``leagues``, ranked in that order after their other wishes
+        (one wish without a league when they offer to referee but name none); ``offer=False``
+        drops their Referee wishes. The caller saves."""
         others = [
             wish
             for wish in sorted(self.preferred_roles or [], key=lambda wish: wish["rank"])
@@ -426,13 +429,18 @@ class Person(models.Model):
         refereeing = [
             {"role_name": REFEREE_WISH, "league": league.name} for league in dict.fromkeys(leagues)
         ]
+        if not offer:
+            refereeing = []
+        elif not refereeing:
+            refereeing = [{"role_name": REFEREE_WISH, "league": None}]
         self.preferred_roles = [
             {**wish, "rank": rank} for rank, wish in enumerate([*others, *refereeing], start=1)
         ]
 
     def add_referee_wishes(self, leagues) -> None:
-        """Add Referee wishes for the ``leagues`` not wished yet, ranked after every wish they
-        have; the caller saves."""
+        """They offer to referee: add Referee wishes for the ``leagues`` not wished yet (one
+        without a league if they have no Referee wish and name none), ranked after every wish
+        they have; the caller saves."""
         wishes = list(self.preferred_roles or [])
         wished = {
             wish["league"].strip().casefold()
@@ -444,6 +452,8 @@ class Person(models.Model):
             if league.name.strip().casefold() not in wished:
                 rank += 1
                 wishes.append({"rank": rank, "role_name": REFEREE_WISH, "league": league.name})
+        if not any(wish["role_name"] == REFEREE_WISH for wish in wishes):
+            wishes.append({"rank": rank + 1, "role_name": REFEREE_WISH, "league": None})
         self.preferred_roles = wishes
 
 

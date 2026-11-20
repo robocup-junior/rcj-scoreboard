@@ -105,7 +105,7 @@ def test_following_rendered_join_form_preserves_discipline_through_approval(
         discipline == "soccer"
     )
     request.refresh_from_db()
-    assert request.wants_referee == (discipline == "soccer")
+    assert request.offers_to_referee == (discipline == "soccer")
     if discipline != "soccer":
         assert request.preferred_roles == []
     if discipline == "soccer":
@@ -186,7 +186,7 @@ def test_renamed_seeded_onstage_link_remains_onstage(client):
         ).status_code
         == 302
     )
-    assert not Person.objects.get(tournament=tournament, user=user).wants_referee
+    assert not Person.objects.get(tournament=tournament, user=user).offers_to_referee
     request = Person.objects.get(tournament=tournament, user=user)
     client.force_login(host)
     assert (

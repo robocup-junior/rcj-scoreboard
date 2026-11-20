@@ -1,5 +1,6 @@
 """Match-scoped authorisation (``core.scopes`` stays tournament-wide and soccer-agnostic)."""
 
+from core.models_people import Person
 from core.roles import Cap
 from core.scopes import can
 from soccer.models import MatchReferee
@@ -17,6 +18,6 @@ def can_edit_match(user_or_token, match) -> bool:
     return MatchReferee.objects.filter(
         match=match,
         referee__person__user=user_or_token,
-        referee__person__status="approved",
+        referee__person__status=Person.Status.APPROVED,
         referee__active=True,
     ).exists()

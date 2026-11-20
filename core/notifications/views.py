@@ -42,6 +42,7 @@ from core.models import (
     Team,
     TeamFollow,
 )
+from core.models_people import Person
 from core.notifications import optin as optins
 from core.notifications.audience import audience, enable_counts, follows_on, has_extra_role
 from core.notifications.forms import NotificationSettingsForm
@@ -225,7 +226,7 @@ class MyNotificationsView(TournamentLockedPostMixin, LoginRequiredVisibleMixin, 
         return (
             linked_teams(user).filter(league__tournament=tournament).exists()
             or tournament.referees.filter(
-                person__user=user, person__status="approved", active=True
+                person__user=user, person__status=Person.Status.APPROVED, active=True
             ).exists()
             or has_extra_role(user, tournament)
         )

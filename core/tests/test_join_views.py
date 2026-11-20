@@ -22,7 +22,6 @@ from core.tests.factories import (
     UserFactory,
     make_applicant,
 )
-from core.views import join as join_views
 from core.views.join import JoinView
 from soccer.models import Referee
 from soccer.tests.factories import RefereeFactory
@@ -249,7 +248,7 @@ class TestJoinPage:
         def fail(referee, leagues, **kwargs):
             raise RuntimeError("boom")
 
-        monkeypatch.setattr(join_views, "fill_availability_from_time_window", fail)
+        monkeypatch.setattr("soccer.models.referee.fill_availability_from_time_window", fail)
         with pytest.raises(RuntimeError):
             client.post(_join_url(code), {"first_name": "Grace", "last_name": "Hopper"})
         assert not Referee.objects.exists()
@@ -315,7 +314,7 @@ class TestJoinPage:
         def clash(referee, leagues, **kwargs):
             raise IntegrityError("soccer_refereeavail_ends_after_start")
 
-        monkeypatch.setattr(join_views, "fill_availability_from_time_window", clash)
+        monkeypatch.setattr("soccer.models.referee.fill_availability_from_time_window", clash)
         with pytest.raises(IntegrityError):
             client.post(_join_url(code), {"first_name": "Grace", "last_name": "Hopper"})
         assert not Referee.objects.exists()

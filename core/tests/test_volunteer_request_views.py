@@ -12,7 +12,7 @@ import django_ratelimit.core
 import pytest
 from django.core import mail
 from django.core.cache import cache
-from django.db import IntegrityError, transaction
+from django.db import transaction
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
@@ -27,7 +27,6 @@ from core.tests.factories import (
     UserFactory,
     make_applicant,
 )
-from core.views import join as join_views
 from core.views import volunteer_request as volunteer_views
 from core.views.volunteer_request import VolunteerRequestView
 from core.volunteer_requests import record_application
@@ -169,7 +168,7 @@ class TestForm:
         assert (req.first_name, req.last_name) == ("Gracie", "Hopper")
         assert req.application_note == "Refereed at RoboCup 2025."
         assert req.wish_leagues() == [ir]
-        assert req.wants_referee is True and req.applied_at is not None
+        assert req.offers_to_referee is True and req.applied_at is not None
         toasts = PendingToast.objects.all()
         assert [t.recipient for t in toasts] == [host]
         assert toasts[0].text == f"Gracie Hopper asked to volunteer at {public_tournament.name}."
@@ -198,7 +197,10 @@ class TestForm:
         response = client.get(_url(public_tournament))
         assert "leagues" not in response.context["form"].fields
         client.post(_url(public_tournament), _payload())
-        assert Person.objects.get().preferred_roles == []
+        # The offer to referee is a Referee wish, here without a league.
+        assert Person.objects.get().preferred_roles == [
+            {"rank": 1, "role_name": "Referee", "league": None}
+        ]
 
     def test_a_foreign_league_is_rejected(self, client, volunteer, public_tournament):
         LeagueFactory(tournament=public_tournament)
@@ -466,21 +468,6 @@ class TestDecide:
         assert not referee.league_eligibilities.exists()
         assert len(_approval_mails()) == 1
 
-    def test_approving_while_the_requester_joins_by_link(
-        self, host_client, tournament, req, monkeypatch
-    ):
-        """The join link's referee lands between our check and our insert."""
-
-        def joined_meanwhile(person, **kwargs):
-            RefereeFactory(tournament=person.tournament, person=person)
-            raise IntegrityError("soccer_referee_person_id_key")
-
-        monkeypatch.setattr(volunteer_views, "enlist_referee", joined_meanwhile)
-        response = host_client.post(_decide_url(req), {"action": "approve"})
-        assert response.status_code == 302
-        req.refresh_from_db()
-        assert req.status == "approved"
-
     def test_a_double_click_approves_once(self, host_client, tournament, req):
         host_client.post(_decide_url(req), {"action": "approve"})
         response = host_client.post(_decide_url(req), {"action": "approve"}, follow=True)
@@ -500,7 +487,7 @@ class TestDecide:
         def fail(referee, leagues, **kwargs):
             raise RuntimeError("boom")
 
-        monkeypatch.setattr(join_views, "fill_availability_from_time_window", fail)
+        monkeypatch.setattr("soccer.models.referee.fill_availability_from_time_window", fail)
         with pytest.raises(RuntimeError):
             host_client.post(_decide_url(req), {"action": "approve"})
         req.refresh_from_db()
@@ -633,23 +620,6 @@ class TestHostSection:
         html = self._html(client_for(role), public_tournament)
         assert "waiting-for-approval" not in html
         assert "pending@example.test" not in html
-
-    def test_flags_a_requester_who_is_already_a_referee(self, client_for, tournament):
-        joined = make_applicant(tournament=tournament, last_name="Joined")
-        RefereeFactory(tournament=tournament, person=joined)
-        waiting = make_applicant(tournament=tournament, last_name="Waiting")
-        RefereeFactory(person__user=waiting.user)  # a referee elsewhere is not one here
-        response = client_for("host").get(
-            reverse("tournament:staff_roles", kwargs={"slug": tournament.slug})
-        )
-        flags = {
-            req.last_name: req.already_referee for req in response.context["volunteer_requests"]
-        }
-        assert flags == {"Joined": True, "Waiting": False}
-        html = response.content.decode()
-        assert html.count('<span class="pill ok">already a referee</span>') == 1
-        assert html.count("They stay a referee and are not notified.") == 1
-        assert html.count("They get an email and can ask again later.") == 1
 
     def test_no_section_without_pending_requests(self, client_for, tournament):
         assert 'id="waiting-for-approval"' not in self._html(client_for("host"), tournament)
@@ -793,7 +763,7 @@ class TestAcceptingMakesAVolunteer:
         assert keys == {role.permission for role in defaults} and keys
 
     def test_not_ticking_refereeing_makes_only_the_volunteer(self, host_client, pending):
-        pending.wants_referee = False
+        pending.set_referee_wishes([], offer=False)
         pending.save()
         host_client.post(_decide_url(pending), {"action": "approve"})
         assert pending.tournament.people.filter(user=pending.user).exists()
@@ -807,7 +777,7 @@ class TestAcceptingMakesAVolunteer:
         existing.refresh_from_db()
         assert existing.user == volunteer
         # Someone a host already added keeps their status and name; the wishes are updated.
-        assert (existing.status, existing.first_name, existing.wants_referee) == (
+        assert (existing.status, existing.first_name, existing.offers_to_referee) == (
             "approved",
             "G",
             True,
@@ -837,7 +807,7 @@ class TestAcceptingMakesAVolunteer:
                 first_name="X",
                 last_name="Y",
                 leagues=[vis, ir],
-                wants_referee=False,
+                referee=False,
             )
             volunteer_views.approve(person, decided_by=UserFactory())
         person.refresh_from_db()
@@ -846,13 +816,14 @@ class TestAcceptingMakesAVolunteer:
             host,
             applied_at,
         )
-        assert person.applied_at == applied_at and person.wants_referee is True
-        assert person.wish_leagues() == [ir, vis]
+        assert person.applied_at == applied_at and person.offers_to_referee is True
+        # Leagues sent without an offer to referee are no wishes.
+        assert person.wish_leagues() == [ir]
 
     def test_the_request_form_asks_whether_they_referee(self, client, volunteer, public_tournament):
         LeagueFactory(tournament=public_tournament, abbrev="IR")
         client.post(_url(public_tournament), _payload(referee=""))  # no leagues, no refereeing
-        assert public_tournament.people.get(user=volunteer).wants_referee is False
+        assert public_tournament.people.get(user=volunteer).offers_to_referee is False
 
 
 class TestWhoMayDecide:
