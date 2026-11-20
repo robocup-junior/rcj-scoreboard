@@ -411,3 +411,27 @@ def test_a_judge_invited_by_a_group_audience_warns(host_client, w, league):
     r = move(host_client, w.run, w.f1, "11:15")
     assert r.status_code == 409
     assert any("Jo Judge is in the calendar item Briefing" in x for x in r.json()["warnings"])
+
+
+@pytest.mark.parametrize("scheduling", ["avoid", "try_to_avoid"])
+def test_a_run_moved_into_an_avoid_period_of_its_league_warns(host_client, w, scheduling):
+    """Avoid and Try to avoid periods ask before a run moves into them, as for a match."""
+    import datetime
+
+    from core.team_event_models import AVOID, TRY_TO_AVOID
+    from core.tests.factories import make_event_block
+
+    make_event_block(
+        tournament=w.t,
+        date=w.t.start_date,
+        starts_at=datetime.time(11),
+        ends_at=datetime.time(12),
+        league=w.stage.league,
+        name="Ceremony",
+        scheduling={"avoid": AVOID, "try_to_avoid": TRY_TO_AVOID}[scheduling],
+    )
+    r = move(host_client, w.run, w.f1, "11:15")
+    assert r.status_code == 409
+    assert any("period Ceremony" in x for x in r.json()["warnings"])
+    r = move(host_client, w.run, w.f1, "13:00")
+    assert r.status_code == 200

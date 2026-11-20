@@ -39,12 +39,18 @@ from core.concurrency import Stale, check_token
 from core.mixins import archived_response
 from core.models import Field
 from core.roles import Cap
-from core.team_events import events_overlapping, field_event_spans, seats_overlapping
+from core.team_events import (
+    band_warnings,
+    events_overlapping,
+    field_event_spans,
+    seats_overlapping,
+)
 from rescue.models import RescueRun, RunPerson
 
 LOCATION = "run_location_busy"
 TEAM = "run_team_busy"
 JUDGE = "run_judge_busy"
+AVOID_PERIOD = "run_in_avoid_period"
 PLAYED = "played_run"
 PLAYED_SENTENCE = (
     "This run is being played or has been played (running, scored or signed). Moving it "
@@ -161,6 +167,10 @@ def evaluate_run_move(run, start, location, *, moving=(), judges=None) -> RunVer
         location.pk, []
     ):
         amber(LOCATION, f"{location.name} is held by the calendar item {name} at {when}.")
+    # Avoid and Try to avoid periods of the run's league ask first, as they do for a match.
+    span = {"key": run.pk, "starts_at": start, "ends_at": end}
+    for warning in band_warnings(tournament, [span], lambda _item: {league.pk})[run.pk]:
+        amber(AVOID_PERIOD, f"{warning.text} at {when}.")
 
     if run.team_id:
         team = run.team
