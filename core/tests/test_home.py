@@ -60,7 +60,10 @@ def test_home_lists_each_linked_team_with_its_tournament_and_portal(client):
     )
     teams = [
         TeamFactory(name=name, league=make_rescue_league(tournament))
-        for name, tournament in (("Bolts", archived), ("Sparks", TournamentFactory(name="Open Cup")))
+        for name, tournament in (
+            ("Bolts", archived),
+            ("Sparks", TournamentFactory(name="Open Cup")),
+        )
     ]
     for team in teams:
         team.contacts.create(email=user.email.upper(), kind="mentor")

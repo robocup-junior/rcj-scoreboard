@@ -176,9 +176,7 @@ def team_cards(user) -> dict:
     from core.team_schedule import team_schedule
     from documents.portal import portal_url
 
-    teams = linked_teams(user).order_by(
-        "league__tournament__start_date", "league__order", "name"
-    )
+    teams = linked_teams(user).order_by("league__tournament__start_date", "league__order", "name")
     cards = []
     for team in teams:
         tournament = team.league.tournament
