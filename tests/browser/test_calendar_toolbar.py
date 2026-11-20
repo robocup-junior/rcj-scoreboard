@@ -197,3 +197,22 @@ def test_the_public_placeholder_settings_show_only_for_a_match_with_an_open_side
     page.locator("[data-pub-open]").click()
     expect(winner).to_be_visible()
     expect(undecided).to_be_visible()
+
+
+def test_the_filter_card_is_as_wide_as_the_grid_after_a_resize_and_a_reset(host_page, smoke):
+    page = host_page
+    page.set_viewport_size({"width": 1600, "height": 1000})
+    page.goto(f"/t/{smoke.tournament.slug}/calendar/?view=calendar")
+    card, grid = page.locator(".cal2-filtercard"), page.locator("[data-calendar-host]")
+
+    def same_width():
+        a, b = card.bounding_box(), grid.bounding_box()
+        return abs(a["x"] - b["x"]) < 1 and abs(a["width"] - b["width"]) < 1
+
+    assert same_width()
+    grid.evaluate("e => { e.style.width = '640px'; }")  # as the corner drag leaves it
+    page.wait_for_function("document.querySelector('.cal2-filtercard').offsetWidth === 640")
+    assert same_width()
+    page.locator("[data-grid-reset]").click()
+    page.wait_for_function("document.querySelector('.cal2-filtercard').offsetWidth > 640")
+    assert same_width()

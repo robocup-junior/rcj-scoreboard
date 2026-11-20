@@ -1733,6 +1733,12 @@
       showBy(peopleQuery(form, e.submitter));
     });
     wireGridSize();
+    // The bars above the grid (filter card, Open / Closed, selection, shift preview) are exactly as wide as the
+    // grid: it ends at its last column on Fields & rooms and may be dragged narrower. The List view frees them.
+    if (window.ResizeObserver) new ResizeObserver(() => {
+      const w = host().hidden ? 0 : host().offsetWidth;
+      if (w) root.style.setProperty('--gridw', w + 'px'); else root.style.removeProperty('--gridw');
+    }).observe(host());
     // One drop-down open at a time; a click elsewhere closes it.
     const drops = $$('[data-drop]');
     drops.forEach((d) => d.addEventListener('toggle', () => { if (d.open) drops.forEach((o) => { if (o !== d) o.open = false; }); }));

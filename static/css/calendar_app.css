@@ -10,6 +10,8 @@
    "Tools". */
 .cal2-filtercard { --tb: 2.3rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1.5rem;
   padding: .65rem .8rem; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+/* As wide as the grid under them (calendar_app.js sets --gridw), never wider; their buttons wrap inside. */
+.cal2-filtercard, .cal2-hoursbar, .cal2-selbar, .cal2-shiftbar { width: var(--gridw, auto); max-width: 100%; box-sizing: border-box; }
 .cal2-toolbar, .cal2-tools { gap: .45rem; }
 .cal2-tools { justify-content: flex-end; margin-left: auto; }
 .cal2-filtercard .btn, .cal2-filtercard .cal2-seg button { height: var(--tb); display: inline-flex; align-items: center; padding: 0 .8rem; font-size: .92rem; line-height: 1; white-space: nowrap; }
