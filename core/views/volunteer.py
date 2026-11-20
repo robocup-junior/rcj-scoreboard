@@ -941,7 +941,10 @@ class VolunteerSetupView(_VolunteerManagerMixin, TemplateView):
         # Leagues come from the tournament itself; this page only owns roles and events.
         ctx["leagues"] = self.tournament.leagues.all()
         ctx["builtin_roles"] = list(ROLES.values())
-        ctx["volunteer_roles"] = self.tournament.roles.select_related("league")
+        # Roles carrying a permission are the built-in roles above, not custom ones.
+        ctx["volunteer_roles"] = self.tournament.roles.filter(permission="").select_related(
+            "league"
+        )
         ctx["volunteer_events"] = self.tournament.volunteer_events.all()
         return ctx
 
@@ -951,9 +954,13 @@ class _SetupObjectMixin(_VolunteerManagerMixin):
 
     model = None
     noun = ""
+    #: Extra filters on the row (roles: only custom ones, never those carrying a permission).
+    lookup: dict = {}
 
     def get_object(self, queryset=None):
-        return get_object_or_404(self.model, pk=self.kwargs["pk"], tournament=self.tournament)
+        return get_object_or_404(
+            self.model, pk=self.kwargs["pk"], tournament=self.tournament, **self.lookup
+        )
 
     def get_success_url(self):
         return self.url("tournament:volunteer_setup")
@@ -990,6 +997,7 @@ class VolunteerRoleCreateView(_SetupFormMixin, FormView):
 class VolunteerRoleUpdateView(_SetupFormMixin, UpdateView):
     form_class = VolunteerRoleForm
     model = Role
+    lookup = {"permission": ""}
     noun = "volunteer role"
 
     def form_valid(self, form):
@@ -1049,6 +1057,7 @@ class VolunteerRoleDeleteView(_SetupDeleteMixin, ConfirmDeleteView):
     """Custom roles only: the built-in roles belong to the app and are not stored here."""
 
     model = Role
+    lookup = {"permission": ""}
     noun = "volunteer role"
 
     def get_confirm_warning(self):

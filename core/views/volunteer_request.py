@@ -137,9 +137,11 @@ class VolunteerRequestView(LoginRequiredVisibleMixin, FormView):
             return self._render(volunteer_request=person)
         if not tournament.accepts_volunteer_requests:
             return self._render(status=404, closed=True)
-        if self.staff.has_role and status in (None, Person.Status.DECLINED):
-            # VA-03: someone who already holds a role has no use for "Request to volunteer"
-            # (the button is hidden for them), so a typed or bookmarked URL says so too.
+        if self.staff.has_role and status != Person.Status.APPLIED and not applied_and_approved:
+            # VA-03: someone who already holds a role (a person given it here without applying,
+            # or one that only holds a host or admin seat) has no use for "Request to
+            # volunteer" (the button is hidden for them), so a typed or bookmarked URL says so
+            # too. An approved applicant who lost their referee seat may still ask again.
             messages.info(self.request, "You already have a role in this tournament.")
             return redirect("tournament:dashboard", slug=tournament.slug)
         return None

@@ -76,15 +76,39 @@ def test_giving_a_permission_approves_an_applied_or_declined_person(status):
     assert Cap.RESULTS_ENTER in staff_snapshot(user, tournament).caps(sport="soccer")
 
 
-def test_deleting_a_person_removes_their_roles_and_reviewer_rows():
+def _reviewer(tournament):
     from core.tests.factories import LeagueFactory
+
+    LeagueFactory(tournament=tournament, league_type="rescue", abbrev="RL")
+    user = UserFactory()
+    return user, give_permission(user, tournament, "rescue.reviewer")
+
+
+@pytest.mark.parametrize("deleted", ["assignment", "person", "role"])
+def test_deleting_a_reviewer_assignment_removes_the_reviewer_rows(deleted):
     from documents.models import Reviewer
 
     tournament = TournamentFactory()
-    LeagueFactory(tournament=tournament, league_type="rescue", abbrev="RL")
-    user = UserFactory()
-    assignment = give_permission(user, tournament, "rescue.reviewer")
+    user, assignment = _reviewer(tournament)
     assert Reviewer.objects.filter(user=user).exists()
-    assignment.person.delete()
+    {"assignment": assignment, "person": assignment.person, "role": assignment.role}[
+        deleted
+    ].delete()
     assert not Reviewer.objects.filter(user=user).exists()
     assert not staff_snapshot(user, tournament).caps()
+
+
+@pytest.mark.parametrize("name", ["volunteer_role_edit", "volunteer_role_delete"])
+def test_a_permission_role_is_not_a_custom_role_on_the_setup_pages(client, name):
+    from django.urls import reverse
+
+    from core.tests.factories import TournamentMembershipFactory
+
+    tournament = TournamentFactory()
+    _user, assignment = _reviewer(tournament)
+    client.force_login(TournamentMembershipFactory(tournament=tournament, role="host").user)
+    setup = client.get(reverse("tournament:volunteer_setup", kwargs={"slug": tournament.slug}))
+    assert assignment.role not in setup.context["volunteer_roles"]
+    url = reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, "pk": assignment.role.pk})
+    assert client.get(url).status_code == 404
+    assert client.post(url, {}).status_code == 404

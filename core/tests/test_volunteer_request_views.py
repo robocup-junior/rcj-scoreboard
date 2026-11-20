@@ -85,9 +85,8 @@ class TestAccess:
             anon="login",
             viewer=200,
             referee=302,
-            # A role holder is an approved person here: the page answers with their own record
-            # instead of sending them away.
-            scorer=200,
+            # Someone who already holds a role is sent back to the Dashboard (VA-03).
+            scorer=302,
             host=302,
             region_admin=302,
         )

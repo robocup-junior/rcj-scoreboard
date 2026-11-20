@@ -11,7 +11,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator
 from django.db import models
-from django.db.models.signals import post_delete, post_save, pre_delete
+from django.db.models.signals import post_delete, post_save
 from django.dispatch import receiver
 from django.utils import timezone
 
@@ -1062,19 +1062,16 @@ def _new_league_gets_reviewer_rows(sender, instance, created, raw=False, **kwarg
             sync_reviewer_rows(assignment.person, assignment.role)
 
 
-@receiver(pre_delete, sender="core.Person")
-def _remember_reviewer_roles(sender, instance, **kwargs):
-    """The person's reviewer roles, read before the cascade deletes their assignments."""
-    instance._reviewer_roles = [
-        assignment.role
-        for assignment in instance.assignments.filter(
-            role__permission__in=list(REVIEWER_ROLES.values())
-        ).select_related("role")
-    ]
+@receiver(post_delete, sender="core.RoleAssignment")
+def _taken_role_loses_reviewer_rows(sender, instance, **kwargs):
+    """However an assignment goes (taken back, or with its person or role), a reviewer role
+    takes its reviewer rows (and their reviews) with it. Cascades delete assignments before
+    their person and role, so both can still be read here."""
+    from core.models import Person, Role
 
-
-@receiver(post_delete, sender="core.Person")
-def _deleted_person_loses_reviewer_rows(sender, instance, **kwargs):
-    """Deleting a person takes their roles, so their reviewer rows (and reviews) go too."""
-    for role in getattr(instance, "_reviewer_roles", ()):
-        sync_reviewer_rows(instance, role, revoked=True)
+    role = Role.objects.filter(pk=instance.role_id).first()
+    if role is None or role.permission not in REVIEWER_ROLES.values():
+        return
+    person = Person.objects.filter(pk=instance.person_id).first()
+    if person is not None:
+        sync_reviewer_rows(person, role, revoked=True)

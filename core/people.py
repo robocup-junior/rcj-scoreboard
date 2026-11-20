@@ -107,10 +107,5 @@ def grant_permission(user, tournament, key: str, *, by=None) -> tuple[RoleAssign
 
 def revoke_permission(assignment: RoleAssignment) -> None:
     """Take back one role assignment; a reviewer set also loses its reviewer rows unless
-    another of the person's roles carries it."""
-    from documents.models import sync_reviewer_rows
-
-    with transaction.atomic():
-        assignment.delete()
-        if assignment.role.permission in REVIEWER_ROLE_KEYS:
-            sync_reviewer_rows(assignment.person, assignment.role, revoked=True)
+    another of the person's roles carries it (``documents.models`` does that on delete)."""
+    assignment.delete()
