@@ -1267,23 +1267,23 @@ def _can_view_ranking(staff, league, disclose):
     return disclose or Cap.RANKING_VIEW_UNDISCLOSED in staff.caps(league)
 
 
-def ranking_stages(staff, league):
-    """The league's run stages whose ranking ``staff`` may see, in order (the Stage filter)."""
+def ranking_stages(staff, leagues) -> dict[int, list]:
+    """``{league pk: [run stages]}``: each league's run stages whose ranking ``staff`` may see,
+    in order (the Stage filter). One query, however many leagues."""
+    by_pk = {league.pk: league for league in leagues}
+    shown = {pk: [] for pk in by_pk}
+    if not by_pk:
+        return shown
     stages = (
-        Stage.objects.filter(league=league, stage_type__in=RUN_STAGE_TYPES)
+        Stage.objects.filter(league__in=list(by_pk), stage_type__in=RUN_STAGE_TYPES)
         .select_related("rescue_ranking_config")
         .order_by("order")
     )
-    return [
-        s
-        for s in stages
-        if _can_view_ranking(
-            staff,
-            league,
-            getattr(s, "rescue_ranking_config", None) is not None
-            and s.rescue_ranking_config.disclose,
-        )
-    ]
+    for s in stages:
+        config = getattr(s, "rescue_ranking_config", None)
+        if _can_view_ranking(staff, by_pk[s.league_id], config is not None and config.disclose):
+            shown[s.league_id].append(s)
+    return shown
 
 
 def _ranking_context(staff, tournament, stage):

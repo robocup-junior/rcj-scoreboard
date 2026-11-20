@@ -81,20 +81,11 @@ def _own_q(user: User) -> Q:
     return own
 
 
-def own_tournament_ids(user_or_token) -> set[int]:
-    """Tournaments the caller is linked to: host, staff grant (committee included), reviewer,
-    referee, volunteer, team contact or a pending volunteer request. Admin rights alone are
-    no link."""
-    user = _resolve_principal(user_or_token)
-    if user is None:
-        return set()
-    return set(Tournament.objects.filter(_own_q(user)).values_list("pk", flat=True))
-
-
 def is_linked_to(user_or_token, slug: str) -> bool:
-    """The caller would see tournament ``slug`` were it private: a link
-    (:func:`own_tournament_ids`), an admin of its region or a site admin. Everyone else is the
-    public there."""
+    """The caller would see tournament ``slug`` were it private: a link (host, staff grant
+    (committee included), reviewer, referee, volunteer, team contact or a pending volunteer
+    request; admin rights alone are no link), an admin of its region or a site admin. Everyone
+    else is the public there."""
     user = _resolve_principal(user_or_token)
     if user is None:
         return False
@@ -115,7 +106,8 @@ def _grant_label(role_key: str) -> str:
 
 
 def own_tournament_roles(user_or_token) -> dict[int, list[str]]:
-    """``{tournament_id: [pill labels]}`` for :func:`own_tournament_ids`, e.g. ``["Host"]``,
+    """``{tournament_id: [pill labels]}`` of the tournaments the caller is linked to
+    (:func:`is_linked_to`), e.g. ``["Host"]``,
     ``["Soccer committee", "Referee"]``."""
     user = _resolve_principal(user_or_token)
     if user is None:
@@ -131,7 +123,7 @@ def own_tournament_roles(user_or_token) -> dict[int, list[str]]:
 
 
 def tournaments_visible_to(user_or_token) -> QuerySet[Tournament]:
-    """Public tournaments, plus the caller's own (:func:`own_tournament_ids`), their
+    """Public tournaments, plus the caller's own (linked, :func:`is_linked_to`), their
     regions' (region admins) or every one (site admins).
 
     A private tournament the caller has no link to answers 404, as for a visitor.

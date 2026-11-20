@@ -41,19 +41,23 @@ class SportOverviewView(PublicOrMemberMixin, TemplateView):
             .annotate(team_count=Count("teams"))
             .prefetch_related(STAGES_PREFETCH)
         )
+        # Anyone without a stage page of their own (the public, reviewers, inspectors, ...): a
+        # stage with results links the league's full standings.
+        others = []
         for league in leagues:
             league_caps = self.staff.caps(league)
             if Cap.LEAGUE_CONFIGURE in league_caps or Cap.SCHEDULE_VIEW in league_caps:
                 link_stages(slug, league, league_caps)
             else:
-                # Anyone without a stage page of their own (the public, reviewers, inspectors,
-                # ...): a stage with results links the league's full standings.
-                full = reverse(
-                    "soccer:league_standings", kwargs={"slug": slug, "abbrev": league.abbrev}
-                )
-                shown = {stage.pk for stage in shown_stages(self.staff, league)}
-                for stage in league.nav_stages:
-                    stage.nav_url = full if stage.pk in shown else None
+                others.append(league)
+        shown = shown_stages(self.staff, others)
+        for league in others:
+            full = reverse(
+                "soccer:league_standings", kwargs={"slug": slug, "abbrev": league.abbrev}
+            )
+            shown_pks = {stage.pk for stage in shown[league.pk]}
+            for stage in league.nav_stages:
+                stage.nav_url = full if stage.pk in shown_pks else None
         sport = SPORTS_BY_KEY[self.sport]
         ctx["sport"] = sport
         caps = self.staff.caps(sport=self.sport)

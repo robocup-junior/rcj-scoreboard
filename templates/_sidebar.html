@@ -64,12 +64,12 @@
       {% if "tournament.settings" in nav_caps %}<a class="side-item nested{% if view_name == 'tournament:notification_settings' %} active{% endif %}" href="{% url 'tournament:notification_settings' slug=tournament.slug %}"><span>Notification settings</span></a>{% endif %}
     </div>
   {% endif %}
-  {% if "tournament.activity.view" in nav_caps and not nav_low_role %}
+  {% if "tournament.activity.view" in nav_caps %}
     <a class="side-item{% if nav_section_key == 'activity' %} active{% endif %}" href="{% url 'tournament:activity' slug=tournament.slug %}">
       <span class="icon">☰</span><span>Activity</span>
     </a>
   {% endif %}
-  {% if "staff.grant" in nav_caps and not nav_low_role %}
+  {% if "staff.grant" in nav_caps %}
     <a class="side-item{% if nav_section_key == 'staff' %} active{% endif %}" href="{% url 'tournament:staff_roles' slug=tournament.slug %}">
       <span class="icon">⚿</span><span>Volunteer Accounts</span>{% if nav_request_count %}<span class="side-badge" title="Waiting for approval ({{ nav_request_count }})">{{ nav_request_count }}</span>{% endif %}
     </a>

@@ -27,7 +27,7 @@ from core.forms.tournament import (
     TournamentCreateForm,
     TournamentUpdateForm,
 )
-from core.landing import review_todo_lines, tournament_cards
+from core.landing import review_todo_lines, tournament_cards, tournament_status
 from core.mixins import (
     CapabilityRequiredMixin,
     PublicOrMemberMixin,
@@ -49,7 +49,6 @@ from core.schedule import partition_assignments, published_assignments, referee_
 from core.scopes import (
     can_create_tournaments,
     is_below_committee,
-    own_tournament_ids,
     reviewable_requests,
     tournaments_editable_by,
 )
@@ -173,13 +172,16 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         """The hero's status and sport chips, and the league cards with their public page."""
         tournament = self.tournament
         today = datetime.now(tournament_tz(tournament)).date()
-        if tournament.start_date <= today <= tournament.end_date:
-            status = ("ok", "Live now")
-        elif today < tournament.start_date:
-            days = (tournament.start_date - today).days
-            status = ("accent", f"Upcoming · in {days} day{'s' if days != 1 else ''}")
+        status, days = tournament_status(tournament, today)
+        if status == "live":
+            hero_status = ("ok", "Live now")
+        elif status == "upcoming":
+            hero_status = (
+                "accent",
+                "Upcoming · tomorrow" if days == 1 else f"Upcoming · in {days} days",
+            )
         else:
-            status = ("mute", "Finished")
+            hero_status = ("mute", "Finished")
         leagues = list(
             tournament.leagues.annotate(team_count=Count("teams")).order_by("order", "name")
         )
@@ -188,23 +190,19 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             league.sport = SPORTS_BY_KEY.get(league.league_type)
             league.public_url = _league_public_url(tournament.slug, league)
             chips[league.league_type] = chips.get(league.league_type, 0) + 1
-        own = self.request.user.is_authenticated and tournament.pk in own_tournament_ids(
-            self.request.user
-        )
         return {
-            "hero_status": status,
+            "hero_status": hero_status,
             "sport_chips": [
                 (SPORTS_BY_KEY[key], count) for key, count in chips.items() if key in SPORTS_BY_KEY
             ],
             "league_cards": leagues,
             "team_total": sum(league.team_count for league in leagues),
-            # "Help at this tournament" is for people who hold no role here yet.
-            "show_help": not own and not self.staff.has_role,
+            # "Help at this tournament" is for people who hold no role or link here yet.
+            "show_help": self.public_caller,
         }
 
     def _my_tasks(self):
         """The "Your tasks here" lines of a signed-in person below the committee."""
-        from documents.models import Reviewer
         from documents.review_todo import todo_count
 
         user, tournament = self.request.user, self.tournament
@@ -216,10 +214,7 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             )
             tasks["next_match"] = upcoming[0] if upcoming else None
             tasks["upcoming_count"] = len(upcoming)
-        if (
-            self.staff.reviewed
-            or Reviewer.objects.filter(user=user, league__tournament=tournament).exists()
-        ):
+        if self.staff.reviewed:
             tasks["review_count"], _changed = todo_count(user, tournament)
         tasks["my_teams"] = list(
             linked_teams(user).filter(league__tournament=tournament).order_by("name")
@@ -338,7 +333,8 @@ class TournamentVisibilityView(CapabilityRequiredMixin, View):
             request,
             "The tournament is now public: anyone with the link can see it."
             if make_public
-            else "The tournament is now private: only signed-in people can see it.",
+            else "The tournament is now private: only people with a role, team or request at it, "
+            "and admins, can see it.",
         )
         return redirect("tournament:dashboard", slug=self.tournament.slug)
 

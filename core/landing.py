@@ -60,7 +60,7 @@ def review_todo_lines(user) -> list[dict]:
 PAST_SHOWN = 6
 
 
-def _status(tournament, today) -> tuple[str, int]:
+def tournament_status(tournament, today) -> tuple[str, int]:
     """``("live" | "upcoming" | "past", days until start)`` on the tournament's own calendar."""
     if tournament.start_date <= today <= tournament.end_date:
         return "live", 0
@@ -91,7 +91,7 @@ def tournament_cards(user) -> dict:
     "count"}`` of cards ``{"tournament", "status", "days", "sports", "teams", "roles"}``.
 
     "Yours" holds the tournaments the caller is linked to, plus the private ones they see as
-    an admin; "others" the rest of the visible (public) ones. Three queries in all.
+    an admin; "others" the rest of the visible (public) ones.
     """
     from django.db.models import Count
 
@@ -112,7 +112,7 @@ def tournament_cards(user) -> dict:
     order = [value for value, _label in League.Type.ordered_choices()]
     yours, others = [], []
     for tournament in tournaments:
-        status, days = _status(tournament, datetime.now(tournament_tz(tournament)).date())
+        status, days = tournament_status(tournament, datetime.now(tournament_tz(tournament)).date())
         counts = sports.get(tournament.pk, {})
         card = {
             "tournament": tournament,

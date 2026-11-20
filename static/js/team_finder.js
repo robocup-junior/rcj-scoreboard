@@ -114,8 +114,10 @@
     input.addEventListener('keydown', function (e) {
       if (e.key === 'ArrowDown') {
         e.preventDefault();
-        if (list.hidden) render();
-        if (shown.length) mark(Math.min(active + 1, shown.length - 1));
+        // Opening the list may already highlight the first match: keep it rather than skip it.
+        var opened = list.hidden;
+        if (opened) render();
+        if (shown.length && !(opened && active >= 0)) mark(Math.min(active + 1, shown.length - 1));
       } else if (e.key === 'ArrowUp' && shown.length) {
         e.preventDefault();
         mark(Math.max(active - 1, 0));

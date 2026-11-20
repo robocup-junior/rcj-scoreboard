@@ -68,7 +68,7 @@
         <span class="small text-muted">Anyone with the link can see the published schedule and the results.</span>
       {% else %}
         <span class="pill mute">private</span>
-        <span class="small text-muted">Only signed-in people can see it. Visitors without an account are told it is private.</span>
+        <span class="small text-muted">Only people with a role, team or request at the tournament, and admins, can see it.</span>
       {% endif %}
       {% if "tournament.settings" in caps and not tournament.is_archived %}
         <form method="post" action="{% url 'tournament:visibility' slug=tournament.slug %}" class="d-inline">
@@ -118,7 +118,7 @@
   </div>
 {% endif %}
 
-{% if public_view and request.user.is_authenticated %}
+{% if public_view and request.user.is_authenticated %}{% if nav_my_matches_url or nav_my_reviews_url or nav_my_inspections_url or "results.enter" in nav_soccer_caps or my_tasks.my_teams or my_tasks.pending_request or "schedule.view" in nav_caps or "mail.send" in nav_caps %}
 <div class="panel dash-tasks" aria-labelledby="tasks-title" data-my-tasks>
   <div class="panel-head"><div class="panel-title" id="tasks-title">Your tasks here</div></div>
   <ul class="dash-task-list">
@@ -154,15 +154,9 @@
     {% if "mail.send" in nav_caps %}
       <li><span class="dash-task-icon" aria-hidden="true">&#9993;</span><a href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}">Messages</a></li>
     {% endif %}
-    {% if "tournament.activity.view" in nav_caps %}
-      <li><span class="dash-task-icon" aria-hidden="true">☰</span><a href="{% url 'tournament:activity' slug=tournament.slug %}">Activity</a></li>
-    {% endif %}
-    {% if "staff.grant" in nav_caps %}
-      <li><span class="dash-task-icon" aria-hidden="true">⚿</span><a href="{% url 'tournament:staff_roles' slug=tournament.slug %}">Volunteer Accounts</a></li>
-    {% endif %}
   </ul>
 </div>
-{% endif %}
+{% endif %}{% endif %}
 
 {% if schedule_teams %}
 <div class="panel team-finder" aria-labelledby="finder-title">
