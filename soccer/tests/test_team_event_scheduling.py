@@ -323,3 +323,24 @@ def test_a_hand_assignment_over_the_referees_own_event_warns_then_confirms(setup
     assert error.value.needs_confirm and "Rita runs Jury (10:00-10:30)" in error.value.errors[0]
     change_schedule([change], actor=host, confirmed_kinds={schedule_problems.TEAM_EVENT_OVERLAP})
     assert list(match.match_referees.values_list("referee_id", flat=True)) == [ref.pk]
+
+
+def test_a_hand_assignment_over_a_run_the_referee_judges_warns(setup):
+    """A referee who judges a Rescue run with the same account is busy then, as the run move
+    check already says from the other side (rescue.calendar_moves)."""
+    from core.tests.factories import UserFactory
+    from rescue.models import RunPerson
+    from rescue.tests.factories import RescueRunFactory
+    from rescue.tests.test_views import _run_stage
+
+    tournament, league, stage, pitch, _team = setup
+    ref = eligible_referee(league, first_name="Rita", last_name="Ref")
+    ref.user = UserFactory()
+    ref.save()
+    run = RescueRunFactory(stage=_run_stage(tournament), start_time=at(tournament, 10))
+    RunPerson.objects.create(run=run, user=ref.user)
+    match = scheduled_match(stage, field=pitch, start=at(tournament, 9))
+    change = ScheduleChange(match, match.version, at(tournament, 10, 5), pitch, referees=[ref])
+    with pytest.raises(ScheduleChangeError) as error:
+        change_schedule([change], persist=False)
+    assert error.value.needs_confirm and f"Rita runs run {run.pk}" in error.value.errors[0]
