@@ -347,3 +347,24 @@ def test_an_archived_tournament_refuses_the_save(host_client, w):
     assert r.status_code == 423
     w.run.refresh_from_db()
     assert w.run.field == w.f1
+
+
+def test_a_longer_map_on_an_unplayed_run_checks_the_new_length(host_client, w):
+    from rescue.tests.factories import RescueMapFactory
+
+    w.run.map.duration_seconds = 600
+    w.run.map.save()
+    long_map = RescueMapFactory(stage=w.stage, duration_seconds=1800)
+    RescueRunFactory(stage=w.stage, team=w.bob, field=w.f1, start_time=at(w.t, 10, 15))
+
+    r = save(host_client, w.run, w.f1, "10:00", map=long_map.pk)
+
+    assert r.status_code == 400
+    assert "Line 1 already has run" in r.content.decode()
+    w.run.refresh_from_db()
+    assert w.run.map_id != long_map.pk
+
+    r = save(host_client, w.run, w.f1, "10:02", map=long_map.pk)
+
+    assert r.status_code == 400
+    assert "Line 1 already has run" in r.content.decode()

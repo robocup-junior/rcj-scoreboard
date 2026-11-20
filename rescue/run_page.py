@@ -9,6 +9,7 @@ archive lock (423). Results are entered on the judge screens and the run's resul
 
 from __future__ import annotations
 
+import copy
 import datetime
 import zoneinfo
 
@@ -256,17 +257,22 @@ class RescueRunView(CapabilityRequiredMixin, StageScopedMixin, View):
             start = run.start_time  # the form shows minutes; seconds stored stay as they are
         current = RunPerson.objects.filter(run=run, role=people.JUDGE).first()
         rescue_map = data.get("map", run.map)
+        map_changed = getattr(rescue_map, "pk", None) != run.map_id
         moved = (
             start != run.start_time
             or location.pk != run.field_id
             or judge != (current.user_id if current else None)
             # A played run's map is part of its result: changing it asks like a move.
-            or (getattr(rescue_map, "pk", None) != run.map_id and run.status in PLAYED_STATUSES)
+            # With no round, the map sets how long the run holds its field, team and judge.
+            or (map_changed and (run.status in PLAYED_STATUSES or run.round_id is None))
         )
         if moved:
             judges = {user.pk: user for user in User.objects.filter(pk=judge)} if judge else {}
+            # Check the run as it will be: with the new map, so with its new length.
+            proposed = copy.copy(run)
+            proposed.map = rescue_map
             verdict, ask = check_run_change(
-                run, start, location, _confirmed(request.POST), judges=judges
+                proposed, start, location, _confirmed(request.POST), judges=judges
             )
             if verdict.refused:
                 return self.render_page(run, form, errors=verdict.refused, status=400)
