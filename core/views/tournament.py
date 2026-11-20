@@ -216,7 +216,7 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             tasks["upcoming_count"] = len(upcoming)
         if self.staff.reviewed:
             tasks["review_count"], _changed = todo_count(user, tournament)
-        tasks["my_teams"] = list(
+        tasks["teams"] = list(
             linked_teams(user).filter(league__tournament=tournament).order_by("name")
         )
         tasks["pending_request"] = user.volunteer_requests.filter(

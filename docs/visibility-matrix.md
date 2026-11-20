@@ -7,7 +7,7 @@ this table and the code disagree.
 ## The model
 
 - **Two levels:** *internal* (staff only) and *published*. There is no "teams only" level.
-- **Published** is what teams see (team portal, My teams), what notifications and calendar
+- **Published** is what teams see (team portal, Home team cards), what notifications and calendar
   feeds carry, and what the public schedule and public pages list. Whether *anonymous* visitors
   reach any of it is the tournament's own **"public" switch** (`Tournament.is_public`).
 - **The public** (visitors, and accounts with no role or link in the tournament) opens only the
@@ -68,7 +68,7 @@ editing it now.
 Columns, and the reader each one runs:
 
 - **Public schedule:** `core.team_schedule.team_schedule(public=True)`, the public team page.
-- **Team portal:** `team_schedule(public=False)`, My teams and the team portal.
+- **Team portal:** `team_schedule(public=False)`, the team portal and the Home team cards.
 - **Staff pages:** the schedule and publish pages and the league page's "Up next" for an organizer, the team-event list, the event-block
   list, the stage standings.
 - **Notifications:** the planner's providers (`core.notifications.items`,

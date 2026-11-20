@@ -121,16 +121,6 @@ def test_someone_with_no_role_here_is_refused(world, client):
     assert client.post(my_url(tournament), {"action": "on"}).status_code == 404
 
 
-def test_my_teams_shows_the_toggle_only_when_notifications_are_on(world, client):
-    tournament, _, team = world
-    user = UserFactory()
-    team.contacts.create(email=user.email, kind="mentor")
-    client.force_login(user)
-    assert b"notify-toggle" not in client.get(reverse("core:my_teams")).content
-    settings_on(tournament)
-    assert b"notify-toggle" in client.get(reverse("core:my_teams")).content
-
-
 # --- host-recorded consent ------------------------------------------------------------
 
 

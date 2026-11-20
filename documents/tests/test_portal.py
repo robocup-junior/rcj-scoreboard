@@ -194,7 +194,7 @@ def test_portal_schedule_keeps_schedule(client, team):
     assert "Create calendar link" not in html
     html = client.get(portal_url(team)).content.decode()
     assert "Add your schedule to your calendar" in html and "Create calendar link" in html
-    assert "Switch team" in html and reverse("core:my_teams") in html
+    assert "← Your teams" in html
 
 
 def test_a_contact_switches_reminders_on_and_off_from_the_portal(client, team):
