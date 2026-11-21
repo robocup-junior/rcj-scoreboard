@@ -281,6 +281,22 @@ class TestWishesChanged:
         assert not row.wishes_changed
         assert page.context["nav_application_count"] == 0
 
+    def test_an_auto_approve_link_leaves_nothing_to_decide(self, rf, tournament, host):
+        from core.views.volunteer_request import approve_without_decider
+
+        user = UserFactory()
+        make_applicant(tournament=tournament, user=user, status="approved")
+        link = JoinLink.objects.create(
+            tournament=tournament, label="Now", code="AUTO2345", created_by=host, auto_approve=True
+        )
+        link.roles.set([permission_role(tournament, "soccer.inspector")])
+        request = rf.post("/")
+        request.user = user
+        approve_without_decider(request, link, "Ada", "Lovelace", [], [], referee=False)
+        person = tournament.people.get(user=user)
+        assert person.status == "approved"
+        assert person.applied_at <= person.decided_at  # nothing waits on the Approved tab
+
     def test_an_unchanged_approved_person_is_not_decided_again(self, host_client, tournament):
         person = make_applicant(tournament=tournament, status="approved")
         person.decided_at = timezone.now()
