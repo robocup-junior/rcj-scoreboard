@@ -26,7 +26,13 @@ from core.archive import TournamentArchived, lock_tournament
 from core.audit import import_context
 from core.crud import FormPageMixin
 from core.csv_safe import csv_safe
-from core.default_roles import chosen_roles, grant_default_roles, may_move_account, role_ticks
+from core.default_roles import (
+    chosen_roles,
+    grant_default_roles,
+    may_move_account,
+    role_ticks,
+    send_outbox,
+)
 from core.forms.referee import RefereeImportUploadForm
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import League, Person, Team
@@ -416,6 +422,8 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
 
         # Popped before any work: every outcome (success or failure) consumes the stash.
         request.session.pop(key)
+        # Role mails wait for the commit: a later row can still abort the whole import.
+        self.outbox = []
         try:
             with import_context("referee_csv"), transaction.atomic():
                 self.apply(
@@ -437,6 +445,7 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
                 "Import failed: a league, team or referee changed after the preview. "
                 "No rows were committed. Please re-upload your file."
             )
+        send_outbox(request, self.outbox)
 
         summary = stash["summary"]
         logger.info(
@@ -628,6 +637,7 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
                     granted_by=self.request.user,
                     roles=self.chosen_roles if relink and email else [],
                     given=given,
+                    outbox=self.outbox,
                 )
             self.sync_children(referee, data, columns, is_new=is_new)
             if data.get("notify_consent") and (is_new or "notify_consent" in columns):

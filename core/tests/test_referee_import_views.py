@@ -1165,6 +1165,32 @@ def test_login_email_column_sets_the_login_email_and_notify_consent_applies_to_n
     assert row.email == "mia@example.test" and row.source == "host" and row.recorded_by
 
 
+def test_an_aborted_import_mails_nobody_and_a_committed_one_mails_each_referee(
+    host_client, tournament, mailoutbox, monkeypatch
+):
+    from core.views import referee_import
+
+    rows = ("Mia,Schulz,mia@example.test,", "Tim,Roth,tim@example.test,")
+    sync_children = referee_import.RefereeImportConfirmView.sync_children
+
+    def abort_at_tim(referee, *args, **kwargs):
+        if referee.person.first_name == "Tim":
+            raise referee_import._ImportAborted("stop")
+        return sync_children(referee, *args, **kwargs)
+
+    view = referee_import.RefereeImportConfirmView
+    monkeypatch.setattr(view, "sync_children", staticmethod(abort_at_tim))
+    _login_upload(host_client, tournament, *rows)
+    response = _confirm(host_client, tournament)
+    assert "No rows were committed" in " ".join(_flash(response))
+    assert mailoutbox == []
+
+    monkeypatch.undo()
+    _login_upload(host_client, tournament, *rows)
+    _confirm(host_client, tournament)
+    assert sorted(mail.to[0] for mail in mailoutbox) == ["mia@example.test", "tim@example.test"]
+
+
 def test_login_email_is_validated_and_unique(host_client, tournament):
     RefereeFactory(
         tournament=tournament,

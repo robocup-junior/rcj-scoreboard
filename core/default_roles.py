@@ -193,6 +193,7 @@ def grant_default_roles(
     skip_committee=False,
     given=(),
     mail_given_alone=True,
+    outbox=None,
 ) -> list[Role]:
     """Give ``person`` (a ``Person``) the default roles and mail them once; returns the roles
     newly given.
@@ -208,7 +209,9 @@ def grant_default_roles(
     choice was posted. ``given`` are roles the caller newly gave in the same save (the referee
     role): the one mail names them too; ``mail_given_alone=False`` sends no mail for them
     alone (the caller's own mail already says so). Without ``granted_by`` the mail says the
-    roles came automatically; ``actor`` only limits which roles may be granted.
+    roles came automatically; ``actor`` only limits which roles may be granted. ``outbox``: a
+    list that collects the mail's :func:`notify_grant` arguments instead of sending it, for a
+    caller that mails only after its transaction commits (:func:`send_outbox`).
     """
     tournament = person.tournament
     if (person.user_id is not None and not person.user.is_active) or tournament.is_archived:
@@ -227,15 +230,24 @@ def grant_default_roles(
     mailed = [*given, *newly] if newly or mail_given_alone else []
     recipient = person.user if person.user_id is not None else person
     if mailed and request is not None and recipient.email:
-        notify_grant(
-            request,
+        mail = (
             recipient,
             tournament,
             # A role's own name: organizers may have renamed a built-in one.
             [role.label for role in mailed],
-            automatic=granted_by is None,
+            granted_by is None,
         )
+        if outbox is None:
+            send_outbox(request, [mail])
+        else:
+            outbox.append(mail)
     return newly
+
+
+def send_outbox(request, outbox) -> None:
+    """Send the mails :func:`grant_default_roles` collected in ``outbox``."""
+    for recipient, tournament, labels, automatic in outbox:
+        notify_grant(request, recipient, tournament, labels, automatic=automatic)
 
 
 def is_committee(role: Role) -> bool:
