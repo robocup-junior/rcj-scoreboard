@@ -284,3 +284,20 @@ def test_each_tournament_gets_a_summary_audit_entry_with_the_counts(old_apps):
         "document reviewer rows": ["0", "1"],
     }
     assert new_apps.get_model("documents", "Reviewer").objects.get().league_id == league.pk
+
+
+def test_a_referee_waiting_for_sign_in_matches_the_person_of_the_account_with_its_email(
+    old_apps,
+):
+    """M4: the person's own e-mail differs from their account's; the referee's ``login_email``
+    is the account's, so the referee joins that person instead of making a second one."""
+    t = _tournament(old_apps)
+    ada = _user(old_apps, "ada@example.org")
+    person = _person(old_apps, t, email="ada.old@example.org", user_id=ada.pk)
+    referee = _referee(old_apps, t, login_email="ADA@example.org")
+
+    new_apps = _migrate(AFTER)
+
+    (only,) = new_apps.get_model("core", "Person").objects.all()
+    assert (only.pk, only.user_id, only.email) == (person.pk, ada.pk, "ada.old@example.org")
+    assert _person_of(new_apps, referee).pk == person.pk

@@ -2,10 +2,17 @@
 ``applied``. Each request lands on the requester's person (by account, then by e-mail), or on a
 new one; the oldest request goes first, so the latest decides, but a person's status is never
 lowered (declined < applied < approved). League wishes become ``preferred_roles`` "Referee"
-wishes, the preferred leagues ranked before the ones they only can referee."""
+wishes, the preferred leagues ranked before the ones they only can referee.
+
+Each tournament with a request gets one summary audit entry (people added per status, people
+linked to the requester's account): historical models bypass the audit layer."""
+
+from collections import Counter, defaultdict
 
 from django.db import migrations
 from django.db.models.functions import Lower
+
+from core.migration_audit import summary
 
 STATUS = {"pending": "applied", "approved": "approved", "denied": "declined"}
 LEVEL = {"declined": 0, "applied": 1, "approved": 2}
@@ -29,6 +36,8 @@ def _wishes(request, existing):
 
 
 def _person_for(Person, request):
+    """``(person, outcome)``: outcome is ``"linked"`` for an unlinked person found by the
+    requester's e-mail, ``"added"`` for a new (unsaved) person, else ``""``."""
     user = request.user
     person = Person.objects.filter(tournament_id=request.tournament_id, user_id=user.pk).first()
     email = (user.email or "").strip().lower()
@@ -41,6 +50,7 @@ def _person_for(Person, request):
         )
         if person is not None:
             person.user_id = user.pk
+            return person, "linked"
     if person is None:
         taken = (
             email
@@ -57,14 +67,21 @@ def _person_for(Person, request):
             email="" if taken else email,
             status=STATUS[request.status],
         )
-    return person
+        return person, "added"
+    return person, ""
 
 
 def forwards(apps, schema_editor):
     Person = apps.get_model("core", "Person")
     VolunteerRequest = apps.get_model("core", "VolunteerRequest")
+    counts = defaultdict(Counter)
+    added = defaultdict(set)  # tournament id: pks of the people this migration added
     for request in VolunteerRequest.objects.select_related("user").order_by("created_at", "id"):
-        person = _person_for(Person, request)
+        person, outcome = _person_for(Person, request)
+        tally = counts[request.tournament_id]
+        tally["requests"] += 1
+        if outcome == "linked":
+            tally["linked"] += 1
         status = STATUS[request.status]
         if LEVEL[status] >= LEVEL[person.status]:
             person.status = status
@@ -76,6 +93,31 @@ def forwards(apps, schema_editor):
             person.application_note = request.note
         person.preferred_roles = _wishes(request, person.preferred_roles or [])
         person.save()
+        if outcome == "added":
+            added[request.tournament_id].add(person.pk)
+
+    for tournament_id, tally in sorted(counts.items()):
+        # By the status they ended with: a later request of theirs may have raised it.
+        by_status = Counter(
+            Person.objects.filter(pk__in=added[tournament_id]).values_list("status", flat=True)
+        )
+        added_as = {status: by_status[status] for status in ("applied", "approved", "declined")}
+        summary(
+            apps,
+            tournament_id=tournament_id,
+            changes={
+                "volunteer requests": [str(tally["requests"]), "0"],
+                **{f"people added as {status}": ["0", str(n)] for status, n in added_as.items()},
+                "people linked to the requester's account": ["0", str(tally["linked"])],
+            },
+            note=(
+                f"Volunteer requests became people: {tally['requests']} request(s); "
+                f"{added_as['applied']} person(s) added as applied, {added_as['approved']} as "
+                f"approved and {added_as['declined']} as declined; {tally['linked']} existing "
+                "person(s) linked to the requester's account by e-mail."
+            ),
+            migration="core.0077_requests_to_people",
+        )
 
 
 class Migration(migrations.Migration):

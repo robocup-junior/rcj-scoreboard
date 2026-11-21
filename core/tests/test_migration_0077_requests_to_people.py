@@ -157,3 +157,36 @@ def test_a_later_request_raises_a_declined_person_but_never_lowers_one(old_apps)
     assert again.status == "applied" and again.application_note == "Second try"
     assert Person.objects.get(user_id=approved_first.pk).status == "approved"
     assert Person.objects.count() == 2
+
+
+def test_each_tournament_gets_a_summary_audit_entry_with_the_counts(old_apps):
+    t = _tournament(old_apps)
+    quiet = _tournament(old_apps, slug="quiet")
+    _request(old_apps, t, _user(old_apps, "a@x.org"), status="pending")
+    asked_again = _user(old_apps, "b@x.org")
+    _request(old_apps, t, asked_again, status="denied")
+    _request(old_apps, t, asked_again, status="pending")  # added once, ends applied
+    _request(old_apps, t, _user(old_apps, "c@x.org"), status="approved")
+    _request(old_apps, t, _user(old_apps, "d@x.org"), status="denied")
+    old_apps.get_model("core", "Person").objects.create(
+        tournament_id=t.pk, first_name="E", last_name="F", email="E@x.org"
+    )
+    _request(old_apps, t, _user(old_apps, "e@x.org"), status="pending")  # links that person
+
+    new_apps = _migrate(AFTER)
+
+    entries = [
+        e
+        for e in new_apps.get_model("auditlog", "LogEntry").objects.all()
+        if (e.additional_data or {}).get("migration") == "core.0077_requests_to_people"
+    ]
+    (entry,) = entries  # none for the tournament without requests
+    assert entry.object_id == t.pk != quiet.pk
+    assert entry.additional_data["tournament_id"] == t.pk
+    assert entry.changes == {
+        "volunteer requests": ["6", "0"],
+        "people added as applied": ["0", "2"],
+        "people added as approved": ["0", "1"],
+        "people added as declined": ["0", "1"],
+        "people linked to the requester's account": ["0", "1"],
+    }

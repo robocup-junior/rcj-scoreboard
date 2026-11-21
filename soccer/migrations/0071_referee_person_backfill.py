@@ -1,10 +1,11 @@
 """Every referee hangs on its human's one Person.
 
 Referees with an account go first. A referee takes the person of its account, else a person
-without a referee whose e-mail (any case) is its ``login_email`` or its account's e-mail and
-who has no other account (linked to the referee's account now), else a new approved person
-with its name and the first of those e-mails no person here has yet ("" when none is free, so
-e-mail-less referees each get their own person). A matched person is approved: an existing
+without a referee whose e-mail or account's e-mail (any case) is its ``login_email`` or its
+account's e-mail and who has no other account (linked to the referee's account now; one
+without an account keeps its person's), else a new approved person with its name and the first
+of those e-mails no person here has yet ("" when none is free, so e-mail-less referees each get
+their own person). A matched person is approved: an existing
 referee wins over an old application. The referee's notes are appended to the person's.
 
 An active referee gets the tournament's referee role. A referee still waiting for its first
@@ -32,6 +33,13 @@ OUTCOMES = ("linked", "approved", "created")
 
 def _by_email(queryset, email):
     return queryset.annotate(lower_email=Lower("email")).filter(lower_email=email)
+
+
+def _by_email_or_account(queryset, email):
+    """A person with ``email`` (any case), or linked to an account with it."""
+    return queryset.annotate(
+        lower_email=Lower("email"), lower_account=Lower("user__email")
+    ).filter(Q(lower_email=email) | Q(lower_account=email))
 
 
 def _role_for_key(Role, tournament_id, key):
@@ -71,7 +79,7 @@ def _person_for(Person, referee, now):
     for email in emails:
         if person is not None:
             break
-        candidates = _by_email(free, email)
+        candidates = _by_email_or_account(free, email)
         if user:
             candidates = candidates.filter(Q(user__isnull=True) | Q(user_id=user.pk))
         person = candidates.order_by("pk").first()

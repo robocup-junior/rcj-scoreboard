@@ -62,12 +62,6 @@ EXEMPT_DATA_MIGRATIONS = {
     "soccer/migrations/0036_soccerstageconfig_third_place_match.py": (
         "records per stage what the tournament flag said or what was generated"
     ),
-    "core/migrations/0077_requests_to_people.py": (
-        "re-encodes each volunteer request as the requester's person with the same decision; "
-        "it also links an unlinked person by e-mail, appends the request's leagues as wishes, "
-        "and an approved person's older lower-status requests fold away (status never lowered), "
-        "since the request list becomes the people list"
-    ),
     "core/migrations/0074_system_mail_template_drop_surveys.py": (
         "rewords the site-wide system template (tournament=None): no tournament to log against"
     ),
