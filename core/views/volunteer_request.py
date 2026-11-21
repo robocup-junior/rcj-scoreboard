@@ -24,7 +24,7 @@ from core.archive import TournamentArchived, lock_tournament
 from core.default_roles import chosen_roles, default_roles_for, grant_default_roles
 from core.mixins import LoginRequiredVisibleMixin, RoleRequiredMixin, archived_response
 from core.models import PendingToast
-from core.models_people import REFEREE_WISH, Person
+from core.models_people import REFEREE_WISH, VOLUNTEER_WISH, Person
 from core.people import ensure_referee, give_role, referee_role, set_status
 from core.roles import Cap
 from core.views.join import JoinForm, notify_hosts, qr_svg
@@ -173,7 +173,10 @@ class VolunteerRequestView(LoginRequiredVisibleMixin, FormView):
         person = self.person
         if person is not None and person.status == Person.Status.DECLINED:
             # Asking again starts from what they sent last time.
-            initial["leagues"] = person.wish_leagues(REFEREE_WISH)
+            initial["leagues"] = [
+                *person.wish_leagues(REFEREE_WISH),
+                *person.wish_leagues(VOLUNTEER_WISH),
+            ]
             initial["note"] = person.application_note
         return initial
 
@@ -429,6 +432,8 @@ class VolunteerRequestDecideView(_VolunteerRequestDeciderMixin, View):
             reason="volunteer request approved",
             roles=roles,
             given=given,
+            # The approval mail already says they referee: no role mail for that alone.
+            mail_given_alone=False,
         )
 
     def _notify_approved(self, req):

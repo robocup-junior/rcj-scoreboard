@@ -161,6 +161,9 @@ class VolunteerEvent(models.Model):
 
 #: The ``role_name`` of a refereeing wish; its ``league`` is the league's name.
 REFEREE_WISH = "Referee"
+#: The ``role_name`` of a league an applicant picked without offering to referee.
+VOLUNTEER_WISH = "Volunteer"
+_LEAGUE_PICKS = (REFEREE_WISH, VOLUNTEER_WISH)
 
 
 def validate_preferred_roles(value):
@@ -418,41 +421,43 @@ class Person(models.Model):
         return any(wish["role_name"] == REFEREE_WISH for wish in self.preferred_roles or [])
 
     def set_referee_wishes(self, leagues, *, offer: bool = True) -> None:
-        """Make their Referee wishes ``leagues``, ranked in that order after their other wishes
-        (one wish without a league when they offer to referee but name none); ``offer=False``
-        drops their Referee wishes. The caller saves."""
+        """Make their league picks ``leagues``, ranked in that order after their other wishes:
+        Referee wishes when they ``offer`` to referee (one without a league when they name
+        none), else Volunteer wishes. The caller saves."""
         others = [
             wish
             for wish in sorted(self.preferred_roles or [], key=lambda wish: wish["rank"])
-            if wish["role_name"] != REFEREE_WISH
+            if wish["role_name"] not in _LEAGUE_PICKS
         ]
-        refereeing = [
-            {"role_name": REFEREE_WISH, "league": league.name} for league in dict.fromkeys(leagues)
+        role_name = REFEREE_WISH if offer else VOLUNTEER_WISH
+        picks = [
+            {"role_name": role_name, "league": league.name} for league in dict.fromkeys(leagues)
         ]
-        if not offer:
-            refereeing = []
-        elif not refereeing:
-            refereeing = [{"role_name": REFEREE_WISH, "league": None}]
+        if offer and not picks:
+            picks = [{"role_name": REFEREE_WISH, "league": None}]
         self.preferred_roles = [
-            {**wish, "rank": rank} for rank, wish in enumerate([*others, *refereeing], start=1)
+            {**wish, "rank": rank} for rank, wish in enumerate([*others, *picks], start=1)
         ]
 
-    def add_referee_wishes(self, leagues) -> None:
-        """They offer to referee: add Referee wishes for the ``leagues`` not wished yet (one
-        without a league if they have no Referee wish and name none), ranked after every wish
-        they have; the caller saves."""
+    def add_referee_wishes(self, leagues, *, offer: bool = True) -> None:
+        """Add league picks for the ``leagues`` not picked yet, ranked after every wish they
+        have: Referee wishes when they ``offer`` to referee (one without a league if they have
+        no Referee wish and name none), else Volunteer wishes (a league they would referee
+        already counts as picked). The caller saves."""
+        role_name = REFEREE_WISH if offer else VOLUNTEER_WISH
+        counted = (REFEREE_WISH,) if offer else _LEAGUE_PICKS
         wishes = list(self.preferred_roles or [])
         wished = {
             wish["league"].strip().casefold()
             for wish in wishes
-            if wish["role_name"] == REFEREE_WISH and wish["league"]
+            if wish["role_name"] in counted and wish["league"]
         }
         rank = max((wish["rank"] for wish in wishes), default=0)
         for league in dict.fromkeys(leagues):
             if league.name.strip().casefold() not in wished:
                 rank += 1
-                wishes.append({"rank": rank, "role_name": REFEREE_WISH, "league": league.name})
-        if not any(wish["role_name"] == REFEREE_WISH for wish in wishes):
+                wishes.append({"rank": rank, "role_name": role_name, "league": league.name})
+        if offer and not any(wish["role_name"] == REFEREE_WISH for wish in wishes):
             wishes.append({"rank": rank + 1, "role_name": REFEREE_WISH, "league": None})
         self.preferred_roles = wishes
 

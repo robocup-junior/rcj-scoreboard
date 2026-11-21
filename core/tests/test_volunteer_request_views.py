@@ -817,8 +817,9 @@ class TestAcceptingMakesAVolunteer:
             applied_at,
         )
         assert person.applied_at == applied_at and person.offers_to_referee is True
-        # Leagues sent without an offer to referee are no wishes.
-        assert person.wish_leagues() == [ir]
+        # Leagues sent without an offer to referee stay wishes (Volunteer ones).
+        assert person.wish_leagues() == [ir, vis]
+        assert person.wish_leagues("Volunteer") == [vis]
 
     def test_the_request_form_asks_whether_they_referee(self, client, volunteer, public_tournament):
         LeagueFactory(tournament=public_tournament, abbrev="IR")

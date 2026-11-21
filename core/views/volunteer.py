@@ -73,11 +73,13 @@ def _session_key_for(tournament) -> str:
 
 
 def _notify(request, granted) -> None:
-    """Mail each ``(volunteer, newly granted staff keys)`` pair's account."""
+    """Mail each ``(volunteer, newly granted staff keys and referee role labels)`` pair once:
+    their account, or their e-mail before they have one."""
     for volunteer, keys in granted:
-        if keys:
-            labels = [ROLES[key].label for key in keys]
-            notify_grant(request, volunteer.user, volunteer.tournament, labels)
+        recipient = volunteer.user if volunteer.user_id is not None else volunteer
+        if keys and recipient.email:
+            labels = [ROLES[key].label if key in ROLES else key for key in keys]
+            notify_grant(request, recipient, volunteer.tournament, labels)
 
 
 class _VolunteerScopedMixin(_VolunteerManagerMixin):
@@ -816,7 +818,8 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
                 self.role_pks = self.ensure_roles(stash["rows"])
                 for row in stash["rows"]:
                     self.apply_row(row)
-                grants = sum(len(keys) for _, keys in self.granted)
+                # Staff grants need the tick; a referee role (a label, not a key) does not.
+                grants = sum(len([k for k in keys if k in ROLES]) for _, keys in self.granted)
                 if grants and not ticked:
                     new_accounts = users.count() - accounts_before
                     raise _Unconfirmed(

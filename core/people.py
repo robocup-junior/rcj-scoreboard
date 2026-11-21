@@ -191,18 +191,20 @@ def referee_email_holder(
     return "person", match
 
 
-def person_without_referee(tournament, first_name: str, last_name: str) -> Person | None:
+def person_without_referee(
+    tournament, first_name: str, last_name: str, *, email_less: bool = False
+) -> Person | None:
     """The one person here without a referee add-on whose name matches (case, spacing and
-    Unicode form ignored, ``core.affiliation.name_key``): who a new referee given without a
-    sign-in e-mail joins. None when nobody, or more than one, matches."""
+    Unicode form ignored, ``core.affiliation.name_key``): who a new referee joins when their
+    e-mail matched nobody. ``email_less``: only people without an e-mail or account (the new
+    referee brings an e-mail of their own). None when nobody, or more than one, matches."""
     from core.affiliation import name_key
 
     key = name_key(f"{first_name} {last_name}")
-    matches = [
-        person
-        for person in Person.objects.filter(tournament=tournament, referee__isnull=True)
-        if name_key(person.full_name) == key
-    ]
+    candidates = Person.objects.filter(tournament=tournament, referee__isnull=True)
+    if email_less:
+        candidates = candidates.filter(email="", user__isnull=True)
+    matches = [person for person in candidates if name_key(person.full_name) == key]
     return matches[0] if len(matches) == 1 else None
 
 
@@ -676,7 +678,8 @@ def grant_staff_defaults(person, keys, *, by) -> list[str]:
 
 
 def assign_roles(person, tokens, *, by, shown=None) -> list[str]:
-    """Give ``person`` exactly the roles ``tokens`` and return the permission keys newly given.
+    """Give ``person`` exactly the roles ``tokens`` and return what to mail: the permission keys
+    newly given, then the label of each referee role newly given (it made them a referee).
 
     Roles without a permission are replaced outright. Permission roles change by what differs
     from ``shown``, the ones the page displayed (default: what they hold now), so a page
@@ -710,12 +713,13 @@ def assign_roles(person, tokens, *, by, shown=None) -> list[str]:
                     ROLES[r.permission].label if r.permission else r.label for r in refused
                 )
             )
-    for role in add_custom:
-        give_role(person, role, by=by)
+    referee_labels = [
+        role.label for role in add_custom if give_role(person, role, by=by)[1] and role.is_referee
+    ]
     newly_granted = [key for key in add_keys if _grant_staff(person, key, by)]
     for role in drop_roles:
         take_role(person, role)
-    return newly_granted
+    return [*newly_granted, *referee_labels]
 
 
 def merge_into_builtin(role, key: str, *, by) -> list[tuple]:

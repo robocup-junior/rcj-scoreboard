@@ -195,6 +195,7 @@ def grant_default_roles(
     roles=None,
     skip_committee=False,
     given=(),
+    mail_given_alone=True,
 ) -> list[Role]:
     """Give ``person`` (a ``Person``) the default roles and mail them once; returns the roles
     newly given.
@@ -208,8 +209,9 @@ def grant_default_roles(
     in the Activity log. ``roles`` is an explicit list instead of the default list: ``actor``
     limits what may be given. ``skip_committee`` leaves committee roles out when no explicit role
     choice was posted. ``given`` are roles the caller newly gave in the same save (the referee
-    role): the one mail names them too. Without ``granted_by`` the mail says the roles came
-    automatically; ``actor`` only limits which roles may be granted.
+    role): the one mail names them too; ``mail_given_alone=False`` sends no mail for them
+    alone (the caller's own mail already says so). Without ``granted_by`` the mail says the
+    roles came automatically; ``actor`` only limits which roles may be granted.
     """
     tournament = person.tournament
     if (person.user_id is not None and not person.user.is_active) or tournament.is_archived:
@@ -225,7 +227,7 @@ def grant_default_roles(
     if roles:
         with audit_context(additional_data={"reason": reason}) if reason else nullcontext():
             newly = [role for role in roles if give_role(person, role, by=granted_by)[1]]
-    mailed = [*given, *newly]
+    mailed = [*given, *newly] if newly or mail_given_alone else []
     recipient = person.user if person.user_id is not None else person
     if mailed and request is not None and recipient.email:
         notify_grant(

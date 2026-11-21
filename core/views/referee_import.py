@@ -551,11 +551,12 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
                         "Please re-upload."
                     )
             by_name = None
-            if person is None and not email:
-                # Like the referee form: a new referee without an e-mail joins the person of
-                # their name, who keeps their name, e-mail and account.
+            if person is None:
+                # Like the referee form: a new referee whose e-mail matched nobody joins the
+                # person of their name, who keeps their name (and, without a file e-mail, their
+                # e-mail and account; with one, only an e-mail-less person matches).
                 person = by_name = person_without_referee(
-                    self.tournament, data["first_name"], data["last_name"]
+                    self.tournament, data["first_name"], data["last_name"], email_less=bool(email)
                 )
             if person is None:
                 person = Person(tournament=self.tournament, status=Person.Status.APPROVED)

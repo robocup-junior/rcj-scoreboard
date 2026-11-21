@@ -192,23 +192,98 @@ def test_deleting_a_person_whose_referee_has_matches_names_them(client_for, tour
     assert Referee.objects.filter(pk=referee.pk).exists()
 
 
-def test_importing_the_referee_role_makes_a_referee(client_for, tournament):
+def test_importing_the_referee_role_makes_a_referee_and_mails_it_once(client_for, tournament):
     from core.tests.factories import volunteer_csv
     from core.tests.volunteer_import_helpers import post_confirm
 
     league = LeagueFactory(tournament=tournament, league_type="soccer")
     role = referee_role(tournament)
     client = client_for("host")
-    client.post(
-        _url("volunteer_import", tournament),
-        {
-            "csv_file": volunteer_csv(
-                {"first_name": "Ada", "last_name": "Lovelace", "assigned_roles": "Referee"}
-            )
-        },
-    )
-    post_confirm(client, tournament, {"confirm_staff": "on"})
+    row = {
+        "first_name": "Ada",
+        "last_name": "Lovelace",
+        "email": "ada@example.org",
+        "assigned_roles": "Referee",
+    }
+    # The referee role is no staff grant: without default roles confirming needs no staff tick.
+    tournament.default_roles.clear()
+    client.post(_url("volunteer_import", tournament), {"csv_file": volunteer_csv(row)})
+    post_confirm(client, tournament)
     person = Person.objects.get(tournament=tournament, last_name="Lovelace")
     assert list(person.assignments.values_list("role", flat=True)) == [role.pk]
     assert person.referee.league_eligibilities.get().league == league
     assert not Role.objects.filter(tournament=tournament, name="Referee", is_referee=False).exists()
+    mails = [m for m in mail.outbox if m.to == ["ada@example.org"]]
+    assert len(mails) == 1 and "Referee" in mails[0].subject
+
+
+def test_the_volunteer_form_mails_the_referee_role_once(client_for, tournament):
+    role = referee_role(tournament)
+    response = client_for("host").post(
+        _url("volunteer_create", tournament),
+        {
+            "first_name": "Ada",
+            "last_name": "Lovelace",
+            "email": "ada@example.org",
+            "gender": "female",
+            "age": "31",
+            "country": "GB",
+            "english_proficiency": "native",
+            "notes": "",
+            "preferences": "",
+            "league_type": "",
+            "assigned_roles": [str(role.pk)],
+        },
+    )
+    assert response.status_code == 302
+    assert Referee.objects.filter(person__email="ada@example.org").exists()
+    mails = [m for m in mail.outbox if m.to == ["ada@example.org"]]
+    assert len(mails) == 1 and "Referee" in mails[0].subject
+
+
+def test_approving_a_referee_sends_only_the_approval_mail(client_for, tournament):
+    from core.tests.factories import make_applicant
+
+    applicant = make_applicant(tournament=tournament)
+    client_for("host").post(
+        _url("volunteer_request_decide", tournament, pk=applicant.pk),
+        {"action": "approve", "grant_roles_shown": "1"},
+    )
+    assert Referee.objects.filter(person=applicant).exists()
+    assert RoleAssignment.objects.filter(person=applicant, role=referee_role(tournament)).exists()
+    mails = [m for m in mail.outbox if m.to == [applicant.user.email]]
+    assert [m.subject for m in mails] == [f"You are a referee at {tournament.name}"]
+
+
+def test_referee_form_with_an_unknown_email_takes_the_email_less_person_of_the_name(
+    client_for, tournament
+):
+    existing = PersonFactory(
+        tournament=tournament, first_name="Ada", last_name="Lovelace", email=""
+    )
+    client_for("host").post(
+        _url("referee_create", tournament),
+        {"first_name": "Ada", "last_name": "Lovelace", "active": True, "email": "ada@example.org"},
+    )
+    existing.refresh_from_db()
+    assert Referee.objects.get(tournament=tournament).person == existing
+    assert existing.email == "ada@example.org"
+    assert Person.objects.filter(tournament=tournament).count() == 1
+
+
+def test_referee_import_with_an_unknown_email_takes_the_email_less_person_of_the_name(
+    client_for, tournament
+):
+    existing = PersonFactory(
+        tournament=tournament, first_name="Ada", last_name="Lovelace", email=""
+    )
+    client = client_for("host")
+    body = b"first_name,last_name,login_email\nAda,Lovelace,ada@example.org\n"
+    client.post(_url("referee_import", tournament), {"file": SimpleUploadedFile("refs.csv", body)})
+    client.post(
+        _url("referee_import_confirm", tournament),
+        {"preview_id": client.session[f"referee_import:{tournament.pk}"]["preview_id"]},
+    )
+    existing.refresh_from_db()
+    assert Referee.objects.get(tournament=tournament).person == existing
+    assert existing.email == "ada@example.org"

@@ -97,10 +97,11 @@ def record_application(
     """``user``'s person at ``tournament``, now waiting with this application (``applied``).
 
     Found by account, then as an unlinked person with their e-mail (linked now), else created.
-    ``leagues`` are the leagues they offer to referee, recorded as Referee wishes only when
-    they offer to (``referee``, ``Person.offers_to_referee``). An approved person stays approved, with
-    name, decision and ``applied_at`` unchanged: the application only adds to their wishes (and
-    an offer to referee or a note, if made). The caller holds the tournament lock.
+    ``leagues`` are the leagues they picked: Referee wishes when they offer to referee
+    (``referee``, ``Person.offers_to_referee``), else Volunteer wishes. An approved person stays
+    approved, with name, decision and ``applied_at`` unchanged: the application only adds to
+    their wishes (and an offer to referee or a note, if made). The caller holds the tournament
+    lock.
     """
     person = tournament.people.filter(user=user).first()
     email = (user.email or "").strip().lower()
@@ -116,8 +117,7 @@ def record_application(
             status=Person.Status.APPLIED,
         )
     if person.status == Person.Status.APPROVED:
-        if referee:
-            person.add_referee_wishes(leagues)
+        person.add_referee_wishes(leagues, offer=referee)
         person.application_note = note or person.application_note
     else:
         person.first_name, person.last_name = first_name, last_name

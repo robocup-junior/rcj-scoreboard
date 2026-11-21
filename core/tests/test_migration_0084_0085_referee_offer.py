@@ -48,8 +48,9 @@ def _person(apps, name, *, wants_referee, wishes=()):
 def test_an_offer_to_referee_becomes_a_referee_wish(old_apps):
     named = _person(old_apps, "named", wants_referee=True, wishes=[("Referee", "SIR")])
     unnamed = _person(old_apps, "unnamed", wants_referee=True, wishes=[("Desk", None)])
-    declined = _person(
-        old_apps, "declined", wants_referee=False, wishes=[("Desk", None), ("Referee", "SIR")]
+    # A request with league picks and no offer to referee keeps them, as Volunteer wishes.
+    no_offer = _person(
+        old_apps, "no offer", wants_referee=False, wishes=[("Desk", None), ("Referee", "SIR")]
     )
 
     new_apps = _migrate(AFTER)
@@ -62,7 +63,8 @@ def test_an_offer_to_referee_becomes_a_referee_wish(old_apps):
         {"rank": 1, "role_name": "Desk", "league": None},
         {"rank": 2, "role_name": "Referee", "league": None},
     ]
-    assert Person.objects.get(pk=declined.pk).preferred_roles == [
-        {"rank": 1, "role_name": "Desk", "league": None}
+    assert Person.objects.get(pk=no_offer.pk).preferred_roles == [
+        {"rank": 1, "role_name": "Desk", "league": None},
+        {"rank": 2, "role_name": "Volunteer", "league": "SIR"},
     ]
     assert "wants_referee" not in {field.name for field in Person._meta.get_fields()}
