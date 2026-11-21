@@ -59,10 +59,11 @@ from core.models import (
     VolunteerEvent,
 )
 from core.models_people import in_discipline
-from core.nav import NextUrlMixin, safe_next_url
+from core.nav import NextUrlMixin, append_next, safe_next_url
 from core.people import (
     assign_roles,
     assigned_tokens,
+    builtin_role_names,
     editable_options,
     grant_staff_defaults,
     grantable_keys,
@@ -336,9 +337,11 @@ class PeopleListView(_PeopleAccessMixin, ListView):
         ctx["sport_label"] = League.Type(self.sport).label if self.sport else ""
         ctx["list_url"] = self.list_url
         ctx["on_tool_page"] = bool(self.fixed_sport)
-        # The sport rides along: a member of two sports' committees adds to the one shown.
-        ctx["create_url"] = self.url("tournament:person_create") + (
-            f"?sport={self.sport}" if self.sport else ""
+        # The sport rides along: a member of two sports' committees adds to the one shown; from
+        # a sport's tool page, Add person returns to that page.
+        ctx["create_url"] = append_next(
+            self.url("tournament:person_create") + (f"?sport={self.sport}" if self.sport else ""),
+            self.list_url if self.fixed_sport else None,
         )
         ctx["assign_url"] = self.url("tournament:people_inline_assign") + (
             f"?sport={self.sport}" if self.sport else ""
@@ -1249,11 +1252,17 @@ class PeopleImportConfirmView(_PeopleManagerMixin, View):
         """Custom roles named in the file but missing here are created, not rejected.
 
         ``get_or_create`` because two previews can race on the same new role name; never a
-        role carrying a permission set (the parser resolves those names to built-in roles).
+        role carrying a permission set, nor a general role named like a built-in one (the parser
+        resolves those names to built-in roles; a built-in renamed since the preview is refused).
         """
         pks = {}
         sports = dict(self.tournament.leagues.values_list("pk", "league_type"))
+        builtin_names = builtin_role_names(self.tournament)
         for spec in new_role_specs(row["data"] for row in rows):
+            if spec["league_pk"] is None and spec["name"].strip().lower() in builtin_names:
+                raise ValidationError(
+                    f"{spec['name']!r} is a built-in role here now: upload the file again"
+                )
             role, created = Role.objects.get_or_create(
                 tournament=self.tournament,
                 league_id=spec["league_pk"],

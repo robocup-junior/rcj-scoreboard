@@ -602,12 +602,16 @@ def league_label(league) -> str:
 
 def role_names(tournament) -> dict[str, str]:
     """``{permission key: name}``: what each built-in role is called here, the stored name of the
-    role carrying it (organizers may rename it on the Roles page), else its ``display_label``."""
+    role carrying it (organizers may rename it on the Roles page), else its ``display_label``.
+    ``tournament`` may be its slug (the sidebar knows only that)."""
+    where = (
+        {"tournament__slug": tournament}
+        if isinstance(tournament, str)
+        else {"tournament": tournament}
+    )
     names = {key: preset.display_label for key, preset in ROLES.items()}
     names.update(
-        Role.objects.filter(tournament=tournament, permission__in=list(ROLES)).values_list(
-            "permission", "name"
-        )
+        Role.objects.filter(**where, permission__in=list(ROLES)).values_list("permission", "name")
     )
     return names
 

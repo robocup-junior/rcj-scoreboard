@@ -125,3 +125,20 @@ def test_hosts_keep_the_grid_and_get_no_second_panel(client, tournament):
         reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
     ).content.decode()
     assert "data-approved-table" not in html
+
+
+def test_a_renamed_built_in_role_goes_by_its_name_on_the_panel_and_the_chip(client, tournament):
+    from core.people import permission_role
+
+    me = _volunteer(tournament, "soccer.scorekeeper")
+    _volunteer(tournament, "soccer.scorekeeper")
+    keeper = permission_role(tournament, "soccer.scorekeeper")
+    keeper.name = "Score desk"
+    keeper.save(update_fields=["name"])
+    client.force_login(me)
+    response = client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
+    html = response.content.decode()
+    head = html.split("data-approved-table")[1].split("</thead>")[0]
+    assert ">Score desk</th>" in head
+    assert 'data-role-label="Score desk"' in html
+    assert response.context["role_label"] == "Score desk"

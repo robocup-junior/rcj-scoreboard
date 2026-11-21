@@ -137,10 +137,13 @@ class StaffSnapshot:
         """Any staff seat here: admin, host, a role grant or a reviewer row (not referees)."""
         return self.everything or bool(self.grants) or bool(self.reviewed)
 
-    def role_labels(self) -> list[str]:
+    def role_labels(self, names: dict[str, str] | None = None) -> list[str]:
+        """The caller's roles here, by ``names`` (``core.people.role_names``: what each is
+        called in the tournament) when given, else by their label in code."""
         keys = set(self.grants)
         keys |= {REVIEWER_ROLES[s] for s in self.reviewed_sports if s in REVIEWER_ROLES}
-        return [role.label for key, role in ROLES.items() if key in keys]
+        names = names or {}
+        return [names.get(key, role.label) for key, role in ROLES.items() if key in keys]
 
 
 _NOBODY = StaffSnapshot()

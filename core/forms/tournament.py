@@ -27,7 +27,7 @@ from core.models import (
     Tournament,
     validate_tiebreak_order,
 )
-from core.people import permission_role
+from core.people import permission_role, role_names
 from core.regions import timezone_aliases
 from core.roles import ROLES, SPORTS_ORDERED
 from core.scopes import tournaments_editable_by
@@ -120,6 +120,16 @@ _SETTINGS_FIELDS = [
 SETUP_OPTION_NAMES = ("is_public", "default_roles_for_self_added")
 
 
+def _default_role_choices(names: dict[str, str]) -> list:
+    """The default-roles pick list: each built-in role by ``names``, grouped Rescue, OnStage,
+    Soccer (VA-05)."""
+    return [
+        (sport.label, [(key, names[key]) for key, role in ROLES.items() if role.sport == sport])
+        for sport in SPORTS_ORDERED
+        if any(role.sport == sport for role in ROLES.values())
+    ]
+
+
 class TournamentSettingsForm(forms.ModelForm):
     """The one set of tournament settings, shared by create and edit: the sections Basics (with
     the date-range calendar), Start from (create only) and Setup options, each with its default
@@ -162,15 +172,9 @@ class TournamentSettingsForm(forms.ModelForm):
         # Every role starts ticked ("default: all ticked, Host never"); ``data-opt-default`` lets
         # js/setup_options.js mark each role "default" or "changed".
         widget=PickList(noun="roles selected", option_attrs={"data-opt-default": "1"}),
-        # Rescue, OnStage, Soccer (VA-05).
-        choices=[
-            (
-                sport.label,
-                [(key, role.display_label) for key, role in ROLES.items() if role.sport == sport],
-            )
-            for sport in SPORTS_ORDERED
-            if any(role.sport == sport for role in ROLES.values())
-        ],
+        # A new tournament's roles are named after their sets; an existing one's by their stored
+        # names (__init__).
+        choices=_default_role_choices({k: r.display_label for k, r in ROLES.items()}),
         help_text=(
             "Applies to every person added to this tournament by an organizer or by anyone else who "
             "may add people: the volunteer manager, its CSV import, the People pages, and when a "
@@ -186,6 +190,9 @@ class TournamentSettingsForm(forms.ModelForm):
             if self.instance.pk
             else list(ROLES)
         )
+        if self.instance.pk and "default_roles" in self.fields:
+            # Each role by the name it has here (organizers may rename the built-in ones).
+            self.fields["default_roles"].choices = _default_role_choices(role_names(self.instance))
 
     @property
     def setup_option_rows(self):

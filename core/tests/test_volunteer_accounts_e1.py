@@ -137,18 +137,19 @@ def test_only_soccer_links_enlist_referees(client_for, public_t, client):
     assert not public_t.referees.filter(person__user=user).exists()
 
 
-def test_role_ticks_carry_the_kind_of_league():
-    from core.default_roles import tick_label
-    from core.roles import ROLES
+def test_role_ticks_carry_the_name_each_role_has_here(public_t):
+    from core.default_roles import role_ticks
+    from core.people import permission_role
 
-    labels = {tick_label(r) for r in ROLES.values()}
-    assert {
-        "Soccer scorekeeper",
-        "Soccer committee",
-        "Rescue judge",
-        "Rescue document reviewer",
-    } <= labels
-    assert not any(lab.startswith("Scorekeeper") for lab in labels)
+    keeper = permission_role(public_t, "soccer.scorekeeper")
+    keeper.name = "Score desk"
+    keeper.save(update_fields=["name"])
+    labels = {tick.key: tick.label for tick in role_ticks(public_t, None, allowed=frozenset())}
+    assert labels["soccer.scorekeeper"] == "Score desk"
+    # Not renamed: the stored name, the sport in front (VA-06).
+    assert labels["soccer.committee"] == "Soccer committee"
+    assert labels["rescue.judge"] == "Rescue judge"
+    assert labels["rescue.reviewer"] == "Rescue: Document reviewer"
 
 
 def test_kinds_of_league_run_rescue_onstage_soccer(public_t):

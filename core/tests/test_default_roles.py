@@ -19,7 +19,7 @@ from core.default_roles import (
 )
 from core.forms.volunteer import VolunteerForm
 from core.models import Person, Role, RoleAssignment, Tournament, TournamentMembership
-from core.people import link_people, person_for
+from core.people import link_people, permission_role, person_for
 from core.roles import ROLES
 from core.tests.factories import PersonFactory, UserFactory
 from core.tests.volunteer_import_helpers import post_confirm
@@ -620,3 +620,13 @@ def test_settings_form_explains_the_daily_hours_apply_to_every_day(host_client, 
     assert "Show volunteer application on tournament page" not in html
     join = host_client.get(_url("join_links", tournament)).content.decode()
     assert "Show volunteer application on tournament page" in join
+
+
+def test_the_default_roles_pick_list_names_each_role_as_it_is_called_here(host_client, tournament):
+    keeper = permission_role(tournament, "soccer.scorekeeper")
+    keeper.name = "Score desk"
+    keeper.save(update_fields=["name"])
+    choices = host_client.get(_url("edit", tournament)).context["form"].fields["default_roles"]
+    labels = {key: name for _, group in choices.choices for key, name in group}
+    assert labels["soccer.scorekeeper"] == "Score desk"
+    assert labels["rescue.judge"] == "Rescue judge"

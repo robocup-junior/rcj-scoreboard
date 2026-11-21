@@ -93,8 +93,13 @@ class _Catalog:
     def __init__(self, tournament, emails=(), grantable=None):
         # Staff role keys the importing user may grant; None: no limit (parser tests).
         self.grantable = grantable
-        # What each built-in role is called here, for the refusals.
+        # What each built-in role is called here (organizers may rename them), for the refusals,
+        # and every name it goes by (code label, sport label, stored name) for the lookup.
         self.role_names = role_names(tournament)
+        self.builtin_keys = {
+            **{name: preset.key for name, preset in BUILTIN_BY_LABEL.items()},
+            **{name.lower(): key for key, name in self.role_names.items()},
+        }
         self.events: dict[str, object] = {}
         for event in tournament.volunteer_events.all():
             _put(self.events, f"{event.name} ({event.year})", event.pk)
@@ -225,10 +230,11 @@ def _resolve_role(entry: str, catalog: _Catalog) -> dict | str:
     creates. Leagues are not invented — they are tournament configuration — so an unknown
     league qualifier is still a row error.
     """
-    # The app's own roles: unqualified labels only, resolved to their built-in token.
-    own = BUILTIN_BY_LABEL.get(entry.strip().lower())
-    if own is not None:
-        return {"pk": None, "builtin": own.key, "league_pk": None, "name": own.label}
+    # The app's own roles: unqualified names only (in code or as renamed here), resolved to
+    # their built-in token.
+    key = catalog.builtin_keys.get(entry.strip().lower())
+    if key is not None:
+        return {"pk": None, "builtin": key, "league_pk": None, "name": catalog.role_names[key]}
     league_name, role_name = _split_role(entry)
     if not role_name:
         return f"Missing role name in {entry!r}."
@@ -257,9 +263,9 @@ def _resolve_role(entry: str, catalog: _Catalog) -> dict | str:
         )
     # Built-in roles exist in every tournament, so this is "League · Rescue judge":
     # creating that would be a custom role that looks the same and does nothing.
-    builtin = BUILTIN_BY_LABEL.get(role_name.lower()) if existing is None else None
+    builtin = catalog.builtin_keys.get(role_name.lower()) if existing is None else None
     if builtin is not None:
-        return f"{builtin.label!r} is a built-in role: write it without a league."
+        return f"{catalog.role_names[builtin]!r} is a built-in role: write it without a league."
     return {"pk": existing, "builtin": "", "league_pk": league_pk, "name": role_name}
 
 

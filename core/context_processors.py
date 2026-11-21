@@ -25,6 +25,7 @@ from core.models import (
     UserPreference,
 )
 from core.nav_sections import SHARED_NAMESPACES, resolve_section
+from core.people import role_names
 from core.roles import Cap
 from core.scopes import is_linked_referee, staff_snapshot, tournaments_visible_to
 from core.sports import STAGES_PREFETCH, page_sport, sport_tree
@@ -272,7 +273,10 @@ def _tournament_context(user, slug, is_region_admin, request, match):
     ctx["nav_in_sport_tree"] = any(group.current for group in ctx["nav_sports"])
     if membership_role is not None:
         ctx["role_label"] = membership_role  # tournament role outranks site/region labels
-    elif labels := snapshot.role_labels():
+    elif labels := snapshot.role_labels(
+        # Each role by the name it has here (organizers may rename the built-in ones).
+        role_names(slug) if snapshot.grants or snapshot.reviewed_sports else None
+    ):
         # A referee who also holds a staff role is named as a referee too (W-25): the banner
         # says "referee", so the account chip must not say only "Scorekeeper".
         ctx["role_label"] = ", ".join(["Referee", *labels] if is_referee else labels)

@@ -9,11 +9,21 @@ Accounts instead, and this panel is not shown to them.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from core.default_roles import assignable_keys
 from core.models_people import Person
-from core.people import held_permissions
+from core.people import held_permissions, role_names
 from core.roles import ROLES, Cap, Sport
 from core.scopes import is_linked_referee
+
+
+@dataclass(frozen=True)
+class PeerColumn:
+    """One role column of the panel: the permission key and the name the role has here."""
+
+    key: str
+    label: str
 
 
 def may_manage_peers(user, tournament, staff) -> bool:
@@ -36,10 +46,12 @@ def may_manage_peers(user, tournament, staff) -> bool:
     )
 
 
-def viewer_columns(user, tournament) -> list:
-    """The roles the viewer may give: the ones they hold (committee roles stay with hosts)."""
+def viewer_columns(user, tournament) -> list[PeerColumn]:
+    """The roles the viewer may give: the ones they hold (committee roles stay with hosts),
+    each by the name it has in the tournament (``core.people.role_names``)."""
     allowed = assignable_keys(user, tournament)
-    return [role for key, role in ROLES.items() if key in allowed]
+    names = role_names(tournament)
+    return [PeerColumn(key, names[key]) for key in ROLES if key in allowed]
 
 
 def can_take_back(actor, person, grant) -> bool:

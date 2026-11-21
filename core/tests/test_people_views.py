@@ -393,6 +393,44 @@ def test_a_member_of_two_committees_adds_to_the_sport_shown(client, tournament, 
     assert sam.discipline_list == ["soccer"]
 
 
+def test_add_person_from_a_sports_page_returns_to_it(client, tournament, vocabulary):
+    _committee(client, tournament, "rescue")
+    page = client.get(_sport_url("rescue", tournament))
+    create = page.context["create_url"]
+    assert create.startswith(f"{_url('person_create', tournament)}?sport=rescue&next=")
+    form = client.get(create).content.decode()
+    assert f'name="next" value="{_sport_url("rescue", tournament)}"' in form
+    response = client.post(
+        create,
+        {
+            "first_name": "Ada",
+            "last_name": "Judge",
+            "email": "ada@example.org",
+            "assigned_roles": ["rescue.judge"],
+            "link_account": "on",
+        },
+    )
+    assert response.status_code == 302, response.context["form"].errors
+    assert response["Location"] == _sport_url("rescue", tournament)
+
+
+def test_the_import_never_creates_a_general_role_named_like_a_built_in(tournament):
+    """A built-in renamed after the preview: the stashed custom role is refused, not made."""
+    from django.core.exceptions import ValidationError
+
+    from core.views.people import PeopleImportConfirmView
+
+    keeper = permission_role(tournament, "soccer.scorekeeper")
+    keeper.name = "Score desk"
+    keeper.save(update_fields=["name"])
+    view = PeopleImportConfirmView()
+    view.kwargs = {"slug": tournament.slug}
+    spec = {"pk": None, "builtin": "", "league_pk": None, "name": "score DESK"}
+    with pytest.raises(ValidationError, match="built-in role"):
+        view.ensure_roles([{"data": {"assigned_role_specs": [spec]}}])
+    assert not Role.objects.filter(tournament=tournament, name__iexact="score desk", permission="")
+
+
 def test_the_grid_mails_a_new_referee_role_once(host_client, tournament, mailoutbox):
     role = referee_role(tournament)
     person = PersonFactory(tournament=tournament, email="ada@example.org", league_type="soccer")

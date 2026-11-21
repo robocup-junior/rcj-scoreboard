@@ -91,7 +91,9 @@ def test_a_referee_with_a_staff_role_is_labelled_a_referee_too(public_tournament
     RefereeFactory(tournament=public_tournament, person__user=user)
     assert nav_for(user, dashboard(public_tournament)).get("role_label") == "Referee"
     give_permission(user, public_tournament, "soccer.scorekeeper")
-    assert nav_for(user, dashboard(public_tournament))["role_label"] == "Referee, Scorekeeper"
+    # The staff role by its name here (core.people.role_names).
+    label = nav_for(user, dashboard(public_tournament))["role_label"]
+    assert label == "Referee, Soccer: Scorekeeper"
 
 
 def test_unscoped_or_unknown_slug_leaves_tournament_keys_empty(public_tournament):

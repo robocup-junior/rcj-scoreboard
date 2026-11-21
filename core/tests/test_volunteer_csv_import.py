@@ -179,6 +179,20 @@ def test_builtin_labels_resolve_to_builtin_tokens_case_insensitively(tournament,
     assert parsed.summary["new_roles"] == 0, "built-in roles exist everywhere: never created"
 
 
+def test_a_renamed_built_in_imports_under_its_name_as_the_built_in(tournament, vocabulary):
+    from core.people import permission_role
+
+    keeper = permission_role(tournament, "soccer.scorekeeper")
+    keeper.name = "Score desk"
+    keeper.save(update_fields=["name"])
+    parsed, row = _roles_cell(tournament, "score DESK", email="a@example.org")
+    assert row.errors == {}
+    assert [spec["builtin"] for spec in row.data["assigned_role_specs"]] == ["soccer.scorekeeper"]
+    assert parsed.summary["new_roles"] == 0, "no custom role named like a built-in one"
+    _, row = _roles_cell(tournament, "SOC · Score desk")
+    assert "'Score desk' is a built-in role" in row.errors["assigned_roles"]
+
+
 @pytest.mark.parametrize(
     ("cell", "error"),
     [
