@@ -2,19 +2,22 @@
 they may give with the decision (#221, #354).
 
 An application is a ``Person`` who applied (``applied_at``): waiting with status ``applied``, then
-``approved`` or ``declined``. Hosts decide any. A committee member decides applications that wish
-for leagues of their own sport (``Cap.VOLUNTEERS_MANAGE`` in the league), or one that names no
-league or link discipline. A league-less join application is scoped to its link disciplines. If
-the tournament allows it (``volunteers_may_decide_requests``, on by default), any other approved
-volunteer of the tournament, one linked to a login account, may decide too, and likewise every
-referee of the tournament when ``referees_may_decide_requests`` (on by default, Q11) is on.
-Nobody decides their own application.
+``approved`` or ``declined``. Hosts decide any. A committee member decides applications for their
+own sport (``Person.wished_sports``: the wished leagues' and roles' sports and the join link's
+disciplines), and any that names no sport. If the tournament allows it
+(``volunteers_may_decide_requests``, on by default), any other approved volunteer of the
+tournament, one linked to a login account, may decide too, and likewise every referee of the
+tournament when ``referees_may_decide_requests`` (on by default, Q11) is on. Those peers decide on
+the dashboard only: the Volunteer applications page and its badge never widen to them (Ruling
+AK). Nobody decides their own application.
 
 An approved person who sends the form again or follows another join link stays approved with
 their roles (Ruling G); when their wishes or join link change, ``wishes_changed_at`` is set, so the
 change waits for a decider (:func:`wishes_changed`) on the Approved tab and counts in the badge
 until one saves the roles they asked for (which clears it).
 """
+
+from functools import cache
 
 from django.db.models import F, Q
 from django.utils import timezone
@@ -50,23 +53,23 @@ def awaits_decision(person) -> bool:
     return person.status == Person.Status.APPLIED or wishes_changed(person)
 
 
-def decider_kind(user, tournament, staff, applicant) -> str | None:
-    """``HOST_OR_COMMITTEE``, ``PEER`` or ``None``: how ``user`` may decide ``applicant``."""
+def decider_kind(user, tournament, staff, applicant, *, peer=None) -> str | None:
+    """``HOST_OR_COMMITTEE``, ``PEER`` or ``None``: how ``user`` may decide ``applicant``.
+    ``peer`` answers :func:`_is_peer` when a caller deciding many asks it once (a callable)."""
     if not user.is_authenticated or user.pk == applicant.user_id:
         return None
     if Cap.TOURNAMENT_SETTINGS in staff.caps() or _committee_decides(staff, applicant):
         return HOST_OR_COMMITTEE
-    if _is_peer(user, tournament):
+    if peer() if peer is not None else _is_peer(user, tournament):
         return PEER
     return None
 
 
 def _committee_decides(staff, applicant) -> bool:
-    leagues = applicant.wish_leagues()
-    if leagues:
-        return any(Cap.VOLUNTEERS_MANAGE in staff.caps(league) for league in leagues)
-    disciplines = applicant.join_link.join_disciplines if applicant.join_link_id else []
-    return any(Cap.VOLUNTEERS_MANAGE in staff.caps(None, sport) for sport in (disciplines or Sport))
+    return any(
+        Cap.VOLUNTEERS_MANAGE in staff.caps(None, sport)
+        for sport in (applicant.wished_sports() or Sport)
+    )
 
 
 def _is_peer(user, tournament) -> bool:
@@ -82,10 +85,11 @@ def _is_peer(user, tournament) -> bool:
     )
 
 
-def decidable_count(user, slug, staff, where=AWAITING) -> int:
+def decidable_count(user, slug, staff, where=AWAITING, *, peers: bool = True) -> int:
     """How many of the tournament's applications matching ``where`` (default :data:`AWAITING`:
-    the sidebar badge) ``user`` may decide, without building the rows. Keyed by slug so an
-    organizer's badge costs one query; an unknown slug counts none."""
+    the sidebar badge) ``user`` may decide, without building the rows; with ``peers=False``
+    only those they decide as an organizer or committee member (the page and its badge).
+    Keyed by slug so an organizer's badge costs one query; an unknown slug counts none."""
     if not user.is_authenticated:
         return 0
     awaiting = Person.objects.filter(where, tournament__slug=slug).exclude(user=user)
@@ -94,23 +98,29 @@ def decidable_count(user, slug, staff, where=AWAITING) -> int:
     tournament = Tournament.objects.filter(slug=slug).first()
     if tournament is None:
         return 0
-    if _is_peer(user, tournament):
+    if peers and _is_peer(user, tournament):
         return awaiting.count()
-    people = share_leagues(awaiting.select_related("join_link"), tournament)
+    people = share_leagues(
+        awaiting.select_related("join_link").prefetch_related("join_link__roles"), tournament
+    )
     return sum(_committee_decides(staff, person) for person in people)
 
 
-def decidable_applications(user, tournament, staff, people) -> list[Person]:
+def decidable_applications(user, tournament, staff, people, *, peers: bool = True) -> list[Person]:
     """The applications among ``people`` (a queryset of the tournament's people) that ``user``
-    may decide, in the queryset's order. Each gets ``wishes_changed`` and ``awaits_decision``;
-    one awaiting a decision also gets ``role_picks`` (:func:`add_role_picks`)."""
+    may decide, in the queryset's order; with ``peers=False`` only those they decide as an
+    organizer or committee member. Each gets ``wishes_changed`` and ``awaits_decision``; one
+    awaiting a decision also gets ``role_picks`` (:func:`add_role_picks`)."""
     people = share_leagues(
         people.select_related("user", "join_link", "decided_by").prefetch_related(
             "join_link__roles"
         ),
         tournament,
     )
-    kinds = {person.pk: decider_kind(user, tournament, staff, person) for person in people}
+    peer = cache(lambda: peers and _is_peer(user, tournament))  # asked once, if at all
+    kinds = {
+        person.pk: decider_kind(user, tournament, staff, person, peer=peer) for person in people
+    }
     people = [person for person in people if kinds[person.pk]]
     for person in people:
         person.wishes_changed = wishes_changed(person)

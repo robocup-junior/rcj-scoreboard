@@ -232,8 +232,11 @@ def _tournament_context(user, slug, is_region_admin, request, match):
         is_reviewer = Reviewer.objects.filter(user=user, league__tournament__slug=slug).exists()
     else:
         is_reviewer = bool(snapshot.reviewed)
+    # The badge counts what Volunteer applications lists: never the peer rule (Ruling AK).
     application_count = (
-        decidable_count(user, slug, snapshot) if Cap.STAFF_GRANT in snapshot.caps() else 0
+        decidable_count(user, slug, snapshot, peers=False)
+        if Cap.STAFF_GRANT in snapshot.caps()
+        else 0
     )
     ctx = {
         "nav_tournament_leagues": leagues,

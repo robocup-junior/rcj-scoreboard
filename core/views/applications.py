@@ -91,36 +91,28 @@ class ApplicationListView(CapabilityRequiredMixin, TemplateView):
         if self.tab == "approved":
             # People who applied, and people an organizer added who sent wishes since.
             people = people.filter(Q(applied_at__isnull=False) | Q(wishes_changed_at__isnull=False))
+        # The page lists what its caller decides as an organizer or committee member; peers
+        # decide on the dashboard only (Ruling AK).
         rows = decidable_applications(
-            self.request.user, self.tournament, self.staff, people.order_by("applied_at", "id")
+            self.request.user,
+            self.tournament,
+            self.staff,
+            people.order_by("applied_at", "id"),
+            peers=False,
         )
         if self.tab == "approved":
             rows.sort(key=lambda person: not person.wishes_changed)  # changed wishes first
         return rows
 
-    def _sports(self) -> dict[str, str]:
-        """``{role name (case-folded): sport}`` of the roles of no league, for wishes that name
-        no league."""
-        return {
-            name.casefold(): sport
-            for name, sport in self.tournament.roles.filter(league=None).values_list(
-                "name", "sport"
-            )
-        }
-
     @staticmethod
-    def _matches(person, values, sports) -> bool:
+    def _matches(person, values) -> bool:
         wishes = person.preferred_roles or []
         if "q" in values:
             query = values["q"].casefold()
             if query not in f"{person.full_name} {person.email}".casefold():
                 return False
-        if "sport" in values:
-            wished = {league.league_type for league in person.wish_leagues()} | {
-                sports.get(wish["role_name"].casefold()) for wish in wishes if not wish["league"]
-            }
-            if values["sport"] not in wished:
-                return False
+        if "sport" in values and values["sport"] not in person.wished_sports():
+            return False
         if "role" in values:
             name = values["role"].casefold()
             if not any(wish["role_name"].casefold() == name for wish in wishes):
@@ -131,8 +123,7 @@ class ApplicationListView(CapabilityRequiredMixin, TemplateView):
         ctx = super().get_context_data(**kwargs)
         rows = self._rows()
         state = resolve_filters(self.request, self.tournament, self.filter_spec)
-        sports = self._sports()
-        people = [person for person in rows if self._matches(person, state.values, sports)]
+        people = [person for person in rows if self._matches(person, state.values)]
         for person in people:
             person.ranked_wishes = sorted(
                 person.preferred_roles or [], key=lambda wish: wish["rank"]
@@ -160,7 +151,7 @@ class ApplicationListView(CapabilityRequiredMixin, TemplateView):
             )
         )
         changed = decidable_count(
-            self.request.user, self.tournament.slug, self.staff, where=CHANGED
+            self.request.user, self.tournament.slug, self.staff, where=CHANGED, peers=False
         )
         tabs = tab_items(self.request, APPLICATION_TABS, self.tab, slug=self.tournament.slug)
         for item in tabs:
@@ -179,13 +170,16 @@ class ApplicationListView(CapabilityRequiredMixin, TemplateView):
 
 
 def _notify_requester(person, *, level, text, subject, body):
-    """In-app toast plus a best-effort email to the applicant."""
+    """In-app toast plus a best-effort email to the applicant (to the person's e-mail when
+    their account was deleted since they applied)."""
     user = person.user
-    PendingToast.objects.create(recipient=user, level=level, text=text)
-    if not user.email:
+    if user is not None:
+        PendingToast.objects.create(recipient=user, level=level, text=text)
+    email = user.email if user is not None else person.email
+    if not email:
         return
     try:
-        send_mail(subject=subject, message=body, from_email=None, recipient_list=[user.email])
+        send_mail(subject=subject, message=body, from_email=None, recipient_list=[email])
     except (ValueError, smtplib.SMTPException, OSError) as exc:
         # The decision is saved and the toast carries it; a mail outage must not fail it.
         logger.warning(
@@ -304,8 +298,9 @@ class ApplicationDecideView(_ApplicationDeciderMixin, View):
         with audit_context(additional_data={"reason": "volunteer application approved"}):
             for role in roles:
                 if role.is_referee and not role.league_id:
-                    # Every refereeing wish is a league they want (the ranks say no "can only").
-                    leagues = person.wish_leagues(REFEREE_WISH)
+                    # Every refereeing wish is a league they want (the ranks say no "can only");
+                    # a Referee wish naming no league: every soccer league, as on Everyone.
+                    leagues = person.wish_leagues(REFEREE_WISH) or None
                     newly += make_referee(person, leagues, leagues, by=actor, actor=actor)
                 elif give_role(person, role, by=actor)[1]:
                     newly.append(role)

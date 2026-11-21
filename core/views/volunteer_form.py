@@ -242,12 +242,13 @@ def _wishes(person) -> list[dict]:
 def approve(person, *, decided_by, disciplines=()) -> None:
     """Approve ``person`` (an application): status, decision, and the sports they help with.
 
-    A person with no sport yet gets the one sport of their wished leagues and ``disciplines``
-    (when there is exactly one); ``disciplines`` (a join link's) are added either way.
+    A person with no sport yet gets the one sport their application is for
+    (``Person.wished_sports``) and ``disciplines`` (when there is exactly one); ``disciplines``
+    (a join link's) are added either way.
     """
     current = person.discipline_list
     if not current:
-        sports = {league.league_type for league in person.wish_leagues()} | set(disciplines)
+        sports = person.wished_sports() | set(disciplines)
         current = [sports.pop()] if len(sports) == 1 else []
     person.set_disciplines([*current, *disciplines])
     person.save(update_fields=["league_type", "disciplines"])

@@ -454,6 +454,31 @@ class Person(models.Model):
         found = (self.leagues_by_name.get(name) for name in names)
         return list(dict.fromkeys(league for league in found if league is not None))
 
+    @cached_property
+    def role_sports(self) -> dict:
+        """``{role name (case-folded): sport}`` of the tournament's roles of no league that
+        belong to a sport (``share_leagues`` fills it for a list)."""
+        return _role_sports(self.tournament)
+
+    def wished_sports(self) -> set[str]:
+        """The sports their application is for: those of the leagues their wishes name, of the
+        roles of no league their wishes name (a Referee wish: soccer) and of their join link's
+        disciplines. Empty when it names none (any sport's committee decides it)."""
+        sports = {league.league_type for league in self.wish_leagues()}
+        for wish in self.preferred_roles or []:
+            if wish["league"]:
+                continue
+            name = wish["role_name"]
+            if name == REFEREE_WISH:
+                sport = Sport.SOCCER.value
+            else:
+                sport = self.role_sports.get(name.casefold())
+            if sport:
+                sports.add(sport)
+        if self.join_link_id:
+            sports.update(self.join_link.join_disciplines)
+        return sports
+
     @property
     def offers_to_referee(self) -> bool:
         """They offered to referee (a Referee wish, with a league or none): approving their
@@ -519,12 +544,24 @@ class Person(models.Model):
         self.preferred_roles = wishes
 
 
+def _role_sports(tournament) -> dict:
+    return {
+        name.casefold(): sport
+        for name, sport in tournament.roles.filter(league=None)
+        .exclude(sport="")
+        .values_list("name", "sport")
+    }
+
+
 def share_leagues(people, tournament) -> list:
-    """``people`` as a list sharing one lookup of ``tournament``'s leagues for ``wish_leagues``."""
+    """``people`` as a list sharing one lookup of ``tournament``'s leagues for ``wish_leagues``
+    and one of its roles' sports for ``wished_sports``."""
     people = list(people)
     by_name = {league.name.casefold(): league for league in tournament.leagues.all()}
+    role_sports = _role_sports(tournament) if people else {}
     for person in people:
         person.leagues_by_name = by_name
+        person.role_sports = role_sports
     return people
 
 
