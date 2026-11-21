@@ -21,6 +21,7 @@ from django_ratelimit.core import is_ratelimited
 from core.applications import record_application
 from core.archive import TournamentArchived, lock_tournament
 from core.default_roles import HOST_ADDED, chosen_roles, in_role_order, role_ticks
+from core.forms.join import VolunteerForm
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import (
     JoinLink,
@@ -33,7 +34,6 @@ from core.models_people import Person
 from core.nav import safe_next_url
 from core.ratelimit import client_ip
 from core.roles import Cap
-from core.widgets import PickList
 from soccer.models import Referee
 
 MISS_RATE = "20/h"
@@ -105,65 +105,18 @@ class JoinCodeEntryView(TemplateView):
         return self.render_to_response(self.get_context_data(form=form))
 
 
-class JoinForm(forms.Form):
-    first_name = forms.CharField(max_length=100)
-    last_name = forms.CharField(max_length=100)
-    leagues = forms.ModelMultipleChoiceField(
-        queryset=None,
-        widget=PickList,
-        required=False,  # ``clean`` asks for one here or under "Want to referee"
-        label="Can referee",
-        help_text="Every league you are able to referee. The planner only gives you these.",
-    )
-    wanted_leagues = forms.ModelMultipleChoiceField(
-        queryset=None,
-        widget=PickList,
-        required=False,
-        label="Want to referee",
-        help_text=(
-            "Of those, the leagues you would prefer. Ticking one here also ticks it under "
-            '"Can referee". The planner gives you these first and the others only when it has to.'
-        ),
-    )
-
-    def __init__(self, *args, tournament, ask_referee=True, **kwargs):
-        super().__init__(*args, **kwargs)
-        leagues = tournament.leagues.order_by("order", "abbrev")
-        if leagues.exists() and ask_referee:
-            for name in ("leagues", "wanted_leagues"):
-                self.fields[name].queryset = leagues
-                # League.__str__ appends the tournament, which the page heading already names.
-                self.fields[name].label_from_instance = lambda league: league.name
-        else:
-            del self.fields["leagues"]
-            del self.fields["wanted_leagues"]
-
-    def clean_wanted_leagues(self):
-        """Wanting a league implies being able to: ``leagues`` then holds both (R32)."""
-        wanted = list(self.cleaned_data.get("wanted_leagues") or [])
-        can = list(self.cleaned_data.get("leagues") or [])
-        self.cleaned_data["leagues"] = can + [league for league in wanted if league not in can]
-        return wanted
-
-    def clean(self):
-        cleaned = super().clean()
-        # Only the join form has both lists; the volunteer request form has its own rule.
-        both = "leagues" in self.fields and "wanted_leagues" in self.fields
-        if both and not self.errors and not cleaned.get("leagues"):
-            self.add_error("leagues", "Pick at least one league you can or want to referee.")
-        return cleaned
-
-
 class JoinView(FormView):
-    """``/join/<code>/``: a join link. Signing up sends a request, unless the link auto-approves.
+    """``/join/<code>/``: a join link opens the volunteer form with its preset roles. Signing up
+    sends a request, unless the link auto-approves.
 
     The request is decided like any volunteer request: hosts, committees and (if the tournament
     allows it) other volunteers and referees, each limited to the roles they may give. A link
-    marked auto-approve skips that: the caller becomes a referee and gets the preset roles now.
+    marked auto-approve skips that: the caller gets the preset roles now (and becomes a referee
+    if the link enlists referees).
     """
 
     template_name = "join/form.html"
-    form_class = JoinForm
+    form_class = VolunteerForm
 
     def dispatch(self, request, *args, **kwargs):
         # Before any lookup, so a signed-out caller learns nothing about the code.
@@ -240,17 +193,18 @@ class JoinView(FormView):
         return {"first_name": user.first_name, "last_name": user.last_name}
 
     def get_form_kwargs(self):
-        return {
-            **super().get_form_kwargs(),
-            "tournament": self.tournament,
-            # A link for Rescue or OnStage volunteers asks no "Can referee" (VA-04).
-            "ask_referee": self.link.enlists_referee,
-        }
+        # A link for Rescue or OnStage volunteers asks no "Can referee" (VA-04).
+        return {**super().get_form_kwargs(), "tournament": self.tournament, "join_link": self.link}
 
     def get_context_data(self, **kwargs):
         # Not ``tournament``: that key draws the sidebar's tournament section, whose nav
         # counts only /t/<slug>/ pages fill, and a join code may open a private tournament.
-        return super().get_context_data(join_tournament=self.tournament, link=self.link, **kwargs)
+        return super().get_context_data(
+            join_tournament=self.tournament,
+            link=self.link,
+            link_roles=[role.label for role in in_role_order(self.link.roles.all())],
+            **kwargs,
+        )
 
     def form_valid(self, form):
         user, link, tournament = self.request.user, self.link, self.tournament
@@ -263,7 +217,7 @@ class JoinView(FormView):
                 # code was looked up takes no new referees.
                 lock_tournament(tournament.pk)
                 if link.approves_at_once:
-                    referee = self._join_at_once(data, can, wanted)
+                    referee = self._join_at_once(form, can, wanted)
                     notify_hosts(
                         tournament,
                         f"{data['first_name']} {data['last_name']} joined {tournament.name} "
@@ -274,7 +228,7 @@ class JoinView(FormView):
                     # A double submit: the first POST already left the application.
                     return redirect("core:join_code", code=link.code)
                 else:
-                    applicant = self._ask(data, can, wanted)
+                    applicant = self._ask(form, can, wanted)
                     if applicant.status == Person.Status.APPROVED:
                         # Already a volunteer: nothing waits, so the link's sports apply now;
                         # its roles do not (organizers give roles).
@@ -317,33 +271,37 @@ class JoinView(FormView):
         messages.success(self.request, "Request sent. You will get an email once it is decided.")
         return redirect("core:join_code", code=link.code)
 
-    def _ask(self, data, can, wanted) -> Person:
-        """The application a person who joined through a link leaves for the approvers: the
-        wanted leagues ranked before the ones they only can referee."""
+    def _ask(self, form, can, wanted) -> Person:
+        """The application a person who joined through a link leaves for the approvers: their
+        wishes, then the wanted leagues ranked before the ones they only can referee."""
         return record_application(
             self.tournament,
             self.request.user,
-            first_name=data["first_name"],
-            last_name=data["last_name"],
+            first_name=form.cleaned_data["first_name"],
+            last_name=form.cleaned_data["last_name"],
+            wishes=form.wishes(),
             leagues=[*wanted, *(league for league in can if league not in wanted)],
             referee=self.link.enlists_referee,
             join_link=self.link,
+            details=form.details(),
         )
 
-    def _join_at_once(self, data, can, wanted) -> Referee | None:
+    def _join_at_once(self, form, can, wanted) -> Referee | None:
         """Auto-approve: volunteer, optional referee and preset roles, with no approver."""
-        # Imported here: volunteer_request imports this module.
-        from core.views.volunteer_request import approve_without_decider
+        # Imported here: volunteer_form imports this module.
+        from core.views.volunteer_form import approve_without_decider
 
         link = self.link
         person = approve_without_decider(
             self.request,
             link,
-            data["first_name"],
-            data["last_name"],
+            form.cleaned_data["first_name"],
+            form.cleaned_data["last_name"],
             can,
             wanted,
             referee=link.enlists_referee,
+            wishes=form.wishes(),
+            details=form.details(),
         )
         return person.referee if link.enlists_referee else None
 

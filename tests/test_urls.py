@@ -408,7 +408,7 @@ EXPECTED_GATES = {
     },
     "LoginRequiredVisibleMixin": {
         "tournament:my_matches",
-        "tournament:volunteer_request",
+        "tournament:volunteer_form",
     },
     "LoginRequiredVisibleMixin(has_required_role=MyNotificationsView)": {
         "tournament:my_notifications",

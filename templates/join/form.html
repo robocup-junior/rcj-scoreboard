@@ -32,6 +32,13 @@
       assigned to matches, and you get an email.
     {% endif %}
   </p>
+  {% if link_roles %}
+    <p>
+      {% if link.approves_at_once %}Your roles{% else %}The roles you ask for{% endif %}:
+      {% for role in link_roles %}<strong>{{ role }}</strong>{% if not forloop.last %}, {% endif %}{% endfor %}.
+      You can add up to three wishes of your own below.
+    </p>
+  {% endif %}
   <form method="post" novalidate>
     {% csrf_token %}
 

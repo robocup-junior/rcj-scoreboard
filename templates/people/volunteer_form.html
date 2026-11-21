@@ -10,7 +10,7 @@
 
 {% block tournament_content %}
 <div style="max-width:720px">
-  <h2 class="h4 mb-3">Volunteer{% if not volunteer_request or volunteer_request.offers_to_referee %} as a referee{% endif %}</h2>
+  <h2 class="h4 mb-3">Volunteer at {{ tournament.name }}</h2>
 
   {% if rate_limited %}
     <p>
@@ -49,12 +49,10 @@
           <dl class="kv mb-0">
             <dt>Name</dt>
             <dd>{{ volunteer_request.full_name }}</dd>
-            {% with leagues=volunteer_request.wish_leagues %}
-              {% if leagues %}
-                <dt>Preferred leagues</dt>
-                <dd>{% for league in leagues %}<code>{{ league.abbrev }}</code>{% if not forloop.last %} {% endif %}{% endfor %}</dd>
-              {% endif %}
-            {% endwith %}
+            {% if wishes %}
+              <dt>Wishes</dt>
+              <dd>{% for wish in wishes %}{% if wish.league %}<code>{{ wish.league.abbrev }}</code> {% endif %}{{ wish.role_name }}{% if not forloop.last %}, {% endif %}{% endfor %}</dd>
+            {% endif %}
             {% if volunteer_request.application_note %}
               <dt>Note</dt>
               <dd class="desc">{{ volunteer_request.application_note|linebreaksbr }}</dd>
@@ -78,7 +76,7 @@
     {% if closed %}
       <p>
         {{ tournament.name }} is not taking volunteer requests right now.
-        If you were given a referee join link or code, use that instead.
+        If you were given a join link or code, use that instead.
       </p>
       {% if not request.user.is_authenticated %}
         <p class="mb-0">
@@ -88,9 +86,10 @@
       {% endif %}
     {% else %}
       <p>
-        Ask the organizers of {{ tournament.name }} to add you as a referee. You are
-        signed in as <strong>{{ request.user.email }}</strong>; you will get an
-        email there once they decide.
+        Ask the organizers of {{ tournament.name }} to add you as a volunteer. Pick up to
+        three roles you would like, best first. You are
+        signed in as <strong>{{ request.user.email }}</strong>; you will get an email there
+        once they decide.
       </p>
       <form method="post" novalidate>
         {% csrf_token %}

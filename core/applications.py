@@ -150,13 +150,10 @@ def offered_roles(user, tournament, kind) -> list[Role]:
     )
 
 
-def wished_role(person, roles) -> Role | None:
-    """The role of ``roles`` that ``person``'s first wish names: by name (a Referee wish: the
-    referee role) in the wished league, else the one of no league."""
-    wishes = sorted(person.preferred_roles or [], key=lambda wish: wish["rank"])
-    if not wishes:
-        return None
-    name, league = wishes[0]["role_name"], (wishes[0]["league"] or "").strip().casefold()
+def _wish_role(wish, roles) -> Role | None:
+    """The role of ``roles`` that one wish names: by name (a Referee wish: the referee role) in
+    the wished league, else the one of no league."""
+    name, league = wish["role_name"], (wish["league"] or "").strip().casefold()
     if name == REFEREE_WISH:
         named = [role for role in roles if role.is_referee]
     else:
@@ -164,6 +161,32 @@ def wished_role(person, roles) -> Role | None:
     in_league = [role for role in named if role.league_id and role.league.name.casefold() == league]
     general = [role for role in named if not role.league_id]
     return next(iter(in_league or general), None)
+
+
+def _ranked(person) -> list[dict]:
+    return sorted(person.preferred_roles or [], key=lambda wish: wish["rank"])
+
+
+def wished_role(person, roles) -> Role | None:
+    """The role of ``roles`` that ``person``'s first wish names (:func:`_wish_role`)."""
+    wishes = _ranked(person)
+    return _wish_role(wishes[0], roles) if wishes else None
+
+
+def wished_roles(person, roles) -> list[Role]:
+    """The roles of ``roles`` that ``person``'s wishes name, best first; a league pick without
+    an offer to referee (a Volunteer wish) names none."""
+    found = (_wish_role(wish, roles) for wish in _ranked(person))
+    return list(dict.fromkeys(role for role in found if role is not None))
+
+
+def role_wish(role) -> dict:
+    """A wish for ``role`` as ``Person.preferred_roles`` stores it, rank aside: a referee role is
+    a Referee wish, which is the offer to referee (Ruling A)."""
+    return {
+        "role_name": REFEREE_WISH if role.is_referee else role.name,
+        "league": role.league.name if role.league_id else None,
+    }
 
 
 def prefilled_roles(person, roles, defaults) -> list[Role]:
@@ -224,19 +247,40 @@ def add_role_picks(user, tournament, people, kinds) -> list[Person]:
     return list(people)
 
 
+#: The application fields a volunteer fills in besides names and wishes, stored as sent.
+DETAILS = ("gender", "age", "days_available", "tshirt_size", "languages", "application_note")
+
+
 def record_application(
-    tournament, user, *, first_name, last_name, leagues, referee, join_link=None, note=""
+    tournament,
+    user,
+    *,
+    first_name,
+    last_name,
+    wishes=(),
+    leagues=(),
+    referee=False,
+    join_link=None,
+    details=None,
 ) -> Person:
     """``user``'s person at ``tournament``, now waiting with this application (``applied``).
 
     Found by account, then as an unlinked person with their e-mail (linked now), else created.
-    ``leagues`` are the leagues they picked: Referee wishes when they offer to referee
-    (``referee``, ``Person.offers_to_referee``), else Volunteer wishes. An approved person stays
-    approved, with name, decision and ``applied_at`` unchanged: the application only adds to
-    their wishes (and an offer to referee or a note, if made); when that changes their wishes or
-    join link, ``wishes_changed_at`` marks it for a decider (:func:`wishes_changed`, Ruling G).
-    The caller holds the tournament lock.
+    ``wishes`` are the roles they wish for, best first (:func:`role_wish`: a wish of the referee
+    role is the offer to referee). ``leagues`` are the leagues a join link that enlists referees
+    asked for, ranked after those: Referee wishes when they offer to referee (``referee``,
+    ``Person.offers_to_referee``), else Volunteer wishes. ``details`` maps fields of
+    :data:`DETAILS` to what they sent.
+
+    A declined person is back to ``applied`` with what they sent now. An approved person stays
+    approved, with name, decision, ``applied_at`` and roles unchanged: the application only adds
+    to their wishes and replaces the details they filled in (a blank one keeps the stored
+    value); when that changes their wishes or join link, ``wishes_changed_at`` marks it for a
+    decider (:func:`wishes_changed`, Rulings G and AE). The caller holds the tournament lock.
     """
+    picks = [role_wish(role) for role in wishes]
+    offer = referee or any(pick["role_name"] == REFEREE_WISH for pick in picks)
+    details = details or {}
     person = tournament.people.filter(user=user).first()
     email = (user.email or "").strip().lower()
     if person is None and email:
@@ -251,22 +295,28 @@ def record_application(
             status=Person.Status.APPLIED,
         )
     if person.status == Person.Status.APPROVED:
-        wishes = list(person.preferred_roles or [])
+        before = list(person.preferred_roles or [])
+        person.add_wishes(picks)
         person.add_referee_wishes(leagues, offer=referee)
-        person.application_note = note or person.application_note
+        for name, value in details.items():
+            if value not in (None, "", []):
+                setattr(person, name, value)
         new_link = join_link is not None and join_link.pk != person.join_link_id
         # Offering to referee without an active referee add-on (one whose seat was taken away)
         # is new even when the wishes read the same.
-        re_offer = referee and not tournament.referees.filter(person=person, active=True).exists()
-        if new_link or re_offer or person.preferred_roles != wishes:
+        re_offer = offer and not tournament.referees.filter(person=person, active=True).exists()
+        if new_link or re_offer or person.preferred_roles != before:
             person.wishes_changed_at = timezone.now()
     else:
         person.first_name, person.last_name = first_name, last_name
         person.status = Person.Status.APPLIED
         person.decided_by = person.decided_at = person.wishes_changed_at = None
         person.applied_at = timezone.now()
-        person.set_referee_wishes(leagues, offer=referee)
-        person.application_note = note
+        person.preferred_roles = [{**pick, "rank": n} for n, pick in enumerate(picks, start=1)]
+        if leagues or referee:
+            person.set_referee_wishes(leagues, offer=referee)
+        for name, value in details.items():
+            setattr(person, name, value)
     person.join_link = join_link
     person.save()
     set_account(person, user)  # an unlinked person found by their e-mail is linked now

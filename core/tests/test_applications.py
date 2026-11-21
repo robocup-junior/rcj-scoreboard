@@ -283,7 +283,7 @@ class TestWishesChanged:
         assert page.context["nav_application_count"] == 0
 
     def test_an_auto_approve_link_leaves_nothing_to_decide(self, rf, tournament, host):
-        from core.views.volunteer_request import approve_without_decider
+        from core.views.volunteer_form import approve_without_decider
 
         user = UserFactory()
         make_applicant(tournament=tournament, user=user, status="approved")
@@ -375,7 +375,7 @@ def _approval_mails():
 
 
 def _form_url(tournament):
-    return _url("volunteer_request", tournament)
+    return _url("volunteer_form", tournament)
 
 
 class TestDecide:
@@ -582,7 +582,11 @@ class TestDecide:
         requester.force_login(user)
         requester.post(
             _form_url(public_tournament),
-            {"first_name": "Grace", "last_name": "Hopper", "note": "", "referee": "on"},
+            {
+                "first_name": "Grace",
+                "last_name": "Hopper",
+                "wish_1": referee_role(public_tournament).pk,
+            },
         )
         req.refresh_from_db()
         assert (req.status, req.decided_by, req.decided_at) == ("applied", None, None)
@@ -855,18 +859,23 @@ class TestWhoMayDecide:
 @pytest.fixture
 def approve(public_tournament):
     cache.clear()
-    league = LeagueFactory(tournament=public_tournament)
+    runner = RoleFactory(tournament=public_tournament, name="Runner")
     requester = Client()
     user = UserFactory()
     requester.force_login(user)
     host = Client()
     host.force_login(make_caller("host", public_tournament))
-    path = reverse("tournament:volunteer_request", kwargs={"slug": public_tournament.slug})
+    path = reverse("tournament:volunteer_form", kwargs={"slug": public_tournament.slug})
 
     def action(referee=False):
-        data = {"first_name": "Grace", "last_name": "Hopper", "note": "Happy to help"}
-        if referee:
-            data.update(referee="on", leagues=[league.pk])
+        # A wish of the referee role is the offer to referee.
+        wish = referee_role(public_tournament) if referee else runner
+        data = {
+            "first_name": "Grace",
+            "last_name": "Hopper",
+            "wish_1": wish.pk,
+            "application_note": "Happy to help",
+        }
         assert requester.post(path, data).status_code == 302
         request = Person.objects.get(tournament=public_tournament, user=user)
         assert request.offers_to_referee is referee
@@ -954,8 +963,11 @@ def test_an_approved_former_referee_can_still_request_after_role_removal(approve
 def test_a_former_referee_who_offers_again_waits_on_the_approved_tab(approve):
     requester, request, path = approve(True)
     take_referee_roles(request)
-    [league] = request.wish_leagues()
-    data = {"first_name": "Grace", "last_name": "Hopper", "referee": "on", "leagues": [league.pk]}
+    data = {
+        "first_name": "Grace",
+        "last_name": "Hopper",
+        "wish_1": referee_role(request.tournament).pk,
+    }
     assert requester.post(path, data).status_code == 302
     request.refresh_from_db()
     assert request.status == "approved" and request.wishes_changed_at is not None
@@ -996,5 +1008,10 @@ def test_an_approved_nonreferee_can_request_after_volunteer_membership_removal(a
     response = requester.get(path)
     assert response.status_code == 200
     assert b'name="first_name"' in response.content
-    assert requester.post(path, {"first_name": "Grace", "last_name": "Hopper"}).status_code == 302
+    data = {
+        "first_name": "Grace",
+        "last_name": "Hopper",
+        "wish_1": referee_role(request.tournament).pk,
+    }
+    assert requester.post(path, data).status_code == 302
     assert request.tournament.people.filter(user=request.user, status="applied").exists()

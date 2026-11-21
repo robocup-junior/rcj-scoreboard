@@ -377,7 +377,7 @@ LOCKED = frozenset(
 # ``allow_when_archived = True``: a POST that must keep working on an archived tournament.
 ALLOWED = {
     "tournament:archive": "the archive switch itself: an organizer must be able to unarchive",
-    "tournament:volunteer_request": 'answers "closed" itself on an archived tournament; a late request is refused under the lock',
+    "tournament:volunteer_form": 'answers "closed" itself on an archived tournament; a late request is refused under the lock',
     "soccer:match_code_redirect": "redirects an old match code to its number; writes nothing",
     "soccer:match_code_redirect_path": "redirects an old match code to its number; writes nothing",
     "soccer:dashboard_jump_to_match": "looks a match code up and redirects; writes nothing",
@@ -635,7 +635,7 @@ def archived_expected(route, caller, method: str, *, public: bool, sport, world)
     the page's 403/404 and only an authorised writer gets the 423.
     """
     method = method.upper()
-    if route.name == "tournament:volunteer_request" and caller.anonymous and public:
+    if route.name == "tournament:volunteer_form" and caller.anonymous and public:
         # Closed reads the same for everyone, so a visitor is told before signing in.
         return Outcome.NOT_FOUND
     if method == "GET" or route.name in ALLOWED:

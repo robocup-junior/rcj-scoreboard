@@ -56,7 +56,7 @@ from core.setup_copy import copy_setup
 from core.team_contacts import linked_teams
 from core.todo import TodoContext, build_panel, tournament_todo
 from core.views.join import join_links
-from core.views.volunteer_request import volunteer_link
+from core.views.volunteer_form import volunteer_link
 from core.volunteer_peers import may_manage_peers, peer_rows, viewer_columns
 
 

@@ -398,10 +398,37 @@ class Person(models.Model):
     def full_name(self) -> str:
         return f"{self.first_name} {self.last_name}"
 
+    @classmethod
+    def from_db(cls, db, field_names, values):
+        person = super().from_db(db, field_names, values)
+        # What was stored, so ``clean`` checks only days being written: a tournament that moved
+        # must not lock the People form for someone who picked the old days.
+        person._stored_days = person.__dict__.get("days_available")
+        return person
+
     def clean(self):
         super().clean()
         # Normalised here so the partial unique index can't be bypassed by case.
         self.email = (self.email or "").strip().lower()
+        days = self.days_available
+        if (
+            self.tournament_id is not None
+            and days != getattr(self, "_stored_days", None)
+            and not (
+                isinstance(days, list)
+                and all(isinstance(day, str) for day in days)
+                and set(days) <= self.tournament_day_values()
+            )
+        ):
+            raise ValidationError(
+                {"days_available": "Days available must be days of the tournament (ISO dates)."}
+            )
+
+    def tournament_day_values(self) -> set:
+        """The ISO dates of the tournament's days: what ``days_available`` may hold."""
+        from core.hours import tournament_days
+
+        return {day.isoformat() for day in tournament_days(self.tournament)}
 
     @cached_property
     def leagues_by_name(self) -> dict:
@@ -467,6 +494,23 @@ class Person(models.Model):
                 wishes.append({"rank": rank, "role_name": role_name, "league": league.name})
         if offer and not any(wish["role_name"] == REFEREE_WISH for wish in wishes):
             wishes.append({"rank": rank + 1, "role_name": REFEREE_WISH, "league": None})
+        self.preferred_roles = wishes
+
+    def add_wishes(self, picks) -> None:
+        """Add the ``picks`` (``{"role_name", "league"}``, best first) they do not wish for yet,
+        ranked after every wish they have. The caller saves."""
+        wishes = list(self.preferred_roles or [])
+
+        def key(wish):
+            return (wish["role_name"].strip().casefold(), (wish["league"] or "").casefold())
+
+        wished = {key(wish) for wish in wishes}
+        rank = max((wish["rank"] for wish in wishes), default=0)
+        for pick in picks:
+            if key(pick) not in wished:
+                wished.add(key(pick))
+                rank += 1
+                wishes.append({**pick, "rank": rank})
         self.preferred_roles = wishes
 
 

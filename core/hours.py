@@ -44,6 +44,11 @@ def tournament_days(tournament) -> list[datetime.date]:
     return [tournament.start_date + datetime.timedelta(days=i) for i in range(n)]
 
 
+def day_label(day: datetime.date) -> str:
+    """``Sat 14 Mar``: a tournament day as the volunteer pages name it."""
+    return f"{day:%a} {day.day} {day:%b}"
+
+
 class TournamentHours:
     """The hours of the tables of one tournament (or of ``fields``), read once."""
 

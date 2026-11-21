@@ -37,8 +37,8 @@ from core.views import (
     team_import,
     todo,
     tournament,
+    volunteer_form,
     volunteer_peers,
-    volunteer_request,
 )
 from soccer.views import autoplace, fixtures, swiss
 
@@ -546,5 +546,5 @@ urlpatterns = [
         mail_views.MailTemplateDeleteView.as_view(),
         name="mail_template_delete",
     ),
-    path("volunteer/", volunteer_request.VolunteerRequestView.as_view(), name="volunteer_request"),
+    path("volunteer/", volunteer_form.VolunteerFormView.as_view(), name="volunteer_form"),
 ]

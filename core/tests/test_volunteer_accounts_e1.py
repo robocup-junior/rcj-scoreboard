@@ -217,7 +217,7 @@ def test_the_grid_save_keeps_every_kind_when_the_primary_kind_is_unchanged(host_
 def test_a_caller_with_a_role_is_sent_back_from_the_request_page(client_for, public_t, role):
     client = client_for(role)
     dashboard = reverse("tournament:dashboard", kwargs={"slug": public_t.slug})
-    url = reverse("tournament:volunteer_request", kwargs={"slug": public_t.slug})
+    url = reverse("tournament:volunteer_form", kwargs={"slug": public_t.slug})
     got = client.get(url)
     assert got.status_code == 302 and got["Location"] == dashboard
     # The form posts the same way: no application appears. A permission holder already is an
@@ -230,6 +230,6 @@ def test_a_caller_with_a_role_is_sent_back_from_the_request_page(client_for, pub
 
 def test_a_caller_without_a_role_still_sees_the_request_form(client_for, public_t):
     got = client_for("viewer").get(
-        reverse("tournament:volunteer_request", kwargs={"slug": public_t.slug})
+        reverse("tournament:volunteer_form", kwargs={"slug": public_t.slug})
     )
     assert got.status_code == 200

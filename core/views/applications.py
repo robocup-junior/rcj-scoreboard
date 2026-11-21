@@ -7,7 +7,6 @@ picker offered. An approved person whose wishes changed (Ruling G) waits on the 
 saving their picker gives the roles and marks the change decided.
 """
 
-import datetime
 import logging
 import smtplib
 from functools import cached_property
@@ -34,6 +33,7 @@ from core.applications import (
 )
 from core.archive import TournamentArchived, lock_tournament
 from core.audit import audit_context
+from core.hours import day_label, tournament_days
 from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin, archived_response
 from core.models import League, PendingToast
 from core.models_people import REFEREE_WISH, VOLUNTEER_WISH, Person
@@ -42,7 +42,7 @@ from core.people_nav import APPLICATION_TABS, APPLICATIONS_LIST
 from core.roles import Cap
 from core.saved_filters import FilterSpec, clean_text, filter_bar_context, resolve_filters
 from core.ui import tab_items
-from core.views.volunteer_request import _decision_toast_text, approve, make_referee
+from core.views.volunteer_form import _decision_toast_text, approve, make_referee
 
 logger = logging.getLogger(__name__)
 
@@ -51,10 +51,6 @@ TAB_STATUS = {
     "approved": Person.Status.APPROVED,
     "declined": Person.Status.DECLINED,
 }
-
-
-def _day_label(day: datetime.date) -> str:
-    return f"{day:%a} {day.day} {day:%b}"
 
 
 class ApplicationListView(CapabilityRequiredMixin, TemplateView):
@@ -70,9 +66,7 @@ class ApplicationListView(CapabilityRequiredMixin, TemplateView):
     @cached_property
     def days(self) -> dict[str, str]:
         """``{ISO date: label}`` of the tournament's days."""
-        start, end = self.tournament.start_date, self.tournament.end_date
-        days = (start + datetime.timedelta(days=n) for n in range((end - start).days + 1))
-        return {day.isoformat(): _day_label(day) for day in days}
+        return {day.isoformat(): day_label(day) for day in tournament_days(self.tournament)}
 
     @cached_property
     def role_names(self) -> list[str]:
@@ -336,7 +330,7 @@ class ApplicationDecideView(_ApplicationDeciderMixin, View):
     def _notify_approved(self, person, *, referee):
         tournament = self.tournament
         role = "referee" if referee else "volunteer"
-        page = "tournament:my_matches" if referee else "tournament:volunteer_request"
+        page = "tournament:my_matches" if referee else "tournament:volunteer_form"
         destination = self.request.build_absolute_uri(
             reverse(page, kwargs={"slug": tournament.slug})
         )
@@ -362,7 +356,7 @@ class ApplicationDecideView(_ApplicationDeciderMixin, View):
         if tournament.accepts_volunteer_requests:
             # The same offer the volunteer page makes after a decline.
             volunteer_url = self.request.build_absolute_uri(
-                reverse("tournament:volunteer_request", kwargs={"slug": tournament.slug})
+                reverse("tournament:volunteer_form", kwargs={"slug": tournament.slug})
             )
             body += f"You can send a new request here:\n{volunteer_url}\n"
         else:

@@ -25,7 +25,7 @@ _REFEREES = Section("referees", "Referees", "tournament:referee_list")
 _MY_MATCHES = Section("my_matches", "My matches", "tournament:my_matches")
 _MY_REVIEWS = Section("my_reviews", "My reviews", "documents:my_reviews")
 _PEOPLE = Section("people", "People", "tournament:people")
-_VOLUNTEER_REQUEST = Section("volunteer_request", "Volunteer", None)
+_VOLUNTEER_FORM = Section("volunteer_form", "Volunteer", None)
 _RESCUE = Section("rescue", "Rescue", "rescue:landing")
 _SOCCER = Section("soccer", "Soccer", "soccer:landing")
 _DOCUMENTS = Section("documents", "Documents", "documents:hub")
@@ -51,7 +51,7 @@ _EXACT: dict[str, Section] = {
     "soccer:modules": _MODULES,
     "soccer:module_edit": _MODULES,
     "soccer:module_delete": _MODULES,
-    "tournament:volunteer_request": _VOLUNTEER_REQUEST,
+    "tournament:volunteer_form": _VOLUNTEER_FORM,
     "tournament:activity": _ACTIVITY,
     "soccer:results_entry": _RESULTS,
     "soccer:dashboard_jump_to_match": _RESULTS,

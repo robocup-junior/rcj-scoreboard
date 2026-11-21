@@ -20,7 +20,7 @@ from core.nav import safe_next_url
 from core.people import role_names
 from core.roles import Cap
 from core.views.join import join_links, link_role_ticks
-from core.views.volunteer_request import volunteer_link
+from core.views.volunteer_form import volunteer_link
 
 
 class JoinLinksView(CapabilityRequiredMixin, TemplateView):

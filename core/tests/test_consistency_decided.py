@@ -81,13 +81,14 @@ def test_an_event_keeps_several_categories(host_client, tournament):
 
 
 def test_join_and_referee_forms_use_the_pick_list():
+    from core.forms.join import VolunteerForm
     from core.forms.referee import RefereeForm
-    from core.views.join import JoinForm
     from core.widgets import PickList
 
     assert isinstance(RefereeForm.base_fields["leagues"].widget, PickList)
     assert isinstance(RefereeForm.base_fields["wanted_leagues"].widget, PickList)
-    assert isinstance(JoinForm.base_fields["wanted_leagues"].widget, PickList)
+    assert isinstance(VolunteerForm.base_fields["wanted_leagues"].widget, PickList)
+    assert isinstance(VolunteerForm.base_fields["days_available"].widget, PickList)
 
 
 def test_confirm_buttons_name_their_action():

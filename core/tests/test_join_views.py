@@ -12,10 +12,12 @@ from django.core.cache import cache
 from django.db import IntegrityError
 from django.urls import reverse
 
+from core.forms.join import VolunteerForm
 from core.models import JoinLink, PendingToast, TournamentMembership
 from core.models_people import Person
 from core.tests.factories import (
     LeagueFactory,
+    RoleFactory,
     TeamFactory,
     TournamentFactory,
     TournamentMembershipFactory,
@@ -584,6 +586,42 @@ class TestJoinThroughALink:
     def test_a_deactivated_link_stops_working(self, client, joiner, tournament, request_code):
         tournament.join_links.get().deactivate()
         assert client.get(_join_url(request_code)).status_code == 404
+
+
+class TestTheLinkOpensTheVolunteerForm:
+    """A join link opens the volunteer form: its preset roles stand, so no wish is required."""
+
+    def test_the_form_names_the_preset_roles(self, client, joiner, tournament):
+        link = JoinLink.create_for(
+            tournament, auto_approve=True, roles=roles(tournament, "soccer.scorekeeper")
+        )
+        response = client.get(_join_url(link.code))
+        form = response.context["form"]
+        assert isinstance(form, VolunteerForm)
+        assert not form.fields["wish_1"].required
+        html = response.content.decode()
+        assert 'name="days_available"' in html and 'name="tshirt_size"' in html
+        [role] = roles(tournament, "soccer.scorekeeper")
+        assert f"<strong>{role.label}</strong>" in html
+
+    def test_wishes_and_details_are_stored(self, client, joiner, tournament, request_code):
+        runner = RoleFactory(tournament=tournament, name="Runner")
+        day = tournament.start_date.isoformat()
+        client.post(
+            _join_url(request_code),
+            {
+                "first_name": "G",
+                "last_name": "H",
+                "wish_1": runner.pk,
+                "tshirt_size": "m",
+                "days_available": [day],
+                "application_note": "Weekends",
+            },
+        )
+        person = Person.objects.get(user=joiner)
+        assert person.preferred_roles[0] == {"rank": 1, "role_name": "Runner", "league": None}
+        assert (person.tshirt_size, person.days_available) == ("m", [day])
+        assert person.application_note == "Weekends"
 
 
 class TestAutoApproveLink:

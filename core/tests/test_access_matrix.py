@@ -780,7 +780,7 @@ EXCEPTIONS: dict[str, Rule] = {
         "organizers, a committee (the world's request names no league), a referee of the "
         "tournament (Q11, referees_may_decide_requests is on by default) or an approved volunteer: "
         "a role holder is one (volunteers_may_decide_requests); other volunteers are tested in "
-        "test_volunteer_request_views.py",
+        "test_applications.py",
     ),
     "tournament:people_peer_roles": Rule(
         lambda c, w: (
@@ -795,7 +795,7 @@ EXCEPTIONS: dict[str, Rule] = {
         "by default) or an approved volunteer: a role holder is one; other volunteers and the "
         "take-back rule are tested in test_volunteer_peers.py",
     ),
-    "tournament:volunteer_request": Rule(
+    "tournament:volunteer_form": Rule(
         lambda c, w: (w.tournament.is_public and not w.tournament.is_archived) or c.referee_linked,
         "the tournament is public and not archived, or the caller already is its referee "
         '(else a 404 "closed" page for all signed in)',
