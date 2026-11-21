@@ -11,16 +11,23 @@ An active referee gets the tournament's referee role. A referee still waiting fo
 sign-in (``login_email`` but no account) gets its parked ``login_roles`` as role assignments:
 ``null`` meaning the tournament's default roles without committee roles, as the sign-in link
 gave them; a linked referee got them at sign-in already. A person with an account holding a
-reviewer role gets that sport's ``documents.Reviewer`` rows."""
+reviewer role gets that sport's ``documents.Reviewer`` rows.
+
+Each tournament with a referee gets one summary audit entry: historical models bypass the
+audit layer."""
+
+from collections import Counter, defaultdict
 
 from django.db import migrations
 from django.db.models import F, Q
 from django.db.models.functions import Lower
 from django.utils import timezone
 
+from core.migration_audit import summary
 from core.roles import REVIEWER_ROLE_KEYS, ROLES
 
 REFEREE = "Referee"
+OUTCOMES = ("linked", "approved", "created")
 
 
 def _by_email(queryset, email):
@@ -50,6 +57,7 @@ def _referee_role(Role, tournament_id):
 
 
 def _person_for(Person, referee, now):
+    """``(person, outcome)``: outcome is ``"created"``, ``"approved"`` or ``"linked"``."""
     user = referee.user
     free = Person.objects.filter(tournament_id=referee.tournament_id, referee__isnull=True)
     emails = list(
@@ -69,7 +77,7 @@ def _person_for(Person, referee, now):
         person = candidates.order_by("pk").first()
     if person is None:
         everyone = Person.objects.filter(tournament_id=referee.tournament_id)
-        return Person.objects.create(
+        person = Person.objects.create(
             tournament_id=referee.tournament_id,
             user_id=user.pk if user else None,
             email=next((e for e in emails if not _by_email(everyone, e).exists()), ""),
@@ -79,14 +87,17 @@ def _person_for(Person, referee, now):
             status="approved",
             decided_at=now,
         )
+        return person, "created"
     if user and person.user_id is None:
         person.user_id = user.pk
+    outcome = "linked"
     if person.status != "approved":
         person.status, person.decided_by_id, person.decided_at = "approved", None, now
+        outcome = "approved"
     if referee.notes:
         person.notes = f"{person.notes}\n\n{referee.notes}" if person.notes else referee.notes
     person.save(update_fields=["user", "status", "decided_by", "decided_at", "notes"])
-    return person
+    return person, outcome
 
 
 def _parked_roles(Role, referee):
@@ -123,20 +134,42 @@ def forwards(apps, schema_editor):
     Reviewer = apps.get_model("documents", "Reviewer")
 
     now = timezone.now()
+    counts = defaultdict(Counter)
     referees = Referee.objects.select_related("user", "tournament").order_by(
         F("user_id").asc(nulls_last=True), "pk"
     )
     for referee in referees:
-        person = _person_for(Person, referee, now)
+        person, outcome = _person_for(Person, referee, now)
+        tally = counts[referee.tournament_id]
+        tally[outcome] += 1
         referee.person_id = person.pk
         referee.save(update_fields=["person"])
         roles = [_referee_role(Role, referee.tournament_id)] if referee.active else []
         if referee.user_id is None and referee.login_email:
             roles += _parked_roles(Role, referee)
         for role in roles:
-            RoleAssignment.objects.get_or_create(person_id=person.pk, role_id=role.pk)
+            _, created = RoleAssignment.objects.get_or_create(person_id=person.pk, role_id=role.pk)
+            tally["roles"] += created
         if person.user_id is not None:
             _reviewer_rows(League, Reviewer, RoleAssignment, person)
+    for tournament_id, tally in sorted(counts.items()):
+        summary(
+            apps,
+            tournament_id=tournament_id,
+            changes={
+                "referees without a person": [str(sum(tally[o] for o in OUTCOMES)), "0"],
+                "people approved as referees": ["0", str(tally["approved"])],
+                "people added for referees": ["0", str(tally["created"])],
+                "role assignments for referees": ["0", str(tally["roles"])],
+            },
+            note=(
+                f"Each referee now hangs on a person: {tally['linked']} matched an approved "
+                f"person, {tally['approved']} matched an application (now approved), "
+                f"{tally['created']} got a new approved person; {tally['roles']} role "
+                "assignment(s) carry the referee role and parked sign-in roles."
+            ),
+            migration="soccer.0071_referee_person_backfill",
+        )
 
 
 class Migration(migrations.Migration):

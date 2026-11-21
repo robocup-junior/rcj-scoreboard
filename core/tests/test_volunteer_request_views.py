@@ -940,6 +940,10 @@ class TestWhoMayDecide:
         assert held_keys(tournament, pending.user)
 
     def test_deciders_see_their_requests_on_the_dashboard(self, tournament, pending):
+        # Committee scope alone: a role holder is an approved person, so the volunteers'
+        # setting would make the rescue committee a peer decider (Ruling P).
+        tournament.volunteers_may_decide_requests = False
+        tournament.save(update_fields=["volunteers_may_decide_requests"])
         page = self._as(tournament, "soccer.committee").get(
             reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
         )
