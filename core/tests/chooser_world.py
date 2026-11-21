@@ -102,7 +102,8 @@ def chooser_world(public: bool = True) -> ChooserWorld:
                 rf"^(?:{re.escape(league.abbrev)}\s*[\u00b7\u2014\u2013-]\s*)?{re.escape(league.name)}$"
             )
         )
-    for obj in (*models["Referee"], *models["Person"]):
+    # A referee's name is its person's, and every person is listed here.
+    for obj in models["Person"]:
         cw.names.update({obj.first_name, obj.last_name})
     for obj in (*models["Field"], *models["RescueField"]):
         cw.names.add(obj.name)
