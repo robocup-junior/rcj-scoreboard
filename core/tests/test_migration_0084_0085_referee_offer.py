@@ -68,3 +68,22 @@ def test_an_offer_to_referee_becomes_a_referee_wish(old_apps):
         {"rank": 2, "role_name": "Volunteer", "league": "SIR"},
     ]
     assert "wants_referee" not in {field.name for field in Person._meta.get_fields()}
+
+
+def test_the_tournament_gets_a_summary_audit_entry_with_the_counts(old_apps):
+    _person(old_apps, "offer", wants_referee=True)
+    _person(old_apps, "named", wants_referee=True, wishes=[("Referee", "SIR")])  # unchanged
+    no_offer = _person(old_apps, "no offer", wants_referee=False, wishes=[("Referee", "SIR")])
+
+    new_apps = _migrate(AFTER)
+
+    (entry,) = [
+        e
+        for e in new_apps.get_model("auditlog", "LogEntry").objects.all()
+        if (e.additional_data or {}).get("migration") == "core.0084_referee_offer_to_wishes"
+    ]
+    assert entry.object_id == no_offer.tournament_id
+    assert entry.changes == {
+        "referee offers without a Referee wish": ["1", "0"],
+        "Referee wishes without an offer": ["1", "0"],
+    }

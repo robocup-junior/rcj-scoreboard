@@ -248,3 +248,39 @@ def test_reviewer_role_of_a_now_linked_person_gets_its_reviewer_rows(old_apps):
 
     rows = new_apps.get_model("documents", "Reviewer").objects.values_list("user_id", "league_id")
     assert list(rows) == [(ada.pk, league.pk)]
+
+
+def test_each_tournament_gets_a_summary_audit_entry_with_the_counts(old_apps):
+    t = _tournament(old_apps)
+    league = old_apps.get_model("core", "League").objects.create(
+        tournament_id=t.pk, name="Open", abbrev="O", league_type="soccer", order=1
+    )
+    reviewer = _role(
+        old_apps, t, name="Soccer: Document reviewer", sport="soccer", permission="soccer.reviewer"
+    )
+    ada = _user(old_apps, "ada@example.org")
+    applicant = _person(old_apps, t, email="ada@example.org", status="applied")
+    old_apps.get_model("core", "RoleAssignment").objects.create(
+        person_id=applicant.pk, role_id=reviewer.pk
+    )
+    # Ada's application is approved and linked; her reviewer role gets its reviewer row.
+    _referee(old_apps, t, user_id=ada.pk)
+    # A new person, the referee role plus the parked scorekeeper role (created now).
+    _referee(old_apps, t, login_email="rita@example.org", login_roles=["soccer.scorekeeper"])
+
+    new_apps = _migrate(AFTER)
+
+    (entry,) = [
+        e
+        for e in new_apps.get_model("auditlog", "LogEntry").objects.filter(object_id=t.pk)
+        if (e.additional_data or {}).get("migration") == "soccer.0071_referee_person_backfill"
+    ]
+    assert entry.changes == {
+        "referees without a person": ["2", "0"],
+        "people approved as referees": ["0", "1"],
+        "people added for referees": ["0", "1"],
+        "role assignments for referees": ["0", "3"],
+        "roles created for referees": ["0", "2"],
+        "document reviewer rows": ["0", "1"],
+    }
+    assert new_apps.get_model("documents", "Reviewer").objects.get().league_id == league.pk

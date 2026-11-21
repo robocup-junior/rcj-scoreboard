@@ -135,6 +135,8 @@ def forwards(apps, schema_editor):
 
     now = timezone.now()
     counts = defaultdict(Counter)
+    roles_before = Counter(Role.objects.values_list("tournament_id", flat=True))
+    reviewers_before = Counter(Reviewer.objects.values_list("league__tournament_id", flat=True))
     referees = Referee.objects.select_related("user", "tournament").order_by(
         F("user_id").asc(nulls_last=True), "pk"
     )
@@ -149,10 +151,14 @@ def forwards(apps, schema_editor):
             roles += _parked_roles(Role, referee)
         for role in roles:
             _, created = RoleAssignment.objects.get_or_create(person_id=person.pk, role_id=role.pk)
-            tally["roles"] += created
+            tally["assignments"] += created
         if person.user_id is not None:
             _reviewer_rows(League, Reviewer, RoleAssignment, person)
+    roles_after = Counter(Role.objects.values_list("tournament_id", flat=True))
+    reviewers_after = Counter(Reviewer.objects.values_list("league__tournament_id", flat=True))
     for tournament_id, tally in sorted(counts.items()):
+        new_roles = roles_after[tournament_id] - roles_before[tournament_id]
+        new_reviewers = reviewers_after[tournament_id] - reviewers_before[tournament_id]
         summary(
             apps,
             tournament_id=tournament_id,
@@ -160,13 +166,16 @@ def forwards(apps, schema_editor):
                 "referees without a person": [str(sum(tally[o] for o in OUTCOMES)), "0"],
                 "people approved as referees": ["0", str(tally["approved"])],
                 "people added for referees": ["0", str(tally["created"])],
-                "role assignments for referees": ["0", str(tally["roles"])],
+                "role assignments for referees": ["0", str(tally["assignments"])],
+                "roles created for referees": ["0", str(new_roles)],
+                "document reviewer rows": ["0", str(new_reviewers)],
             },
             note=(
                 f"Each referee now hangs on a person: {tally['linked']} matched an approved "
                 f"person, {tally['approved']} matched an application (now approved), "
-                f"{tally['created']} got a new approved person; {tally['roles']} role "
-                "assignment(s) carry the referee role and parked sign-in roles."
+                f"{tally['created']} got a new approved person; {tally['assignments']} role "
+                f"assignment(s) carry the referee role and parked sign-in roles, {new_roles} "
+                f"role(s) and {new_reviewers} reviewer row(s) were created."
             ),
             migration="soccer.0071_referee_person_backfill",
         )

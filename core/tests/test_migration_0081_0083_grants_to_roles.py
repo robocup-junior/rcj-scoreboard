@@ -267,3 +267,35 @@ def test_staff_grant_model_is_gone(old_apps):
     with pytest.raises(LookupError):
         new_apps.get_model("core", "StaffGrant")
     assert "role_keys" not in {f.name for f in new_apps.get_model("core", "JoinLink")._meta.fields}
+
+
+def test_each_tournament_gets_a_summary_audit_entry_with_the_counts(old_apps):
+    t = _tournament(old_apps)
+    old_apps.get_model("core", "Role").objects.create(tournament_id=t.pk, name="Referee")
+    old_apps.get_model("core", "League").objects.create(
+        tournament_id=t.pk, name="Maze", abbrev="RMZ", order=1, league_type="rescue"
+    )
+    bob = _user(old_apps, "bob@example.org")
+    old_apps.get_model("core", "Person").objects.create(
+        tournament_id=t.pk, first_name="Bob", last_name="B", email=bob.email, status="declined"
+    )
+    _grant(old_apps, t, bob, "soccer.scorekeeper")  # approves Bob's declined application
+    ada = _user(old_apps, "ada@example.org")
+    _grant(old_apps, t, ada, "rescue.reviewer")  # a new person, one reviewer row
+
+    new_apps = _migrate(AFTER)
+
+    (entry,) = [
+        e
+        for e in new_apps.get_model("auditlog", "LogEntry").objects.filter(object_id=t.pk)
+        if (e.additional_data or {}).get("migration") == "core.0082_grants_to_roles"
+    ]
+    assert entry.additional_data["tournament_id"] == t.pk
+    assert entry.changes == {
+        "custom roles renamed (custom)": ["0", "1"],
+        "built-in roles": ["0", str(len(ROLES) + 1)],
+        "people approved for a staff grant": ["0", "1"],
+        "people added for a staff grant": ["0", "1"],
+        "role assignments from staff grants": ["0", "2"],
+        "document reviewer rows": ["0", "1"],
+    }
