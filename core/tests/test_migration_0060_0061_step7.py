@@ -24,6 +24,9 @@ def _migrate(targets):
 def old_apps():
     apps = _migrate(BEFORE)
     yield apps
+    # People start fresh (Ruling AS): soccer 0070 refuses old referee rows, so drop the test's.
+    with connection.cursor() as cursor:
+        cursor.execute("TRUNCATE soccer_referee CASCADE")
     _migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())
 
 

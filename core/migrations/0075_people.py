@@ -622,4 +622,17 @@ class Migration(migrations.Migration):
         migrations.DeleteModel(
             name="VolunteerRole",
         ),
+        migrations.RemoveField(
+            model_name="tournament",
+            name="referees_may_decide_requests",
+        ),
+        migrations.AlterField(
+            model_name="tournament",
+            name="volunteers_may_decide_requests",
+            field=models.BooleanField(
+                default=True,
+                help_text="Besides organizers and the committees of the requested leagues' sports, the tournament's other volunteers may accept or decline a volunteer request, only for applications of their own sport.",
+                verbose_name="Volunteers may decide volunteer requests",
+            ),
+        ),
     ]
