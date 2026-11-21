@@ -8,7 +8,14 @@ from core.default_roles import may_move_account, role_ticks
 from core.ids import parse_pk
 from core.models import League, Person, Team
 from core.notifications import optin
-from core.people import person_without_referee, referee_email_holder, set_account, set_status
+from core.people import (
+    may_edit_roles,
+    person_without_referee,
+    referee_email_holder,
+    review_drop_warning,
+    set_account,
+    set_status,
+)
 from core.widgets import PickList
 from soccer.assignments import (
     conflicted_assignments,
@@ -111,10 +118,10 @@ class UnassignConfirmMixin:
 
 
 class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
-    """A referee and its person: the person's name, notes and ``email`` (the sign-in email: an
-    existing account is linked at once, otherwise when they first sign in), plus ``leagues``
-    (eligibility rows). A new referee whose email is a person's without a referee here becomes
-    that person's referee.
+    """A referee and its person: the person's name, notes (organizers only, as on the people
+    form) and ``email`` (the sign-in email: an existing account is linked at once, otherwise
+    when they first sign in), plus ``leagues`` (eligibility rows). A new referee whose email is
+    a person's without a referee here becomes that person's referee.
 
     The view pins ``tournament`` and calls :meth:`sync_eligibility` after save,
     inside its transaction.
@@ -169,6 +176,10 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
     conflict_teams = conflict_teams_field(
         required=False, label="Conflicts of interest", help_text=CONFLICT_EDIT_HELP
     )
+    confirm_reviews = forms.BooleanField(
+        required=False,
+        label="Save anyway: they lose their document review assignments",
+    )
 
     class Meta:
         model = Referee
@@ -190,11 +201,14 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
         self._match = None
         person = self.instance.person if self.instance.person_id else None
         self.email_before = ""
+        # The person's notes are the organizers' (no recorder: scripts, tests).
+        if recorded_by is not None and not may_edit_roles(recorded_by, tournament):
+            del self.fields["notes"]
         if person is not None:
             self.email_before = (person.user.email if person.user_id else person.email).lower()
-            self.initial.update(
-                first_name=person.first_name, last_name=person.last_name, notes=person.notes
-            )
+            self.initial.update(first_name=person.first_name, last_name=person.last_name)
+            if "notes" in self.fields:
+                self.initial["notes"] = person.notes
         add_regions_fields(self, self.instance.regions or [])
         self._had_past_events = self.instance.past_events is not None
         if self.instance.pk is not None:
@@ -384,10 +398,26 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
         email = self.cleaned_data.get("email") or ""
         return bool(email) and email != self.email_before
 
+    def _clean_account_change(self, cleaned):
+        """A save that leaves the person without their sign-in account (a cleared e-mail, or
+        one with no account yet) drops the review assignments their reviewer roles gave it: only
+        with ``confirm_reviews`` ticked. Another existing account takes them over."""
+        person = self.instance.person if self.instance.person_id else None
+        if person is None or person.user_id is None or "email" in self.errors:
+            return
+        if cleaned.get("email") and self._linked_user is not None:
+            return
+        warning = review_drop_warning(person)
+        if warning and not cleaned.get("confirm_reviews"):
+            self.add_error(
+                "confirm_reviews", f"{warning} Tick the box to save anyway, or keep the e-mail."
+            )
+
     def clean(self):
         cleaned = super().clean()
         self.instance.regions = clean_regions_fields(self)
         self._clean_notify(cleaned)
+        self._clean_account_change(cleaned)
         if self.instance.pk is None:
             return cleaned
         # MatchReferee.clean() only checks eligibility / active at assignment
@@ -453,12 +483,13 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
             person = by_name = person_without_referee(
                 self._tournament, data["first_name"], data["last_name"], email_less=bool(email)
             )
-        notes = data.get("notes") or ""
         if person is None:
             person = Person(tournament=self._tournament, status=Person.Status.APPROVED)
-        elif self.instance.person_id is None and person.notes:
-            notes = f"{person.notes}\n\n{notes}" if notes else person.notes
-        person.notes = notes
+        if "notes" in self.fields:
+            notes = data.get("notes") or ""
+            if self.instance.person_id is None and person.notes:
+                notes = f"{person.notes}\n\n{notes}" if notes else person.notes
+            person.notes = notes
         if by_name is None:
             person.first_name, person.last_name = data["first_name"], data["last_name"]
         if by_name is not None and not email:

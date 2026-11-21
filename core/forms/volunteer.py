@@ -26,6 +26,7 @@ from core.people import (
     group_options,
     league_label,
     may_edit_roles,
+    review_drop_warning,
     role_names,
     set_account,
 )
@@ -245,6 +246,10 @@ class VolunteerForm(_TournamentPinnedForm):
             "if the email is edited. Leave off to keep them unlinked."
         ),
     )
+    confirm_reviews = forms.BooleanField(
+        required=False,
+        label="Save anyway: they lose their document review assignments",
+    )
 
     class Meta:
         model = Person
@@ -382,7 +387,23 @@ class VolunteerForm(_TournamentPinnedForm):
                 "external_id", "Another volunteer in this tournament already has that id."
             )
         self._clean_link_account(cleaned, email)
+        self._clean_unlink(cleaned)
         return cleaned
+
+    def _clean_unlink(self, cleaned) -> None:
+        """Unlinking the account drops the review assignments their reviewer roles gave it
+        (``core.people.set_account``): only with ``confirm_reviews`` ticked."""
+        person = self.instance
+        if self.errors or person.pk is None or person.user_id is None:
+            return
+        if cleaned.get("link_account"):
+            return
+        warning = review_drop_warning(person)
+        if warning and not cleaned.get("confirm_reviews"):
+            self.add_error(
+                "confirm_reviews",
+                f"{warning} Tick the box to save anyway, or keep the account linked.",
+            )
 
     def _clean_link_account(self, cleaned, email: str) -> None:
         staff = [

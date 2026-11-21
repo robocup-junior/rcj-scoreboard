@@ -175,23 +175,161 @@ def test_changing_the_email_moves_the_account_and_its_reviewer_rows(tour):
     assert list(Reviewer.objects.values_list("user_id", "league_id")) == [(new.pk, league.pk)]
 
 
-def test_changing_the_email_to_one_without_an_account_unlinks_and_drops_reviewer_rows(tour):
+def test_changing_the_email_to_one_without_an_account_drops_reviewer_rows_only_when_confirmed(
+    tour,
+):
     from core.people import give_role, permission_role
     from documents.models import Reviewer
 
     LeagueFactory(tournament=tour, league_type="soccer")
     old = UserFactory(email="old@example.com")
-    referee = RefereeFactory(tournament=tour, person__user=old, person__email="old@example.com")
+    referee = RefereeFactory(
+        tournament=tour,
+        person__user=old,
+        person__email="old@example.com",
+        person__first_name="Ada",
+        person__last_name="Lovelace",
+    )
     role = permission_role(tour, "soccer.reviewer")
     give_role(referee.person, role)
 
     form = RefereeForm(data=_data(email="fresh@example.com"), tournament=tour, instance=referee)
+    assert not form.is_valid()
+    assert form.errors["confirm_reviews"] == [
+        "This drops Ada Lovelace's document review assignments. Tick the box to save anyway, "
+        "or keep the e-mail."
+    ]
+    assert Reviewer.objects.filter(user=old).exists()
+
+    form = RefereeForm(
+        data=_data(email="fresh@example.com", confirm_reviews="on"),
+        tournament=tour,
+        instance=referee,
+    )
     assert form.is_valid(), form.errors
     person = form.save().person
 
     assert (person.email, person.user_id) == ("fresh@example.com", None)
     assert person.assignments.filter(role=role).exists()
     assert not Reviewer.objects.exists()
+
+
+def _reviewing(tour, user, league):
+    """``user`` holds a reviewer row of ``league``, an assignment there and one submitted review
+    that counts. Returns the assignment."""
+    from django.utils import timezone
+
+    from core.tests.factories import TeamFactory
+    from documents.models import Reviewer
+    from documents.tests.factories import (
+        DocumentFactory,
+        ReviewBlockFactory,
+        ReviewFactory,
+        SubmissionFactory,
+        assign_reviewer,
+    )
+
+    document = DocumentFactory(league=league, name="TDP")
+    block = ReviewBlockFactory(document=document)
+    assignment = assign_reviewer(block, Reviewer.objects.get(user=user, league=league))
+    submission = SubmissionFactory(
+        team=TeamFactory(league=league), document=document, submitted_at=timezone.now()
+    )
+    ReviewFactory(submission=submission, reviewer=user, submitted_at=timezone.now())
+    return assignment
+
+
+def test_clearing_the_email_of_a_reviewer_counts_the_reviews_it_drops(tour):
+    from core.people import give_role, permission_role
+
+    league = LeagueFactory(tournament=tour, league_type="soccer")
+    old = UserFactory(email="old@example.com")
+    referee = RefereeFactory(
+        tournament=tour,
+        person__user=old,
+        person__first_name="Ada",
+        person__last_name="Lovelace",
+    )
+    give_role(referee.person, permission_role(tour, "soccer.reviewer"))
+    _reviewing(tour, old, league)
+
+    form = RefereeForm(data=_data(email=""), tournament=tour, instance=referee)
+    assert not form.is_valid()
+    assert form.errors["confirm_reviews"] == [
+        "This drops Ada Lovelace's document review assignments; 1 submitted review will no "
+        "longer count. Tick the box to save anyway, or keep the e-mail."
+    ]
+
+
+def test_moving_to_another_account_keeps_the_assignments_and_the_reviews(tour):
+    """Ruling AL: the reviewer rows are re-pointed, so the assignments stay, and the old
+    account's reviews go along and keep counting."""
+    from core.people import give_role, permission_role
+    from documents.coverage import counting_reviews
+    from documents.models import Review, ReviewAssignment
+
+    league = LeagueFactory(tournament=tour, league_type="soccer")
+    old = UserFactory(email="old@example.com")
+    new = UserFactory(email="new@example.com")
+    referee = RefereeFactory(tournament=tour, person__user=old)
+    give_role(referee.person, permission_role(tour, "soccer.reviewer"))
+    assignment = _reviewing(tour, old, league)
+
+    form = RefereeForm(data=_data(email="new@example.com"), tournament=tour, instance=referee)
+    assert form.is_valid(), form.errors
+    form.save()
+
+    assert ReviewAssignment.objects.get(pk=assignment.pk).reviewer.user_id == new.pk
+    assert list(Review.objects.values_list("reviewer_id", flat=True)) == [new.pk]
+    assert counting_reviews(new, tour, "soccer") == 1
+
+
+def test_moving_to_an_account_that_reviews_there_already_merges_the_assignments(tour):
+    from core.people import give_role, permission_role, set_account
+    from documents.models import ReviewAssignment, Reviewer
+    from documents.tests.factories import ReviewerFactory
+
+    league = LeagueFactory(tournament=tour, league_type="soccer")
+    old = UserFactory(email="old@example.com")
+    new = UserFactory(email="new@example.com")
+    referee = RefereeFactory(tournament=tour, person__user=old)
+    give_role(referee.person, permission_role(tour, "soccer.reviewer"))
+    assignment = _reviewing(tour, old, league)
+    held = ReviewerFactory(user=new, league=league)
+
+    set_account(referee.person, new)
+
+    assert list(Reviewer.objects.values_list("pk", flat=True)) == [held.pk]
+    assert ReviewAssignment.objects.get(pk=assignment.pk).reviewer_id == held.pk
+
+
+def test_the_person_notes_are_the_organizers(tour):
+    """I3: a referee manager who is no organizer neither sees nor overwrites them."""
+    from core.tests.factories import PersonFactory
+    from tests.helpers import make_caller
+
+    chair = make_caller("soccer.committee", tour)
+    host = make_caller("host", tour)
+    referee = RefereeFactory(tournament=tour, person__notes="Organizers only")
+
+    assert "notes" in RefereeForm(tournament=tour, instance=referee, recorded_by=host).fields
+    form = RefereeForm(tournament=tour, instance=referee, recorded_by=chair)
+    assert "notes" not in form.fields
+    form = RefereeForm(
+        data=_data(notes="Overwritten"), tournament=tour, instance=referee, recorded_by=chair
+    )
+    assert form.is_valid(), form.errors
+    form.save()
+    referee.person.refresh_from_db()
+    assert referee.person.notes == "Organizers only"
+
+    # A new referee joining a person keeps the person's notes too.
+    PersonFactory(tournament=tour, email="vol@example.com", notes="Speaks French")
+    form = RefereeForm(
+        data=_data(email="vol@example.com", notes="Whistle"), tournament=tour, recorded_by=chair
+    )
+    assert form.is_valid(), form.errors
+    assert form.save().person.notes == "Speaks French"
 
 
 def test_a_new_referee_joins_the_person_with_that_email(tour):

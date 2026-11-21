@@ -1647,6 +1647,51 @@ def test_unticking_a_reviewer_role_on_the_grid_drops_the_scores(
     assert counting_reviews(person.user, tournament, "rescue") == 0
 
 
+def test_unlinking_a_reviewer_on_the_person_form_asks_first(host_client, tournament, vocabulary):
+    """I4 (Ruling AL): unlinking the account drops the review assignments it holds; the form
+    says what that costs and saves only with the box ticked."""
+    from documents.coverage import counting_reviews
+    from documents.models import Reviewer
+
+    person = PersonFactory(
+        tournament=tournament,
+        first_name="Rita",
+        last_name="Reviewer",
+        league_type="rescue",
+        staff_roles=["rescue.reviewer"],
+    )
+    account = person.user
+    _submitted_reviews_by(account, vocabulary["rescue"], 2)
+    data = {"first_name": "Rita", "last_name": "Reviewer", "email": person.email}
+    url = _url("person_edit", tournament, pk=person.pk)
+
+    refused = host_client.post(url, data)
+
+    assert refused.status_code == 400
+    html = refused.content.decode()
+    assert (
+        "This drops Rita Reviewer&#x27;s document review assignments; 2 submitted reviews "
+        "will no longer count."
+    ) in html
+    assert 'name="confirm_reviews"' in html
+    person.refresh_from_db()
+    assert person.user_id == account.pk
+    assert counting_reviews(account, tournament, "rescue") == 2
+
+    saved = host_client.post(url, {**data, "confirm_reviews": "on"})
+
+    assert saved.status_code == 302
+    person.refresh_from_db()
+    assert person.user_id is None
+    assert not Reviewer.objects.filter(user=account).exists()
+
+
+def test_the_person_form_hides_the_confirm_box_until_it_is_needed(host_client, tournament):
+    person = PersonFactory(tournament=tournament)
+    html = host_client.get(_url("person_edit", tournament, pk=person.pk)).content.decode()
+    assert 'name="confirm_reviews"' not in html
+
+
 def test_a_committee_takes_a_judge_of_its_sport_but_not_another_committee(
     client, tournament, vocabulary
 ):

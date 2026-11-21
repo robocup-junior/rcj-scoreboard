@@ -25,5 +25,6 @@
 
   <h3 class="h6 mt-4">Permissions</h3>
   {% include "tournament/_form_field.html" with field=form.link_account %}
+  {% if form.confirm_reviews.errors or form.confirm_reviews.value %}{% include "tournament/_form_field.html" with field=form.confirm_reviews %}{% endif %}
   {% if known_accounts %}{% include "people/_known_accounts.html" %}{% endif %}
 {% endblock %}

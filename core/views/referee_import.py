@@ -35,6 +35,7 @@ from core.people import (
     give_referee_role,
     person_without_referee,
     referee_email_holder,
+    review_drop_warning,
     set_account,
     set_status,
 )
@@ -572,6 +573,13 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
                 person = Person(tournament=self.tournament, status=Person.Status.APPROVED)
             if by_name is None:
                 person.first_name, person.last_name = data["first_name"], data["last_name"]
+            # Unlinking drops their review assignments: the referee form asks first.
+            if relink and account is None and review_drop_warning(person):
+                raise _ImportAborted(
+                    f"{person.full_name} reviews documents with their sign-in account, "
+                    "which this row would remove. Change their e-mail on the referee "
+                    "form instead."
+                )
             if relink:
                 # Like the referee form: an existing account is linked now, otherwise the
                 # person is linked at their first sign-in; clearing it unlinks.

@@ -1269,6 +1269,60 @@ def test_the_unlink_tick_unlinks_the_account(host_client, tournament):
     assert mia.person.user is None and mia.person.email == ""
 
 
+def _reviewing_referee(tournament):
+    """A linked referee holding the soccer reviewer role, so their account holds reviewer rows."""
+    from core.people import give_role, permission_role
+
+    LeagueFactory(tournament=tournament, league_type="soccer", abbrev="SRV")
+    account = UserFactory(email="mia@example.test")
+    mia = RefereeFactory(
+        tournament=tournament,
+        person__first_name="Mia",
+        person__last_name="Schulz",
+        person__email="mia@example.test",
+        person__user=account,
+    )
+    give_role(mia.person, permission_role(tournament, "soccer.reviewer"))
+    return mia, account
+
+
+@pytest.mark.parametrize("cell", ["", "fresh@example.test"])
+def test_a_row_that_would_unlink_a_reviewer_is_refused(host_client, tournament, cell):
+    """I4 (Ruling AL): a cleared e-mail or one with no account yet would drop their review
+    assignments; the import names the person and leaves it to the referee form."""
+    from documents.models import Reviewer
+
+    mia, account = _reviewing_referee(tournament)
+    _login_upload(host_client, tournament, f"Mia,Schulz,{cell},")
+    response = _confirm(host_client, tournament, confirm_overwrite="on", confirm_unlink="on")
+
+    [message] = _flash(response)
+    assert message == (
+        "Import aborted: Mia Schulz reviews documents with their sign-in account, which this "
+        "row would remove. Change their e-mail on the referee form instead. No rows were "
+        "committed."
+    )
+    mia.person.refresh_from_db()
+    assert mia.person.user == account and mia.person.email == "mia@example.test"
+    assert Reviewer.objects.filter(user=account).exists()
+
+
+def test_a_row_moving_a_reviewer_to_an_existing_account_moves_the_reviewer_rows(
+    host_client, tournament
+):
+    from documents.models import Reviewer
+
+    mia, account = _reviewing_referee(tournament)
+    new = UserFactory(email="new@example.test")
+    _login_upload(host_client, tournament, "Mia,Schulz,new@example.test,")
+    _confirm(host_client, tournament, confirm_overwrite="on")
+
+    mia.person.refresh_from_db()
+    assert mia.person.user == new
+    assert not Reviewer.objects.filter(user=account).exists()
+    assert Reviewer.objects.filter(user=new).exists()
+
+
 def test_a_blank_cell_for_an_unlinked_referee_needs_no_tick(host_client, tournament):
     mia = RefereeFactory(
         tournament=tournament,

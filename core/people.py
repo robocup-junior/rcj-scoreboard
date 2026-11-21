@@ -150,16 +150,42 @@ def link_people(user) -> list[Person]:
 def set_account(person, user) -> None:
     """Link ``person`` (saved) to the account ``user``, or unlink it (``None``); the caller
     checked that no other person here has ``user``. Every change of ``person.user`` goes
-    through here: the old account loses the reviewer rows this person's reviewer roles gave
-    it, the new one gets them."""
-    from documents.models import drop_reviewer_rows
+    through here: their reviewer roles' ``Reviewer`` rows (and review assignments) move from the
+    old account to ``user`` (Ruling AL); unlinked, the old account loses them
+    (:func:`review_drop_warning` says what that costs)."""
+    from documents.models import drop_reviewer_rows, move_reviewer_rows
 
     if person.user_id == getattr(user, "pk", None):
         return
-    drop_reviewer_rows(person)
+    if user is None:
+        drop_reviewer_rows(person)
+    else:
+        move_reviewer_rows(person, user)
     person.user = user
     person.save(update_fields=["user"])
     _sync_reviewer_rows_of(person)
+
+
+def review_drop_warning(person) -> str:
+    """What unlinking ``person``'s sign-in account costs (:func:`set_account` with ``None``):
+    the review assignments of their reviewer roles and the submitted reviews counting through
+    them. ``""`` when their account holds no reviewer rows."""
+    from documents.coverage import counting_reviews_qs, no_longer_count
+    from documents.models import Reviewer, reviewer_league_ids
+
+    if person.user_id is None:
+        return ""
+    league_ids = reviewer_league_ids(person)
+    if not Reviewer.objects.filter(user_id=person.user_id, league_id__in=league_ids).exists():
+        return ""
+    counted = no_longer_count(
+        counting_reviews_qs(
+            reviewer_id=person.user_id, submission__document__league_id__in=league_ids
+        ).count()
+    )
+    return f"This drops {person.full_name}'s document review assignments" + (
+        f"; {counted}." if counted else "."
+    )
 
 
 def referee_email_holder(

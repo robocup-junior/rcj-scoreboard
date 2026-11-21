@@ -839,25 +839,74 @@ def sync_reviewer_rows(person, role, *, revoked: bool = False) -> None:
         _sync_coverage_in(league_ids)
 
 
-def drop_reviewer_rows(person) -> None:
-    """Remove the ``Reviewer`` rows ``person``'s reviewer roles gave their current account,
-    before the account is unlinked or replaced (``core.people.set_account``)."""
+def reviewer_league_ids(person) -> set[int]:
+    """The leagues of the sports ``person``'s reviewer roles cover: where their account holds the
+    ``Reviewer`` rows those roles gave."""
     from core.models_people import RoleAssignment
 
-    if person.user_id is None or person.pk is None:
-        return
     keys = RoleAssignment.objects.filter(
         person=person, role__permission__in=REVIEWER_ROLES.values()
     ).values_list("role__permission", flat=True)
     sports = {ROLES[key].sport for key in keys}
     if not sports:
-        return
-    league_ids = set(
+        return set()
+    return set(
         League.objects.filter(
             tournament_id=person.tournament_id, league_type__in=sports
         ).values_list("pk", flat=True)
     )
+
+
+def drop_reviewer_rows(person) -> None:
+    """Remove the ``Reviewer`` rows ``person``'s reviewer roles gave their current account,
+    before the account is unlinked (``core.people.set_account``)."""
+    if person.user_id is None or person.pk is None:
+        return
+    league_ids = reviewer_league_ids(person)
+    if not league_ids:
+        return
     Reviewer.objects.filter(user_id=person.user_id, league_id__in=league_ids).delete()
+    _sync_coverage_in(league_ids)
+
+
+def move_reviewer_rows(person, user) -> None:
+    """Hand the ``Reviewer`` rows ``person``'s reviewer roles gave their current account to
+    ``user``, the account they sign in with from now on (``core.people.set_account``): the
+    review assignments stay, and the reviews the old account wrote there go along (where
+    ``user`` has not reviewed that hand-in itself), so they keep counting."""
+    if person.user_id is None or person.pk is None:
+        return
+    league_ids = reviewer_league_ids(person)
+    if not league_ids:
+        return
+    old = person.user_id
+    held = {
+        row.league_id: row for row in Reviewer.objects.filter(user=user, league_id__in=league_ids)
+    }
+    for row in Reviewer.objects.filter(user_id=old, league_id__in=league_ids):
+        target = held.get(row.league_id)
+        if target is None:
+            row.user = user
+            row.save(update_fields=["user"])
+            continue
+        # ``user`` reviews this league already: its row takes the assignments it lacks.
+        for assignment in row.block_assignments.all():
+            if not ReviewAssignment.objects.filter(
+                review_block_id=assignment.review_block_id,
+                reviewer=target,
+                team_id=assignment.team_id,
+            ).exists():
+                assignment.reviewer = target
+                assignment.save(update_fields=["reviewer"])
+        row.delete()
+    own = Review.objects.filter(
+        reviewer=user, submission__document__league_id__in=league_ids
+    ).values("submission_id")
+    for review in Review.objects.filter(
+        reviewer_id=old, submission__document__league_id__in=league_ids
+    ).exclude(submission_id__in=own):
+        review.reviewer = user
+        review.save(update_fields=["reviewer"])
     _sync_coverage_in(league_ids)
 
 
