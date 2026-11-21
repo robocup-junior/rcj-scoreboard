@@ -46,6 +46,9 @@ def test_first_visit_creates_one_link_per_discipline_with_a_league(client, tourn
     keys = link_keys(soccer)
     assert keys and all(k.startswith("soccer.") for k in keys)
     assert "soccer.committee" not in keys
+    # The referee role is given by hand only: anyone the auto-approve link reaches is no referee.
+    assert "soccer.scorekeeper" not in keys
+    assert not soccer.roles.filter(is_referee=True).exists()
     assert (
         "Soccer volunteers" in html
         and "join-qr" in html

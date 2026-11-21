@@ -35,7 +35,7 @@ this table and the code disagree.
 - **Standings and results are public** and never hidden by visibility (live updates come later).
 - **Stage completion is derived** from the matches (`core.stage_summary`, the award ranking).
   `Stage.status` is no longer read for Soccer. Rescue still reads it (V6), so the column stays.
-- **Staff** (organizers, committee, scorekeepers with schedule rights) see everything on their pages.
+- **Staff** (organizers, committee, referees with schedule rights) see everything on their pages.
   **Referees** see their own assignments on their pages whatever the visibility; their calendar
   *feed* is a shareable link, so like the notifications it carries published items only.
 

@@ -758,8 +758,8 @@ def grant_staff_defaults(person, keys, *, by) -> list[str]:
 
 
 def assign_roles(person, tokens, *, by, shown=None) -> list[str]:
-    """Give ``person`` exactly the roles ``tokens`` and return what to mail: the permission keys
-    newly given, then the label of each referee role newly given (it made them a referee).
+    """Give ``person`` exactly the roles ``tokens`` and return the permission keys newly given
+    (what to mail).
 
     Roles without a permission are replaced outright. Permission roles change by what differs
     from ``shown``, the ones the page displayed (default: what they hold now), so a page
@@ -789,13 +789,12 @@ def assign_roles(person, tokens, *, by, shown=None) -> list[str]:
         allowed = set(assignable_roles(by, tournament).values_list("pk", flat=True))
         if refused := [role for role in changes if role.pk not in allowed]:
             raise ValidationError(refused_message(r.label for r in refused))
-    referee_labels = [
-        role.label for role in add_custom if give_role(person, role, by=by)[1] and role.is_referee
-    ]
+    for role in add_custom:
+        give_role(person, role, by=by)
     newly_granted = [key for key in add_keys if _grant_staff(person, key, by)]
     for role in drop_roles:
         take_role(person, role)
-    return [*newly_granted, *referee_labels]
+    return newly_granted
 
 
 def merge_into_builtin(role, key: str, *, by) -> list[tuple]:

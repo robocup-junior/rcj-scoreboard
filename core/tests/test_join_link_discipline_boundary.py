@@ -100,7 +100,9 @@ def test_following_rendered_join_form_preserves_discipline_through_approval(
         # Check the non-Soccer redirect after checking persisted state below.
         destination = reverse(expected, kwargs={"slug": tournament.slug})
     assert Person.objects.filter(tournament=tournament, user=user).exists()
-    assert held_keys(tournament, user) == set(link_keys(link))
+    # A soccer joiner offers to referee, which gives the referee role on top of the link's.
+    referee_key = {"soccer.scorekeeper"} if discipline == "soccer" else set()
+    assert held_keys(tournament, user) == set(link_keys(link)) | referee_key
     assert Referee.objects.filter(tournament=tournament, person__user=user).exists() == (
         discipline == "soccer"
     )

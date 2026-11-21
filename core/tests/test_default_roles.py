@@ -468,8 +468,10 @@ def test_referee_form_without_posted_ticks_grants_only_non_committee_defaults(
     host_client, tournament
 ):
     person = UserFactory(email="ref@example.test")
-    html = host_client.get(_url("referee_create", tournament)).content.decode()
-    assert all(f'value="{key}"' in html for key in ROLES)  # PR532 now offers explicit ticks
+    page = host_client.get(_url("referee_create", tournament))
+    # PR532 offers explicit ticks; never the referee role, which the form gives itself.
+    keys = {tick.key for tick in page.context["form"].role_ticks}
+    assert keys == ALL - {"soccer.scorekeeper"}
     response = _referee_post(host_client, tournament, email="ref@example.test")
     assert response.status_code == 302
     assert tournament.referees.get().person.user_id == person.pk

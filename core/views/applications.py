@@ -76,8 +76,13 @@ class ApplicationListView(CapabilityRequiredMixin, TemplateView):
 
     @cached_property
     def role_names(self) -> list[str]:
-        """The role names a wish can carry: the tournament's roles, and the league picks."""
-        names = self.tournament.roles.order_by("name").values_list("name", flat=True)
+        """The role names a wish can carry: the tournament's roles, and the league picks. A
+        referee role is wished as "Referee" (``REFEREE_WISH``), never by its own name."""
+        names = (
+            self.tournament.roles.filter(is_referee=False)
+            .order_by("name")
+            .values_list("name", flat=True)
+        )
         return list(dict.fromkeys([*names, REFEREE_WISH, VOLUNTEER_WISH]))
 
     @cached_property

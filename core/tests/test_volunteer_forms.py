@@ -54,6 +54,30 @@ def test_only_this_tournaments_custom_roles_are_offered_and_accepted(tournament,
         assert form.errors["assigned_roles"]
 
 
+def test_an_email_less_referee_saves_unchanged(tournament):
+    """The referee role an e-mail-less referee holds (referee import) needs no account to keep:
+    only a staff role newly ticked does."""
+    from core.people import referee_by_name
+
+    person = referee_by_name(tournament, "Ada", "Lovelace").person
+    form = VolunteerForm(
+        _payload(email="", assigned_roles=["soccer.scorekeeper"]),
+        tournament=tournament,
+        instance=person,
+    )
+    assert form.is_valid(), form.errors
+    volunteer = _save(form)
+    assert person.assignments.get().role.permission == "soccer.scorekeeper"
+    assert volunteer.user_id is None
+    # A staff role newly ticked still needs the account.
+    form = VolunteerForm(
+        _payload(email="", assigned_roles=["soccer.scorekeeper", "soccer.inspector"]),
+        tournament=tournament,
+        instance=person,
+    )
+    assert not form.is_valid() and "link_account" in form.errors
+
+
 def test_stored_values_preselect_the_form(tournament, vocabulary):
     volunteer = PersonFactory(tournament=tournament, preferences="Maze judge please")
     RoleAssignmentFactory(person=volunteer, role=vocabulary["timekeeper"])

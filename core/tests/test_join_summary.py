@@ -18,7 +18,7 @@ def tournament():
 
 def _at_once(tournament, label="Soccer volunteers"):
     return JoinLink.create_for(
-        tournament, label=label, auto_approve=True, roles=roles(tournament, "soccer.scorekeeper")
+        tournament, label=label, auto_approve=True, roles=roles(tournament, "soccer.inspector")
     )
 
 
@@ -29,7 +29,7 @@ def test_default_state_has_the_five_lines_and_no_warning(tournament):
     assert summary["lines"][1] == SENTENCES["referees_on"]
     assert summary["lines"][2] == SENTENCES["form_on"]
     assert "Whoever opens Soccer volunteers" in summary["lines"][3]
-    assert "Soccer: Referee" in summary["lines"][3]
+    assert "Soccer: Robot inspector" in summary["lines"][3]
     assert summary["lines"][4] == SENTENCES["shown_on"]
     assert not summary["warning"] and not summary["note"]
 

@@ -16,6 +16,7 @@ from core.people import (
     set_account,
     set_status,
 )
+from core.roles import REFEREE_KEY
 from core.widgets import PickList
 from soccer.assignments import (
     conflicted_assignments,
@@ -366,17 +367,19 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
 
     @property
     def chosen_roles(self) -> list | None:
-        """The ticked roles this actor may give, or None when the tick list was not posted."""
+        """The ticked roles this actor may give, or None when the tick list was not posted. Never
+        the referee role: the form gives it to an active referee itself."""
         if not self.roles_shown or self.recorded_by is None:
             return None
-        return default_roles.chosen_roles(
+        chosen = default_roles.chosen_roles(
             self.data.getlist("grant_roles"), self._tournament, self.recorded_by
         )
+        return [role for role in chosen if role.permission != REFEREE_KEY]
 
     @property
     def role_ticks(self):
         """The tick list for the template: the posted choice, the person's permission roles, or
-        the default."""
+        the default; without the referee role, which the form gives itself."""
         if self.is_bound and self.roles_shown:
             ticked = self.data.getlist("grant_roles")
         else:
@@ -390,7 +393,8 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
                 else []
             )
             ticked = held or None  # None: the tournament's default roles
-        return role_ticks(self._tournament, self.recorded_by, ticked=ticked)
+        ticks = role_ticks(self._tournament, self.recorded_by, ticked=ticked)
+        return [tick for tick in ticks if tick.key != REFEREE_KEY]
 
     @property
     def email_set(self) -> bool:

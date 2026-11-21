@@ -405,10 +405,14 @@ class VolunteerForm(_TournamentPinnedForm):
             )
 
     def _clean_link_account(self, cleaned, email: str) -> None:
+        # Only a staff role newly ticked needs the account: one held already stays as it is (an
+        # e-mail-less referee keeps the referee role the referee import gave them).
         staff = [
             option.label
             for option in self.options
-            if option.builtin and option.token in (cleaned.get("assigned_roles") or ())
+            if option.builtin
+            and option.token in (cleaned.get("assigned_roles") or ())
+            and option.token not in self._shown
         ]
         if staff and not cleaned.get("link_account"):
             self.add_error(
