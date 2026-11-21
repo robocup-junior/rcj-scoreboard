@@ -293,6 +293,7 @@ def record_application(
     referee=False,
     join_link=None,
     details=None,
+    review_counts=None,
 ) -> Person:
     """``user``'s person at ``tournament``, now waiting with this application (``applied``).
 
@@ -301,14 +302,18 @@ def record_application(
     role is the offer to referee). ``leagues`` are the leagues a join link that enlists referees
     asked for, ranked after those: Referee wishes when they offer to referee (``referee``,
     ``Person.offers_to_referee``), else Volunteer wishes. ``details`` maps fields of
-    :data:`DETAILS` to what they sent.
+    :data:`DETAILS` to what they sent; ``review_counts`` maps documents to how many of each
+    they can review, or None (``documents.review_offers``).
 
     A declined person is back to ``applied`` with what they sent now. An approved person stays
     approved, with name, decision, ``applied_at`` and roles unchanged: the application only adds
-    to their wishes and replaces the details they filled in (a blank one keeps the stored
-    value); when that changes their wishes or join link, ``wishes_changed_at`` marks it for a
-    decider (:func:`wishes_changed`, Rulings G and AE). The caller holds the tournament lock.
+    to their wishes and replaces the details and review numbers they filled in (a blank one
+    keeps the stored value); when that changes their wishes or join link, ``wishes_changed_at``
+    marks it for a decider (:func:`wishes_changed`, Rulings G and AE). The caller holds the
+    tournament lock.
     """
+    from documents.review_offers import save_offers
+
     picks = [role_wish(role) for role in wishes]
     offer = referee or any(pick["role_name"] == REFEREE_WISH for pick in picks)
     details = details or {}
@@ -351,6 +356,11 @@ def record_application(
     person.join_link = join_link
     person.save()
     set_account(person, user)  # an unlinked person found by their e-mail is linked now
+    approved = person.status == Person.Status.APPROVED
+    counts = review_counts or {}
+    if approved:
+        counts = {doc: count for doc, count in counts.items() if count is not None}
+    save_offers(person, counts, replace=not approved)
     return person
 
 

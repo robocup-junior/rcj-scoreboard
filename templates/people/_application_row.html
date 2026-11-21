@@ -1,4 +1,4 @@
-{# One application on Volunteer applications. Needs person (core.applications.decidable_applications: wishes_changed, awaits_decision, role_picks; the view adds ranked_wishes, day_labels, requested_roles) and tournament. #}
+{# One application on Volunteer applications. Needs person (core.applications.decidable_applications: wishes_changed, awaits_decision, role_picks; the view adds ranked_wishes, day_labels, requested_roles, review_offers_shown) and tournament. #}
 {% load picklist_tags %}
 {% url 'tournament:application_decide' slug=tournament.slug pk=person.pk as decide_action %}
 <tr>
@@ -15,6 +15,7 @@
       </ol>
     {% else %}<span class="text-muted">—</span>{% endif %}
     {% if person.requested_roles %}<div><small>Asked for {{ person.requested_roles|join:", " }} ({{ person.join_link.label }})</small></div>{% endif %}
+    {% if person.review_offers_shown %}<div><small>Can review: {{ person.review_offers_shown|join:", " }}</small></div>{% endif %}
   </td>
   <td data-label="Days available">{{ person.day_labels|join:", "|default:"—" }}</td>
   <td data-label="T-shirt size">{{ person.get_tshirt_size_display|default:"—" }}</td>

@@ -1,5 +1,7 @@
 """Auto-assignment of document reviewers: every team of a document's league gets at least
-``TARGET`` different reviewers, spread by how much time each reviewer offered.
+``TARGET`` different reviewers, shared evenly, and nobody gets more teams of a document than
+they said they can review (``ReviewOffer``, Ruling AX); nobody gets a document they gave no
+number for.
 
 ``plan`` is the pure algorithm. ``build_proposal`` gathers who is eligible (see
 ``eligible_reviewers``) and what is assigned already, and ``apply_proposal`` saves the result.
@@ -7,31 +9,29 @@
 
 from collections import Counter
 from dataclasses import dataclass, field
-from fractions import Fraction
 
 from auditlog.models import LogEntry
 from django.db import transaction
 
 from core.audit import audit_context, created_changes, log_bulk, not_yet_logged
 from core.models import User
-from core.models_people import Person
+from core.models_people import Person, share_leagues
 from documents.conflicts import conflict_reasons
-from documents.models import Review, ReviewAssignment, ReviewBlock, Reviewer
+from documents.models import Review, ReviewAssignment, ReviewBlock, Reviewer, ReviewOffer
+from documents.review_offers import reviewer_role_sports, wished_league_ids
 
 #: Different reviewers every team should have per document.
 TARGET = 3
 
-#: The word a Rescue wish's role name must contain to count as a reviewer wish.
-REVIEWER_WISH = "document reviewer"
-
 
 @dataclass(frozen=True)
 class Candidate:
-    """A reviewer the algorithm may use: ``key`` identifies them, ``time`` is 1-5."""
+    """A reviewer the algorithm may use: ``key`` identifies them, ``cap`` is the most teams
+    they review (the assignments they have already count toward it)."""
 
     key: object
     name: str
-    time: int
+    cap: int
 
 
 @dataclass
@@ -48,9 +48,9 @@ def plan(teams, candidates, eligible, existing, target=TARGET) -> Plan:
 
     ``eligible`` maps a team to the keys of the candidates who may review it, ``existing`` a
     team to the keys of everyone already assigned (candidates or not). Each slot goes to the
-    eligible candidate furthest below their share of the reviews, which is proportional to
-    ``time`` (ties: fewest assignments, then name); nobody reviews a team twice. The teams
-    with the fewest options go first, so a scarce reviewer is not used up elsewhere."""
+    eligible candidate with the fewest teams so far who is still below their ``cap`` (ties:
+    the most room left, then name); nobody reviews a team twice. The teams with the fewest
+    options go first, so a scarce reviewer is not used up elsewhere."""
     by_key = {c.key: c for c in candidates}
     have = {team: set(existing.get(team, ())) for team in teams}
     need = {team: max(0, target - len(have[team])) for team in teams}
@@ -65,21 +65,16 @@ def plan(teams, candidates, eligible, existing, target=TARGET) -> Plan:
         return result
 
     load = Counter({key: sum(key in have[team] for team in teams) for key in pool})
-    reviews = sum(load.values()) + sum(need.values())
-    total_time = sum(c.time for c in pool.values())
 
-    def pick(team):
-        def rank(c):
-            deficit = Fraction(reviews * c.time, total_time) - load[c.key]
-            return (-deficit, load[c.key], c.name.casefold(), str(c.key))
-
-        return min(options[team], key=rank)
+    def rank(c):
+        return (load[c.key], load[c.key] - c.cap, c.name.casefold(), str(c.key))
 
     for team in sorted(teams, key=lambda t: len(options[t])):
         for _ in range(need[team]):
+            options[team] = [c for c in options[team] if load[c.key] < c.cap]
             if not options[team]:
                 break
-            chosen = pick(team)
+            chosen = min(options[team], key=rank)
             options[team].remove(chosen)
             load[chosen.key] += 1
             result.assignments.append((team, chosen.key))
@@ -106,17 +101,6 @@ def wishes_label(volunteer) -> list[str]:
     ]
 
 
-def _wants_league(volunteer, league) -> bool:
-    """A Rescue reviewer wish (role name has "document reviewer") for ``league``'s name."""
-    name = league.name.strip().casefold()
-    return any(
-        REVIEWER_WISH in w["role_name"].casefold()
-        and w["league"]
-        and w["league"].strip().casefold() == name
-        for w in _wishes(volunteer)
-    )
-
-
 def _holds_league_role(volunteer, league) -> bool:
     return any(a.role.league_id == league.pk for a in volunteer.assignments.all())
 
@@ -125,31 +109,42 @@ def eligible_reviewers(league) -> list[tuple]:
     """``(Reviewer, Person)`` pairs who may be auto-assigned to a document of ``league``
     before any conflict is looked at.
 
-    The volunteer has a login account with a ``Reviewer`` row for the league (the sport's
-    Document reviewer role) and a ``review_time``. Rescue also needs a reviewer wish for the
-    league; Soccer and OnStage an assigned volunteer role of the league. No league, no
+    The volunteer is approved and has a login account with a ``Reviewer`` row for the league
+    (the sport's Document reviewer role). They also said how many of a document of the league
+    they can review, or (Rescue) wished to review the league's documents (``wished_league_ids``:
+    a league wish naming "document reviewer", or a wish for the sport's Document reviewer role)
+    or (Soccer, OnStage) hold a volunteer role of the league. Whether they get teams of one
+    document is up to their number for it (``build_proposal``). No league, no
     auto-assignment."""
+    sport = league.league_type
+    if sport == "rescue":
+        reviewer_sports = reviewer_role_sports(league.tournament)
+
+        def wanted(volunteer):
+            return league.pk in wished_league_ids(volunteer, reviewer_sports)
+    elif sport in ("soccer", "onstage"):
+
+        def wanted(volunteer):
+            return _holds_league_role(volunteer, league)
+    else:
+        return []
     reviewers = {
         r.user_id: r for r in Reviewer.objects.filter(league=league).select_related("user")
     }
-    volunteers = (
+    volunteers = share_leagues(
         Person.objects.filter(
             tournament_id=league.tournament_id,
             status=Person.Status.APPROVED,
             user_id__in=list(reviewers),
-            review_time__isnull=False,
         )
         .select_related("user")
-        .prefetch_related("assignments__role")
+        .prefetch_related("assignments__role"),
+        league.tournament,
     )
-    sport = league.league_type
-    if sport == "rescue":
-        wanted = _wants_league
-    elif sport in ("soccer", "onstage"):
-        wanted = _holds_league_role
-    else:
-        return []
-    return [(reviewers[v.user_id], v) for v in volunteers if wanted(v, league)]
+    offered = set(
+        ReviewOffer.objects.filter(document__league=league).values_list("person_id", flat=True)
+    )
+    return [(reviewers[v.user_id], v) for v in volunteers if v.pk in offered or wanted(v)]
 
 
 @dataclass
@@ -158,6 +153,7 @@ class ProposedReviewer:
     volunteer: Person
     existing: int  # teams of the document they review already
     teams: list  # teams added by the proposal
+    offered: int | None = None  # how many of the document they can review; None: no amount
 
     @property
     def wishes(self) -> list[str]:
@@ -241,14 +237,14 @@ def build_proposal(config) -> Proposal:
     league = config.league
     teams = list(league.teams.order_by("name", "pk"))
     pairs = eligible_reviewers(league)
+    offered = dict(ReviewOffer.objects.filter(document=config).values_list("person_id", "count"))
+    # A reviewer with no number for the document gets none of it (Ruling AX).
     candidates = [
-        Candidate(
-            key=reviewer.pk,
-            name=volunteer.full_name,
-            time=volunteer.review_time,
-        )
+        Candidate(key=reviewer.pk, name=volunteer.full_name, cap=offered[volunteer.pk])
         for reviewer, volunteer in pairs
+        if offered.get(volunteer.pk)
     ]
+    no_amount = sum(volunteer.pk not in offered for _reviewer, volunteer in pairs)
     conflicted: dict = {}  # reviewer pk -> {team pk: reasons}
     for reviewer, _volunteer in pairs:
         conflicted[reviewer.pk] = conflict_reasons(reviewer.user, league, teams)
@@ -273,9 +269,11 @@ def build_proposal(config) -> Proposal:
             volunteer=volunteer,
             existing=sum(reviewer.pk in existing[t.pk] for t in teams),
             teams=sorted(added.get(reviewer.pk, []), key=lambda t: t.name.casefold()),
+            offered=offered.get(volunteer.pk),
         )
         for reviewer, volunteer in pairs
     ]
+    full = sum(row.offered is not None and 0 < row.offered <= row.total for row in rows)
     rows.sort(key=lambda row: row.volunteer.full_name.casefold())
     short = []
     for team in teams:
@@ -285,12 +283,19 @@ def build_proposal(config) -> Proposal:
         have = TARGET - missing
         in_conflict = sum(team.pk in conflicted[c.key] for c in candidates)
         if not candidates:
-            reason = "No eligible reviewer: nobody has the reviewer role, review time and league."
+            reason = (
+                "No eligible reviewer: nobody has the reviewer role, the league and a number "
+                "of this document they can review."
+            )
         else:
             reason = f"{len(candidates)} eligible reviewer(s)"
             if in_conflict:
                 reason += f", {in_conflict} with a conflict of interest with this team"
+            if full:
+                reason += f", {full} at the number they can review"
             reason += f"; {have} of {TARGET} reached."
+        if no_amount:
+            reason += f" {no_amount} reviewer(s) entered no amount for this document."
         short.append(ShortTeam(team=team, have=have, reason=reason))
     return Proposal(
         config=config,

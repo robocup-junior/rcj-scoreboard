@@ -1,7 +1,8 @@
 """Volunteer profile + the two host-configurable setup tables.
 
 ``VolunteerForm`` carries proxy fields the model has no column for: ticked experience,
-assigned roles (built-in and custom, addressed by token) and an opt-in login account.
+assigned roles (built-in and custom, addressed by token), an opt-in login account and how many
+of each document they can review (``documents.review_offers``).
 The view pins ``tournament`` and calls :meth:`VolunteerForm.sync_related` after save,
 inside its transaction; assignments go through ``core.people.assign_roles``, which turns a
 staff role into an assignment of the role carrying that permission.
@@ -32,6 +33,12 @@ from core.people import (
 )
 from core.roles import ROLES
 from core.widgets import PickList
+from documents.review_offers import (
+    ReviewCountsMixin,
+    offer_counts,
+    person_documents,
+    save_offers,
+)
 
 
 class _TournamentPinnedForm(PinnedParentUniqueMixin, forms.ModelForm):
@@ -211,7 +218,7 @@ class VolunteerEventForm(_TournamentPinnedForm):
         fields = ["name", "year"]
 
 
-class VolunteerForm(_TournamentPinnedForm):
+class VolunteerForm(ReviewCountsMixin, _TournamentPinnedForm):
     disciplines = forms.MultipleChoiceField(
         required=False,
         label="Which of Soccer, Rescue and OnStage do they help with?",
@@ -261,7 +268,6 @@ class VolunteerForm(_TournamentPinnedForm):
             "age",
             "country",
             "english_proficiency",
-            "review_time",
             "notes",
             "preferences",
         ]
@@ -308,6 +314,9 @@ class VolunteerForm(_TournamentPinnedForm):
             }
             for name, value in initial.items():
                 self.fields[name].initial = value
+            # How many of each document they can review: of their reviewer roles' and wishes'
+            # leagues (a committee: its sport's), with what they entered (Ruling AX).
+            self.add_review_fields(person_documents(volunteer, self.sport), offer_counts(volunteer))
         else:
             # The tournament's default roles come pre-ticked (#413), with the login account
             # they need; the host sees them and can untick any.
@@ -461,6 +470,7 @@ class VolunteerForm(_TournamentPinnedForm):
         """
         data = self.cleaned_data
         volunteer.experience.set(data["experience"])
+        save_offers(volunteer, self.review_values(self.review_documents))
         newly_granted = assign_roles(
             volunteer, data["assigned_roles"], by=granted_by, shown=self._shown
         )

@@ -48,7 +48,7 @@ Clean cutover in every stage: callers migrate, old names are deleted, no aliases
 
 **Interfaces:**
 - Produces: `core.models.Person` with
-  - kept fields (from `Volunteer`): `tournament` (related_name `people`), `external_id`, `first_name`, `last_name`, `email`, `country`, `english_proficiency`, `experience` (M2M `VolunteerEvent`), `notes`, `preferences`, `user` (related_name `person_records`), `league_type`, `disciplines`, `preferred_roles`, `review_time`, `created_at`;
+  - kept fields (from `Volunteer`): `tournament` (related_name `people`), `external_id`, `first_name`, `last_name`, `email`, `country`, `english_proficiency`, `experience` (M2M `VolunteerEvent`), `notes`, `preferences`, `user` (related_name `person_records`), `league_type`, `disciplines`, `preferred_roles`, `created_at` (`review_time` was later replaced by per-document `documents.ReviewOffer` counts, Ruling AX);
   - removed: `gender`, `age` (and `Person.Gender`);
   - new: `status` (`Person.Status`: `applied`, `approved`, `declined`; default `approved`), `days_available` (JSON list of ISO dates), `tshirt_size` (`Person.TShirt`: `xs s m l xl xxl xxxl`, blank), `languages` (char 200, blank), `application_note` (text 1000, blank), `applied_at` (datetime, null), `decided_by` (FK User, SET_NULL, null), `decided_at` (null);
   - constraints renamed `core_person_*` (same conditions as today's `core_volunteer_*`).

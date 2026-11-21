@@ -315,6 +315,7 @@ TAGS: dict[str, Tags] = {
     ),
     "documents.ReviewBlock": Tags(SETUP, leagues=("document__league_id",)),
     "documents.ReviewQuestion": Tags(SETUP, leagues=("review_block__document__league_id",)),
+    "documents.ReviewOffer": Tags(SETUP, leagues=("document__league_id",)),
     "documents.ReviewAssignment": Tags(
         ACCESS, leagues=("review_block__document__league_id",), teams=("team_id",)
     ),

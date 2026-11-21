@@ -2962,3 +2962,12 @@ fieldset:disabled .score-reset { display: none; }
 .ranker.is-enhanced [data-ranker-picked] .ranker-rank { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 1.6rem; height: 1.6rem; border-radius: 99px; background: var(--accent); color: #fff; font-size: .8rem; font-weight: 600; }
 .ranker.is-enhanced [data-ranker-picked] { min-height: 3rem; padding: .35rem; border: 2px dashed var(--line-2); border-radius: 8px; }
 .ranker.is-enhanced:not(.has-picks) .ranker-empty { display: block; margin: .35rem 0 0; }
+
+/* How many of each document a Document reviewer can review (people/_review_counts.html). */
+.review-counts-list { list-style: none; padding: 0; margin: 0; max-width: 32rem; }
+.review-count { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; padding: .3rem 0; border-bottom: 1px solid var(--line); }
+.review-count[hidden] { display: none; }
+.review-count label { flex: 1 1 auto; margin: 0; min-width: 0; }
+.review-count input { width: 5.5rem; flex: none; }
+.review-count .invalid-feedback { flex-basis: 100%; }
+.review-counts.is-enhanced .review-counts-nojs { display: none; }

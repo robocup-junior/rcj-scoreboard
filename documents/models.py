@@ -765,6 +765,33 @@ class Reviewer(models.Model):
         return f"{self.user} reviews {self.league}"
 
 
+#: The most of one document a Document reviewer can say they review.
+MAX_REVIEW_COUNT = 50
+
+
+class ReviewOffer(models.Model):
+    """How many teams' hand-ins of one document a person can review (Ruling AX). They enter it
+    on the volunteer form when they wish a Document reviewer role; organizers on the person
+    form. Auto-assign gives them at most ``count`` teams of the document
+    (``documents.auto_assign``), and none of a document they have no row for."""
+
+    person = models.ForeignKey(
+        "core.Person", on_delete=models.CASCADE, related_name="review_offers"
+    )
+    document = models.ForeignKey(Document, on_delete=models.CASCADE, related_name="review_offers")
+    count = models.PositiveSmallIntegerField(validators=[MaxValueValidator(MAX_REVIEW_COUNT)])
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["person", "document"], name="documents_reviewoffer_one_per_document"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.person} reviews up to {self.count} of {self.document}"
+
+
 class DocumentSettings(models.Model):
     """Per-tournament settings of the documents area: the reviewer conflict-of-interest rules
     that are switched off (``documents.conflicts.RULES`` keys; all are on by default)."""
@@ -1108,6 +1135,7 @@ for _model, _path in (
     (ReviewBlock, "document__league__tournament"),
     (ReviewQuestion, "review_block__document__league__tournament"),
     (ReviewAssignment, "review_block__document__league__tournament"),
+    (ReviewOffer, "document__tournament"),
     # Cabinet files are logged too (user, 2026-11-08); the site template library
     # (DocumentType) is not.
     (CabinetFile, "tournament"),

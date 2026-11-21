@@ -26,6 +26,7 @@ from core.models_people import Person
 from core.people import ensure_referee, give_role, referee_role, set_status
 from core.slot_manager import slot_manager_url
 from core.views.join import notify_hosts, qr_svg
+from documents.review_offers import offer_counts
 
 SUBMIT_RATE = "10/h"
 _RATELIMIT_GROUP = "core.volunteer.submit"
@@ -166,6 +167,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         initial = {"first_name": person.first_name, "last_name": person.last_name}
         initial["wish_roles"] = wished_roles(person, wish_choices(self.tournament))
         initial.update({name: getattr(person, name) for name in DETAILS})
+        initial.update({f"review_{pk}": count for pk, count in offer_counts(person).items()})
         return initial
 
     def get_form_kwargs(self):
@@ -206,6 +208,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
                     last_name=form.cleaned_data["last_name"],
                     wishes=form.wishes(),
                     details=form.details(),
+                    review_counts=form.review_counts(),
                 )
                 if person.status == Person.Status.APPLIED:
                     notify_hosts(
@@ -261,13 +264,24 @@ def approve(person, *, decided_by, disciplines=()) -> None:
 
 
 def approve_without_decider(
-    request, link, first_name, last_name, can, wanted, *, referee=True, offer=False, details=None
+    request,
+    link,
+    first_name,
+    last_name,
+    can,
+    wanted,
+    *,
+    referee=True,
+    offer=False,
+    details=None,
+    review_counts=None,
 ) -> Person:
-    """A join link marked auto-approve (R16): record the application (with its ``details``,
-    :func:`core.applications.record_application`; such a link asks for no wishes) approved and
-    give the link's preset roles, with nobody deciding (and, if ``referee``, make them a referee
-    of the leagues they ``can`` referee, holding the referee role). The host who set the link
-    up chose this, and is shown as the granter. Returns their person.
+    """A join link marked auto-approve (R16): record the application (with its ``details`` and
+    ``review_counts``, :func:`core.applications.record_application`; such a link asks for no
+    wishes) approved and give the link's preset roles, with nobody deciding (and, if
+    ``referee``, make them a referee of the leagues they ``can`` referee, holding the referee
+    role). The host who set the link up chose this, and is shown as the granter. Returns their
+    person.
 
     ``offer``: they offered to referee through a link without the referee role (Ruling AT). They
     are approved without it; the offer waits for a decider on the Approved tab
@@ -282,6 +296,7 @@ def approve_without_decider(
         referee=referee or offer,
         join_link=link,
         details=details,
+        review_counts=review_counts,
     )
     approve(person, decided_by=None, disciplines=link.join_disciplines)
     # The link gives what it gives: nothing else waits on the Approved tab, except an offer to

@@ -45,7 +45,7 @@
         <input type="hidden" name="document" value="{{ document.pk }}">
         <button type="submit" class="btn btn-primary" form="assign-form">Assign</button>
         <button type="submit" class="btn btn-outline-primary">Auto-assign&hellip;</button>
-        <span class="muted">Auto-assign proposes at least 3 reviewers per team, by the time each offered. Nothing is saved until you confirm.</span>
+        <span class="muted">Auto-assign proposes at least 3 reviewers per team, shared evenly, and gives nobody more teams than they can review of this document. Nothing is saved until you confirm.</span>
       </form>
     {% endif %}
 {% endcard %}
@@ -57,13 +57,13 @@
       <div class="table-wrap mb-3">
         <table class="table table-sm" aria-label="Auto-assign proposal">
           <thead>
-            <tr><th scope="col">Reviewer</th><th scope="col">Time</th><th scope="col">Preferred roles</th><th scope="col">Already</th><th scope="col">New teams</th><th scope="col">Load</th></tr>
+            <tr><th scope="col">Reviewer</th><th scope="col">Can review</th><th scope="col">Preferred roles</th><th scope="col">Already</th><th scope="col">New teams</th><th scope="col">Load</th></tr>
           </thead>
           <tbody>
             {% for row in proposal.reviewers %}
               <tr>
                 <td>{{ row.volunteer.full_name }} <span class="muted">{{ row.reviewer.user.email }}</span></td>
-                <td>{{ row.volunteer.review_time }}</td>
+                <td>{% if row.offered is None %}<span class="muted">no amount entered</span>{% else %}{{ row.offered }}{% endif %}</td>
                 <td>{% for line in row.wishes %}{{ line }}{% if not forloop.last %}<br>{% endif %}{% empty %}<span class="muted">None</span>{% endfor %}</td>
                 <td>{{ row.existing }}</td>
                 <td>{% for team in row.teams %}{{ team.name }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">None</span>{% endfor %}</td>
@@ -83,7 +83,7 @@
       </div>
     {% endif %}
     {% if not proposal.reviewers %}
-      <div class="alert alert-info">Nobody is eligible: a reviewer needs a sign-in account with the reviewer role in this league, a review time, and (Rescue) a wish for this league or (Soccer, OnStage) a role in it.</div>
+      <div class="alert alert-info">Nobody is eligible: a reviewer needs a sign-in account with the reviewer role in this league and (Rescue) a wish for this league or (Soccer, OnStage) a role in it, or a number of this league's documents they can review.</div>
     {% endif %}
     <div class="d-flex gap-2">
       <form method="post">
@@ -105,7 +105,7 @@
       <div class="table-wrap">
         <table class="table table-sm" aria-label="Review assignments">
           <thead>
-            <tr><th scope="col">Document</th><th scope="col">League</th><th scope="col">Reviewer</th><th scope="col">Teams</th><th scope="col" class="text-end">Remove</th></tr>
+            <tr><th scope="col">Document</th><th scope="col">League</th><th scope="col">Reviewer</th><th scope="col">Can review</th><th scope="col">Teams</th><th scope="col" class="text-end">Remove</th></tr>
           </thead>
           <tbody>
             {% for row in assignments %}
@@ -113,6 +113,7 @@
                 <td>{{ row.document.name }}</td>
                 <td>{{ row.document.league.abbrev }}</td>
                 <td>{{ row.reviewer.user.email }}</td>
+                <td>{% if row.offered is None %}<span class="muted">no amount entered</span>{% else %}{{ row.offered }}{% endif %}</td>
                 <td>
                   {% if row.all_teams %}<span class="muted">All teams</span>{% if row.teams %}, {% endif %}{% endif %}
                   {% for entry in row.teams %}{{ entry.team.name }}{% if entry.conflict_confirmed %} <span class="pill warn" title="A host confirmed this conflict of interest">conflict confirmed</span>{% endif %}{% if not tournament.is_archived %}

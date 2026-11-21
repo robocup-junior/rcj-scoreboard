@@ -158,18 +158,6 @@ class Migration(migrations.Migration):
                     ),
                 ),
                 (
-                    "review_time",
-                    models.PositiveSmallIntegerField(
-                        blank=True,
-                        help_text="How much time they offer for document review: 5 a lot, 1 little.",
-                        null=True,
-                        validators=[
-                            django.core.validators.MinValueValidator(1),
-                            django.core.validators.MaxValueValidator(5),
-                        ],
-                    ),
-                ),
-                (
                     "status",
                     models.CharField(
                         choices=[

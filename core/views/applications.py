@@ -50,6 +50,7 @@ from core.saved_filters import (
 from core.slot_manager import SlotManagerNoticeMixin
 from core.ui import tab_items
 from core.views.volunteer_form import _decision_toast_text, approve, make_referee
+from documents.review_offers import offer_labels
 
 logger = logging.getLogger(__name__)
 
@@ -133,7 +134,9 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
         rows = self._rows()
         state = resolve_filters(self.request, self.tournament, self.filter_spec)
         people = [person for person in rows if self._matches(person, state.values)]
+        offers = offer_labels(people)
         for person in people:
+            person.review_offers_shown = offers.get(person.pk, [])
             person.ranked_wishes = sorted(
                 person.preferred_roles or [], key=lambda wish: wish["rank"]
             )

@@ -23,6 +23,14 @@
   <h3 class="h6 mt-4">Assigned roles</h3>
   {% include "tournament/_form_field.html" with field=form.assigned_roles %}
 
+  {% if form.review_documents %}
+    <h3 class="h6 mt-4">Documents they can review</h3>
+    <p class="form-text mt-0">How many teams' hand-ins of each document they can review. Auto-assign gives them no more than that, and none of a document left blank.</p>
+    <ul class="review-counts-list mb-3">
+      {% for doc, field in form.review_rows %}{% include "people/_review_count_row.html" %}{% endfor %}
+    </ul>
+  {% endif %}
+
   <h3 class="h6 mt-4">Permissions</h3>
   {% include "tournament/_form_field.html" with field=form.link_account %}
   {% if form.confirm_reviews.errors or form.confirm_reviews.value %}{% include "tournament/_form_field.html" with field=form.confirm_reviews %}{% endif %}

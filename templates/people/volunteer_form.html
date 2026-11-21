@@ -103,7 +103,9 @@
 
         {% for field in form %}
           {% include "tournament/_form_field.html" with field=field %}
+          {% if field.name == form.review_after %}{% include "people/_review_counts.html" %}{% endif %}
         {% endfor %}
+        {% if not form.review_after %}{% include "people/_review_counts.html" %}{% endif %}
 
         <div class="d-flex gap-2">
           <button type="submit" class="btn btn-primary">Send request</button>

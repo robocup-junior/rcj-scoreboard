@@ -5,8 +5,8 @@ from collections import Counter
 from documents.auto_assign import Candidate, plan
 
 
-def _pool(*times):
-    return [Candidate(key=i, name=f"R{i}", time=t) for i, t in enumerate(times)]
+def _pool(*caps):
+    return [Candidate(key=i, name=f"R{i}", cap=c) for i, c in enumerate(caps)]
 
 
 def _everyone(teams, candidates):
@@ -19,7 +19,7 @@ def _load(result):
 
 def test_every_team_gets_three_distinct_reviewers():
     teams = list(range(6))
-    pool = _pool(3, 3, 3, 3)
+    pool = _pool(10, 10, 10, 10)
 
     result = plan(teams, pool, _everyone(teams, pool), {})
 
@@ -28,44 +28,63 @@ def test_every_team_gets_three_distinct_reviewers():
     assert len(set(result.assignments)) == len(result.assignments)  # one slot per reviewer and team
 
 
-def test_load_follows_review_time():
-    teams = list(range(12))
-    pool = _pool(5, 1, 2, 2)
-
-    result = plan(teams, pool, _everyone(teams, pool), {})
-
-    # 36 slots; nobody can review a team twice, so the big share is capped at 12 teams.
-    load = _load(result)
-    assert load[0] == 12
-    assert load[1] < load[2] and load[1] < load[3]
-    assert sum(load.values()) == 36
-
-
-def test_proportional_shares_when_no_one_is_capped():
+def test_reviews_are_shared_evenly_whatever_the_numbers():
     teams = list(range(10))
-    pool = _pool(4, 2, 2, 2)  # 30 slots, shares 12.5 / 6.25 ... capped at 10 for the first
+    pool = _pool(50, 10, 20, 30)  # 30 slots
+
+    result = plan(teams, pool, _everyone(teams, pool), {})
+
+    assert sorted(_load(result).values()) == [7, 7, 8, 8]
+
+
+def test_nobody_gets_more_than_their_number():
+    teams = list(range(12))
+    pool = _pool(50, 2, 50, 50)  # 36 slots
 
     result = plan(teams, pool, _everyone(teams, pool), {})
 
     load = _load(result)
-    assert load[0] == 10
-    assert sorted(load[k] for k in (1, 2, 3)) == [6, 7, 7]
+    assert load[1] == 2
+    assert sum(load.values()) == 36 and result.short == {}
 
 
-def test_equal_times_split_evenly_and_ties_go_to_the_first_name():
+def test_teams_stay_short_when_the_numbers_run_out():
+    teams = list(range(4))
+    pool = _pool(4, 4, 2)  # 12 slots, room for 10
+
+    result = plan(teams, pool, _everyone(teams, pool), {})
+
+    load = _load(result)
+    assert load == {0: 4, 1: 4, 2: 2}
+    assert sum(result.short.values()) == 2
+
+
+def test_existing_assignments_count_toward_the_number():
+    teams = [0, 1, 2]
+    pool = _pool(2, 9, 9, 9)
+    existing = {0: {0}, 1: {0}}  # R0 reviews two teams already: their number
+
+    result = plan(teams, pool, _everyone(teams, pool), existing)
+
+    assert (2, 0) not in result.assignments
+    assert result.short == {}
+
+
+def test_equal_loads_go_to_the_most_room_left_then_the_first_name():
     teams = [0, 1]
-    pool = _pool(3, 3, 3, 3)  # 6 slots over 4 reviewers
+    pool = _pool(9, 9, 3, 9)  # 6 slots over 4 reviewers
 
     result = plan(teams, pool, _everyone(teams, pool), {})
 
     load = _load(result)
     assert sorted(load.values()) == [1, 1, 2, 2]
-    assert load[0] == 2 and load[1] == 2  # ties: fewest assignments, then name
+    assert load[0] == 2 and load[1] == 2  # ties: most room left, then name
+    assert load[2] == 1
 
 
 def test_existing_assignments_count_toward_three_and_are_not_duplicated():
     teams = [0, 1]
-    pool = _pool(3, 3, 3, 3)
+    pool = _pool(9, 9, 9, 9)
     existing = {0: {0, 1, 2}, 1: {0}}
 
     result = plan(teams, pool, _everyone(teams, pool), existing)
@@ -86,7 +105,7 @@ def test_rerunning_after_applying_proposes_nothing():
 
     again = plan(teams, pool, _everyone(teams, pool), existing)
 
-    assert again.assignments == [] and again.short == {}
+    assert again.assignments == [] and again.short == first.short
 
 
 def test_reviewers_outside_the_pool_count_as_existing_reviews():
@@ -102,7 +121,7 @@ def test_reviewers_outside_the_pool_count_as_existing_reviews():
 
 def test_an_existing_assignment_lowers_a_reviewers_new_share():
     teams = [0, 1, 2, 3]
-    pool = _pool(3, 3)  # two reviewers; each team needs 3 so one of them is always short
+    pool = _pool(9, 9)  # two reviewers; each team needs 3 so one of them is always short
     existing = {0: {0}, 1: {0}, 2: {0}, 3: {0}}
 
     result = plan(teams, pool, _everyone(teams, pool), existing)
@@ -114,7 +133,7 @@ def test_an_existing_assignment_lowers_a_reviewers_new_share():
 
 def test_teams_with_too_few_eligible_reviewers_are_reported_short():
     teams = [0, 1]
-    pool = _pool(3, 3, 3)
+    pool = _pool(9, 9, 9)
     eligible = {0: {0, 1, 2}, 1: {0, 1}}  # team 1: the third reviewer has a conflict
 
     result = plan(teams, pool, eligible, {})

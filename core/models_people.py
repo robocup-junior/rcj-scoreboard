@@ -306,12 +306,6 @@ class Person(models.Model):
             '[{"rank": 1, "role_name": "...", "league": "..." or null}].'
         ),
     )
-    review_time = models.PositiveSmallIntegerField(
-        null=True,
-        blank=True,
-        validators=[MinValueValidator(1), MaxValueValidator(5)],
-        help_text="How much time they offer for document review: 5 a lot, 1 little.",
-    )
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.APPROVED)
     days_available = models.JSONField(
         default=list, blank=True, help_text="The days they can help, as ISO dates."
