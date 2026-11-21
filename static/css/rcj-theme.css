@@ -496,6 +496,15 @@ a.side-group-link:hover { background: var(--surface-2); color: var(--ink); text-
 .side-fold-head .side-item { flex: 1; min-width: 0; padding-left: 4px; }
 .side-fold-badge { display: none; }
 .side-toggle[aria-expanded="false"] + .side-item .side-fold-badge { display: inline-block; }
+/* A foldable group's items sit indented behind a guide line under the group's icon, so they
+   visibly belong to it: People and Messages, and each sport's tools and leagues. */
+.side-fold-body { margin-left: 36px; border-left: 1px solid var(--line); }
+.side-fold-body .side-item.nested { padding-left: 14px; }
+.side-group-body > .side-tools,
+.side-group-body > .side-league { margin-left: 20px; border-left: 1px solid var(--line); }
+.side-group-body > .side-tools { padding-left: 14px; }
+.side-group-body > .side-league > .side-league-head { padding-left: 4px; }
+.side-group-body > .side-league .side-item.nested-2 { padding-left: 40px; }
 
 /* Page head */
 .main-head {

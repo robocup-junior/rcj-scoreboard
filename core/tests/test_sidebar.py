@@ -483,3 +483,13 @@ def test_folded_people_row_carries_the_applications_badge(host_client, tournamen
     assert re.search(
         r'<span>People</span><span class="side-badge side-fold-badge"[^>]*>1</span>', aside
     )
+
+
+def test_items_of_foldable_groups_are_indented_behind_a_guide_line():
+    """People, Messages and the sport groups indent their items so they visibly belong."""
+    from django.conf import settings
+
+    css = (settings.BASE_DIR / "static/css/rcj-theme.css").read_text()
+    for selector in (".side-fold-body {", ".side-group-body > .side-league {"):
+        rule = css.split(selector, 1)[1].split("}", 1)[0]
+        assert "margin-left" in rule and "border-left" in rule, selector
