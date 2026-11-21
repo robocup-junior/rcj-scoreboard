@@ -1570,6 +1570,23 @@ def test_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
     assert client.post(url, {"name": "Mine", "position": 0}).status_code == 403
 
 
+def test_renaming_a_role_keeps_the_wishes_that_name_it(host_client, tournament):
+    reviewer = permission_role(tournament, "rescue.reviewer")
+    applicant = PersonFactory(
+        tournament=tournament,
+        status=Person.Status.APPLIED,
+        preferred_roles=[{"rank": 1, "role_name": reviewer.name, "league": None}],
+    )
+    assert applicant.wished_sports() == {"rescue"}
+
+    url = _url("role_edit", tournament, pk=reviewer.pk)
+    assert host_client.post(url, {"name": "Paper checker", "position": 0}).status_code == 302
+
+    applicant = Person.objects.get(pk=applicant.pk)
+    assert applicant.preferred_roles == [{"rank": 1, "role_name": "Paper checker", "league": None}]
+    assert applicant.wished_sports() == {"rescue"}
+
+
 def test_roles_page_orders_built_in_custom_then_permissions(host_client, tour):
     body = host_client.get(_url("roles", tour)).content.decode()
     assert "Back to Everyone" not in body and "Past tournaments" not in body

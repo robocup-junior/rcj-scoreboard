@@ -27,6 +27,7 @@ from django.views import View
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, FormView, UpdateView
 
+from core.applications import rename_role_wishes
 from core.archive import lock_tournament
 from core.audit import import_context
 from core.crud import ConfirmDeleteView, FormPageMixin
@@ -1390,7 +1391,12 @@ class RoleUpdateView(_RoleEditGate, _SetupFormMixin, UpdateView):
     def form_valid(self, form):
         key = form.cleaned_data.get("merge_into")
         if not key:
-            return super().form_valid(form)
+            # The stored name: the form has already put the new one on the instance.
+            old_name = Role.objects.values_list("name", flat=True).get(pk=self.object.pk)
+            with transaction.atomic():
+                response = super().form_valid(form)
+                rename_role_wishes(self.object, old_name)
+            return response
         if self.request.POST.get("confirm_replace") != "1":
             return self.render_to_response(
                 self.get_context_data(form=form, replace_confirm=self.merge_confirm(key))

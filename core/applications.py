@@ -216,6 +216,32 @@ def role_wish(role) -> dict:
     }
 
 
+def rename_role_wishes(role, old_name: str) -> None:
+    """Point the tournament's wishes for ``role`` under its ``old_name`` at its new name: a wish
+    names its role by name (:func:`role_wish`), so a rename would otherwise orphan it. A league
+    role takes the wishes in its league; a general role those of no league, or of a league
+    without a role of that name (:func:`_wish_role`). A Referee wish names no role name."""
+    old = old_name.strip().casefold()
+    if role.is_referee or old == role.name.strip().casefold():
+        return
+    own_league = role.league.name.strip().casefold() if role.league_id else None
+    league_roles = Role.objects.filter(
+        tournament=role.tournament_id, league__isnull=False, name__iexact=old_name.strip()
+    ).values_list("league__name", flat=True)
+    still_named = {name.strip().casefold() for name in league_roles}
+    for person in Person.objects.filter(tournament=role.tournament_id).exclude(preferred_roles=[]):
+        wishes = []
+        for wish in person.preferred_roles or []:
+            league = (wish["league"] or "").strip().casefold() or None
+            ours = league == own_league if own_league else league not in still_named
+            if wish["role_name"].strip().casefold() == old and ours:
+                wish = {**wish, "role_name": role.name}
+            wishes.append(wish)
+        if wishes != person.preferred_roles:
+            person.preferred_roles = wishes
+            person.save(update_fields=["preferred_roles"])
+
+
 def prefilled_roles(person, roles, defaults) -> list[Role]:
     """The roles of ``roles`` the picker starts with for ``person``: the role of their first
     wish unless it carries a permission (an applicant never pre-ticks permissions for the
