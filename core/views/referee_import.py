@@ -575,7 +575,11 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
                         "can give them a sign-in email."
                     )
             if person is None:
-                person = Person(tournament=self.tournament, status=Person.Status.APPROVED)
+                person = Person(
+                    tournament=self.tournament,
+                    status=Person.Status.APPROVED,
+                    league_type=League.Type.SOCCER,
+                )
             if by_name is None:
                 person.first_name, person.last_name = data["first_name"], data["last_name"]
             # Unlinking drops their review assignments: the referee form asks first.

@@ -318,7 +318,8 @@ def ensure_builtin_roles(tournament) -> dict[str, Role]:
 
 def ensure_referee(person, *, leagues=None, wanted=None, actor=None, availability=True):
     """``person``'s referee add-on (``soccer.Referee``), active: created when missing, an
-    inactive one reactivated.
+    inactive one reactivated. A referee helps with soccer: it joins their sports (after any
+    they have), so the soccer pages list them.
 
     A new referee may referee ``leagues`` (None: every soccer league of the tournament) and
     wants ``wanted`` of them (None: all, R32); with ``availability`` it gets availability from
@@ -331,6 +332,9 @@ def ensure_referee(person, *, leagues=None, wanted=None, actor=None, availabilit
     from soccer.models.referee import fill_availability_from_time_window
 
     actor = actor or person.user
+    if Sport.SOCCER not in person.discipline_list:
+        person.set_disciplines([*person.discipline_list, Sport.SOCCER])
+        person.save(update_fields=["league_type", "disciplines"])
     referee = Referee.objects.filter(person=person).first()
     if referee is not None:
         if not referee.active:
@@ -374,6 +378,7 @@ def referee_by_name(tournament, first_name: str, last_name: str):
         last_name=last_name.strip(),
         email="",
         status=Person.Status.APPROVED,
+        league_type=Sport.SOCCER,
     )
     referee = ensure_referee(person, leagues=[], availability=False)
     give_role(person, referee_role(tournament))

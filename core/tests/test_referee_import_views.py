@@ -833,6 +833,7 @@ def test_every_written_row_is_logged_once_with_the_host_as_actor(
         tournament=tournament,
         person__first_name="Eva",
         person__last_name="Berg",
+        person__league_type="soccer",
         experience_level=2,
     )
     RefereeLeagueEligibilityFactory(referee=eva, league=league)

@@ -10,7 +10,7 @@ from django.urls import reverse
 from core.csv_import_volunteer import COLUMN_ORDER
 from core.forms.volunteer import VolunteerForm
 from core.models import Person, Role, RoleAssignment, TournamentMembership
-from core.people import permission_role, referee_role
+from core.people import give_role, permission_role, referee_by_name, referee_role
 from core.roles import ROLES
 from core.tests.factories import (
     LeagueFactory,
@@ -537,6 +537,26 @@ def test_a_sports_page_lists_and_counts_only_that_sports_volunteers(
         for role in group["roles"]
     }
     assert counts == {("RES · Rescue", "Maze Judge"): 1}
+
+
+def _seeded_referee(tournament):
+    return referee_by_name(tournament, "Eddie", "Santos").person
+
+
+def _referee_by_role(tournament):
+    person = PersonFactory(tournament=tournament, league_type="rescue")
+    give_role(person, referee_role(tournament))
+    return person
+
+
+@pytest.mark.parametrize("make", [_seeded_referee, _referee_by_role], ids=["by name", "by role"])
+def test_the_soccer_page_lists_its_referees(host_client, tournament, make):
+    referee = make(tournament)
+
+    response = host_client.get(_sport_url("soccer", tournament))
+
+    assert list(response.context["people"]) == [referee]
+    assert response.context["stats_totals"]["volunteers"] == 1
 
 
 def test_a_committee_save_stays_within_its_sport(client, tournament, vocabulary):

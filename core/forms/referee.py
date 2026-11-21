@@ -488,7 +488,11 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
                 self._tournament, data["first_name"], data["last_name"], email_less=bool(email)
             )
         if person is None:
-            person = Person(tournament=self._tournament, status=Person.Status.APPROVED)
+            person = Person(
+                tournament=self._tournament,
+                status=Person.Status.APPROVED,
+                league_type=League.Type.SOCCER,
+            )
         if "notes" in self.fields:
             notes = data.get("notes") or ""
             if self.instance.person_id is None and person.notes:
