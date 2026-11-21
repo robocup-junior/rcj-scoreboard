@@ -14,6 +14,7 @@ from core.models import (
     Tournament,
     TournamentMembership,
 )
+from core.models_people import Person
 from core.tests.factories import (
     LeagueFactory,
     TeamFactory,
@@ -341,6 +342,22 @@ class TestOfficials:
         assert (result.updated["matches"], result.skipped["matches"]) == (1, 187)
         assert _officials(_match("rcji25", 1)) == {("Paulo", "Torda"): MatchReferee.Role.MAIN}
         assert _versions() == before
+
+    def test_reimport_does_not_duplicate_referee_people(self, actor):
+        _import(actor, "RCJI25")
+        officials = [
+            {"first_name": " paulo ", "last_name": "TORDA"},
+            {"first_name": "Nora", "last_name": "Newby"},
+        ]
+        _import(actor, "RCJI25", feed("RCJI25", edit_matches=_republish(1, referees=officials)))
+        _import(actor, "RCJI25", feed("RCJI25", edit_matches=_republish(1, referees=officials)))
+        people = Person.objects.filter(tournament__slug="rcji25")
+        names = [(p.first_name.strip().lower(), p.last_name.strip().lower()) for p in people]
+        assert len(names) == len(set(names)) == 32
+        # Two e-mail-less people never collide on the e-mail constraint.
+        assert people.filter(email="").count() == 32
+        assert all(p.status == Person.Status.APPROVED for p in people)
+        assert all(p.referee.active for p in people)
 
     def test_bye_never_gets_officials(self, actor):
         bye_numbers = []

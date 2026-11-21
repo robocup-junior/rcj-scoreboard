@@ -35,7 +35,7 @@ def test_seeds_every_flow(settings):
     assert Referee.objects.filter(tournament=a).count() == 4
     assert RefereeAvailability.objects.filter(referee__tournament=a).exists()
     assert a.people.filter(status=Person.Status.APPLIED).count() == 2
-    assert Referee.objects.filter(tournament=a, user__email="ref@example.com").exists()
+    assert Referee.objects.filter(tournament=a, person__user__email="ref@example.com").exists()
     assert Tournament.objects.get(slug="setup-in-progress-cup").leagues.count() == 0
     assert OrganizerRequest.objects.filter(status="pending").count() == 1
     assert User.objects.get(email="test@example.com").check_password("demo-pass-221")

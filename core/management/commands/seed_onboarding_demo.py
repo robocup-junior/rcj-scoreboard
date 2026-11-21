@@ -23,9 +23,9 @@ from core.models import (
     User,
 )
 from core.models_people import Person
-from core.people import grant_permission
+from core.people import grant_permission, referee_by_name, set_account
 from core.regions import region_for_country
-from soccer.models import Referee, RefereeLeagueEligibility
+from soccer.models import RefereeLeagueEligibility
 from soccer.models.referee import fill_availability_from_time_window
 
 PASSWORD = "demo-pass-221"
@@ -166,18 +166,13 @@ class Command(BaseCommand):
                 )
 
         def referee(first, last, chosen, *, account=None):
-            person = (
-                Person.objects.filter(tournament=a, user=account).first() if account else None
-            ) or Person.objects.create(
-                tournament=a,
-                first_name=first,
-                last_name=last,
-                user=account,
-                email=account.email if account else "",
-            )
-            r = Referee.objects.create(tournament=a, person=person, active=True)
+            r = referee_by_name(a, first, last)
+            if account:
+                set_account(r.person, account)
+                r.person.email = account.email
+                r.person.save(update_fields=["email"])
             for lg in chosen:
-                RefereeLeagueEligibility.objects.create(referee=r, league=lg)
+                RefereeLeagueEligibility.objects.get_or_create(referee=r, league=lg)
             fill_availability_from_time_window(r, chosen)
 
         referee("Rita", "Ferreira", [open_, lw], account=users["ref@example.com"])

@@ -27,7 +27,7 @@ from core.models import (
     TournamentMembership,
     User,
 )
-from core.models_people import Person
+from core.people import referee_by_name
 from core.regions import region_for_country
 from soccer.fixtures import generate_fixtures
 from soccer.models import (
@@ -326,19 +326,9 @@ class Command(BaseCommand):
         for index, (first, last, abbrevs, days, active) in enumerate(REFEREES):
             # The first few referees count as experienced (3.0 and up), the rest step down.
             level = max(Decimal("1.0"), Decimal("4.5") - Decimal("0.5") * index)
-            ref = Referee.objects.filter(
-                tournament=self.tournament, person__first_name=first, person__last_name=last
-            ).first()
-            if ref is None:
-                person = Person.objects.create(
-                    tournament=self.tournament, first_name=first, last_name=last
-                )
-                ref = Referee.objects.create(
-                    tournament=self.tournament,
-                    person=person,
-                    active=active,
-                    experience_level=level,
-                )
+            ref = referee_by_name(self.tournament, first, last)
+            ref.active, ref.experience_level = active, level
+            ref.save(update_fields=["active", "experience_level"])
             for abbrev in abbrevs:
                 RefereeLeagueEligibility.objects.get_or_create(referee=ref, league=leagues[abbrev])
             for day in days:

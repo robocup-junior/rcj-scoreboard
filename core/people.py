@@ -332,6 +332,36 @@ def ensure_referee(person, *, leagues=None, wanted=None, actor=None):
     return referee
 
 
+def referee_by_name(tournament, first_name: str, last_name: str):
+    """The referee here whose person has these names (trimmed, any case), else a new approved,
+    e-mail-less Person given the referee role. A new referee gets no leagues: importers and
+    seeds add the ones they know. For importers that only know names (CatiGoal, seeds)."""
+    from soccer.models import Referee
+
+    first_name, last_name = first_name.strip(), last_name.strip()
+    referee = (
+        Referee.objects.filter(
+            tournament=tournament,
+            person__first_name__iexact=first_name,
+            person__last_name__iexact=last_name,
+        )
+        .order_by("pk")
+        .first()
+    )
+    if referee is not None:
+        return referee
+    person = Person.objects.create(
+        tournament=tournament,
+        first_name=first_name,
+        last_name=last_name,
+        email="",
+        status=Person.Status.APPROVED,
+    )
+    referee = ensure_referee(person, leagues=[])
+    give_role(person, referee_role(tournament))
+    return referee
+
+
 def _retire_referee(person) -> None:
     """``person`` holds no referee role any more: their referee add-on, if any, goes inactive
     (it keeps its matches)."""
