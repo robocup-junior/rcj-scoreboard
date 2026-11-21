@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load nav_extras form_extras static tz %}
+{% load nav_extras form_extras tz %}
 {% block tournament_actions %}
   {% if "referees.manage" in caps %}
     <a class="btn btn-outline-secondary btn-sm"
@@ -20,51 +20,13 @@
 <h2 class="h4 mb-3">Referees</h2>
 {% include "_hours_note.html" %}
 
-{% include "_saved_filter_bar.html" with controls="referee/_filter_controls.html" %}
-
-
-{% if host_join_panel %}
-  {% url 'tournament:join_link_create' slug=tournament.slug as create_action %}
-  <div class="panel mb-3" aria-labelledby="join-title">
-    <div class="panel-head">
-      <div class="panel-title" id="join-title">
-        Join links
-        <span class="muted">· {{ join_links|length }}</span>
-      </div>
-    </div>
-    <div class="panel-body">
-      <p class="form-text mt-0">
-        Each link has its own label and preset roles, e.g. one for referees and one for
-        Saturday's volunteers. Whoever opens a link signs in, enters their name and leagues, and
-        sends a request. The people who may decide requests (see below) approve it, and each can
-        only give the roles they hold themselves.
-        {% if tournament.is_archived %}<strong>Joining is closed while the tournament is archived.</strong>{% endif %}
-      </p>
-      {% for entry in join_links %}
-        {% include "staff/_join_link_item.html" %}
-      {% endfor %}
-      <details class="border-top pt-3 mt-3"{% if not join_links %} open{% endif %}>
-        <summary><strong>New join link</strong></summary>
-        <form method="post" action="{{ create_action }}" class="mt-2">
-          {% csrf_token %}
-          <input type="hidden" name="action" value="create">
-          {% include "join/_link_fields.html" with label="" ticks=new_link_ticks auto_approve=False idp="new" %}
-          <button type="submit" class="btn btn-sm btn-primary">Create link</button>
-        </form>
-      </details>
-      <p class="form-text mb-0 mt-3">
-        {% if not tournament.show_join_link_to_members %}
-          Only organizers see the links, on this page.
-        {% else %}
-          Organizers, editors and referees of this tournament also see the links that are on, on its
-          main page, even referees you deactivate or delete.
-        {% endif %}
-        <a href="{% url 'tournament:edit' slug=tournament.slug %}">Change who sees them</a>.
-      </p>
-    </div>
-  </div>
-  <script src="{% static 'js/join_link.js' %}" defer></script>
+{% if may_edit_join_links %}
+  <p class="form-text">
+    Join links that add referees (and anyone else) are under
+    <a href="{% url 'tournament:join_links' slug=tournament.slug %}">People › Join links</a>.
+  </p>
 {% endif %}
+{% include "_saved_filter_bar.html" with controls="referee/_filter_controls.html" %}
 
 {% if referees %}
   <div class="table-wrap">
@@ -115,8 +77,8 @@
     No referees yet.
     {% if "referees.manage" in caps %}
       <a href="{% url_with_next 'tournament:referee_create' slug=tournament.slug%}">Add one yourself</a>
-      (you tick their roles on the form), or share a join link above and approve the requests
-      here. Matches can be scheduled first and staffed later.
+      (you tick their roles on the form), or share a join link (People › Join links). Matches
+      can be scheduled first and staffed later.
     {% endif %}
   </p>
 {% endif %}

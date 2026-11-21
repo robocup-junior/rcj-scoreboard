@@ -3,16 +3,7 @@
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
-<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-  <h2 class="h4 mb-0">{% if sport %}{{ sport_label }} people{% else %}Everyone{% endif %}</h2>
-  {# Both layouts read the same filtered rows; switching keeps the filters. #}
-  <div class="btn-group btn-group-sm" role="group" aria-label="Layout">
-    <a class="btn {% if layout == 'table' %}btn-primary{% else %}btn-outline-secondary{% endif %}"
-       href="?{{ layout_queries.table }}" {% if layout == 'table' %}aria-current="page"{% endif %}>Table</a>
-    <a class="btn {% if layout == 'grid' %}btn-primary{% else %}btn-outline-secondary{% endif %}"
-       href="?{{ layout_queries.grid }}" {% if layout == 'grid' %}aria-current="page"{% endif %}>Grid</a>
-  </div>
-</div>
+<h2 class="h4 mb-3">{% if sport %}{{ sport_label }} people{% else %}Everyone{% endif %}</h2>
 
 {% include "people/_organizers.html" %}
 
@@ -25,6 +16,8 @@
   </div>
 </div>
 
+{# The Table/Grid switch (in the filter bar) swaps only this part in place (tab_swap.js). #}
+<div data-swap-part="people-list">
 {# The filter bar stays visible on an empty result, or a bad filter cannot be cleared. #}
 {% include "_saved_filter_bar.html" with controls="people/_filter_controls.html" bar_actions="people/_list_actions.html" live=1 %}
 
@@ -144,4 +137,5 @@
     <a href="{{ create_url }}">Add person.</a>
   </p>
 {% endif %}
+</div>
 {% endblock %}

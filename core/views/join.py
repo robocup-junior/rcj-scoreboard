@@ -363,10 +363,10 @@ class JoinLinkActionView(CapabilityRequiredMixin, View):
             return archived_response(request, exc.tournament)
 
     def _back(self, request):
-        # The Join links page (and the setup wizard) send ``next`` to come back to.
+        # The Join links page and the setup wizard send ``next`` to come back to.
         return redirect(
             safe_next_url(request)
-            or reverse("tournament:referee_list", kwargs={"slug": self.tournament.slug})
+            or reverse("tournament:join_links", kwargs={"slug": self.tournament.slug})
         )
 
     def _fields(self, request) -> dict | None:

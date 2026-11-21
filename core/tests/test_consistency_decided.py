@@ -112,11 +112,12 @@ def test_confirm_buttons_name_their_action():
                 assert "data-confirm-label" in text[max(0, m.start() - 400) : m.end() + 400], path
 
 
-def test_one_join_link_item_and_one_copy_button():
+def test_one_join_link_editor_and_one_copy_button():
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[2] / "templates"
-    assert 'include "staff/_join_link_item.html"' in (root / "referee/list.html").read_text()
+    # Join links are edited on the People Join links page only; Referees links there.
+    assert "join/_link_fields.html" not in (root / "referee/list.html").read_text()
     # The Join links page shows one link (QR code, copy button) per edit page.
     assert 'include "join/_join_link.html"' in (root / "people/join_link_edit.html").read_text()
     for path in root.rglob("*.html"):

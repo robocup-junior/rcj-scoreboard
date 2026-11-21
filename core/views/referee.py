@@ -18,7 +18,7 @@ from django.views.generic.edit import CreateView, UpdateView
 
 from core.archive_views import TournamentLockedPostMixin
 from core.crud import ConfirmDeleteView, FormPageMixin
-from core.default_roles import assignable_keys, grant_default_roles
+from core.default_roles import grant_default_roles
 from core.forms.referee import (
     RefereeConflictAddForm,
     RefereeConflictReasonForm,
@@ -36,7 +36,7 @@ from core.models import Team
 from core.models_people import Person
 from core.nav import NextUrlMixin
 from core.notifications.optin import own_toggle
-from core.people import give_referee_role, role_names, take_referee_roles
+from core.people import give_referee_role, take_referee_roles
 from core.roles import Cap, Sport
 from core.saved_filters import (
     FilterSpec,
@@ -46,7 +46,6 @@ from core.saved_filters import (
     resolve_filters,
 )
 from core.schedule import partition_assignments, published_assignments, referee_assignments_qs
-from core.views.join import join_links, link_role_ticks
 from soccer.assignments import UnassignNeedsConfirmation
 from soccer.conflict_alerts import notify_new_conflicts, referee_notices
 from soccer.conflicts import KIND_NOTE, conflict_map
@@ -149,18 +148,8 @@ class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
             leagues=self.tournament.leagues.order_by("order", "abbrev"),
             status_choices=list(STATUS_LABELS.items()),
         )
-        if Cap.TOURNAMENT_SETTINGS in self.staff.caps():
-            ctx["host_join_panel"] = True
-            ctx["join_links"] = join_links(self.request, self.tournament, only_active=False)
-            allowed = assignable_keys(self.request.user, self.tournament)
-            names = role_names(self.tournament)
-            ctx["new_link_ticks"] = link_role_ticks(
-                self.tournament, self.request.user, allowed=allowed, names=names
-            )
-            for entry in ctx["join_links"]:
-                entry["ticks"] = link_role_ticks(
-                    self.tournament, self.request.user, entry["link"], allowed=allowed, names=names
-                )
+        # The join links live on the People Join links page; this page only points there.
+        ctx["may_edit_join_links"] = Cap.TOURNAMENT_SETTINGS in self.staff.caps()
         return ctx
 
 

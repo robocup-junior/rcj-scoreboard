@@ -379,7 +379,7 @@ class TestJoinLinkActions:
             },
         )
         assert response["Location"] == reverse(
-            "tournament:referee_list", kwargs={"slug": tournament.slug}
+            "tournament:join_links", kwargs={"slug": tournament.slug}
         )
         client.post(url, {"action": "create", "label": "Helpers Saturday"})
         referees, helpers = tournament.join_links.order_by("id")
@@ -477,17 +477,14 @@ class TestJoinLinkActions:
         foreign.refresh_from_db()
         assert foreign.active
 
-    def test_the_referee_page_lists_links_and_warns_about_auto_approve(
+    def test_the_edit_page_shows_the_link_and_warns_about_auto_approve(
         self, client_for, tournament
     ):
-        JoinLink.create_for(tournament, label="Helpers Saturday")
-        html = (
-            client_for("host")
-            .get(reverse("tournament:referee_list", kwargs={"slug": tournament.slug}))
-            .content.decode()
-        )
+        link = JoinLink.create_for(tournament, label="Helpers Saturday")
+        url = reverse("tournament:join_link_edit", kwargs={"slug": tournament.slug, "pk": link.pk})
+        html = client_for("host").get(url).content.decode()
         assert "Helpers Saturday" in html
-        assert "Auto-approve (risky)" in html and "Risky, off by default" in html
+        assert "Auto-approve" in html and "Risky, off by default" in html
 
 
 class TestJoinThroughALink:
@@ -738,7 +735,9 @@ class TestCanVersusWant:
 QR_MARKER = 'class="join-qr-svg"'
 
 
-class TestHostPanel:
+class TestRefereePagePointsToJoinLinks:
+    """Join links are edited on the People Join links page only; Referees has a line to it."""
+
     def _html(self, client, tournament):
         url = reverse("tournament:referee_list", kwargs={"slug": tournament.slug})
         return client.get(url).content.decode()
@@ -754,43 +753,17 @@ class TestHostPanel:
             ("anon", False),
         ],
     )
-    def test_only_hosts_see_it(self, client_for, public_tournament, code, role, shown):
-        html = self._html(client_for(role), public_tournament)
-        assert (QR_MARKER in html) is shown
-        assert (code in html) is shown
-        assert ("join-links/" in html) is shown
+    def test_only_hosts_see_the_line(self, client_for, public_tournament, role, shown):
+        html = " ".join(self._html(client_for(role), public_tournament).split())
+        join_links_url = reverse("tournament:join_links", kwargs={"slug": public_tournament.slug})
+        assert (f'<a href="{join_links_url}">People \u203a Join links</a>' in html) is shown
 
-    def test_shows_link_qr_and_code_when_on(self, client_for, tournament, code):
+    def test_no_second_editor(self, client_for, tournament, code):
         html = self._html(client_for("host"), tournament)
-        assert f'value="http://testserver/join/{code}/"' in html
-        assert QR_MARKER in html
-        assert 'data-copy-target="join-url-' in html
-        assert 'value="deactivate"' in html and 'value="disable"' in html and "rotate" not in html
-        assert "js/join_link.js" in html
-
-    def test_offers_to_turn_it_on_when_off(self, client_for, tournament):
-        html = self._html(client_for("host"), tournament)
-        assert "New join link" in html
-        assert QR_MARKER not in html
-
-    @pytest.mark.parametrize(
-        ("members", "joining", "note"),
-        [
-            (True, True, "also see the links that are on, on its main page, even referees you"),
-            (True, False, "also see the links that are on, on its main page, even referees you"),
-            (False, True, "Only organizers see the links, on this page."),
-            (False, False, "Only organizers see the links, on this page."),
-        ],
-    )
-    def test_says_who_else_sees_the_link(self, client_for, tournament, members, joining, note):
-        tournament.show_join_link_to_members = members
-        tournament.save(update_fields=["show_join_link_to_members"])
-        if joining:
-            JoinLink.create_for(tournament)
-        html = " ".join(self._html(client_for("host"), tournament).split())
-        assert note in html
-        edit_url = reverse("tournament:edit", kwargs={"slug": tournament.slug})
-        assert f'<a href="{edit_url}">Change who sees them</a>' in html
+        assert "People \u203a Join links" in html
+        assert QR_MARKER not in html and code not in html
+        assert 'value="create"' not in html and 'name="label"' not in html
+        assert "js/join_link.js" not in html
 
 
 class TestDashboardInvite:

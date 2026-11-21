@@ -559,13 +559,14 @@ a.side-group-link:hover { background: var(--surface-2); color: var(--ink); text-
 .role-picker-menu { min-width: 12rem; max-height: 18rem; overflow-y: auto; }
 .role-picker-menu .form-check { margin: 0; padding-left: 2.25rem; cursor: pointer; }
 
-/* Volunteer assignment grid: scrolls both ways inside its own box so the header row and
-   the name column can stay pinned while a host works through a long list. */
+/* Volunteer assignment grid: as wide as its box, which scrolls (both ways) only when the grid
+   still does not fit, with the header row and the name column pinned while a host works
+   through a long list. */
 .volunteer-grid-wrap { max-height: 75vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
 /* Outranks `main .table`, whose overflow clip would turn the sticky cells off; the
    wrapper already draws the border and rounding. */
 .table-wrap > .table.volunteer-grid {
-  width: auto;
+  width: 100%;
   border-collapse: separate;
   border-spacing: 0;
   overflow: visible;
@@ -586,15 +587,13 @@ a.side-group-link:hover { background: var(--surface-2); color: var(--ink); text-
   border-right: 1px solid var(--line-2);
 }
 .volunteer-grid thead .grid-name { z-index: 3; vertical-align: bottom; }
-/* Role names read bottom-up so a column is only as wide as its checkbox. */
-.volunteer-grid .grid-col { vertical-align: bottom; text-align: center; padding: 6px 4px; }
+/* Role names wrap at their spaces, whole and level, so no name is ever cut off. */
+.volunteer-grid .grid-col { vertical-align: bottom; text-align: center; padding: 6px 4px; min-width: 4rem; }
 .volunteer-grid .grid-col > span {
-  writing-mode: vertical-rl;
-  transform: rotate(180deg);
-  white-space: nowrap;
-  max-height: 10rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  display: block;
+  white-space: normal;
+  overflow-wrap: break-word;
+  line-height: 1.3;
   font-size: 12px;
   font-weight: 500;
 }
@@ -2806,9 +2805,11 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .fbar-row label, .fbar-row .fbar-label { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--mute); margin: 0 0 2px; display: block; }
 .fbar-row .form-select, .fbar-row .form-control { font-size: 13px; padding: 4px 8px; min-width: 150px; }
 .fbar-row .pl-pop-btn { font-size: 13px; line-height: 1.5; padding: 4px 8px; }  /* the League picker is as tall as the other controls */
+.fbar-row .btn:not(.pl-pop-btn) { font-size: 13px; line-height: 1.5; padding: 4px 10px; }  /* a button next to an input is the input's height */
 .fbar-row .set { border-color: var(--accent); background-color: var(--accent-soft); font-weight: 600; }
 .fbar-count { margin-left: auto; font-size: 12px; color: var(--mute); align-self: center; }
-.fbar-actions { display: flex; gap: 6px; align-self: center; }  /* the page's own buttons (Add person …), after the count */
+.fbar-actions { display: flex; gap: 6px; align-self: end; }  /* the page's own buttons (Table/Grid, Add person …), after the count, level with the inputs */
+.fbar-actions .btn-group { margin-right: 6px; }  /* the Table/Grid switch apart from the buttons that act */
 .fbar-cats { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border: 0; margin: 0; padding: 0; min-width: 0; }
 .fbar-cats legend { float: none; width: auto; margin: 0 4px 0 0; padding: 0; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--mute); }
 .fbar-cats label { display: inline-flex; gap: 4px; align-items: center; font-size: 13px; text-transform: none; letter-spacing: 0; color: var(--ink); margin: 0; }

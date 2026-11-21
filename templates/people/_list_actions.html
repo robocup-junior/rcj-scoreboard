@@ -1,4 +1,13 @@
-{# The Everyone page's actions, at the end of its filter bar. #}
+{# The Everyone page's actions, at the end of its filter bar: the Table/Grid switch, then the buttons. #}
+{# Both layouts show the same filtered rows; the switch keeps the filters and swaps the list in place (tab_swap.js, data-view-swap). #}
+<span class="btn-group" role="group" aria-label="Layout">
+  <a class="btn btn-sm {% if layout == 'table' %}btn-primary{% else %}btn-outline-secondary{% endif %}"
+     href="{{ request.path }}{% if layout_queries.table %}?{{ layout_queries.table }}{% endif %}"
+     data-view-swap{% if layout == 'table' %} aria-current="page"{% endif %}>Table</a>
+  <a class="btn btn-sm {% if layout == 'grid' %}btn-primary{% else %}btn-outline-secondary{% endif %}"
+     href="{{ request.path }}?{{ layout_queries.grid }}"
+     data-view-swap{% if layout == 'grid' %} aria-current="page"{% endif %}>Grid</a>
+</span>
 <a class="btn btn-primary btn-sm" href="{{ create_url }}">Add person</a>
 {% if is_host %}
   <a class="btn btn-outline-secondary btn-sm"

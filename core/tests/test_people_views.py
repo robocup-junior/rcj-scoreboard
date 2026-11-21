@@ -744,6 +744,28 @@ def test_the_list_posts_back_the_staff_roles_each_row_shows(host_client, tournam
         assert f'name="shown_{judge.pk}" value="rescue.judge"' in body
 
 
+def test_the_layout_switch_sits_in_the_filter_bar_and_swaps_only_the_list(host_client, tournament):
+    PersonFactory(tournament=tournament, last_name="Ada", league_type="rescue")
+    path = _url("people", tournament)
+    swapped = {"HTTP_X_REQUESTED_WITH": "tab-swap"}  # what tab_swap.js sends
+
+    # Without a query first: the filtered request below becomes the saved filter.
+    table = host_client.get(path, **swapped).content.decode()
+    table_part = table.split('data-swap-part="people-list"', 1)[1]
+    assert f'href="{path}"' in table_part and "data-volunteer-grid" not in table_part
+    assert 'data-view-swap aria-current="page">Table</a>' in " ".join(table_part.split())
+
+    body = host_client.get(path, {"view": "grid", "league_type": "rescue"}, **swapped)
+    head, part = body.content.decode().split('data-swap-part="people-list"', 1)
+    assert "data-view-swap" not in head, "the switch is not at the page top"
+    bar = part.split('<span class="fbar-actions">', 1)[1].split("</form>", 1)[0]
+    assert f'href="{path}?league_type=rescue"' in bar
+    assert f'href="{path}?league_type=rescue&amp;view=grid"' in bar
+    assert 'data-view-swap aria-current="page">Grid</a>' in " ".join(bar.split())
+    assert "data-volunteer-grid" in part, "the URL's view=grid renders the grid in the part"
+    assert 'name="view" value="grid"' in part, "a filter change keeps the layout"
+
+
 def test_the_create_form_suggests_the_next_free_id_but_the_edit_form_keeps_the_stored_one(
     host_client, tournament
 ):

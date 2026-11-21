@@ -15,6 +15,9 @@
 //    "submit" event (requestSubmit), so this is the one place that needs to know. The focused field
 //    keeps focus and caret, text typed while the request was in flight is kept (and sent next),
 //    and an open pick list popover stays open. The scroll position is left alone.
+// 3. Layouts: a link marked [data-view-swap] (the Table/Grid switch on Everyone) fetches the same
+//    page in another layout and swaps only the [data-swap-part] around it; the URL is pushed, so
+//    Back/Forward and a reload show the same layout. The scroll position is left alone.
 //
 // The new region's <script>s are re-created so they run; `content:swapped` is dispatched on
 // `document` afterwards (detail.root = the new region) for the global scripts that set
@@ -31,7 +34,9 @@
     return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
   }
 
-  function region(doc) {
+  // part: the name of a [data-swap-part] to swap instead of the whole region.
+  function region(doc, part) {
+    if (part) return doc.querySelector('[data-swap-part="' + CSS.escape(part) + '"]');
     return doc.querySelector("[data-swap-root]") || doc.querySelector("main.main");
   }
 
@@ -102,8 +107,8 @@
     if (typedSince) next.dispatchEvent(new Event("input", { bubbles: true }));
   }
 
-  function apply(doc, nextRegion, snap, sent) {
-    var current = region(document);
+  function apply(doc, nextRegion, snap, sent, part) {
+    var current = region(document, part);
     var node = document.importNode(nextRegion, true);
     current.replaceWith(node);
     document.title = doc.title;
@@ -122,23 +127,26 @@
     if (snap) {
       restore(node, snap, sent);
     } else {
-      var active = node.querySelector('nav.page-tabs[data-tabs="pages"] a[aria-current]');
+      var active = node.querySelector(
+        part ? "a[data-view-swap][aria-current]" : 'nav.page-tabs[data-tabs="pages"] a[aria-current]'
+      );
       if (active) active.focus({ preventScroll: true });
     }
   }
 
   // options.push: a new history entry at the top of the page (a tab); options.filter: replace
-  // the entry, keep the scroll position and the user's place in the page.
+  // the entry, keep the scroll position and the user's place in the page; options.part: push,
+  // swap only that [data-swap-part] and keep the scroll position (a layout switch).
   function go(href, options) {
     var ticket = ++latest;
     if (inflight) inflight.abort();
     inflight = typeof AbortController === "function" ? new AbortController() : null;
-    var current = region(document);
+    var current = region(document, options.part);
     var sent = null;
     if (options.filter && document.activeElement && current && current.contains(document.activeElement)) {
       sent = { el: document.activeElement, value: document.activeElement.value };
     }
-    if (current && options.filter) current.setAttribute("aria-busy", "true");
+    if (current && (options.filter || options.part)) current.setAttribute("aria-busy", "true");
     fetch(href, {
       credentials: "same-origin",
       headers: { "X-Requested-With": "tab-swap" },
@@ -152,16 +160,16 @@
       .then(function (page) {
         if (ticket !== latest) return; // a newer request won
         var doc = new DOMParser().parseFromString(page.text, "text/html");
-        var now = region(document);
-        var next = region(doc);
+        var now = region(document, options.part);
+        var next = region(doc, options.part);
         if (!next || !now || next.hasAttribute("data-swap-root") !== now.hasAttribute("data-swap-root")) {
           throw new Error("no swap region");
         }
         // The URL changes first: scripts that run on the swap (content:swapped) read it.
         if (options.push) history.pushState({ tabSwap: true }, "", page.url);
         else if (options.filter) history.replaceState(history.state, "", page.url);
-        apply(doc, next, options.filter ? snapshot(now) : null, sent);
-        if (options.push) window.scrollTo(0, 0);
+        apply(doc, next, options.filter ? snapshot(now) : null, sent, options.part);
+        if (options.push && !options.part) window.scrollTo(0, 0);
       })
       .catch(function (error) {
         if (error && error.name === "AbortError") return; // superseded by a newer request
@@ -171,7 +179,9 @@
 
   document.addEventListener("click", function (event) {
     if (event.defaultPrevented || !plain(event)) return;
-    var link = event.target.closest('nav.page-tabs[data-tabs="pages"] a[href], a[data-filter-swap][href]');
+    var link = event.target.closest(
+      'nav.page-tabs[data-tabs="pages"] a[href], a[data-filter-swap][href], a[data-view-swap][href]'
+    );
     if (!link || link.target || link.hasAttribute("download")) return;
     var url = new URL(link.href, location.href);
     if (url.origin !== location.origin) return;
@@ -181,6 +191,14 @@
       if (!current || !current.contains(link) || url.pathname !== location.pathname) return;
       event.preventDefault();
       go(url.href, { filter: true });
+      return;
+    }
+    if (link.hasAttribute("data-view-swap")) {
+      // The Table/Grid switch: the same page in another layout, only its part swapped.
+      var part = link.closest("[data-swap-part]");
+      if (!part || url.pathname !== location.pathname) return;
+      event.preventDefault();
+      go(url.href, { push: true, part: part.getAttribute("data-swap-part") });
       return;
     }
     if (!document.querySelector("[data-swap-root]")) return;
@@ -212,7 +230,7 @@
   });
 
   // The first page of a run of swaps is a history entry that must be swappable back to.
-  if (document.querySelector('nav.page-tabs[data-tabs="pages"]')) {
+  if (document.querySelector('nav.page-tabs[data-tabs="pages"], a[data-view-swap]')) {
     history.replaceState({ tabSwap: true }, "", location.href);
   }
 
