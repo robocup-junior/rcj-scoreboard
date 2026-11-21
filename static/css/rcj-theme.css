@@ -2648,6 +2648,10 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .pl-pop-panel[hidden] { display: none; }
 .pl-pop-panel .pl-search { max-width: none; }
 .pl-pop-foot { margin-top: 0.25rem; text-align: right; font-size: 0.85rem; }
+/* In a table cell: open to the left, and out of the table's scroll box while open. */
+td .pl-pop[data-pl-pop-ready] .pl-pop-panel { left: auto; right: 0; text-align: left; }
+.table-wrap:has(.pl-pop-panel:not([hidden])),
+main .table:has(.pl-pop-panel:not([hidden])) { overflow: visible; }
 
 /* The audience tree (core.forms.audience.AudienceTree, static/js/audience_tree.js). */
 .audience-tree .aud-contacts { margin-left: 0.75rem; font-weight: 400; font-size: 0.8rem; white-space: nowrap; display: inline-flex; gap: 0.5rem; align-items: center; }

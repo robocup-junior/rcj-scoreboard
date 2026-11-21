@@ -31,8 +31,9 @@
     var groups = Array.prototype.slice.call(root.querySelectorAll("[data-pl-group]"));
     if (!rows.length) return null;
 
-    // Tools go above the list (above the table-wrap when the rows are a table body).
-    var table = root.closest("table");
+    // Tools go above the list (above the table-wrap when the rows are a table body); a popover
+    // in a table cell keeps them in its panel.
+    var table = root.closest("[data-pl-popover]") ? null : root.closest("table");
     var anchor = table ? table.closest(".table-wrap") || table : root;
     var tools = document.createElement("div");
     tools.className = "pl-tools";
@@ -227,7 +228,7 @@
       var m = /\(([^)]+)\)\s*$/.exec(text);
       names.push(m ? m[1] : text);
     });
-    var what = names.length === 0 ? "all" : names.length <= 2 ? names.join(", ") : names.length + " selected";
+    var what = names.length === 0 ? pop.getAttribute("data-empty") || "all" : names.length <= 2 ? names.join(", ") : names.length + " selected";
     return label + ": " + what;
   }
 

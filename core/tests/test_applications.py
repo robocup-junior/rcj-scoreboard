@@ -113,6 +113,11 @@ def test_approve_assigns_picked_roles_in_one_step(host_client, host, tournament)
     assert picks[str(helper.pk)].checked  # pre-filled with the first wish
     html = page.content.decode()
     assert 'name="roles"' in html and 'name="decision"' in html
+    # The roles are a filter-style drop-down in their own column; Approve submits its form.
+    assert "Assigned roles" in html and 'data-label="Roles" data-empty="none"' in html
+    form_id = f"application-{person.pk}-role-form"
+    assert f'id="{form_id}"' in html and f'form="{form_id}" name="decision"' in html
+    assert re.search(rf'name="roles" value="{helper.pk}"[^>]*checked', html)
 
     response = _decide(
         host_client, person, decision="approve", roles=[helper.pk, scorekeeper.pk], roles_shown="1"

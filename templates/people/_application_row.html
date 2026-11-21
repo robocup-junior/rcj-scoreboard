@@ -1,4 +1,5 @@
 {# One application on Volunteer applications. Needs person (core.applications.decidable_applications: wishes_changed, awaits_decision, role_picks; the view adds ranked_wishes, day_labels, requested_roles) and tournament. #}
+{% load picklist_tags %}
 {% url 'tournament:application_decide' slug=tournament.slug pk=person.pk as decide_action %}
 <tr>
   <td class="stack-title">
@@ -19,17 +20,19 @@
   <td data-label="T-shirt size">{{ person.get_tshirt_size_display|default:"—" }}</td>
   <td data-label="Languages">{{ person.languages|default:"—" }}</td>
   <td data-label="Note">{% if person.application_note %}{{ person.application_note|linebreaksbr }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
+  <td data-label="Assigned roles">
+    {% if person.awaits_decision %}
+      <form method="post" action="{{ decide_action }}" id="{{ person.role_idp }}-form">
+        {% csrf_token %}
+        <input type="hidden" name="roles_shown" value="1">
+        {% picklist "roles" person.role_picks|tick_choices selected=person.role_picks|ticked popover="Roles" empty="none" noun="roles selected" id=person.role_idp %}
+      </form>
+    {% else %}<span class="text-muted">—</span>{% endif %}
+  </td>
   <td class="text-end stack-actions" data-label="">
     {% if person.awaits_decision %}
       <span class="row-actions">
-        <form method="post" action="{{ decide_action }}" class="d-inline">
-          {% csrf_token %}
-          <details class="text-start mb-1" open>
-            <summary>Roles they get</summary>
-            {% include "_role_ticks.html" with ticks=person.role_picks name="roles" shown_name="roles_shown" idp=person.role_idp legend="Roles they get" intro="Ticked: the role of their first wish, and their join link's roles or the default roles. Untick any to leave it out." %}
-          </details>
-          <button type="submit" name="decision" value="approve" class="btn btn-sm btn-primary">{% if person.wishes_changed %}Save{% else %}Approve{% endif %}</button>
-        </form>
+        <button type="submit" form="{{ person.role_idp }}-form" name="decision" value="approve" class="btn btn-sm btn-primary">{% if person.wishes_changed %}Save{% else %}Approve{% endif %}</button>
         {% if not person.wishes_changed %}
           <form method="post" action="{{ decide_action }}" class="d-inline"
                 data-confirm-label="Decline the application" data-confirm="Decline the application from {{ person.full_name }}? They get an email and can apply again later.">
