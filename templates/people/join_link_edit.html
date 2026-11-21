@@ -39,9 +39,9 @@
       </details>
     {% endcard_actions %}
     {% if link %}
-      {% include "join/_link_fields.html" with label=link.label ticks=ticks auto_approve=link.auto_approve idp="edit" short=True %}
+      {% include "join/_link_fields.html" with label=link.label auto_approve=link.auto_approve idp="edit" short=True %}
     {% else %}
-      {% include "join/_link_fields.html" with label="" ticks=ticks auto_approve=False idp="edit" short=True %}
+      {% include "join/_link_fields.html" with label="" auto_approve=False idp="edit" short=True %}
     {% endif %}
     {% if not link.is_revoked %}
       <input type="hidden" name="active_shown" value="1">

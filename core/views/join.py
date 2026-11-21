@@ -34,7 +34,7 @@ from core.models import (
 from core.models_people import Person
 from core.nav import safe_next_url
 from core.ratelimit import client_ip
-from core.roles import Cap
+from core.roles import ROLES, Cap
 from soccer.models import Referee
 
 MISS_RATE = "20/h"
@@ -380,10 +380,10 @@ class JoinLinkActionView(CapabilityRequiredMixin, View):
         if "active_shown" in request.POST:
             fields["active"] = request.POST.get("active") == "on"
         # A post that carried no tick list (a stale form, a script) leaves the roles as they are.
+        # A link never gives a committee role, so its form offers none.
         if "roles_shown" in request.POST or "roles" in request.POST:
-            fields["roles"] = chosen_roles(
-                request.POST.getlist("roles"), self.tournament, request.user
-            )
+            chosen = chosen_roles(request.POST.getlist("roles"), self.tournament, request.user)
+            fields["roles"] = [role for role in chosen if not is_committee(role)]
         return fields
 
     def _apply(self, request):
@@ -447,12 +447,15 @@ class JoinLinkActionView(CapabilityRequiredMixin, View):
         return self._back(request)
 
 
-def link_role_ticks(tournament, actor, link=None, *, allowed=None, names=None):
-    """The tick list for a join link form: the link's roles, or the tournament default.
-
-    ``allowed`` is ``assignable_keys(actor, tournament)`` and ``names`` is
-    ``role_names(tournament)`` when the caller builds many lists."""
+def link_role_groups(tournament, actor, link=None) -> list[tuple[str, list]]:
+    """The tick list of a join link form as ``(sport label, [(column label, tick)])`` grid
+    groups: the link's roles, or the tournament default, never a committee role (a link never
+    gives one). The sport heads its columns: "Rescue: Robot inspector" is "Robot inspector"."""
     ticked = None if link is None else [role.permission for role in link.roles.all()]
-    return role_ticks(
-        tournament, actor, ticked=ticked, added_by=HOST_ADDED, allowed=allowed, names=names
-    )
+    groups: dict[str, list] = {}
+    for tick in role_ticks(tournament, actor, ticked=ticked, added_by=HOST_ADDED):
+        role = ROLES[tick.key]
+        if not role.committee:
+            sport = role.sport.label
+            groups.setdefault(sport, []).append((tick.label.removeprefix(f"{sport}: "), tick))
+    return list(groups.items())

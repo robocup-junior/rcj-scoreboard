@@ -18,7 +18,7 @@ from core.models_people import Person
 from core.nav import safe_next_url
 from core.roles import Cap
 from core.slot_manager import slot_manager_url
-from core.views.join import join_link_context, join_links, link_role_ticks
+from core.views.join import join_link_context, join_links, link_role_groups
 from core.views.volunteer_form import volunteer_link
 
 
@@ -99,7 +99,7 @@ class JoinLinkEditView(CapabilityRequiredMixin, TemplateView):
             )
             ctx["entry"] = join_link_context(self.request, link)
         ctx["link"] = link
-        ctx["ticks"] = link_role_ticks(tournament, user, link)
+        ctx["role_groups"] = link_role_groups(tournament, user, link)
         return ctx
 
 

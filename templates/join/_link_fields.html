@@ -1,10 +1,46 @@
-{# The label, roles and approval fields of a join link form; expects label, ticks, auto_approve, idp. #}
+{# The label, roles and approval fields of a join link form; expects label, role_groups (core.views.join.link_role_groups), auto_approve, idp. #}
 <div class="mb-2">
   <label class="form-label" for="link-label-{{ idp }}">Label</label>
   <input class="form-control" type="text" id="link-label-{{ idp }}" name="label" maxlength="100" required
          value="{{ label }}" placeholder="e.g. Referees, Volunteers Saturday">
 </div>
-{% include "_role_ticks.html" with ticks=ticks name="roles" shown_name="roles_shown" idp="link-role-"|add:idp legend="Preset roles" intro="Pre-ticked when the request is approved. Host is never a role." %}
+<fieldset class="mt-2 mb-2">
+  <legend class="h6 mb-1">Preset roles</legend>
+  <p class="form-text mt-0 mb-1">Everyone who joins by this link gets these, whatever they wish for: at once with auto-approve, else pre-ticked when the request is approved. Committee roles are only given by hand.</p>
+  <input type="hidden" name="roles_shown" value="1">
+  <div class="table-wrap volunteer-grid-wrap link-role-grid">
+    <table class="table table-sm align-middle volunteer-grid mb-0">
+      <thead>
+        <tr>
+          {% for sport, ticks in role_groups %}
+            <th scope="colgroup" class="grid-group grid-group-start" colspan="{{ ticks|length }}">{{ sport }}</th>
+          {% endfor %}
+        </tr>
+        <tr>
+          {% for sport, ticks in role_groups %}
+            {% for column, tick in ticks %}
+              <th scope="col" class="grid-col{% if forloop.first %} grid-group-start{% endif %}" title="{{ tick.summary }}"><span>{{ column }}</span></th>
+            {% endfor %}
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          {% for sport, ticks in role_groups %}
+            {% for column, tick in ticks %}
+              <td class="grid-cell{% if forloop.first %} grid-group-start{% endif %}">
+                <label class="grid-hit"{% if tick.disabled %} title="{{ tick.reason }}"{% endif %}>
+                  <input class="form-check-input" type="checkbox" name="roles" value="{{ tick.key }}"
+                         aria-label="{{ tick.label }}"{% if tick.checked %} checked{% endif %}{% if tick.disabled %} disabled{% endif %}>
+                </label>
+              </td>
+            {% endfor %}
+          {% endfor %}
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</fieldset>
 <div class="form-check mt-2 mb-3">
   <input class="form-check-input" type="checkbox" id="link-auto-{{ idp }}" name="auto_approve"{% if auto_approve %} checked{% endif %}>
   <label class="form-check-label" for="link-auto-{{ idp }}">Auto-approve{% if not short %} (risky){% endif %}</label>

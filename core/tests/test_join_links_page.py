@@ -98,6 +98,31 @@ class TestListAndEdit:
         link.refresh_from_db()
         assert link.active and link.code != old
 
+    def test_preset_roles_are_a_grid_by_sport_without_committee_roles(
+        self, host_client, tournament
+    ):
+        link = JoinLink.create_for(
+            tournament, label="Helpers", roles=roles(tournament, "soccer.inspector")
+        )
+        url = _url("join_link_edit", tournament, pk=link.pk)
+        html = host_client.get(url).content.decode()
+        assert "link-role-grid" in html and 'scope="colgroup"' in html
+        assert re.search(r'value="soccer.inspector"[^>]*checked', html)
+        assert 'value="soccer.committee"' not in html and 'value="rescue.committee"' not in html
+        action = reverse(
+            "tournament:join_link_action", kwargs={"slug": tournament.slug, "pk": link.pk}
+        )
+        host_client.post(
+            action,
+            {
+                "action": "save",
+                "label": "Helpers",
+                "roles_shown": "1",
+                "roles": ["soccer.committee", "soccer.inspector"],
+            },
+        )
+        assert link_keys(link) == ["soccer.inspector"]
+
     def test_delete_removes_the_link_and_a_default_link_stays_gone(self, host_client, tournament):
         LeagueFactory(tournament=tournament, league_type="soccer")
         host_client.get(_url("join_links", tournament))

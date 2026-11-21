@@ -137,6 +137,21 @@ def test_approve_assigns_picked_roles_in_one_step(host_client, host, tournament)
     assert "Helper" in grant.body and scorekeeper.label in grant.body
 
 
+def test_link_roles_are_preticked_whatever_the_wishes_which_only_add(host_client, tournament):
+    helper = RoleFactory(tournament=tournament, name="Helper")
+    inspector = permission_role(tournament, "soccer.inspector")
+    link = JoinLink.create_for(tournament, label="Inspectors", roles=[inspector])
+    record_application(
+        tournament, UserFactory(), first_name="A", last_name="B", wishes=[helper], join_link=link
+    )
+    page = host_client.get(_url("applications", tournament))
+    [row] = page.context["people"]
+    assert {tick.key for tick in row.role_picks if tick.checked} == {
+        str(inspector.pk),
+        str(helper.pk),
+    }
+
+
 def _apply(tournament, last_name, *roles, user=None):
     """An application as the volunteer form records it: wishes for ``roles``, best first (a
     built-in role or the referee role is a wish of no league)."""
