@@ -354,19 +354,6 @@ def test_deciding_an_applicant_whose_account_was_deleted_mails_their_email(
     assert any(m.to == ["gone@example.test"] for m in mail.outbox)
 
 
-def test_decline_sends_decline_message(host_client, host, tournament):
-    person = make_applicant(tournament=tournament, user=UserFactory(email="grace@example.test"))
-    response = _decide(host_client, person, decision="decline")
-    assert response["Location"] == _url("applications", tournament)
-    person.refresh_from_db()
-    assert (person.status, person.decided_by) == ("declined", host)
-    assert not RoleAssignment.objects.filter(person=person).exists()
-    [message] = mail.outbox
-    assert message.to == ["grace@example.test"]
-    assert "declined" in message.subject
-    assert PendingToast.objects.get(recipient=person.user).level == "warning"
-
-
 def test_saved_filter_never_hides_status(host_client, tournament):
     rescue = LeagueFactory(tournament=tournament, league_type="rescue", abbrev="RES")
     day = tournament.start_date.isoformat()
@@ -717,6 +704,7 @@ class TestDecide:
         assert (req.status, req.decided_by) == ("declined", host)
         assert req.decided_at is not None
         assert not Referee.objects.exists()
+        assert not RoleAssignment.objects.filter(person=req).exists()
         assert PendingToast.objects.get(recipient=req.user).level == "warning"
         [message] = mail.outbox
         assert message.to == ["grace@example.test"]
@@ -835,26 +823,8 @@ class TestHostSection:
         assert 'value="approve"' in html and 'value="decline"' in html
         assert "Decided" not in html and "Elsewhere" not in html
 
-    @pytest.mark.parametrize("role", ["scorer", "referee", "viewer", "anon"])
-    def test_others_do_not(self, client_for, public_tournament, role):
-        make_applicant(tournament=public_tournament, user=UserFactory(email="pending@example.test"))
-        html = self._html(client_for(role), public_tournament)
-        assert "pending@example.test" not in html
-
     def test_no_rows_without_pending_requests(self, client_for, tournament):
         assert "Nobody is waiting for approval." in self._html(client_for("host"), tournament)
-
-
-class TestPickerOnThePage:
-    def test_role_ticks_are_open_with_a_one_line_explanation(self, client_for, tournament):
-        make_applicant(tournament=tournament, last_name="Pending")
-        html = (
-            client_for("host")
-            .get(reverse("tournament:applications", kwargs={"slug": tournament.slug}))
-            .content.decode()
-        )
-        assert '<details class="text-start mb-1" open>' in html
-        assert "Untick any to leave it out." in html
 
 
 class TestApprovingMakesAVolunteer:

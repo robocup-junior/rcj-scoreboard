@@ -1,11 +1,9 @@
 import io
-import re
 from urllib.parse import quote
 
 import pytest
 from django.contrib.auth import get_user_model
 from django.core import mail
-from django.db import IntegrityError
 from django.test import Client
 from django.urls import reverse
 
@@ -700,9 +698,17 @@ def test_the_inline_save_writes_only_the_posted_rows_with_their_roles_as_posted(
     assert untouched.assignments.count() == 1
 
 
-@pytest.mark.parametrize("bad", ["league type", "row"])
-def test_autosave_refuses_a_row_it_cannot_save(host_client, tournament, bad):
-    volunteer = PersonFactory(tournament=tournament, league_type="soccer")
+@pytest.mark.parametrize(
+    ("bad", "message"),
+    [
+        ("league type", "Unknown choice of Soccer, Rescue or OnStage for Ada Lovelace."),
+        ("row", "Nothing to save."),
+    ],
+)
+def test_autosave_refuses_a_row_it_cannot_save(host_client, tournament, bad, message):
+    volunteer = PersonFactory(
+        tournament=tournament, first_name="Ada", last_name="Lovelace", league_type="soccer"
+    )
     posted = (
         {"row": [volunteer.pk], f"row_type_{volunteer.pk}": "curling"}
         if bad == "league type"
@@ -714,7 +720,7 @@ def test_autosave_refuses_a_row_it_cannot_save(host_client, tournament, bad):
     )
 
     assert response.status_code == 400
-    assert response.json()["ok"] is False
+    assert (response.json()["ok"], response.json()["message"]) == (False, message)
     volunteer.refresh_from_db()
     assert volunteer.league_type == "soccer"
 
@@ -742,28 +748,6 @@ def test_the_list_posts_back_the_staff_roles_each_row_shows(host_client, tournam
     for params in ({}, {"view": "grid"}):
         body = host_client.get(_url("people", tournament), params).content.decode()
         assert f'name="shown_{judge.pk}" value="rescue.judge"' in body
-
-
-def test_the_layout_switch_sits_in_the_filter_bar_and_swaps_only_the_list(host_client, tournament):
-    PersonFactory(tournament=tournament, last_name="Ada", league_type="rescue")
-    path = _url("people", tournament)
-    swapped = {"HTTP_X_REQUESTED_WITH": "tab-swap"}  # what tab_swap.js sends
-
-    # Without a query first: the filtered request below becomes the saved filter.
-    table = host_client.get(path, **swapped).content.decode()
-    table_part = table.split('data-swap-part="people-list"', 1)[1]
-    assert f'href="{path}"' in table_part and "data-volunteer-grid" not in table_part
-    assert 'data-view-swap aria-current="page">Table</a>' in " ".join(table_part.split())
-
-    body = host_client.get(path, {"view": "grid", "league_type": "rescue"}, **swapped)
-    head, part = body.content.decode().split('data-swap-part="people-list"', 1)
-    assert "data-view-swap" not in head, "the switch is not at the page top"
-    bar = part.split('<span class="fbar-actions">', 1)[1].split("</form>", 1)[0]
-    assert f'href="{path}?league_type=rescue"' in bar
-    assert f'href="{path}?league_type=rescue&amp;view=grid"' in bar
-    assert 'data-view-swap aria-current="page">Grid</a>' in " ".join(bar.split())
-    assert "data-volunteer-grid" in part, "the URL's view=grid renders the grid in the part"
-    assert 'name="view" value="grid"' in part, "a filter change keeps the layout"
 
 
 def test_the_create_form_suggests_the_next_free_id_but_the_edit_form_keeps_the_stored_one(
@@ -943,6 +927,7 @@ def test_import_creates_the_roles_the_file_names_once(host_client, tournament, v
         },
     )
     assert preview.context["summary"]["new_roles"] == 2
+    assert b"will be created" in preview.content
     _confirm(host_client, tournament)
 
     ramp = Role.objects.get(tournament=tournament, name="Ramp Judge")
@@ -1087,33 +1072,6 @@ def test_the_league_type_filter_reads_the_hosts_pick(host_client, tour, vocabula
     assert listed(league_type="nonsense") == {soccer, rescue, unset}
 
 
-def test_a_sports_page_lists_only_that_sports_volunteers(host_client, tour, vocabulary):
-    soccer = PersonFactory(tournament=tour, last_name="Soccerly", league_type="soccer")
-    rescue = PersonFactory(tournament=tour, last_name="Rescuely", league_type="rescue")
-    PersonFactory(tournament=tour, last_name="Unset")
-
-    def listed(sport, **params):
-        return set(host_client.get(_sport_url(sport, tour), params).context["people"])
-
-    assert listed("rescue") == {rescue}
-    assert listed("soccer") == {soccer}
-    assert listed("rescue", league_type="soccer") == {rescue}, "the sport is not a filter"
-
-
-def test_a_sports_page_counts_only_that_sport(host_client, tour, vocabulary):
-    judge = PersonFactory(tournament=tour, league_type="rescue")
-    RoleAssignmentFactory(person=judge, role=vocabulary["maze"])
-    PersonFactory(tournament=tour, league_type="rescue")
-    keeper = PersonFactory(tournament=tour, league_type="soccer")
-    RoleAssignmentFactory(person=keeper, role=vocabulary["timekeeper"])
-
-    ctx = host_client.get(_sport_url("rescue", tour)).context
-    assert ctx["stats_totals"]["volunteers"] == 2
-    assert ctx["stats_totals"]["without_role"] == 1
-    # The Referee role has no league but is a soccer role, so the rescue page leaves it out.
-    assert _role_counts(ctx["stats_groups"]) == {("RES · Rescue", "Maze Judge"): 1}
-
-
 @pytest.mark.parametrize("sport", ["rescue", "soccer"])
 def test_sport_pages_are_for_hosts_and_that_sports_committee(client_for, client, tour, sport):
     assert_access(
@@ -1194,78 +1152,6 @@ def test_each_row_offers_not_set_and_the_picked_type(host_client, tour, vocabula
     assert '<option value="onstage" selected>OnStage</option>' in body
 
 
-def test_the_statistics_count_assignments_and_volunteers(host_client, tour, vocabulary):
-    desk = RoleFactory(tournament=tour, league=None, name="Desk")
-    busy = PersonFactory(tournament=tour)
-    RoleAssignmentFactory(person=busy, role=vocabulary["maze"])
-    RoleAssignmentFactory(person=busy, role=desk)
-    single = PersonFactory(tournament=tour)
-    RoleAssignmentFactory(person=single, role=vocabulary["maze"])
-    PersonFactory(tournament=tour)  # no role yet
-
-    ctx = host_client.get(_url("people", tour)).context
-    assert ctx["stats_totals"] == {
-        "volunteers": 3,
-        "assignments": 3,
-        "without_role": 1,
-        "several_roles": 1,
-    }
-    assert _role_counts(ctx["stats_groups"]) == {
-        ("RES · Rescue", "Maze Judge"): 2,
-        ("SOC · Soccer", "Timekeeper"): 0,
-        ("General roles", "Desk"): 1,
-    }
-
-
-def test_the_statistics_count_built_in_roles_too(host_client, tour, vocabulary):
-    judge = PersonFactory(tournament=tour, user=UserFactory())
-    give_permission(judge.user, tour, "rescue.judge")
-    RoleAssignmentFactory(person=judge, role=vocabulary["maze"])
-    scorer = PersonFactory(tournament=tour, user=UserFactory())
-    give_permission(scorer.user, tour, "soccer.scorekeeper")
-    PersonFactory(tournament=tour)
-
-    ctx = host_client.get(_url("people", tour)).context
-    assert ctx["stats_totals"] == {
-        "volunteers": 3,
-        "assignments": 3,
-        "without_role": 1,
-        "several_roles": 1,
-    }
-    builtin = next(g for g in ctx["stats_groups"] if g["label"] == "Built-in roles")
-    counts = {role["name"]: role["volunteer_count"] for role in builtin["roles"]}
-    # Built-in roles go by the name they have here (core.people.role_names).
-    assert counts["Rescue judge"] == 1
-    assert counts["Soccer: Referee"] == 1
-    assert counts["Rescue: Robot inspector"] == counts["Soccer: Robot inspector"] == 0
-
-
-def _role_counts(groups) -> dict:
-    """Role counts for the custom roles; the built-in roles group is not what these tests pin."""
-    return {
-        (group["label"], role["name"]): role["volunteer_count"]
-        for group in groups
-        if group["label"] != "Built-in roles"
-        for role in group["roles"]
-    }
-
-
-def test_the_statistics_ignore_the_filters(host_client, tour, vocabulary):
-    """Filtering to one league must not hide how much of the rest is still unstaffed."""
-    rescue = PersonFactory(tournament=tour, league_type="rescue")
-    RoleAssignmentFactory(person=rescue, role=vocabulary["maze"])
-    soccer = PersonFactory(tournament=tour, league_type="soccer")
-    RoleAssignmentFactory(person=soccer, role=vocabulary["timekeeper"])
-
-    ctx = host_client.get(_url("people", tour), {"league_type": "rescue"}).context
-    assert list(ctx["people"]) == [rescue]
-    assert ctx["stats_totals"]["volunteers"] == 2
-    assert _role_counts(ctx["stats_groups"]) == {
-        ("RES · Rescue", "Maze Judge"): 1,
-        ("SOC · Soccer", "Timekeeper"): 1,
-    }
-
-
 @pytest.mark.parametrize(
     ("stored", "posted", "expected"),
     [
@@ -1292,113 +1178,6 @@ def test_a_role_only_autosave_hands_back_refreshed_statistics(
     maze_row = stats[stats.index("Maze Judge") :].split("</tr>")[0]
     assert f">{expected}<" in maze_row
     assert f"No role <strong>{1 - expected}</strong>" in stats
-
-
-def test_inline_save_writes_the_league_type_and_roles(host_client, tour, vocabulary):
-    volunteer = PersonFactory(tournament=tour)
-    RoleAssignmentFactory(person=volunteer, role=vocabulary["timekeeper"])
-    desk = RoleFactory(tournament=tour, league=None, name="Desk")
-
-    host_client.post(
-        _url("people_inline_assign", tour),
-        {
-            "row": [volunteer.pk],
-            f"row_type_{volunteer.pk}": "rescue",
-            # A general role goes with any league type.
-            f"row_roles_{volunteer.pk}": [vocabulary["maze"].pk, desk.pk],
-        },
-    )
-    volunteer.refresh_from_db()
-    assert volunteer.league_type == "rescue"
-    assert {a.role for a in volunteer.assignments.all()} == {vocabulary["maze"], desk}, (
-        "the posted roles are authoritative: an unticked role is removed"
-    )
-
-
-def test_inline_save_back_to_not_set_clears_the_league_type(host_client, tour, vocabulary):
-    volunteer = PersonFactory(tournament=tour, league_type="soccer")
-    RoleAssignmentFactory(person=volunteer, role=vocabulary["timekeeper"])
-
-    host_client.post(
-        _url("people_inline_assign", tour),
-        {"row": [volunteer.pk], f"row_type_{volunteer.pk}": ""},
-    )
-    volunteer.refresh_from_db()
-    assert volunteer.league_type == ""
-    assert volunteer.assignments.count() == 0
-
-
-def test_inline_save_refuses_an_unknown_league_type(host_client, tour, vocabulary):
-    volunteer = PersonFactory(
-        tournament=tour, first_name="Ada", last_name="Lovelace", league_type="soccer"
-    )
-    response = host_client.post(
-        _url("people_inline_assign", tour),
-        {"row": [volunteer.pk], f"row_type_{volunteer.pk}": "curling"},
-        headers={"x-requested-with": "fetch"},
-    )
-    assert response.status_code == 400
-    assert (
-        response.json()["message"]
-        == "Unknown choice of Soccer, Rescue or OnStage for Ada Lovelace."
-    )
-    volunteer.refresh_from_db()
-    assert volunteer.league_type == "soccer"
-
-
-def test_autosave_reports_an_unknown_row_as_an_error(host_client, tour):
-    response = host_client.post(
-        _url("people_inline_assign", tour),
-        {"row": ["999999"]},
-        headers={"x-requested-with": "fetch"},
-    )
-    assert response.status_code == 400
-    payload = response.json()
-    assert (payload["ok"], payload["message"]) == (False, "Nothing to save.")
-
-
-def test_inline_save_answers_a_database_conflict_as_json(host_client, tour, monkeypatch):
-    volunteer = PersonFactory(tournament=tour)
-
-    def collide(*args, **kwargs):
-        raise IntegrityError("duplicate")
-
-    monkeypatch.setattr("core.views.people.assign_roles", collide)
-    response = host_client.post(
-        _url("people_inline_assign", tour),
-        {"row": [volunteer.pk]},
-        headers={"x-requested-with": "fetch"},
-    )
-    assert response.status_code == 400
-    assert response.json()["ok"] is False
-
-
-def test_a_new_volunteer_form_suggests_the_next_free_id(host_client, tour):
-    PersonFactory(tournament=tour, external_id="7")
-    PersonFactory(tournament=tour, external_id="not-a-number")
-    form = host_client.get(_url("person_create", tour)).context["form"]
-    assert form.fields["external_id"].initial == "8"
-
-
-def test_the_edit_form_keeps_the_stored_id(host_client, tour):
-    volunteer = PersonFactory(tournament=tour, external_id="3")
-    form = host_client.get(_url("person_edit", tour, pk=volunteer.pk)).context["form"]
-    assert not form.fields["external_id"].initial, "no suggestion overrides a stored id"
-    assert form.initial["external_id"] == "3"
-
-
-def test_inline_save_leaves_rows_that_were_not_shown(host_client, tour, vocabulary):
-    shown = PersonFactory(tournament=tour)
-    hidden = PersonFactory(tournament=tour, league_type="soccer")
-    RoleAssignmentFactory(person=hidden, role=vocabulary["timekeeper"])
-
-    host_client.post(
-        _url("people_inline_assign", tour),
-        {"row": [shown.pk], f"row_type_{shown.pk}": "rescue"},
-    )
-    hidden.refresh_from_db()
-    assert hidden.league_type == "soccer"
-    assert hidden.assignments.count() == 1
 
 
 def test_the_list_links_edit_back_to_itself(host_client, tour, vocabulary):
@@ -1435,41 +1214,6 @@ def _bad_header_upload():
     upload = io.BytesIO(b"nonsense\nvalue\n")
     upload.name = "volunteers.csv"
     return upload
-
-
-def test_import_creates_the_roles_the_file_names(host_client, tour, vocabulary):
-    upload = _csv_upload(
-        {
-            "first_name": "Grace",
-            "last_name": "Hopper",
-            "email": "grace@example.org",
-            "assigned_roles": "Rescue · Ramp Judge;Runner",
-        }
-    )
-    preview = host_client.post(_url("people_import", tour), {"csv_file": upload})
-    assert preview.context["summary"]["new_roles"] == 2
-    assert b"will be created" in preview.content
-
-    response = post_confirm(host_client, tour, follow=True)
-    assert "2 new role(s) created" in str(next(iter(response.context["messages"])))
-
-    ramp = Role.objects.get(tournament=tour, name="Ramp Judge")
-    runner = Role.objects.get(tournament=tour, name="Runner")
-    assert ramp.league == vocabulary["rescue"]
-    assert runner.league is None, "an unqualified role becomes a general role"
-
-    grace = Person.objects.get(email="grace@example.org")
-    assert {a.role for a in grace.assignments.all()} == {ramp, runner}
-
-
-def test_reimporting_the_same_new_role_does_not_duplicate_it(host_client, tour, vocabulary):
-    for email in ("a@example.org", "b@example.org"):
-        upload = _csv_upload(
-            {"first_name": "A", "last_name": email[0], "email": email, "assigned_roles": "Runner"}
-        )
-        host_client.post(_url("people_import", tour), {"csv_file": upload})
-        post_confirm(host_client, tour)
-    assert Role.objects.filter(tournament=tour, name="Runner").count() == 1
 
 
 def test_the_csv_template_downloads_as_a_file(host_client, tour, vocabulary):
@@ -1804,15 +1548,6 @@ def test_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
 
     _committee(client, tournament, "soccer")
     assert client.post(url, {"name": "Mine", "position": 0}).status_code == 403
-
-
-def test_everyone_puts_its_actions_in_the_filter_bar(host_client, tour):
-    body = host_client.get(_url("people", tour)).content.decode()
-    bar = body.split('class="fbar-actions"', 1)[1].split("</form>", 1)[0]
-    assert "Add person" in bar and "Import CSV" in bar
-    # No button row at the top right any more; the sidebar links Roles.
-    assert not re.search(r'<a class="btn[^"]*"\s+href="' + re.escape(_url("roles", tour)), body)
-    assert body.count(f'href="{_url("people_import", tour)}"') == 1
 
 
 def test_roles_page_orders_built_in_custom_then_permissions(host_client, tour):

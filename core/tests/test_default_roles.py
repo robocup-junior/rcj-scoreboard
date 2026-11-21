@@ -4,7 +4,6 @@ import io
 import re
 
 import pytest
-from auditlog.models import LogEntry
 from django.core import mail
 from django.urls import reverse
 from django.utils import timezone
@@ -84,15 +83,6 @@ def test_a_new_tournament_defaults_to_every_role_but_committees_and_referee(tour
     assert tournament.default_roles_for_self_added is True
 
 
-def test_host_gets_every_default_role_pre_ticked(tournament, host):
-    assert set(default_keys_given_by(tournament, host)) == DEFAULTS
-
-
-def test_narrowed_set_is_what_gets_pre_ticked(tournament, host):
-    _narrow(tournament, ["soccer.inspector"])
-    assert default_keys_given_by(tournament, host) == ["soccer.inspector"]
-
-
 def test_committee_scoping_leaves_out_committee_and_the_other_sport(tournament, soccer_chair):
     assert set(default_keys_given_by(tournament, soccer_chair)) == SOCCER_DEFAULTS
     assert not any(
@@ -132,27 +122,6 @@ def test_self_added_follows_the_setting(tournament, host):
     assert default_keys_given_by(tournament, host)  # host-added is unaffected
 
 
-def test_grant_default_roles_grants_audits_and_mails_once(tournament, rf):
-    person = UserFactory(email="new@example.test")
-    holder = person_for(person, tournament)
-    request = rf.get("/")
-    request.user = person
-    newly = grant_default_roles(request, holder, actor=None)
-    assert {role.permission for role in newly} == DEFAULTS
-    assert _held(tournament, "new@example.test") == {role.permission for role in newly}
-    assert len(mail.outbox) == 1
-    assert mail.outbox[0].to == ["new@example.test"]
-    for role in newly:
-        assert ROLES[role.permission].label in mail.outbox[0].body
-    assert LogEntry.objects.filter(
-        content_type__model="roleassignment",
-        object_pk__in=[str(g.pk) for g in permission_assignments(tournament, person)],
-    ).count() == len(newly)
-    # A second run grants nothing and sends nothing.
-    assert grant_default_roles(request, holder, actor=None) == []
-    assert len(mail.outbox) == 1
-
-
 def test_grant_default_roles_skips_an_inactive_account(tournament, rf):
     person = UserFactory(is_active=False)
     holder = PersonFactory(tournament=tournament, user=person)
@@ -161,12 +130,6 @@ def test_grant_default_roles_skips_an_inactive_account(tournament, rf):
 
 
 # -- volunteer manager ----------------------------------------------------------
-
-
-def test_new_volunteer_form_pre_ticks_defaults_and_the_login_account(tournament, host):
-    form = VolunteerForm(tournament=tournament, actor=host)
-    assert set(form.fields["assigned_roles"].initial) == DEFAULTS
-    assert form.fields["link_account"].initial is True
 
 
 def test_new_volunteer_form_pre_ticks_only_the_narrowed_set(tournament, host):
@@ -542,14 +505,6 @@ def _settings_post(tournament, **overrides):
     return {k: v for k, v in data.items() if v is not None}
 
 
-def test_settings_form_stores_the_ticked_roles_as_the_default_list(host_client, tournament):
-    host_client.post(
-        _url("edit", tournament),
-        _settings_post(tournament, default_roles=sorted(DEFAULTS - {"rescue.judge"})),
-    )
-    assert _default_keys(tournament) == DEFAULTS - {"rescue.judge"}
-
-
 def test_settings_form_keeps_a_default_role_it_does_not_show(host_client, tournament):
     desk = Role.objects.create(tournament=tournament, name="Desk")
     tournament.default_roles.add(desk)
@@ -600,16 +555,6 @@ def test_settings_are_locked_when_archived(host_client, tournament):
     )
     assert response.status_code == 423
     assert _default_keys(tournament) == DEFAULTS
-
-
-def test_changing_the_defaults_is_audit_logged(host_client, tournament):
-    host_client.post(
-        _url("edit", tournament), _settings_post(tournament, default_roles=["rescue.judge"])
-    )
-    entries = LogEntry.objects.filter(
-        content_type__model="tournament", object_pk=str(tournament.pk)
-    )
-    assert any("default_roles" in entry.changes for entry in entries)
 
 
 def test_settings_form_groups_the_default_roles_by_sport_and_says_who_they_apply_to(

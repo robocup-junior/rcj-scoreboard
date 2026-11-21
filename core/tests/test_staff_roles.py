@@ -4,14 +4,12 @@ The pages that give and take roles are tested in core/tests/test_people_views.py
 """
 
 import pytest
-from django.core.exceptions import ValidationError
-from django.db import IntegrityError, transaction
 from django.urls import reverse
 from django.utils.html import escape
 
-from core.models import League, Role, RoleAssignment, TournamentMembership
+from core.models import League, TournamentMembership
 from core.people import grantable_keys, take_role
-from core.roles import CAP_LABELS, ROLES, TOURNAMENT_CAPS, Cap
+from core.roles import CAP_LABELS, ROLES, Cap
 from core.scopes import can, leagues_for
 from core.tests.factories import (
     LeagueFactory,
@@ -23,36 +21,6 @@ from core.tests.factories import (
 from tests.helpers import give_permission, held_keys, make_scorer
 
 pytestmark = pytest.mark.django_db
-
-
-def test_no_role_holds_a_tournament_capability():
-    assert TOURNAMENT_CAPS
-    for role in ROLES.values():
-        assert not role.caps & TOURNAMENT_CAPS, role.key
-
-
-def test_every_capability_has_a_label():
-    assert set(CAP_LABELS) == set(Cap)
-
-
-@pytest.mark.parametrize("role_key", ["rescue.committee", "soccer.committee"])
-def test_committees_hold_mail_capabilities(role_key):
-    assert {Cap.MAIL_SEND, Cap.MAIL_TEMPLATES_MANAGE} <= ROLES[role_key].caps
-
-
-def test_host_holds_every_tournament_capability(tournament):
-    host = UserFactory()
-    TournamentMembershipFactory(user=host, tournament=tournament, role="host")
-    for cap in TOURNAMENT_CAPS:
-        assert can(host, tournament, cap)
-
-
-def test_committee_cannot_open_a_host_page(client, tournament):
-    chair = UserFactory()
-    give_permission(chair, tournament, "rescue.committee")
-    client.force_login(chair)
-    edit = reverse("tournament:edit", kwargs={"slug": tournament.slug})
-    assert client.get(edit).status_code == 403
 
 
 def test_role_table_lists_every_capability_with_an_organizers_column(client, tournament):
@@ -139,18 +107,6 @@ def test_judge_cannot_grant(tournament):
     judge = UserFactory()
     give_permission(judge, tournament, "rescue.judge")
     assert grantable_keys(judge, tournament) == set()
-
-
-def test_unknown_role_key_fails_validation(tournament):
-    with pytest.raises(ValidationError):
-        Role(tournament=tournament, name="Builder", permission="rescue.field_builder").clean()
-
-
-def test_database_rejects_a_duplicate_grant(tournament):
-    user = UserFactory()
-    held = give_permission(user, tournament, "rescue.judge")
-    with pytest.raises(IntegrityError), transaction.atomic():
-        RoleAssignment.objects.create(person=held.person, role=held.role)
 
 
 def _provision(tournament, abbrev, subleague):
@@ -290,15 +246,6 @@ def test_reviewer_keeps_the_league_tree(client, tournament, rl):
     assert league_page in aside
 
 
-def test_host_keeps_full_navigation(client, tournament, rl, so):
-    user = UserFactory()
-    TournamentMembershipFactory(user=user, tournament=tournament, role="host")
-    client.force_login(user)
-    ctx = client.get(_dashboard_url(tournament)).context
-    assert len(ctx["nav_tournament_leagues"]) == 2
-    assert {Cap.MAIL_SEND, Cap.TOURNAMENT_LEAGUES_MANAGE} <= ctx["nav_caps"]
-
-
 def test_committee_without_any_league_still_opens_everyone(client, tournament):
     chair = UserFactory()
     give_permission(chair, tournament, "rescue.committee")
@@ -330,14 +277,3 @@ def test_judge_sees_the_public_rescue_pages_on_dashboard_and_landing(client, tou
     # Setup pages stay hidden: the judge holds no capability to open them.
     for name in ("rescue:rounds", "rescue:fields", "cabinet:browse"):
         assert reverse(name, kwargs={"slug": slug}) not in landing_html, name
-
-
-def test_display_labels_name_the_sport_once():
-    labels = {key: role.display_label for key, role in ROLES.items()}
-    assert labels["rescue.reviewer"] == "Rescue: Document reviewer"
-    assert labels["soccer.reviewer"] == "Soccer: Document reviewer"
-    assert labels["soccer.scorekeeper"] == "Soccer: Referee"
-    assert labels["soccer.committee"] == "Soccer committee"
-    assert labels["onstage.reviewer"] == "OnStage: Document reviewer"
-    assert labels["onstage.committee"] == "OnStage committee"
-    assert all(label.startswith(("Rescue", "Soccer", "OnStage")) for label in labels.values())

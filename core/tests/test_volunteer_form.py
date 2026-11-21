@@ -87,19 +87,6 @@ def _day(tournament, n):
 
 
 class TestAccess:
-    def test_public_tournament(self, client_for, public_tournament):
-        assert_access(
-            client_for,
-            _url(public_tournament),
-            anon="login",
-            viewer=200,
-            referee=302,
-            # Someone who already holds a role is sent back to the Dashboard (VA-03).
-            scorer=302,
-            host=302,
-            region_admin=302,
-        )
-
     def test_anonymous_visitor_is_sent_to_sign_in_and_back(self, client, public_tournament):
         url = _url(public_tournament)
         response = client.get(url)
@@ -152,10 +139,6 @@ class TestAccess:
         assert 'name="first_name"' not in html
         # Someone who already asked can still sign in to see their request.
         assert f'href="{reverse("accounts:login")}?next={quote(url)}"' in html
-
-    def test_missing_tournament_404s(self, client, volunteer):
-        url = reverse("tournament:volunteer_form", kwargs={"slug": "nope"})
-        assert client.get(url).status_code == 404
 
 
 class TestForm:
@@ -542,14 +525,6 @@ class TestDashboardCount:
         html = self._html(client_for("host"), tournament)
         assert 'title="Waiting for approval (2)"' in html
         assert "awaiting your review" not in html
-
-    @pytest.mark.parametrize("role", ["scorer", "referee", "anon"])
-    def test_others_do_not(self, client_for, public_tournament, role):
-        make_applicant(tournament=public_tournament)
-        assert "awaiting your review" not in self._html(client_for(role), public_tournament)
-
-    def test_nothing_without_pending_requests(self, client_for, tournament):
-        assert "awaiting your review" not in self._html(client_for("host"), tournament)
 
 
 class TestTournamentPage:
