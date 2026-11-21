@@ -73,7 +73,7 @@
       <th scope="col" rowspan="2" class="text-center">Organizers</th>
     </tr>
     <tr>
-      {% for group in role_groups %}{% for role in group.roles %}<th scope="col" class="text-center" title="{{ role.summary }}">{{ role.display_label }}</th>{% endfor %}{% endfor %}
+      {% for group in role_groups %}{% for role in group.roles %}<th scope="col" class="text-center" title="{{ role.summary }}">{{ role.name }}</th>{% endfor %}{% endfor %}
     </tr>
   </thead>
   <tbody>

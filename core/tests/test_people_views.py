@@ -3,6 +3,7 @@ from urllib.parse import quote
 
 import pytest
 from django.contrib.auth import get_user_model
+from django.core import mail
 from django.db import IntegrityError
 from django.test import Client
 from django.urls import reverse
@@ -344,6 +345,54 @@ def test_a_committee_cannot_import_over_an_existing_email(client, tournament, vo
     assert boss.email == "boss@example.org"
 
 
+def test_the_import_refuses_an_email_move_by_whoever_cannot_give_the_roles(tournament, host):
+    """The confirm's own check (Ruling AA), whoever reaches it: the page itself is organizers'."""
+    from django.core.exceptions import ValidationError
+    from django.test import RequestFactory
+
+    from core.views.people import PeopleImportConfirmView
+
+    boss = _organizer_role_holder(tournament, "boss@example.org", "rescue.committee")
+    chair = UserFactory()
+    give_permission(chair, tournament, "rescue.committee")
+    view = PeopleImportConfirmView()
+    view.request = RequestFactory().post("/")
+    view.kwargs = {"slug": tournament.slug}
+
+    view.request.user = chair
+    with pytest.raises(ValidationError, match="only an organizer"):
+        view.check_email_move(boss, "mine@example.org")
+    view.check_email_move(boss, "BOSS@example.org")  # the same address: no move
+    view.check_email_move(boss, "")  # a blank cell leaves it alone
+    view.request.user = host
+    view.check_email_move(boss, "mine@example.org")
+
+
+def test_a_member_of_two_committees_adds_to_the_sport_shown(client, tournament, vocabulary):
+    chair = UserFactory()
+    give_permission(chair, tournament, "rescue.committee")
+    give_permission(chair, tournament, "soccer.committee")
+    client.force_login(chair)
+
+    page = client.get(_url("people", tournament), {"sport": "soccer"})
+    create = page.context["create_url"]
+    assert create == f"{_url('person_create', tournament)}?sport=soccer"
+    response = client.post(
+        create,
+        {
+            "first_name": "Sam",
+            "last_name": "Keeper",
+            "email": "sam@example.org",
+            "assigned_roles": ["soccer.scorekeeper"],
+            "link_account": "on",
+        },
+    )
+    assert response.status_code == 302
+    assert response["Location"] == f"{_url('people', tournament)}?sport=soccer"
+    sam = Person.objects.get(tournament=tournament, email="sam@example.org")
+    assert sam.discipline_list == ["soccer"]
+
+
 def test_the_grid_mails_a_new_referee_role_once(host_client, tournament, mailoutbox):
     role = referee_role(tournament)
     person = PersonFactory(tournament=tournament, email="ada@example.org", league_type="soccer")
@@ -490,11 +539,16 @@ def test_a_committee_sees_names_but_no_organizer_only_links(client, tournament):
 
 def test_a_save_from_a_sports_page_returns_to_it(host_client, tournament):
     volunteer = PersonFactory(tournament=tournament, league_type="rescue")
-    response = host_client.post(
-        f"{_url('people_inline_assign', tournament)}?sport=rescue",
-        {"row": [volunteer.pk], f"row_type_{volunteer.pk}": "rescue", "query": "q=ada"},
-    )
+    url = f"{_url('people_inline_assign', tournament)}?sport=rescue"
+    data = {"row": [volunteer.pk], f"row_type_{volunteer.pk}": "rescue", "query": "q=ada"}
+    page = host_client.get(_sport_url("rescue", tournament)).content.decode()
+    assert '<input type="hidden" name="page" value="tool">' in page
+
+    response = host_client.post(url, {**data, "page": "tool"})
     assert response["Location"] == f"{_sport_url('rescue', tournament)}?q=ada"
+    # From Everyone with ?sport=rescue, back to Everyone with it.
+    response = host_client.post(url, data)
+    assert response["Location"] == f"{_url('people', tournament)}?sport=rescue&q=ada"
 
 
 def test_the_statistics_cover_the_whole_tournament_whatever_the_filter(
@@ -524,7 +578,7 @@ def test_the_statistics_cover_the_whole_tournament_whatever_the_filter(
         for role in group["roles"]
     }
     assert counts[("Built-in roles", "Rescue judge")] == 1, "built-in roles count too"
-    assert counts[("Built-in roles", "Scorekeeper")] == 0
+    assert counts[("Built-in roles", "Soccer: Scorekeeper")] == 0
     assert {key: n for key, n in counts.items() if key[0] != "Built-in roles"} == {
         ("RES · Rescue", "Maze Judge"): 2,
         ("SOC · Soccer", "Timekeeper"): 0,
@@ -1119,9 +1173,10 @@ def test_the_statistics_count_built_in_roles_too(host_client, tour, vocabulary):
     }
     builtin = next(g for g in ctx["stats_groups"] if g["label"] == "Built-in roles")
     counts = {role["name"]: role["volunteer_count"] for role in builtin["roles"]}
+    # Built-in roles go by the name they have here (core.people.role_names).
     assert counts["Rescue judge"] == 1
-    assert counts["Scorekeeper"] == 1
-    assert counts["Robot inspector"] == 0
+    assert counts["Soccer: Scorekeeper"] == 1
+    assert counts["Rescue: Robot inspector"] == counts["Soccer: Robot inspector"] == 0
 
 
 def _role_counts(groups) -> dict:
@@ -1610,6 +1665,8 @@ def test_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
     permission_role(tournament, "rescue.judge")
     url = _url("role_edit", tournament, pk=scorekeeper.pk)
     assert f'href="{url}"' in host_client.get(_url("roles", tournament)).content.decode()
+    # An organizer's form offers the name and position only, never what it carries.
+    assert set(host_client.get(url).context["form"].fields) == {"name", "position"}
 
     response = host_client.post(
         url,
@@ -1619,6 +1676,16 @@ def test_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
     scorekeeper.refresh_from_db()
     assert (scorekeeper.name, scorekeeper.position) == ("Score desk", 3)
     assert (scorekeeper.permission, scorekeeper.is_referee) == ("soccer.scorekeeper", False)
+
+    # The new name is the role's name everywhere: Everyone, its filter, the Roles table, mail.
+    person = PersonFactory(tournament=tournament, email="ada@example.org", league_type="soccer")
+    everyone = host_client.get(_url("people", tournament))
+    assert ("soccer.scorekeeper", "Score desk") in everyone.context["role_pick"]
+    assert ">Score desk</span>" in everyone.content.decode()
+    assert ">Score desk</th>" in host_client.get(_url("roles", tournament)).content.decode()
+    mail.outbox.clear()
+    _grid_save(host_client, tournament, person, ["soccer.scorekeeper"], shown=[])
+    assert [m.subject for m in mail.outbox] == [f"You are now Score desk at {tournament.name}"]
 
     for taken in ("Rescue judge", "RESCUE JUDGE", "Referee"):
         response = host_client.post(url, {"name": taken, "position": 0})

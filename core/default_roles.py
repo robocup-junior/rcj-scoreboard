@@ -234,10 +234,8 @@ def grant_default_roles(
             request,
             recipient,
             tournament,
-            [
-                ROLES[role.permission].label if role.permission in ROLES else role.label
-                for role in mailed
-            ],
+            # A role's own name: organizers may have renamed a built-in one.
+            [role.label for role in mailed],
             automatic=granted_by is None,
         )
     return newly

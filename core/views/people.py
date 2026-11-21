@@ -72,6 +72,7 @@ from core.people import (
     merge_into_builtin,
     notify_grant,
     refused_message,
+    role_names,
     role_options,
     sport_options,
     without_roles,
@@ -104,12 +105,15 @@ def _session_key_for(tournament) -> str:
 
 
 def _notify(request, granted) -> None:
-    """Mail each ``(volunteer, newly granted staff keys and referee role labels)`` pair once:
-    their account, or their e-mail before they have one."""
+    """Mail each ``(person, newly granted permission keys and referee role labels)`` pair once:
+    their account, or their e-mail before they have one. A built-in role goes by the name it has
+    in the tournament (``core.people.role_names``)."""
+    names = None
     for volunteer, keys in granted:
         recipient = volunteer.user if volunteer.user_id is not None else volunteer
         if keys and recipient.email:
-            labels = [ROLES[key].label if key in ROLES else key for key in keys]
+            names = names or role_names(volunteer.tournament)
+            labels = [names.get(key, key) for key in keys]
             notify_grant(request, recipient, volunteer.tournament, labels)
 
 
@@ -169,8 +173,10 @@ class _PeopleAccessMixin(CapabilityRequiredMixin):
 
     @cached_property
     def list_url(self) -> str:
-        if self.sport in SPORT_LIST_URLS:
-            return self.url(SPORT_LIST_URLS[self.sport])
+        """Where this page's people are listed: a sport's tool page for that page, else
+        Everyone (with the page's sport)."""
+        if self.fixed_sport:
+            return self.url(SPORT_LIST_URLS[self.fixed_sport])
         url = self.url("tournament:people")
         return f"{url}?sport={self.sport}" if self.sport else url
 
@@ -329,8 +335,10 @@ class PeopleListView(_PeopleAccessMixin, ListView):
         ctx["sport"] = self.sport
         ctx["sport_label"] = League.Type(self.sport).label if self.sport else ""
         ctx["list_url"] = self.list_url
+        ctx["on_tool_page"] = bool(self.fixed_sport)
+        # The sport rides along: a member of two sports' committees adds to the one shown.
         ctx["create_url"] = self.url("tournament:person_create") + (
-            f"?sport={self.sport}" if self.sport and self.is_host else ""
+            f"?sport={self.sport}" if self.sport else ""
         )
         ctx["assign_url"] = self.url("tournament:people_inline_assign") + (
             f"?sport={self.sport}" if self.sport else ""
@@ -690,7 +698,11 @@ class PeopleInlineAssignView(_PeopleAccessMixin, View):
         if status == 403:
             raise PermissionDenied(message)
         (messages.success if ok else messages.error)(request, message)
-        back = self.list_url
+        # Back to the page that posted: a sport's tool page, or Everyone with its sport.
+        if request.POST.get("page") == "tool" and self.sport in SPORT_LIST_URLS:
+            back = self.url(SPORT_LIST_URLS[self.sport])
+        else:
+            back = self.list_url
         query = request.POST.get("query", "")
         if query:
             back += f"{'&' if '?' in back else '?'}{query}"
@@ -1289,15 +1301,24 @@ class RolesView(_PeopleManagerMixin, TemplateView):
             "league"
         )
         ctx["volunteer_events"] = self.tournament.volunteer_events.all()
+        names = role_names(self.tournament)
         role_groups = [
-            {"sport": sport.label, "roles": [r for r in ROLES.values() if r.sport == sport]}
+            {
+                "sport": sport.label,
+                # By the name each has here (organizers may rename them above).
+                "roles": [
+                    {"name": names[r.key], "summary": r.summary, "caps": r.caps}
+                    for r in ROLES.values()
+                    if r.sport == sport
+                ],
+            }
             for sport in SPORTS_ORDERED
         ]
         ctx["role_groups"] = role_groups
         ctx["capability_rows"] = [
             {
                 "label": CAP_LABELS[cap],
-                "cells": [cap in role.caps for group in role_groups for role in group["roles"]],
+                "cells": [cap in role["caps"] for group in role_groups for role in group["roles"]],
             }
             for cap in Cap
         ]
@@ -1384,7 +1405,7 @@ class RoleUpdateView(_RoleEditGate, _SetupFormMixin, UpdateView):
         _notify(self.request, granted)
         messages.success(
             self.request,
-            f"{label} replaced by {ROLES[key].label}; "
+            f"{label} replaced by {role_names(self.tournament)[key]}; "
             f"{len(granted)} volunteer(s) holding it now hold the built-in role.",
         )
         return redirect(self.get_success_url())
@@ -1402,7 +1423,7 @@ class RoleUpdateView(_RoleEditGate, _SetupFormMixin, UpdateView):
             who = f"held by {len(holders)} volunteer{'s' if len(holders) != 1 else ''} ({names})"
         else:
             who = "held by nobody"
-        built_in = ROLES[key].label
+        built_in = role_names(self.tournament)[key]
         return {
             "replaces": f"the custom role {role.label}, {who}. The role is deleted with its assignments.",
             "by": (

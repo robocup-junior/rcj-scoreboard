@@ -14,7 +14,6 @@ from core.mixins import RoleRequiredMixin, archived_response
 from core.models import User
 from core.nav import safe_next_url
 from core.people import give_role, held_permissions, notify_grant, permission_role, take_role
-from core.roles import ROLES
 from core.volunteer_peers import can_take_back, may_manage_peers, viewer_columns
 
 
@@ -103,6 +102,7 @@ class VolunteerPeerRolesView(_PeerRolesGate, View):
         for key in sorted(removed):
             take_role(holder, grants[key].role)
         if newly:
-            notify_grant(request, person, tournament, [ROLES[k].label for k in newly])
+            labels = [permission_role(tournament, k).label for k in newly]
+            notify_grant(request, person, tournament, labels)
         message = f"Roles updated for {person.email}." if (added or removed) else ""
         return self._answer(request, message)

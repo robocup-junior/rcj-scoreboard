@@ -32,8 +32,8 @@ from core.people import (
     LINKED_ELSEWHERE,
     held_permissions,
     refused_message,
+    role_names,
 )
-from core.roles import ROLES
 
 # Documented order for the header row shown on the upload page.
 COLUMN_ORDER = (
@@ -93,6 +93,8 @@ class _Catalog:
     def __init__(self, tournament, emails=(), grantable=None):
         # Staff role keys the importing user may grant; None: no limit (parser tests).
         self.grantable = grantable
+        # What each built-in role is called here, for the refusals.
+        self.role_names = role_names(tournament)
         self.events: dict[str, object] = {}
         for event in tournament.volunteer_events.all():
             _put(self.events, f"{event.name} ({event.year})", event.pk)
@@ -364,7 +366,7 @@ def _check_staff_account(row: ParsedRow, catalog: _Catalog) -> None:
     email = row.data["email"]
     refused = set(staff_keys) - catalog.grantable if catalog.grantable is not None else set()
     if refused:
-        problem = refused_message(ROLES[key].label for key in refused)
+        problem = refused_message(catalog.role_names[key] for key in refused)
     elif not email:
         problem = "Staff roles are given to a sign-in account, which needs an email address."
     else:

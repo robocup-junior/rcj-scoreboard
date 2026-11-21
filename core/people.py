@@ -600,10 +600,24 @@ def league_label(league) -> str:
     return f"{league.abbrev} · {league.name}"
 
 
+def role_names(tournament) -> dict[str, str]:
+    """``{permission key: name}``: what each built-in role is called here, the stored name of the
+    role carrying it (organizers may rename it on the Roles page), else its ``display_label``."""
+    names = {key: preset.display_label for key, preset in ROLES.items()}
+    names.update(
+        Role.objects.filter(tournament=tournament, permission__in=list(ROLES)).values_list(
+            "permission", "name"
+        )
+    )
+    return names
+
+
 def role_options(tournament) -> list[RoleOption]:
-    """The built-in roles, then the tournament's custom roles in their order."""
+    """The built-in roles (by the name they have here), then the tournament's custom roles in
+    their order."""
+    names = role_names(tournament)
     return [
-        *(RoleOption(r.key, r.label, r.label) for r in ROLES.values()),
+        *(RoleOption(key, names[key], names[key]) for key in ROLES),
         *(
             RoleOption(str(r.pk), r.label, r.name, league=r.league, sport=r.sport)
             for r in tournament.roles.filter(permission="").select_related("league")
@@ -751,11 +765,7 @@ def assign_roles(person, tokens, *, by, shown=None) -> list[str]:
     if changes:
         allowed = set(assignable_roles(by, tournament).values_list("pk", flat=True))
         if refused := [role for role in changes if role.pk not in allowed]:
-            raise ValidationError(
-                refused_message(
-                    ROLES[r.permission].label if r.permission else r.label for r in refused
-                )
-            )
+            raise ValidationError(refused_message(r.label for r in refused))
     referee_labels = [
         role.label for role in add_custom if give_role(person, role, by=by)[1] and role.is_referee
     ]

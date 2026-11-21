@@ -26,6 +26,7 @@ from core.people import (
     group_options,
     league_label,
     may_edit_roles,
+    role_names,
     set_account,
 )
 from core.roles import ROLES
@@ -83,9 +84,10 @@ class VolunteerRoleForm(_TournamentPinnedForm):
             for name in ("league", "sport", "merge_into"):
                 del self.fields[name]
             return
+        names = role_names(tournament)
         self.fields["merge_into"].choices = [
             ("", "No, keep it a custom role"),
-            *((role.key, role.label) for role in ROLES.values()),
+            *((key, names[key]) for key in ROLES),
         ]
         self.fields["sport"].choices = _sport_choices()
         league_field = self.fields["league"]

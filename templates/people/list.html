@@ -42,6 +42,7 @@
 <form method="post" action="{{ assign_url }}">
 {% csrf_token %}
 <input type="hidden" name="query" value="{{ request.META.QUERY_STRING }}">
+{% if on_tool_page %}<input type="hidden" name="page" value="tool">{% endif %}
 {% if layout == "grid" %}
   {% include "people/_grid.html" %}
 {% else %}
