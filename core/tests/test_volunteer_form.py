@@ -513,7 +513,7 @@ def _referee_list(tournament):
 class TestApprovalExplainsRoles:
     def test_an_empty_list_says_hosts_can_add_referees_themselves(self, client_for, tournament):
         html = client_for("host").get(_referee_list(tournament)).content.decode()
-        assert "Add one yourself" in html and "approve the requests" in html
+        assert "Add one yourself" in html and "share a join link" in html
 
 
 class TestHomeShowsPendingRequest:

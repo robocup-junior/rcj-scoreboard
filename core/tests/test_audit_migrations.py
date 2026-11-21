@@ -80,9 +80,6 @@ EXEMPT_DATA_MIGRATIONS = {
         "teams_only, so every event reaches whom it reached"
     ),
     "soccer/migrations/0040_robotphoto_slots.py": "the photo's day derived from its upload time",
-    "core/migrations/0080_role_sport_backfill.py": (
-        "a league role's new sport column copied from its league's type"
-    ),
     # Models auditlog does not watch.
     "core/migrations/0038_notifications.py": "OutboundEmail is unaudited; copies sport and name",
     "core/migrations/0044_outboundemail_types.py": "OutboundEmail is unaudited",
