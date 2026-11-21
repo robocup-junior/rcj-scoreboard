@@ -49,10 +49,13 @@
 
   {% endif %}
 
-  {% if nav_is_host %}
-    <a class="side-item{% if nav_section_key == 'volunteers' %} active{% endif %}" href="{% url 'tournament:volunteer_list' slug=tournament.slug %}">
-      <span class="icon">☺</span><span>Volunteers</span>
+  {% if nav_people %}
+    <a class="side-item{% if nav_section_key == 'people' %} active{% endif %}" href="{{ nav_people.0.url }}">
+      <span class="icon">☺</span><span>People</span>
     </a>
+    {% for item in nav_people %}
+      <a class="side-item nested{% if item.active %} active{% endif %}" href="{{ item.url }}"><span>{{ item.label }}</span>{% if item.badge %}<span class="side-badge" title="Waiting for approval ({{ item.badge }})">{{ item.badge }}</span>{% endif %}</a>
+    {% endfor %}
   {% endif %}
   {% if "mail.send" in nav_caps %}
     <a class="side-item{% if nav_section_key == 'mail' %} active{% endif %}" href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}">
@@ -69,11 +72,6 @@
   {% if "tournament.activity.view" in nav_caps %}
     <a class="side-item{% if nav_section_key == 'activity' %} active{% endif %}" href="{% url 'tournament:activity' slug=tournament.slug %}">
       <span class="icon">☰</span><span>Activity</span>
-    </a>
-  {% endif %}
-  {% if "staff.grant" in nav_caps %}
-    <a class="side-item{% if nav_section_key == 'staff' %} active{% endif %}" href="{% url 'tournament:staff_roles' slug=tournament.slug %}">
-      <span class="icon">⚿</span><span>Volunteer Accounts</span>{% if nav_request_count %}<span class="side-badge" title="Waiting for approval ({{ nav_request_count }})">{{ nav_request_count }}</span>{% endif %}
     </a>
   {% endif %}
   {% if nav_is_host %}

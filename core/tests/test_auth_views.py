@@ -329,7 +329,7 @@ def test_staff_adding_a_person_still_mails_when_the_ceiling_is_spent(host_client
     mail.outbox.clear()
     volunteer = PersonFactory(tournament=tournament, email="added@example.test")
     response = host_client.post(
-        reverse("tournament:volunteer_inline_assign", kwargs={"slug": tournament.slug}),
+        reverse("tournament:people_inline_assign", kwargs={"slug": tournament.slug}),
         {
             "row": [volunteer.pk],
             f"row_roles_{volunteer.pk}": ["rescue.judge"],

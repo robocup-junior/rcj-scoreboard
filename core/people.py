@@ -438,7 +438,7 @@ def may_edit_roles(user, tournament) -> bool:
 
 def refused_message(labels) -> str:
     return (
-        f"You cannot give or take away {', '.join(sorted(labels))}: Volunteer Accounts shows "
+        f"You cannot give or take away {', '.join(sorted(labels))}: People shows "
         "the roles you can grant."
     )
 

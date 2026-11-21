@@ -52,7 +52,7 @@ _APPS = ("core", "soccer", "rescue", "inspection")
 #: helper it calls). Reviewed by hand against the sweep; the test checks the name still exists.
 WRITERS: dict[str, str] = {
     "core.User": "accounts:verify",  # first sign-in by e-mail link creates the account
-    "core.TournamentMembership": "tournament:staff_roles",
+    "core.TournamentMembership": "tournament:people_accounts",
     "core.StageRound": "tournament:stage_next_round",
     "core.TodoDismissal": "tournament:todo_dismiss",
     "core.PlaceOverride": "soccer:place_override",
@@ -69,7 +69,7 @@ WRITERS: dict[str, str] = {
     "core.ContactKind": "tournament:contact_kinds",
     "core.FieldType": "tournament:field_types",
     "core.TeamEvent": "tournament:team_event_create",
-    "core.PendingToast": "tournament:volunteer_request_decide",  # tells the requester the outcome
+    "core.PendingToast": "tournament:application_decide",  # tells the requester the outcome
     "core.UserPreference": "tournament:referee_list",  # list filters are saved by core.saved_filters._save
     "soccer.AwardScore": "soccer:ranking_overall",
     "soccer.SoccerStageConfig": "tournament:stage_create",

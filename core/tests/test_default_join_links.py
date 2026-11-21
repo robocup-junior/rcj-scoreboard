@@ -34,7 +34,7 @@ def host(client, tournament):
 
 
 def _page(tournament):
-    return reverse("tournament:staff_roles", kwargs={"slug": tournament.slug})
+    return reverse("tournament:people_accounts", kwargs={"slug": tournament.slug})
 
 
 def test_first_visit_creates_one_link_per_discipline_with_a_league(client, tournament, host):

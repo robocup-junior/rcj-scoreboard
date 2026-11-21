@@ -19,7 +19,7 @@ def committee(client, tournament, sport):
 
 def save(client, tournament, sport, volunteer, target):
     return client.post(
-        reverse("tournament:volunteer_inline_assign", kwargs={"slug": tournament.slug})
+        reverse("tournament:people_inline_assign", kwargs={"slug": tournament.slug})
         + f"?sport={sport}",
         {
             "row": [volunteer.pk],
@@ -46,7 +46,7 @@ def test_secondary_committee_can_save_roles_from_the_rendered_page(
     )
     committee(client, tournament, secondary)
     response = client.get(
-        reverse(f"{secondary}:volunteers", kwargs={"slug": tournament.slug}), {"view": layout}
+        reverse(f"{secondary}:people", kwargs={"slug": tournament.slug}), {"view": layout}
     )
     assert response.status_code == 200
     assert volunteer in response.context["volunteers"]

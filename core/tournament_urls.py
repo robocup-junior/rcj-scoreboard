@@ -166,11 +166,6 @@ referee_patterns = [
     ),
     path("join-links/", join.JoinLinkActionView.as_view(), name="join_link_create"),
     path("join-links/<int:pk>/", join.JoinLinkActionView.as_view(), name="join_link_action"),
-    path(
-        "requests/<int:pk>/",
-        volunteer_request.VolunteerRequestDecideView.as_view(),
-        name="volunteer_request_decide",
-    ),
     path("import/", referee_import.RefereeImportUploadView.as_view(), name="referee_import"),
     path(
         "import/template.csv",
@@ -208,57 +203,72 @@ referee_patterns = [
     ),
 ]
 
-volunteer_patterns = [
-    path("", volunteer.VolunteerListView.as_view(), name="volunteer_list"),
-    path("new/", volunteer.VolunteerCreateView.as_view(), name="volunteer_create"),
-    path("<int:pk>/edit/", volunteer.VolunteerUpdateView.as_view(), name="volunteer_edit"),
-    path("<int:pk>/delete/", volunteer.VolunteerDeleteView.as_view(), name="volunteer_delete"),
-    path("import/", volunteer.VolunteerImportUploadView.as_view(), name="volunteer_import"),
+# The People area. Tasks 4.2-4.4 put new views behind these names; ``applications*`` and
+# ``join_links`` open the account page (``people_accounts``) until then.
+people_patterns = [
+    path("", volunteer.VolunteerListView.as_view(), name="people"),
+    path("new/", volunteer.VolunteerCreateView.as_view(), name="person_create"),
+    path("<int:pk>/edit/", volunteer.VolunteerUpdateView.as_view(), name="person_edit"),
+    path("<int:pk>/delete/", volunteer.VolunteerDeleteView.as_view(), name="person_delete"),
+    path("import/", volunteer.VolunteerImportUploadView.as_view(), name="people_import"),
     path(
         "import/confirm/",
         volunteer.VolunteerImportConfirmView.as_view(),
-        name="volunteer_import_confirm",
-    ),
-    path("setup/", volunteer.VolunteerSetupView.as_view(), name="volunteer_setup"),
-    path(
-        "assign/inline/",
-        volunteer.VolunteerInlineAssignView.as_view(),
-        name="volunteer_inline_assign",
+        name="people_import_confirm",
     ),
     path(
         "import/template.csv",
         volunteer.VolunteerImportTemplateView.as_view(),
-        name="volunteer_import_template",
+        name="people_import_template",
     ),
     path(
-        "setup/roles/new/",
-        volunteer.VolunteerRoleCreateView.as_view(),
-        name="volunteer_role_create",
+        "assign/inline/",
+        volunteer.VolunteerInlineAssignView.as_view(),
+        name="people_inline_assign",
     ),
+    path("accounts/", staff.StaffRolesView.as_view(), name="people_accounts"),
     path(
-        "setup/roles/<int:pk>/edit/",
-        volunteer.VolunteerRoleUpdateView.as_view(),
-        name="volunteer_role_edit",
+        "peer-roles/",
+        volunteer_peers.VolunteerPeerRolesView.as_view(),
+        name="people_peer_roles",
     ),
+    path("roles/", volunteer.VolunteerSetupView.as_view(), name="roles"),
+    path("roles/new/", volunteer.VolunteerRoleCreateView.as_view(), name="role_create"),
+    path("roles/<int:pk>/edit/", volunteer.VolunteerRoleUpdateView.as_view(), name="role_edit"),
     path(
-        "setup/roles/<int:pk>/delete/",
+        "roles/<int:pk>/delete/",
         volunteer.VolunteerRoleDeleteView.as_view(),
-        name="volunteer_role_delete",
+        name="role_delete",
     ),
     path(
-        "setup/events/new/",
+        "past-tournaments/new/",
         volunteer.VolunteerEventCreateView.as_view(),
-        name="volunteer_event_create",
+        name="past_event_create",
     ),
     path(
-        "setup/events/<int:pk>/edit/",
+        "past-tournaments/<int:pk>/edit/",
         volunteer.VolunteerEventUpdateView.as_view(),
-        name="volunteer_event_edit",
+        name="past_event_edit",
     ),
     path(
-        "setup/events/<int:pk>/delete/",
+        "past-tournaments/<int:pk>/delete/",
         volunteer.VolunteerEventDeleteView.as_view(),
-        name="volunteer_event_delete",
+        name="past_event_delete",
+    ),
+    path("applications/", staff.StaffRolesView.as_view(), name="applications"),
+    path("applications/approved/", staff.StaffRolesView.as_view(), name="applications_approved"),
+    path("applications/declined/", staff.StaffRolesView.as_view(), name="applications_declined"),
+    path(
+        "applications/<int:pk>/decide/",
+        volunteer_request.VolunteerRequestDecideView.as_view(),
+        name="application_decide",
+    ),
+    path("join-links/", staff.StaffRolesView.as_view(), name="join_links"),
+    path("join-links/settings/", staff.JoinSettingsView.as_view(), name="join_link_settings"),
+    path(
+        "join-links/warning-done/",
+        staff.JoinWarningDoneView.as_view(),
+        name="join_warning_done",
     ),
 ]
 
@@ -418,19 +428,7 @@ urlpatterns = [
     path("teams/", team.TournamentTeamListView.as_view(), name="team_list_all"),
     path("fields/", include(tournament_field_patterns)),
     path("referees/", include(referee_patterns)),
-    path("staff/", staff.StaffRolesView.as_view(), name="staff_roles"),
-    path("staff/join-settings/", staff.JoinSettingsView.as_view(), name="join_settings"),
-    path(
-        "volunteers/roles/",
-        volunteer_peers.VolunteerPeerRolesView.as_view(),
-        name="volunteer_peer_roles",
-    ),
-    path(
-        "staff/join-warning-done/",
-        staff.JoinWarningDoneView.as_view(),
-        name="join_warning_done",
-    ),
-    path("volunteers/", include(volunteer_patterns)),
+    path("people/", include(people_patterns)),
     path("my-matches/", referee.MyMatchesView.as_view(), name="my_matches"),
     path(
         "my-matches/calendar/",

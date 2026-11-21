@@ -88,7 +88,7 @@ def test_following_rendered_join_form_preserves_discipline_through_approval(
         client.force_login(host)
         response = client.post(
             reverse(
-                "tournament:volunteer_request_decide",
+                "tournament:application_decide",
                 kwargs={"slug": tournament.slug, "pk": request.pk},
             ),
             {"action": "approve"},
@@ -152,7 +152,7 @@ def test_non_soccer_join_records_discipline_through_approval(client, discipline,
         assert (
             client.post(
                 reverse(
-                    "tournament:volunteer_request_decide",
+                    "tournament:application_decide",
                     kwargs={"slug": tournament.slug, "pk": request.pk},
                 ),
                 {"action": "approve"},
@@ -192,7 +192,7 @@ def test_renamed_seeded_onstage_link_remains_onstage(client):
     assert (
         client.post(
             reverse(
-                "tournament:volunteer_request_decide",
+                "tournament:application_decide",
                 kwargs={"slug": tournament.slug, "pk": request.pk},
             ),
             {"action": "approve"},

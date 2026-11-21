@@ -70,7 +70,7 @@ def test_the_old_addresses_redirect_into_the_wizard_steps(host_client, started):
         "setup_days": _url("calendar", started),
         "setup_venue": _url("field_list_all", started),
         "setup_plans": _url("stage_series", started),
-        "setup_people": _url("staff_roles", started),
+        "setup_people": _url("join_links", started),
         "setup_review": _url("dashboard", started) + "#todo",
     }
     for name, target in expected.items():

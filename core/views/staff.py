@@ -307,7 +307,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
             return self._revoke(request)
         if action == "set_roles":
             return self._set_roles(request)
-        return redirect(self.url("tournament:staff_roles"))
+        return redirect(self.url("tournament:people_accounts"))
 
     def _grant(self, request):
         tournament = self.tournament
@@ -364,7 +364,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         elif not make_host:
             names = _join([ROLES[k].label for k in role_keys])
             messages.info(request, f"{person.email} already is {names}.")
-        return redirect(self.url("tournament:staff_roles"))
+        return redirect(self.url("tournament:people_accounts"))
 
     def _revoke(self, request):
         tournament = self.tournament
@@ -386,10 +386,10 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                 raise PermissionDenied("Only organizers can remove organizers.")
             if membership.user_id == request.user.pk:
                 messages.error(request, "You cannot remove your own organizer permissions.")
-                return redirect(self.url("tournament:staff_roles"))
+                return redirect(self.url("tournament:people_accounts"))
             membership.delete()
         messages.success(request, "Permissions removed.")
-        return redirect(self.url("tournament:staff_roles"))
+        return redirect(self.url("tournament:people_accounts"))
 
     def _set_roles(self, request):
         """Advanced view: replace one person's staff roles with the checked set.
@@ -459,7 +459,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
             messages.error(request, message)
         elif message:
             messages.success(request, message)
-        return redirect(self.url("tournament:staff_roles"))
+        return redirect(self.url("tournament:people_accounts"))
 
 
 class JoinSettingsView(CapabilityRequiredMixin, View):
@@ -487,7 +487,7 @@ class JoinSettingsView(CapabilityRequiredMixin, View):
         except TournamentArchived as exc:
             return archived_response(request, exc.tournament)
         messages.success(request, "Saved how people join.")
-        return redirect(safe_next_url(request) or self.url("tournament:staff_roles"))
+        return redirect(safe_next_url(request) or self.url("tournament:join_links"))
 
 
 class JoinWarningDoneView(CapabilityRequiredMixin, View):
@@ -514,4 +514,4 @@ class JoinWarningDoneView(CapabilityRequiredMixin, View):
             messages.success(
                 request, "Marked as done. It comes back if the switches or links change."
             )
-        return redirect(safe_next_url(request) or self.url("tournament:staff_roles"))
+        return redirect(safe_next_url(request) or self.url("tournament:join_links"))

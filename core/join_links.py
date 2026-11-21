@@ -1,6 +1,6 @@
 """Default join links (P-V1): one "<Discipline> volunteers" link per discipline that has a league.
 
-Created on the first visit of the Volunteer Accounts step; afterwards every setting of a link
+Created on the first visit of the People step; afterwards every setting of a link
 (label, roles, auto-approve, on/off) is the host's to edit. The creation is idempotent by label,
 so a link the host turned off, edited or deleted-and-recreated by hand is never created again
 under the same label.

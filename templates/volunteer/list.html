@@ -4,11 +4,11 @@
 {% block tournament_actions %}
   {% if is_host %}
     <a class="btn btn-primary btn-sm"
-       href="{% url 'tournament:volunteer_create' slug=tournament.slug %}">New volunteer</a>
+       href="{% url 'tournament:person_create' slug=tournament.slug %}">New volunteer</a>
     <a class="btn btn-outline-secondary btn-sm ms-2"
-       href="{% url 'tournament:volunteer_import' slug=tournament.slug %}">Import CSV</a>
+       href="{% url 'tournament:people_import' slug=tournament.slug %}">Import CSV</a>
     <a class="btn btn-outline-secondary btn-sm ms-2"
-       href="{% url 'tournament:volunteer_setup' slug=tournament.slug %}">Setup</a>
+       href="{% url 'tournament:roles' slug=tournament.slug %}">Setup</a>
   {% endif %}
 {% endblock %}
 
@@ -146,9 +146,9 @@
           {% if is_host %}
             <span class="row-actions">
               <a class="btn btn-sm btn-outline-secondary"
-                 href="{% url_back_here 'tournament:volunteer_edit' slug=tournament.slug pk=volunteer.pk %}">Edit</a>
+                 href="{% url_back_here 'tournament:person_edit' slug=tournament.slug pk=volunteer.pk %}">Edit</a>
               <a class="btn btn-sm btn-outline-danger"
-                 href="{% url 'tournament:volunteer_delete' slug=tournament.slug pk=volunteer.pk %}">Delete</a>
+                 href="{% url 'tournament:person_delete' slug=tournament.slug pk=volunteer.pk %}">Delete</a>
             </span>
           {% endif %}
         </td>
@@ -170,12 +170,12 @@
 {% elif sport %}
   <p class="text-muted">
     No {{ sport_label }} volunteers yet. A volunteer shows here once their league is set to {{ sport_label }}{% if is_host %} on
-    <a href="{% url 'tournament:volunteer_list' slug=tournament.slug %}">the full list</a>{% endif %}.
+    <a href="{% url 'tournament:people' slug=tournament.slug %}">the full list</a>{% endif %}.
   </p>
 {% else %}
   <p class="text-muted">
     No volunteers yet.
-    <a href="{% url 'tournament:volunteer_create' slug=tournament.slug %}">Add one.</a>
+    <a href="{% url 'tournament:person_create' slug=tournament.slug %}">Add one.</a>
   </p>
 {% endif %}
 {% endblock %}

@@ -178,7 +178,7 @@ def test_editing_a_volunteer_does_not_pre_tick(tournament, host):
 
 
 def test_create_view_renders_the_default_roles_ticked(host_client, tournament):
-    html = host_client.get(_url("volunteer_create", tournament)).content.decode()
+    html = host_client.get(_url("person_create", tournament)).content.decode()
     assert html.count('name="assigned_roles"') >= len(ROLES)
     ticked = [
         line for line in html.splitlines() if 'name="assigned_roles"' in line and "checked" in line
@@ -189,7 +189,7 @@ def test_create_view_renders_the_default_roles_ticked(host_client, tournament):
 def test_untick_on_create_is_honoured_and_one_mail_lists_all_roles(host_client, tournament):
     keep = sorted(ALL - {"soccer.inspector"})
     response = host_client.post(
-        _url("volunteer_create", tournament),
+        _url("person_create", tournament),
         {
             "first_name": "Ada",
             "last_name": "Lovelace",
@@ -224,7 +224,7 @@ def _upload(*rows):
 
 
 def _import(client, tournament, rows, **confirm):
-    preview = client.post(_url("volunteer_import", tournament), {"csv_file": _upload(*rows)})
+    preview = client.post(_url("people_import", tournament), {"csv_file": _upload(*rows)})
     # Default roles are staff grants, so the preview asks the host to tick the staff box.
     post_confirm(client, tournament, {"confirm_staff": "on", **confirm})
     return preview
@@ -275,7 +275,7 @@ def test_import_preview_counts_the_default_roles_as_staff_grants(host_client, to
 
 
 def test_import_confirm_without_the_staff_tick_grants_no_default_roles(host_client, tournament):
-    host_client.post(_url("volunteer_import", tournament), {"csv_file": _upload(*ROWS)})
+    host_client.post(_url("people_import", tournament), {"csv_file": _upload(*ROWS)})
     post_confirm(host_client, tournament)
     assert not Person.objects.exists()
     assert not permission_assignments(tournament).exists()
@@ -305,7 +305,7 @@ def test_import_keeps_default_role_choices_alongside_a_file_role(
     host_client, tournament, confirm_staff, selected
 ):
     preview = host_client.post(
-        _url("volunteer_import", tournament),
+        _url("people_import", tournament),
         {"csv_file": _upload({**ROWS[0], "assigned_roles": "Scorekeeper"})},
     )
     assert 'name="default_roles_shown"' in preview.content.decode()
@@ -341,7 +341,7 @@ def test_import_keeps_default_role_choices_alongside_a_file_role(
 
 
 def test_staff_panel_pre_ticks_the_defaults_but_not_host(host_client, tournament):
-    html = host_client.get(_url("staff_roles", tournament)).content.decode()
+    html = host_client.get(_url("people_accounts", tournament)).content.decode()
     boxes = [line for line in html.splitlines() if 'name="roles"' in line]
     assert len(boxes) == len(ROLES) + 1  # every role and the host option
     ticked = [line for line in boxes if "checked" in line]
@@ -353,7 +353,7 @@ def test_committee_staff_panel_only_offers_and_ticks_roles_it_can_grant(
     client, tournament, soccer_chair
 ):
     client.force_login(soccer_chair)
-    html = client.get(_url("staff_roles", tournament)).content.decode()
+    html = client.get(_url("people_accounts", tournament)).content.decode()
     # The invite row (its boxes belong to the invite form); the people rows above are other forms.
     boxes = [
         line
@@ -366,7 +366,7 @@ def test_committee_staff_panel_only_offers_and_ticks_roles_it_can_grant(
 
 def test_granting_the_ticked_roles_makes_one_mail_and_never_a_host(host_client, tournament):
     response = host_client.post(
-        _url("staff_roles", tournament),
+        _url("people_accounts", tournament),
         {"action": "grant", "email": "p@example.test", "roles": sorted(ALL)},
     )
     assert response.status_code == 302
@@ -378,7 +378,7 @@ def test_granting_the_ticked_roles_makes_one_mail_and_never_a_host(host_client, 
 def test_a_committee_member_cannot_post_a_role_it_may_not_grant(client, tournament, soccer_chair):
     client.force_login(soccer_chair)
     response = client.post(
-        _url("staff_roles", tournament),
+        _url("people_accounts", tournament),
         {"action": "grant", "email": "p@example.test", "roles": ["rescue.judge"]},
     )
     assert response.status_code == 403
@@ -608,5 +608,5 @@ def test_settings_form_explains_the_daily_hours_apply_to_every_day(host_client, 
     html = host_client.get(_url("edit", tournament)).content.decode()
     assert "Avoid calendar item to the calendar" in html
     assert "Show volunteer application on tournament page" not in html
-    accounts = host_client.get(_url("staff_roles", tournament)).content.decode()
+    accounts = host_client.get(_url("people_accounts", tournament)).content.decode()
     assert "Show volunteer application on tournament page" in accounts

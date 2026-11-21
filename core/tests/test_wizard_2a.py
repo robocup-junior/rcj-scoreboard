@@ -112,7 +112,7 @@ def test_the_teams_note_is_not_shown_outside_the_wizard(host_client, started):
 
 def test_participants_page_has_the_join_panel(host_client, started):
     _at(started, "people")
-    html = host_client.get(_url("staff_roles", started)).content.decode()
+    html = host_client.get(_url("people_accounts", started)).content.decode()
     assert "data-join-panel" in html and "Join links" in html and "Approvals" in html
     assert "data-wizard-bar" in html and "Invite by e-mail" in html
     assert "Show volunteer application on tournament page" in html
@@ -122,7 +122,7 @@ def test_participants_page_has_the_join_panel(host_client, started):
 
 
 def test_join_link_buttons_come_back_to_the_page(host_client, started):
-    here = _url("staff_roles", started)
+    here = _url("people_accounts", started)
     response = host_client.post(
         _url("join_link_create", started), {"action": "create", "label": "Referees", "next": here}
     )
@@ -132,8 +132,12 @@ def test_join_link_buttons_come_back_to_the_page(host_client, started):
 
 def test_join_settings_save_the_four_approval_boxes(host_client, started):
     response = host_client.post(
-        _url("join_settings", started),
-        {"panel": "join", "accept_volunteer_requests": "on", "next": _url("staff_roles", started)},
+        _url("join_link_settings", started),
+        {
+            "panel": "join",
+            "accept_volunteer_requests": "on",
+            "next": _url("people_accounts", started),
+        },
     )
     assert response.status_code == 302
     started.refresh_from_db()
@@ -142,11 +146,11 @@ def test_join_settings_save_the_four_approval_boxes(host_client, started):
     assert started.show_join_link_to_members is False
     assert started.referees_may_decide_requests is False
     host_client.post(
-        _url("join_settings", started),
+        _url("join_link_settings", started),
         {
             "panel": "join",
             "referees_may_decide_requests": "on",
-            "next": _url("staff_roles", started),
+            "next": _url("people_accounts", started),
         },
     )
     started.refresh_from_db()
@@ -154,7 +158,7 @@ def test_join_settings_save_the_four_approval_boxes(host_client, started):
 
 
 def test_join_settings_live_on_volunteer_accounts_not_tournament_settings(host_client, started):
-    panel = host_client.get(_url("staff_roles", started)).content.decode()
+    panel = host_client.get(_url("people_accounts", started)).content.decode()
     settings_page = host_client.get(_url("edit", started)).content.decode()
     for label in (
         "Show the join links to members",
@@ -168,7 +172,7 @@ def test_join_settings_live_on_volunteer_accounts_not_tournament_settings(host_c
 def test_join_settings_access(client_for, tournament):
     assert_access(
         client_for,
-        _url("join_settings", tournament),
+        _url("join_link_settings", tournament),
         method="post",
         anon=404,
         viewer=403,
@@ -318,7 +322,7 @@ def test_every_page_loads_the_data_confirm_handler(host_client, started):
     # V5-8: data-confirm forms work on pages that do not load join_link.js, so the handler
     # must come from the base page (the join links panel moved to the Referees page, step 7).
     _at(started, "people")
-    html = host_client.get(_url("staff_roles", started)).content.decode()
+    html = host_client.get(_url("people_accounts", started)).content.decode()
     assert "js/confirm_forms.js" in html
 
 

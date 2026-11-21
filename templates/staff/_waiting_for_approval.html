@@ -19,7 +19,7 @@
       </thead>
       <tbody>
         {% for req in volunteer_requests %}
-          {% url 'tournament:volunteer_request_decide' slug=tournament.slug pk=req.pk as decide_action %}
+          {% url 'tournament:application_decide' slug=tournament.slug pk=req.pk as decide_action %}
           <tr>
             <td class="stack-title">
               {{ req.full_name }}

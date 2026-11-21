@@ -170,9 +170,9 @@ urlpatterns = [
         "soccer/ranking/documents/", ranking_page.DocumentsView.as_view(), name="ranking_documents"
     ),
     path(
-        "soccer/volunteers/",
+        "soccer/people/",
         SoccerVolunteerListView.as_view(),
-        name="volunteers",
+        name="people",
     ),
     path("referees/plan/", refplan.RefereePlanView.as_view(), name="referee_plan"),
     path(

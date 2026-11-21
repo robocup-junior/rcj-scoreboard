@@ -94,8 +94,8 @@ class _VolunteerScopedMixin(_VolunteerManagerMixin):
 
 # The sports that have a volunteers page of their own, and its URL name.
 SPORT_LIST_URLS = {
-    League.Type.RESCUE: "rescue:volunteers",
-    League.Type.SOCCER: "soccer:volunteers",
+    League.Type.RESCUE: "rescue:people",
+    League.Type.SOCCER: "soccer:people",
 }
 
 
@@ -143,7 +143,7 @@ class _VolunteerAccessMixin(_VolunteerManagerMixin):
 
     @cached_property
     def list_url(self) -> str:
-        return self.url(SPORT_LIST_URLS.get(self.sport, "tournament:volunteer_list"))
+        return self.url(SPORT_LIST_URLS.get(self.sport, "tournament:people"))
 
 
 class VolunteerListView(_VolunteerAccessMixin, ListView):
@@ -230,7 +230,7 @@ class VolunteerListView(_VolunteerAccessMixin, ListView):
         ctx["sport"] = self.sport
         ctx["sport_label"] = League.Type(self.sport).label if self.sport else ""
         ctx["list_url"] = self.list_url
-        ctx["assign_url"] = self.url("tournament:volunteer_inline_assign") + (
+        ctx["assign_url"] = self.url("tournament:people_inline_assign") + (
             f"?sport={self.sport}" if self.sport else ""
         )
         ctx["filters"] = self.filters
@@ -493,10 +493,10 @@ class _VolunteerFormMixin(FormPageMixin, NextUrlMixin, _VolunteerManagerMixin):
     def get_success_url(self):
         # Saving returns to whatever page sent the host here (the filtered list); there is no
         # separate detail page (DET-1): the edit page is the one page of a volunteer.
-        return safe_next_url(self.request) or self.url("tournament:volunteer_list")
+        return safe_next_url(self.request) or self.url("tournament:people")
 
     def get_cancel_url(self):
-        return safe_next_url(self.request) or self.url("tournament:volunteer_list")
+        return safe_next_url(self.request) or self.url("tournament:people")
 
 
 class VolunteerCreateView(_VolunteerFormMixin, CreateView):
@@ -513,7 +513,7 @@ class VolunteerUpdateView(_VolunteerFormMixin, _VolunteerScopedMixin, UpdateView
 
 class VolunteerDeleteView(_VolunteerScopedMixin, ConfirmDeleteView):
     def get_success_url(self):
-        return self.url("tournament:volunteer_list")
+        return self.url("tournament:people")
 
     def get_confirm_heading(self):
         return f"Delete volunteer {self.object.full_name}?"
@@ -542,7 +542,7 @@ class VolunteerDeleteView(_VolunteerScopedMixin, ConfirmDeleteView):
     def get_confirm_warning(self):
         return (
             "Their preferences, assignments and ticked experience go with them. Staff "
-            "roles stay with their sign-in account: remove those under Volunteer Accounts."
+            "roles stay with their sign-in account: remove those under People."
         )
 
 
@@ -573,7 +573,7 @@ class VolunteerImportUploadView(FormPageMixin, _VolunteerManagerMixin, FormView)
         return "Import volunteers"
 
     def get_cancel_url(self):
-        return self.url("tournament:volunteer_list")
+        return self.url("tournament:people")
 
     def get_context_data(self, **kwargs):
         return {
@@ -860,7 +860,7 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
             f"Import complete: {summary['create']} created, "
             f"{summary['update']} updated{role_note}.",
         )
-        return redirect(self.url("tournament:volunteer_list"))
+        return redirect(self.url("tournament:people"))
 
     def ask_to_confirm(self, stash, summary, confirm_error=None, *, default_keys=None):
         """The preview again, with the staff box; the stash stays so a ticked retry works."""
@@ -952,7 +952,7 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
             extra={"tournament_id": self.tournament.pk, "actor_email": self.request.user.email},
         )
         messages.error(self.request, message)
-        return redirect(self.url("tournament:volunteer_import"))
+        return redirect(self.url("tournament:people_import"))
 
 
 class VolunteerSetupView(_VolunteerManagerMixin, TemplateView):
@@ -987,7 +987,7 @@ class _SetupObjectMixin(_VolunteerManagerMixin):
         )
 
     def get_success_url(self):
-        return self.url("tournament:volunteer_setup")
+        return self.url("tournament:roles")
 
 
 class _SetupFormMixin(FormPageMixin, _SetupObjectMixin):

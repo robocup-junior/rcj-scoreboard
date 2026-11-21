@@ -101,7 +101,7 @@ def test_the_warning_can_be_marked_as_done_and_returns_on_change(client, tournam
     host = UserFactory()
     TournamentMembershipFactory(user=host, tournament=tournament, role="host")
     client.force_login(host)
-    page = reverse("tournament:staff_roles", kwargs={"slug": tournament.slug})
+    page = reverse("tournament:people_accounts", kwargs={"slug": tournament.slug})
     first = client.get(page)
     panel = first.context["join_panel"]
     assert panel["summary"]["warning"] and not panel["summary_dismissed"]

@@ -36,7 +36,7 @@ def _grant(tournament, user, *roles):
 
 
 def _decide(client, req, **extra):
-    return client.post(_url("volunteer_request_decide", req.tournament, pk=req.pk), extra)
+    return client.post(_url("application_decide", req.tournament, pk=req.pk), extra)
 
 
 def _approve(client, req, roles=None):
@@ -95,7 +95,7 @@ def pending(tournament):
 
 
 def test_approval_pre_ticks_the_defaults_on_the_page(host_client, tournament, pending):
-    page = host_client.get(_url("staff_roles", tournament))
+    page = host_client.get(_url("people_accounts", tournament))
     ticks = page.context["volunteer_requests"][0].role_ticks
     assert {t.key for t in ticks if t.checked} == ALL
     html = page.content.decode()
@@ -244,7 +244,7 @@ def test_self_approval_is_still_refused(tournament):
 
 
 def test_the_setting_is_on_volunteer_accounts(host_client, tournament):
-    page = host_client.get(_url("staff_roles", tournament))
+    page = host_client.get(_url("people_accounts", tournament))
     assert "referees_may_decide_requests" in page.content.decode()
     settings = host_client.get(_url("edit", tournament))
     assert 'name="referees_may_decide_requests"' not in settings.content.decode()

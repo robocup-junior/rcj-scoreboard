@@ -40,7 +40,7 @@ def test_ck_vol_51_sidebar_for_each_role(page, context, live_server, smoke, role
     )
     page.goto(f"/t/{smoke.tournament.slug}/")
     sidebar = page.get_by_role("complementary", name="Primary navigation")
-    for name in ("Dashboard", "Leagues", "Teams", "Fields", "Volunteer Accounts"):
+    for name in ("Dashboard", "Leagues", "Teams", "Fields", "People"):
         link = sidebar.get_by_role("link", name=name, exact=False)
         if role == "host":
             expect(link.first).to_be_visible()

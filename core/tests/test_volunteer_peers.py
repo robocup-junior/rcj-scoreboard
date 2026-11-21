@@ -29,7 +29,7 @@ def _volunteer(tournament, *roles, granted_by=None):
 
 
 def _url(tournament):
-    return reverse("tournament:volunteer_peer_roles", kwargs={"slug": tournament.slug})
+    return reverse("tournament:people_peer_roles", kwargs={"slug": tournament.slug})
 
 
 def _post(client, tournament, person, roles, shown=("soccer.scorekeeper",)):

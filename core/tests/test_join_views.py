@@ -531,7 +531,7 @@ class TestJoinThroughALink:
         )
         host = client_for("host")
         html = host.get(
-            reverse("tournament:staff_roles", kwargs={"slug": tournament.slug})
+            reverse("tournament:people_accounts", kwargs={"slug": tournament.slug})
         ).content.decode()
         assert "via Helpers Saturday" in html
         import re
@@ -540,7 +540,7 @@ class TestJoinThroughALink:
         assert ticked == ["soccer.scorekeeper"]
         host.post(
             reverse(
-                "tournament:volunteer_request_decide",
+                "tournament:application_decide",
                 kwargs={"slug": tournament.slug, "pk": req.pk},
             ),
             {"action": "approve"},
@@ -560,7 +560,7 @@ class TestJoinThroughALink:
         )
         client_for("referee").post(
             reverse(
-                "tournament:volunteer_request_decide",
+                "tournament:application_decide",
                 kwargs={"slug": tournament.slug, "pk": req.pk},
             ),
             {"action": "approve"},
@@ -643,7 +643,7 @@ class TestCanVersusWant:
         assert [lg.abbrev for lg in req.wish_leagues()] == ["BB", "AA"]
         client_for("host").post(
             reverse(
-                "tournament:volunteer_request_decide",
+                "tournament:application_decide",
                 kwargs={"slug": tournament.slug, "pk": req.pk},
             ),
             {"action": "approve"},

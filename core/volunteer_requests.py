@@ -31,31 +31,44 @@ def decider_kind(user, tournament, staff, applicant) -> str | None:
     """``HOST_OR_COMMITTEE``, ``PEER`` or ``None``: how ``user`` may decide ``applicant``."""
     if not user.is_authenticated or user.pk == applicant.user_id:
         return None
-    if Cap.TOURNAMENT_SETTINGS in staff.caps():
+    if Cap.TOURNAMENT_SETTINGS in staff.caps() or _committee_decides(staff, applicant):
         return HOST_OR_COMMITTEE
+    if _is_peer(user, tournament):
+        return PEER
+    return None
+
+
+def _committee_decides(staff, applicant) -> bool:
     leagues = applicant.wish_leagues()
     if leagues:
-        committee = any(Cap.VOLUNTEERS_MANAGE in staff.caps(league) for league in leagues)
-    else:
-        disciplines = applicant.join_link.join_disciplines if applicant.join_link_id else []
-        committee = any(
-            Cap.VOLUNTEERS_MANAGE in staff.caps(None, sport) for sport in (disciplines or Sport)
-        )
-    if committee:
-        return HOST_OR_COMMITTEE
-    if (
+        return any(Cap.VOLUNTEERS_MANAGE in staff.caps(league) for league in leagues)
+    disciplines = applicant.join_link.join_disciplines if applicant.join_link_id else []
+    return any(Cap.VOLUNTEERS_MANAGE in staff.caps(None, sport) for sport in (disciplines or Sport))
+
+
+def _is_peer(user, tournament) -> bool:
+    """Whether ``user`` decides any application as a fellow volunteer or referee."""
+    return (
         tournament.volunteers_may_decide_requests
         and tournament.people.filter(user=user, status=Person.Status.APPROVED).exists()
-    ):
-        return PEER
-    if (
+    ) or (
         tournament.referees_may_decide_requests
         and tournament.referees.filter(
             person__user=user, person__status=Person.Status.APPROVED
         ).exists()
-    ):
-        return PEER
-    return None
+    )
+
+
+def decidable_count(user, tournament, staff) -> int:
+    """How many of the tournament's waiting applications ``user`` may decide (the sidebar
+    badge): ``decidable_requests`` without building the rows."""
+    if not user.is_authenticated:
+        return 0
+    waiting = tournament.people.filter(status=Person.Status.APPLIED).exclude(user=user)
+    if Cap.TOURNAMENT_SETTINGS in staff.caps() or _is_peer(user, tournament):
+        return waiting.count()
+    people = share_leagues(waiting.select_related("join_link"), tournament)
+    return sum(_committee_decides(staff, person) for person in people)
 
 
 def decidable_requests(user, tournament, staff) -> list[Person]:
@@ -132,7 +145,7 @@ def record_application(
     return person
 
 
-# -- "What this means right now" (the Volunteer Accounts approvals box, CONCEPT-3) ----------------
+# -- "What this means right now" (the People approvals box, CONCEPT-3) ----------------
 
 #: One sentence per rule and state. ``{link}`` and ``{roles}`` are filled per join link. The panel
 #: embeds this dict as JSON so ``static/js/join_panel.js`` says exactly the same words live.
@@ -164,7 +177,7 @@ SENTENCES = {
         "page, so they can show them to someone who turns up."
     ),
     "shown_on_no_link": "Members would see the join links on the tournament page, but none is on.",
-    "shown_off": "Only organizers see the join links (on the Volunteer Accounts page).",
+    "shown_off": "Only organizers see the join links (under People).",
     "warning": (
         "Volunteer-to-volunteer approval is on, but there is nothing for volunteers to approve "
         "and nothing they can show: the application form is off (or the tournament is private) "

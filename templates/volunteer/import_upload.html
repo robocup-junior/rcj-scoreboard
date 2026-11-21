@@ -19,7 +19,7 @@
       present (order does not matter); cells may be empty unless noted.</p>
     <p class="mb-3">
       <a class="btn btn-outline-primary btn-sm"
-         href="{% url 'tournament:volunteer_import_template' slug=tournament.slug %}">Download CSV template</a>
+         href="{% url 'tournament:people_import_template' slug=tournament.slug %}">Download CSV template</a>
       <span class="form-text ms-2">Pre-filled with this tournament's leagues and one example row.</span>
     </p>
     <pre class="mb-3"><code>{{ csv_header }}</code></pre>

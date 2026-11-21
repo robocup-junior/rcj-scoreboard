@@ -352,7 +352,7 @@ class TestRateLimit:
 
 def _decide_url(req):
     return reverse(
-        "tournament:volunteer_request_decide", kwargs={"slug": req.tournament.slug, "pk": req.pk}
+        "tournament:application_decide", kwargs={"slug": req.tournament.slug, "pk": req.pk}
     )
 
 
@@ -393,7 +393,7 @@ class TestDecide:
     def test_a_foreign_request_404s(self, host_client, tournament):
         foreign = make_applicant()
         url = reverse(
-            "tournament:volunteer_request_decide",
+            "tournament:application_decide",
             kwargs={"slug": tournament.slug, "pk": foreign.pk},
         )
         assert host_client.post(url, {"action": "approve"}).status_code == 404
@@ -403,7 +403,7 @@ class TestDecide:
     def test_an_unknown_action_changes_nothing(self, host_client, req):
         response = host_client.post(_decide_url(req), {"action": "maybe"})
         assert response["Location"] == reverse(
-            "tournament:staff_roles", kwargs={"slug": req.tournament.slug}
+            "tournament:applications", kwargs={"slug": req.tournament.slug}
         )
         req.refresh_from_db()
         assert req.status == "applied"
@@ -417,7 +417,7 @@ class TestDecide:
         req.save()
         response = host_client.post(_decide_url(req), {"action": "approve"})
         assert response["Location"] == reverse(
-            "tournament:staff_roles", kwargs={"slug": tournament.slug}
+            "tournament:applications", kwargs={"slug": tournament.slug}
         )
 
         req.refresh_from_db()
@@ -498,7 +498,7 @@ class TestDecide:
     def test_deny_creates_nothing_and_tells_the_requester(self, host_client, host, tournament, req):
         response = host_client.post(_decide_url(req), {"action": "deny"})
         assert response["Location"] == reverse(
-            "tournament:staff_roles", kwargs={"slug": tournament.slug}
+            "tournament:applications", kwargs={"slug": tournament.slug}
         )
         req.refresh_from_db()
         assert (req.status, req.decided_by) == ("declined", host)
@@ -592,7 +592,7 @@ class TestDecide:
 class TestHostSection:
     def _html(self, client, tournament):
         return client.get(
-            reverse("tournament:staff_roles", kwargs={"slug": tournament.slug})
+            reverse("tournament:people_accounts", kwargs={"slug": tournament.slug})
         ).content.decode()
 
     def test_hosts_see_pending_requests(self, client_for, tournament):
@@ -630,7 +630,7 @@ class TestApprovalExplainsRoles:
         make_applicant(tournament=tournament, last_name="Pending")
         html = (
             client_for("host")
-            .get(reverse("tournament:staff_roles", kwargs={"slug": tournament.slug}))
+            .get(reverse("tournament:people_accounts", kwargs={"slug": tournament.slug}))
             .content.decode()
         )
         assert '<details class="text-start mb-1" open>' in html

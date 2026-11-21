@@ -31,7 +31,7 @@ def test_the_four_volunteer_switches_leave_the_settings_form(tournament):
 
 
 def test_the_four_volunteer_switches_stay_on_volunteer_accounts(host_client, tournament):
-    page = reverse("tournament:staff_roles", kwargs={"slug": tournament.slug})
+    page = reverse("tournament:people_accounts", kwargs={"slug": tournament.slug})
     html = host_client.get(page).content.decode()
     for name in VOLUNTEER_SWITCHES:
         assert f'name="{name}"' in html

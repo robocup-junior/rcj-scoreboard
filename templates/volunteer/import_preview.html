@@ -114,7 +114,7 @@
 <div class="d-flex flex-wrap gap-2 mt-3 align-items-start">
   {% if not has_errors and summary.create|add:summary.update > 0 %}
   <form method="post"
-        action="{% url 'tournament:volunteer_import_confirm' slug=tournament.slug %}"
+        action="{% url 'tournament:people_import_confirm' slug=tournament.slug %}"
         id="import-confirm" class="d-inline">
     {% csrf_token %}
     <input type="hidden" name="preview_id" value="{{ preview_id }}">
@@ -143,9 +143,9 @@
   </form>
   {% endif %}
   <a class="btn btn-outline-secondary"
-     href="{% url 'tournament:volunteer_import' slug=tournament.slug %}">Upload a different file</a>
+     href="{% url 'tournament:people_import' slug=tournament.slug %}">Upload a different file</a>
   <a class="btn btn-outline-secondary"
-     href="{% url 'tournament:volunteer_list' slug=tournament.slug %}">Cancel</a>
+     href="{% url 'tournament:people' slug=tournament.slug %}">Cancel</a>
 </div>
 <script>
   (function () {

@@ -799,7 +799,7 @@ def _delete_target(name, league):
 
 @both
 @pytest.mark.parametrize(
-    "name", ["stage_delete", "league_delete", "team_delete", "referee_delete", "volunteer_delete"]
+    "name", ["stage_delete", "league_delete", "team_delete", "referee_delete", "person_delete"]
 )
 def test_deletes_recheck_the_archive_under_the_lock(
     host_client, league, dispatch_sees_live, name, archived
@@ -847,7 +847,7 @@ def test_volunteer_import_confirm_rechecks_the_archive_under_the_lock(
     header = ",".join(VOLUNTEER_COLUMNS)
     row = ",".join(names.get(column, "") for column in VOLUNTEER_COLUMNS)
     csv_file = SimpleUploadedFile("volunteers.csv", f"{header}\n{row}\n".encode())
-    upload = _tournament_url("volunteer_import", tournament)
+    upload = _tournament_url("people_import", tournament)
     assert host_client.post(upload, {"csv_file": csv_file}).status_code == 200
     _settle(tournament, archived)
     response = post_confirm(host_client, tournament)

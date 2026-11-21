@@ -116,7 +116,7 @@ _SETTINGS_FIELDS = [
 ]
 # The setup options are the choices people make when setting up a tournament; each shows
 # whether it is still at the state it starts in (WZ-06, SW3-1 variant 1). The four volunteer
-# switches are not here: they live only on Volunteer Accounts (FU2-Q1 a).
+# switches are not here: they live only under People (FU2-Q1 a).
 SETUP_OPTION_NAMES = ("is_public", "default_roles_for_self_added")
 
 
@@ -173,7 +173,7 @@ class TournamentSettingsForm(forms.ModelForm):
         ],
         help_text=(
             "Applies to every person added to this tournament by an organizer or by anyone else who "
-            "may add people: the volunteer manager, its CSV import, Volunteer Accounts, and when a "
+            "may add people: the volunteer manager, its CSV import, the People pages, and when a "
             "referee's sign-in is linked. These roles come pre-ticked; whoever adds a person can "
             "untick any, and can only give roles they may grant. Organizer is never a default."
         ),

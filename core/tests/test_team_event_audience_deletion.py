@@ -134,7 +134,7 @@ def test_revoked_role_does_not_remove_an_explicit_event_assignment(world):
     grant = give_permission(person, world.tournament, "soccer.committee")
     event = event_for(world, [f"t:{world.team.pk}", f"u:{person.pk}"])
     before = TeamEvent.objects.filter(pk=event.pk).values().get()
-    roles = reverse("tournament:staff_roles", kwargs={"slug": world.tournament.slug})
+    roles = reverse("tournament:people_accounts", kwargs={"slug": world.tournament.slug})
     response = world.client.post(roles, {"action": "revoke", "kind": "grant", "pk": grant.pk})
     assert response.status_code == 302
     assert not permission_assignments(world.tournament, person).exists()

@@ -78,6 +78,14 @@ CRAWL_CALLERS = ("host", "soccer.committee")
 # ---------------------------------------------------------------------------
 
 _D = "CHOOSER-SWEEP"
+# The account page opens under each of these People names until Tasks 4.2-4.3 split it.
+_STAFF_PAGE_ROUTES = (
+    "people_accounts",
+    "applications",
+    "applications_approved",
+    "applications_declined",
+    "join_links",
+)
 
 ALLOWED_SINGLE: dict[str, str] = {
     # D-1: "a match is on one table" (MV-1 a, the Match schedule table row; page12 frag-A:116).
@@ -101,7 +109,10 @@ ALLOWED_TEXT: dict[str, str] = {
     "tpl:templates/staff/roles.html:staff-known-accounts": (
         f"{_D} D-8 b: the invite takes a new address (anyone); the datalist only suggests known accounts"
     ),
-    "route:tournament:staff_roles.staff-known-accounts": f"{_D} D-8 b: invite address suggestions",
+    **{
+        f"route:tournament:{name}.staff-known-accounts": f"{_D} D-8 b: invite address suggestions"
+        for name in _STAFF_PAGE_ROUTES
+    },
     "tpl:templates/rescue/map_editor.html:search": "map tiles, not an entity (search over the tile palette)",
     "route:rescue:stage_map_editor.Search tiles": "map tiles, not an entity",
     "tpl:templates/portal/document.html:Search {{ question.title }}": "conversion pending: PickList only supports multiple choices; a team vote is single-choice (user OK 2026-11-13; to do: #539)",
@@ -249,9 +260,9 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         "W3-B5",
         "Volunteers list: name/e-mail box instead of the Volunteers pick list",
         _P + "volunteer/list.html:q",
-        "route:tournament:volunteer_list.q",
-        "route:soccer:volunteers.q",
-        "route:rescue:volunteers.q",
+        "route:tournament:people.q",
+        "route:soccer:people.q",
+        "route:rescue:people.q",
     ),
     "C-7": _gap(
         "CALF-6, MV-1",
@@ -342,7 +353,7 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         "W3-B5",
         "Volunteer role edit: plain league select",
         "form:VolunteerRoleForm.league",
-        "route:tournament:volunteer_role_edit.league",
+        "route:tournament:role_edit.league",
     ),
     "C-20": _gap(
         "CALF-6, MV-1",
@@ -424,7 +435,7 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         "W3-B5",
         "Staff roles: Filter by email box",
         _P + "staff/roles.html:staff-filter-text",
-        "route:tournament:staff_roles.staff-filter-text",
+        *(f"route:tournament:{name}.staff-filter-text" for name in _STAFF_PAGE_ROUTES),
     ),
     "C-27": _gap(
         "CALF-6, FE-07",

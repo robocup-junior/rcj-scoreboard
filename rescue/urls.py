@@ -29,9 +29,9 @@ urlpatterns = [
     ),
     path("rescue/rounds/", views.RescueRoundListView.as_view(), name="rounds"),
     path(
-        "rescue/volunteers/",
+        "rescue/people/",
         RescueVolunteerListView.as_view(),
-        name="volunteers",
+        name="people",
     ),
     path(
         "rescue/rounds/<int:pk>/delete/",

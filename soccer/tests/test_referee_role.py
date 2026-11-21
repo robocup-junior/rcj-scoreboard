@@ -175,7 +175,7 @@ def test_deleting_a_referee_keeps_the_person_and_takes_the_role(client_for, tour
 
 def test_deleting_a_person_deletes_their_referee_without_matches(client_for, tournament):
     referee = RefereeFactory(tournament=tournament)
-    response = client_for("host").post(_url("volunteer_delete", tournament, pk=referee.person.pk))
+    response = client_for("host").post(_url("person_delete", tournament, pk=referee.person.pk))
     assert response.status_code == 302
     assert not Person.objects.filter(pk=referee.person.pk).exists()
     assert not Referee.objects.filter(pk=referee.pk).exists()
@@ -185,7 +185,7 @@ def test_deleting_a_person_whose_referee_has_matches_names_them(client_for, tour
     league = LeagueFactory(tournament=tournament, league_type="soccer")
     referee = RefereeFactory(tournament=tournament)
     assignment = MatchRefereeFactory(referee=referee, match=_match(league))
-    response = client_for("host").post(_url("volunteer_delete", tournament, pk=referee.person.pk))
+    response = client_for("host").post(_url("person_delete", tournament, pk=referee.person.pk))
     assert response.status_code == 200
     error = response.context["delete_error"]
     assert str(assignment.match) in error and "referee" in error
@@ -207,7 +207,7 @@ def test_importing_the_referee_role_makes_a_referee_and_mails_it_once(client_for
     }
     # The referee role is no staff grant: without default roles confirming needs no staff tick.
     tournament.default_roles.clear()
-    client.post(_url("volunteer_import", tournament), {"csv_file": volunteer_csv(row)})
+    client.post(_url("people_import", tournament), {"csv_file": volunteer_csv(row)})
     post_confirm(client, tournament)
     person = Person.objects.get(tournament=tournament, last_name="Lovelace")
     assert list(person.assignments.values_list("role", flat=True)) == [role.pk]
@@ -220,7 +220,7 @@ def test_importing_the_referee_role_makes_a_referee_and_mails_it_once(client_for
 def test_the_volunteer_form_mails_the_referee_role_once(client_for, tournament):
     role = referee_role(tournament)
     response = client_for("host").post(
-        _url("volunteer_create", tournament),
+        _url("person_create", tournament),
         {
             "first_name": "Ada",
             "last_name": "Lovelace",
@@ -246,7 +246,7 @@ def test_approving_a_referee_sends_only_the_approval_mail(client_for, tournament
 
     applicant = make_applicant(tournament=tournament)
     client_for("host").post(
-        _url("volunteer_request_decide", tournament, pk=applicant.pk),
+        _url("application_decide", tournament, pk=applicant.pk),
         {"action": "approve", "grant_roles_shown": "1"},
     )
     assert Referee.objects.filter(person=applicant).exists()

@@ -16,7 +16,9 @@ def test_ck_vol_52_approve_on_accounts_and_count_drops(host_page, smoke):
         tournament=smoke.tournament, first_name="Mia", last_name="Applicant", referee=False
     )
     page = host_page
-    response = page.goto(reverse("tournament:staff_roles", kwargs={"slug": smoke.tournament.slug}))
+    response = page.goto(
+        reverse("tournament:people_accounts", kwargs={"slug": smoke.tournament.slug})
+    )
     assert response.status == 200
     expect(page.locator('[title="Waiting for approval (1)"]')).to_be_visible()
     panel = page.locator("#waiting-for-approval")

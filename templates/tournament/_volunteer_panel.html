@@ -24,7 +24,7 @@
               </td>
             {% endfor %}
             <td data-autosave-fallback>
-              <form method="post" id="approved-{{ row.user.pk }}" action="{% url 'tournament:volunteer_peer_roles' slug=tournament.slug %}">
+              <form method="post" id="approved-{{ row.user.pk }}" action="{% url 'tournament:people_peer_roles' slug=tournament.slug %}">
                 {% csrf_token %}
                 <input type="hidden" name="user" value="{{ row.user.pk }}">
                 <input type="hidden" name="next" value="{{ request.get_full_path }}">

@@ -5,7 +5,7 @@
 {% endcomment %}
 
 {% block tournament_actions %}
-  {% if object.pk %}<a class="btn btn-outline-danger btn-sm" href="{% url 'tournament:volunteer_delete' slug=tournament.slug pk=object.pk %}">Delete</a>{% endif %}
+  {% if object.pk %}<a class="btn btn-outline-danger btn-sm" href="{% url 'tournament:person_delete' slug=tournament.slug pk=object.pk %}">Delete</a>{% endif %}
 {% endblock %}
 
 {% block form_fields %}

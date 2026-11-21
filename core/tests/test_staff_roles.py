@@ -182,7 +182,7 @@ def test_rescue_wide_reviewer_covers_every_rescue_league_until_revoked(client, t
 
 
 def _panel(tournament):
-    return reverse("tournament:staff_roles", kwargs={"slug": tournament.slug})
+    return reverse("tournament:people_accounts", kwargs={"slug": tournament.slug})
 
 
 def test_panel_is_403_for_staff_without_grant_rights(client, tournament, rl):
@@ -296,7 +296,9 @@ def test_linked_referee_reaches_my_matches_on_a_private_tournament(client, tourn
 
     assert client.get(reverse("tournament:my_matches", kwargs={"slug": slug})).status_code == 200
     # Seeing the tournament grants no internal data.
-    assert client.get(reverse("tournament:staff_roles", kwargs={"slug": slug})).status_code == 403
+    assert (
+        client.get(reverse("tournament:people_accounts", kwargs={"slug": slug})).status_code == 403
+    )
     assert client.get(reverse("rescue:fields", kwargs={"slug": slug})).status_code == 403
 
 

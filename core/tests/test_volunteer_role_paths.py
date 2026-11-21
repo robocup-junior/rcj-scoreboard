@@ -56,7 +56,7 @@ def _assign(client, tournament, volunteer, *tokens, shown=None, sport=""):
     """Post one row as a freshly loaded page would: ``shown`` defaults to the staff roles held."""
     if shown is None:
         shown = held_keys(tournament, Person.objects.get(pk=volunteer.pk).user)
-    url = _url("volunteer_inline_assign", tournament) + (f"?sport={sport}" if sport else "")
+    url = _url("people_inline_assign", tournament) + (f"?sport={sport}" if sport else "")
     return client.post(
         url,
         {
@@ -78,7 +78,7 @@ def _held(tournament, email):
 
 
 def _listed_tokens(client, tournament, volunteer):
-    response = client.get(_url("volunteer_list", tournament))
+    response = client.get(_url("people", tournament))
     return next(v for v in response.context["volunteers"] if v.pk == volunteer.pk).assigned_tokens
 
 
@@ -98,7 +98,7 @@ def _merge(client, tournament, role, key, confirmed=True):
     data = {"league": role.league_id or "", "name": role.name, "position": 0, "merge_into": key}
     if confirmed:
         data["confirm_replace"] = "1"
-    return client.post(_url("volunteer_role_edit", tournament, pk=role.pk), data, follow=True)
+    return client.post(_url("role_edit", tournament, pk=role.pk), data, follow=True)
 
 
 def test_replacing_a_role_first_says_what_is_replaced_and_changes_nothing(host_client, tournament):
@@ -130,7 +130,7 @@ def test_a_custom_role_is_replaced_by_the_built_in_role_for_its_holders(host_cli
 
     response = _merge(host_client, tournament, custom, JUDGE)
 
-    assert response.redirect_chain[-1][0] == _url("volunteer_setup", tournament)
+    assert response.redirect_chain[-1][0] == _url("roles", tournament)
     assert not Role.objects.filter(pk=custom.pk).exists()
     assert not RoleAssignment.objects.filter(person=holder, role__permission="").exists()
     assert _held(tournament, "merged@example.test") == {JUDGE}
@@ -290,7 +290,7 @@ def test_import_confirm_rechecks_the_caller(host_client, tournament, host):
         "email": "j@example.test",
         "assigned_roles": "Rescue judge",
     }
-    host_client.post(_url("volunteer_import", tournament), {"csv_file": _upload(row)})
+    host_client.post(_url("people_import", tournament), {"csv_file": _upload(row)})
     # Between preview and confirm the host became a soccer committee member instead.
     TournamentMembership.objects.filter(user=host, tournament=tournament).delete()
     give_permission(host, tournament, "soccer.committee")
@@ -312,7 +312,7 @@ def test_confirm_from_an_older_preview_tab_imports_nothing_and_shows_the_newest_
         "email": "new@example.test",
         "assigned_roles": "Rescue judge",
     }
-    url = _url("volunteer_import", tournament)
+    url = _url("people_import", tournament)
     host_client.post(url, {"csv_file": _upload(old)})
     old_id = host_client.session[_session_key_for(tournament)]["preview_id"]
     preview = host_client.post(url, {"csv_file": _upload(new)})
@@ -322,7 +322,7 @@ def test_confirm_from_an_older_preview_tab_imports_nothing_and_shows_the_newest_
     mail.outbox.clear()
 
     stale = host_client.post(
-        _url("volunteer_import_confirm", tournament),
+        _url("people_import_confirm", tournament),
         {"preview_id": old_id, "confirm_staff": "on"},
     )
 
@@ -343,7 +343,7 @@ def test_confirm_from_an_older_preview_tab_imports_nothing_and_shows_the_newest_
 
 def test_confirm_without_a_preview_id_is_refused(host_client, tournament):
     row = {"first_name": "A", "last_name": "B", "email": "a@example.test"}
-    host_client.post(_url("volunteer_import", tournament), {"csv_file": _upload(row)})
-    refused = host_client.post(_url("volunteer_import_confirm", tournament))
+    host_client.post(_url("people_import", tournament), {"csv_file": _upload(row)})
+    refused = host_client.post(_url("people_import_confirm", tournament))
     assert refused.status_code == 400
     assert not Person.objects.filter(tournament=tournament).exists()

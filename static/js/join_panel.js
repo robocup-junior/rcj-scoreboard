@@ -1,4 +1,4 @@
-// Volunteer Accounts, "What this means right now": recompute the sentences, the red warning and
+// People, "What this means right now": recompute the sentences, the red warning and
 // the grey note as the Approvals switches are ticked, before anything is saved. The words come
 // from the server (core.volunteer_requests.SENTENCES, embedded as #join-model), so they exist
 // once; this file only repeats the rules of core.volunteer_requests.join_summary.

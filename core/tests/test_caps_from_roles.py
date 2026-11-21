@@ -98,7 +98,7 @@ def test_deleting_a_reviewer_assignment_removes_the_reviewer_rows(deleted):
     assert not staff_snapshot(user, tournament).caps()
 
 
-@pytest.mark.parametrize("name", ["volunteer_role_edit", "volunteer_role_delete"])
+@pytest.mark.parametrize("name", ["role_edit", "role_delete"])
 def test_a_permission_role_is_not_a_custom_role_on_the_setup_pages(client, name):
     from django.urls import reverse
 
@@ -107,7 +107,7 @@ def test_a_permission_role_is_not_a_custom_role_on_the_setup_pages(client, name)
     tournament = TournamentFactory()
     _user, assignment = _reviewer(tournament)
     client.force_login(TournamentMembershipFactory(tournament=tournament, role="host").user)
-    setup = client.get(reverse("tournament:volunteer_setup", kwargs={"slug": tournament.slug}))
+    setup = client.get(reverse("tournament:roles", kwargs={"slug": tournament.slug}))
     assert assignment.role not in setup.context["volunteer_roles"]
     url = reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, "pk": assignment.role.pk})
     assert client.get(url).status_code == 404

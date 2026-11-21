@@ -1,4 +1,4 @@
-{# One join link: label, state, switches, the no-roles warning, the link and its editor. Shared by Volunteer Accounts and Referees (CON-10). Needs entry. #}
+{# One join link: label, state, switches, the no-roles warning, the link and its editor. Shared by People and Referees (CON-10). Needs entry. #}
 {% url 'tournament:join_link_action' slug=tournament.slug pk=entry.link.pk as link_action %}
 <div class="join-link-item border-top pt-3 mt-3" id="join-link-{{ entry.link.pk }}">
   <div class="d-flex flex-wrap gap-2 align-items-center mb-2">

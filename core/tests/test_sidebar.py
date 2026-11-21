@@ -8,14 +8,17 @@ from django.test import RequestFactory
 from django.urls import get_resolver, resolve, reverse
 
 from core.context_processors import _TOURNAMENT_SCOPED_NAMESPACES, nav
+from core.models import League
 from core.roles import Cap
 from core.tests.factories import (
     LeagueFactory,
+    PersonFactory,
     RegionAdminFactory,
     StageFactory,
     TeamFactory,
     TournamentMembershipFactory,
     UserFactory,
+    make_applicant,
 )
 from tests.helpers import give_permission
 
@@ -266,9 +269,9 @@ def test_the_current_leagues_stages_start_open_and_the_others_folded(
 @pytest.mark.parametrize(
     ("staff_role", "shown", "hidden"),
     [
-        (None, {"Rounds", "Documents", "Referees", "Enter results", "Volunteers"}, set()),
-        ("rescue.committee", {"Rounds", "Documents", "Volunteers"}, {"Enter results"}),
-        ("soccer.scorekeeper", {"Referees", "Enter results"}, {"Rounds", "Volunteers"}),
+        (None, {"Rounds", "Documents", "Referees", "Enter results", "People"}, set()),
+        ("rescue.committee", {"Rounds", "Documents", "People"}, {"Enter results"}),
+        ("soccer.scorekeeper", {"Referees", "Enter results"}, {"Rounds", "People"}),
     ],
 )
 def test_sport_tools_follow_the_callers_roles(
@@ -385,3 +388,61 @@ def test_standings_page_highlights_only_the_nested_stage_link(host_client, tourn
     assert len(re.findall(r'class="side-item[^"]* active"', aside)) == 1
     progress = stage_link("soccer:stage_progress", stage)
     assert re.search(rf'side-item nested-2 active"\s+href="{progress}"', aside)
+
+
+def _people_links(tournament):
+    slug = {"slug": tournament.slug}
+    return {
+        "Everyone": reverse("tournament:people", kwargs=slug),
+        "Volunteer applications": reverse("tournament:applications", kwargs=slug),
+        "Join links": reverse("tournament:join_links", kwargs=slug),
+        "Roles": reverse("tournament:roles", kwargs=slug),
+    }
+
+
+def _committee(tournament, sport="soccer"):
+    user = UserFactory()
+    give_permission(user, tournament, f"{sport}.committee")
+    return user
+
+
+def test_people_group_replaces_volunteers_and_volunteer_accounts(host_client, tournament):
+    aside = sidebar_html(host_client, dashboard(tournament))
+    assert "Volunteer Accounts" not in aside
+    assert "<span>Volunteers</span>" not in aside
+    assert aside.count("<span>People</span>") == 1
+    for label, url in _people_links(tournament).items():
+        assert re.search(rf'href="{url}"><span>{label}</span>', aside), label
+
+
+def test_applications_badge_counts_decidable_applied_people(client, tournament):
+    # Only the committee rule: no peer may decide here.
+    tournament.volunteers_may_decide_requests = False
+    tournament.referees_may_decide_requests = False
+    tournament.save(
+        update_fields=["volunteers_may_decide_requests", "referees_may_decide_requests"]
+    )
+    soccer = LeagueFactory(tournament=tournament, league_type=League.Type.SOCCER)
+    rescue = LeagueFactory(tournament=tournament, league_type=League.Type.RESCUE)
+    make_applicant(tournament=tournament, leagues=[soccer])
+    make_applicant(tournament=tournament, leagues=[soccer])
+    make_applicant(tournament=tournament, leagues=[rescue], referee=False)
+    PersonFactory(tournament=tournament, status="declined")
+    host = UserFactory()
+    TournamentMembershipFactory(user=host, tournament=tournament, role="host")
+    committee = _committee(tournament)
+
+    assert nav_for(host, dashboard(tournament))["nav_application_count"] == 3
+    assert nav_for(committee, dashboard(tournament))["nav_application_count"] == 2
+    client.force_login(committee)
+    aside = sidebar_html(client, dashboard(tournament))
+    assert 'title="Waiting for approval (2)">2</span>' in aside
+
+
+def test_roles_link_only_for_organizers(client, host_client, tournament):
+    roles = _people_links(tournament)["Roles"]
+    assert f'href="{roles}"' in sidebar_html(host_client, dashboard(tournament))
+    client.force_login(_committee(tournament))
+    aside = sidebar_html(client, dashboard(tournament))
+    assert "<span>People</span>" in aside
+    assert f'href="{roles}"' not in aside

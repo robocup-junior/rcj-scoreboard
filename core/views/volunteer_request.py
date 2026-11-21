@@ -385,10 +385,10 @@ class VolunteerRequestDecideView(_VolunteerRequestDeciderMixin, View):
         return self._back()
 
     def _back(self):
-        """Back to where the decision was made: Volunteer Accounts for staff, else the
+        """Back to where the decision was made: Volunteer applications for staff, else the
         dashboard (VA-02: the Referees page no longer holds requests)."""
         if Cap.STAFF_GRANT in self.staff.caps():
-            return redirect("tournament:staff_roles", slug=self.tournament.slug)
+            return redirect("tournament:applications", slug=self.tournament.slug)
         return redirect("tournament:dashboard", slug=self.tournament.slug)
 
     def _enlist(self, req) -> list:

@@ -316,17 +316,17 @@ def test_the_referee_role_is_renamed_but_never_moved_or_deleted(client, tourname
     client.force_login(host)
     kwargs = {"slug": tournament.slug, "pk": referee.pk}
 
-    form = client.get(reverse("tournament:volunteer_role_edit", kwargs=kwargs)).context["form"]
+    form = client.get(reverse("tournament:role_edit", kwargs=kwargs)).context["form"]
     assert set(form.fields) == {"name", "position"}
     response = client.post(
-        reverse("tournament:volunteer_role_edit", kwargs=kwargs),
+        reverse("tournament:role_edit", kwargs=kwargs),
         {"name": "Soccer referee", "position": 3, "league": "", "sport": "rescue"},
     )
     assert response.status_code == 302
     referee.refresh_from_db()
     assert (referee.name, referee.sport, referee.is_referee) == ("Soccer referee", "soccer", True)
 
-    delete = reverse("tournament:volunteer_role_delete", kwargs=kwargs)
+    delete = reverse("tournament:role_delete", kwargs=kwargs)
     assert client.get(delete).status_code == 404
     assert client.post(delete).status_code == 404
     assert Role.objects.filter(pk=referee.pk).exists()
@@ -337,10 +337,8 @@ def test_permission_roles_stay_off_the_role_pages(client, tournament, host):
     client.force_login(host)
     kwargs = {"slug": tournament.slug, "pk": judge.pk}
 
-    assert client.get(reverse("tournament:volunteer_role_edit", kwargs=kwargs)).status_code == 404
-    assert (
-        client.post(reverse("tournament:volunteer_role_delete", kwargs=kwargs)).status_code == 404
-    )
+    assert client.get(reverse("tournament:role_edit", kwargs=kwargs)).status_code == 404
+    assert client.post(reverse("tournament:role_delete", kwargs=kwargs)).status_code == 404
 
 
 def test_a_sport_page_shows_only_that_sports_and_general_roles(client, tournament):
@@ -351,7 +349,7 @@ def test_a_sport_page_shows_only_that_sports_and_general_roles(client, tournamen
     give_permission(chair, tournament, "rescue.committee")
     client.force_login(chair)
 
-    response = client.get(reverse("rescue:volunteers", kwargs={"slug": tournament.slug}))
+    response = client.get(reverse("rescue:people", kwargs={"slug": tournament.slug}))
 
     labels = {option.label for option in response.context["filter_roles"]}
     assert {rescue.label, general.label} <= labels

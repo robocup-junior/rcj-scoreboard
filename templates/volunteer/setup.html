@@ -2,7 +2,7 @@
 
 {% block tournament_actions %}
   <a class="btn btn-outline-secondary btn-sm"
-     href="{% url 'tournament:volunteer_list' slug=tournament.slug %}">Back to volunteers</a>
+     href="{% url 'tournament:people' slug=tournament.slug %}">Back to volunteers</a>
 {% endblock %}
 
 {% block tournament_content %}
@@ -30,12 +30,12 @@
   <strong>Built-in roles</strong> are the staff roles every tournament has (Rescue judge,
   Scorekeeper, …). Giving one to a volunteer gives their sign-in account that role, the same
   as granting it under
-  <a href="{% url 'tournament:staff_roles' slug=tournament.slug %}">Volunteer Accounts</a>;
+  <a href="{% url 'tournament:people_accounts' slug=tournament.slug %}">People</a>;
   it covers all of Soccer or all of Rescue.
   <strong>Custom roles</strong> are only labels for staffing and have no effect: one belongs
   to one league and is shown with its short name in front (e.g. “RMZ Judge”); without a
   league it is a general role anyone can be given. A custom role that means a built-in
-  one can be merged into it from its Edit page. Custom roles do not appear under Volunteer Accounts.
+  one can be merged into it from its Edit page. Custom roles do not appear in the permissions table under People.
 </p>
 <h4 class="h6 mt-3 mb-2">Built-in roles</h4>
 <div class="table-wrap">
@@ -80,10 +80,10 @@
           <td class="text-end stack-actions" data-label="">
             <span class="row-actions">
               <a class="btn btn-sm btn-outline-secondary"
-                 href="{% url 'tournament:volunteer_role_edit' slug=tournament.slug pk=role.pk %}">Edit</a>
+                 href="{% url 'tournament:role_edit' slug=tournament.slug pk=role.pk %}">Edit</a>
               {% if not role.is_referee %}
               <a class="btn btn-sm btn-outline-danger"
-                 href="{% url 'tournament:volunteer_role_delete' slug=tournament.slug pk=role.pk %}">Delete</a>
+                 href="{% url 'tournament:role_delete' slug=tournament.slug pk=role.pk %}">Delete</a>
               {% endif %}
             </span>
           </td>
@@ -97,7 +97,7 @@
 {% endif %}
 <div class="mt-2">
   <a class="btn btn-primary btn-sm"
-     href="{% url 'tournament:volunteer_role_create' slug=tournament.slug %}">New custom role</a>
+     href="{% url 'tournament:role_create' slug=tournament.slug %}">New custom role</a>
 </div>
 
 <h3 class="h5 mt-4 mb-2">Past tournaments</h3>
@@ -119,9 +119,9 @@
           <td class="text-end stack-actions" data-label="">
             <span class="row-actions">
               <a class="btn btn-sm btn-outline-secondary"
-                 href="{% url 'tournament:volunteer_event_edit' slug=tournament.slug pk=event.pk %}">Edit</a>
+                 href="{% url 'tournament:past_event_edit' slug=tournament.slug pk=event.pk %}">Edit</a>
               <a class="btn btn-sm btn-outline-danger"
-                 href="{% url 'tournament:volunteer_event_delete' slug=tournament.slug pk=event.pk %}">Delete</a>
+                 href="{% url 'tournament:past_event_delete' slug=tournament.slug pk=event.pk %}">Delete</a>
             </span>
           </td>
         </tr>
@@ -134,6 +134,6 @@
 {% endif %}
 <div class="mt-2">
   <a class="btn btn-primary btn-sm"
-     href="{% url 'tournament:volunteer_event_create' slug=tournament.slug %}">New past tournament</a>
+     href="{% url 'tournament:past_event_create' slug=tournament.slug %}">New past tournament</a>
 </div>
 {% endblock %}
