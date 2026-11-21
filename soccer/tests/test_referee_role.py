@@ -287,3 +287,71 @@ def test_referee_import_with_an_unknown_email_takes_the_email_less_person_of_the
     existing.refresh_from_db()
     assert Referee.objects.get(tournament=tournament).person == existing
     assert existing.email == "ada@example.org"
+
+
+def _organizer_by_name(tournament):
+    """An e-mail-less, account-less person holding a role a soccer committee cannot give."""
+    from core.people import give_role, permission_role
+
+    person = PersonFactory(tournament=tournament, first_name="Ada", last_name="Lovelace", email="")
+    give_role(person, permission_role(tournament, "rescue.committee"))
+    return person
+
+
+def _committee_client(tournament):
+    from django.test import Client
+
+    from tests.helpers import give_permission
+
+    user = UserFactory()
+    give_permission(user, tournament, "soccer.committee")
+    client = Client()
+    client.force_login(user)
+    return client
+
+
+_FORM = {"first_name": "Ada", "last_name": "Lovelace", "active": True, "email": "ada@example.org"}
+
+
+def test_a_committee_cannot_give_a_name_matched_organizer_an_email_by_form(tournament):
+    person = _organizer_by_name(tournament)
+    response = _committee_client(tournament).post(_url("referee_create", tournament), _FORM)
+    assert "only an organizer" in str(response.context["form"].errors["email"])
+    person.refresh_from_db()
+    assert (person.email, person.user_id) == ("", None)
+    assert not Referee.objects.exists()
+
+
+def test_an_organizer_gives_a_name_matched_organizer_an_email_by_form(client_for, tournament):
+    person = _organizer_by_name(tournament)
+    client_for("host").post(_url("referee_create", tournament), _FORM)
+    person.refresh_from_db()
+    assert person.email == "ada@example.org"
+    assert Referee.objects.get().person == person
+
+
+def _import(client, tournament):
+    body = b"first_name,last_name,login_email\nAda,Lovelace,ada@example.org\n"
+    client.post(_url("referee_import", tournament), {"file": SimpleUploadedFile("refs.csv", body)})
+    return client.post(
+        _url("referee_import_confirm", tournament),
+        {"preview_id": client.session[f"referee_import:{tournament.pk}"]["preview_id"]},
+        follow=True,
+    )
+
+
+def test_a_committee_cannot_give_a_name_matched_organizer_an_email_by_import(tournament):
+    person = _organizer_by_name(tournament)
+    response = _import(_committee_client(tournament), tournament)
+    assert b"only an organizer" in response.content
+    person.refresh_from_db()
+    assert (person.email, person.user_id) == ("", None)
+    assert not Referee.objects.exists()
+
+
+def test_an_organizer_gives_a_name_matched_organizer_an_email_by_import(client_for, tournament):
+    person = _organizer_by_name(tournament)
+    _import(client_for("host"), tournament)
+    person.refresh_from_db()
+    assert person.email == "ada@example.org"
+    assert Referee.objects.get().person == person

@@ -295,6 +295,22 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
                 params={"name": other.full_name},
             )
         self._match = other  # "join", or nobody
+        if other is None and self.instance.person_id is None and self.recorded_by is not None:
+            # A new referee whose e-mail matched nobody joins the person of their name
+            # (``_save_person``), who then gets this e-mail's account: the same gate as moving
+            # an account.
+            by_name = person_without_referee(
+                self._tournament,
+                self.cleaned_data.get("first_name", ""),
+                self.cleaned_data.get("last_name", ""),
+                email_less=True,
+            )
+            if by_name is not None and not may_move_account(self.recorded_by, by_name):
+                raise forms.ValidationError(
+                    "%(name)s holds roles you cannot give, so only an organizer can give them "
+                    "a sign-in email.",
+                    params={"name": by_name.full_name},
+                )
         return email
 
     def _clean_notify(self, cleaned):

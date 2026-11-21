@@ -558,6 +558,16 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
                 person = by_name = person_without_referee(
                     self.tournament, data["first_name"], data["last_name"], email_less=bool(email)
                 )
+                if (
+                    by_name is not None
+                    and email
+                    and not may_move_account(self.request.user, by_name)
+                ):
+                    # They would get this e-mail's account: the same gate as moving one.
+                    raise _ImportAborted(
+                        f"{by_name.full_name} holds roles you cannot give, so only an organizer "
+                        "can give them a sign-in email."
+                    )
             if person is None:
                 person = Person(tournament=self.tournament, status=Person.Status.APPROVED)
             if by_name is None:
