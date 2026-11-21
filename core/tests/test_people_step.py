@@ -17,7 +17,8 @@ from tests.helpers import give_permission, held_keys, permission_assignments
 
 pytestmark = pytest.mark.django_db
 
-ALL = set(ROLES)
+# Committee roles and the referee role are never a default (Ruling AN).
+DEFAULTS = {key for key, role in ROLES.items() if role.may_be_default}
 
 
 def _url(name, tournament, **kwargs):
@@ -59,10 +60,11 @@ def _picked_keys(picks) -> dict:
 # -- the tick list ---------------------------------------------------------------
 
 
-def test_default_ticks_are_every_role_but_host_for_a_host(tournament, host):
+def test_default_ticks_are_every_default_role_for_a_host(tournament, host):
     ticks = role_ticks(tournament, host)
     assert [t.key for t in ticks] == list(ROLES)  # one source: the default-roles module
-    assert all(t.checked and not t.disabled for t in ticks)
+    assert {t.key for t in ticks if t.checked} == DEFAULTS
+    assert not any(t.disabled for t in ticks)  # a host may still tick the others
     assert "host" not in {t.key for t in ticks}
 
 
@@ -106,7 +108,9 @@ def pending(tournament):
 def test_approval_pre_ticks_the_defaults_on_the_page(host_client, tournament, pending):
     page = host_client.get(_url("applications", tournament))
     picks = _picked_keys(page.context["people"][0].role_picks)
-    assert {key for key, pick in picks.items() if key and pick.checked} == ALL
+    # The applicant offers to referee, so the referee role is pre-ticked too (Ruling AO).
+    expected = DEFAULTS | {"soccer.scorekeeper"}
+    assert {key for key, pick in picks.items() if key and pick.checked} == expected
     html = page.content.decode()
     assert 'name="roles"' in html and 'name="roles_shown"' in html
 
@@ -136,7 +140,7 @@ def test_host_cannot_grant_host_by_post(host_client, tournament, pending):
 
 def test_approval_without_a_tick_list_grants_the_defaults(host_client, tournament, pending):
     _approve(host_client, pending)
-    assert held_keys(tournament, pending.user) == ALL
+    assert held_keys(tournament, pending.user) == DEFAULTS | {"soccer.scorekeeper"}
 
 
 def test_committee_scope_counts_the_leagues_a_requester_can_referee(tournament):
@@ -268,7 +272,7 @@ def _referee_post(client, tournament, **extra):
 
 def test_referee_form_shows_the_default_ticks(host_client, tournament):
     page = host_client.get(_url("referee_create", tournament))
-    assert {t.key for t in page.context["form"].role_ticks if t.checked} == ALL
+    assert {t.key for t in page.context["form"].role_ticks if t.checked} == DEFAULTS
     assert 'name="grant_roles"' in page.content.decode()
 
 
@@ -356,7 +360,7 @@ def test_a_committee_cannot_move_a_hosts_roles_to_another_account(tournament):
 def test_referee_form_without_ticks_keeps_non_committee_defaults(host_client, tournament):
     user = UserFactory(email="ada@example.test")
     _referee_post(host_client, tournament, email="ada@example.test")
-    assert held_keys(tournament, user) == {key for key in ALL if not ROLES[key].committee}
+    assert held_keys(tournament, user) == DEFAULTS | {"soccer.scorekeeper"}
 
 
 # -- referee CSV import ------------------------------------------------------------------
@@ -377,7 +381,7 @@ def _csv_confirm(client, tournament, **data):
 
 def test_import_preview_shows_the_default_ticks(host_client, tournament):
     response = _csv_upload(host_client, tournament, "Ada,Lovelace,ada@example.test")
-    assert {t.key for t in response.context["role_ticks"] if t.checked} == ALL
+    assert {t.key for t in response.context["role_ticks"] if t.checked} == DEFAULTS
     assert 'name="grant_roles"' in response.content.decode()
 
 
@@ -405,7 +409,8 @@ def test_import_without_ticks_keeps_the_default(host_client, tournament):
     existing = UserFactory(email="ada@example.test")
     _csv_upload(host_client, tournament, "Ada,Lovelace,ada@example.test")
     _csv_confirm(host_client, tournament)
-    assert held_keys(tournament, existing) == ALL
+    # The referee role comes with the referee.
+    assert held_keys(tournament, existing) == DEFAULTS | {"soccer.scorekeeper"}
 
 
 def test_import_clamps_a_crafted_selection(tournament):
