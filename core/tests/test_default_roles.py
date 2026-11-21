@@ -30,8 +30,10 @@ from tests.helpers import give_permission, permission_assignments
 pytestmark = pytest.mark.django_db
 
 ALL = set(ROLES)
-NON_COMMITTEE = {key for key, role in ROLES.items() if not role.committee}
+DEFAULTS = {key for key, role in ROLES.items() if role.may_be_default}
+# What a soccer committee may give, and what it gives by default (never the referee role).
 SOCCER_PEER = {"soccer.scorekeeper", "soccer.inspector", "soccer.reviewer"}
+SOCCER_DEFAULTS = SOCCER_PEER - {"soccer.scorekeeper"}
 
 
 def _url(name, tournament, **kwargs):
@@ -68,39 +70,42 @@ def test_a_tournament_made_by_create_has_its_builtin_roles_and_default_list():
     assert sorted(tournament.roles.exclude(permission="").values_list("permission", flat=True)) == (
         sorted(ROLES)
     )
-    assert tournament.roles.filter(is_referee=True, name="Referee").count() == 1
-    assert {role.permission for role in tournament.default_roles.all()} == NON_COMMITTEE
+    referee = tournament.roles.get(is_referee=True)
+    assert (referee.name, referee.permission) == ("Soccer: Referee", "soccer.scorekeeper")
+    assert {role.permission for role in tournament.default_roles.all()} == DEFAULTS
     tournament.save()  # only a new row gets them
-    assert tournament.roles.count() == len(ROLES) + 1
+    assert tournament.roles.count() == len(ROLES)
 
 
-def test_a_new_tournament_defaults_to_every_non_committee_role_and_never_host(tournament):
+def test_a_new_tournament_defaults_to_every_role_but_committees_and_referee(tournament):
     roles = default_roles_for(tournament, self_added=False)
-    assert [role.permission for role in roles] == [k for k in ROLES if k in NON_COMMITTEE]
+    assert [role.permission for role in roles] == [k for k in ROLES if k in DEFAULTS]
     assert not any(role.is_referee for role in roles)
     assert tournament.default_roles_for_self_added is True
 
 
-def test_host_gets_every_non_committee_role_pre_ticked(tournament, host):
-    assert set(default_keys_given_by(tournament, host)) == NON_COMMITTEE
+def test_host_gets_every_default_role_pre_ticked(tournament, host):
+    assert set(default_keys_given_by(tournament, host)) == DEFAULTS
 
 
 def test_narrowed_set_is_what_gets_pre_ticked(tournament, host):
-    _narrow(tournament, ["soccer.scorekeeper"])
-    assert default_keys_given_by(tournament, host) == ["soccer.scorekeeper"]
+    _narrow(tournament, ["soccer.inspector"])
+    assert default_keys_given_by(tournament, host) == ["soccer.inspector"]
 
 
 def test_committee_scoping_leaves_out_committee_and_the_other_sport(tournament, soccer_chair):
-    assert set(default_keys_given_by(tournament, soccer_chair)) == SOCCER_PEER
+    assert set(default_keys_given_by(tournament, soccer_chair)) == SOCCER_DEFAULTS
     assert not any(
         key.startswith("rescue.") for key in default_keys_given_by(tournament, soccer_chair)
     )
 
 
-def test_a_committee_role_left_in_an_older_default_list_is_never_a_default(tournament, host):
-    tournament.default_roles.add(*(permission_role(tournament, k) for k in ALL - NON_COMMITTEE))
-    assert set(default_keys_given_by(tournament, None)) == NON_COMMITTEE
-    assert set(default_keys_given_by(tournament, host)) == NON_COMMITTEE
+def test_a_committee_or_referee_role_left_in_an_older_default_list_is_never_a_default(
+    tournament, host
+):
+    tournament.default_roles.add(*(permission_role(tournament, k) for k in ALL - DEFAULTS))
+    assert set(default_keys_given_by(tournament, None)) == DEFAULTS
+    assert set(default_keys_given_by(tournament, host)) == DEFAULTS
 
 
 def test_a_default_role_without_a_permission_set_is_given_only_by_an_organizer(
@@ -133,7 +138,7 @@ def test_grant_default_roles_grants_audits_and_mails_once(tournament, rf):
     request = rf.get("/")
     request.user = person
     newly = grant_default_roles(request, holder, actor=None)
-    assert {role.permission for role in newly} == NON_COMMITTEE
+    assert {role.permission for role in newly} == DEFAULTS
     assert _held(tournament, "new@example.test") == {role.permission for role in newly}
     assert len(mail.outbox) == 1
     assert mail.outbox[0].to == ["new@example.test"]
@@ -160,7 +165,7 @@ def test_grant_default_roles_skips_an_inactive_account(tournament, rf):
 
 def test_new_volunteer_form_pre_ticks_defaults_and_the_login_account(tournament, host):
     form = VolunteerForm(tournament=tournament, actor=host)
-    assert set(form.fields["assigned_roles"].initial) == NON_COMMITTEE
+    assert set(form.fields["assigned_roles"].initial) == DEFAULTS
     assert form.fields["link_account"].initial is True
 
 
@@ -184,7 +189,7 @@ def test_create_view_renders_the_default_roles_ticked(host_client, tournament):
     ticked = [
         line for line in html.splitlines() if 'name="assigned_roles"' in line and "checked" in line
     ]
-    assert len(ticked) == len(NON_COMMITTEE)
+    assert len(ticked) == len(DEFAULTS)
 
 
 def test_untick_on_create_is_honoured_and_one_mail_lists_all_roles(host_client, tournament):
@@ -240,8 +245,8 @@ ROWS = [
 def test_import_preview_pre_ticks_the_defaults(host_client, tournament):
     preview = _import(host_client, tournament, ROWS)
     html = preview.content.decode()
-    assert html.count('name="default_roles"') == len(NON_COMMITTEE)  # never a committee role
-    for key in NON_COMMITTEE:
+    assert html.count('name="default_roles"') == len(DEFAULTS)  # never a committee role
+    for key in DEFAULTS:
         assert f'value="{key}" checked' in html, key
 
 
@@ -263,7 +268,7 @@ def test_import_preview_lists_who_gets_an_account_and_a_roles_email(host_client,
 
 def test_import_grants_defaults_to_new_volunteers_with_an_email_only(host_client, tournament):
     _import(host_client, tournament, ROWS)
-    assert _held(tournament, "judy@example.test") == NON_COMMITTEE
+    assert _held(tournament, "judy@example.test") == DEFAULTS
     assert Person.objects.get(first_name="Nomail").user_id is None
     assert len(mail.outbox) == 1
 
@@ -271,7 +276,7 @@ def test_import_grants_defaults_to_new_volunteers_with_an_email_only(host_client
 def test_import_preview_counts_the_default_roles_as_staff_grants(host_client, tournament):
     preview = _import(host_client, tournament, ROWS)
     summary = preview.context["summary"]
-    assert summary["staff_grants"] == len(NON_COMMITTEE) and summary["new_accounts"] == 1
+    assert summary["staff_grants"] == len(DEFAULTS) and summary["new_accounts"] == 1
     assert 'name="confirm_staff"' in preview.content.decode()
 
 
@@ -288,9 +293,9 @@ def test_import_honours_unticked_default_roles(host_client, tournament):
         tournament,
         ROWS,
         default_roles_shown="1",
-        default_roles=["rescue.judge", "soccer.scorekeeper"],
+        default_roles=["rescue.judge", "soccer.inspector"],
     )
-    assert _held(tournament, "judy@example.test") == {"rescue.judge", "soccer.scorekeeper"}
+    assert _held(tournament, "judy@example.test") == {"rescue.judge", "soccer.inspector"}
     assert len(mail.outbox) == 1
 
 
@@ -350,7 +355,7 @@ def _offered(form) -> set[str]:
 def test_add_person_pre_ticks_the_defaults_and_never_offers_host(host_client, tournament):
     form = host_client.get(_url("person_create", tournament)).context["form"]
     assert _offered(form) == ALL
-    assert set(form.fields["assigned_roles"].initial) == NON_COMMITTEE
+    assert set(form.fields["assigned_roles"].initial) == DEFAULTS
     assert form.fields["link_account"].initial is True
 
 
@@ -360,7 +365,7 @@ def test_committee_add_person_only_offers_and_ticks_roles_it_can_grant(
     client.force_login(soccer_chair)
     form = client.get(_url("person_create", tournament)).context["form"]
     assert _offered(form) == SOCCER_PEER
-    assert set(form.fields["assigned_roles"].initial) == SOCCER_PEER
+    assert set(form.fields["assigned_roles"].initial) == SOCCER_DEFAULTS
 
 
 def test_adding_with_the_ticked_roles_makes_one_mail_and_never_a_host(host_client, tournament):
@@ -447,7 +452,8 @@ def test_referee_form_honours_a_narrowed_default_set(host_client, tournament):
     _narrow(tournament, ["soccer.inspector"])
     UserFactory(email="ref@example.test")
     _referee_post(host_client, tournament, email="ref@example.test")
-    assert _held(tournament, "ref@example.test") == {"soccer.inspector"}
+    # The referee role comes with the referee, whatever the defaults.
+    assert _held(tournament, "ref@example.test") == {"soccer.inspector", "soccer.scorekeeper"}
 
 
 # -- referee form with an existing account ---------------------------------------
@@ -467,7 +473,7 @@ def test_referee_form_without_posted_ticks_grants_only_non_committee_defaults(
     response = _referee_post(host_client, tournament, email="ref@example.test")
     assert response.status_code == 302
     assert tournament.referees.get().person.user_id == person.pk
-    assert _held(tournament, "ref@example.test") == NON_COMMITTEE
+    assert _held(tournament, "ref@example.test") == DEFAULTS | {"soccer.scorekeeper"}
     assert not TournamentMembership.objects.filter(user=person).exists()
     assert len(mail.outbox) == 1
     assert RoleAssignment.objects.filter(person__user=person).first().granted_by.is_active
@@ -501,7 +507,7 @@ def test_referee_form_with_an_unknown_email_gives_the_roles_to_the_person(host_c
     held = RoleAssignment.objects.filter(person__email="new@example.test").exclude(
         role__permission=""
     )
-    assert set(held.values_list("role__permission", flat=True)) == NON_COMMITTEE
+    assert set(held.values_list("role__permission", flat=True)) == DEFAULTS | {"soccer.scorekeeper"}
     assert mail.outbox[0].to == ["new@example.test"]
 
 
@@ -514,7 +520,8 @@ def test_resaving_a_linked_referee_does_not_regrant(host_client, tournament):
         _url("referee_edit", tournament, pk=referee.pk),
         {"first_name": "Ada", "last_name": "L", "active": "on", "email": "ref@example.test"},
     )
-    assert _held(tournament, "ref@example.test") == set()
+    # Only the referee role, which an active referee always holds: no default comes back.
+    assert _held(tournament, "ref@example.test") == {"soccer.scorekeeper"}
 
 
 # -- settings form --------------------------------------------------------------
@@ -536,9 +543,9 @@ def _settings_post(tournament, **overrides):
 def test_settings_form_stores_the_ticked_roles_as_the_default_list(host_client, tournament):
     host_client.post(
         _url("edit", tournament),
-        _settings_post(tournament, default_roles=sorted(NON_COMMITTEE - {"rescue.judge"})),
+        _settings_post(tournament, default_roles=sorted(DEFAULTS - {"rescue.judge"})),
     )
-    assert _default_keys(tournament) == NON_COMMITTEE - {"rescue.judge"}
+    assert _default_keys(tournament) == DEFAULTS - {"rescue.judge"}
 
 
 def test_settings_form_keeps_a_default_role_it_does_not_show(host_client, tournament):
@@ -556,11 +563,11 @@ def test_settings_form_keeps_a_default_role_it_does_not_show(host_client, tourna
 def test_settings_form_saves_the_narrowed_set_and_the_switch(host_client, tournament):
     response = host_client.post(
         _url("edit", tournament),
-        _settings_post(tournament, default_roles=["rescue.judge", "soccer.scorekeeper"]),
+        _settings_post(tournament, default_roles=["rescue.judge", "soccer.inspector"]),
     )
     assert response.status_code == 302
     tournament.refresh_from_db()
-    assert _default_keys(tournament) == {"rescue.judge", "soccer.scorekeeper"}
+    assert _default_keys(tournament) == {"rescue.judge", "soccer.inspector"}
     assert tournament.default_roles_for_self_added is False  # unticked box posts nothing
 
 
@@ -568,7 +575,7 @@ def test_settings_form_shows_current_values(host_client, tournament):
     _narrow(tournament, ["rescue.judge"])
     html = host_client.get(_url("edit", tournament)).content.decode()
     boxes = [line for line in html.splitlines() if 'name="default_roles"' in line]
-    assert len(boxes) == len(NON_COMMITTEE)  # a committee role is never a default
+    assert len(boxes) == len(DEFAULTS)  # a committee role or Referee is never a default
     assert [b for b in boxes if "checked" in b] and len([b for b in boxes if "checked" in b]) == 1
     assert 'name="default_roles_for_self_added"' in html
 
@@ -577,7 +584,7 @@ def test_a_non_host_cannot_change_the_defaults(client, tournament, soccer_chair)
     client.force_login(soccer_chair)
     response = client.post(_url("edit", tournament), _settings_post(tournament, default_roles=[]))
     assert response.status_code == 403
-    assert _default_keys(tournament) == NON_COMMITTEE
+    assert _default_keys(tournament) == DEFAULTS
 
 
 def test_settings_are_locked_when_archived(host_client, tournament):
@@ -590,7 +597,7 @@ def test_settings_are_locked_when_archived(host_client, tournament):
         _url("edit", tournament), _settings_post(tournament, default_roles=[])
     )
     assert response.status_code == 423
-    assert _default_keys(tournament) == NON_COMMITTEE
+    assert _default_keys(tournament) == DEFAULTS
 
 
 def test_changing_the_defaults_is_audit_logged(host_client, tournament):
@@ -611,12 +618,12 @@ def test_settings_form_groups_the_default_roles_by_sport_and_says_who_they_apply
     assert "Applies to every person added to this tournament" in html
     group = html[html.index('id="id_default_roles"') :]
     # VA-05: Rescue, OnStage, Soccer, omitting disciplines with no grantable roles; never a
-    # committee role.
-    judge, keeper = ROLES["rescue.judge"].label, ROLES["soccer.scorekeeper"].label
+    # committee role nor Referee.
+    judge, inspector = ROLES["rescue.judge"].label, ROLES["soccer.inspector"].display_label
     assert group.index(">Rescue<") < group.index(judge) < group.index(">Soccer<")
-    assert group.index(">Soccer<") < group.index(keeper)
+    assert group.index(">Soccer<") < group.index(inspector)
     choices = response.context["form"].fields["default_roles"].choices
-    assert {key for _sport, options in choices for key, _ in options} == NON_COMMITTEE
+    assert {key for _sport, options in choices for key, _ in options} == DEFAULTS
     assert "(Soccer)" not in html
 
 
@@ -629,10 +636,10 @@ def test_settings_form_explains_the_daily_hours_apply_to_every_day(host_client, 
 
 
 def test_the_default_roles_pick_list_names_each_role_as_it_is_called_here(host_client, tournament):
-    keeper = permission_role(tournament, "soccer.scorekeeper")
-    keeper.name = "Score desk"
-    keeper.save(update_fields=["name"])
+    inspector = permission_role(tournament, "soccer.inspector")
+    inspector.name = "Bot desk"
+    inspector.save(update_fields=["name"])
     choices = host_client.get(_url("edit", tournament)).context["form"].fields["default_roles"]
     labels = {key: name for _, group in choices.choices for key, name in group}
-    assert labels["soccer.scorekeeper"] == "Score desk"
+    assert labels["soccer.inspector"] == "Bot desk"
     assert labels["rescue.judge"] == "Rescue judge"

@@ -120,20 +120,18 @@ _SETTINGS_FIELDS = [
 SETUP_OPTION_NAMES = ("is_public", "default_roles_for_self_added")
 
 
+#: The built-in roles a tournament may give by default: never a committee role nor the referee
+#: role, which are only ever given by hand.
+_DEFAULTABLE = [key for key, role in ROLES.items() if role.may_be_default]
+
+
 def _default_role_choices(names: dict[str, str]) -> list:
-    """The default-roles pick list: each built-in non-committee role by ``names`` (a committee
-    role is never a default), grouped Rescue, OnStage, Soccer (VA-05)."""
+    """The default-roles pick list: each built-in role that may be a default
+    (:data:`_DEFAULTABLE`) by ``names``, grouped Rescue, OnStage, Soccer (VA-05)."""
     return [
-        (
-            sport.label,
-            [
-                (key, names[key])
-                for key, role in ROLES.items()
-                if role.sport == sport and not role.committee
-            ],
-        )
+        (sport.label, [(key, names[key]) for key in _DEFAULTABLE if ROLES[key].sport == sport])
         for sport in SPORTS_ORDERED
-        if any(role.sport == sport and not role.committee for role in ROLES.values())
+        if any(ROLES[key].sport == sport for key in _DEFAULTABLE)
     ]
 
 
@@ -176,8 +174,8 @@ class TournamentSettingsForm(forms.ModelForm):
     default_roles = forms.MultipleChoiceField(
         label="Default roles for people added to this tournament",
         required=False,
-        # Every role starts ticked ("default: all ticked, Host never"); ``data-opt-default`` lets
-        # js/setup_options.js mark each role "default" or "changed".
+        # Every role offered starts ticked; ``data-opt-default`` lets js/setup_options.js mark
+        # each role "default" or "changed".
         widget=PickList(noun="roles selected", option_attrs={"data-opt-default": "1"}),
         # A new tournament's roles are named after their sets; an existing one's by their stored
         # names (__init__).
@@ -186,16 +184,22 @@ class TournamentSettingsForm(forms.ModelForm):
             "Applies to every person added to this tournament by an organizer or by anyone else who "
             "may add people: the volunteer manager, its CSV import, the People pages, and when a "
             "referee's sign-in is linked. These roles come pre-ticked; whoever adds a person can "
-            "untick any, and can only give roles they may grant. Organizer is never a default."
+            "untick any, and can only give roles they may grant. Organizer, the committee roles "
+            "and Referee are never a default: they are given by hand."
         ),
     )
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        # Only the roles offered: an older default list may still hold a committee role.
         self.initial["default_roles"] = (
-            [role.permission for role in self.instance.default_roles.all() if role.permission]
+            [
+                role.permission
+                for role in self.instance.default_roles.all()
+                if role.permission in _DEFAULTABLE
+            ]
             if self.instance.pk
-            else [key for key, role in ROLES.items() if not role.committee]
+            else list(_DEFAULTABLE)
         )
         if self.instance.pk and "default_roles" in self.fields:
             # Each role by the name it has here (organizers may rename the built-in ones).

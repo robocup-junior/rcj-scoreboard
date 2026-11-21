@@ -128,8 +128,7 @@ def _builtin_name(name: str, tournament, *, exclude) -> str:
     own = Role.objects.get(pk=exclude)
     preset = ROLES[own.permission]
     taken = builtin_role_names(tournament, exclude=exclude) - {
-        preset.label.lower(),
-        preset.display_label.lower(),
+        own_name.lower() for own_name in (preset.label, preset.display_label, *preset.former_names)
     }
     if name.strip().lower() in taken:
         raise forms.ValidationError(f"{name.strip()!r} is the name of another built-in role.")

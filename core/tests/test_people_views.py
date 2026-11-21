@@ -434,12 +434,12 @@ def test_the_import_never_creates_a_role_named_like_a_built_in(tournament, vocab
 
 
 def test_the_grid_mails_a_new_referee_role_once(host_client, tournament, mailoutbox):
-    role = referee_role(tournament)
+    referee_role(tournament)
     person = PersonFactory(tournament=tournament, email="ada@example.org", league_type="soccer")
     data = {
         "row": [person.pk],
         f"row_type_{person.pk}": "soccer",
-        f"row_roles_{person.pk}": [role.pk],
+        f"row_roles_{person.pk}": ["soccer.scorekeeper"],
     }
 
     for _ in range(2):
@@ -618,12 +618,11 @@ def test_the_statistics_cover_the_whole_tournament_whatever_the_filter(
         for role in group["roles"]
     }
     assert counts[("Built-in roles", "Rescue judge")] == 1, "built-in roles count too"
-    assert counts[("Built-in roles", "Soccer: Scorekeeper")] == 0
+    assert counts[("Built-in roles", "Soccer: Referee")] == 0
     assert {key: n for key, n in counts.items() if key[0] != "Built-in roles"} == {
         ("RES · Rescue", "Maze Judge"): 2,
         ("SOC · Soccer", "Timekeeper"): 0,
         ("General roles", "Desk"): 1,
-        ("General roles", "Referee"): 0,  # every tournament has the referee role
     }
 
 
@@ -1192,7 +1191,6 @@ def test_the_statistics_count_assignments_and_volunteers(host_client, tour, voca
         ("RES · Rescue", "Maze Judge"): 2,
         ("SOC · Soccer", "Timekeeper"): 0,
         ("General roles", "Desk"): 1,
-        ("General roles", "Referee"): 0,
     }
 
 
@@ -1215,7 +1213,7 @@ def test_the_statistics_count_built_in_roles_too(host_client, tour, vocabulary):
     counts = {role["name"]: role["volunteer_count"] for role in builtin["roles"]}
     # Built-in roles go by the name they have here (core.people.role_names).
     assert counts["Rescue judge"] == 1
-    assert counts["Soccer: Scorekeeper"] == 1
+    assert counts["Soccer: Referee"] == 1
     assert counts["Rescue: Robot inspector"] == counts["Soccer: Robot inspector"] == 0
 
 
@@ -1242,7 +1240,6 @@ def test_the_statistics_ignore_the_filters(host_client, tour, vocabulary):
     assert _role_counts(ctx["stats_groups"]) == {
         ("RES · Rescue", "Maze Judge"): 1,
         ("SOC · Soccer", "Timekeeper"): 1,
-        ("General roles", "Referee"): 0,
     }
 
 
@@ -1760,7 +1757,7 @@ def test_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
     assert response.status_code == 302
     scorekeeper.refresh_from_db()
     assert (scorekeeper.name, scorekeeper.position) == ("Score desk", 3)
-    assert (scorekeeper.permission, scorekeeper.is_referee) == ("soccer.scorekeeper", False)
+    assert (scorekeeper.permission, scorekeeper.is_referee) == ("soccer.scorekeeper", True)
 
     # The new name is the role's name everywhere: Everyone, its filter, the Roles table, mail.
     person = PersonFactory(tournament=tournament, email="ada@example.org", league_type="soccer")
@@ -1772,14 +1769,15 @@ def test_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
     _grid_save(host_client, tournament, person, ["soccer.scorekeeper"], shown=[])
     assert [m.subject for m in mail.outbox] == [f"You are now Score desk at {tournament.name}"]
 
-    for taken in ("Rescue judge", "RESCUE JUDGE", "Referee"):
+    for taken in ("Rescue judge", "RESCUE JUDGE", "Soccer: Robot inspector"):
         response = host_client.post(url, {"name": taken, "position": 0})
         assert response.status_code == 400, taken
         assert "name" in response.context["form"].errors, taken
     scorekeeper.refresh_from_db()
     assert scorekeeper.name == "Score desk"
-    # Its own label is fine again.
+    # Its own label, and the name it had before, are fine again.
     assert host_client.post(url, {"name": "Scorekeeper", "position": 0}).status_code == 302
+    assert host_client.post(url, {"name": "Referee", "position": 0}).status_code == 302
 
     _committee(client, tournament, "soccer")
     assert client.post(url, {"name": "Mine", "position": 0}).status_code == 403

@@ -24,7 +24,7 @@ from core.tests.factories import (
     UserFactory,
     make_applicant,
 )
-from core.views.join import JoinView
+from core.views.join import JoinView, join_link_context
 from soccer.models import Referee
 from soccer.tests.factories import RefereeFactory
 from tests.helpers import assert_access, give_permission, held_keys, link_keys, roles
@@ -526,7 +526,7 @@ class TestJoinThroughALink:
         self, client_for, tournament, request_code
     ):
         link = tournament.join_links.get()
-        link.roles.set(roles(tournament, "soccer.scorekeeper"))
+        link.roles.set(roles(tournament, "soccer.inspector"))
         joiner = UserFactory()
         req = make_applicant(
             tournament=tournament, user=joiner, first_name="G", last_name="H", join_link=link
@@ -544,7 +544,7 @@ class TestJoinThroughALink:
         # The link's roles, and the referee role of their first wish.
         assert sorted(ticked) == sorted(
             [
-                str(permission_role(tournament, "soccer.scorekeeper").pk),
+                str(permission_role(tournament, "soccer.inspector").pk),
                 str(referee_role(tournament).pk),
             ]
         )
@@ -555,7 +555,7 @@ class TestJoinThroughALink:
             ),
             {"decision": "approve"},
         )
-        assert held_keys(tournament, joiner) == {"soccer.scorekeeper"}
+        assert held_keys(tournament, joiner) == {"soccer.inspector", "soccer.scorekeeper"}
         assert Referee.objects.filter(tournament=tournament, person__user=joiner).exists()
 
     def test_an_approving_referee_cannot_give_more_than_they_hold(
@@ -871,3 +871,19 @@ def test_an_auto_approve_link_never_grants_a_committee_role(client, joiner, tour
     )
     client.post(_join_url(link.code), {"first_name": "Grace", "last_name": "Hopper"})
     assert held_keys(tournament, joiner) == {"soccer.scorekeeper"}
+
+
+def test_an_auto_approve_link_names_no_committee_role(client, joiner, tournament, rf):
+    """It never gives one (above), so neither the join page nor the link list names one; a link
+    that waits for approval still names what the joiner asks for."""
+    keys = ("soccer.inspector", "soccer.committee")
+    at_once = JoinLink.create_for(tournament, auto_approve=True, roles=roles(tournament, *keys))
+    waits = JoinLink.create_for(tournament, roles=roles(tournament, *keys))
+
+    page = client.get(_join_url(at_once.code))
+    assert page.context["link_roles"] == ["Soccer: Robot inspector"]
+    assert join_link_context(rf.get("/"), at_once)["roles"] == ["Soccer: Robot inspector"]
+    assert join_link_context(rf.get("/"), waits)["roles"] == [
+        "Soccer committee",
+        "Soccer: Robot inspector",
+    ]

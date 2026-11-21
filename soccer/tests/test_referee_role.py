@@ -205,10 +205,10 @@ def test_importing_the_referee_role_makes_a_referee_and_mails_it_once(client_for
         "email": "ada@example.org",
         "assigned_roles": "Referee",
     }
-    # The referee role is no staff grant: without default roles confirming needs no staff tick.
+    # The referee role is a staff role: confirming needs the staff tick.
     tournament.default_roles.clear()
     client.post(_url("people_import", tournament), {"csv_file": volunteer_csv(row)})
-    post_confirm(client, tournament)
+    post_confirm(client, tournament, {"confirm_staff": "on"})
     person = Person.objects.get(tournament=tournament, last_name="Lovelace")
     assert list(person.assignments.values_list("role", flat=True)) == [role.pk]
     assert person.referee.league_eligibilities.get().league == league
@@ -218,7 +218,7 @@ def test_importing_the_referee_role_makes_a_referee_and_mails_it_once(client_for
 
 
 def test_the_volunteer_form_mails_the_referee_role_once(client_for, tournament):
-    role = referee_role(tournament)
+    referee_role(tournament)
     response = client_for("host").post(
         _url("person_create", tournament),
         {
@@ -232,7 +232,8 @@ def test_the_volunteer_form_mails_the_referee_role_once(client_for, tournament):
             "notes": "",
             "preferences": "",
             "league_type": "",
-            "assigned_roles": [str(role.pk)],
+            "assigned_roles": ["soccer.scorekeeper"],
+            "link_account": "on",
         },
     )
     assert response.status_code == 302

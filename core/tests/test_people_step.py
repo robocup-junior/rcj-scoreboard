@@ -71,22 +71,21 @@ def test_default_ticks_follow_the_tournaments_default_roles(tournament, host):
     ticks = {t.key: t for t in role_ticks(tournament, host)}
     assert not ticks["soccer.committee"].checked
     assert not ticks["soccer.committee"].disabled  # a host may still tick it
-    assert ticks["soccer.scorekeeper"].checked
+    assert ticks["soccer.inspector"].checked
+    assert not ticks["soccer.scorekeeper"].checked  # the referee role is never a default
 
 
 def test_a_non_host_may_only_offer_what_they_hold(tournament):
-    user = _grant(tournament, UserFactory(), "soccer.scorekeeper")
-    assert assignable_keys(user, tournament) == {"soccer.scorekeeper"}
+    user = _grant(tournament, UserFactory(), "soccer.inspector")
+    assert assignable_keys(user, tournament) == {"soccer.inspector"}
     ticks = {t.key: t for t in role_ticks(tournament, user)}
-    assert ticks["soccer.scorekeeper"].checked
-    assert ticks["soccer.inspector"].disabled and ticks["soccer.inspector"].reason
-    assert not ticks["soccer.inspector"].checked
+    assert ticks["soccer.inspector"].checked
+    assert ticks["soccer.reviewer"].disabled and ticks["soccer.reviewer"].reason
+    assert not ticks["soccer.reviewer"].checked
     assert [
         role.permission
-        for role in chosen_roles(
-            ["soccer.scorekeeper", "soccer.inspector", "host"], tournament, user
-        )
-    ] == ["soccer.scorekeeper"]
+        for role in chosen_roles(["soccer.inspector", "soccer.reviewer", "host"], tournament, user)
+    ] == ["soccer.inspector"]
 
 
 def test_a_committee_keeps_its_own_sports_non_committee_roles(tournament):
@@ -300,10 +299,12 @@ def test_referee_form_ticks_wait_on_the_person_for_the_first_login(host_client, 
         grant_roles_shown="1",
         grant_roles=["soccer.inspector"],
     )
-    assert _person_keys(tournament) == {"soccer.inspector"}
+    # The referee role comes with the referee: no tick needed.
+    keys = {"soccer.inspector", "soccer.scorekeeper"}
+    assert _person_keys(tournament) == keys
     user = UserFactory(email="ada@example.test")
     assert len(link_people(user)) == 1
-    assert held_keys(tournament, user) == {"soccer.inspector"}
+    assert held_keys(tournament, user) == keys
 
 
 def test_referee_form_crafted_roles_are_clamped_for_a_committee(tournament):

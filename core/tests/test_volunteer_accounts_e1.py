@@ -213,7 +213,7 @@ def test_the_grid_save_keeps_every_kind_when_the_primary_kind_is_unchanged(host_
 # --- VA-03: the request page for someone who already holds a role -----------------------------
 
 
-@pytest.mark.parametrize("role", ["host", "soccer.committee", "soccer.scorekeeper", "rescue.judge"])
+@pytest.mark.parametrize("role", ["host", "soccer.committee", "soccer.inspector", "rescue.judge"])
 def test_a_caller_with_a_role_is_sent_back_from_the_request_page(client_for, public_t, role):
     client = client_for(role)
     dashboard = reverse("tournament:dashboard", kwargs={"slug": public_t.slug})

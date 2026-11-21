@@ -110,7 +110,7 @@ def source():
     team = TeamFactory(league=sir)
     RefereeFactory(tournament=t)
     PersonFactory(tournament=t)
-    give_permission(UserFactory(), t, "soccer.scorekeeper")
+    give_permission(UserFactory(), t, "soccer.inspector")
     TournamentMembership.objects.create(user=UserFactory(), tournament=t, role="host")
     MatchFactory(stage=finals, home_team=team)
     return t
@@ -393,18 +393,18 @@ def test_a_created_tournament_has_the_builtin_roles_and_the_ticked_defaults(clie
     client.force_login(RegionAdminFactory(region="germany").user)
     response = client.post(
         reverse("core:tournament_create"),
-        _payload("germany", default_roles=["rescue.judge", "soccer.scorekeeper"]),
+        _payload("germany", default_roles=["rescue.judge", "soccer.inspector"]),
     )
     assert response.status_code == 302
     created = Tournament.objects.get(slug="this-year")
     permission_roles = created.roles.exclude(permission="")
     assert sorted(permission_roles.values_list("permission", flat=True)) == sorted(ROLES)
-    assert list(created.roles.filter(is_referee=True).values_list("name", "sport")) == [
-        ("Referee", "soccer")
+    assert list(created.roles.filter(is_referee=True).values_list("name", "permission")) == [
+        ("Soccer: Referee", "soccer.scorekeeper")
     ]
     assert set(created.default_roles.values_list("permission", flat=True)) == {
         "rescue.judge",
-        "soccer.scorekeeper",
+        "soccer.inspector",
     }
 
 
@@ -438,22 +438,22 @@ def test_the_create_form_copies_the_role_list_without_its_holders(client, source
 
 
 def test_a_renamed_builtin_role_is_not_copied_twice(client, source):
-    from core.people import ensure_builtin_roles, referee_role
+    from core.people import permission_role, referee_role
     from core.tests.factories import RegionAdminFactory
 
-    roles = ensure_builtin_roles(source)
     for role, name in (
         (referee_role(source), "Soccer referee"),
-        (roles["soccer.scorekeeper"], "Score desk"),
+        (permission_role(source, "soccer.inspector"), "Bot desk"),
     ):
         role.name = name
         role.save(update_fields=["name"])
     client.force_login(RegionAdminFactory(region=source.region).user)
     client.post(reverse("core:tournament_create"), _payload(source.region, copy_from="last-year"))
     created = Tournament.objects.get(slug="this-year")
-    assert list(created.roles.filter(is_referee=True).values_list("name", flat=True)) == ["Referee"]
+    referee = created.roles.get(is_referee=True)
+    assert (referee.name, referee.permission) == ("Soccer: Referee", "soccer.scorekeeper")
     assert created.roles.exclude(permission="").count() == len(ROLES)
-    assert not created.roles.filter(name__in=["Soccer referee", "Score desk"]).exists()
+    assert not created.roles.filter(name__in=["Soccer referee", "Bot desk"]).exists()
 
 
 def test_a_tournament_the_user_does_not_run_cannot_be_copied(client, source, tournament):

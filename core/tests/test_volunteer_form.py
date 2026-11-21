@@ -164,7 +164,7 @@ class TestForm:
         assert 'value="Grace"' in html and 'value="Hopper"' in html
         form = response.context["form"]
         labels = [label for _, label in form.fields["wish_1"].choices]
-        assert "Runner" in labels and "IR Judge" in labels and "Referee" in labels
+        assert "Runner" in labels and "IR Judge" in labels and "Soccer: Referee" in labels
         # Committee seats are not something to apply for.
         assert "Soccer committee" not in labels
         assert form.fields["wish_1"].required and not form.fields["wish_2"].required
@@ -192,7 +192,7 @@ class TestForm:
         TournamentMembershipFactory(
             tournament=public_tournament, role="host", user=UserFactory(is_active=False)
         )
-        give_permission(UserFactory(), public_tournament, "soccer.scorekeeper")
+        give_permission(UserFactory(), public_tournament, "soccer.inspector")
         response = client.post(
             _url(public_tournament),
             _payload(

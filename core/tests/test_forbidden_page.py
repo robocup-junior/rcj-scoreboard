@@ -59,7 +59,7 @@ def test_result_staff_roles_are_named(client, public_tournament):
     client.force_login(make_caller("viewer", public_tournament))
     response = client.get(reverse("soccer:results_entry", kwargs={"slug": public_tournament.slug}))
     assert response.status_code == 403
-    expected = "only for Soccer committee, Scorekeeper and organizers of "
+    expected = "only for Soccer committee, Referee and organizers of "
     assert f"{expected}{public_tournament.name}{SCOPE}" in response.content.decode()
 
 

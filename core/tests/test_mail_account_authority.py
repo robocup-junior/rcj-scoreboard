@@ -45,7 +45,7 @@ def test_current_tournament_accounts_remain_valid_named_mail_recipients(tourname
 
 def test_live_named_mail_stops_after_the_accounts_last_tournament_role_is_removed(tournament):
     user = UserFactory()
-    grant = give_permission(user, tournament, "soccer.scorekeeper")
+    grant = give_permission(user, tournament, "soccer.inspector")
     rule = {"audience": {"people": [user.pk]}}
     assert evaluate(rule, tournament=tournament).addresses() == [
         {"email": user.email, "team_id": None}

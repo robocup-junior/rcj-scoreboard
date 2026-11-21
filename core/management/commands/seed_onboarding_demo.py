@@ -133,7 +133,7 @@ class Command(BaseCommand):
         )
         Role = TournamentMembership.Role
         TournamentMembership.objects.create(user=host, tournament=a, role=Role.HOST)
-        # What a former editor became: a soccer scorekeeper.
+        # What a former editor became: a soccer scorekeeper, now the referee role.
         grant_permission(users["editor@example.com"], a, "soccer.scorekeeper")
 
         # Catalog leagues, created the way the league picker does it.

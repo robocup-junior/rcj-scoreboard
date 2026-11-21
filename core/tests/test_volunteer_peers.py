@@ -49,7 +49,7 @@ def test_a_volunteer_sees_everyone_with_columns_for_only_their_roles(client, tou
     ).content.decode()
     assert "Approved volunteers" in html and other.email in html
     assert [r.key for r in viewer_columns(me, tournament)] == ["soccer.scorekeeper"]
-    assert "Soccer: Scorekeeper" in html or "Scorekeeper" in html
+    assert "Soccer: Referee" in html
     assert "rescue.judge" not in html.split("data-approved-table")[1].split("</thead>")[0]
 
 

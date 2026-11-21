@@ -29,18 +29,18 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models_people import Person, Role, RoleAssignment
-from core.roles import REVIEWER_ROLE_KEYS, ROLES, Sport
+from core.roles import REFEREE_KEY, REVIEWER_ROLE_KEYS, ROLES, Sport
 
 logger = logging.getLogger(__name__)
 
-#: The name of the soccer role whose holders referee (``Role.is_referee``).
-REFEREE_ROLE = "Referee"
-
 BUILTIN_GROUP_LABEL = "Built-in roles"
 GENERAL_GROUP_LABEL = "General roles"
-# By label ("Scorekeeper") and by the name of the role carrying it ("Soccer: Scorekeeper").
+# By label ("Referee"), by the name of the role carrying it ("Soccer: Referee") and by a name it
+# had before ("Scorekeeper").
 BUILTIN_BY_LABEL = {
-    name.lower(): role for role in ROLES.values() for name in (role.label, role.display_label)
+    name.lower(): role
+    for role in ROLES.values()
+    for name in (role.label, role.display_label, *role.former_names)
 }
 LINKED_ELSEWHERE = "{email}'s sign-in account is already linked to another volunteer here."
 DEACTIVATED = "{email} is deactivated, so they cannot be given staff roles."
@@ -275,7 +275,8 @@ def link_account(person):
 
 def permission_role(tournament, key: str) -> Role:
     """The tournament's role carrying the permission set ``key``, created when there is none
-    (a general role named after the set: ``display_label``, unique across sports)."""
+    (a general role named after the set: ``display_label``, unique across sports; the referee
+    set's role is the referee role)."""
     role = Role.objects.filter(tournament=tournament, permission=key).first()
     if role is not None:
         return role
@@ -287,6 +288,7 @@ def permission_role(tournament, key: str) -> Role:
                 name=preset.display_label,
                 sport=preset.sport,
                 permission=key,
+                is_referee=preset.referee,
             )
     except IntegrityError:
         # A concurrent grant created it, or a role without that permission took the name.
@@ -300,22 +302,15 @@ def permission_role(tournament, key: str) -> Role:
 
 
 def referee_role(tournament) -> Role:
-    """The tournament's built-in referee role (``is_referee``, no league), created when missing."""
-    role = Role.objects.filter(tournament=tournament, is_referee=True, league=None).first()
-    if role is None:
-        role = Role.objects.create(
-            tournament=tournament, name=REFEREE_ROLE, sport=Sport.SOCCER, is_referee=True
-        )
-    return role
+    """The tournament's referee role, "Soccer: Referee": the built-in role carrying the results
+    desk (:data:`core.roles.REFEREE_KEY`) whose holders referee (``is_referee``)."""
+    return permission_role(tournament, REFEREE_KEY)
 
 
 def ensure_builtin_roles(tournament) -> dict[str, Role]:
     """The tournament's built-in roles, created where missing: the role carrying each permission
-    set (keyed by its key, :func:`permission_role`) and the soccer referee role (keyed
-    :data:`REFEREE_ROLE`, :func:`referee_role`)."""
-    roles = {key: permission_role(tournament, key) for key in ROLES}
-    roles[REFEREE_ROLE] = referee_role(tournament)
-    return roles
+    set, keyed by its key (:func:`permission_role`); the referee role among them."""
+    return {key: permission_role(tournament, key) for key in ROLES}
 
 
 # -- the referee add-on ---------------------------------------------------------------
@@ -399,13 +394,11 @@ def _retire_referee(person) -> None:
 
 
 def builtin_role_names(tournament, *, exclude=None) -> set[str]:
-    """Lower-cased names a custom role may not take: every built-in role's label and
-    ``display_label``, and the names the tournament's built-in roles carry now (``exclude``:
-    a role's own pk)."""
+    """Lower-cased names a custom role may not take: every built-in role's label,
+    ``display_label`` and former names, and the names the tournament's built-in roles carry now
+    (``exclude``: a role's own pk)."""
     names = set(BUILTIN_BY_LABEL)
-    stored = Role.objects.filter(
-        Q(tournament=tournament) & (~Q(permission="") | Q(is_referee=True))
-    )
+    stored = Role.objects.filter(tournament=tournament).exclude(permission="")
     if exclude is not None:
         stored = stored.exclude(pk=exclude)
     names |= {name.lower() for name in stored.values_list("name", flat=True)}

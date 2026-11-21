@@ -151,9 +151,9 @@ def decidable_requests(user, tournament, staff) -> list[Person]:
 def offered_roles(user, tournament, kind) -> list[Role]:
     """The roles ``user`` may give with a decision of ``kind``: what they may assign on the
     People pages (organizers every role, a committee its sports' roles), and the permission
-    roles they may pass on (:func:`core.default_roles.assignable_keys`: those they hold). A
-    fellow volunteer or referee (``PEER``) also passes on the roles without a permission they
-    hold, such as the referee role (Ruling AD)."""
+    roles they may pass on (:func:`core.default_roles.assignable_keys`: those they hold, such as
+    the referee role). A fellow volunteer or referee (``PEER``) also passes on the roles without
+    a permission they hold (Ruling AD)."""
     wanted = Q(pk__in=assignable_roles(user, tournament).values("pk")) | Q(
         permission__in=assignable_keys(user, tournament)
     )
@@ -211,10 +211,10 @@ def role_wish(role) -> dict:
 def prefilled_roles(person, roles, defaults) -> list[Role]:
     """The roles of ``roles`` the picker starts with for ``person``: the role of their first
     wish unless it carries a permission (an applicant never pre-ticks permissions for the
-    decider; the referee role has none), plus the roles of the join link they came by, never a
-    committee role (the decider ticks one by hand). A new
-    application without a link starts from ``defaults`` (:func:`decision_defaults`); wishes
-    changed after approval only from what they asked for."""
+    decider), save the referee role (a Referee wish is the offer to referee, Ruling AO), plus
+    the roles of the join link they came by, never a committee role (the decider ticks one by
+    hand). A new application without a link starts from ``defaults``
+    (:func:`decision_defaults`); wishes changed after approval only from what they asked for."""
     if person.join_link_id:
         base = list(person.join_link.roles.all())
     elif wishes_changed(person):
@@ -223,7 +223,7 @@ def prefilled_roles(person, roles, defaults) -> list[Role]:
         base = defaults
     ids = {role.pk for role in base}
     wished = wished_role(person, roles)
-    if wished is not None and not wished.permission:
+    if wished is not None and (wished.is_referee or not wished.permission):
         ids.add(wished.pk)
     return [role for role in roles if role.pk in ids and not is_committee(role)]
 

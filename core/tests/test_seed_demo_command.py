@@ -33,7 +33,8 @@ def test_seeds_every_flow(settings):
     assert link.code in out and not link.auto_approve
     assert a.leagues.count() == 2
     assert a.fields.count() == 4
-    assert Referee.objects.filter(tournament=a).count() == 4
+    # Four seeded referees and the former editor, who holds the referee role.
+    assert Referee.objects.filter(tournament=a).count() == 5
     assert RefereeAvailability.objects.filter(referee__tournament=a).exists()
     ana = RefereeAvailability.objects.filter(referee__person__last_name="Silva")
     tz = zoneinfo.ZoneInfo(a.timezone)

@@ -27,7 +27,7 @@ from core.models import (
 )
 from core.nav_sections import SHARED_NAMESPACES, resolve_section
 from core.people import role_names
-from core.roles import Cap
+from core.roles import REFEREE_KEY, Cap
 from core.scopes import is_linked_referee, staff_snapshot, tournaments_visible_to
 from core.sports import STAGES_PREFETCH, page_sport, sport_tree
 from inspection.nav import sports_holding
@@ -281,8 +281,9 @@ def _tournament_context(user, slug, is_region_admin, request, match):
         role_names(slug) if snapshot.grants or snapshot.reviewed_sports else None
     ):
         # A referee who also holds a staff role is named as a referee too (W-25): the banner
-        # says "referee", so the account chip must not say only "Scorekeeper".
-        ctx["role_label"] = ", ".join(["Referee", *labels] if is_referee else labels)
+        # says "referee", so the account chip must say so, unless the referee role is among them.
+        named = is_referee and REFEREE_KEY not in snapshot.grants
+        ctx["role_label"] = ", ".join(["Referee", *labels] if named else labels)
     elif is_referee and not ctx.get("role_label"):
         ctx["role_label"] = "Referee"
     return ctx, current_league, section

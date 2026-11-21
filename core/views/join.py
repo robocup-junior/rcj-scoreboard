@@ -20,7 +20,7 @@ from django_ratelimit.core import is_ratelimited
 
 from core.applications import record_application
 from core.archive import TournamentArchived, lock_tournament
-from core.default_roles import HOST_ADDED, chosen_roles, in_role_order, role_ticks
+from core.default_roles import HOST_ADDED, chosen_roles, in_role_order, is_committee, role_ticks
 from core.forms.join import VolunteerForm
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import (
@@ -55,6 +55,15 @@ def qr_svg(url, *, title) -> SafeString:
     return mark_safe(svg)
 
 
+def link_role_labels(link) -> list[str]:
+    """The labels of the roles ``link`` names, in role order. An auto-approve link never gives a
+    committee role (``approve_without_decider``), so it does not name one either."""
+    roles = link.roles.all()
+    if link.auto_approve:
+        roles = [role for role in roles if not is_committee(role)]
+    return [role.label for role in in_role_order(roles)]
+
+
 def join_link_context(request, link) -> dict:
     """Template context for one join link: its URL, QR code, code and preset roles."""
     url = request.build_absolute_uri(reverse("core:join_code", args=[link.code]))
@@ -64,7 +73,7 @@ def join_link_context(request, link) -> dict:
         "entry_url": request.build_absolute_uri(reverse("core:join")),
         "code": link.code,
         "qr_svg": qr_svg(url, title=f"QR code for the join link {link.label}"),
-        "roles": [role.label for role in in_role_order(link.roles.all())],
+        "roles": link_role_labels(link),
     }
 
 
@@ -202,7 +211,7 @@ class JoinView(FormView):
         return super().get_context_data(
             join_tournament=self.tournament,
             link=self.link,
-            link_roles=[role.label for role in in_role_order(self.link.roles.all())],
+            link_roles=link_role_labels(self.link),
             **kwargs,
         )
 

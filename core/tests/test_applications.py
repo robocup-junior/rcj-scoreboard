@@ -19,6 +19,8 @@ from core.default_roles import default_roles_for
 from core.models import JoinLink, PendingToast, RoleAssignment
 from core.models_people import REFEREE_WISH, Person
 from core.people import permission_role, referee_role, set_status, take_referee_roles
+from core.roles import Cap
+from core.scopes import staff_snapshot
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
@@ -876,7 +878,8 @@ class TestApprovingMakesAVolunteer:
         ).exists()
         keys = held_keys(pending.tournament, pending.user)
         defaults = default_roles_for(pending.tournament, self_added=False)
-        assert keys == {role.permission for role in defaults} and keys
+        # The Referee wish pre-ticks the referee role (Ruling AO); it is no default.
+        assert keys == {role.permission for role in defaults} | {"soccer.scorekeeper"}
 
     def test_not_ticking_refereeing_makes_only_the_volunteer(self, host_client, pending):
         pending.set_referee_wishes([], offer=False)
@@ -896,6 +899,21 @@ class TestApprovingMakesAVolunteer:
         host_client.post(_decide_url(pending), {"decision": "approve"})
         assert pending.tournament.people.get(user=pending.user).status == "approved"
         assert not RoleAssignment.objects.filter(person=pending, role__permission__gt="").exists()
+
+    def test_a_referee_wish_gives_the_referee_role_with_results_entry(self, host_client, pending):
+        """Ruling AO: a Referee wish pre-ticks "Soccer: Referee", the one role that is a wish for
+        a permission and still pre-ticked: a pickerless approve gives it, results entry too."""
+        tournament = pending.tournament
+        tournament.default_roles.clear()
+        host_client.post(_decide_url(pending), {"decision": "approve"})
+        assert held_keys(tournament, pending.user) == {"soccer.scorekeeper"}
+        assert RoleAssignment.objects.get(person=pending).role.name == "Soccer: Referee"
+        referee = Referee.objects.get(person=pending)
+        assert referee.active
+        assert list(referee.league_eligibilities.values_list("league__abbrev", flat=True)) == [
+            "SIR"
+        ]
+        assert Cap.RESULTS_ENTER in staff_snapshot(pending.user, tournament).caps(None, "soccer")
 
 
 class TestWhoMayDecide:
@@ -924,7 +942,8 @@ class TestWhoMayDecide:
             ("region_admin", True),
             ("soccer.committee", True),
             ("rescue.committee", False),
-            ("soccer.scorekeeper", False),
+            ("soccer.inspector", False),
+            ("soccer.scorekeeper", True),  # the referee role: its holders referee (Q11)
             ("viewer", False),
             ("referee", True),  # Q11: referees decide while the tournament allows it
         ],
@@ -976,14 +995,14 @@ class TestWhoMayDecide:
         give_permission(
             Person.objects.get(tournament=tournament, status="approved").user,
             tournament,
-            "soccer.scorekeeper",
+            "soccer.inspector",
         )
         peer.post(_decide_url(pending), {"decision": "approve"})
         assert held_keys(tournament, pending.user)
         other = make_applicant(tournament=tournament)
         tournament.default_roles_for_self_added = False
         tournament.save()
-        self._as(tournament, "soccer.scorekeeper", volunteer=True).post(
+        self._as(tournament, "soccer.inspector", volunteer=True).post(
             _decide_url(other), {"decision": "approve"}
         )
         assert not held_keys(tournament, other.user)
@@ -1034,7 +1053,9 @@ class TestWhoMayDecide:
         role = referee_role(tournament)
         _decide(host_client, req, decision="approve", roles_shown="1", roles=[role.pk])
         grants = [
-            m for m in mail.outbox if m.subject == f"You are now Referee at {tournament.name}"
+            m
+            for m in mail.outbox
+            if m.subject == f"You are now Soccer: Referee at {tournament.name}"
         ]
         assert len(grants) == 1
 

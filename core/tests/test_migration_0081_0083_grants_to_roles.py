@@ -217,7 +217,8 @@ def test_join_link_role_keys_become_roles(old_apps):
 def test_custom_role_named_like_a_builtin_is_renamed_and_keeps_its_holders(old_apps):
     t = _tournament(old_apps)
     VolunteerRole = old_apps.get_model("core", "Role")
-    clash = VolunteerRole.objects.create(tournament_id=t.pk, name="Soccer: Scorekeeper")
+    # 0082 names the built-in roles by their code label (soccer.scorekeeper: "Soccer: Referee").
+    clash = VolunteerRole.objects.create(tournament_id=t.pk, name="Soccer: Referee")
     referee = VolunteerRole.objects.create(tournament_id=t.pk, name="Referee")
     person = old_apps.get_model("core", "Person").objects.create(
         tournament_id=t.pk, first_name="Ada", last_name="L"
@@ -230,10 +231,10 @@ def test_custom_role_named_like_a_builtin_is_renamed_and_keeps_its_holders(old_a
 
     Role = new_apps.get_model("core", "Role")
     renamed = Role.objects.get(pk=clash.pk)
-    assert (renamed.name, renamed.permission) == ("Soccer: Scorekeeper (custom)", "")
+    assert (renamed.name, renamed.permission) == ("Soccer: Referee (custom)", "")
     assert Role.objects.get(pk=referee.pk).name == "Referee (custom)"
     builtin = Role.objects.get(tournament_id=t.pk, permission="soccer.scorekeeper")
-    assert builtin.name == "Soccer: Scorekeeper"
+    assert builtin.name == "Soccer: Referee"
     assert [(a.person_id, a.role_id) for a in _assignments(new_apps)] == [(person.pk, clash.pk)]
 
 

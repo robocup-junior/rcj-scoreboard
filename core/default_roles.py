@@ -40,21 +40,20 @@ def in_role_order(roles) -> list[Role]:
 
 def default_roles_for(tournament, *, self_added: bool) -> list[Role]:
     """The tournament's default roles; none for a person who added themselves or was added by
-    another volunteer when the tournament switched that off. Never a committee role, even one an
-    older default list still holds: a committee role is only ever given by hand."""
+    another volunteer when the tournament switched that off. Never a committee role nor the
+    referee role, even one an older default list still holds: those are only ever given by hand
+    (:func:`may_be_default`)."""
     if self_added and not tournament.default_roles_for_self_added:
         return []
-    return in_role_order(r for r in tournament.default_roles.all() if not is_committee(r))
+    return in_role_order(r for r in tournament.default_roles.all() if may_be_default(r))
 
 
 def start_role_list(tournament) -> None:
-    """A new tournament's built-in roles, with every non-committee permission role a default (as
-    the form starts ticked). Runs for every new tournament row (``post_save`` in
+    """A new tournament's built-in roles, with every permission role that may be a default
+    ticked (as the form starts). Runs for every new tournament row (``post_save`` in
     ``core.models``)."""
     roles = ensure_builtin_roles(tournament)
-    tournament.default_roles.set(
-        [role for key, role in roles.items() if key in ROLES and not ROLES[key].committee]
-    )
+    tournament.default_roles.set([role for key, role in roles.items() if ROLES[key].may_be_default])
 
 
 def may_give(role: Role, allowed: frozenset[str]) -> bool:
@@ -242,3 +241,10 @@ def grant_default_roles(
 def is_committee(role: Role) -> bool:
     preset = ROLES.get(role.permission)
     return preset is not None and preset.committee
+
+
+def may_be_default(role: Role) -> bool:
+    """Whether ``role`` may be one of the tournament's default roles: a custom one, or a
+    built-in one other than a committee role and the referee role."""
+    preset = ROLES.get(role.permission)
+    return preset is None or preset.may_be_default

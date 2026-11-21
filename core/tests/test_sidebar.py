@@ -90,10 +90,14 @@ def test_a_referee_with_a_staff_role_is_labelled_a_referee_too(public_tournament
     user = UserFactory()
     RefereeFactory(tournament=public_tournament, person__user=user)
     assert nav_for(user, dashboard(public_tournament)).get("role_label") == "Referee"
-    give_permission(user, public_tournament, "soccer.scorekeeper")
+    give_permission(user, public_tournament, "soccer.inspector")
     # The staff role by its name here (core.people.role_names).
     label = nav_for(user, dashboard(public_tournament))["role_label"]
-    assert label == "Referee, Soccer: Scorekeeper"
+    assert label == "Referee, Soccer: Robot inspector"
+    # The referee role says referee itself: never twice.
+    give_permission(user, public_tournament, "soccer.scorekeeper")
+    label = nav_for(user, dashboard(public_tournament))["role_label"]
+    assert label == "Soccer: Referee, Soccer: Robot inspector"
 
 
 def test_unscoped_or_unknown_slug_leaves_tournament_keys_empty(public_tournament):

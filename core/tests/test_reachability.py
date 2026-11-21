@@ -377,10 +377,6 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
         (
             "rescue.committee-private",
             "rescue.committee-public",
-            "scorer-private",
-            "scorer-public",
-            "soccer.scorekeeper-private",
-            "soccer.scorekeeper-public",
             "onstage.committee-private",
             "onstage.committee-public",
         ),
