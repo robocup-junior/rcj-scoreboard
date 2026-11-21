@@ -2,6 +2,7 @@
 
 import pytest
 from django.core import mail
+from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
@@ -9,7 +10,7 @@ from core.models_people import Person, Role, RoleAssignment
 from core.people import assign_role, referee_role, unassign_role
 from core.tests.factories import LeagueFactory, PersonFactory, StageFactory, UserFactory
 from soccer.models import Referee
-from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
+from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory, report_match
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
@@ -32,6 +33,10 @@ def _match(league):
         scheduled_start=start,
         duration=datetime.timedelta(minutes=25),
     )
+
+
+def _play(match):
+    report_match(match, 1, 0)
 
 
 def test_assigning_referee_role_creates_referee(tournament):
@@ -69,11 +74,12 @@ def test_assigning_the_role_again_reactivates_the_referee(tournament):
     assert Referee.objects.filter(person=referee.person).count() == 1
 
 
-def test_removing_last_referee_role_deactivates_referee_with_matches(tournament):
+def test_removing_the_last_referee_role_deactivates_a_referee_without_matches_to_play(tournament):
     league = LeagueFactory(tournament=tournament, league_type="soccer")
     host = make_caller("host", tournament)
     referee = RefereeFactory(tournament=tournament)
-    assignment = MatchRefereeFactory(referee=referee, match=_match(league))
+    played = MatchRefereeFactory(referee=referee, match=_match(league))
+    _play(played.match)
     general = referee_role(tournament)
     league_role = Role.objects.create(
         tournament=tournament, league=league, sport="soccer", name="Referee", is_referee=True
@@ -88,7 +94,85 @@ def test_removing_last_referee_role_deactivates_referee_with_matches(tournament)
     unassign_role(referee.person, general, by=host)
     referee.refresh_from_db()
     assert referee.active is False
-    assert referee.match_assignments.get() == assignment  # the matches stay
+    assert referee.match_assignments.get() == played  # the matches stay
+
+
+def test_the_last_referee_role_stays_while_matches_are_assigned(tournament):
+    league = LeagueFactory(tournament=tournament, league_type="soccer")
+    referee = RefereeFactory(tournament=tournament)
+    role = referee_role(tournament)
+    assign_role(referee.person, role, by=make_caller("host", tournament))
+    MatchRefereeFactory(referee=referee, match=_match(league))
+
+    with pytest.raises(ValidationError, match=r"1 match\(es\) to play"):
+        unassign_role(referee.person, role, by=make_caller("host", tournament))
+
+    assert RoleAssignment.objects.filter(person=referee.person, role=role).exists()
+
+
+def _held_referee_with_a_match(tournament):
+    league = LeagueFactory(tournament=tournament, league_type="soccer")
+    referee = RefereeFactory(
+        tournament=tournament, person__email="whistle@example.org", person__last_name="Whistle"
+    )
+    role = referee_role(tournament)
+    assign_role(referee.person, role, by=make_caller("host", tournament))
+    assignment = MatchRefereeFactory(referee=referee, match=_match(league))
+    return referee.person, role, assignment
+
+
+def _grid_post(client, tournament, person, roles):
+    return client.post(
+        _url("people_inline_assign", tournament),
+        {
+            "row": [person.pk],
+            f"row_type_{person.pk}": "soccer",
+            f"row_roles_{person.pk}": roles,
+            f"shown_{person.pk}": ["soccer.scorekeeper"],
+        },
+        headers={"X-Requested-With": "fetch"},
+    )
+
+
+def test_the_grid_refuses_to_untick_referee_while_matches_are_assigned(client_for, tournament):
+    person, role, assignment = _held_referee_with_a_match(tournament)
+    client = client_for("host")
+
+    response = _grid_post(client, tournament, person, [])
+
+    assert response.status_code == 400
+    assert "1 match(es) to play" in response.json()["message"]
+    assert "Reassign" in response.json()["message"]
+    assert RoleAssignment.objects.filter(person=person, role=role).exists()
+
+    _play(assignment.match)
+    assert _grid_post(client, tournament, person, []).json()["ok"] is True
+    assert not RoleAssignment.objects.filter(person=person, role=role).exists()
+    assert person.referee.__class__.objects.get(person=person).active is False
+
+
+def test_the_person_form_refuses_to_untick_referee_while_matches_are_assigned(
+    client_for, tournament
+):
+    person, role, assignment = _held_referee_with_a_match(tournament)
+    client = client_for("host")
+    data = {
+        "first_name": person.first_name,
+        "last_name": person.last_name,
+        "email": person.email,
+        "assigned_roles": [],
+    }
+
+    response = client.post(_url("person_edit", tournament, pk=person.pk), data)
+
+    assert response.status_code == 400
+    assert "1 match(es) to play" in " ".join(response.context["form"].errors["assigned_roles"])
+    assert RoleAssignment.objects.filter(person=person, role=role).exists()
+
+    _play(assignment.match)
+    response = client.post(_url("person_edit", tournament, pk=person.pk), data)
+    assert response.status_code == 302
+    assert not RoleAssignment.objects.filter(person=person, role=role).exists()
 
 
 def test_referee_form_creates_person_and_role(client_for, tournament):

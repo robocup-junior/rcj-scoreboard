@@ -490,11 +490,48 @@ def give_role(person, role: Role, *, by=None) -> tuple[RoleAssignment, bool]:
     return assignment, created
 
 
+def check_referee_role_free(person, leaving) -> None:
+    """``ValidationError`` when taking the roles ``leaving`` would leave ``person`` with no
+    referee role while their referee still has matches to play (Ruling AY): the matches
+    must be reassigned first. Played matches do not count."""
+    leaving_pks = {role.pk for role in leaving if role.is_referee}
+    if not leaving_pks:
+        return
+    if (
+        RoleAssignment.objects.filter(person=person, role__is_referee=True)
+        .exclude(role_id__in=leaving_pks)
+        .exists()
+    ):
+        return
+    from soccer.models import Match, MatchReferee
+
+    count = (
+        MatchReferee.objects.filter(referee__person=person, match__status=Match.Status.SCHEDULED)
+        .values("match")
+        .distinct()
+        .count()
+    )
+    if count:
+        raise ValidationError(
+            f"{person.full_name} is still the referee of {count} match(es) to play, so "
+            f"{'the referee role' if len(leaving_pks) == 1 else 'their referee roles'} "
+            "cannot be taken away. Reassign those matches first (the referee's page "
+            "lists them)."
+        )
+
+
 def take_role(person, role: Role) -> bool:
     """Take ``role`` back from ``person``; a reviewer set also loses its reviewer rows unless
     another of the person's roles carries it (``documents.models`` does that on delete), and
-    their last referee role leaves their referee add-on inactive. No gate. Returns whether
-    they held it. The Person stays."""
+    their last referee role leaves their referee add-on inactive. Their last referee role
+    stays while their referee has matches to play (:func:`check_referee_role_free`, a
+    ``ValidationError``). No other gate. Returns whether they held it. The Person stays."""
+    if role.is_referee and RoleAssignment.objects.filter(person=person, role=role).exists():
+        check_referee_role_free(person, [role])
+    return _drop_role(person, role)
+
+
+def _drop_role(person, role: Role) -> bool:
     deleted, _ = RoleAssignment.objects.filter(person=person, role=role).delete()
     if deleted and role.is_referee:
         _retire_referee(person)
@@ -513,9 +550,10 @@ def give_referee_role(referee, *, by) -> list[Role]:
 
 
 def take_referee_roles(person) -> None:
-    """Take every referee role from ``person`` (their referee add-on is being deleted)."""
+    """Take every referee role from ``person`` (their referee add-on is being deleted, which
+    its matches refuse themselves)."""
     for role in Role.objects.filter(assignments__person=person, is_referee=True):
-        take_role(person, role)
+        _drop_role(person, role)
 
 
 def _gate(person, role: Role, by) -> None:
@@ -796,6 +834,7 @@ def assign_roles(person, tokens, *, by, shown=None) -> list[str]:
         allowed = set(assignable_roles(by, tournament).values_list("pk", flat=True))
         if refused := [role for role in changes if role.pk not in allowed]:
             raise ValidationError(refused_message(r.label for r in refused))
+    check_referee_role_free(person, drop_roles)
     for role in add_custom:
         give_role(person, role, by=by)
     newly_granted = [key for key in add_keys if _grant_staff(person, key, by)]

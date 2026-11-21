@@ -139,7 +139,9 @@ through the person. Assigning a role marked "referee" creates the add-on (eligib
 the role's league, or all soccer leagues); the referee pages and CatiGoal can still create a
 referee directly, which creates the Person (without e-mail for CatiGoal names) and assigns the
 tournament's referee role. Removing the last referee role keeps the add-on but sets it inactive,
-because `MatchReferee` protects it. *(Call.)*
+because `MatchReferee` protects it; but the role cannot be taken (Everyone grid, person form,
+referee form, referee import) while the referee still has matches to play: the error names
+how many and asks to reassign them first. *(Call.)*
 
 **Unchanged:** site admin (`is_superuser`), region admins, hosts (`TournamentMembership`), team
 contacts (`TeamContact`) and the team portal. Teams from the slot manager write their people as
