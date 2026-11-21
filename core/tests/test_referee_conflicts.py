@@ -312,7 +312,7 @@ def test_delete_referee_warns_that_conflicts_go_too(host_client, tour, referee, 
     page = host_client.get(_url("referee_delete", tour, pk=referee.pk))
     assert (
         b"Their league eligibility, availability windows and conflicts of interest will be "
-        b"removed too." in page.content
+        b"removed too, and they lose the referee role." in page.content
     )
 
 

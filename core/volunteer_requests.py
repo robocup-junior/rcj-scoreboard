@@ -19,6 +19,7 @@ from core.default_roles import (
     in_role_order,
     role_ticks,
 )
+from core.models import Tournament
 from core.models_people import Person, share_leagues
 from core.people import set_account
 from core.roles import Cap, Sport
@@ -59,13 +60,21 @@ def _is_peer(user, tournament) -> bool:
     )
 
 
-def decidable_count(user, tournament, staff) -> int:
+def decidable_count(user, slug, staff) -> int:
     """How many of the tournament's waiting applications ``user`` may decide (the sidebar
-    badge): ``decidable_requests`` without building the rows."""
+    badge): ``decidable_requests`` without building the rows. Keyed by slug so an organizer's
+    badge costs one query; an unknown slug counts none."""
     if not user.is_authenticated:
         return 0
-    waiting = tournament.people.filter(status=Person.Status.APPLIED).exclude(user=user)
-    if Cap.TOURNAMENT_SETTINGS in staff.caps() or _is_peer(user, tournament):
+    waiting = Person.objects.filter(tournament__slug=slug, status=Person.Status.APPLIED).exclude(
+        user=user
+    )
+    if Cap.TOURNAMENT_SETTINGS in staff.caps():
+        return waiting.count()
+    tournament = Tournament.objects.filter(slug=slug).first()
+    if tournament is None:
+        return 0
+    if _is_peer(user, tournament):
         return waiting.count()
     people = share_leagues(waiting.select_related("join_link"), tournament)
     return sum(_committee_decides(staff, person) for person in people)

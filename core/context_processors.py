@@ -231,11 +231,9 @@ def _tournament_context(user, slug, is_region_admin, request, match):
         is_reviewer = Reviewer.objects.filter(user=user, league__tournament__slug=slug).exists()
     else:
         is_reviewer = bool(snapshot.reviewed)
-    # A site admin has every capability on an unknown slug too: no tournament, no badge.
-    deciding_in = (
-        Tournament.objects.filter(slug=slug).first() if Cap.STAFF_GRANT in snapshot.caps() else None
+    application_count = (
+        decidable_count(user, slug, snapshot) if Cap.STAFF_GRANT in snapshot.caps() else 0
     )
-    application_count = decidable_count(user, deciding_in, snapshot) if deciding_in else 0
     ctx = {
         "nav_tournament_leagues": leagues,
         "nav_sports": sport_tree(

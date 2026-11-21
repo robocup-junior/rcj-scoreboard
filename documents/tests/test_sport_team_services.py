@@ -90,7 +90,8 @@ def test_a_committee_sees_only_its_sports_wider_folder(client, world, side):
     page = client.get(
         reverse("cabinet:browse", kwargs=_kw(world)) + f"?sport={side.sport}"
     ).content.decode()
-    assert f"All {side.sport.title()} teams" in page and "Everyone" not in page
+    everyone = reverse("cabinet:everyone", kwargs=_kw(world))  # the sidebar's People has "Everyone"
+    assert f"All {side.sport.title()} teams" in page and everyone not in page
 
 
 def test_a_sport_folder_is_for_that_sports_committee(client, world, side):
@@ -116,7 +117,8 @@ def test_host_browses_every_cabinet_folder(client, world):
     assert "RescueTeam" in rescue
     assert "SoccerTeam" not in rescue  # each sport's page lists its own teams (N125)
     assert "SoccerTeam" in soccer and "RescueTeam" not in soccer
-    assert "Everyone" in everything and not any("Everyone" in page for page in (rescue, soccer))
+    everyone = reverse("cabinet:everyone", kwargs=_kw(world))  # the sidebar's People has "Everyone"
+    assert everyone in everything and not any(everyone in page for page in (rescue, soccer))
 
 
 def test_committee_uses_its_sports_folders(client, world, side, settings, tmp_path):
