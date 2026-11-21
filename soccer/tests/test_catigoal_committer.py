@@ -14,7 +14,7 @@ from core.models import (
     Tournament,
     TournamentMembership,
 )
-from core.models_people import Person
+from core.models_people import Person, RoleAssignment
 from core.tests.factories import (
     LeagueFactory,
     TeamFactory,
@@ -345,6 +345,9 @@ class TestOfficials:
 
     def test_reimport_does_not_duplicate_referee_people(self, actor):
         _import(actor, "RCJI25")
+        paulo = Referee.objects.get(person__first_name="Paulo", person__last_name="Torda")
+        paulo.person.first_name = "Paulo "  # stored untrimmed
+        paulo.person.save(update_fields=["first_name"])
         officials = [
             {"first_name": " paulo ", "last_name": "TORDA"},
             {"first_name": "Nora", "last_name": "Newby"},
@@ -358,6 +361,11 @@ class TestOfficials:
         assert people.filter(email="").count() == 32
         assert all(p.status == Person.Status.APPROVED for p in people)
         assert all(p.referee.active for p in people)
+        main = MatchReferee.objects.get(match=_match("rcji25", 1), role=MatchReferee.Role.MAIN)
+        assert main.referee_id == paulo.pk
+        nora = people.get(first_name="Nora")
+        assert RoleAssignment.objects.filter(person=nora, role__is_referee=True).exists()
+        assert not RefereeAvailability.objects.exists()
 
     def test_bye_never_gets_officials(self, actor):
         bye_numbers = []

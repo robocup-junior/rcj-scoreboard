@@ -1,3 +1,4 @@
+import zoneinfo
 from io import StringIO
 
 import pytest
@@ -34,6 +35,11 @@ def test_seeds_every_flow(settings):
     assert a.fields.count() == 4
     assert Referee.objects.filter(tournament=a).count() == 4
     assert RefereeAvailability.objects.filter(referee__tournament=a).exists()
+    ana = RefereeAvailability.objects.filter(referee__person__last_name="Silva")
+    tz = zoneinfo.ZoneInfo(a.timezone)
+    assert {(w.starts_at.astimezone(tz).hour, w.ends_at.astimezone(tz).hour) for w in ana} == {
+        (10, 16)
+    }  # Lightweight's own window, not the tournament's 9-17
     assert a.people.filter(status=Person.Status.APPLIED).count() == 2
     assert Referee.objects.filter(tournament=a, person__user__email="ref@example.com").exists()
     assert Tournament.objects.get(slug="setup-in-progress-cup").leagues.count() == 0

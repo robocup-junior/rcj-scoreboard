@@ -295,14 +295,14 @@ def ensure_builtin_roles(tournament) -> dict[str, Role]:
 # -- the referee add-on ---------------------------------------------------------------
 
 
-def ensure_referee(person, *, leagues=None, wanted=None, actor=None):
+def ensure_referee(person, *, leagues=None, wanted=None, actor=None, availability=True):
     """``person``'s referee add-on (``soccer.Referee``), active: created when missing, an
     inactive one reactivated.
 
     A new referee may referee ``leagues`` (None: every soccer league of the tournament) and
-    wants ``wanted`` of them (None: all, R32); it gets availability from the leagues' time
-    windows. An existing one keeps its leagues and availability. Call it inside the caller's
-    transaction."""
+    wants ``wanted`` of them (None: all, R32); with ``availability`` it gets availability from
+    the leagues' time windows. An existing one keeps its leagues and availability. Call it
+    inside the caller's transaction."""
     from auditlog.models import LogEntry
 
     from core.audit import created_changes, log_bulk
@@ -328,36 +328,33 @@ def ensure_referee(person, *, leagues=None, wanted=None, actor=None):
         for league in leagues
     )
     log_bulk(eligibilities, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes)
-    fill_availability_from_time_window(referee, leagues, actor=actor)
+    if availability:
+        fill_availability_from_time_window(referee, leagues, actor=actor)
     return referee
 
 
 def referee_by_name(tournament, first_name: str, last_name: str):
-    """The referee here whose person has these names (trimmed, any case), else a new approved,
-    e-mail-less Person given the referee role. A new referee gets no leagues: importers and
-    seeds add the ones they know. For importers that only know names (CatiGoal, seeds)."""
+    """The referee here whose person has these names (case, spacing and Unicode form ignored,
+    ``core.affiliation.name_key``; the oldest wins), else a new approved, e-mail-less Person
+    given the referee role. A new referee gets no leagues and no availability: importers and
+    seeds add what they know. For importers that only know names (CatiGoal, seeds)."""
+    from core.affiliation import name_key
     from soccer.models import Referee
 
-    first_name, last_name = first_name.strip(), last_name.strip()
-    referee = (
-        Referee.objects.filter(
-            tournament=tournament,
-            person__first_name__iexact=first_name,
-            person__last_name__iexact=last_name,
-        )
-        .order_by("pk")
-        .first()
-    )
-    if referee is not None:
-        return referee
+    key = (name_key(first_name), name_key(last_name))
+    for referee in (
+        Referee.objects.filter(tournament=tournament).select_related("person").order_by("pk")
+    ):
+        if (name_key(referee.person.first_name), name_key(referee.person.last_name)) == key:
+            return referee
     person = Person.objects.create(
         tournament=tournament,
-        first_name=first_name,
-        last_name=last_name,
+        first_name=first_name.strip(),
+        last_name=last_name.strip(),
         email="",
         status=Person.Status.APPROVED,
     )
-    referee = ensure_referee(person, leagues=[])
+    referee = ensure_referee(person, leagues=[], availability=False)
     give_role(person, referee_role(tournament))
     return referee
 
