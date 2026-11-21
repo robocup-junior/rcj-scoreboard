@@ -20,6 +20,7 @@ from core.models_people import Person
 from core.people import permission_role, referee_role
 from core.tests.factories import (
     LeagueFactory,
+    PersonFactory,
     RoleFactory,
     TournamentFactory,
     UserFactory,
@@ -295,7 +296,55 @@ class TestWishesChanged:
         approve_without_decider(request, link, "Ada", "Lovelace", [], [], referee=False)
         person = tournament.people.get(user=user)
         assert person.status == "approved"
-        assert person.applied_at <= person.decided_at  # nothing waits on the Approved tab
+        assert person.wishes_changed_at is None  # nothing waits on the Approved tab
+
+    def test_an_organizer_added_person_following_a_waiting_link_is_a_change(
+        self, client_for, public_tournament, host
+    ):
+        user = UserFactory()
+        added = PersonFactory(tournament=public_tournament, user=user, email=user.email)
+        assert (added.status, added.applied_at) == ("approved", None)
+        link = JoinLink.objects.create(
+            tournament=public_tournament, label="Helpers", code="HELP2345", created_by=host
+        )
+        link.roles.set([permission_role(public_tournament, "soccer.inspector")])
+        record_application(
+            public_tournament,
+            user,
+            first_name="A",
+            last_name="B",
+            leagues=[],
+            referee=False,
+            join_link=link,
+        )
+        added.refresh_from_db()
+        assert (added.status, added.applied_at) == ("approved", None)
+        # Their own status page does not claim a decision on no date.
+        html = _client(user).get(_form_url(public_tournament)).content.decode()
+        assert "approved your request on" not in html
+        host_client = client_for("host")
+        waiting = host_client.get(_url("applications", public_tournament))
+        assert waiting.context["people"] == []
+        assert "1 approved person changed their wishes" in waiting.content.decode()
+        approved = host_client.get(_url("applications_approved", public_tournament))
+        [row] = approved.context["people"]
+        assert row.pk == added.pk and row.wishes_changed
+        labels = [tab["label"] for tab in approved.context["tabs"]]
+        assert labels[1] == "Approved (1 changed)"
+
+    def test_a_forged_post_on_changed_wishes_gives_only_what_was_offered(self, tournament, changed):
+        peer = make_caller("soccer.scorekeeper", tournament)  # an approved person: a peer
+        scorekeeper = permission_role(tournament, "soccer.scorekeeper")
+        forged = [
+            permission_role(tournament, "soccer.inspector").pk,
+            permission_role(tournament, "soccer.committee").pk,
+            scorekeeper.pk,
+        ]
+        _decide(_client(peer), changed, decision="approve", roles_shown="1", roles=forged)
+        given = set(RoleAssignment.objects.filter(person=changed).values_list("role", flat=True))
+        assert given == {scorekeeper.pk}
+        changed.refresh_from_db()
+        assert changed.wishes_changed_at is None
 
     def test_an_unchanged_approved_person_is_not_decided_again(self, host_client, tournament):
         person = make_applicant(tournament=tournament, status="approved")
@@ -740,6 +789,42 @@ class TestWhoMayDecide:
         assert not held_keys(tournament, pending.user)
         assert tournament.people.filter(user=pending.user).exists()
 
+    def test_a_peer_cannot_post_a_role_without_permission_they_do_not_hold(
+        self, tournament, pending
+    ):
+        helper = RoleFactory(tournament=tournament, name="Helper")
+        self._as(tournament, volunteer=True).post(
+            _decide_url(pending), {"decision": "approve", "roles_shown": "1", "roles": [helper.pk]}
+        )
+        pending.refresh_from_db()
+        assert pending.status == "approved"
+        assert not RoleAssignment.objects.filter(person=pending).exists()
+
+    def test_approved_without_refereeing_sees_the_approval(self, tournament, pending):
+        """A peer who is no referee approves someone who offered to referee: no referee seat,
+        and their status page says they are approved (not the form again)."""
+        tournament.is_public = True
+        tournament.save(update_fields=["is_public"])
+        self._as(tournament, volunteer=True).post(_decide_url(pending), {"decision": "approve"})
+        assert not Referee.objects.filter(person=pending).exists()
+        response = _client(pending.user).get(_form_url(tournament))
+        html = response.content.decode()
+        assert "approved your request" in html and 'name="first_name"' not in html
+        assert "You are now a volunteer" in html
+        toast = PendingToast.objects.get(recipient=pending.user)
+        assert toast.delivered_at is not None
+
+    def test_a_referee_role_given_to_someone_who_did_not_offer_is_mailed(
+        self, tournament, host_client
+    ):
+        req = make_applicant(tournament=tournament, referee=False)
+        role = referee_role(tournament)
+        _decide(host_client, req, decision="approve", roles_shown="1", roles=[role.pk])
+        grants = [
+            m for m in mail.outbox if m.subject == f"You are now Referee at {tournament.name}"
+        ]
+        assert len(grants) == 1
+
     def test_a_host_acceptance_ignores_the_self_added_setting(
         self, tournament, pending, host_client
     ):
@@ -858,7 +943,10 @@ def test_approval_mail_destination_is_reachable_for_the_actual_role(approve, ref
 
 def test_an_approved_former_referee_can_still_request_after_role_removal(approve):
     requester, request, path = approve(True)
-    request.tournament.referees.get(person__user=request.user).delete()
+    # Their referee add-on goes inactive: they may offer to referee again.
+    referee = request.tournament.referees.get(person__user=request.user)
+    referee.active = False
+    referee.save(update_fields=["active"])
     response = requester.get(path)
     assert response.status_code == 200
     assert b'name="first_name"' in response.content

@@ -315,9 +315,18 @@ class TestStatus:
     def test_an_approved_user_who_is_no_longer_a_referee_may_ask_again(
         self, client, volunteer, public_tournament
     ):
-        make_applicant(tournament=public_tournament, user=volunteer, status="approved")
+        req = make_applicant(tournament=public_tournament, user=volunteer, status="approved")
+        RefereeFactory(tournament=public_tournament, person=req, active=False)
         response = client.get(_url(public_tournament))
         assert b'name="first_name"' in response.content
+
+    def test_an_approved_user_approved_without_refereeing_sees_the_approval(
+        self, client, volunteer, public_tournament
+    ):
+        make_applicant(tournament=public_tournament, user=volunteer, status="approved")
+        response = client.get(_url(public_tournament))
+        assert b"approved your request" in response.content
+        assert b'name="first_name"' not in response.content
 
 
 @pytest.mark.usefixtures("_freeze_ratelimit_window")
@@ -497,8 +506,9 @@ class TestAcceptingMakesAVolunteer:
             host,
             applied_at,
         )
-        # The new wishes wait for a decider on the Approved tab (Ruling G).
-        assert person.applied_at > applied_at and person.offers_to_referee is True
+        # applied_at stays; the new wishes wait for a decider on the Approved tab (Ruling G).
+        assert person.applied_at == applied_at and person.offers_to_referee is True
+        assert person.wishes_changed_at is not None
         # Leagues sent without an offer to referee stay wishes (Volunteer ones).
         assert person.wish_leagues() == [ir, vis]
         assert person.wish_leagues("Volunteer") == [vis]

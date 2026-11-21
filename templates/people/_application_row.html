@@ -26,7 +26,7 @@
           {% csrf_token %}
           <details class="text-start mb-1" open>
             <summary>Roles they get</summary>
-            {% include "_role_ticks.html" with ticks=person.role_picks name="roles" shown_name="roles_shown" idp=person.role_idp legend="Roles they get" intro="Starts with their first wish. Untick any to leave it out." %}
+            {% include "_role_ticks.html" with ticks=person.role_picks name="roles" shown_name="roles_shown" idp=person.role_idp legend="Roles they get" intro="Ticked: the role of their first wish, and their join link's roles or the default roles. Untick any to leave it out." %}
           </details>
           <button type="submit" name="decision" value="approve" class="btn btn-sm btn-primary">{% if person.wishes_changed %}Save{% else %}Approve{% endif %}</button>
         </form>

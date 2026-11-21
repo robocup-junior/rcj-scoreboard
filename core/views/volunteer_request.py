@@ -17,7 +17,7 @@ from django.utils import timezone
 from django.views.generic.edit import FormView
 from django_ratelimit.core import is_ratelimited
 
-from core.applications import record_application, wishes_changed
+from core.applications import record_application
 from core.archive import TournamentArchived, lock_tournament
 from core.default_roles import grant_default_roles
 from core.mixins import LoginRequiredVisibleMixin, archived_response
@@ -109,26 +109,50 @@ class VolunteerRequestView(LoginRequiredVisibleMixin, FormView):
             return None
         return self.tournament.people.filter(user=self.request.user).first()
 
+    @cached_property
+    def referee(self):
+        """The caller's referee add-on here (of their approved person), or None."""
+        if not self.request.user.is_authenticated:
+            return None
+        return self.tournament.referees.filter(
+            person__user=self.request.user, person__status=Person.Status.APPROVED
+        ).first()
+
+    @cached_property
+    def as_referee(self) -> bool:
+        """Approved as a referee: they offered to, and their referee add-on is active (a decider
+        may approve someone who offered without making them a referee)."""
+        person, referee = self.person, self.referee
+        return bool(person and person.offers_to_referee and referee and referee.active)
+
     def _status_response(self):
         """The response for a caller who cannot send a request now, else None."""
-        tournament, person = self.tournament, self.person
+        tournament, person, referee = self.tournament, self.person, self.referee
         status = person.status if person is not None else None
-        # Approved after applying: a person a host added never applied, so has no request.
-        applied_and_approved = status == Person.Status.APPROVED and person.applied_at is not None
-        if tournament.referees.filter(
-            person__user=self.request.user, person__status=Person.Status.APPROVED
-        ).exists():
-            if applied_and_approved:
+        # Approved on their last application: a person a host added never applied, so has no
+        # request.
+        decided = (
+            status == Person.Status.APPROVED
+            and person.applied_at is not None
+            and person.decided_at is not None
+            and person.decided_at >= person.applied_at
+        )
+        # An approved applicant whose referee add-on went inactive may offer again.
+        lost_seat = (
+            decided and person.offers_to_referee and referee is not None and not referee.active
+        )
+        if referee is not None and not lost_seat:
+            if decided:
                 return self._render(volunteer_request=person)
             messages.info(self.request, f"You are already a referee in {tournament.name}.")
             return redirect("tournament:my_matches", slug=tournament.slug)
-        if applied_and_approved and not person.offers_to_referee:
+        if decided and not lost_seat:
             return self._render(volunteer_request=person)
         if status == Person.Status.APPLIED:
             return self._render(volunteer_request=person)
         if not tournament.accepts_volunteer_requests:
             return self._render(status=404, closed=True)
-        if self.staff.has_role and status != Person.Status.APPLIED and not applied_and_approved:
+        if self.staff.has_role and status != Person.Status.APPLIED and not lost_seat:
             # VA-03: someone who already holds a role (a person given it here without applying,
             # or one that only holds a host or admin seat) has no use for "Request to
             # volunteer" (the button is hidden for them), so a typed or bookmarked URL says so
@@ -184,6 +208,7 @@ class VolunteerRequestView(LoginRequiredVisibleMixin, FormView):
         shown = kwargs.get("denied_request") or kwargs.get("volunteer_request")
         if shown is not None and shown.status != Person.Status.APPLIED:
             self._consume_decision_toast(shown)
+        kwargs.setdefault("as_referee", self.as_referee)
         return super().get_context_data(**kwargs)
 
     def _consume_decision_toast(self, person):
@@ -191,9 +216,7 @@ class VolunteerRequestView(LoginRequiredVisibleMixin, FormView):
         PendingToast.objects.filter(
             recipient=self.request.user,
             delivered_at__isnull=True,
-            text=_decision_toast_text(
-                self.tournament, person.status, referee=person.offers_to_referee
-            ),
+            text=_decision_toast_text(self.tournament, person.status, referee=self.as_referee),
         ).update(delivered_at=timezone.now())
 
     def form_valid(self, form):
@@ -223,7 +246,8 @@ class VolunteerRequestView(LoginRequiredVisibleMixin, FormView):
         except TournamentArchived as exc:
             return archived_response(self.request, exc.tournament)
         if person.status == Person.Status.APPROVED:
-            # A host added them already: nothing waits for a decision.
+            # Already approved: they stay so with their roles; changed wishes wait for a decider
+            # on the Approved tab (Ruling G).
             messages.info(
                 self.request,
                 f"You are already a volunteer at {tournament.name}. Your details were updated.",
@@ -270,10 +294,10 @@ def approve_without_decider(
         join_link=link,
     )
     approve(person, decided_by=None, disciplines=link.join_disciplines)
-    if wishes_changed(person):
-        # An approved person: the link gives what it gives, nothing waits on the Approved tab.
-        person.decided_at = timezone.now()
-        person.save(update_fields=["decided_at"])
+    if person.wishes_changed_at is not None:
+        # The link gives what it gives: nothing waits on the Approved tab.
+        person.wishes_changed_at = None
+        person.save(update_fields=["wishes_changed_at"])
     given = make_referee(person, can, wanted, by=link.created_by, actor=user) if referee else []
     grant_default_roles(
         request,

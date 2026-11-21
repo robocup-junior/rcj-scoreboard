@@ -11,9 +11,9 @@ referee of the tournament when ``referees_may_decide_requests`` (on by default, 
 Nobody decides their own application.
 
 An approved person who sends the form again or follows another join link stays approved with
-their roles (Ruling G); their ``applied_at`` moves past ``decided_at``, so the change waits for a
-decider (:func:`wishes_changed`) on the Approved tab and counts in the badge until one gives the
-roles they asked for.
+their roles (Ruling G); when their wishes or join link change, ``wishes_changed_at`` is set, so the
+change waits for a decider (:func:`wishes_changed`) on the Approved tab and counts in the badge
+until one saves the roles they asked for (which clears it).
 """
 
 from django.db.models import F, Q
@@ -28,9 +28,9 @@ from core.roles import ROLES, Cap, Sport
 HOST_OR_COMMITTEE = "host_or_committee"
 PEER = "peer"
 
-#: Approved after applying, and applied again since: their new wishes wait for a decider.
-CHANGED = Q(status=Person.Status.APPROVED, applied_at__isnull=False) & (
-    Q(decided_at__isnull=True) | Q(applied_at__gt=F("decided_at"))
+#: Approved, and their wishes or join link changed since the last decision.
+CHANGED = Q(status=Person.Status.APPROVED, wishes_changed_at__isnull=False) & (
+    Q(decided_at__isnull=True) | Q(wishes_changed_at__gt=F("decided_at"))
 )
 #: Every application a decider still has to act on (the sidebar badge).
 AWAITING = Q(status=Person.Status.APPLIED) | CHANGED
@@ -40,8 +40,8 @@ def wishes_changed(person) -> bool:
     """:data:`CHANGED` for one person."""
     return (
         person.status == Person.Status.APPROVED
-        and person.applied_at is not None
-        and (person.decided_at is None or person.applied_at > person.decided_at)
+        and person.wishes_changed_at is not None
+        and (person.decided_at is None or person.wishes_changed_at > person.decided_at)
     )
 
 
@@ -82,13 +82,13 @@ def _is_peer(user, tournament) -> bool:
     )
 
 
-def decidable_count(user, slug, staff) -> int:
-    """How many of the tournament's applications awaiting a decision (:data:`AWAITING`) ``user``
-    may decide (the sidebar badge), without building the rows. Keyed by slug so an organizer's
-    badge costs one query; an unknown slug counts none."""
+def decidable_count(user, slug, staff, where=AWAITING) -> int:
+    """How many of the tournament's applications matching ``where`` (default :data:`AWAITING`:
+    the sidebar badge) ``user`` may decide, without building the rows. Keyed by slug so an
+    organizer's badge costs one query; an unknown slug counts none."""
     if not user.is_authenticated:
         return 0
-    awaiting = Person.objects.filter(AWAITING, tournament__slug=slug).exclude(user=user)
+    awaiting = Person.objects.filter(where, tournament__slug=slug).exclude(user=user)
     if Cap.TOURNAMENT_SETTINGS in staff.caps():
         return awaiting.count()
     tournament = Tournament.objects.filter(slug=slug).first()
@@ -193,7 +193,7 @@ def decision_defaults(tournament, kind) -> list[Role]:
 def picked_roles(posted, roles) -> list[Role]:
     """The roles of ``roles`` (what the decider is offered) whose ids were posted: a crafted
     post cannot add one the picker did not offer."""
-    ids = {int(value) for value in posted if str(value).isdigit()}
+    ids = {int(value) for value in posted if str(value).isdecimal()}
     return [role for role in roles if role.pk in ids]
 
 
@@ -232,9 +232,10 @@ def record_application(
     Found by account, then as an unlinked person with their e-mail (linked now), else created.
     ``leagues`` are the leagues they picked: Referee wishes when they offer to referee
     (``referee``, ``Person.offers_to_referee``), else Volunteer wishes. An approved person stays
-    approved, with name and decision unchanged: the application only adds to their wishes (and
-    an offer to referee or a note, if made), and ``applied_at`` moves on so the change waits for
-    a decider (:func:`wishes_changed`, Ruling G). The caller holds the tournament lock.
+    approved, with name, decision and ``applied_at`` unchanged: the application only adds to
+    their wishes (and an offer to referee or a note, if made); when that changes their wishes or
+    join link, ``wishes_changed_at`` marks it for a decider (:func:`wishes_changed`, Ruling G).
+    The caller holds the tournament lock.
     """
     person = tournament.people.filter(user=user).first()
     email = (user.email or "").strip().lower()
@@ -250,15 +251,19 @@ def record_application(
             status=Person.Status.APPLIED,
         )
     if person.status == Person.Status.APPROVED:
+        wishes = list(person.preferred_roles or [])
         person.add_referee_wishes(leagues, offer=referee)
         person.application_note = note or person.application_note
+        new_link = join_link is not None and join_link.pk != person.join_link_id
+        if new_link or person.preferred_roles != wishes:
+            person.wishes_changed_at = timezone.now()
     else:
         person.first_name, person.last_name = first_name, last_name
         person.status = Person.Status.APPLIED
-        person.decided_by = person.decided_at = None
+        person.decided_by = person.decided_at = person.wishes_changed_at = None
+        person.applied_at = timezone.now()
         person.set_referee_wishes(leagues, offer=referee)
         person.application_note = note
-    person.applied_at = timezone.now()
     person.join_link = join_link
     person.save()
     set_account(person, user)  # an unlinked person found by their e-mail is linked now

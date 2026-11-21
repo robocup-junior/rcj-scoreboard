@@ -32,10 +32,10 @@
           <p>
             The organizers approved your request on
             {{ volunteer_request.decided_at|date:"Y-m-d" }}.
-            {% if volunteer_request.offers_to_referee %}You are on the
+            {% if as_referee %}You are on the
             referee list of {{ tournament.name }}.{% else %}You are now a volunteer at {{ tournament.name }}.{% endif %}
           </p>
-          {% if volunteer_request.offers_to_referee %}
+          {% if as_referee %}
           <a class="btn btn-primary" href="{% url 'tournament:my_matches' slug=tournament.slug %}">My matches →</a>
           {% else %}
           <a class="btn btn-primary" href="{% url 'tournament:dashboard' slug=tournament.slug %}">Tournament overview →</a>

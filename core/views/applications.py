@@ -15,13 +15,16 @@ from functools import cached_property
 from django.contrib import messages
 from django.core.mail import send_mail
 from django.db import transaction
+from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils import timezone
 from django.views.generic import TemplateView, View
 
 from core.applications import (
+    CHANGED,
     decidable_applications,
+    decidable_count,
     decider_kind,
     decision_defaults,
     offered_roles,
@@ -92,7 +95,8 @@ class ApplicationListView(CapabilityRequiredMixin, TemplateView):
     def _rows(self) -> list[Person]:
         people = self.tournament.people.filter(status=TAB_STATUS[self.tab])
         if self.tab == "approved":
-            people = people.filter(applied_at__isnull=False)
+            # People who applied, and people an organizer added who sent wishes since.
+            people = people.filter(Q(applied_at__isnull=False) | Q(wishes_changed_at__isnull=False))
         rows = decidable_applications(
             self.request.user, self.tournament, self.staff, people.order_by("applied_at", "id")
         )
@@ -161,9 +165,17 @@ class ApplicationListView(CapabilityRequiredMixin, TemplateView):
                 ),
             )
         )
+        changed = decidable_count(
+            self.request.user, self.tournament.slug, self.staff, where=CHANGED
+        )
+        tabs = tab_items(self.request, APPLICATION_TABS, self.tab, slug=self.tournament.slug)
+        for item in tabs:
+            if item["key"] == "approved" and changed:
+                item["label"] = f"{item['label']} ({changed} changed)"
         ctx.update(
             tab=self.tab,
-            tabs=tab_items(self.request, APPLICATION_TABS, self.tab, slug=self.tournament.slug),
+            tabs=tabs,
+            changed_count=changed,
             people=people,
             sport_choices=sport_choices.items(),
             role_choices=self.role_names,
@@ -260,8 +272,10 @@ class ApplicationDecideView(_ApplicationDeciderMixin, View):
         )
         if not changed:
             self._notify_approved(person, referee=referee)
-        # One mail for every role this save gave; the approval mail already says "referee".
-        mailed = newly if changed or any(not role.is_referee for role in newly) else []
+        # One mail for every role this save gave. On approval, the approval mail already says
+        # they referee if they offered to: no grant mail for that role alone.
+        covered = not changed and person.offers_to_referee
+        mailed = newly if any(not (covered and role.is_referee) for role in newly) else []
         recipient = person.user if person.user_id is not None else person
         if mailed and recipient.email:
             notify_grant(request, recipient, self.tournament, [role.label for role in mailed])
@@ -281,7 +295,8 @@ class ApplicationDecideView(_ApplicationDeciderMixin, View):
         actor = self.request.user
         if changed:
             person.decided_by, person.decided_at = actor, timezone.now()
-            person.save(update_fields=["decided_by", "decided_at"])
+            person.wishes_changed_at = None
+            person.save(update_fields=["decided_by", "decided_at", "wishes_changed_at"])
         else:
             approve(
                 person,

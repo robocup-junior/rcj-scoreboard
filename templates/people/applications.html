@@ -6,6 +6,9 @@
 {% include "_back_link.html" %}
 <h2 class="h4 mb-3">Volunteer applications</h2>
 {% page_tabs tabs label="Volunteer applications" %}
+{% if tab == "waiting" and changed_count %}
+  <p class="small mb-2">{{ changed_count }} approved {{ changed_count|pluralize:"person,people" }} changed their wishes: <a href="{% url 'tournament:applications_approved' slug=tournament.slug %}">see Approved</a>.</p>
+{% endif %}
 
 {# The filter bar stays visible on an empty result, or a bad filter cannot be cleared. #}
 {% include "_saved_filter_bar.html" with controls="people/_application_filters.html" %}

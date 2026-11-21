@@ -327,6 +327,14 @@ class Person(models.Model):
         help_text="The join link they applied through, if any.",
     )
     applied_at = models.DateTimeField(null=True, blank=True)
+    wishes_changed_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text=(
+            "When an approved person last changed their wishes or join link; cleared once a "
+            "decider saves their roles (Ruling G)."
+        ),
+    )
     decided_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
