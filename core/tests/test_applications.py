@@ -1361,3 +1361,38 @@ class TestVolunteersOfTheSport:
         _decide(_client(inspector), applicant, decision="approve")
         given = set(RoleAssignment.objects.filter(person=applicant).values_list("role", flat=True))
         assert referee_role(tournament).pk not in given
+
+    def _granted(self, client, applicant, *roles):
+        _decide(
+            client,
+            applicant,
+            decision="approve",
+            roles_shown="1",
+            roles=[role.pk for role in roles],
+        )
+        applicant.refresh_from_db()
+        assert applicant.status == "approved"
+        return set(RoleAssignment.objects.filter(person=applicant).values_list("role", flat=True))
+
+    def test_a_two_sport_decider_gives_only_the_applications_sport(self, tournament, inspector):
+        give_permission(inspector, tournament, "rescue.judge")
+        inspector_role = permission_role(tournament, "soccer.inspector")
+        judge_role = permission_role(tournament, "rescue.judge")
+        applicant = _apply(tournament, "Rescuefan", judge_role)
+        client = _client(inspector)
+        dashboard = client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
+        [row] = dashboard.context["decidable_requests"]
+        assert [int(tick.key) for tick in row.role_picks] == [judge_role.pk]
+        assert self._granted(client, applicant, inspector_role, judge_role) == {judge_role.pk}
+
+    def test_a_committee_member_deciding_another_sport_gives_no_committee_role(self, tournament):
+        chair = make_caller("soccer.committee", tournament)
+        give_permission(chair, tournament, "rescue.judge")
+        committee_role = permission_role(tournament, "soccer.committee")
+        judge_role = permission_role(tournament, "rescue.judge")
+        applicant = _apply(tournament, "Rescuefan", judge_role)
+        client = _client(chair)
+        dashboard = client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
+        [row] = dashboard.context["decidable_requests"]
+        assert [int(tick.key) for tick in row.role_picks] == [judge_role.pk]
+        assert self._granted(client, applicant, committee_role, judge_role) == {judge_role.pk}

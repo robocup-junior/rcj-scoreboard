@@ -155,14 +155,20 @@ def decidable_requests(user, tournament, staff) -> list[Person]:
     )
 
 
-def offered_roles(user, tournament, kind) -> list[Role]:
+def offered_roles(user, tournament, kind, applicant=None) -> list[Role]:
     """The roles ``user`` may give with a decision of ``kind``: what they may assign on the
     People pages (organizers every role, a committee its sports' roles), and the permission
     roles they may pass on (:func:`core.default_roles.assignable_keys`: those they hold, such as
-    the referee role). A fellow volunteer (``PEER``) gives only the roles of a sport they hold
-    themselves (:func:`peer_roles`, Ruling AW)."""
+    the referee role). A fellow volunteer (``PEER``) gives only the roles they hold themselves
+    (:func:`peer_roles`) of the sports ``applicant`` wishes, never a committee role (Ruling AW).
+    """
     if kind == PEER:
-        return in_role_order(peer_roles(user, tournament).distinct())
+        sports = applicant.wished_sports() if applicant is not None else set()
+        return [
+            role
+            for role in in_role_order(peer_roles(user, tournament).distinct())
+            if not is_committee(role) and (role.sport or role.league.league_type) in sports
+        ]
     wanted = Q(pk__in=assignable_roles(user, tournament).values("pk")) | Q(
         permission__in=assignable_keys(user, tournament)
     )
@@ -247,14 +253,16 @@ def add_role_picks(user, tournament, people, kinds) -> list[Person]:
     """Give each of ``people`` ``role_picks`` (``RoleTick`` rows keyed by role id, for
     ``_role_ticks.html``): the roles ``user`` may give (:func:`offered_roles`), pre-ticked by
     :func:`prefilled_roles`; and ``role_idp``, the ids' prefix. ``kinds`` maps each person's pk
-    to how ``user`` decides it."""
+    to how ``user`` decides it; a peer's offer also depends on the person's wished sports."""
     offered, defaults = {}, {}
     for person in people:
         kind = kinds[person.pk]
-        if kind not in offered:
-            offered[kind] = offered_roles(user, tournament, kind)
+        key = (kind, frozenset(person.wished_sports())) if kind == PEER else kind
+        if key not in offered:
+            offered[key] = offered_roles(user, tournament, kind, person)
+        if kind not in defaults:
             defaults[kind] = decision_defaults(tournament, kind)
-        roles = offered[kind]
+        roles = offered[key]
         ticked = {role.pk for role in prefilled_roles(person, roles, defaults[kind])}
         person.role_picks = [
             RoleTick(

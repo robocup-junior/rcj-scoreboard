@@ -222,8 +222,8 @@ def _notify_requester(person, *, level, text, subject, body):
 
 class _ApplicationDeciderMixin(RoleRequiredMixin):
     """Who may decide an application: organizers, the committees of the wished leagues' sports
-    and, if the tournament allows it, its other volunteers and referees
-    (``core.applications.decider_kind``)."""
+    and, if the tournament allows it, its volunteers holding a role of a wished sport
+    (``core.applications.decider_kind``, Ruling AW)."""
 
     @cached_property
     def target(self) -> Person:
@@ -341,7 +341,7 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
 
     def _picked(self, person):
         """The posted roles the picker offered; without a posted picker, its pre-filled ones."""
-        offered = offered_roles(self.request.user, self.tournament, self.decider)
+        offered = offered_roles(self.request.user, self.tournament, self.decider, person)
         post = self.request.POST
         if post.get("roles_shown"):
             return picked_roles(post.getlist("roles"), offered)

@@ -25,7 +25,7 @@
       <form method="post" action="{{ decide_action }}" id="{{ person.role_idp }}-form">
         {% csrf_token %}
         <input type="hidden" name="roles_shown" value="1">
-        {% picklist "roles" person.role_picks|tick_choices selected=person.role_picks|ticked popover="Roles" empty="none" noun="roles selected" id=person.role_idp %}
+        {% picklist "roles" person.role_picks|tick_choices selected=person.role_picks|ticked popover="Roles" empty="none" noun="roles selected" submit=False id=person.role_idp %}
       </form>
     {% else %}<span class="text-muted">—</span>{% endif %}
   </td>

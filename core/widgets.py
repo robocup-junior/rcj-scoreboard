@@ -61,6 +61,8 @@ class PickList(forms.CheckboxSelectMultiple):
                      under the button. The enclosing form is submitted when it closes (click
                      outside, Esc or Apply) if the selection changed. An empty selection means all.
     ``empty``        what the popover button says for an empty selection (default ``"all"``).
+    ``submit``       False keeps the popover from submitting its form on close (a pick inside a
+                     form that other buttons submit); its Apply then only closes it.
     """
 
     template_name = "widgets/picklist.html"
@@ -80,6 +82,7 @@ class PickList(forms.CheckboxSelectMultiple):
         search_label="Search",
         popover="",
         empty="all",
+        submit=True,
     ):
         super().__init__(attrs, choices)
         if group not in (GROUP_ALL, GROUP_VALUE):
@@ -93,6 +96,7 @@ class PickList(forms.CheckboxSelectMultiple):
         self.search_label = search_label
         self.popover = popover
         self.empty = empty
+        self.submit = submit
 
     def __deepcopy__(self, memo):
         obj = super().__deepcopy__(memo)
@@ -195,6 +199,7 @@ class PickList(forms.CheckboxSelectMultiple):
         widget["search_label"] = self.search_label
         widget["popover"] = self.popover
         widget["empty"] = self.empty
+        widget["submit"] = self.submit
         return context
 
 

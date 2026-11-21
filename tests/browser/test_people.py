@@ -90,8 +90,19 @@ def test_apply_with_ranked_roles_and_languages_then_the_approved_role_shows_in_t
     # A Referee wish pre-ticks the referee role (Ruling AO); a committee role never is.
     expect(row.get_by_label(referee.label, exact=True)).to_be_checked()
     expect(row.get_by_label("Soccer committee", exact=True)).not_to_be_checked()
+    # Closing the pick list after a change keeps the change instead of submitting the form.
+    expect(row.get_by_label("Runner", exact=True)).to_be_checked()
+    row.locator("[data-pl-pop-btn]").click()
+    row.get_by_label("Runner", exact=True).uncheck()
+    page.keyboard.press("Escape")
+    expect(row.locator("[data-pl-pop-panel]")).to_be_hidden()
+    expect(row.get_by_label("Runner", exact=True)).not_to_be_checked()
     row.get_by_role("button", name="Approve", exact=True).click()
     expect(page.get_by_text("Nobody is waiting for approval.")).to_be_visible()
+    given = set(
+        Role.objects.filter(assignments__person__user=applicant).values_list("pk", flat=True)
+    )
+    assert referee.pk in given and not Role.objects.filter(pk__in=given, name="Runner").exists()
     page.get_by_role("link", name="Approved", exact=True).click()
     expect(page.get_by_role("row").filter(has_text="Vera Newcomer")).to_contain_text(
         f"Approved by {smoke.host.email}"
