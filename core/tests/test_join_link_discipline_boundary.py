@@ -96,21 +96,20 @@ def test_following_rendered_join_form_preserves_discipline_through_approval(
         assert response.status_code == 302
         client.force_login(user)
     else:
-        expected = "tournament:my_matches" if discipline == "soccer" else "tournament:dashboard"
-        # Check the non-Soccer redirect after checking persisted state below.
-        destination = reverse(expected, kwargs={"slug": tournament.slug})
+        # The default link has no referee role: a soccer joiner is a volunteer now (Ruling AT).
+        destination = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
     assert Person.objects.filter(tournament=tournament, user=user).exists()
-    # A soccer joiner offers to referee, which gives the referee role on top of the link's.
-    referee_key = {"soccer.scorekeeper"} if discipline == "soccer" else set()
+    # A soccer joiner offers to referee. An approver gives the referee role on top of the
+    # link's; an auto-approve link without it leaves the offer waiting (Ruling AT).
+    made_referee = discipline == "soccer" and not link.approves_at_once
+    referee_key = {"soccer.scorekeeper"} if made_referee else set()
     assert held_keys(tournament, user) == set(link_keys(link)) | referee_key
-    assert Referee.objects.filter(tournament=tournament, person__user=user).exists() == (
-        discipline == "soccer"
-    )
+    assert Referee.objects.filter(tournament=tournament, person__user=user).exists() == made_referee
     request.refresh_from_db()
     assert request.offers_to_referee == (discipline == "soccer")
     if discipline != "soccer":
         assert request.preferred_roles == []
-    if discipline == "soccer":
+    if made_referee:
         referee = Referee.objects.get(tournament=tournament, person__user=user)
         assert list(referee.league_eligibilities.values_list("league_id", flat=True)) == [league.pk]
         assert referee.league_eligibilities.get().wants

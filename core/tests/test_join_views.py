@@ -452,7 +452,8 @@ class TestJoinLinkActions:
         assert link.code == first and link.revoked_at is None  # no such action any more
         host.post(url, {"action": "recreate"})
         link.refresh_from_db()
-        assert link.code == first  # only a deactivated link can get a new code
+        assert link.active and link.code != first  # New code works on an active link too
+        first = link.code
         host.post(url, {"action": "deactivate"})
         link.refresh_from_db()
         assert link.active is False and link.revoked_at is not None and link.code == first

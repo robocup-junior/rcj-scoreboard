@@ -47,6 +47,7 @@ from core.saved_filters import (
     multi_cleaner,
     resolve_filters,
 )
+from core.slot_manager import SlotManagerNoticeMixin
 from core.ui import tab_items
 from core.views.volunteer_form import _decision_toast_text, approve, make_referee
 
@@ -59,7 +60,7 @@ TAB_STATUS = {
 }
 
 
-class ApplicationListView(CapabilityRequiredMixin, TemplateView):
+class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, TemplateView):
     """One tab of Volunteer applications (``tab``): the applications of its status that the
     caller may decide, the same rule as the sidebar badge. Approved lists only people who
     applied, never those an organizer added. The filter bar (name, wished sport, wished role,
@@ -224,7 +225,7 @@ class _ApplicationDeciderMixin(RoleRequiredMixin):
         )
 
 
-class ApplicationDecideView(_ApplicationDeciderMixin, View):
+class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, View):
     """POST ``decision=approve|decline`` on one application the caller may decide.
 
     ``approve`` with ``roles`` (role ids; ``roles_shown`` says the picker was posted, else the

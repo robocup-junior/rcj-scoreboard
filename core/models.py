@@ -227,6 +227,27 @@ class Tournament(models.Model):
     # role, so it is never a default.
     default_roles = models.ManyToManyField("core.Role", blank=True, related_name="+")
     default_roles_for_self_added = models.BooleanField(default=True)
+
+    class PeopleSource(models.TextChoices):
+        STANDALONE = "standalone", "Entered here"
+        SLOT_MANAGER = "slot_manager", "Slot manager"
+
+    people_source = models.CharField(
+        "People come from",
+        max_length=16,
+        choices=PeopleSource.choices,
+        default=PeopleSource.STANDALONE,
+        help_text=(
+            "Entered here: volunteers apply on this site. Slot manager: volunteers apply in the "
+            "slot manager; join links still add people on site."
+        ),
+    )
+    slot_manager_season = models.PositiveSmallIntegerField(
+        "Slot manager season",
+        null=True,
+        blank=True,
+        help_text="The season year in the slot manager, e.g. 2027.",
+    )
     # The soccer award ranking's own settings (#402): ``top_points`` (30, 27, 25 for the first
     # places), ``base`` (a later place scores ``base - place``) and the hand overrides. Empty means
     # the published RCJ defaults (``soccer.award_ranking.scoring_for``).
@@ -338,9 +359,20 @@ class Tournament(models.Model):
             self.archived_at = None
 
     @property
+    def uses_slot_manager(self) -> bool:
+        """Volunteers apply in the slot manager, not on this site's volunteer form."""
+        return self.people_source == self.PeopleSource.SLOT_MANAGER
+
+    @property
     def accepts_volunteer_requests(self) -> bool:
-        """New volunteer requests are open: the public page offers them and the hosts allow it."""
-        return self.accept_volunteer_requests and self.is_public and not self.is_archived
+        """New volunteer requests are open: the public page offers them and the hosts allow it
+        (never when volunteers apply in the slot manager)."""
+        return (
+            self.accept_volunteer_requests
+            and self.is_public
+            and not self.is_archived
+            and not self.uses_slot_manager
+        )
 
 
 class TournamentMembership(models.Model):
@@ -491,8 +523,18 @@ class JoinLink(models.Model):
 
     @property
     def approves_at_once(self) -> bool:
-        """Auto-approve counts only for a link that gives roles: one with no roles always waits."""
+        """Auto-approve counts only for a link that gives roles: one with no roles always waits.
+        When volunteers apply in the slot manager nobody decides here, so every link approves
+        at once (it only adds walk-ins on site)."""
+        if self.tournament.uses_slot_manager:
+            return True
         return bool(self.auto_approve and self.roles.all())
+
+    @property
+    def gives_referee(self) -> bool:
+        """The organizer ticked the referee role (Soccer: Referee) on this link: approving at
+        once makes the joiner a referee (Ruling AT). Without it they are approved without it."""
+        return any(role.is_referee for role in self.roles.all())
 
     @property
     def join_disciplines(self) -> list[str]:

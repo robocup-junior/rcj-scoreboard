@@ -1007,7 +1007,7 @@ textarea.form-control { line-height: 1.5; }
 .panel-body.padless { padding: 0; }
 /* .panel/.meta-row carry their own gutter for pages outside .page; inside it,
  * .page's padding already provides one, so drop the doubled inset. */
-.page > .panel { margin-left: 0; margin-right: 0; }
+.page > .panel, .page > form > .panel { margin-left: 0; margin-right: 0; }
 .page > .meta-row { padding-left: 0; padding-right: 0; }
 /* A meta-row directly inside a panel lines up with .panel-body's 16px. */
 .panel > .meta-row { padding-left: 16px; padding-right: 16px; }
@@ -1050,9 +1050,20 @@ textarea.form-control { line-height: 1.5; }
 /* Referee join link: QR code beside the copyable URL */
 .join-link { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
 .join-qr-svg { display: block; width: 168px; height: 168px; border: 1px solid var(--line); border-radius: 6px; }
+.join-link-large .join-qr-svg { width: 280px; height: 280px; }
+.join-qr-mini { display: inline-block; }
+.join-qr-mini .join-qr-svg { width: 48px; height: 48px; border-radius: 3px; }
 .join-link-body { flex: 1 1 260px; min-width: 0; }
-.join-url-row { display: flex; gap: 8px; align-items: center; }
+/* A button next to an input is as tall as the input. */
+.join-url-row { display: flex; gap: 8px; align-items: stretch; }
 .join-url-row .form-control { flex: 1; min-width: 0; }
+.join-url-row .btn { display: inline-flex; align-items: center; }
+/* A small "i" in a card head that opens its explanation. */
+.info-tip { position: relative; }
+.info-tip > summary { list-style: none; cursor: pointer; width: 20px; height: 20px; border: 1px solid var(--line); border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font: italic 600 12px/1 Georgia, serif; color: var(--muted, #666); }
+.info-tip > summary::-webkit-details-marker { display: none; }
+.info-tip[open] > summary { background: var(--line); }
+.info-tip-body { position: absolute; right: 0; top: 26px; z-index: 20; width: min(360px, 80vw); padding: 10px 12px; background: #fff; border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.08); font-size: 12px; line-height: 1.45; text-align: left; }
 
 /* Join code box (landing page) */
 .join-code-box { display: flex; gap: 8px; }

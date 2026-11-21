@@ -6,25 +6,25 @@ Roles page; the applications are the Volunteer applications page (``core.views.a
 
 from django.contrib import messages
 from django.db import transaction
-from django.shortcuts import redirect
+from django.shortcuts import get_object_or_404, redirect
 from django.views.generic import TemplateView, View
 
 from core.applications import SENTENCES, _role_names, join_summary
 from core.archive import TournamentArchived, lock_tournament
-from core.default_roles import assignable_keys
 from core.join_links import ensure_default_join_links
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import TodoDismissal
 from core.models_people import Person
 from core.nav import safe_next_url
-from core.people import role_names
 from core.roles import Cap
-from core.views.join import join_links, link_role_ticks
+from core.slot_manager import slot_manager_url
+from core.views.join import join_link_context, join_links, link_role_ticks
 from core.views.volunteer_form import volunteer_link
 
 
 class JoinLinksView(CapabilityRequiredMixin, TemplateView):
-    """How people join (organizers): the join links, the volunteer form link and who
+    """How people join (organizers): General (the volunteer form switch and link, or the slot
+    manager), the join links as a list (each row opens :class:`JoinLinkEditView`) and who
     approves. The wizard's People step is this page. The sidebar's Join links item has the
     same gate (``core.context_processors.people_links``)."""
 
@@ -42,12 +42,6 @@ class JoinLinksView(CapabilityRequiredMixin, TemplateView):
         if not tournament.is_archived:
             ensure_default_join_links(tournament, self.request.user)
         links = join_links(self.request, tournament, only_active=False)
-        allowed = assignable_keys(self.request.user, tournament)
-        names = role_names(tournament)
-        for entry in links:
-            entry["ticks"] = link_role_ticks(
-                tournament, self.request.user, entry["link"], allowed=allowed, names=names
-            )
         raw_links = list(tournament.join_links.prefetch_related("roles"))
         summary = join_summary(tournament, raw_links)
         dismissed = (
@@ -77,15 +71,39 @@ class JoinLinksView(CapabilityRequiredMixin, TemplateView):
             "join_model": model,
             "join_links": links,
             "volunteer_link": volunteer_link(self.request, tournament),
+            "slot_manager_url": slot_manager_url(),
             "tournament": tournament,
             "pending_requests": tournament.people.filter(status=Person.Status.APPLIED).count(),
         }
 
 
+class JoinLinkEditView(CapabilityRequiredMixin, TemplateView):
+    """One join link's page (organizers): label, roles, auto-approve and on/off, with the QR
+    code and the link to copy; Turn off / Turn on, New code and Delete. Without ``pk`` it is
+    the empty form for a new link. The form posts to ``core.views.join.JoinLinkActionView``."""
+
+    template_name = "people/join_link_edit.html"
+    required_caps = Cap.TOURNAMENT_SETTINGS
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        tournament, user = self.tournament, self.request.user
+        link = None
+        if "pk" in self.kwargs:
+            link = get_object_or_404(
+                tournament.join_links.prefetch_related("roles"), pk=self.kwargs["pk"]
+            )
+            ctx["entry"] = join_link_context(self.request, link)
+        ctx["link"] = link
+        ctx["ticks"] = link_role_ticks(tournament, user, link)
+        return ctx
+
+
 class JoinSettingsView(CapabilityRequiredMixin, View):
-    """POST of the "How people join" panel on Join links: who sees the referee join link,
-    whether volunteer requests are taken, and whether volunteers may decide them. The four
-    boxes are always sent together (``panel=join``), so an unticked box means off."""
+    """POST of the switches on Join links: who sees the join links, whether volunteer requests
+    are taken, and whether volunteers may decide them. A form names the boxes it shows in
+    ``fields`` (General shows one, Approvals the others); without it all four were sent. Every
+    shown box is sent, so an unticked one means off."""
 
     required_caps = Cap.TOURNAMENT_SETTINGS
     http_method_names = ["post"]
@@ -98,12 +116,14 @@ class JoinSettingsView(CapabilityRequiredMixin, View):
     )
 
     def post(self, request, *args, **kwargs):
+        shown = request.POST.getlist("fields")
+        names = [name for name in self.FIELDS if not shown or name in shown]
         try:
             with transaction.atomic():
                 tournament = lock_tournament(self.tournament.pk)
-                for name in self.FIELDS:
+                for name in names:
                     setattr(tournament, name, name in request.POST)
-                tournament.save(update_fields=[*self.FIELDS, "updated_at"])
+                tournament.save(update_fields=[*names, "updated_at"])
         except TournamentArchived as exc:
             return archived_response(request, exc.tournament)
         messages.success(request, "Saved how people join.")

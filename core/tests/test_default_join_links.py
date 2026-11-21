@@ -52,7 +52,8 @@ def test_first_visit_creates_one_link_per_discipline_with_a_league(client, tourn
     assert (
         "Soccer volunteers" in html
         and "join-qr" in html
-        and "Edit label, roles and approval" in html
+        and reverse("tournament:join_link_edit", kwargs={"slug": tournament.slug, "pk": soccer.pk})
+        in html
     )
 
 

@@ -22,6 +22,7 @@ from core.applications import record_application
 from core.archive import TournamentArchived, lock_tournament
 from core.default_roles import HOST_ADDED, chosen_roles, in_role_order, is_committee, role_ticks
 from core.forms.join import VolunteerForm
+from core.join_links import forget_default
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import (
     JoinLink,
@@ -266,10 +267,13 @@ class JoinView(FormView):
                 return self._my_matches()
             raise
         if link.approves_at_once:
-            if link.enlists_referee:
+            if link.gives_referee:
                 messages.success(self.request, f"You joined {tournament.name} as a referee.")
                 return self._my_matches()
-            messages.success(self.request, f"You joined {tournament.name} as a volunteer.")
+            text = f"You joined {tournament.name} as a volunteer."
+            if self._offers(can, wanted):
+                text += " Your offer to referee waits for the organizers."
+            messages.success(self.request, text)
             return redirect("tournament:dashboard", slug=tournament.slug)
         if applicant.status == Person.Status.APPROVED:
             messages.info(
@@ -295,8 +299,15 @@ class JoinView(FormView):
             details=form.details(),
         )
 
+    def _offers(self, can, wanted) -> bool:
+        """At once through a link without the referee role, they picked leagues to referee: an
+        offer that waits for a decider (Ruling AT)."""
+        link = self.link
+        return link.enlists_referee and not link.gives_referee and bool(can or wanted)
+
     def _join_at_once(self, form, can, wanted) -> Referee | None:
-        """Auto-approve: volunteer, optional referee and preset roles, with no approver."""
+        """Auto-approve: volunteer and preset roles, with no approver; a referee only when the
+        link names the referee role (Ruling AT)."""
         # Imported here: volunteer_form imports this module.
         from core.views.volunteer_form import approve_without_decider
 
@@ -308,10 +319,11 @@ class JoinView(FormView):
             form.cleaned_data["last_name"],
             can,
             wanted,
-            referee=link.enlists_referee,
+            referee=link.gives_referee,
+            offer=self._offers(can, wanted),
             details=form.details(),
         )
-        return person.referee if link.enlists_referee else None
+        return person.referee if link.gives_referee else None
 
 
 def notify_hosts(tournament, text, *, exclude) -> None:
@@ -326,11 +338,16 @@ def notify_hosts(tournament, text, *, exclude) -> None:
 
 
 class JoinLinkActionView(CapabilityRequiredMixin, View):
-    """POST ``action=create|save|deactivate|recreate|disable|enable``: hosts manage the tournament's join links.
+    """POST ``action=create|save|deactivate|recreate|disable|enable|delete``: hosts manage the
+    tournament's join links.
 
-    ``create`` and ``save`` take a ``label``, the ticked ``roles`` and ``auto_approve``; the roles
-    are clamped like any role tick list (never host). ``deactivate`` ends a link for good (the code is
-    kept); only ``recreate`` makes it work again, under a new code.
+    ``create`` and ``save`` take a ``label``, the ticked ``roles``, ``auto_approve`` and (when the
+    form shows it, ``active_shown``) ``active``; the roles are clamped like any role tick list
+    (never host). ``create`` with ``then=edit`` opens the new link's page. ``recreate`` gives a
+    link a new code (the old link and QR code stop working) and turns it on; ``deactivate`` ends
+    a link for good (the code is kept) until ``recreate``. ``delete`` removes it (people who
+    joined through it keep their roles; a default link is not made again,
+    :func:`core.join_links.forget_default`) and goes back to the Join links page.
     """
 
     required_caps = Cap.TOURNAMENT_SETTINGS
@@ -358,6 +375,8 @@ class JoinLinkActionView(CapabilityRequiredMixin, View):
             messages.error(request, "Give the join link a label, e.g. Referees.")
             return None
         fields = {"label": label, "auto_approve": request.POST.get("auto_approve") == "on"}
+        if "active_shown" in request.POST:
+            fields["active"] = request.POST.get("active") == "on"
         # A post that carried no tick list (a stale form, a script) leaves the roles as they are.
         if "roles_shown" in request.POST or "roles" in request.POST:
             fields["roles"] = chosen_roles(
@@ -374,12 +393,18 @@ class JoinLinkActionView(CapabilityRequiredMixin, View):
                 if fields is not None:
                     link = JoinLink.create_for(tournament, created_by=request.user, **fields)
                     messages.success(request, f"Join link {link.label!r} created.")
+                    if request.POST.get("then") == "edit":
+                        return redirect(
+                            "tournament:join_link_edit", slug=tournament.slug, pk=link.pk
+                        )
             return self._back(request)
         link = get_object_or_404(tournament.join_links, pk=self.kwargs["pk"])
         if action == "save":
             fields = self._fields(request)
             if fields is not None:
                 roles = fields.pop("roles", None)
+                if link.is_revoked:
+                    fields.pop("active", None)  # only a new code turns it on again
                 for key, value in fields.items():
                     setattr(link, key, value)
                 link.save(update_fields=list(fields))
@@ -394,9 +419,20 @@ class JoinLinkActionView(CapabilityRequiredMixin, View):
                 f"The link and QR code of {link.label!r} stop working for good. People who "
                 "already joined keep their roles.",
             )
-        elif action == "recreate" and link.is_revoked:
+        elif action == "recreate":
             link.recreate()
-            messages.success(request, f"{link.label!r} has a new code and is on again.")
+            messages.success(
+                request,
+                f"{link.label!r} has a new code and is on. The old link and QR code stop working.",
+            )
+        elif action == "delete":
+            label = link.label
+            forget_default(link, request.user)
+            link.delete()
+            messages.success(
+                request, f"Join link {label!r} deleted. People who joined keep their roles."
+            )
+            return redirect("tournament:join_links", slug=tournament.slug)
         elif action == "disable" and link.active:
             link.active = False
             link.save(update_fields=["active"])

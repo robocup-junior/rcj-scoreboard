@@ -101,6 +101,7 @@ _SETTINGS_SECTIONS = (
             "default_roles_for_self_added",
         ),
     ),
+    ("People", ("people_source", "slot_manager_season")),
 )
 _SETTINGS_FIELDS = [
     "name",
@@ -113,6 +114,8 @@ _SETTINGS_FIELDS = [
     "description",
     "is_public",
     "default_roles_for_self_added",
+    "people_source",
+    "slot_manager_season",
 ]
 # The setup options are the choices people make when setting up a tournament; each shows
 # whether it is still at the state it starts in (WZ-06, SW3-1 variant 1). The four volunteer
@@ -204,6 +207,12 @@ class TournamentSettingsForm(forms.ModelForm):
         if self.instance.pk and "default_roles" in self.fields:
             # Each role by the name it has here (organizers may rename the built-in ones).
             self.fields["default_roles"].choices = _default_role_choices(role_names(self.instance))
+        if "people_source" in self.fields:
+            # A form that does not send it (an older form, a script) keeps the stored source.
+            self.fields["people_source"].required = False
+
+    def clean_people_source(self):
+        return self.cleaned_data.get("people_source") or self.instance.people_source
 
     @property
     def setup_option_rows(self):

@@ -24,6 +24,7 @@ from core.mixins import LoginRequiredVisibleMixin, archived_response
 from core.models import PendingToast
 from core.models_people import Person
 from core.people import ensure_referee, give_role, referee_role, set_status
+from core.slot_manager import slot_manager_url
 from core.views.join import notify_hosts, qr_svg
 
 SUBMIT_RATE = "10/h"
@@ -58,6 +59,10 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
     allow_when_archived = True
 
     def dispatch(self, request, *args, **kwargs):
+        if self.tournament.uses_slot_manager:
+            # Volunteers apply in the slot manager: this page points there, for everyone.
+            self.ensure_visible(request)
+            return self._render(slot_manager=True, slot_manager_url=slot_manager_url())
         # Closed reads the same for everyone, so a stale printed QR code says so before
         # the sign-in round trip through the visitor's inbox.
         if not request.user.is_authenticated and not self.tournament.accepts_volunteer_requests:
@@ -257,13 +262,17 @@ def approve(person, *, decided_by, disciplines=()) -> None:
 
 
 def approve_without_decider(
-    request, link, first_name, last_name, can, wanted, *, referee=True, details=None
+    request, link, first_name, last_name, can, wanted, *, referee=True, offer=False, details=None
 ) -> Person:
     """A join link marked auto-approve (R16): record the application (with its ``details``,
     :func:`core.applications.record_application`; such a link asks for no wishes) approved and
     give the link's preset roles, with nobody deciding (and, if ``referee``, make them a referee
     of the leagues they ``can`` referee, holding the referee role). The host who set the link
-    up chose this, and is shown as the granter. Returns their person."""
+    up chose this, and is shown as the granter. Returns their person.
+
+    ``offer``: they offered to referee through a link without the referee role (Ruling AT). They
+    are approved without it; the offer waits for a decider on the Approved tab
+    (``wishes_changed_at``)."""
     tournament, user = link.tournament, request.user
     person = record_application(
         tournament,
@@ -271,14 +280,16 @@ def approve_without_decider(
         first_name=first_name,
         last_name=last_name,
         leagues=[*wanted, *(league for league in can if league not in wanted)],
-        referee=referee,
+        referee=referee or offer,
         join_link=link,
         details=details,
     )
     approve(person, decided_by=None, disciplines=link.join_disciplines)
-    if person.wishes_changed_at is not None:
-        # The link gives what it gives: nothing waits on the Approved tab.
-        person.wishes_changed_at = None
+    # The link gives what it gives: nothing else waits on the Approved tab, except an offer to
+    # referee the link cannot give (stamped after the decision, so it counts as changed).
+    waiting = timezone.now() if offer and not referee else None
+    if person.wishes_changed_at != waiting:
+        person.wishes_changed_at = waiting
         person.save(update_fields=["wishes_changed_at"])
     given = make_referee(person, can, wanted, by=link.created_by, actor=user) if referee else []
     grant_default_roles(

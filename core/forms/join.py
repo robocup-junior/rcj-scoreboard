@@ -68,6 +68,9 @@ class VolunteerForm(forms.Form):
         help_text="Optional, e.g. your experience.",
     )
 
+    #: The leagues only offer to referee, nobody needs them now (set in ``__init__``).
+    offer_only = False
+
     def __init__(self, *args, tournament, join_link=None, **kwargs):
         super().__init__(*args, **kwargs)
         roles = wish_choices(tournament)
@@ -89,9 +92,23 @@ class VolunteerForm(forms.Form):
                 self.fields[name].queryset = leagues
                 # League.__str__ appends the tournament, which the page heading already names.
                 self.fields[name].label_from_instance = lambda league: league.name
+            # At once without the referee role, the leagues are an offer to referee that waits
+            # for a decider (Ruling AT): optional.
+            self.offer_only = join_link.approves_at_once and not join_link.gives_referee
+            if self.offer_only:
+                self.fields["leagues"].help_text = (
+                    "Optional: tick leagues to offer to referee. The organizers decide on it; "
+                    "you join as a volunteer now either way."
+                )
         else:
             del self.fields["leagues"]
             del self.fields["wanted_leagues"]
+        if join_link is not None and tournament.uses_slot_manager:
+            # Volunteers apply in the slot manager; a join link only adds walk-ins on site,
+            # so it asks for the name and nothing else.
+            for name in list(self.fields):
+                if name not in ("first_name", "last_name"):
+                    del self.fields[name]
 
     def clean_wanted_leagues(self):
         """Wanting a league implies being able to: ``leagues`` then holds both (R32)."""
@@ -110,7 +127,12 @@ class VolunteerForm(forms.Form):
             if role.pk in seen:
                 self.add_error(name, "You picked this role already. Pick each role once.")
             seen.add(role.pk)
-        if "leagues" in self.fields and not self.errors and not cleaned.get("leagues"):
+        if (
+            "leagues" in self.fields
+            and not self.offer_only
+            and not self.errors
+            and not cleaned.get("leagues")
+        ):
             self.add_error("leagues", "Pick at least one league you can or want to referee.")
         return cleaned
 
@@ -119,5 +141,5 @@ class VolunteerForm(forms.Form):
         return [self.cleaned_data[name] for name in WISH_FIELDS if self.cleaned_data.get(name)]
 
     def details(self) -> dict:
-        """The application fields stored on the person as sent."""
-        return {name: self.cleaned_data[name] for name in DETAILS}
+        """The application fields stored on the person as sent (those the form asked for)."""
+        return {name: self.cleaned_data[name] for name in DETAILS if name in self.cleaned_data}

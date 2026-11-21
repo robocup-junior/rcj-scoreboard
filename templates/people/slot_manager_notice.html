@@ -1,0 +1,11 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block title %}Volunteer applications · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+
+{% block tournament_content %}
+<div style="max-width:720px">
+  <h2 class="h4 mb-3">Volunteer applications</h2>
+  {% include "people/_slot_manager_line.html" %}
+  <p class="text-muted mt-2 mb-0">{{ tournament.name }} takes volunteer applications in the slot manager, not here.</p>
+</div>
+{% endblock %}

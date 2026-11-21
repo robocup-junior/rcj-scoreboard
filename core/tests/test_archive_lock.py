@@ -126,6 +126,8 @@ READ_ONLY = frozenset(
         "tournament:applications_approved",
         "tournament:applications_declined",
         "tournament:join_links",
+        "tournament:join_link_new",
+        "tournament:join_link_edit",
         "tournament:people_import_template",
         "tournament:activity",
         "tournament:activity_csv",

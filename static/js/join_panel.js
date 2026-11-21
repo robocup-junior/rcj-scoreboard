@@ -7,13 +7,14 @@
 
   var box = document.querySelector("[data-join-box]");
   var modelEl = document.getElementById("join-model");
-  var form = document.querySelector("form[data-join-settings]");
-  if (!box || !modelEl || !form) return;
+  // General (the volunteer form switch) and Approvals are separate forms.
+  var forms = document.querySelectorAll("form[data-join-settings]");
+  if (!box || !modelEl || !forms.length) return;
   var model = JSON.parse(modelEl.textContent);
   var S = model.sentences;
 
   function on(name) {
-    var el = form.querySelector('input[name="' + name + '"]');
+    var el = document.querySelector('form[data-join-settings] input[name="' + name + '"]');
     return !!(el && el.checked);
   }
   function fill(text, vars) {
@@ -73,5 +74,5 @@
     noteEl.hidden = !out.note;
   }
 
-  form.addEventListener("change", render);
+  forms.forEach(function (form) { form.addEventListener("change", render); });
 })();

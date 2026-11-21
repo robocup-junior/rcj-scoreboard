@@ -160,10 +160,16 @@ def people_links(snapshot, slug, view_name, application_count) -> list[dict]:
     items = []  # (label, url name, other pages of the tournament namespace it is active on)
     if Cap.VOLUNTEERS_MANAGE in caps:
         items.append(("Everyone", "people", ("person_", "people_import")))
-    if Cap.STAFF_GRANT in caps:
+    # Volunteers of a slot manager tournament apply there: no Volunteer applications here.
+    if (
+        Cap.STAFF_GRANT in caps
+        and not Tournament.objects.filter(
+            slug=slug, people_source=Tournament.PeopleSource.SLOT_MANAGER
+        ).exists()
+    ):
         items.append(("Volunteer applications", "applications", ("application",)))
     if Cap.TOURNAMENT_SETTINGS in caps:
-        items.append(("Join links", "join_links", ("join_link_settings", "join_warning_done")))
+        items.append(("Join links", "join_links", ("join_link_", "join_warning_done")))
     if snapshot.everything:
         items.append(("Roles", "roles", ("role", "past_event_")))
     namespace, _, page = (view_name or "").rpartition(":")

@@ -5,13 +5,16 @@ Status: approved 2026-11-20. Refs #551, #251, #282, #283, #188, #189, #397.
 ## Phases
 
 1. **Standalone first** (user, 2026-11-20): Person, roles, role assignments, the referee add-on,
-   the data migration, the People pages and the volunteer form. No "people come from" setting
-   and no "coming soon" placeholder yet *(call: a switch that does nothing would be a dead
-   control)*; every tournament behaves as "entered here".
-2. **Slot manager:** the `people_source` setting, the sync and the read-only fields, once the
-   slot manager endpoints exist. The user builds those in `rcj-slot-manager`; the contract below
-   is also saved there as an uncommitted draft
-   (`docs/superpowers/specs/2026-11-20-scoreboard-people-api-design.md`).
+   the data migration, the People pages and the volunteer form. **Changed (user request
+   2026-11-21):** the `people_source` setting ("Entered here" / "Slot manager", with
+   `slot_manager_season`) now exists in phase 1, on the tournament create and settings forms,
+   with a placeholder link (`settings.SLOT_MANAGER_URL`; empty shows "(link coming)") and no
+   slot manager API calls. "Slot manager" hides Volunteer applications (its pages answer with a
+   notice), the volunteer form points to the slot manager, and join links stay for walk-ins on
+   site: they ask only for the name and add people at once with the link's roles.
+2. **Slot manager:** the sync and the read-only fields, once the slot manager endpoints exist.
+   The user builds those in `rcj-slot-manager`; the contract below is also saved there as an
+   uncommitted draft (`docs/superpowers/specs/2026-11-20-scoreboard-people-api-design.md`).
 
 The model fields the sync needs (`source`, `slot_manager_person_id`, `from_sync`,
 `TeamContact.slot_manager_person_id`) come in phase 2 with the sync, not before.

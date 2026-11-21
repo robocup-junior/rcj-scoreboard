@@ -116,8 +116,9 @@ def test_one_join_link_item_and_one_copy_button():
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[2] / "templates"
-    for page in ("referee/list.html", "staff/_join_panel.html"):
-        assert 'include "staff/_join_link_item.html"' in (root / page).read_text(), page
+    assert 'include "staff/_join_link_item.html"' in (root / "referee/list.html").read_text()
+    # The Join links page shows one link (QR code, copy button) per edit page.
+    assert 'include "join/_join_link.html"' in (root / "people/join_link_edit.html").read_text()
     for path in root.rglob("*.html"):
         if "rescue" not in path.parts:
             assert 'onclick="navigator.clipboard' not in path.read_text(), path

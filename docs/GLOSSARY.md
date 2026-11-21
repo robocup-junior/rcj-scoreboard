@@ -57,6 +57,7 @@ How to write a Banned cell:
 | Volunteer application | What a volunteer sends with the volunteer form (names, wishes, days, details); decided on the Volunteer applications page. The volunteer form is the page they fill it in on. | - | H-N6, H-N38, people ruling 2026-11-20 |
 | Hand-in item | One thing a team hands in for a league (poster, TDP, video, form). One list per league, pre-filled with the standard items. | - | MAT-5, CONCEPT-2 |
 | Join link | A link, or the QR code for it, that adds a person straight away with preset roles. | - | CONCEPT-3 |
+| Slot manager | The separate RoboCup Junior app (`rcj-slot-manager`) where teams and volunteers register for a season. A tournament whose people come from it (setting "People come from") takes volunteer applications there, not on Volunteer applications. | - | user request 2026-11-21 |
 | Waiting for approval | The tab, count and label on Volunteer applications for people who applied themselves and wait for someone to approve them into roles. ("Wait list" elsewhere in the text is not renamed yet.) | - | SW3-8, WORD-1 |
 | Checklist / checklist version | An inspection checklist. Each recorded inspection points to the frozen version it was checked against. | - | INS-3 |
 | Inspection point | A moment at which a league's robots are inspected (check-in, every tournament day, before each match or run) and the checklist used then. A league with no point is not inspected. | - | INS-3 |

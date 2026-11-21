@@ -1,0 +1,63 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static ui %}
+
+{% block title %}{% if link %}{{ link.label }}{% else %}New join link{% endif %} · Join links · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+
+{% block tournament_content %}
+{% url 'tournament:join_links' slug=tournament.slug as list_url %}
+<p class="mb-3"><a class="btn btn-sm btn-outline-secondary" href="{{ list_url }}">Back to Join links</a></p>
+<h2 class="h4 mb-3">{% if link %}Join link: {{ link.label }}{% else %}New join link{% endif %}</h2>
+
+{% if link %}
+  {% url 'tournament:join_link_action' slug=tournament.slug pk=link.pk as link_action %}
+  {% card title="QR code and link" id="join-link-qr" %}
+    {% if not tournament.is_archived %}{% card_actions %}
+      <form method="post" action="{{ link_action }}" data-confirm-label="Make a new code" data-confirm="Make a new code for {{ link.label }}? The old link and any printed QR codes stop working. People who already joined keep their roles.">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <button type="submit" name="action" value="recreate" class="btn btn-sm btn-outline-secondary">New code</button>
+      </form>
+    {% endcard_actions %}{% endif %}
+    {% if link.active %}
+      <div class="join-link-large">{% include "join/_join_link.html" %}</div>
+    {% else %}
+      <p class="mb-0" data-link-off>This link is off: its link and QR code do not work. {% if link.is_revoked %}Make a new code to use it again.{% else %}Tick Active below to use it again.{% endif %}</p>
+    {% endif %}
+  {% endcard %}
+{% endif %}
+
+<form method="post" action="{% if link %}{{ link_action }}{% else %}{% url 'tournament:join_link_create' slug=tournament.slug %}{% endif %}" data-join-link-form>
+  {% csrf_token %}
+  <input type="hidden" name="action" value="{% if link %}save{% else %}create{% endif %}">
+  {% if not link %}<input type="hidden" name="then" value="edit">{% endif %}
+  <input type="hidden" name="next" value="{{ request.get_full_path }}">
+  {% card title="Settings" id="join-link-settings" %}
+    {% card_actions %}
+      <details class="info-tip">
+        <summary aria-label="About auto-approve" title="About auto-approve">i</summary>
+        <div class="info-tip-body"><strong>Auto-approve</strong><br>{% include "join/_auto_approve_help.html" %}{% if tournament.uses_slot_manager %}<br><br>People come from the slot manager: this link asks only for the name and adds people at once with its roles, whatever auto-approve says.{% endif %}</div>
+      </details>
+    {% endcard_actions %}
+    {% if link %}
+      {% include "join/_link_fields.html" with label=link.label ticks=ticks auto_approve=link.auto_approve idp="edit" short=True %}
+    {% else %}
+      {% include "join/_link_fields.html" with label="" ticks=ticks auto_approve=False idp="edit" short=True %}
+    {% endif %}
+    {% if not link.is_revoked %}
+      <input type="hidden" name="active_shown" value="1">
+      <div class="form-check mb-0">
+        <input class="form-check-input" type="checkbox" id="link-active" name="active"{% if not link or link.active %} checked{% endif %}>
+        <label class="form-check-label" for="link-active">Active</label>
+        <div class="form-text">Off: the link and its QR code stop working until you tick it again.</div>
+      </div>
+    {% endif %}
+  {% endcard %}
+  {% if not tournament.is_archived %}
+    <div class="d-flex gap-2 mb-4">
+      <button type="submit" class="btn btn-primary">{% if link %}Save{% else %}Create join link{% endif %}</button>
+      <a href="{{ list_url }}" class="btn btn-outline-secondary">Cancel</a>
+    </div>
+  {% endif %}
+</form>
+<script src="{% static 'js/join_link.js' %}" defer></script>
+{% endblock %}

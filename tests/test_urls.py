@@ -353,6 +353,8 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(TOURNAMENT_SETTINGS)": {
         "tournament:join_links",
+        "tournament:join_link_new",
+        "tournament:join_link_edit",
         "tournament:contact_kinds",
         "tournament:contact_kind_delete",
         "tournament:archive",

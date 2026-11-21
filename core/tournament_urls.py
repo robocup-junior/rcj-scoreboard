@@ -272,6 +272,8 @@ people_patterns = [
         name="application_decide",
     ),
     path("join-links/", staff.JoinLinksView.as_view(), name="join_links"),
+    path("join-links/new/", staff.JoinLinkEditView.as_view(), name="join_link_new"),
+    path("join-links/<int:pk>/edit/", staff.JoinLinkEditView.as_view(), name="join_link_edit"),
     path("join-links/settings/", staff.JoinSettingsView.as_view(), name="join_link_settings"),
     path(
         "join-links/warning-done/",
