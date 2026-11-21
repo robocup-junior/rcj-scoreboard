@@ -400,6 +400,18 @@ def test_filter_by_wished_role(host_client, tournament):
     assert _names(response) == {"Ada Helper"}
 
 
+def test_filter_pick_lists_match_any_picked_value(host_client, tournament):
+    for name in ("Helper", "Runner", "Driver"):
+        RoleFactory(tournament=tournament, name=name)
+    for name in ("Helper", "Runner", "Driver"):
+        person = make_applicant(tournament=tournament, last_name=name)
+        person.preferred_roles = [{"rank": 1, "role_name": name, "league": None}]
+        person.save(update_fields=["preferred_roles"])
+    response = host_client.get(_url("applications", tournament), {"role": ["Helper", "Runner"]})
+    assert _names(response) == {"Ada Helper", "Ada Runner"}
+    assert "data-picklist" in response.content.decode()
+
+
 class TestWishesChanged:
     """Ruling G: an approved person who sends new wishes or follows another join link stays
     approved; the change waits on the Approved tab, counted in the badge."""

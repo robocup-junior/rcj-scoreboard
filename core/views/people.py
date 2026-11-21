@@ -84,6 +84,7 @@ from core.saved_filters import (
     clean_text,
     filter_bar_context,
     leagues_cleaner,
+    multi_cleaner,
     resolve_filters,
     sport_key,
 )
@@ -197,15 +198,6 @@ def _reviewer_drop_warnings(people, tournament) -> dict[int, dict[str, str]]:
     return warnings
 
 
-def _multi_cleaner(valid):
-    """Cleaner for a comma list of values out of ``valid`` (a ``multi`` field)."""
-
-    def clean(raw: str) -> list[str] | None:
-        return [value for value in dict.fromkeys(raw.split(",")) if value in valid] or None
-
-    return clean
-
-
 NOT_SET = "none"
 
 
@@ -228,11 +220,11 @@ class PeopleListView(_PeopleAccessMixin, ListView):
                 self.tournament,
                 within=None if sport_leagues is None else sport_leagues.values("pk"),
             ),
-            "role": _multi_cleaner({option.token for option in self.options}),
+            "role": multi_cleaner({option.token for option in self.options}),
             "unassigned": lambda raw: raw if raw == "1" else None,
         }
         if not self.sport:
-            fields["league_type"] = _multi_cleaner({*League.Type.values, NOT_SET})
+            fields["league_type"] = multi_cleaner({*League.Type.values, NOT_SET})
         return FilterSpec(
             key=sport_key("people", self.sport),
             fields=fields,

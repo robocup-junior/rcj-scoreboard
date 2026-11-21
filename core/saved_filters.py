@@ -119,6 +119,15 @@ def clean_text(raw: str) -> str | None:
     return raw
 
 
+def multi_cleaner(valid) -> Callable[[str], list[str] | None]:
+    """Cleaner for a comma list of values out of ``valid`` (a ``multi`` field)."""
+
+    def clean(raw: str) -> list[str] | None:
+        return [value for value in dict.fromkeys(raw.split(",")) if value in valid] or None
+
+    return clean
+
+
 def league_cleaner(tournament) -> Callable[[str], League | None]:
     """Cleaner for a league id; one outside ``tournament`` (or since deleted) cleans to None."""
 

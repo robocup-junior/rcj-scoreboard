@@ -40,7 +40,13 @@ from core.models_people import REFEREE_WISH, VOLUNTEER_WISH, Person
 from core.people import give_role, notify_grant, set_status
 from core.people_nav import APPLICATION_TABS, APPLICATIONS_LIST
 from core.roles import Cap
-from core.saved_filters import FilterSpec, clean_text, filter_bar_context, resolve_filters
+from core.saved_filters import (
+    FilterSpec,
+    clean_text,
+    filter_bar_context,
+    multi_cleaner,
+    resolve_filters,
+)
 from core.ui import tab_items
 from core.views.volunteer_form import _decision_toast_text, approve, make_referee
 
@@ -80,10 +86,11 @@ class ApplicationListView(CapabilityRequiredMixin, TemplateView):
             key=APPLICATIONS_LIST,
             fields={
                 "q": clean_text,
-                "sport": lambda raw: raw if raw in League.Type.values else None,
-                "role": lambda raw: raw if raw in self.role_names else None,
-                "day": lambda raw: raw if raw in self.days else None,
+                "sport": multi_cleaner(set(League.Type.values)),
+                "role": multi_cleaner(set(self.role_names)),
+                "day": multi_cleaner(set(self.days)),
             },
+            multi=frozenset({"sport", "role", "day"}),
         )
 
     def _rows(self) -> list[Person]:
@@ -106,18 +113,19 @@ class ApplicationListView(CapabilityRequiredMixin, TemplateView):
 
     @staticmethod
     def _matches(person, values) -> bool:
+        """Name or e-mail contains ``q``; each picked list matches when any of its values does."""
         wishes = person.preferred_roles or []
         if "q" in values:
             query = values["q"].casefold()
             if query not in f"{person.full_name} {person.email}".casefold():
                 return False
-        if "sport" in values and values["sport"] not in person.wished_sports():
+        if "sport" in values and not set(values["sport"]) & set(person.wished_sports()):
             return False
         if "role" in values:
-            name = values["role"].casefold()
-            if not any(wish["role_name"].casefold() == name for wish in wishes):
+            names = {name.casefold() for name in values["role"]}
+            if not any(wish["role_name"].casefold() in names for wish in wishes):
                 return False
-        return "day" not in values or values["day"] in (person.days_available or [])
+        return "day" not in values or bool(set(values["day"]) & set(person.days_available or []))
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -162,9 +170,9 @@ class ApplicationListView(CapabilityRequiredMixin, TemplateView):
             tabs=tabs,
             changed_count=changed,
             people=people,
-            sport_choices=sport_choices.items(),
-            role_choices=self.role_names,
-            day_choices=self.days.items(),
+            sport_choices=list(sport_choices.items()),
+            role_choices=list(role_choices.items()),
+            day_choices=list(self.days.items()),
         )
         return ctx
 

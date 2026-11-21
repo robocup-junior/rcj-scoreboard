@@ -1,27 +1,19 @@
-{# The Volunteer applications filters, inside templates/_saved_filter_bar.html. Needs state, sport_choices, role_choices and day_choices. #}
+{# The Volunteer applications filters, inside templates/_saved_filter_bar.html. Needs state, sport_choices, role_choices and day_choices ((value, label) pairs). #}
+{% load picklist_tags %}
 <div>
   <label for="fbar-q">Name or e-mail</label>
   <input id="fbar-q" name="q" type="search" class="form-control form-control-sm{% if 'q' in state.values %} set{% endif %}"
          placeholder="Search name or e-mail" value="{{ state.values.q|default:'' }}" autocomplete="off">
 </div>
 <div>
-  <label for="fbar-sport">Wished sport</label>
-  <select id="fbar-sport" name="sport" class="form-select form-select-sm{% if 'sport' in state.values %} set{% endif %}">
-    <option value="">Any</option>
-    {% for value, label in sport_choices %}<option value="{{ value }}"{% if state.values.sport == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
-  </select>
+  <label>Wished sport</label>
+  {% picklist "sport" sport_choices selected=state.values.sport popover="Sports" id="fbar-sport" %}
 </div>
 <div>
-  <label for="fbar-role">Wished role</label>
-  <select id="fbar-role" name="role" class="form-select form-select-sm{% if 'role' in state.values %} set{% endif %}">
-    <option value="">Any</option>
-    {% for name in role_choices %}<option value="{{ name }}"{% if state.values.role == name %} selected{% endif %}>{{ name }}</option>{% endfor %}
-  </select>
+  <label>Wished role</label>
+  {% picklist "role" role_choices selected=state.values.role popover="Roles" id="fbar-role" %}
 </div>
 <div>
-  <label for="fbar-day">Day</label>
-  <select id="fbar-day" name="day" class="form-select form-select-sm{% if 'day' in state.values %} set{% endif %}">
-    <option value="">Any</option>
-    {% for value, label in day_choices %}<option value="{{ value }}"{% if state.values.day == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
-  </select>
+  <label>Day</label>
+  {% picklist "day" day_choices selected=state.values.day popover="Days" id="fbar-day" %}
 </div>
