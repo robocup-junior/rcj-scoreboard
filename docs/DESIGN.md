@@ -352,6 +352,8 @@ Every filtered list and every table behaves the same way:
   `core/saved_filters.py`): saved per user as soon as it is used, restored on the next visit
   with a "Showing your saved filter" note, removable chips and a "Clear filters" link. A list
   that exists per sport (`?sport=`) keeps one saved filter per sport (`sport_key`).
+- **A list's own actions sit in its filter bar**, after the count (`bar_actions=` a template name,
+  e.g. `people/_list_actions.html`: Add person, Import CSV), not as buttons at the top right.
 - **No Filter or Apply buttons.** Controls apply on change: selects, checkboxes and dates at
   once, text 300 ms after typing (Enter at once), a pick list on tick. A `<noscript>` button is
   the only fallback. A bar opts in with `live=1` (`data-auto-submit="live"`).

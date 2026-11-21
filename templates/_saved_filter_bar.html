@@ -20,5 +20,6 @@
     {% include controls %}
     {% if live %}<noscript><button type="submit" class="btn btn-outline-secondary btn-sm">Filter</button></noscript>{% else %}<button type="submit" class="btn btn-outline-secondary btn-sm" data-filter-submit>Filter</button>{% endif %}
     <span class="fbar-count">{{ count_label }}</span>
+    {% if bar_actions %}<span class="fbar-actions">{% include bar_actions %}</span>{% endif %}
   </form>
 </div>

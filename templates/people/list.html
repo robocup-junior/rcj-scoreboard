@@ -1,16 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load nav_extras %}
 
-{% block tournament_actions %}
-  <a class="btn btn-primary btn-sm" href="{{ create_url }}">Add person</a>
-  {% if is_host %}
-    <a class="btn btn-outline-secondary btn-sm ms-2"
-       href="{% url 'tournament:people_import' slug=tournament.slug %}">Import CSV</a>
-    <a class="btn btn-outline-secondary btn-sm ms-2"
-       href="{% url 'tournament:roles' slug=tournament.slug %}">Roles</a>
-  {% endif %}
-{% endblock %}
-
 {% block tournament_content %}
 {% include "_back_link.html" %}
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
@@ -36,7 +26,7 @@
 </div>
 
 {# The filter bar stays visible on an empty result, or a bad filter cannot be cleared. #}
-{% include "_saved_filter_bar.html" with controls="people/_filter_controls.html" live=1 %}
+{% include "_saved_filter_bar.html" with controls="people/_filter_controls.html" bar_actions="people/_list_actions.html" live=1 %}
 
 {% if people %}
 <form method="post" action="{{ assign_url }}">

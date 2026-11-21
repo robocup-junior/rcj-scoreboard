@@ -1,10 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
 
-{% block tournament_actions %}
-  <a class="btn btn-outline-secondary btn-sm"
-     href="{% url 'tournament:people' slug=tournament.slug %}">Back to Everyone</a>
-{% endblock %}
-
 {% block tournament_content %}
 {% include "_back_link.html" %}
 <h2 class="h4 mb-3">Roles</h2>
@@ -62,32 +57,6 @@
   </table>
 </div>
 
-<h4 class="h6 mt-3 mb-2">What each built-in role can do</h4>
-<p class="small text-muted">Generated from the roles defined in code. Organizers, region admins and site admins hold every permission.</p>
-<div class="table-wrap mb-4">
-<table class="table table-sm align-middle">
-  <thead>
-    <tr>
-      <th scope="col" rowspan="2">Permission</th>
-      {% for group in role_groups %}<th scope="colgroup" colspan="{{ group.roles|length }}" class="text-center">{{ group.sport }}</th>{% endfor %}
-      <th scope="col" rowspan="2" class="text-center">Organizers</th>
-    </tr>
-    <tr>
-      {% for group in role_groups %}{% for role in group.roles %}<th scope="col" class="text-center" title="{{ role.summary }}">{{ role.name }}</th>{% endfor %}{% endfor %}
-    </tr>
-  </thead>
-  <tbody>
-    {% for row in capability_rows %}
-      <tr>
-        <th scope="row" class="fw-normal">{{ row.label }}</th>
-        {% for held in row.cells %}<td class="text-center">{% if held %}<span aria-label="Yes">&#10003;</span>{% else %}<span class="text-muted" aria-label="No">&ndash;</span>{% endif %}</td>{% endfor %}
-        <td class="text-center"><span aria-label="Yes">&#10003;</span></td>
-      </tr>
-    {% endfor %}
-  </tbody>
-</table>
-</div>
-
 <h4 class="h6 mt-3 mb-2">Custom roles</h4>
 {% if volunteer_roles %}
   <div class="table-wrap">
@@ -129,40 +98,29 @@
      href="{% url 'tournament:role_create' slug=tournament.slug %}">New custom role</a>
 </div>
 
-<h3 class="h5 mt-4 mb-2">Past tournaments</h3>
-{% if volunteer_events %}
-  <div class="table-wrap">
-    <table class="table table-sm align-middle">
-      <thead>
-        <tr>
-          <th scope="col">Past tournament</th>
-          <th scope="col">Year</th>
-          <th scope="col" class="text-end">Actions</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for event in volunteer_events %}
-        <tr>
-          <td>{{ event.name }}</td>
-          <td>{{ event.year }}</td>
-          <td class="text-end stack-actions" data-label="">
-            <span class="row-actions">
-              <a class="btn btn-sm btn-outline-secondary"
-                 href="{% url 'tournament:past_event_edit' slug=tournament.slug pk=event.pk %}">Edit</a>
-              <a class="btn btn-sm btn-outline-danger"
-                 href="{% url 'tournament:past_event_delete' slug=tournament.slug pk=event.pk %}">Delete</a>
-            </span>
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-{% else %}
-  <p class="text-muted">No past tournaments defined.</p>
-{% endif %}
-<div class="mt-2">
-  <a class="btn btn-primary btn-sm"
-     href="{% url 'tournament:past_event_create' slug=tournament.slug %}">New past tournament</a>
+<h4 class="h6 mt-3 mb-2">What each built-in role can do</h4>
+<p class="small text-muted">Generated from the roles defined in code. Organizers, region admins and site admins hold every permission.</p>
+<div class="table-wrap mb-4">
+<table class="table table-sm align-middle">
+  <thead>
+    <tr>
+      <th scope="col" rowspan="2">Permission</th>
+      {% for group in role_groups %}<th scope="colgroup" colspan="{{ group.roles|length }}" class="text-center">{{ group.sport }}</th>{% endfor %}
+      <th scope="col" rowspan="2" class="text-center">Organizers</th>
+    </tr>
+    <tr>
+      {% for group in role_groups %}{% for role in group.roles %}<th scope="col" class="text-center" title="{{ role.summary }}">{{ role.name }}</th>{% endfor %}{% endfor %}
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in capability_rows %}
+      <tr>
+        <th scope="row" class="fw-normal">{{ row.label }}</th>
+        {% for held in row.cells %}<td class="text-center">{% if held %}<span aria-label="Yes">&#10003;</span>{% else %}<span class="text-muted" aria-label="No">&ndash;</span>{% endif %}</td>{% endfor %}
+        <td class="text-center"><span aria-label="Yes">&#10003;</span></td>
+      </tr>
+    {% endfor %}
+  </tbody>
+</table>
 </div>
 {% endblock %}

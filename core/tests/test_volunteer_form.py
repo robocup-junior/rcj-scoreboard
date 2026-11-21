@@ -154,6 +154,11 @@ class TestAccess:
 
 
 class TestForm:
+    def test_breadcrumb_ends_in_application_once(self, client, volunteer, public_tournament):
+        html = client.get(_url(public_tournament)).content.decode()
+        assert html.count('<span class="cur">Volunteer</span>') == 1
+        assert '<span class="cur">Application</span>' in html
+
     def test_prefills_names_and_offers_the_roles_and_days(
         self, client, volunteer, public_tournament, runner
     ):

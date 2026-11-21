@@ -1,0 +1,6 @@
+{# The Everyone page's actions, at the end of its filter bar. #}
+<a class="btn btn-primary btn-sm" href="{{ create_url }}">Add person</a>
+{% if is_host %}
+  <a class="btn btn-outline-secondary btn-sm"
+     href="{% url 'tournament:people_import' slug=tournament.slug %}">Import CSV</a>
+{% endif %}

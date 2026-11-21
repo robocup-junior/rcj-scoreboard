@@ -1,4 +1,5 @@
 import io
+import re
 from urllib.parse import quote
 
 import pytest
@@ -1781,3 +1782,21 @@ def test_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
 
     _committee(client, tournament, "soccer")
     assert client.post(url, {"name": "Mine", "position": 0}).status_code == 403
+
+
+def test_everyone_puts_its_actions_in_the_filter_bar(host_client, tour):
+    body = host_client.get(_url("people", tour)).content.decode()
+    bar = body.split('class="fbar-actions"', 1)[1].split("</form>", 1)[0]
+    assert "Add person" in bar and "Import CSV" in bar
+    # No button row at the top right any more; the sidebar links Roles.
+    assert not re.search(r'<a class="btn[^"]*"\s+href="' + re.escape(_url("roles", tour)), body)
+    assert body.count(f'href="{_url("people_import", tour)}"') == 1
+
+
+def test_roles_page_orders_built_in_custom_then_permissions(host_client, tour):
+    body = host_client.get(_url("roles", tour)).content.decode()
+    assert "Back to Everyone" not in body and "Past tournaments" not in body
+    built_in = body.index(">Built-in roles<")
+    custom = body.index(">Custom roles<")
+    permissions = body.index("What each built-in role can do")
+    assert built_in < custom < body.index("New custom role") < permissions
