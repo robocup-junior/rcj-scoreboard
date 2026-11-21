@@ -1,5 +1,5 @@
 """W3-D1: setup options with default / changed markers, the volunteer switches only on
-Volunteer Accounts, the one default playing time, the league form's Grid start and Hours."""
+Join links, the one default playing time, the league form's Grid start and Hours."""
 
 import datetime
 

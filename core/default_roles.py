@@ -87,8 +87,8 @@ def assignable_keys(actor, tournament) -> frozenset[str]:
 
     A host (or admin) may give any staff role; "host" is a membership, not a role, so it is
     never on offer. Anyone else may give at most the roles they hold themselves in this
-    tournament, never a committee role they merely hold, plus what the Users & roles panel
-    already lets a committee member hand out.
+    tournament, never a committee role they merely hold, plus what the People pages already let
+    a committee member hand out.
     """
     snapshot = staff_snapshot(actor, tournament)
     if snapshot.everything:

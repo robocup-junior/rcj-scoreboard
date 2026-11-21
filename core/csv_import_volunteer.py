@@ -474,7 +474,7 @@ def parse_volunteers_csv(
     file_like: IO[bytes], tournament, grantable=None, default_keys=()
 ) -> ParsedImport:
     """``grantable``: the staff role keys the importing user may grant (``None``: any);
-    a row giving any other staff role is an error, as it would be on Users & roles.
+    a row giving any other staff role is an error, as it would be on People.
     ``default_keys``: the tournament's default roles (#413), which every new volunteer with
     an email also gets on confirm, so the preview counts them as staff grants."""
     data_rows = read_csv(file_like, EXPECTED_COLUMNS)

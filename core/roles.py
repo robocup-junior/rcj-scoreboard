@@ -45,8 +45,8 @@ class Cap(StrEnum):
     RESULTS_CORRECT = "results.correct"  # change signed runs, reopen finished matches
     RANKING_VIEW_UNDISCLOSED = "ranking.view_undisclosed"
     REFEREES_MANAGE = "referees.manage"  # referee roster, availability, assignments
-    STAFF_GRANT = "staff.grant"  # Users & roles panel: grant non-committee roles
-    VOLUNTEERS_MANAGE = "volunteers.manage"  # the sport's volunteers page and their roles
+    STAFF_GRANT = "staff.grant"  # People: grant non-committee roles
+    VOLUNTEERS_MANAGE = "volunteers.manage"  # the sport's People tool and their roles
 
     # Team documents (soccer TDP, poster, video, journal; Rescue and OnStage documents).
     DOCS_CONFIGURE = "documents.configure"  # material + review setup
@@ -122,7 +122,7 @@ class Role:
     key: str  # stored in Role.permission, e.g. "rescue.judge"
     sport: Sport
     label: str
-    summary: str  # one line for the Users & roles panel
+    summary: str  # one line on the People pages
     caps: frozenset[Cap]
     committee: bool = False  # committee roles are granted by hosts only
 

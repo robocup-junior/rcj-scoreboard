@@ -300,7 +300,6 @@ class JoinView(FormView):
             can,
             wanted,
             referee=link.enlists_referee,
-            wishes=form.wishes(),
             details=form.details(),
         )
         return person.referee if link.enlists_referee else None
@@ -338,7 +337,7 @@ class JoinLinkActionView(CapabilityRequiredMixin, View):
             return archived_response(request, exc.tournament)
 
     def _back(self, request):
-        # The Users & roles panel (and the setup wizard) send ``next`` to come back to.
+        # The Join links page (and the setup wizard) send ``next`` to come back to.
         return redirect(
             safe_next_url(request)
             or reverse("tournament:referee_list", kwargs={"slug": self.tournament.slug})

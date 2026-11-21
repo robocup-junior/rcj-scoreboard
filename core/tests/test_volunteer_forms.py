@@ -32,7 +32,7 @@ def _payload(**overrides):
 
 def _save(form):
     volunteer = form.save()
-    # Saved by a host, who may grant every staff role, as on Users & roles.
+    # Saved by a host, who may grant every staff role, as on People.
     host = UserFactory()
     TournamentMembership.objects.create(
         user=host, tournament=volunteer.tournament, role=TournamentMembership.Role.HOST

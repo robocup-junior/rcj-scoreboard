@@ -192,8 +192,8 @@ partial rather than reaching for these directly.
 ### Sports: sidebar tree and overview page
 `core/sports.py` holds one entry per sport: its overview URL and the tools
 every league of the sport shares (Rescue: Rounds, Fields, Documents, Cabinet,
-Volunteers; Soccer: Enter results, Referees, Inspection
-modules, Volunteers), each gated on one `Cap`. Two consumers read it, so a new
+People; Soccer: Enter results, Referees, Inspection
+modules, People), each gated on one `Cap`. Two consumers read it, so a new
 sport-wide page is one `Tool(...)` line, not template edits:
 
 - **Sidebar** (`_sidebar.html`): one `.side-group` per sport the tournament
@@ -210,10 +210,10 @@ sport-wide page is one `Tool(...)` line, not template edits:
   `soccer:landing`. Tool cards (`.card-link-grid`), then one `.sport-league`
   row per league with its stage pills.
 
-A sport's Volunteers page is the volunteer list fixed to that league type
-(`VolunteerListView(sport=…)`), open to organizers and to holders of
+A sport's People tool is the People list fixed to that league type
+(`RescuePeopleListView`, `SoccerPeopleListView`), open to organizers and to holders of
 `volunteers.manage` in that sport (its committee). It shows and saves only that
-sport's and the general roles; the volunteer keeps the rest.
+sport's and the general roles; the person keeps the rest.
 
 **Topbar trail** (`core/crumbs.py`, `templates/_crumbs.html`): built the same way,
 so it always matches the sidebar: `Home / <tournament> / <Sport> / <tool> /

@@ -256,20 +256,19 @@ def approve(person, *, decided_by, disciplines=()) -> None:
 
 
 def approve_without_decider(
-    request, link, first_name, last_name, can, wanted, *, referee=True, wishes=(), details=None
+    request, link, first_name, last_name, can, wanted, *, referee=True, details=None
 ) -> Person:
-    """A join link marked auto-approve (R16): record the application (with its ``wishes`` and
-    ``details``, :func:`core.applications.record_application`) approved and give the link's
-    preset roles, with nobody deciding (and, if ``referee``, make them a referee of the leagues
-    they ``can`` referee, holding the referee role). The host who set the link up chose this,
-    and is shown as the granter. Returns their person."""
+    """A join link marked auto-approve (R16): record the application (with its ``details``,
+    :func:`core.applications.record_application`; such a link asks for no wishes) approved and
+    give the link's preset roles, with nobody deciding (and, if ``referee``, make them a referee
+    of the leagues they ``can`` referee, holding the referee role). The host who set the link
+    up chose this, and is shown as the granter. Returns their person."""
     tournament, user = link.tournament, request.user
     person = record_application(
         tournament,
         user,
         first_name=first_name,
         last_name=last_name,
-        wishes=wishes,
         leagues=[*wanted, *(league for league in can if league not in wanted)],
         referee=referee,
         join_link=link,

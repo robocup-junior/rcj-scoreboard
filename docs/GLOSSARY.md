@@ -53,10 +53,11 @@ How to write a Banned cell:
 | Calendar item category | What sort of calendar item it is: match, shift, lunch, ceremony, briefing, interview, and so on. Plural: Calendar item categories. Reminder defaults are set per calendar item category, and can be narrowed down the hierarchy (whole tournament, league, team) wherever that makes sense. An item without its own reminders uses its category's defaults. Replaces "kind" in the UI and in plans (code: `TeamEvent.kind`, `EventCategory`). Was "Event category" (REM-3); renamed by the user on 2026-11-07, with no exception to the "event" ban. | `kind`@templates/activity/** | REM-3, WD-01, T-02, calendar item category ruling 2026-11-07 |
 | Shift | A referee's assignment to a match, seen from the referee's seat. Not a row of its own. | - | CONCEPT-1 |
 | Outgoing messages | One section with every message, past and future together; future ones have a "queued" pill with the reason and the planned time. | `Mail list`, `sent log` | CONCEPT-6, CONCEPT2-2 |
-| Volunteer Accounts | The page (and setup step) where join links, approvals and the people-by-roles grid live. | `Users & roles` | SW3-7, SETUP-2 |
+| People | The area where every person of a tournament and their roles live: Everyone, the sport People tools, Roles, Join links and Volunteer applications (and the setup step). Replaces "Volunteer Accounts" and the old Volunteers page. | `Users & roles`, `Volunteer Accounts` | SW3-7, SETUP-2, people ruling 2026-11-20 |
+| Volunteer application | What a volunteer sends with the volunteer form (names, wishes, days, details); decided on the Volunteer applications page. The volunteer form is the page they fill it in on. | - | H-N6, H-N38, people ruling 2026-11-20 |
 | Hand-in item | One thing a team hands in for a league (poster, TDP, video, form). One list per league, pre-filled with the standard items. | - | MAT-5, CONCEPT-2 |
 | Join link | A link, or the QR code for it, that adds a person straight away with preset roles. | - | CONCEPT-3 |
-| Waiting for approval | The heading, count and label for people who applied themselves and wait for someone to approve them into roles. ("Wait list" elsewhere in the text is not renamed yet.) | - | SW3-8, WORD-1 |
+| Waiting for approval | The tab, count and label on Volunteer applications for people who applied themselves and wait for someone to approve them into roles. ("Wait list" elsewhere in the text is not renamed yet.) | - | SW3-8, WORD-1 |
 | Checklist / checklist version | An inspection checklist. Each recorded inspection points to the frozen version it was checked against. | - | INS-3 |
 | Inspection point | A moment at which a league's robots are inspected (check-in, every tournament day, before each match or run) and the checklist used then. A league with no point is not inspected. | - | INS-3 |
 | Occasion | The match (Soccer) or run (Rescue) an inspection is done right before. | - | INS-3 |
@@ -67,5 +68,4 @@ How to write a Banned cell:
 
 ## Naming conflicts still open
 - "Cabinet" and "Shared files": the same thing has an organizer-facing and a team-facing name (MAT-6); the rename to Documents is a separate change.
-- "Volunteer application" and "volunteer form": two labels for one checkbox (H-N6, H-N38).
 - "Withdraw" and "withdrawn": RUL-29, open.

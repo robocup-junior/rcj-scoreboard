@@ -1,4 +1,4 @@
-"""P-V1: one default join link per discipline on the Volunteer Accounts page."""
+"""P-V1: one default join link per discipline on the Join links page."""
 
 import pytest
 from django.urls import reverse

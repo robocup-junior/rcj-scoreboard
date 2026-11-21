@@ -34,7 +34,7 @@ scorekeepers, inspectors, reviewers) who run the event day-to-day:
   registry. `seed_inspection_demo --slug <tournament>` fills a dev tournament.
 - **Volunteer manager** — volunteer profiles (gender, age, country, English,
   past events, wishes in their own words, sport). Volunteers get the app's staff
-  roles directly (the same grant Users & roles makes) plus host-made custom
+  roles directly (the same grant the People pages make) plus host-made custom
   roles that are labels only (`<league abbrev> <name>`; no league = general).
   Assignments autosave from a table or grid, with staffing statistics; manual
   entry or CSV import (template, preview-then-confirm, an `id` column updates

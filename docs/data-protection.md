@@ -38,6 +38,18 @@ open. Add an entry (with its date) whenever a decision is made or changed.
 - **Gender and age stay on Person.** Decided 2026-11-20 by the user: `Person.gender` and
   `Person.age` are kept (both optional, host-only, masked in the audit log); the volunteer form
   asks for them.
+- **One Person per human per tournament, and the volunteer application.** Decided 2026-11-21
+  (people phase 1): the former volunteer, volunteer request and staff grant records of one
+  human merge into one `Person` row per tournament (the referee hangs on it). The volunteer
+  form stores on that row what the volunteer sends: names, gender and age (both kept, see
+  2026-11-20), up to three ranked wishes, `days_available`, `tshirt_size`, `languages` and
+  `application_note`, plus `wishes_changed_at` (when an approved person last changed their
+  wishes). All of it is optional except the names and (without a join link) the first wish. The Volunteer
+  applications page shows the days, T-shirt size, languages and note (never gender or age) to
+  whoever may decide that application: organizers, the committee of a wished sport and, where
+  the organizers allow it, fellow volunteers or referees who may give roles. In the audit log
+  gender, age, languages and the note are masked; days, T-shirt size and `wishes_changed_at`
+  are stored as written. The fields are kept with the tournament like the rest of the person.
 - **Mail open and click tracking continues on archived tournaments.** Decided 2026-10-29:
   opens and clicks of mails sent for a tournament are still recorded after it is archived
   (the links are tracking links anyway). May change later (see Open).
