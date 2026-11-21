@@ -536,14 +536,22 @@ class TestJoinThroughALink:
         assert "via Helpers Saturday" in html
         import re
 
-        ticked = re.findall(r'name="grant_roles" id="[^"]*" value="([^"]+)" checked', html)
-        assert ticked == ["soccer.scorekeeper"]
+        from core.people import permission_role, referee_role
+
+        ticked = re.findall(r'name="roles" id="[^"]*" value="([^"]+)" checked', html)
+        # The link's roles, and the referee role of their first wish.
+        assert sorted(ticked) == sorted(
+            [
+                str(permission_role(tournament, "soccer.scorekeeper").pk),
+                str(referee_role(tournament).pk),
+            ]
+        )
         host.post(
             reverse(
                 "tournament:application_decide",
                 kwargs={"slug": tournament.slug, "pk": req.pk},
             ),
-            {"action": "approve"},
+            {"decision": "approve"},
         )
         assert held_keys(tournament, joiner) == {"soccer.scorekeeper"}
         assert Referee.objects.filter(tournament=tournament, person__user=joiner).exists()
@@ -563,7 +571,7 @@ class TestJoinThroughALink:
                 "tournament:application_decide",
                 kwargs={"slug": tournament.slug, "pk": req.pk},
             ),
-            {"action": "approve"},
+            {"decision": "approve"},
         )
         req.refresh_from_db()
         assert req.status == Person.Status.APPROVED
@@ -646,7 +654,7 @@ class TestCanVersusWant:
                 "tournament:application_decide",
                 kwargs={"slug": tournament.slug, "pk": req.pk},
             ),
-            {"action": "approve"},
+            {"decision": "approve"},
         )
         rows = {
             e.league.abbrev: e.wants

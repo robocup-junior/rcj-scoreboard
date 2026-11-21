@@ -1,8 +1,7 @@
-"""The People area's Join links page (organizers) and, until the Volunteer applications page
-replaces it, the list of people waiting for approval.
+"""The People area's Join links page (organizers).
 
 Who holds which role is the Everyone page (``core.views.people``); what each role may do is the
-Roles page.
+Roles page; the applications are the Volunteer applications page (``core.views.applications``).
 """
 
 from django.contrib import messages
@@ -10,18 +9,18 @@ from django.db import transaction
 from django.shortcuts import redirect
 from django.views.generic import TemplateView, View
 
+from core.applications import SENTENCES, _role_names, join_summary
 from core.archive import TournamentArchived, lock_tournament
 from core.default_roles import assignable_keys
 from core.join_links import ensure_default_join_links
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import TodoDismissal
-from core.models_people import Person, share_leagues
+from core.models_people import Person
 from core.nav import safe_next_url
 from core.people import role_names
 from core.roles import Cap
 from core.views.join import join_links, link_role_ticks
 from core.views.volunteer_request import volunteer_link
-from core.volunteer_requests import SENTENCES, _role_names, add_role_ticks, join_summary
 
 
 class JoinLinksView(CapabilityRequiredMixin, TemplateView):
@@ -81,31 +80,6 @@ class JoinLinksView(CapabilityRequiredMixin, TemplateView):
             "tournament": tournament,
             "pending_requests": tournament.people.filter(status=Person.Status.APPLIED).count(),
         }
-
-
-class ApplicationsView(CapabilityRequiredMixin, TemplateView):
-    """People who applied and wait for a decision (VA-02), with a count in the sidebar. The
-    roles they would get are ticked from the join link they came by. The Volunteer applications
-    page and its three tabs replace this list."""
-
-    template_name = "staff/applications.html"
-    required_caps = Cap.STAFF_GRANT
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["volunteer_requests"] = add_role_ticks(
-            self.request.user,
-            self.tournament,
-            self.staff,
-            share_leagues(
-                self.tournament.people.filter(status=Person.Status.APPLIED)
-                .select_related("user", "join_link")
-                .prefetch_related("join_link__roles")
-                .order_by("applied_at", "id"),
-                self.tournament,
-            ),
-        )
-        return ctx
 
 
 class JoinSettingsView(CapabilityRequiredMixin, View):

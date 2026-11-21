@@ -8,7 +8,8 @@ from django.urls import reverse
 
 from core.default_roles import assignable_keys, chosen_roles, role_ticks, roles_for_keys
 from core.models import JoinLink
-from core.people import link_people
+from core.models_people import Role
+from core.people import link_people, permission_role
 from core.roles import ROLES
 from core.tests.factories import TournamentFactory, UserFactory, make_applicant
 from soccer.tests.factories import RefereeFactory
@@ -40,10 +41,19 @@ def _decide(client, req, **extra):
 
 
 def _approve(client, req, roles=None):
-    data = {"action": "approve"}
+    """Approve ``req`` with the roles of the permission keys ``roles`` ticked (an unknown key is
+    posted as is, as a crafted post would)."""
+    data = {"decision": "approve"}
     if roles is not None:
-        data |= {"grant_roles_shown": "1", "grant_roles": list(roles)}
+        ids = [permission_role(req.tournament, k).pk if k in ROLES else k for k in roles]
+        data |= {"roles_shown": "1", "roles": ids}
     return _decide(client, req, **data)
+
+
+def _picked_keys(picks) -> dict:
+    """``{permission key: pick}`` of an application's role picks (keyed by role id)."""
+    roles = Role.objects.in_bulk([int(pick.key) for pick in picks])
+    return {roles[int(pick.key)].permission: pick for pick in picks}
 
 
 # -- the tick list ---------------------------------------------------------------
@@ -96,10 +106,10 @@ def pending(tournament):
 
 def test_approval_pre_ticks_the_defaults_on_the_page(host_client, tournament, pending):
     page = host_client.get(_url("applications", tournament))
-    ticks = page.context["volunteer_requests"][0].role_ticks
-    assert {t.key for t in ticks if t.checked} == ALL
+    picks = _picked_keys(page.context["people"][0].role_picks)
+    assert {key for key, pick in picks.items() if key and pick.checked} == ALL
     html = page.content.decode()
-    assert 'name="grant_roles"' in html and 'name="grant_roles_shown"' in html
+    assert 'name="roles"' in html and 'name="roles_shown"' in html
 
 
 def test_host_approval_grants_exactly_the_ticked_roles(host_client, tournament, pending):
@@ -107,7 +117,7 @@ def test_host_approval_grants_exactly_the_ticked_roles(host_client, tournament, 
     assert held_keys(tournament, pending.user) == {"soccer.scorekeeper", "soccer.inspector"}
     entries = LogEntry.objects.get_for_objects(permission_assignments(tournament, pending.user))
     assert entries.count() == 2
-    assert {e.additional_data["reason"] for e in entries} == {"volunteer request approved"}
+    assert {e.additional_data["reason"] for e in entries} == {"volunteer application approved"}
     assert {e.actor_id for e in entries} == {
         pending.tournament.memberships.get(role="host").user_id
     } or all(e.actor_id for e in entries)
@@ -173,13 +183,12 @@ def test_a_non_host_approver_without_a_tick_list_gets_only_their_own_roles(tourn
     assert held_keys(tournament, pending.user) == {"soccer.scorekeeper"}
 
 
-def test_the_dashboard_shows_unheld_roles_disabled(tournament, pending):
+def test_the_dashboard_offers_only_the_roles_they_hold(tournament, pending):
     approver = _grant(tournament, UserFactory(), "soccer.scorekeeper")
     page = _client(approver).get(_url("dashboard", tournament))
-    ticks = {t.key: t for t in page.context["decidable_requests"][0].role_ticks}
-    assert ticks["soccer.scorekeeper"].checked and not ticks["soccer.scorekeeper"].disabled
-    assert ticks["soccer.inspector"].disabled and not ticks["soccer.inspector"].checked
-    assert "You can only give roles you hold yourself." in page.content.decode()
+    picks = _picked_keys(page.context["decidable_requests"][0].role_picks)
+    assert picks.keys() == {"soccer.scorekeeper"}
+    assert picks["soccer.scorekeeper"].checked
 
 
 # -- referees may decide (Q11) ---------------------------------------------------------

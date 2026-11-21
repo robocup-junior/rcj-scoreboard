@@ -18,6 +18,7 @@ from django.views.generic import TemplateView, View
 from django.views.generic.edit import FormView
 from django_ratelimit.core import is_ratelimited
 
+from core.applications import record_application
 from core.archive import TournamentArchived, lock_tournament
 from core.default_roles import HOST_ADDED, chosen_roles, in_role_order, role_ticks
 from core.mixins import CapabilityRequiredMixin, archived_response
@@ -32,7 +33,6 @@ from core.models_people import Person
 from core.nav import safe_next_url
 from core.ratelimit import client_ip
 from core.roles import Cap
-from core.volunteer_requests import record_application
 from core.widgets import PickList
 from soccer.models import Referee
 

@@ -1,0 +1,14 @@
+"""Names the People area shares: the saved-filter list key and the tab bar of its Volunteer
+applications page."""
+
+# core.saved_filters list key of the Volunteer applications page: one filter for all three tabs,
+# so the tab, never a saved filter, chooses the status.
+APPLICATIONS_LIST = "applications"
+
+# The tab bar of Volunteer applications: (key, label, view name), in tab order. Each tab is its
+# own URL.
+APPLICATION_TABS = (
+    ("waiting", "Waiting for approval", "tournament:applications"),
+    ("approved", "Approved", "tournament:applications_approved"),
+    ("declined", "Declined", "tournament:applications_declined"),
+)

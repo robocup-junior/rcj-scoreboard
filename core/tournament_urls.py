@@ -7,6 +7,7 @@ from core.ical import views as ical_views
 from core.notifications import views as notification_views
 from core.views import (
     activity,
+    applications,
     audience,
     calendar,
     calendar_api,
@@ -250,12 +251,24 @@ people_patterns = [
         people.PastEventDeleteView.as_view(),
         name="past_event_delete",
     ),
-    path("applications/", staff.ApplicationsView.as_view(), name="applications"),
-    path("applications/approved/", staff.ApplicationsView.as_view(), name="applications_approved"),
-    path("applications/declined/", staff.ApplicationsView.as_view(), name="applications_declined"),
+    path(
+        "applications/",
+        applications.ApplicationListView.as_view(tab="waiting"),
+        name="applications",
+    ),
+    path(
+        "applications/approved/",
+        applications.ApplicationListView.as_view(tab="approved"),
+        name="applications_approved",
+    ),
+    path(
+        "applications/declined/",
+        applications.ApplicationListView.as_view(tab="declined"),
+        name="applications_declined",
+    ),
     path(
         "applications/<int:pk>/decide/",
-        volunteer_request.VolunteerRequestDecideView.as_view(),
+        applications.ApplicationDecideView.as_view(),
         name="application_decide",
     ),
     path("join-links/", staff.JoinLinksView.as_view(), name="join_links"),

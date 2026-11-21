@@ -1,0 +1,45 @@
+{# One application on Volunteer applications. Needs person (core.applications.decidable_applications: wishes_changed, awaits_decision, role_picks; the view adds ranked_wishes, day_labels, requested_roles) and tournament. #}
+{% url 'tournament:application_decide' slug=tournament.slug pk=person.pk as decide_action %}
+<tr>
+  <td class="stack-title">
+    {{ person.full_name }}
+    {% if person.wishes_changed %}<span class="badge text-bg-warning ms-1">Wishes changed</span>{% endif %}
+    {% if person.email %}<div><small class="text-muted">{{ person.email }}</small></div>{% endif %}
+    {% if person.join_link %}<div><small class="text-muted">via {{ person.join_link.label }}</small></div>{% endif %}
+  </td>
+  <td data-label="Wishes">
+    {% if person.ranked_wishes %}
+      <ol class="mb-0 ps-3">
+        {% for wish in person.ranked_wishes %}<li>{{ wish.role_name }}{% if wish.league %} <span class="text-muted">· {{ wish.league }}</span>{% endif %}</li>{% endfor %}
+      </ol>
+    {% else %}<span class="text-muted">—</span>{% endif %}
+    {% if person.requested_roles %}<div><small>Asked for {{ person.requested_roles|join:", " }} ({{ person.join_link.label }})</small></div>{% endif %}
+  </td>
+  <td data-label="Days available">{{ person.day_labels|join:", "|default:"—" }}</td>
+  <td data-label="T-shirt size">{{ person.get_tshirt_size_display|default:"—" }}</td>
+  <td data-label="Languages">{{ person.languages|default:"—" }}</td>
+  <td data-label="Note">{% if person.application_note %}{{ person.application_note|linebreaksbr }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
+  <td class="text-end stack-actions" data-label="">
+    {% if person.awaits_decision %}
+      <span class="row-actions">
+        <form method="post" action="{{ decide_action }}" class="d-inline">
+          {% csrf_token %}
+          <details class="text-start mb-1" open>
+            <summary>Roles they get</summary>
+            {% include "_role_ticks.html" with ticks=person.role_picks name="roles" shown_name="roles_shown" idp=person.role_idp legend="Roles they get" intro="Starts with their first wish. Untick any to leave it out." %}
+          </details>
+          <button type="submit" name="decision" value="approve" class="btn btn-sm btn-primary">{% if person.wishes_changed %}Save{% else %}Approve{% endif %}</button>
+        </form>
+        {% if not person.wishes_changed %}
+          <form method="post" action="{{ decide_action }}" class="d-inline"
+                data-confirm-label="Decline the application" data-confirm="Decline the application from {{ person.full_name }}? They get an email and can apply again later.">
+            {% csrf_token %}
+            <button type="submit" name="decision" value="decline" class="btn btn-sm btn-outline-danger">Decline</button>
+          </form>
+        {% endif %}
+      </span>
+    {% elif person.decided_at %}
+      <small class="text-muted">{% if person.status == "approved" %}Approved{% else %}Declined{% endif %}{% if person.decided_by %} by {{ person.decided_by.email }}{% endif %}</small>
+    {% endif %}
+  </td>
+</tr>

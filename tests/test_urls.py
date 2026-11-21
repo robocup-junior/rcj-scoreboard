@@ -5,8 +5,8 @@ from django.urls import URLResolver, get_resolver, reverse
 from core import mixins
 from core.apps import CoreConfig
 from core.shorturl import SiteAdminRequiredMixin
+from core.views.applications import _ApplicationDeciderMixin
 from core.views.volunteer_peers import _PeerRolesGate
-from core.views.volunteer_request import _VolunteerRequestDeciderMixin
 from documents.portal import TeamPortalMixin
 from documents.review import _ReviewerOrHostRequiredMixin, _ReviewerRequiredMixin
 from soccer.apps import SoccerConfig
@@ -37,7 +37,7 @@ GATES = (
     TeamPortalMixin,
     _ReviewerOrHostRequiredMixin,
     _ReviewerRequiredMixin,
-    _VolunteerRequestDeciderMixin,
+    _ApplicationDeciderMixin,
     _PeerRolesGate,
     mixins.CapabilityRequiredMixin,
     mixins.LoginRequiredVisibleMixin,
@@ -392,7 +392,7 @@ EXPECTED_GATES = {
         "documents:review_ask_reopen",
         "documents:review_conflict",
     },
-    "_VolunteerRequestDeciderMixin": {
+    "_ApplicationDeciderMixin": {
         "tournament:application_decide",
     },
     "_PeerRolesGate": {

@@ -247,7 +247,7 @@ def test_approving_a_referee_sends_only_the_approval_mail(client_for, tournament
     applicant = make_applicant(tournament=tournament)
     client_for("host").post(
         _url("application_decide", tournament, pk=applicant.pk),
-        {"action": "approve", "grant_roles_shown": "1"},
+        {"decision": "approve", "roles_shown": "1", "roles": [referee_role(tournament).pk]},
     )
     assert Referee.objects.filter(person=applicant).exists()
     assert RoleAssignment.objects.filter(person=applicant, role=referee_role(tournament)).exists()

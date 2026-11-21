@@ -15,6 +15,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core import crumbs
+from core.applications import decidable_count
 from core.models import (
     League,
     PendingToast,
@@ -29,7 +30,6 @@ from core.people import role_names
 from core.roles import Cap
 from core.scopes import is_linked_referee, staff_snapshot, tournaments_visible_to
 from core.sports import STAGES_PREFETCH, page_sport, sport_tree
-from core.volunteer_requests import decidable_count
 from inspection.nav import sports_holding
 
 logger = logging.getLogger(__name__)

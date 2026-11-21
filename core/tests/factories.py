@@ -173,18 +173,20 @@ class PersonFactory(factory.django.DjangoModelFactory):
 def make_applicant(*, leagues=(), referee=True, **fields):
     """A waiting volunteer application: ``PersonFactory(status="applied")`` with an account (its
     e-mail), offering to referee ``leagues`` (``Referee`` wishes in that order; one without a
-    league when none) unless ``referee=False``."""
+    league when none) unless ``referee=False``. A decided one (another ``status``) was decided
+    when it was sent unless ``decided_at`` says otherwise."""
     user = fields.pop("user", None) or UserFactory()
-    person = PersonFactory(
-        **{
-            "user": user,
-            "email": user.email,
-            "first_name": "Ada",
-            "status": "applied",
-            "applied_at": timezone.now(),
-            **fields,
-        }
-    )
+    fields = {
+        "user": user,
+        "email": user.email,
+        "first_name": "Ada",
+        "status": "applied",
+        "applied_at": timezone.now(),
+        **fields,
+    }
+    if fields["status"] != "applied":
+        fields.setdefault("decided_at", fields["applied_at"])
+    person = PersonFactory(**fields)
     person.set_referee_wishes(leagues, offer=referee)
     person.save(update_fields=["preferred_roles"])
     return person

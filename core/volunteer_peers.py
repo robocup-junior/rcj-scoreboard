@@ -28,7 +28,7 @@ class PeerColumn:
 
 def may_manage_peers(user, tournament, staff) -> bool:
     """Committees, and (as the host allows) other volunteers and referees: the same people who
-    may decide a volunteer request (``core.volunteer_requests.decider_kind``)."""
+    may decide a volunteer application (``core.applications.decider_kind``)."""
     if not user.is_authenticated:
         return False
     if Cap.TOURNAMENT_SETTINGS in staff.caps():

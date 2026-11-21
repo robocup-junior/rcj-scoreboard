@@ -97,7 +97,7 @@ def test_requests_are_decided_under_people_with_a_count(client_for, public_t):
     assert "awaiting your review" not in _dash(host, public_t)
     req = Person.objects.get()
     decide = reverse("tournament:application_decide", kwargs={"slug": public_t.slug, "pk": req.pk})
-    response = host.post(decide, {"action": "deny"})
+    response = host.post(decide, {"decision": "decline"})
     assert response.status_code == 302
     assert response.url == reverse("tournament:applications", kwargs={"slug": public_t.slug})
     req.refresh_from_db()

@@ -81,8 +81,8 @@
         {% url 'tournament:application_decide' slug=tournament.slug pk=req.pk as decide_action %}
         <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
           <span><strong>{{ req.full_name }}</strong>{% if req.offers_to_referee %} · referee{% endif %}{% for league in req.wish_leagues %} <code>{{ league.abbrev }}</code>{% endfor %}{% if req.application_note %} · {{ req.application_note|truncatechars:80 }}{% endif %}</span>
-          <form method="post" action="{{ decide_action }}" class="d-inline">{% csrf_token %}<details class="mb-1"><summary>Roles they get</summary>{% include "_role_ticks.html" with ticks=req.role_ticks name="grant_roles" shown_name="grant_roles_shown" idp=req.role_idp legend="Roles they get when accepted" %}</details><button type="submit" name="action" value="approve" class="btn btn-sm btn-primary">Approve</button></form>
-          <form method="post" action="{{ decide_action }}" class="d-inline" data-confirm-label="Decline the request" data-confirm="Decline the request from {{ req.full_name }}? They get an email and can ask again later.">{% csrf_token %}<button type="submit" name="action" value="deny" class="btn btn-sm btn-outline-danger">Decline</button></form>
+          <form method="post" action="{{ decide_action }}" class="d-inline">{% csrf_token %}<details class="mb-1"><summary>Roles they get</summary>{% include "_role_ticks.html" with ticks=req.role_picks name="roles" shown_name="roles_shown" idp=req.role_idp legend="Roles they get when approved" %}</details><button type="submit" name="decision" value="approve" class="btn btn-sm btn-primary">Approve</button></form>
+          <form method="post" action="{{ decide_action }}" class="d-inline" data-confirm-label="Decline the application" data-confirm="Decline the application from {{ req.full_name }}? They get an email and can apply again later.">{% csrf_token %}<button type="submit" name="decision" value="decline" class="btn btn-sm btn-outline-danger">Decline</button></form>
         </div>
       {% endfor %}
       {% if peer_rows %}{% include "tournament/_volunteer_panel.html" %}{% endif %}

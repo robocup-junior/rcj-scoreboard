@@ -3,9 +3,9 @@
 import pytest
 from django.urls import reverse
 
+from core.applications import SENTENCES, join_summary
 from core.models import JoinLink, TodoDismissal
 from core.tests.factories import TournamentFactory, TournamentMembershipFactory, UserFactory
-from core.volunteer_requests import SENTENCES, join_summary
 from tests.helpers import roles
 
 pytestmark = pytest.mark.django_db

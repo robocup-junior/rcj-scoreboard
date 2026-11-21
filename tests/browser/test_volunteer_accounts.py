@@ -24,10 +24,10 @@ def test_ck_vol_52_approve_on_accounts_and_count_drops(host_page, smoke):
     response = page.goto(reverse("tournament:applications", kwargs=slug))
     assert response.status == 200
     expect(page.locator('[title="Waiting for approval (1)"]')).to_be_visible()
-    panel = page.locator("#waiting-for-approval")
-    expect(panel).to_contain_text("Waiting for approval (1)")
-    panel.get_by_role("button", name="Approve", exact=True).click()
-    expect(page.locator("#waiting-for-approval")).to_have_count(0)
+    row = page.get_by_role("row").filter(has_text="Mia Applicant")
+    expect(row).to_have_count(1)
+    row.get_by_role("button", name="Approve", exact=True).click()
+    expect(page.get_by_text("Nobody is waiting for approval.")).to_be_visible()
     expect(page.locator('[title="Waiting for approval (1)"]')).to_have_count(0)
     request.refresh_from_db()
     assert request.status == "approved"
