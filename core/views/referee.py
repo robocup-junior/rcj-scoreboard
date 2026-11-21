@@ -36,7 +36,7 @@ from core.models import Team
 from core.models_people import Person
 from core.nav import NextUrlMixin
 from core.notifications.optin import own_toggle
-from core.people import give_referee_role, take_referee_roles
+from core.people import give_referee_role, role_names, take_referee_roles
 from core.roles import Cap, Sport
 from core.saved_filters import (
     FilterSpec,
@@ -153,12 +153,13 @@ class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
             ctx["host_join_panel"] = True
             ctx["join_links"] = join_links(self.request, self.tournament, only_active=False)
             allowed = assignable_keys(self.request.user, self.tournament)
+            names = role_names(self.tournament)
             ctx["new_link_ticks"] = link_role_ticks(
-                self.tournament, self.request.user, allowed=allowed
+                self.tournament, self.request.user, allowed=allowed, names=names
             )
             for entry in ctx["join_links"]:
                 entry["ticks"] = link_role_ticks(
-                    self.tournament, self.request.user, entry["link"], allowed=allowed
+                    self.tournament, self.request.user, entry["link"], allowed=allowed, names=names
                 )
         return ctx
 

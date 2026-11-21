@@ -414,8 +414,9 @@ def test_add_person_from_a_sports_page_returns_to_it(client, tournament, vocabul
     assert response["Location"] == _sport_url("rescue", tournament)
 
 
-def test_the_import_never_creates_a_general_role_named_like_a_built_in(tournament):
-    """A built-in renamed after the preview: the stashed custom role is refused, not made."""
+def test_the_import_never_creates_a_role_named_like_a_built_in(tournament, vocabulary):
+    """A built-in renamed after the preview: the stashed custom role is refused, not made, in a
+    league or not."""
     from django.core.exceptions import ValidationError
 
     from core.views.people import PeopleImportConfirmView
@@ -425,9 +426,10 @@ def test_the_import_never_creates_a_general_role_named_like_a_built_in(tournamen
     keeper.save(update_fields=["name"])
     view = PeopleImportConfirmView()
     view.kwargs = {"slug": tournament.slug}
-    spec = {"pk": None, "builtin": "", "league_pk": None, "name": "score DESK"}
-    with pytest.raises(ValidationError, match="built-in role"):
-        view.ensure_roles([{"data": {"assigned_role_specs": [spec]}}])
+    for league_pk in (None, vocabulary["soccer"].pk):
+        spec = {"pk": None, "builtin": "", "league_pk": league_pk, "name": "score DESK"}
+        with pytest.raises(ValidationError, match="built-in role"):
+            view.ensure_roles([{"data": {"assigned_role_specs": [spec]}}])
     assert not Role.objects.filter(tournament=tournament, name__iexact="score desk", permission="")
 
 

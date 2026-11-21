@@ -17,6 +17,7 @@ from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import TodoDismissal
 from core.models_people import Person, share_leagues
 from core.nav import safe_next_url
+from core.people import role_names
 from core.roles import Cap
 from core.views.join import join_links, link_role_ticks
 from core.views.volunteer_request import volunteer_link
@@ -43,9 +44,10 @@ class JoinLinksView(CapabilityRequiredMixin, TemplateView):
             ensure_default_join_links(tournament, self.request.user)
         links = join_links(self.request, tournament, only_active=False)
         allowed = assignable_keys(self.request.user, tournament)
+        names = role_names(tournament)
         for entry in links:
             entry["ticks"] = link_role_ticks(
-                tournament, self.request.user, entry["link"], allowed=allowed
+                tournament, self.request.user, entry["link"], allowed=allowed, names=names
             )
         raw_links = list(tournament.join_links.prefetch_related("roles"))
         summary = join_summary(tournament, raw_links)
@@ -98,6 +100,7 @@ class ApplicationsView(CapabilityRequiredMixin, TemplateView):
             share_leagues(
                 self.tournament.people.filter(status=Person.Status.APPLIED)
                 .select_related("user", "join_link")
+                .prefetch_related("join_link__roles")
                 .order_by("applied_at", "id"),
                 self.tournament,
             ),

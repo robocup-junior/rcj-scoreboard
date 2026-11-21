@@ -770,3 +770,39 @@ class TestDashboardInvite:
         html = self._html(client_for("referee"), tournament)
         assert "Invite people" not in html
         assert QR_MARKER not in html
+
+
+def _query_count(client, url) -> int:
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    with CaptureQueriesContext(connection) as queries:
+        assert client.get(url).status_code == 200
+    return len(queries)
+
+
+def test_the_applications_and_join_links_pages_cost_the_same_however_many_rows(
+    host_client, tournament
+):
+    """Each tick list names the roles as they are called here: looked up once, not per row."""
+    pages = [
+        reverse(f"tournament:{name}", kwargs={"slug": tournament.slug})
+        for name in ("applications", "join_links")
+    ]
+
+    def add_rows():
+        link = JoinLink.create_for(
+            tournament,
+            label=f"Link {JoinLink.objects.count()}",
+            roles=roles(tournament, "rescue.judge"),
+        )
+        make_applicant(tournament=tournament, join_link=link)
+        make_applicant(tournament=tournament)
+
+    add_rows()
+    for url in pages:  # the first visit makes the default join links
+        _query_count(host_client, url)
+    few = [_query_count(host_client, url) for url in pages]
+    add_rows()
+    add_rows()
+    assert [_query_count(host_client, url) for url in pages] == few

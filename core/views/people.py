@@ -1252,14 +1252,15 @@ class PeopleImportConfirmView(_PeopleManagerMixin, View):
         """Custom roles named in the file but missing here are created, not rejected.
 
         ``get_or_create`` because two previews can race on the same new role name; never a
-        role carrying a permission set, nor a general role named like a built-in one (the parser
-        resolves those names to built-in roles; a built-in renamed since the preview is refused).
+        role carrying a permission set, nor a role named like a built-in one, in a league or not
+        (the parser resolves or refuses those names; a built-in renamed since the preview is
+        refused here).
         """
         pks = {}
         sports = dict(self.tournament.leagues.values_list("pk", "league_type"))
         builtin_names = builtin_role_names(self.tournament)
         for spec in new_role_specs(row["data"] for row in rows):
-            if spec["league_pk"] is None and spec["name"].strip().lower() in builtin_names:
+            if spec["name"].strip().lower() in builtin_names:
                 raise ValidationError(
                     f"{spec['name']!r} is a built-in role here now: upload the file again"
                 )

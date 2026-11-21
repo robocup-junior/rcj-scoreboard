@@ -716,3 +716,11 @@ def test_the_template_parses_even_without_leagues_or_events(tournament):
     assert parsed.rows[0].errors == {}
     # Nothing to reference but the example general role, which the import would create.
     assert parsed.summary["new_roles"] == 1
+
+
+def test_a_league_qualified_referee_name_is_a_row_error(tournament, vocabulary):
+    from core.people import referee_role
+
+    referee_role(tournament)
+    _, row = _roles_cell(tournament, "SOC · Referee")
+    assert "'Referee' is a built-in role" in row.errors["assigned_roles"]

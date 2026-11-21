@@ -30,6 +30,7 @@ from core.people import (
     BUILTIN_BY_LABEL,
     DEACTIVATED,
     LINKED_ELSEWHERE,
+    builtin_role_names,
     held_permissions,
     refused_message,
     role_names,
@@ -100,6 +101,8 @@ class _Catalog:
             **{name: preset.key for name, preset in BUILTIN_BY_LABEL.items()},
             **{name.lower(): key for key, name in self.role_names.items()},
         }
+        # Every name a custom role may not take (the referee role's too), for the refusals.
+        self.builtin_names = builtin_role_names(tournament)
         self.events: dict[str, object] = {}
         for event in tournament.volunteer_events.all():
             _put(self.events, f"{event.name} ({event.year})", event.pk)
@@ -263,9 +266,10 @@ def _resolve_role(entry: str, catalog: _Catalog) -> dict | str:
         )
     # Built-in roles exist in every tournament, so this is "League · Rescue judge":
     # creating that would be a custom role that looks the same and does nothing.
-    builtin = catalog.builtin_keys.get(role_name.lower()) if existing is None else None
-    if builtin is not None:
-        return f"{catalog.role_names[builtin]!r} is a built-in role: write it without a league."
+    if existing is None and role_name.lower() in catalog.builtin_names:
+        builtin = catalog.builtin_keys.get(role_name.lower())
+        name = catalog.role_names[builtin] if builtin else role_name
+        return f"{name!r} is a built-in role: write it without a league."
     return {"pk": existing, "builtin": "", "league_pk": league_pk, "name": role_name}
 
 

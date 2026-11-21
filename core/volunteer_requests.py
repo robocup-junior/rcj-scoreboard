@@ -16,12 +16,13 @@ from core.default_roles import (
     HOST_ADDED,
     SELF_ADDED,
     assignable_keys,
+    default_roles_for,
     in_role_order,
     role_ticks,
 )
 from core.models import Tournament
 from core.models_people import Person, share_leagues
-from core.people import set_account
+from core.people import role_names, set_account
 from core.roles import Cap, Sport
 
 HOST_OR_COMMITTEE = "host_or_committee"
@@ -85,6 +86,7 @@ def decidable_requests(user, tournament, staff) -> list[Person]:
     waiting = share_leagues(
         tournament.people.filter(status=Person.Status.APPLIED)
         .select_related("user", "join_link")
+        .prefetch_related("join_link__roles")
         .order_by("applied_at", "id"),
         tournament,
     )
@@ -99,15 +101,30 @@ def add_role_ticks(user, tournament, staff, requests, *, kinds=None) -> list[Per
     none pre-ticked when the tournament switched the default off for peer additions.
     """
     allowed = assignable_keys(user, tournament)
+    # Computed once for the whole list, not per request.
+    names = role_names(tournament)
+    defaults = {
+        added_by: [
+            role.permission
+            for role in default_roles_for(tournament, self_added=added_by == SELF_ADDED)
+        ]
+        for added_by in (HOST_ADDED, SELF_ADDED)
+    }
     for req in requests:
         kind = kinds[req.pk] if kinds else decider_kind(user, tournament, staff, req)
+        added_by = SELF_ADDED if kind == PEER else HOST_ADDED
         req.role_ticks = role_ticks(
             tournament,
             user,
             # A request that came through a join link starts from that link's roles (R16).
-            ticked=[r.permission for r in req.join_link.roles.all()] if req.join_link_id else None,
-            added_by=SELF_ADDED if kind == PEER else HOST_ADDED,
+            ticked=(
+                [r.permission for r in req.join_link.roles.all()]
+                if req.join_link_id
+                else defaults[added_by]
+            ),
+            added_by=added_by,
             allowed=allowed,
+            names=names,
         )
         req.role_idp = f"request-{req.pk}-role"
     return list(requests)

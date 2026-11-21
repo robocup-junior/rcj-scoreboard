@@ -126,13 +126,15 @@ NOT_HELD_REASON = "You can only give roles you hold yourself."
 
 
 def role_ticks(
-    tournament, actor, *, ticked=None, added_by=HOST_ADDED, allowed=None
+    tournament, actor, *, ticked=None, added_by=HOST_ADDED, allowed=None, names=None
 ) -> list[RoleTick]:
     """The checkbox list for "these roles are granted": every permission role, the unavailable
     disabled.
 
     Pre-ticked: the tournament's default roles that ``actor`` may give, or ``ticked`` (the
-    permission keys of a link's roles or of a re-rendered form's own choice).
+    permission keys of a link's roles or of a re-rendered form's own choice). Each role by the
+    name it has here: ``names`` is ``core.people.role_names(tournament)``, passed in by callers
+    that build many lists.
     """
     if allowed is None:
         allowed = assignable_keys(actor, tournament)
@@ -142,8 +144,8 @@ def role_ticks(
             for role in default_roles_for(tournament, self_added=added_by == SELF_ADDED)
         ]
     ticked = set(ticked)
-    # Each role by the name it has here (organizers may rename the built-in ones).
-    names = role_names(tournament)
+    if names is None:
+        names = role_names(tournament)
     return [
         RoleTick(
             key=role.key,
