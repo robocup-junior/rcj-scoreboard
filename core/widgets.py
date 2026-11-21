@@ -206,3 +206,73 @@ def team_league_group(team) -> PickGroup:
 
 def league_label(league) -> str:
     return f"{league.name} ({league.abbrev})"
+
+
+class RankedPicker(forms.SelectMultiple):
+    """Two lists, the available choices and the picked ones in order of preference
+    (``static/js/ranked_picker.js``), like the slot manager's role ranker.
+
+    The POST shape is one number input per choice, ``<name>_<value>=<rank>`` (blank: not
+    picked); without the script those inputs are the form. ``value_from_datadict`` returns
+    the picked values best first, so :class:`RankedChoiceField` keeps their order.
+    """
+
+    template_name = "widgets/ranked_picker.html"
+    use_fieldset = True
+
+    def __init__(
+        self, attrs=None, choices=(), *, available_label="Available", picked_label="Picked"
+    ):
+        super().__init__(attrs, choices)
+        self.available_label = available_label
+        self.picked_label = picked_label
+
+    def value_from_datadict(self, data, files, name):
+        prefix = f"{name}_"
+        ranked = []
+        for position, key in enumerate(data):
+            raw = (data.get(key) or "").strip() if key.startswith(prefix) else ""
+            if raw.isdigit() and int(raw) > 0:
+                ranked.append((int(raw), position, key.removeprefix(prefix)))
+        return [value for _, _, value in sorted(ranked)]
+
+    def value_omitted_from_data(self, data, files, name):
+        return False  # nothing picked is a blank list, not a missing field
+
+    def get_context(self, name, value, attrs):
+        context = super().get_context(name, value, attrs)
+        picked = [str(v) for v in value or []]
+        items = []
+        base_id = context["widget"]["attrs"].get("id") or f"id_{name}"
+        for option_value, label in self.choices:
+            if option_value == "":
+                continue
+            key = str(getattr(option_value, "value", option_value))
+            items.append(
+                {"value": key, "label": label, "id": f"{base_id}_{key}", "order": len(items)}
+            )
+        by_value = {item["value"]: item for item in items}
+        selected = [by_value[v] for v in picked if v in by_value]
+        for rank, item in enumerate(selected, start=1):
+            item["rank"] = rank
+        context["widget"].update(
+            selected=selected,
+            available=[item for item in items if item["value"] not in picked],
+            available_label=self.available_label,
+            picked_label=self.picked_label,
+        )
+        return context
+
+    def id_for_label(self, id_):
+        return ""  # a fieldset legend names the group
+
+
+class RankedChoiceField(forms.ModelMultipleChoiceField):
+    """A ``ModelMultipleChoiceField`` (with :class:`RankedPicker`) whose cleaned value is the
+    list of picked objects in the order the person ranked them."""
+
+    widget = RankedPicker
+
+    def clean(self, value):
+        found = {str(obj.pk): obj for obj in super().clean(value)}
+        return [found[str(pk)] for pk in value or [] if str(pk) in found]

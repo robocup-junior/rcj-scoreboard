@@ -54,6 +54,11 @@ class JoinLinksView(CapabilityRequiredMixin, TemplateView):
             "sentences": SENTENCES,
             "is_public": tournament.is_public,
             "is_archived": tournament.is_archived,
+            # Switches set on Volunteer applications, Settings, not on this page.
+            "saved": {
+                "volunteers_may_decide_requests": tournament.volunteers_may_decide_requests,
+                "referees_may_decide_requests": tournament.referees_may_decide_requests,
+            },
             "links": [
                 {
                     "label": lk.label,
@@ -100,10 +105,10 @@ class JoinLinkEditView(CapabilityRequiredMixin, TemplateView):
 
 
 class JoinSettingsView(CapabilityRequiredMixin, View):
-    """POST of the switches on Join links: who sees the join links, whether volunteer requests
-    are taken, and whether volunteers may decide them. A form names the boxes it shows in
-    ``fields`` (General shows one, Approvals the others); without it all four were sent. Every
-    shown box is sent, so an unticked one means off."""
+    """POST of the switches on Join links and Volunteer applications, Settings: who sees the
+    join links, whether volunteer requests are taken, and who may decide them. A form names the
+    boxes it shows in ``fields``; without it all four were sent. Every shown box is sent, so an
+    unticked one means off."""
 
     required_caps = Cap.TOURNAMENT_SETTINGS
     http_method_names = ["post"]

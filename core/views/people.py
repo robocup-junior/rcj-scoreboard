@@ -1282,13 +1282,14 @@ class PeopleImportConfirmView(_PeopleManagerMixin, View):
 
 class RolesView(_PeopleManagerMixin, TemplateView):
     """The Roles page: the roles every form, import and the Everyone page resolve against,
-    what each permission set may do, and the past tournaments a person may have worked at."""
+    and what each permission set may do. Past tournaments are on Volunteer applications,
+    Settings."""
 
     template_name = "people/setup.html"
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        # Leagues come from the tournament itself; this page only owns roles and events.
+        # Leagues come from the tournament itself; this page only owns roles.
         ctx["leagues"] = self.tournament.leagues.all()
         # Each built-in role with the tournament's row carrying it, which organizers may rename.
         stored = {
@@ -1302,7 +1303,6 @@ class RolesView(_PeopleManagerMixin, TemplateView):
         ctx["volunteer_roles"] = self.tournament.roles.filter(permission="").select_related(
             "league"
         )
-        ctx["volunteer_events"] = self.tournament.volunteer_events.all()
         names = role_names(self.tournament)
         role_groups = [
             {
@@ -1451,22 +1451,28 @@ class RoleDeleteView(_RoleEditGate, _SetupDeleteMixin, ConfirmDeleteView):
         return f"This also deletes {self.object.assignments.count()} assignment(s) of this role."
 
 
-class PastEventCreateView(_SetupFormMixin, CreateView):
+class _PastEventMixin:
+    """Past tournaments live on the Settings tab of Volunteer applications."""
+
+    noun = "past tournament"
+
+    def get_success_url(self):
+        return self.url("tournament:applications_settings")
+
+
+class PastEventCreateView(_PastEventMixin, _SetupFormMixin, CreateView):
     form_class = VolunteerEventForm
     model = VolunteerEvent
-    noun = "past tournament"
     submit_label = "Create"
 
 
-class PastEventUpdateView(_SetupFormMixin, UpdateView):
+class PastEventUpdateView(_PastEventMixin, _SetupFormMixin, UpdateView):
     form_class = VolunteerEventForm
     model = VolunteerEvent
-    noun = "past tournament"
 
 
-class PastEventDeleteView(_SetupDeleteMixin, ConfirmDeleteView):
+class PastEventDeleteView(_PastEventMixin, _SetupDeleteMixin, ConfirmDeleteView):
     model = VolunteerEvent
-    noun = "past tournament"
 
     def get_confirm_warning(self):
         return f"{self.object.volunteers.count()} volunteer(s) have this past tournament ticked."

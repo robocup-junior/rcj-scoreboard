@@ -2923,3 +2923,24 @@ fieldset:disabled .score-reset { display: none; }
 .sort-button { all: unset; cursor: pointer; font: inherit; color: inherit; }
 .sort-button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .sort-arrow { display: inline-block; min-width: 1em; margin-left: .25em; font-size: .75em; }
+
+/* The ranked picker (core.widgets.RankedPicker, static/js/ranked_picker.js): picked | available. */
+.ranker { display: grid; gap: 1rem; grid-template-columns: 1fr 1fr; }
+@media (max-width: 767.98px) { .ranker { grid-template-columns: 1fr; } }
+.ranker-nojs { grid-column: 1 / -1; margin: 0; }
+.ranker-title { font-size: .9rem; font-weight: 600; margin: 0 0 .35rem; }
+.ranker-list { list-style: none; padding: 0; margin: 0; }
+.ranker-item { display: flex; align-items: center; gap: .5rem; padding: .35rem .5rem; margin-bottom: .35rem; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.ranker-label { flex: 1 1 auto; margin: 0; min-width: 0; }
+.ranker-input { width: 4.5rem; flex: none; }
+.ranker-rank, .ranker-buttons, .ranker-empty { display: none; }
+.ranker.is-enhanced .ranker-nojs, .ranker.is-enhanced .ranker-input { display: none; }
+.ranker.is-enhanced .ranker-buttons { display: inline-flex; gap: .25rem; flex: none; }
+.ranker.is-enhanced .ranker-buttons .btn { min-width: 2.25rem; min-height: 2.25rem; }
+.ranker.is-enhanced [data-ranker-picked] [data-ranker="add"],
+.ranker.is-enhanced [data-ranker-available] [data-ranker="up"],
+.ranker.is-enhanced [data-ranker-available] [data-ranker="down"],
+.ranker.is-enhanced [data-ranker-available] [data-ranker="remove"] { display: none; }
+.ranker.is-enhanced [data-ranker-picked] .ranker-rank { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 1.6rem; height: 1.6rem; border-radius: 99px; background: var(--accent); color: #fff; font-size: .8rem; font-weight: 600; }
+.ranker.is-enhanced [data-ranker-picked] { min-height: 3rem; padding: .35rem; border: 2px dashed var(--line-2); border-radius: 8px; }
+.ranker.is-enhanced:not(.has-picks) .ranker-empty { display: block; margin: .35rem 0 0; }

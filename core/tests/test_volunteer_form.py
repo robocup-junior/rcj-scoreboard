@@ -74,7 +74,12 @@ def _my_matches(tournament):
 
 
 def _payload(**overrides):
-    return {"first_name": "Grace", "last_name": "Hopper", "wish_1": "", **overrides}
+    return {"first_name": "Grace", "last_name": "Hopper", **overrides}
+
+
+def _wishes(*roles):
+    """The ranked picker's POST: ``wish_roles_<pk>=<rank>``, best first."""
+    return {f"wish_roles_{role.pk}": str(rank) for rank, role in enumerate(roles, start=1)}
 
 
 def _day(tournament, n):
@@ -107,7 +112,7 @@ class TestAccess:
         verify = reverse("accounts:verify")
         back = client.get(f"{verify}{get_query_string(user)}&challenge={challenge}")
         assert back["Location"] == url
-        assert b'name="wish_1"' in client.get(url).content
+        assert b'name="wish_roles_' in client.get(url).content
 
     def test_private_tournament_is_hidden_and_closed(self, client_for, tournament):
         # Outsiders cannot tell it exists; members see that requests are closed.
@@ -125,7 +130,7 @@ class TestAccess:
         else:
             public_tournament.is_archived = True
         public_tournament.save()
-        response = getattr(client, method)(_url(public_tournament), _payload(wish_1=runner.pk))
+        response = getattr(client, method)(_url(public_tournament), _payload(**_wishes(runner)))
         assert response.status_code == 404
         assert b"not taking volunteer requests" in response.content
         assert b'name="first_name"' not in response.content
@@ -168,11 +173,11 @@ class TestForm:
         html = response.content.decode()
         assert 'value="Grace"' in html and 'value="Hopper"' in html
         form = response.context["form"]
-        labels = [label for _, label in form.fields["wish_1"].choices]
+        labels = [label for _, label in form.fields["wish_roles"].choices]
         assert "Runner" in labels and "IR Judge" in labels and "Soccer: Referee" in labels
         # Committee seats are not something to apply for.
         assert "Soccer committee" not in labels
-        assert form.fields["wish_1"].required and not form.fields["wish_2"].required
+        assert form.fields["wish_roles"].required
         assert [value for value, _ in form.fields["days_available"].choices] == [
             _day(public_tournament, n) for n in range(3)
         ]
@@ -186,7 +191,7 @@ class TestForm:
         LeagueFactory(tournament=public_tournament, league_type="rescue", abbrev="RL")
         judge = permission_role(public_tournament, "rescue.judge")
         form = client.get(_url(public_tournament)).context["form"]
-        assert judge in form.fields["wish_1"].queryset
+        assert judge in form.fields["wish_roles"].queryset
 
     def test_submit_creates_applied_person_with_wishes(
         self, client, volunteer, public_tournament, runner
@@ -202,14 +207,12 @@ class TestForm:
             _url(public_tournament),
             _payload(
                 first_name="Gracie",
-                wish_1=judge.pk,
-                wish_2=referee_role(public_tournament).pk,
-                wish_3=runner.pk,
+                **_wishes(judge, referee_role(public_tournament), runner),
                 gender="female",
                 age="34",
                 days_available=[_day(public_tournament, 0), _day(public_tournament, 2)],
                 tshirt_size="m",
-                languages="English, German",
+                languages=["English", "German"],
                 application_note="Refereed at RoboCup 2025.",
             ),
         )
@@ -241,7 +244,7 @@ class TestForm:
     ):
         # VA-03: someone who already holds a role has no use for a volunteer request.
         TournamentMembershipFactory(tournament=public_tournament, user=volunteer, role="host")
-        response = client.post(_url(public_tournament), _payload(wish_1=runner.pk))
+        response = client.post(_url(public_tournament), _payload(**_wishes(runner)))
         assert response.status_code == 302
         assert not Person.objects.filter(user=volunteer).exists()
         assert not PendingToast.objects.exists()
@@ -249,35 +252,44 @@ class TestForm:
     def test_a_first_wish_is_required(self, client, volunteer, public_tournament):
         response = client.post(_url(public_tournament), _payload())
         assert response.status_code == 200
-        assert "wish_1" in response.context["form"].errors
+        assert "wish_roles" in response.context["form"].errors
         assert not Person.objects.exists()
 
-    def test_duplicate_wishes_rejected(self, client, volunteer, public_tournament, runner):
-        response = client.post(
-            _url(public_tournament), _payload(wish_1=runner.pk, wish_3=runner.pk)
+    def test_wishes_keep_the_typed_order(self, client, volunteer, public_tournament, runner):
+        """Without the script the ranks are typed; gaps and the POST order do not matter."""
+        referee = referee_role(public_tournament)
+        client.post(
+            _url(public_tournament),
+            _payload(**{f"wish_roles_{runner.pk}": "5", f"wish_roles_{referee.pk}": "2"}),
         )
-        assert response.status_code == 200
-        assert "wish_3" in response.context["form"].errors
+        person = Person.objects.get(user=volunteer)
+        assert [wish["role_name"] for wish in person.preferred_roles] == ["Referee", "Runner"]
+
+    def test_languages_come_from_the_list(self, client, volunteer, public_tournament, runner):
+        response = client.post(
+            _url(public_tournament), _payload(**_wishes(runner), languages=["Klingon"])
+        )
+        assert "languages" in response.context["form"].errors
         assert not Person.objects.exists()
 
     def test_a_foreign_role_or_day_is_rejected(self, client, volunteer, public_tournament, runner):
         response = client.post(
             _url(public_tournament),
             _payload(
-                wish_1=RoleFactory().pk,
+                **_wishes(RoleFactory()),
                 days_available=[
                     (public_tournament.end_date + datetime.timedelta(days=1)).isoformat()
                 ],
             ),
         )
         errors = response.context["form"].errors
-        assert "wish_1" in errors and "days_available" in errors
+        assert "wish_roles" in errors and "days_available" in errors
         assert not Person.objects.exists()
 
     def test_age_and_note_are_capped(self, client, volunteer, public_tournament, runner):
         response = client.post(
             _url(public_tournament),
-            _payload(wish_1=runner.pk, age="9", application_note="x" * 1001),
+            _payload(**_wishes(runner), age="9", application_note="x" * 1001),
         )
         errors = response.context["form"].errors
         assert "age" in errors and "application_note" in errors
@@ -306,7 +318,7 @@ class TestStatus:
         self, client, volunteer, public_tournament, runner
     ):
         make_applicant(tournament=public_tournament, user=volunteer)
-        response = client.post(_url(public_tournament), _payload(wish_1=runner.pk))
+        response = client.post(_url(public_tournament), _payload(**_wishes(runner)))
         assert response.status_code == 200
         assert "volunteer_request" in response.context
         assert Person.objects.count() == 1
@@ -317,7 +329,7 @@ class TestStatus:
         """The second POST of a double click passes the status check before the first commits."""
         make_applicant(tournament=public_tournament, user=volunteer)
         monkeypatch.setattr(VolunteerFormView, "person", None)
-        response = client.post(_url(public_tournament), _payload(wish_1=runner.pk))
+        response = client.post(_url(public_tournament), _payload(**_wishes(runner)))
         assert response["Location"] == _url(public_tournament)
         assert Person.objects.count() == 1
         assert not PendingToast.objects.exists()
@@ -362,7 +374,7 @@ class TestStatus:
         assert b'name="first_name"' in response.content
         client.post(
             _url(public_tournament),
-            _payload(wish_1=runner.pk, days_available=[_day(public_tournament, 1)]),
+            _payload(**_wishes(runner), days_available=[_day(public_tournament, 1)]),
         )
         # Asking again puts the same person back on the wait list, with what they sent now.
         [person] = Person.objects.filter(user=volunteer)
@@ -378,6 +390,7 @@ class TestStatus:
             user=volunteer,
             status="declined",
             application_note="Refereed 2025.",
+            languages="English, Elvish",
             tshirt_size="l",
             days_available=[_day(public_tournament, 1)],
         )
@@ -389,8 +402,10 @@ class TestStatus:
         person.save()
         response = client.get(_url(public_tournament))
         form = response.context["form"]
-        assert form.initial["wish_1"] == runner
-        assert form.initial["wish_2"] == referee_role(public_tournament)
+        assert form.initial["wish_roles"] == [runner, referee_role(public_tournament)]
+        # A language typed before the list stays picked, as an extra choice.
+        assert form.initial["languages"] == ["English", "Elvish"]
+        assert ("Elvish", "Elvish") in form.fields["languages"].choices
         assert form.initial["application_note"] == "Refereed 2025."
         assert form.initial["tshirt_size"] == "l"
         assert form.initial["days_available"] == [_day(public_tournament, 1)]
@@ -438,8 +453,7 @@ class TestStatus:
             _url(public_tournament),
             _payload(
                 first_name="Changed",
-                wish_1=referee_role(public_tournament).pk,
-                wish_2=runner.pk,
+                **_wishes(referee_role(public_tournament), runner),
                 tshirt_size="xl",
             ),
         )
@@ -605,7 +619,7 @@ class TestAcceptingMakesAVolunteer:
         existing = Person.objects.create(
             tournament=public_tournament, first_name="G", last_name="H", email=volunteer.email
         )
-        client.post(_url(public_tournament), _payload(wish_1=referee_role(public_tournament).pk))
+        client.post(_url(public_tournament), _payload(**_wishes(referee_role(public_tournament))))
         existing.refresh_from_db()
         assert existing.user == volunteer
         # Someone a host already added keeps their status and name; the wishes are updated.
@@ -658,7 +672,7 @@ class TestAcceptingMakesAVolunteer:
     def test_without_a_referee_wish_there_is_no_offer(
         self, client, volunteer, public_tournament, runner
     ):
-        client.post(_url(public_tournament), _payload(wish_1=runner.pk))
+        client.post(_url(public_tournament), _payload(**_wishes(runner)))
         assert public_tournament.people.get(user=volunteer).offers_to_referee is False
 
     def test_an_approved_person_keeps_the_details_they_leave_blank(

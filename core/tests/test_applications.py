@@ -27,6 +27,7 @@ from core.tests.factories import (
     RoleFactory,
     TournamentFactory,
     UserFactory,
+    VolunteerEventFactory,
     make_applicant,
 )
 from core.views import applications as application_views
@@ -86,6 +87,7 @@ def test_tabs_are_separate_urls_and_waiting_is_default(host_client, tournament):
         ("Waiting for approval", _url("applications", tournament), True),
         ("Approved", _url("applications_approved", tournament), False),
         ("Declined", _url("applications_declined", tournament), False),
+        ("Settings", _url("applications_settings", tournament), False),
     ]
     html = waiting.content.decode()
     assert f'href="{_url("applications_declined", tournament)}"' in html
@@ -784,7 +786,7 @@ class TestDecide:
             {
                 "first_name": "Grace",
                 "last_name": "Hopper",
-                "wish_1": referee_role(public_tournament).pk,
+                f"wish_roles_{referee_role(public_tournament).pk}": "1",
             },
         )
         req.refresh_from_db()
@@ -1103,7 +1105,7 @@ def approve(public_tournament):
         data = {
             "first_name": "Grace",
             "last_name": "Hopper",
-            "wish_1": wish.pk,
+            f"wish_roles_{wish.pk}": "1",
             "application_note": "Happy to help",
         }
         assert requester.post(path, data).status_code == 302
@@ -1196,7 +1198,7 @@ def test_a_former_referee_who_offers_again_waits_on_the_approved_tab(approve):
     data = {
         "first_name": "Grace",
         "last_name": "Hopper",
-        "wish_1": referee_role(request.tournament).pk,
+        f"wish_roles_{referee_role(request.tournament).pk}": "1",
     }
     assert requester.post(path, data).status_code == 302
     request.refresh_from_db()
@@ -1241,7 +1243,7 @@ def test_an_approved_nonreferee_can_request_after_volunteer_membership_removal(a
     data = {
         "first_name": "Grace",
         "last_name": "Hopper",
-        "wish_1": referee_role(request.tournament).pk,
+        f"wish_roles_{referee_role(request.tournament).pk}": "1",
     }
     assert requester.post(path, data).status_code == 302
     assert request.tournament.people.filter(user=request.user, status="applied").exists()
@@ -1277,3 +1279,47 @@ def test_the_picker_offers_committee_roles_unticked(host_client, tournament):
     picks = [tick for tick in row.role_picks if tick.key in committee_ids]
     assert len(picks) == len(COMMITTEES)  # still there to tick by hand
     assert not any(tick.checked for tick in picks)
+
+
+# -- ranked role picker, language list, Settings tab ------------------------------------
+
+
+def test_ranked_wishes_and_languages_show_on_the_applications_page(host_client, public_tournament):
+    runner = RoleFactory(tournament=public_tournament, name="Runner")
+    judge = RoleFactory(tournament=public_tournament, name="Judge")
+    applicant = UserFactory()
+    response = _client(applicant).post(
+        reverse("tournament:volunteer_form", kwargs={"slug": public_tournament.slug}),
+        {
+            "first_name": "Rana",
+            "last_name": "Ranked",
+            # Ranked: Judge first, then the referee role, then Runner.
+            f"wish_roles_{runner.pk}": "3",
+            f"wish_roles_{judge.pk}": "1",
+            f"wish_roles_{referee_role(public_tournament).pk}": "2",
+            "languages": ["German", "English"],
+        },
+    )
+    assert response.status_code == 302
+    person = Person.objects.get(user=applicant)
+    assert [wish["role_name"] for wish in person.preferred_roles] == ["Judge", "Referee", "Runner"]
+    assert person.languages == "English, German"  # the list's order, comma-separated as before
+    row = host_client.get(_url("applications", public_tournament)).content.decode()
+    row = row.split('data-label="Wishes"', 1)[1]
+    assert row.index("Judge") < row.index("Referee") < row.index("Runner")
+    assert "English, German" in row
+
+
+def test_settings_tab_lists_past_tournaments_for_organizers_only(host_client, tournament):
+    VolunteerEventFactory(tournament=tournament, name="German Open", year=2025)
+    url = _url("applications_settings", tournament)
+    body = host_client.get(url).content.decode()
+    assert "German Open" in body and 'name="volunteers_may_decide_requests"' in body
+    assert body.count(f'href="{url}"') == 1  # the tab
+    assert "Settings" in host_client.get(_url("applications", tournament)).content.decode()
+    chair = _client(make_caller("soccer.committee", tournament))
+    assert chair.get(url).status_code == 403
+    tabs = chair.get(_url("applications", tournament)).content.decode()
+    assert f'href="{url}"' not in tabs
+    # The Roles page no longer loads them.
+    assert "volunteer_events" not in host_client.get(_url("roles", tournament)).context

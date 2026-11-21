@@ -255,9 +255,11 @@ def test_self_approval_is_still_refused(tournament):
     assert own.status == "applied"
 
 
-def test_the_setting_is_on_join_links(host_client, tournament):
-    page = host_client.get(_url("join_links", tournament))
-    assert "referees_may_decide_requests" in page.content.decode()
+def test_the_setting_is_on_the_applications_settings_tab(host_client, tournament):
+    page = host_client.get(_url("applications_settings", tournament))
+    assert 'name="referees_may_decide_requests"' in page.content.decode()
+    join_links = host_client.get(_url("join_links", tournament)).content.decode()
+    assert 'name="referees_may_decide_requests"' not in join_links
     settings = host_client.get(_url("edit", tournament))
     assert 'name="referees_may_decide_requests"' not in settings.content.decode()
 

@@ -19,7 +19,7 @@ from django_ratelimit.core import is_ratelimited
 from core.applications import DETAILS, record_application, wished_roles
 from core.archive import TournamentArchived, lock_tournament
 from core.default_roles import grant_default_roles
-from core.forms.join import WISH_FIELDS, VolunteerForm, wish_choices
+from core.forms.join import VolunteerForm, wish_choices
 from core.mixins import LoginRequiredVisibleMixin, archived_response
 from core.models import PendingToast
 from core.models_people import Person
@@ -164,8 +164,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
             return {"first_name": user.first_name, "last_name": user.last_name}
         # Asking again starts from what they sent last time.
         initial = {"first_name": person.first_name, "last_name": person.last_name}
-        wishes = wished_roles(person, wish_choices(self.tournament))
-        initial.update(zip(WISH_FIELDS, wishes, strict=False))  # three at most
+        initial["wish_roles"] = wished_roles(person, wish_choices(self.tournament))
         initial.update({name: getattr(person, name) for name in DETAILS})
         return initial
 

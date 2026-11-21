@@ -598,7 +598,7 @@ class TestTheLinkOpensTheVolunteerForm:
         response = client.get(_join_url(link.code))
         form = response.context["form"]
         assert isinstance(form, VolunteerForm)
-        assert not {"wish_1", "wish_2", "wish_3"} & set(form.fields)
+        assert "wish_roles" not in form.fields
         html = response.content.decode()
         assert 'name="days_available"' in html and 'name="tshirt_size"' in html
         [role] = roles(tournament, "soccer.scorekeeper")
@@ -609,7 +609,7 @@ class TestTheLinkOpensTheVolunteerForm:
         self, client, joiner, tournament, request_code
     ):
         form = client.get(_join_url(request_code)).context["form"]
-        assert "wish_1" in form.fields and not form.fields["wish_1"].required
+        assert "wish_roles" in form.fields and not form.fields["wish_roles"].required
 
     def test_wishes_and_details_are_stored(self, client, joiner, tournament, request_code):
         runner = RoleFactory(tournament=tournament, name="Runner")
@@ -619,7 +619,7 @@ class TestTheLinkOpensTheVolunteerForm:
             {
                 "first_name": "G",
                 "last_name": "H",
-                "wish_1": runner.pk,
+                f"wish_roles_{runner.pk}": "1",
                 "tshirt_size": "m",
                 "days_available": [day],
                 "application_note": "Weekends",

@@ -167,7 +167,7 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
         changed = decidable_count(
             self.request.user, self.tournament.slug, self.staff, where=CHANGED, peers=False
         )
-        tabs = tab_items(self.request, APPLICATION_TABS, self.tab, slug=self.tournament.slug)
+        tabs = application_tabs(self, self.tab)
         for item in tabs:
             if item["key"] == "approved" and changed:
                 item["label"] = f"{item['label']} ({changed} changed)"
@@ -181,6 +181,30 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
             day_choices=list(self.days.items()),
         )
         return ctx
+
+
+def application_tabs(view, active) -> list[dict]:
+    """The Volunteer applications tab bar; Settings only for organizers."""
+    spec = APPLICATION_TABS
+    if not view.holds(Cap.TOURNAMENT_VOLUNTEERS_MANAGE):
+        spec = [tab for tab in spec if tab[0] != "settings"]
+    return tab_items(view.request, spec, active, slug=view.tournament.slug)
+
+
+class ApplicationSettingsView(CapabilityRequiredMixin, TemplateView):
+    """The Settings tab of Volunteer applications (organizers): who may decide applications
+    (saved by ``core.views.staff.JoinSettingsView``) and the past tournaments a volunteer can
+    tick."""
+
+    template_name = "people/applications_settings.html"
+    required_caps = Cap.TOURNAMENT_VOLUNTEERS_MANAGE
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(
+            tabs=application_tabs(self, "settings"),
+            volunteer_events=self.tournament.volunteer_events.all(),
+            **kwargs,
+        )
 
 
 def _notify_requester(person, *, level, text, subject, body):

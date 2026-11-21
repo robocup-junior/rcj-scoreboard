@@ -1,15 +1,21 @@
 """The volunteer form: one form for applying on the tournament page and through a join link."""
 
 from django import forms
+from django.conf import global_settings
 
 from core.applications import DETAILS
 from core.hours import day_label, tournament_days
 from core.models_people import Person, Role
 from core.roles import ROLES
-from core.widgets import PickList
+from core.widgets import PickList, RankedChoiceField, RankedPicker
 
-#: The ranked wish fields, best first.
-WISH_FIELDS = ("wish_1", "wish_2", "wish_3")
+#: Every language a volunteer can pick: Django's language names in English, once each.
+LANGUAGES = sorted({str(name) for _, name in global_settings.LANGUAGES})
+
+
+def split_languages(value: str) -> list[str]:
+    """The names of a stored ``languages`` value (comma-separated, as typed before the list)."""
+    return [name.strip() for name in (value or "").split(",") if name.strip()]
 
 
 def wish_choices(tournament):
@@ -23,20 +29,20 @@ def wish_choices(tournament):
 
 
 class VolunteerForm(forms.Form):
-    """Names, up to three ranked role wishes, the days they can help and a few details. The
-    e-mail is the signed-in account's. A join link names its roles, so the wishes only add to
-    them; one that enlists referees also asks which leagues they can and want to referee (R32)."""
+    """Names, the role wishes ranked best first (as many as they like), the days they can help
+    and a few details. The e-mail is the signed-in account's. A join link names its roles, so
+    the wishes only add to them; one that enlists referees also asks which leagues they can
+    and want to referee (R32)."""
 
     first_name = forms.CharField(max_length=100)
     last_name = forms.CharField(max_length=100)
     gender = Person._meta.get_field("gender").formfield()
     age = forms.IntegerField(required=False, validators=Person._meta.get_field("age").validators)
-    wish_1 = forms.ModelChoiceField(queryset=Role.objects.none(), label="First wish")
-    wish_2 = forms.ModelChoiceField(
-        queryset=Role.objects.none(), label="Second wish", required=False
-    )
-    wish_3 = forms.ModelChoiceField(
-        queryset=Role.objects.none(), label="Third wish", required=False
+    wish_roles = RankedChoiceField(
+        queryset=Role.objects.none(),
+        widget=RankedPicker(available_label="Roles", picked_label="Your wishes"),
+        label="Roles you would like",
+        help_text="Add the roles you would like and put your first choice at the top.",
     )
     leagues = forms.ModelMultipleChoiceField(
         queryset=None,
@@ -59,8 +65,10 @@ class VolunteerForm(forms.Form):
         label="Days you can help", required=False, widget=PickList
     )
     tshirt_size = Person._meta.get_field("tshirt_size").formfield(label="T-shirt size")
-    languages = Person._meta.get_field("languages").formfield(
-        help_text="The languages you speak, e.g. English, German."
+    languages = forms.MultipleChoiceField(
+        required=False,
+        widget=PickList(noun="languages selected", rows=8),
+        help_text="Every language you speak.",
     )
     application_note = Person._meta.get_field("application_note").formfield(
         label="Note to the organizers",
@@ -74,15 +82,19 @@ class VolunteerForm(forms.Form):
     def __init__(self, *args, tournament, join_link=None, **kwargs):
         super().__init__(*args, **kwargs)
         roles = wish_choices(tournament)
-        for name in WISH_FIELDS:
-            self.fields[name].queryset = roles
-            self.fields[name].label_from_instance = lambda role: role.label
+        self.fields["wish_roles"].queryset = roles
+        self.fields["wish_roles"].label_from_instance = lambda role: role.label
         if join_link is not None and join_link.approves_at_once:
             # The link gives its roles at once: nobody would read wishes.
-            for name in WISH_FIELDS:
-                del self.fields[name]
+            del self.fields["wish_roles"]
         else:
-            self.fields["wish_1"].required = join_link is None
+            self.fields["wish_roles"].required = join_link is None
+        # The list, plus any language typed before it existed, so a stored value still shows.
+        initial = self.initial.get("languages")
+        known = split_languages(initial) if isinstance(initial, str) else list(initial or [])
+        self.initial["languages"] = known
+        extra = [name for name in known if name not in LANGUAGES]
+        self.fields["languages"].choices = [(name, name) for name in [*LANGUAGES, *extra]]
         self.fields["days_available"].choices = [
             (day.isoformat(), day_label(day)) for day in tournament_days(tournament)
         ]
@@ -117,16 +129,18 @@ class VolunteerForm(forms.Form):
         self.cleaned_data["leagues"] = can + [league for league in wanted if league not in can]
         return wanted
 
+    def clean_languages(self) -> str:
+        """Stored as before: the names in the list's order, comma-separated."""
+        picked = set(self.cleaned_data["languages"])
+        choices = [name for name, _ in self.fields["languages"].choices]
+        value = ", ".join(name for name in choices if name in picked)
+        limit = Person._meta.get_field("languages").max_length
+        if len(value) > limit:
+            raise forms.ValidationError(f"Pick fewer languages ({limit} characters at most).")
+        return value
+
     def clean(self):
         cleaned = super().clean()
-        seen = set()
-        for name in WISH_FIELDS:
-            role = cleaned.get(name)
-            if role is None:
-                continue
-            if role.pk in seen:
-                self.add_error(name, "You picked this role already. Pick each role once.")
-            seen.add(role.pk)
         if (
             "leagues" in self.fields
             and not self.offer_only
@@ -138,7 +152,7 @@ class VolunteerForm(forms.Form):
 
     def wishes(self) -> list[Role]:
         """The wished roles, best first."""
-        return [self.cleaned_data[name] for name in WISH_FIELDS if self.cleaned_data.get(name)]
+        return list(self.cleaned_data.get("wish_roles") or [])
 
     def details(self) -> dict:
         """The application fields stored on the person as sent (those the form asked for)."""

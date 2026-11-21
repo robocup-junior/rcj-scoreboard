@@ -267,6 +267,11 @@ people_patterns = [
         name="applications_declined",
     ),
     path(
+        "applications/settings/",
+        applications.ApplicationSettingsView.as_view(),
+        name="applications_settings",
+    ),
+    path(
         "applications/<int:pk>/decide/",
         applications.ApplicationDecideView.as_view(),
         name="application_decide",

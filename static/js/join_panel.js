@@ -15,7 +15,8 @@
 
   function on(name) {
     var el = document.querySelector('form[data-join-settings] input[name="' + name + '"]');
-    return !!(el && el.checked);
+    if (!el) return !!(model.saved && model.saved[name]);  // set on another page
+    return el.checked;
   }
   function fill(text, vars) {
     return text.replace(/\{(\w+)\}/g, function (_, k) { return vars[k] === undefined ? "" : vars[k]; });

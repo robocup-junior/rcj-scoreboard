@@ -412,6 +412,7 @@ CAPABILITIES = {
             "past_event_create",
             "past_event_edit",
             "past_event_delete",
+            "applications_settings",
         )
     },
     "soccer:results_entry": CapabilityRule(Cap.RESULTS_ENTER, SOCCER),
