@@ -296,16 +296,8 @@ class Tournament(models.Model):
         default=True,
         help_text=(
             "Besides organizers and the committees of the requested leagues' sports, the "
-            "tournament's other volunteers may accept or decline a volunteer request."
-        ),
-    )
-    referees_may_decide_requests = models.BooleanField(
-        "Referees may decide volunteer requests",
-        default=True,
-        help_text=(
-            "Every referee of the tournament may accept or decline a volunteer request, so "
-            "people can be added as they show up. Like any approver who is not an organizer, a "
-            "referee can only give the roles they hold themselves."
+            "tournament's other volunteers may accept or decline a volunteer request, only for "
+            "applications of their own sport."
         ),
     )
     external_ref = models.JSONField(default=dict, blank=True)

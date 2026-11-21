@@ -16,11 +16,10 @@ VOLUNTEER_SWITCHES = (
     "show_join_link_to_members",
     "accept_volunteer_requests",
     "volunteers_may_decide_requests",
-    "referees_may_decide_requests",
 )
 
 
-def test_the_four_volunteer_switches_leave_the_settings_form(tournament):
+def test_the_three_volunteer_switches_leave_the_settings_form(tournament):
     for form in (
         TournamentUpdateForm(instance=tournament),
         TournamentCreateForm(user=UserFactory(is_superuser=True)),
@@ -30,9 +29,15 @@ def test_the_four_volunteer_switches_leave_the_settings_form(tournament):
         assert not set(VOLUNTEER_SWITCHES) & set(names)
 
 
-def test_the_four_volunteer_switches_stay_on_join_links(host_client, tournament):
-    page = reverse("tournament:join_links", kwargs={"slug": tournament.slug})
-    html = host_client.get(page).content.decode()
+def test_the_volunteer_switches_stay_on_join_links_and_applications_settings(
+    host_client, tournament
+):
+    html = "".join(
+        host_client.get(
+            reverse(f"tournament:{name}", kwargs={"slug": tournament.slug})
+        ).content.decode()
+        for name in ("join_links", "applications_settings")
+    )
     for name in VOLUNTEER_SWITCHES:
         assert f'name="{name}"' in html
     assert "Show the join links to members" in html  # FU2-Q2 a

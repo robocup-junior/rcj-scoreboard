@@ -104,7 +104,6 @@ def test_the_panel_greys_out_roles_you_cannot_take_back(client, tournament):
 
 def test_nobody_else_may_use_it(client, tournament):
     tournament.volunteers_may_decide_requests = False
-    tournament.referees_may_decide_requests = False
     tournament.save()
     me = _volunteer(tournament, "soccer.scorekeeper")
     other = _volunteer(tournament, "soccer.scorekeeper")

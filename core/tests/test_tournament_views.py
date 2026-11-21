@@ -814,7 +814,6 @@ def test_create_and_edit_show_the_same_settings_in_the_same_sections(
         "show_join_link_to_members",
         "accept_volunteer_requests",
         "volunteers_may_decide_requests",
-        "referees_may_decide_requests",
     ):
         assert name not in create_form.fields and name not in edit_form.fields
     assert [title for title, _ in create_form.sections] == [

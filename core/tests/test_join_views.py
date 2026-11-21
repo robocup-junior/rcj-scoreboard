@@ -556,17 +556,23 @@ class TestJoinThroughALink:
         assert held_keys(tournament, joiner) == {"soccer.inspector", "soccer.scorekeeper"}
         assert Referee.objects.filter(tournament=tournament, person__user=joiner).exists()
 
-    def test_an_approving_referee_cannot_give_more_than_they_hold(
+    def test_an_approving_volunteer_cannot_give_more_than_they_hold(
         self, client_for, tournament, request_code
     ):
-        """The approver's grant cap applies, whatever the link presets (Q11a)."""
+        """The approver's grant cap applies, whatever the link presets (Q11a, Ruling AW)."""
+        from django.test import Client
+
+        from tests.helpers import make_caller
+
         link = tournament.join_links.get()
         link.roles.set(roles(tournament, "soccer.scorekeeper", "rescue.judge"))
         joiner = UserFactory()
         req = make_applicant(
             tournament=tournament, user=joiner, first_name="G", last_name="H", join_link=link
         )
-        client_for("referee").post(
+        approver = Client()
+        approver.force_login(make_caller("soccer.inspector", tournament))
+        approver.post(
             reverse(
                 "tournament:application_decide",
                 kwargs={"slug": tournament.slug, "pk": req.pk},

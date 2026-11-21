@@ -194,34 +194,28 @@ def test_the_dashboard_offers_only_the_roles_they_hold(tournament, pending):
     assert picks["soccer.scorekeeper"].checked
 
 
-# -- referees may decide (Q11) ---------------------------------------------------------
+# -- referees decide as soccer volunteers (Ruling AW) ----------------------------------
 
 
 def _referee_user(tournament):
+    """A referee holding the referee role (Soccer: Referee), so a soccer volunteer."""
     user = UserFactory()
     RefereeFactory(tournament=tournament, person__user=user)
-    return user
+    return _grant(tournament, user, "soccer.scorekeeper")
 
 
-def test_the_option_is_on_by_default(tournament):
-    assert tournament.referees_may_decide_requests is True
-
-
-def test_a_referee_can_approve_when_the_option_is_on(tournament, pending):
+def test_a_referee_decides_soccer_applications_and_passes_on_their_role(tournament, pending):
     response = _approve(_client(_referee_user(tournament)), pending)
     assert response.status_code == 302
     pending.refresh_from_db()
     assert pending.status == "approved"
-    assert held_keys(tournament, pending.user) == set()  # the referee holds no staff role to give
+    assert held_keys(tournament, pending.user) == {"soccer.scorekeeper"}
 
 
-def test_a_referee_cannot_approve_when_the_option_is_off(tournament, pending):
-    # A referee is an approved person, so the volunteers' switch must be off too.
-    tournament.referees_may_decide_requests = False
-    tournament.volunteers_may_decide_requests = False
-    tournament.save()
-    response = _approve(_client(_referee_user(tournament)), pending)
-    assert response.status_code == 403
+def test_a_referee_without_the_referee_role_decides_nothing(tournament, pending):
+    user = UserFactory()
+    RefereeFactory(tournament=tournament, person__user=user)
+    assert _approve(_client(user), pending).status_code == 403
     pending.refresh_from_db()
     assert pending.status == "applied"
 
@@ -230,38 +224,29 @@ def test_a_referee_of_another_tournament_cannot_approve(tournament, pending):
     assert _approve(_client(_referee_user(TournamentFactory())), pending).status_code == 403
 
 
-def test_a_referee_sees_the_request_on_the_dashboard_only_while_on(tournament, pending):
+def test_a_referee_sees_the_request_on_the_dashboard_only_while_volunteers_decide(
+    tournament, pending
+):
     client = _client(_referee_user(tournament))
     assert len(client.get(_url("dashboard", tournament)).context["decidable_requests"]) == 1
-    tournament.referees_may_decide_requests = False
     tournament.volunteers_may_decide_requests = False
     tournament.save()
     assert client.get(_url("dashboard", tournament)).context["decidable_requests"] == []
 
 
-def test_a_referee_who_holds_a_role_can_pass_it_on(tournament, pending):
-    user = _referee_user(tournament)
-    _grant(tournament, user, "soccer.scorekeeper")
-    _approve(_client(user), pending, ["soccer.scorekeeper", "soccer.inspector"])
-    assert held_keys(tournament, pending.user) == {"soccer.scorekeeper"}
-
-
 def test_self_approval_is_still_refused(tournament):
     own = make_applicant(tournament=tournament)
     RefereeFactory(tournament=tournament, person=own)
-    user = own.user
-    assert _approve(_client(user), own).status_code == 403
+    assert _approve(_client(own.user), own).status_code == 403
     own.refresh_from_db()
     assert own.status == "applied"
 
 
-def test_the_setting_is_on_the_applications_settings_tab(host_client, tournament):
-    page = host_client.get(_url("applications_settings", tournament))
-    assert 'name="referees_may_decide_requests"' in page.content.decode()
-    join_links = host_client.get(_url("join_links", tournament)).content.decode()
-    assert 'name="referees_may_decide_requests"' not in join_links
-    settings = host_client.get(_url("edit", tournament))
-    assert 'name="referees_may_decide_requests"' not in settings.content.decode()
+def test_there_is_no_referee_switch(host_client, tournament):
+    page = host_client.get(_url("applications_settings", tournament)).content.decode()
+    assert 'name="volunteers_may_decide_requests"' in page
+    assert "only for applications of their own sport" in page.casefold()
+    assert "referees_may_decide_requests" not in page
 
 
 # -- referee form: login email ---------------------------------------------------------

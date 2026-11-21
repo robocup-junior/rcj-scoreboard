@@ -57,7 +57,6 @@ class JoinLinksView(CapabilityRequiredMixin, TemplateView):
             # Switches set on Volunteer applications, Settings, not on this page.
             "saved": {
                 "volunteers_may_decide_requests": tournament.volunteers_may_decide_requests,
-                "referees_may_decide_requests": tournament.referees_may_decide_requests,
             },
             "links": [
                 {
@@ -107,7 +106,7 @@ class JoinLinkEditView(CapabilityRequiredMixin, TemplateView):
 class JoinSettingsView(CapabilityRequiredMixin, View):
     """POST of the switches on Join links and Volunteer applications, Settings: who sees the
     join links, whether volunteer requests are taken, and who may decide them. A form names the
-    boxes it shows in ``fields``; without it all four were sent. Every shown box is sent, so an
+    boxes it shows in ``fields``; without it all three were sent. Every shown box is sent, so an
     unticked one means off."""
 
     required_caps = Cap.TOURNAMENT_SETTINGS
@@ -116,7 +115,6 @@ class JoinSettingsView(CapabilityRequiredMixin, View):
     FIELDS = (
         "accept_volunteer_requests",
         "volunteers_may_decide_requests",
-        "referees_may_decide_requests",
         "show_join_link_to_members",
     )
 

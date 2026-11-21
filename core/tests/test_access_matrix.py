@@ -773,30 +773,27 @@ EXCEPTIONS: dict[str, Rule] = {
     ),
     "tournament:application_decide": Rule(
         lambda c, w: (
-            c.referee_linked
-            or (w.tournament.volunteers_may_decide_requests and bool(c.roles))
-            or any(
-                {Cap.TOURNAMENT_SETTINGS, Cap.VOLUNTEERS_MANAGE} & c.caps(sport)
-                for sport in (SOCCER, RESCUE, ONSTAGE)
+            (
+                w.tournament.volunteers_may_decide_requests
+                and any(ROLES[key].sport == SOCCER for key in c.roles)
             )
+            or Cap.TOURNAMENT_SETTINGS in c.caps(SOCCER)
+            or Cap.VOLUNTEERS_MANAGE in c.caps(SOCCER)
         ),
-        "organizers, a committee (the world's request names no league), a referee of the "
-        "tournament (Q11, referees_may_decide_requests is on by default) or an approved volunteer: "
-        "a role holder is one (volunteers_may_decide_requests); other volunteers are tested in "
-        "test_applications.py",
+        "organizers, the soccer committee (the world's request offers to referee, so it is a "
+        "soccer application) or a volunteer holding a soccer role (Ruling AW); other volunteers "
+        "are tested in test_applications.py",
     ),
     "tournament:people_peer_roles": Rule(
         lambda c, w: (
-            c.referee_linked
-            or (w.tournament.volunteers_may_decide_requests and bool(c.roles))
+            (w.tournament.volunteers_may_decide_requests and any(ROLES[k].sport for k in c.roles))
             or any(
                 {Cap.TOURNAMENT_SETTINGS, Cap.VOLUNTEERS_MANAGE} & c.caps(sport)
                 for sport in (SOCCER, RESCUE, ONSTAGE)
             )
         ),
-        "organizers, a committee, a referee of the tournament (referees_may_decide_requests is on "
-        "by default) or an approved volunteer: a role holder is one; other volunteers and the "
-        "take-back rule are tested in test_volunteer_peers.py",
+        "organizers, a committee, or a volunteer holding a role of a sport (Ruling AW); other "
+        "volunteers and the take-back rule are tested in test_volunteer_peers.py",
     ),
     "tournament:volunteer_form": Rule(
         lambda c, w: (w.tournament.is_public and not w.tournament.is_archived) or c.referee_linked,

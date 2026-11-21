@@ -6,11 +6,10 @@ An application is a ``Person`` who applied (``applied_at``): waiting with status
 own sport (``Person.wished_sports``: the wished leagues' and roles' sports and the join link's
 disciplines), and any with no wishes and no link discipline; one wishing only for roles of no
 sport is the organizers' alone (Ruling AM). If the tournament allows it
-(``volunteers_may_decide_requests``, on by default), any other approved volunteer of the
-tournament, one linked to a login account, may decide too, and likewise every referee of the
-tournament when ``referees_may_decide_requests`` (on by default, Q11) is on. Those peers decide on
-the dashboard only: the Volunteer applications page and its badge never widen to them (Ruling
-AK). Nobody decides their own application.
+(``volunteers_may_decide_requests``, on by default), an approved volunteer of the tournament
+decides the applications of their own sport too: those whose wished sports include a sport of a
+role they hold (a referee holds Soccer: Referee, so soccer), and gives only roles of that sport
+they hold themselves (Ruling AW). Nobody decides their own application.
 
 An approved person who sends the form again or follows another join link stays approved with
 their roles (Ruling G); when their wishes or join link change, ``wishes_changed_at`` is set, so the
@@ -62,12 +61,13 @@ def awaits_decision(person) -> bool:
 
 def decider_kind(user, tournament, staff, applicant, *, peer=None) -> str | None:
     """``HOST_OR_COMMITTEE``, ``PEER`` or ``None``: how ``user`` may decide ``applicant``.
-    ``peer`` answers :func:`_is_peer` when a caller deciding many asks it once (a callable)."""
+    ``peer`` answers :func:`peer_sports` when a caller deciding many asks it once (a callable)."""
     if not user.is_authenticated or user.pk == applicant.user_id:
         return None
     if Cap.TOURNAMENT_SETTINGS in staff.caps() or _committee_decides(staff, applicant):
         return HOST_OR_COMMITTEE
-    if peer() if peer is not None else _is_peer(user, tournament):
+    sports = peer() if peer is not None else peer_sports(user, tournament)
+    if sports & applicant.wished_sports():
         return PEER
     return None
 
@@ -81,24 +81,31 @@ def _committee_decides(staff, applicant) -> bool:
     return any(Cap.VOLUNTEERS_MANAGE in staff.caps(None, sport) for sport in sports)
 
 
-def _is_peer(user, tournament) -> bool:
-    """Whether ``user`` decides any application as a fellow volunteer or referee."""
+def peer_roles(user, tournament):
+    """The roles of a sport ``user`` holds as an approved volunteer of ``tournament``, when the
+    tournament lets volunteers decide: what they decide for and may give (Ruling AW)."""
+    if not user.is_authenticated or not tournament.volunteers_may_decide_requests:
+        return Role.objects.none()
     return (
-        tournament.volunteers_may_decide_requests
-        and tournament.people.filter(user=user, status=Person.Status.APPROVED).exists()
-    ) or (
-        tournament.referees_may_decide_requests
-        and tournament.referees.filter(
-            person__user=user, person__status=Person.Status.APPROVED
-        ).exists()
+        Role.objects.filter(
+            tournament=tournament,
+            assignments__person__user=user,
+            assignments__person__status=Person.Status.APPROVED,
+        )
+        .filter(~Q(sport="") | Q(league__isnull=False))
+        .select_related("league")
     )
 
 
-def decidable_count(user, slug, staff, where=AWAITING, *, peers: bool = True) -> int:
+def peer_sports(user, tournament) -> frozenset[str]:
+    """The sports whose applications ``user`` decides as a fellow volunteer (Ruling AW)."""
+    return frozenset(role.sport or role.league.league_type for role in peer_roles(user, tournament))
+
+
+def decidable_count(user, slug, staff, where=AWAITING) -> int:
     """How many of the tournament's applications matching ``where`` (default :data:`AWAITING`:
-    the sidebar badge) ``user`` may decide, without building the rows; with ``peers=False``
-    only those they decide as an organizer or committee member (the page and its badge).
-    Keyed by slug so an organizer's badge costs one query; an unknown slug counts none."""
+    the sidebar badge) ``user`` may decide, without building the rows. Keyed by slug so an
+    organizer's badge costs one query; an unknown slug counts none."""
     if not user.is_authenticated:
         return 0
     awaiting = Person.objects.filter(where, tournament__slug=slug).exclude(user=user)
@@ -107,26 +114,26 @@ def decidable_count(user, slug, staff, where=AWAITING, *, peers: bool = True) ->
     tournament = Tournament.objects.filter(slug=slug).first()
     if tournament is None:
         return 0
-    if peers and _is_peer(user, tournament):
-        return awaiting.count()
     people = share_leagues(
         awaiting.select_related("join_link").prefetch_related("join_link__roles"), tournament
     )
-    return sum(_committee_decides(staff, person) for person in people)
+    sports = cache(lambda: peer_sports(user, tournament))
+    return sum(
+        decider_kind(user, tournament, staff, person, peer=sports) is not None for person in people
+    )
 
 
-def decidable_applications(user, tournament, staff, people, *, peers: bool = True) -> list[Person]:
+def decidable_applications(user, tournament, staff, people) -> list[Person]:
     """The applications among ``people`` (a queryset of the tournament's people) that ``user``
-    may decide, in the queryset's order; with ``peers=False`` only those they decide as an
-    organizer or committee member. Each gets ``wishes_changed`` and ``awaits_decision``; one
-    awaiting a decision also gets ``role_picks`` (:func:`add_role_picks`)."""
+    may decide, in the queryset's order. Each gets ``wishes_changed`` and ``awaits_decision``;
+    one awaiting a decision also gets ``role_picks`` (:func:`add_role_picks`)."""
     people = share_leagues(
         people.select_related("user", "join_link", "decided_by").prefetch_related(
             "join_link__roles"
         ),
         tournament,
     )
-    peer = cache(lambda: peers and _is_peer(user, tournament))  # asked once, if at all
+    peer = cache(lambda: peer_sports(user, tournament))  # asked once, if at all
     kinds = {
         person.pk: decider_kind(user, tournament, staff, person, peer=peer) for person in people
     }
@@ -152,18 +159,13 @@ def offered_roles(user, tournament, kind) -> list[Role]:
     """The roles ``user`` may give with a decision of ``kind``: what they may assign on the
     People pages (organizers every role, a committee its sports' roles), and the permission
     roles they may pass on (:func:`core.default_roles.assignable_keys`: those they hold, such as
-    the referee role). A fellow volunteer or referee (``PEER``) also passes on the roles without
-    a permission they hold (Ruling AD)."""
+    the referee role). A fellow volunteer (``PEER``) gives only the roles of a sport they hold
+    themselves (:func:`peer_roles`, Ruling AW)."""
+    if kind == PEER:
+        return in_role_order(peer_roles(user, tournament).distinct())
     wanted = Q(pk__in=assignable_roles(user, tournament).values("pk")) | Q(
         permission__in=assignable_keys(user, tournament)
     )
-    if kind == PEER:
-        wanted |= Q(
-            permission="",
-            pk__in=Role.objects.filter(
-                tournament=tournament, assignments__person__user=user
-            ).values("pk"),
-        )
     return in_role_order(
         Role.objects.filter(wanted, tournament=tournament).select_related("league")
     )
@@ -350,12 +352,11 @@ def record_application(
 #: embeds this dict as JSON so ``static/js/join_panel.js`` says exactly the same words live.
 SENTENCES = {
     "v2v_on": (
-        "Volunteers with an account can accept people from the wait list, into the roles they "
-        "hold themselves. Organizers and committees always can."
+        "Volunteers with an account can accept people from the wait list who apply for their own "
+        "sport, into the roles of that sport they hold themselves (a referee: soccer). "
+        "Organizers and committees always can."
     ),
     "v2v_off": "Only organizers and committee members accept people from the wait list.",
-    "referees_on": "Referees can accept people from the wait list too, into the roles they hold.",
-    "referees_off": "Referees do not decide requests.",
     "form_on": "Anyone can apply on the tournament page; they land on the wait list.",
     "form_private": (
         "The application form is hidden because the tournament is private: nobody can apply "
@@ -413,7 +414,6 @@ def join_summary(tournament, links, *, overrides=None) -> dict:
 
     state = {
         "volunteers_may_decide_requests": tournament.volunteers_may_decide_requests,
-        "referees_may_decide_requests": tournament.referees_may_decide_requests,
         "accept_volunteer_requests": tournament.accept_volunteer_requests,
         "is_public": tournament.is_public,
         "is_archived": tournament.is_archived,
@@ -427,7 +427,6 @@ def join_summary(tournament, links, *, overrides=None) -> dict:
     S = SENTENCES
     lines = [
         S["v2v_on"] if state["volunteers_may_decide_requests"] else S["v2v_off"],
-        S["referees_on"] if state["referees_may_decide_requests"] else S["referees_off"],
     ]
     if form_open:
         lines.append(S["form_on"])

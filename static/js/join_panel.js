@@ -30,7 +30,6 @@
     var live = model.links.filter(function (l) { return l.live; });
     var lines = [
       v2v ? S.v2v_on : S.v2v_off,
-      on("referees_may_decide_requests") ? S.referees_on : S.referees_off,
       formOpen ? S.form_on : accept ? S.form_private : S.form_off,
     ];
     live.forEach(function (l) {

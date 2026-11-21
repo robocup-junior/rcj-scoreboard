@@ -424,10 +424,7 @@ def test_people_group_replaces_volunteers_and_volunteer_accounts(host_client, to
 def test_applications_badge_counts_decidable_applied_people(client, tournament):
     # Only the committee rule: no peer may decide here.
     tournament.volunteers_may_decide_requests = False
-    tournament.referees_may_decide_requests = False
-    tournament.save(
-        update_fields=["volunteers_may_decide_requests", "referees_may_decide_requests"]
-    )
+    tournament.save(update_fields=["volunteers_may_decide_requests"])
     soccer = LeagueFactory(tournament=tournament, league_type=League.Type.SOCCER)
     rescue = LeagueFactory(tournament=tournament, league_type=League.Type.RESCUE)
     make_applicant(tournament=tournament, leagues=[soccer])

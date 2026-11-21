@@ -26,11 +26,10 @@ def test_default_state_has_the_five_lines_and_no_warning(tournament):
     _at_once(tournament)
     summary = join_summary(tournament, list(tournament.join_links.all()))
     assert summary["lines"][0] == SENTENCES["v2v_on"]
-    assert summary["lines"][1] == SENTENCES["referees_on"]
-    assert summary["lines"][2] == SENTENCES["form_on"]
-    assert "Whoever opens Soccer volunteers" in summary["lines"][3]
-    assert "Soccer: Robot inspector" in summary["lines"][3]
-    assert summary["lines"][4] == SENTENCES["shown_on"]
+    assert summary["lines"][1] == SENTENCES["form_on"]
+    assert "Whoever opens Soccer volunteers" in summary["lines"][2]
+    assert "Soccer: Robot inspector" in summary["lines"][2]
+    assert summary["lines"][3] == SENTENCES["shown_on"]
     assert not summary["warning"] and not summary["note"]
 
 
@@ -38,9 +37,8 @@ def test_default_state_has_the_five_lines_and_no_warning(tournament):
     ("changes", "index", "key"),
     [
         ({"volunteers_may_decide_requests": False}, 0, "v2v_off"),
-        ({"referees_may_decide_requests": False}, 1, "referees_off"),
-        ({"accept_volunteer_requests": False}, 2, "form_off"),
-        ({"is_public": False}, 2, "form_private"),
+        ({"accept_volunteer_requests": False}, 1, "form_off"),
+        ({"is_public": False}, 1, "form_private"),
     ],
 )
 def test_each_switch_has_one_sentence_per_state(tournament, changes, index, key):
@@ -109,9 +107,9 @@ def test_the_warning_can_be_marked_as_done_and_returns_on_change(client, tournam
     client.post(done, {"key": panel["summary"]["dismissed_key"]})
     assert TodoDismissal.objects.filter(key=panel["summary"]["dismissed_key"]).exists()
     assert client.get(page).context["join_panel"]["summary_dismissed"]
-    tournament.refresh_from_db()
-    tournament.referees_may_decide_requests = False
-    tournament.save()
+    link = tournament.join_links.get()
+    link.label = "Renamed"  # a change that matters: a new key
+    link.save(update_fields=["label"])
     assert not client.get(page).context["join_panel"]["summary_dismissed"]
 
 

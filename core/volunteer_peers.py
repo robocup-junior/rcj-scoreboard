@@ -11,11 +11,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from core.applications import peer_roles
 from core.default_roles import assignable_keys
-from core.models_people import Person
 from core.people import held_permissions, role_names
 from core.roles import ROLES, Cap, Sport
-from core.scopes import is_linked_referee
 
 
 @dataclass(frozen=True)
@@ -27,23 +26,15 @@ class PeerColumn:
 
 
 def may_manage_peers(user, tournament, staff) -> bool:
-    """Committees, and (as the host allows) other volunteers and referees: the same people who
-    may decide a volunteer application (``core.applications.decider_kind``)."""
+    """Committees, and (as the host allows) other volunteers holding a role of a sport: the same
+    people who may decide a volunteer application (``core.applications.decider_kind``)."""
     if not user.is_authenticated:
         return False
     if Cap.TOURNAMENT_SETTINGS in staff.caps():
         return True
     if any(Cap.VOLUNTEERS_MANAGE in staff.caps(None, sport) for sport in Sport):
         return True
-    if (
-        tournament.volunteers_may_decide_requests
-        and tournament.people.filter(user=user, status=Person.Status.APPROVED).exists()
-    ):
-        return True
-    # The shared, remembered referee check: the dashboard and its sidebar ask it once.
-    return bool(
-        tournament.referees_may_decide_requests and is_linked_referee(user, tournament.slug)
-    )
+    return peer_roles(user, tournament).exists()
 
 
 def viewer_columns(user, tournament) -> list[PeerColumn]:

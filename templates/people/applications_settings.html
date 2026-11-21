@@ -11,11 +11,10 @@
   <form method="post" action="{% url 'tournament:join_link_settings' slug=tournament.slug %}">
     {% csrf_token %}
     <input type="hidden" name="fields" value="volunteers_may_decide_requests">
-    <input type="hidden" name="fields" value="referees_may_decide_requests">
     <input type="hidden" name="next" value="{{ request.get_full_path }}">
     <p class="form-text mt-0">Organizers and the committees of the wished leagues' sports always may.</p>
-    <div class="form-check"><input class="form-check-input" type="checkbox" id="decide-peers" name="volunteers_may_decide_requests"{% if tournament.volunteers_may_decide_requests %} checked{% endif %}><label class="form-check-label" for="decide-peers">Other volunteers may accept or decline volunteer requests</label></div>
-    <div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="decide-referees" name="referees_may_decide_requests"{% if tournament.referees_may_decide_requests %} checked{% endif %}><label class="form-check-label" for="decide-referees">Referees may accept or decline volunteer requests</label></div>
+    <div class="form-check"><input class="form-check-input" type="checkbox" id="decide-peers" name="volunteers_may_decide_requests" aria-describedby="decide-peers-help"{% if tournament.volunteers_may_decide_requests %} checked{% endif %}><label class="form-check-label" for="decide-peers">Other volunteers may accept or decline volunteer requests</label></div>
+    <p class="form-text mt-0 ms-4 mb-2" id="decide-peers-help">Only for applications of their own sport: a volunteer holding a role of a sport (a referee: soccer) decides the applications for that sport and gives only roles of it they hold themselves.</p>
     <button class="btn btn-sm" type="submit">Save</button>
   </form>
 {% endcard %}

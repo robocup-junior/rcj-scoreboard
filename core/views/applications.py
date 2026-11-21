@@ -104,14 +104,9 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
         if self.tab == "approved":
             # People who applied, and people an organizer added who sent wishes since.
             people = people.filter(Q(applied_at__isnull=False) | Q(wishes_changed_at__isnull=False))
-        # The page lists what its caller decides as an organizer or committee member; peers
-        # decide on the dashboard only (Ruling AK).
+        # Organizers, committees and volunteers of the application's sport (Ruling AW).
         rows = decidable_applications(
-            self.request.user,
-            self.tournament,
-            self.staff,
-            people.order_by("applied_at", "id"),
-            peers=False,
+            self.request.user, self.tournament, self.staff, people.order_by("applied_at", "id")
         )
         if self.tab == "approved":
             rows.sort(key=lambda person: not person.wishes_changed)  # changed wishes first
@@ -165,7 +160,7 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
             )
         )
         changed = decidable_count(
-            self.request.user, self.tournament.slug, self.staff, where=CHANGED, peers=False
+            self.request.user, self.tournament.slug, self.staff, where=CHANGED
         )
         tabs = application_tabs(self, self.tab)
         for item in tabs:
