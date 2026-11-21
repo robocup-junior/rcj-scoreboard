@@ -201,6 +201,6 @@ def test_join_link_leagues_are_a_pick_list(tour):
     from core.forms.join import VolunteerForm
 
     LeagueFactory(tournament=tour, name="Lightweight")
-    link = SimpleNamespace(enlists_referee=True)
+    link = SimpleNamespace(enlists_referee=True, approves_at_once=False)
     html = str(VolunteerForm(tournament=tour, join_link=link)["leagues"])
     assert "data-picklist" in html and "Lightweight" in html
