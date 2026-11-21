@@ -204,8 +204,8 @@ referee_patterns = [
     ),
 ]
 
-# The People area. ``applications*`` show the people waiting for approval until the Volunteer
-# applications page replaces that list.
+# The People area: Everyone, the person forms, and the Volunteer applications tabs
+# (``applications*``).
 people_patterns = [
     path("", people.PeopleListView.as_view(), name="people"),
     path("new/", people.PersonCreateView.as_view(), name="person_create"),

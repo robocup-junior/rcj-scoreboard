@@ -189,9 +189,12 @@ def validate_preferred_roles(value):
 class Person(models.Model):
     """A person at this tournament: a volunteer, or someone applying to be one.
 
-    Holds personal data (gender, age, country, languages, the application note): host-only in every
-    view. ``notes`` and ``preferences`` are free text and must not collect anything more
-    sensitive.
+    Holds personal data (gender, age, country, languages, the application note). Gender and age
+    show on the People pages (organizers and the sport's committee), never on applications;
+    Volunteer applications shows languages and the note to the
+    organizers and committee members who may decide the application, and the dashboard shows
+    deciding volunteers a short excerpt of the note (docs/data-protection.md, 2026-11-21).
+    ``notes`` and ``preferences`` are free text and must not collect anything more sensitive.
     """
 
     class Status(models.TextChoices):

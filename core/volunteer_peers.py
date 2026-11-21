@@ -3,8 +3,8 @@
 Under "Waiting for approval", a volunteer who may decide requests also sees every approved
 volunteer of the tournament (everyone holding a staff role) with tick boxes for **only the roles
 the viewer holds themselves**. A role may be given to anyone; it may be taken back only by the
-volunteer who granted it, or by its holder for themselves. Hosts have the full grid on Volunteer
-Accounts instead, and this panel is not shown to them.
+volunteer who granted it, or by its holder for themselves. Hosts have the full grid on People
+instead, and this panel is not shown to them.
 """
 
 from __future__ import annotations

@@ -44,12 +44,16 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   form stores on that row what the volunteer sends: names, gender and age (both kept, see
   2026-11-20), up to three ranked wishes, `days_available`, `tshirt_size`, `languages` and
   `application_note`, plus `wishes_changed_at` (when an approved person last changed their
-  wishes). All of it is optional except the names and (without a join link) the first wish. The Volunteer
-  applications page shows the days, T-shirt size, languages and note (never gender or age) to
-  whoever may decide that application: organizers, the committee of a wished sport and, where
-  the organizers allow it, fellow volunteers or referees who may give roles. In the audit log
-  gender, age, languages and the note are masked; days, T-shirt size and `wishes_changed_at`
-  are stored as written. The fields are kept with the tournament like the rest of the person.
+  wishes). All of it is optional except the names and (without a join link) the first wish. The
+  Volunteer applications page is for organizers and committee members only (`staff.grant`): it
+  shows the applicant's e-mail, days, T-shirt size, languages and note (never gender or age).
+  Organizers see every application; a committee member sees only the applications of their
+  sports plus the league-less ones, and the peer-deciding switch never widens that page. Other
+  volunteers or referees who may decide (where the organizers allow it) decide only on the
+  tournament dashboard, which shows the name, the referee offer, the wished leagues and a note
+  excerpt of up to 80 characters. In the audit log gender, age, languages and the note are masked;
+  days, T-shirt size and `wishes_changed_at` are stored as written. The fields are kept with the
+  tournament like the rest of the person.
 - **Mail open and click tracking continues on archived tournaments.** Decided 2026-10-29:
   opens and clicks of mails sent for a tournament are still recorded after it is archived
   (the links are tracking links anyway). May change later (see Open).
