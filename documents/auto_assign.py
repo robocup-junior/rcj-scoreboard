@@ -7,7 +7,7 @@ number for.
 ``eligible_reviewers``) and what is assigned already, and ``apply_proposal`` saves the result.
 """
 
-from collections import Counter
+import heapq
 from dataclasses import dataclass, field
 
 from auditlog.models import LogEntry
@@ -17,8 +17,8 @@ from core.audit import audit_context, created_changes, log_bulk, not_yet_logged
 from core.models import User
 from core.models_people import Person, share_leagues
 from documents.conflicts import conflict_reasons
-from documents.models import Review, ReviewAssignment, ReviewBlock, Reviewer, ReviewOffer
-from documents.review_offers import reviewer_role_sports, wished_league_ids
+from documents.models import Review, ReviewAssignment, ReviewBlock, Reviewer
+from documents.review_offers import live_offers, reviewer_role_sports, wished_league_ids
 
 #: Different reviewers every team should have per document.
 TARGET = 3
@@ -47,40 +47,97 @@ def plan(teams, candidates, eligible, existing, target=TARGET) -> Plan:
     """Give each of ``teams`` ``target`` different reviewers, counting ``existing``.
 
     ``eligible`` maps a team to the keys of the candidates who may review it, ``existing`` a
-    team to the keys of everyone already assigned (candidates or not). Each slot goes to the
-    eligible candidate with the fewest teams so far who is still below their ``cap`` (ties:
-    the most room left, then name); nobody reviews a team twice. The teams with the fewest
-    options go first, so a scarce reviewer is not used up elsewhere."""
+    team to the keys of everyone already assigned (candidates or not). Solved as a min-cost
+    flow, so it is complete: as many slots are filled as the caps and conflicts allow (a team
+    is short only when no assignment within them fills it). Among those, the reviews are
+    shared as evenly as possible (each further team of a reviewer costs more than the last,
+    their existing teams counted); ties go to the first name. Nobody reviews a team twice
+    or gets more teams than their ``cap``."""
     by_key = {c.key: c for c in candidates}
     have = {team: set(existing.get(team, ())) for team in teams}
     need = {team: max(0, target - len(have[team])) for team in teams}
     options = {
-        team: [by_key[k] for k in eligible.get(team, ()) if k in by_key and k not in have[team]]
+        team: [k for k in eligible.get(team, ()) if k in by_key and k not in have[team]]
         for team in teams
     }
-    pool = {c.key: c for team in teams if need[team] for c in options[team]}
+    ranked = sorted(by_key.values(), key=lambda c: (c.name.casefold(), str(c.key)))
+    order = {c.key: n for n, c in enumerate(ranked)}
+    load = {c.key: sum(c.key in have[team] for team in teams) for c in ranked}
+    flows = _min_cost_flow(teams, ranked, options, need, load, order)
     result = Plan()
-    if not pool:
-        result.short = {team: n for team, n in need.items() if n}
-        return result
-
-    load = Counter({key: sum(key in have[team] for team in teams) for key in pool})
-
-    def rank(c):
-        return (load[c.key], load[c.key] - c.cap, c.name.casefold(), str(c.key))
-
-    for team in sorted(teams, key=lambda t: len(options[t])):
-        for _ in range(need[team]):
-            options[team] = [c for c in options[team] if load[c.key] < c.cap]
-            if not options[team]:
-                break
-            chosen = min(options[team], key=rank)
-            options[team].remove(chosen)
-            load[chosen.key] += 1
-            result.assignments.append((team, chosen.key))
-            need[team] -= 1
-    result.short = {team: n for team, n in need.items() if n}
+    for team in teams:
+        chosen = sorted(flows[team], key=order.__getitem__)
+        result.assignments.extend((team, key) for key in chosen)
+        if need[team] > len(chosen):
+            result.short[team] = need[team] - len(chosen)
     return result
+
+
+def _min_cost_flow(teams, ranked, options, need, load, order) -> dict:
+    """``{team: [reviewer key]}``: a maximum flow of the network source → team (``need``) →
+    reviewer (one per team and reviewer) → sink, where a reviewer's n-th team costs n (their
+    existing ones counted) up to their cap, plus their place in ``order`` as the tie-break.
+    Successive cheapest augmenting paths (Dijkstra with potentials; every cost starts
+    non-negative): the result has the most slots filled and, among those, the most even
+    loads; it is deterministic."""
+    n_teams = len(teams)
+    source, sink = 0, n_teams + len(ranked) + 1
+    node = {c.key: n_teams + 1 + i for i, c in enumerate(ranked)}
+    big = (sum(need.values()) + 1) * (len(ranked) + 1)
+    graph: list[list[int]] = [[] for _ in range(sink + 1)]
+    edges: list[list[int]] = []  # [to, capacity, cost]; an edge and its reverse are paired
+
+    def add(a, b, capacity, cost):
+        graph[a].append(len(edges))
+        edges.append([b, capacity, cost])
+        graph[b].append(len(edges))
+        edges.append([a, 0, -cost])
+
+    team_edges = {}
+    for i, team in enumerate(teams, start=1):
+        if need[team] and options[team]:
+            add(source, i, need[team], 0)
+            for key in sorted(options[team], key=order.__getitem__):
+                team_edges[len(edges)] = (team, key)
+                add(i, node[key], 1, 0)
+    for c in ranked:
+        for n in range(load[c.key] + 1, c.cap + 1):
+            add(node[c.key], sink, 1, n * big + order[c.key])
+
+    potential = [0] * (sink + 1)
+    while True:
+        dist: list = [None] * (sink + 1)
+        via: list = [None] * (sink + 1)
+        dist[source] = 0
+        queue = [(0, source)]
+        while queue:
+            d, a = heapq.heappop(queue)
+            if d != dist[a]:
+                continue
+            for e in graph[a]:
+                b, capacity, cost = edges[e]
+                if not capacity:
+                    continue
+                reduced = d + cost + potential[a] - potential[b]
+                if dist[b] is None or reduced < dist[b]:
+                    dist[b], via[b] = reduced, e
+                    heapq.heappush(queue, (reduced, b))
+        if dist[sink] is None:
+            break
+        for v in range(sink + 1):
+            if dist[v] is not None:
+                potential[v] += dist[v]
+        b = sink
+        while b != source:
+            e = via[b]
+            edges[e][1] -= 1
+            edges[e ^ 1][1] += 1
+            b = edges[e ^ 1][0]
+    flows: dict = {team: [] for team in teams}
+    for e, (team, key) in team_edges.items():
+        if edges[e][1] == 0:
+            flows[team].append(key)
+    return flows
 
 
 # ---------------------------------------------------------------------------
@@ -142,7 +199,9 @@ def eligible_reviewers(league) -> list[tuple]:
         league.tournament,
     )
     offered = set(
-        ReviewOffer.objects.filter(document__league=league).values_list("person_id", flat=True)
+        live_offers()
+        .filter(document__league=league, count__gt=0)
+        .values_list("person_id", flat=True)
     )
     return [(reviewers[v.user_id], v) for v in volunteers if v.pk in offered or wanted(v)]
 
@@ -237,7 +296,7 @@ def build_proposal(config) -> Proposal:
     league = config.league
     teams = list(league.teams.order_by("name", "pk"))
     pairs = eligible_reviewers(league)
-    offered = dict(ReviewOffer.objects.filter(document=config).values_list("person_id", "count"))
+    offered = dict(live_offers().filter(document=config).values_list("person_id", "count"))
     # A reviewer with no number for the document gets none of it (Ruling AX).
     candidates = [
         Candidate(key=reviewer.pk, name=volunteer.full_name, cap=offered[volunteer.pk])
@@ -273,7 +332,7 @@ def build_proposal(config) -> Proposal:
         )
         for reviewer, volunteer in pairs
     ]
-    full = sum(row.offered is not None and 0 < row.offered <= row.total for row in rows)
+    totals = {row.reviewer.pk: row.total for row in rows}
     rows.sort(key=lambda row: row.volunteer.full_name.casefold())
     short = []
     for team in teams:
@@ -282,6 +341,14 @@ def build_proposal(config) -> Proposal:
             continue
         have = TARGET - missing
         in_conflict = sum(team.pk in conflicted[c.key] for c in candidates)
+        # Reviewers who could still take this team but for their number.
+        full = sum(
+            team.pk not in conflicted[c.key]
+            and c.key not in existing[team.pk]
+            and team not in added.get(c.key, ())
+            and totals[c.key] >= c.cap
+            for c in candidates
+        )
         if not candidates:
             reason = (
                 "No eligible reviewer: nobody has the reviewer role, the league and a number "

@@ -107,7 +107,8 @@ def test_a_number_for_a_document_of_the_league_makes_a_reviewer_eligible(sport):
     league = _league(tournament, sport)
     other = _league(tournament, sport)
     offered = _volunteer(tournament, sport)
-    ReviewOffer.objects.create(person=offered, document=DocumentFactory(league=league), count=4)
+    document = ReviewBlockFactory(league=league).document
+    ReviewOffer.objects.create(person=offered, document=document, count=4)
 
     assert offered.pk in _names(league)
     assert offered.pk not in _names(other)
@@ -136,6 +137,19 @@ def test_soccer_and_onstage_reviewers_need_a_role_of_the_league_not_a_wish(sport
     assert _names(other) == {elsewhere.pk}
     assert wish_only.pk not in _names(league) | _names(other)
     assert general_role.pk not in _names(league) | _names(other)
+
+
+def test_an_offer_for_an_off_or_rubricless_document_does_not_count():
+    tournament = TournamentFactory()
+    league = _league(tournament, "soccer")
+    off = DocumentFactory(league=league, name="Off", requirement="off")
+    ReviewBlockFactory(document=off)
+    bare = DocumentFactory(league=league, name="Bare")
+    person = _volunteer(tournament, "soccer")
+    for document in (off, bare):
+        ReviewOffer.objects.create(person=person, document=document, count=9)
+
+    assert person.pk not in _names(league)
 
 
 def test_a_volunteer_needs_a_login_and_the_reviewer_role():

@@ -13,6 +13,7 @@ from core.tests.factories import LeagueFactory, PersonFactory, RoleFactory, User
 from documents.models import ReviewOffer
 from documents.review_offers import TOO_FEW
 from documents.tests.factories import DocumentFactory, ReviewBlockFactory, login_host
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -191,6 +192,32 @@ def test_the_applications_page_shows_the_numbers(client, volunteer, world):
     page = client.get(reverse("tournament:applications", kwargs={"slug": world["tournament"].slug}))
 
     assert "Can review: RL TDP: 3, RM Maze TDP: 4" in page.content.decode()
+
+
+def test_a_committee_sees_only_its_sports_numbers_and_off_documents_drop_out(
+    client, volunteer, world
+):
+    _post(
+        client,
+        world,
+        world["rescue_reviewer"],
+        world["soccer_reviewer"],
+        tdp=3,
+        poster=2,
+        soccer_tdp=4,
+    )
+    world["poster"].requirement = "off"
+    world["poster"].save()
+    chair = UserFactory()
+    give_permission(chair, world["tournament"], "soccer.committee")
+    client.force_login(chair)
+    url = reverse("tournament:applications", kwargs={"slug": world["tournament"].slug})
+
+    html = client.get(url).content.decode()
+
+    assert "Can review: SO Soccer TDP: 4" in html and "RL TDP" not in html
+    login_host(client, world["tournament"])
+    assert "Can review: RL TDP: 3, SO Soccer TDP: 4" in client.get(url).content.decode()
 
 
 def test_the_person_form_shows_and_edits_the_numbers_of_their_reviewer_roles(host_client, world):

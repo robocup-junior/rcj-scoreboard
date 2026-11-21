@@ -308,9 +308,9 @@ def record_application(
     A declined person is back to ``applied`` with what they sent now. An approved person stays
     approved, with name, decision, ``applied_at`` and roles unchanged: the application only adds
     to their wishes and replaces the details and review numbers they filled in (a blank one
-    keeps the stored value); when that changes their wishes or join link, ``wishes_changed_at``
-    marks it for a decider (:func:`wishes_changed`, Rulings G and AE). The caller holds the
-    tournament lock.
+    keeps the stored value, so a review number is withdrawn by entering 0); when that changes
+    their wishes or join link, ``wishes_changed_at`` marks it for a decider
+    (:func:`wishes_changed`, Rulings G and AE). The caller holds the tournament lock.
     """
     from documents.review_offers import save_offers
 

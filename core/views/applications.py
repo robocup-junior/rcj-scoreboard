@@ -27,6 +27,7 @@ from core.applications import (
     decider_kind,
     decision_defaults,
     offered_roles,
+    peer_sports,
     picked_roles,
     prefilled_roles,
     wishes_changed,
@@ -39,7 +40,7 @@ from core.models import League, PendingToast
 from core.models_people import REFEREE_WISH, VOLUNTEER_WISH, Person
 from core.people import give_role, notify_grant, set_status
 from core.people_nav import APPLICATION_TABS, APPLICATIONS_LIST
-from core.roles import Cap
+from core.roles import Cap, Sport
 from core.saved_filters import (
     FilterSpec,
     clean_text,
@@ -129,12 +130,21 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
                 return False
         return "day" not in values or bool(set(values["day"]) & set(person.days_available or []))
 
+    def _offer_sports(self):
+        """The sports whose review numbers the caller sees on the rows: every one for
+        organizers (None), else their committees' and the sports they decide as a fellow
+        volunteer (Ruling AW)."""
+        if Cap.TOURNAMENT_SETTINGS in self.staff.caps():
+            return None
+        committees = {s.value for s in Sport if Cap.VOLUNTEERS_MANAGE in self.staff.caps(None, s)}
+        return committees | peer_sports(self.request.user, self.tournament)
+
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         rows = self._rows()
         state = resolve_filters(self.request, self.tournament, self.filter_spec)
         people = [person for person in rows if self._matches(person, state.values)]
-        offers = offer_labels(people)
+        offers = offer_labels(people, self._offer_sports())
         for person in people:
             person.review_offers_shown = offers.get(person.pk, [])
             person.ranked_wishes = sorted(

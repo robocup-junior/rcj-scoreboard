@@ -13,10 +13,16 @@ manager names them) its league.
 """
 
 from django import forms
-from django.db.models import F
+from django.db.models import Exists, F, OuterRef
 
 from core.roles import REVIEWER_ROLE_KEYS, ROLES
-from documents.models import MAX_REVIEW_COUNT, Document, ReviewOffer, reviewer_league_ids
+from documents.models import (
+    MAX_REVIEW_COUNT,
+    Document,
+    ReviewBlock,
+    ReviewOffer,
+    reviewer_league_ids,
+)
 
 #: The least a person wishing a Document reviewer role offers to review, over all documents.
 MIN_TOTAL = 5
@@ -121,14 +127,27 @@ def save_offers(person, counts, *, replace=False) -> None:
             )
 
 
-def offer_labels(people) -> dict[int, list[str]]:
-    """``{person pk: ["RL TDP: 5", ...]}``: the offers of ``people``, in one query."""
+def live_offers():
+    """The offers that count: of documents still open for hand-ins that have a rubric. An
+    offer for a document set Off or stripped of its rubric is kept but ignored."""
+    rubric = ReviewBlock.objects.filter(document=OuterRef("document"))
+    return ReviewOffer.objects.exclude(document__requirement=Document.Requirement.OFF).filter(
+        Exists(rubric)
+    )
+
+
+def offer_labels(people, sports=None) -> dict[int, list[str]]:
+    """``{person pk: ["RL TDP: 5", ...]}``: the live offers of ``people`` (of the leagues of
+    ``sports`` only, when given), in one query."""
     labels: dict[int, list[str]] = {}
     offers = (
-        ReviewOffer.objects.filter(person__in=list(people))
+        live_offers()
+        .filter(person__in=list(people))
         .select_related("document__league")
         .order_by(F("document__league__order").asc(), "document__league__name", "document__order")
     )
+    if sports is not None:
+        offers = offers.filter(document__league__league_type__in=sports)
     for offer in offers:
         doc = offer.document
         labels.setdefault(offer.person_id, []).append(

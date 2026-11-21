@@ -36,6 +36,8 @@
         return ids.indexOf(id) !== -1;
       });
       row.hidden = !show;
+      // A hidden number is ignored by the server and must not block the browser's checks.
+      row.querySelectorAll("input").forEach(function (input) { input.disabled = !show; });
       any = any || show;
     });
     section.hidden = !any;
