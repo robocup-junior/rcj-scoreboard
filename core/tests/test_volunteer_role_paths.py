@@ -139,6 +139,22 @@ def test_a_custom_role_is_replaced_by_the_built_in_role_for_its_holders(host_cli
     assert any("merged@example.test" in message.to for message in mail.outbox)
 
 
+def test_replacing_a_role_points_the_wishes_naming_it_at_the_built_in_role(host_client, tournament):
+    custom = RoleFactory(tournament=tournament, league=None, sport="rescue", name="Line judge")
+    applicant = PersonFactory(
+        tournament=tournament,
+        status=Person.Status.APPLIED,
+        preferred_roles=[{"rank": 1, "role_name": "Line judge", "league": None}],
+    )
+
+    _merge(host_client, tournament, custom, JUDGE)
+
+    applicant = Person.objects.get(pk=applicant.pk)
+    judge = Role.objects.get(tournament=tournament, permission=JUDGE)
+    assert applicant.preferred_roles == [{"rank": 1, "role_name": judge.name, "league": None}]
+    assert applicant.wished_sports() == {"rescue"}
+
+
 def test_replacing_a_role_whose_holder_has_no_email_changes_nothing(host_client, tournament):
     custom = RoleFactory(tournament=tournament, league=None, name="Judges")
     RoleAssignmentFactory(person=PersonFactory(tournament=tournament, email=""), role=custom)

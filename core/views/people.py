@@ -73,6 +73,7 @@ from core.people import (
     may_edit_roles,
     merge_into_builtin,
     notify_grant,
+    permission_role,
     refused_message,
     role_names,
     role_options,
@@ -1391,11 +1392,13 @@ class RoleUpdateView(_RoleEditGate, _SetupFormMixin, UpdateView):
     def form_valid(self, form):
         key = form.cleaned_data.get("merge_into")
         if not key:
-            # The stored name: the form has already put the new one on the instance.
-            old_name = Role.objects.values_list("name", flat=True).get(pk=self.object.pk)
+            # The stored name and league: the form has already put the new ones on the instance.
+            old_name, old_league = Role.objects.values_list("name", "league__name").get(
+                pk=self.object.pk
+            )
             with transaction.atomic():
                 response = super().form_valid(form)
-                rename_role_wishes(self.object, old_name)
+                rename_role_wishes(self.object, old_name, old_league)
             return response
         if self.request.POST.get("confirm_replace") != "1":
             return self.render_to_response(
@@ -1406,6 +1409,9 @@ class RoleUpdateView(_RoleEditGate, _SetupFormMixin, UpdateView):
         label = role.label
         try:
             with transaction.atomic():
+                league = role.league.name if role.league_id else None
+                builtin = permission_role(self.tournament, key)
+                rename_role_wishes(role, role.name, league, to=builtin)
                 granted = merge_into_builtin(role, key, by=self.request.user)
         except ValidationError as exc:
             form.add_error("merge_into", exc)

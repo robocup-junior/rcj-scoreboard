@@ -216,15 +216,18 @@ def role_wish(role) -> dict:
     }
 
 
-def rename_role_wishes(role, old_name: str) -> None:
-    """Point the tournament's wishes for ``role`` under its ``old_name`` at its new name: a wish
-    names its role by name (:func:`role_wish`), so a rename would otherwise orphan it. A league
-    role takes the wishes in its league; a general role those of no league, or of a league
-    without a role of that name (:func:`_wish_role`). A Referee wish names no role name."""
+def rename_role_wishes(role, old_name: str, old_league: str | None, *, to=None) -> None:
+    """Point the tournament's wishes for ``role`` under its ``old_name`` (in ``old_league``, the
+    name of the league it had, or None) at its new name, or at the role ``to`` that replaces it:
+    a wish names its role by name (:func:`role_wish`), so a rename or replacement would otherwise
+    orphan it. A league role takes the wishes in its league; a general role those of no league,
+    or of a league without a role of that name (:func:`_wish_role`). A Referee wish names no
+    role name."""
     old = old_name.strip().casefold()
-    if role.is_referee or old == role.name.strip().casefold():
+    new_name = role_wish(to or role)["role_name"]
+    if role.is_referee or old == new_name.strip().casefold():
         return
-    own_league = role.league.name.strip().casefold() if role.league_id else None
+    own_league = old_league.strip().casefold() if old_league else None
     league_roles = Role.objects.filter(
         tournament=role.tournament_id, league__isnull=False, name__iexact=old_name.strip()
     ).values_list("league__name", flat=True)
@@ -235,7 +238,7 @@ def rename_role_wishes(role, old_name: str) -> None:
             league = (wish["league"] or "").strip().casefold() or None
             ours = league == own_league if own_league else league not in still_named
             if wish["role_name"].strip().casefold() == old and ours:
-                wish = {**wish, "role_name": role.name}
+                wish = {**wish, "role_name": new_name}
             wishes.append(wish)
         if wishes != person.preferred_roles:
             person.preferred_roles = wishes
