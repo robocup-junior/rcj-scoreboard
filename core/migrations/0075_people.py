@@ -8,6 +8,34 @@ import django_countries.fields
 from django.conf import settings
 from django.db import migrations, models
 
+#: The people tables this migration replaces without copying their rows. Old referee rows stop
+#: soccer 0070 on its NOT NULL ``person`` column by themselves.
+OLD_TABLES = (
+    "core_staffgrant",
+    "core_volunteer",
+    "core_volunteerassignment",
+    "core_volunteerrequest",
+    "core_volunteerrole",
+)
+
+
+def refuse_old_rows(apps, schema_editor):
+    """The people schema starts fresh (Ruling AS): stop before dropping any old row."""
+    connection = schema_editor.connection
+    with connection.cursor() as cursor:
+        existing = set(connection.introspection.table_names(cursor))
+        filled = []
+        for table in OLD_TABLES:
+            if table in existing:
+                cursor.execute(f"SELECT 1 FROM {connection.ops.quote_name(table)} LIMIT 1")
+                if cursor.fetchone():
+                    filled.append(table)
+    if filled:
+        raise RuntimeError(
+            "core 0075_people replaces the people tables without copying them, but these "
+            f"hold rows: {', '.join(filled)}. Migrate an empty database, or empty them first."
+        )
+
 
 class Migration(migrations.Migration):
     dependencies = [
@@ -15,6 +43,7 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        migrations.RunPython(refuse_old_rows, migrations.RunPython.noop),
         migrations.CreateModel(
             name="Person",
             fields=[

@@ -1,0 +1,12 @@
+{# The Referees page's actions, at the end of its filter bar. #}
+{% load nav_extras %}
+<a class="btn btn-primary btn-sm"
+   href="{% url_with_next 'tournament:referee_create' slug=tournament.slug %}">New referee</a>
+<a class="btn btn-outline-secondary btn-sm"
+   href="{% url 'tournament:referee_import' slug=tournament.slug %}">Import CSV</a>
+<a class="btn btn-outline-secondary btn-sm"
+   href="{% url 'tournament:calendar_referees' slug=tournament.slug %}">Referee calendar</a>
+<a class="btn btn-outline-secondary btn-sm"
+   href="{% url 'soccer:referee_plan' slug=tournament.slug %}">Referee plan</a>
+<a class="btn btn-outline-secondary btn-sm"
+   href="{% url 'tournament:referee_plan_settings' slug=tournament.slug %}">Planning settings</a>

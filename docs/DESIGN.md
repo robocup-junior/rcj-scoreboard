@@ -185,6 +185,11 @@ between text in a `.kb-hint` row.
 Filter chip (on/off). Dashed border off, solid-on when active
 (`.chip.on`). Used on toolbars.
 
+### `.info-tip`
+An "i" button that opens a short explanation in a popover, for help too long to sit under a
+field: `<details class="info-tip"><summary aria-label="About …" title="About …">i</summary>
+<div class="info-tip-body">…</div></details>`. Put it in a card's `{% card_actions %}`.
+
 ### `.side-item` / `.side-section` / `.side-sep`
 Sidebar primitives. Already baked into `_sidebar.html` — extend that
 partial rather than reaching for these directly.
@@ -360,7 +365,9 @@ Every filtered list and every table behaves the same way:
 - **In place, no page reload.** `static/js/tab_swap.js` catches every filter form submit and
   every `data-filter-swap` link (chips, Clear filters), swaps the page region in and replaces
   the URL. Focus, caret and an open pick list stay. Filter JS ends in `form.requestSubmit()`,
-  never `form.submit()`.
+  never `form.submit()`. A layout switch (the Table/Grid links on Everyone) marks its links
+  `data-view-swap`: they fetch the same page in the other layout and swap only the
+  `[data-swap-part]` element around the list, pushing the URL.
 - **The team-access table** (`documents/teams.html`) is the exception: it filters client-side with `static/js/team_access_filter.js`, because its rows are live forms a swapped page would lose. The count reads "x of y teams".
 - **Multi-select** is `_league_filter.html` (leagues) or the pick list (`core.widgets.PickList`,
   `static/js/picklist.js`) inside a `data-auto-submit` form.
@@ -410,6 +417,10 @@ explicitly); submit buttons sit below the fields:
   <a class="btn" href="…">Cancel</a>
 </div>
 ```
+
+A ranked choice (the volunteer form's role wishes) is `core.widgets.RankedPicker` with
+`RankedChoiceField`: two lists, `.ranker` (available, then picked in order of preference),
+driven by `static/js/ranked_picker.js`; without the script it is one rank input per choice.
 
 ---
 

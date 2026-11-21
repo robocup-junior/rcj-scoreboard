@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.messages import constants as message_constants
-from django.db.models import Count
+from django.db.models import Count, OuterRef, Subquery
 from django.urls import reverse
 from django.utils import timezone
 
@@ -149,29 +149,28 @@ def my_inspections_url(snapshot, slug) -> str | None:
 _PEOPLE_CAPS = frozenset({Cap.STAFF_GRANT, Cap.VOLUNTEERS_MANAGE, Cap.TOURNAMENT_VOLUNTEERS_MANAGE})
 
 
-def people_links(snapshot, slug, view_name, application_count) -> list[dict]:
+def people_links(snapshot, slug, view_name, application_count, *, slot_manager=False) -> list[dict]:
     """The sidebar's People group: label, url, active flag and badge of each nested page the
     caller may open, in order; the group links to the first. Everyone is a sport committee's too
     (scoped to its sport, ``core.views.people``); Join links (the same gate as its page) and
-    Roles are organizers'."""
+    Roles are organizers'. Volunteers of a ``slot_manager`` tournament apply there: Volunteer
+    applications stays while applications from before still wait (Ruling AV), else it leads
+    organizers to its Settings tab (past tournaments) and is gone for the rest."""
     caps = snapshot.caps()
     if not caps & _PEOPLE_CAPS:
         return []
     items = []  # (label, url name, other pages of the tournament namespace it is active on)
     if Cap.VOLUNTEERS_MANAGE in caps:
         items.append(("Everyone", "people", ("person_", "people_import")))
-    # Volunteers of a slot manager tournament apply there: no Volunteer applications here.
-    if (
-        Cap.STAFF_GRANT in caps
-        and not Tournament.objects.filter(
-            slug=slug, people_source=Tournament.PeopleSource.SLOT_MANAGER
-        ).exists()
-    ):
-        items.append(("Volunteer applications", "applications", ("application",)))
+    applications = ("application", "past_event_")
+    if Cap.STAFF_GRANT in caps and (not slot_manager or application_count):
+        items.append(("Volunteer applications", "applications", applications))
+    elif slot_manager and Cap.TOURNAMENT_VOLUNTEERS_MANAGE in caps:
+        items.append(("Volunteer applications", "applications_settings", applications))
     if Cap.TOURNAMENT_SETTINGS in caps:
         items.append(("Join links", "join_links", ("join_link_", "join_warning_done")))
     if snapshot.everything:
-        items.append(("Roles", "roles", ("role", "past_event_")))
+        items.append(("Roles", "roles", ("role",)))
     namespace, _, page = (view_name or "").rpartition(":")
     return [
         {
@@ -187,11 +186,19 @@ def people_links(snapshot, slug, view_name, application_count) -> list[dict]:
 def _tournament_context(user, slug, is_region_admin, request, match):
     """Signed-in tournament context, plus the page's league and sidebar section (both reused
     by the breadcrumb trail)."""
-    membership_role = (
-        TournamentMembership.objects.filter(user=user, tournament__slug=slug)
-        .values_list("role", flat=True)
+    # One query for the caller's membership and how volunteers apply.
+    membership_role, people_source = (
+        Tournament.objects.filter(slug=slug)
+        .annotate(
+            membership_role=Subquery(
+                TournamentMembership.objects.filter(user=user, tournament=OuterRef("pk")).values(
+                    "role"
+                )[:1]
+            )
+        )
+        .values_list("membership_role", "people_source")
         .first()
-    )
+    ) or (None, None)
     leagues = list(
         League.objects.filter(tournament__slug=slug)
         .order_by("order", "name")
@@ -264,7 +271,11 @@ def _tournament_context(user, slug, is_region_admin, request, match):
         "nav_is_host": snapshot.everything,
         "nav_is_staff": snapshot.has_role,
         "nav_people": people_links(
-            snapshot, slug, getattr(match, "view_name", None), application_count
+            snapshot,
+            slug,
+            getattr(match, "view_name", None),
+            application_count,
+            slot_manager=people_source == Tournament.PeopleSource.SLOT_MANAGER,
         ),
         "nav_application_count": application_count,
         # Sport-wide: a scorekeeper has the results desk before the first soccer league exists.

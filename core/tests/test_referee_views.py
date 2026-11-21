@@ -345,3 +345,23 @@ def test_without_the_capability_the_page_is_read_only(client_for, tour, referee,
     referee.refresh_from_db()
     referee.person.refresh_from_db()
     assert referee.person.first_name != "X"
+
+
+def test_an_inactive_referee_loses_results_entry_and_gets_it_back(host_client, tour):
+    """Ruling AU: the referee role (results desk) follows Active on the referee form."""
+    from core.roles import Cap
+    from core.scopes import can
+    from core.tests.factories import UserFactory
+
+    user = UserFactory()
+    referee = RefereeFactory(tournament=tour, person__user=user)
+    data = {"first_name": "Ada", "last_name": "Lovelace", "email": user.email}
+    url = _url("referee_detail", tour, pk=referee.pk)
+    host_client.post(url, {**data, "active": "on"})
+    assert can(user, tour, Cap.RESULTS_ENTER, sport="soccer")
+    host_client.post(url, data)
+    referee.refresh_from_db()
+    assert not referee.active
+    assert not can(user, tour, Cap.RESULTS_ENTER, sport="soccer")
+    host_client.post(url, {**data, "active": "on"})
+    assert can(user, tour, Cap.RESULTS_ENTER, sport="soccer")

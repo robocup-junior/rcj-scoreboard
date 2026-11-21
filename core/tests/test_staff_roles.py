@@ -9,7 +9,7 @@ from django.utils.html import escape
 
 from core.models import League, TournamentMembership
 from core.people import grantable_keys, take_role
-from core.roles import CAP_LABELS, ROLES, Cap
+from core.roles import CAP_LABELS, ROLES, TOURNAMENT_CAPS, Cap
 from core.scopes import can, leagues_for
 from core.tests.factories import (
     LeagueFactory,
@@ -21,6 +21,13 @@ from core.tests.factories import (
 from tests.helpers import give_permission, held_keys, make_scorer
 
 pytestmark = pytest.mark.django_db
+
+
+def test_no_role_holds_a_tournament_capability():
+    """Organizer-only gates (the Volunteer applications Settings tab, Join links) rest on this."""
+    assert TOURNAMENT_CAPS
+    for role in ROLES.values():
+        assert not role.caps & TOURNAMENT_CAPS, role.key
 
 
 def test_role_table_lists_every_capability_with_an_organizers_column(client, tournament):

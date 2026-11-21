@@ -515,7 +515,9 @@ def test_unchanged_referees_need_no_tick(host_client, tournament, league):
     response = _confirm(host_client, tournament, confirm_overwrite="on")
     assert "Import complete: 0 created, 1 overwritten, 1 unchanged." in _flash(response)
     assert [(e.content_type.model, e.object_repr) for e in _logged_since(before)] == [
-        ("referee", "Roth, Tim")
+        ("referee", "Roth, Tim"),
+        # Set inactive, Tim loses the referee role (Ruling AU).
+        ("roleassignment", "Roth, Tim -> Soccer: Referee"),
     ]
 
 

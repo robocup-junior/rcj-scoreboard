@@ -1,12 +1,15 @@
 """The Join links list and edit page, Ruling AT (auto-approve gives the referee role only when
 ticked) and the standalone / slot manager setting."""
 
+import re
+
 import pytest
 from django.urls import reverse
 
 from core.models import JoinLink, Tournament
 from core.models_people import Person
-from core.tests.factories import LeagueFactory, UserFactory
+from core.tests.factories import LeagueFactory, UserFactory, make_applicant
+from core.views.join import link_role_labels
 from soccer.models import Referee
 from tests.helpers import give_permission, link_keys, roles
 
@@ -252,3 +255,81 @@ class TestPeopleSource:
     def test_the_setting_is_on_the_settings_form(self, host_client, tournament):
         html = host_client.get(_url("edit", tournament)).content.decode()
         assert 'name="people_source"' in html and 'name="slot_manager_season"' in html
+
+
+class TestSlotManagerWaiting:
+    """Ruling AV: applications sent before the switch to the slot manager stay decidable."""
+
+    def test_waiting_applications_stay_decidable_until_none_waits(self, host_client, tournament):
+        applicant = make_applicant(tournament=tournament, referee=False, last_name="Byron")
+        _slot_manager(tournament)
+        applications = _url("applications", tournament)
+        dashboard = _url("dashboard", tournament)
+        assert f'href="{applications}"' in host_client.get(dashboard).content.decode()
+        page = host_client.get(applications)
+        assert b"Volunteers apply in the" not in page.content and b"Byron" in page.content
+        host_client.post(
+            _url("application_decide", tournament, pk=applicant.pk), {"decision": "approve"}
+        )
+        applicant.refresh_from_db()
+        assert applicant.status == Person.Status.APPROVED
+        assert b"Volunteers apply in the" in host_client.get(applications).content
+        aside = host_client.get(dashboard).content.decode()
+        assert f'href="{applications}"' not in aside
+        assert f'href="{_url("applications_settings", tournament)}"' in aside
+
+    def test_a_waiting_applicant_who_opens_a_link_joins_at_once(self, client, tournament):
+        user = UserFactory()
+        make_applicant(tournament=tournament, user=user, referee=False)
+        _slot_manager(tournament)
+        link = JoinLink.create_for(tournament, roles=roles(tournament, "soccer.inspector"))
+        client.force_login(user)
+        url = reverse("core:join_code", args=[link.code])
+        assert b'name="first_name"' in client.get(url).content
+        client.post(url, {"first_name": "Ada", "last_name": "Lovelace"})
+        person = tournament.people.get(user=user)
+        assert person.status == Person.Status.APPROVED
+        assert person.assignments.filter(role__permission="soccer.inspector").exists()
+
+    def test_a_referee_link_walk_in_referees_every_soccer_league(self, client, tournament):
+        soccer = LeagueFactory(tournament=tournament, league_type="soccer")
+        _slot_manager(tournament)
+        link = JoinLink.create_for(tournament, roles=roles(tournament, "soccer.scorekeeper"))
+        assert link.gives_referee
+        user = UserFactory()
+        client.force_login(user)
+        client.post(
+            reverse("core:join_code", args=[link.code]),
+            {"first_name": "Ada", "last_name": "Lovelace"},
+        )
+        referee = Referee.objects.get(person__user=user)
+        assert list(referee.league_eligibilities.values_list("league", flat=True)) == [soccer.pk]
+
+    def test_a_link_names_no_committee_role_when_it_approves_at_once(self, tournament):
+        _slot_manager(tournament)
+        link = JoinLink.create_for(
+            tournament, roles=roles(tournament, "soccer.committee", "soccer.inspector")
+        )
+        labels = link_role_labels(link)
+        assert len(labels) == 1 and "ommittee" not in labels[0]
+
+
+def test_past_tournaments_highlight_volunteer_applications_not_roles(host_client, tournament):
+    html = host_client.get(_url("past_event_create", tournament)).content.decode()
+    settings_url = _url("applications_settings", tournament)
+    roles_url = _url("roles", tournament)
+    assert re.search(rf'active"\s+href="{_url("applications", tournament)}"', html)
+    assert not re.search(rf'active"\s+href="{roles_url}"', html)
+    _slot_manager(tournament)
+    html = host_client.get(_url("past_event_create", tournament)).content.decode()
+    assert re.search(rf'active"\s+href="{settings_url}"', html)
+
+
+def test_deleting_a_link_goes_back_to_next(host_client, tournament):
+    link = JoinLink.create_for(tournament, roles=roles(tournament, "soccer.inspector"))
+    back = _url("dashboard", tournament)
+    response = host_client.post(
+        _url("join_link_action", tournament, pk=link.pk), {"action": "delete", "next": back}
+    )
+    assert response.url == back
+    assert not tournament.join_links.filter(pk=link.pk).exists()

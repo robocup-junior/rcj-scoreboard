@@ -57,10 +57,10 @@ def qr_svg(url, *, title) -> SafeString:
 
 
 def link_role_labels(link) -> list[str]:
-    """The labels of the roles ``link`` names, in role order. An auto-approve link never gives a
-    committee role (``approve_without_decider``), so it does not name one either."""
+    """The labels of the roles ``link`` names, in role order. A link that approves at once never
+    gives a committee role (``approve_without_decider``), so it does not name one either."""
     roles = link.roles.all()
-    if link.auto_approve:
+    if link.approves_at_once:
         roles = [role for role in roles if not is_committee(role)]
     return [role.label for role in in_role_order(roles)]
 
@@ -145,7 +145,9 @@ class JoinView(FormView):
             messages.info(request, f"You are already a referee in {self.tournament.name}.")
             return self._my_matches()
         pending = self.pending_request
-        if pending is not None:
+        # Nobody decides here once volunteers apply in the slot manager: a waiting applicant
+        # who opens a link joins through it at once (Ruling AV).
+        if pending is not None and not self.tournament.uses_slot_manager:
             return render(
                 request,
                 "join/requested.html",
@@ -432,7 +434,6 @@ class JoinLinkActionView(CapabilityRequiredMixin, View):
             messages.success(
                 request, f"Join link {label!r} deleted. People who joined keep their roles."
             )
-            return redirect("tournament:join_links", slug=tournament.slug)
         elif action == "disable" and link.active:
             link.active = False
             link.save(update_fields=["active"])

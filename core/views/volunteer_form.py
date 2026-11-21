@@ -290,7 +290,13 @@ def approve_without_decider(
     if person.wishes_changed_at != waiting:
         person.wishes_changed_at = waiting
         person.save(update_fields=["wishes_changed_at"])
-    given = make_referee(person, can, wanted, by=link.created_by, actor=user) if referee else []
+    # A referee link's form requires a league whenever it asks: none means it did not ask
+    # (a slot manager walk-in), so every soccer league, as on approval.
+    given = (
+        make_referee(person, can or None, wanted if can else None, by=link.created_by, actor=user)
+        if referee
+        else []
+    )
     grant_default_roles(
         request,
         person,

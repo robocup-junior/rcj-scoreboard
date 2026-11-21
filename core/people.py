@@ -497,11 +497,13 @@ def take_role(person, role: Role) -> bool:
 
 
 def give_referee_role(referee, *, by) -> list[Role]:
-    """An active referee written by the referee form or import holds the tournament's referee
-    role: ``[role]`` when it was newly given (for the caller's one mail), else ``[]``."""
-    if not referee.active:
-        return []
+    """A referee written by the referee form or import holds the tournament's referee role
+    while active and loses it while inactive (Ruling AU): ``[role]`` when it was newly given
+    (for the caller's one mail), else ``[]``."""
     role = referee_role(referee.tournament)
+    if not referee.active:
+        take_role(referee.person, role)
+        return []
     return [role] if give_role(referee.person, role, by=by)[1] else []
 
 

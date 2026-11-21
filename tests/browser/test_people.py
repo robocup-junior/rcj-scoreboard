@@ -241,7 +241,8 @@ def test_slot_manager_setting_hides_applications_and_the_form_shows_the_notice(
         page.get_by_label("Slot manager", exact=True).check()
     page.get_by_role("button", name="Save", exact=True).click()
     page.goto(_url("dashboard", tournament))
-    expect(applications).to_have_count(0)
+    # Nothing waits: the organizer's link leads to the Settings tab (past tournaments).
+    expect(applications).to_have_attribute("href", _url("applications_settings", tournament))
 
     _sign_in(context, live_server, UserFactory())
     page.goto(_url("volunteer_form", tournament))

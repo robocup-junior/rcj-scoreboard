@@ -29,22 +29,23 @@
   {% if not tournament.is_archived %}{% card_actions %}<a class="btn btn-sm btn-primary" href="{% url 'tournament:join_link_new' slug=tournament.slug %}">Add join link</a>{% endcard_actions %}{% endif %}
   <p class="card-intro">Each link has its own QR code and roles. Whoever opens a link signs in and joins; a link with auto-approve on adds them at once, any other waits for approval.</p>
   {% if join_panel.join_links %}
-    <table class="table table-sm table-borderless mb-0 align-middle" data-join-link-list>
-      <thead><tr><th>Label</th><th>Roles</th><th>Auto-approve</th><th>Status</th><th>QR code</th><th class="text-end">Actions</th></tr></thead>
+    <table class="table table-sm table-borderless mb-0 align-middle stack" data-join-link-list>
+      <thead><tr><th scope="col">Label</th><th scope="col">Roles</th><th scope="col">Auto-approve</th><th scope="col">Status</th><th scope="col">QR code</th><th scope="col" class="text-end">Actions</th></tr></thead>
       <tbody>
         {% for entry in join_panel.join_links %}
           <tr>
-            <td><strong>{{ entry.link.label }}</strong></td>
-            <td>{% if entry.roles %}{{ entry.roles|join:", " }}{% else %}<span class="text-danger">No roles</span>{% endif %}</td>
-            <td>{% if entry.link.approves_at_once %}<span class="pill warn">on</span>{% else %}<span class="pill mute">off</span>{% endif %}</td>
-            <td>{% if entry.link.active %}<span class="pill ok">active</span>{% else %}<span class="pill mute">off</span>{% endif %}</td>
-            <td>{% if entry.link.active %}<span class="join-qr-mini">{{ entry.qr_svg }}</span>{% else %}<span class="muted">&ndash;</span>{% endif %}</td>
-            <td class="text-end">
+            <td data-label="Label"><strong>{{ entry.link.label }}</strong></td>
+            <td data-label="Roles">{% if entry.roles %}{{ entry.roles|join:", " }}{% else %}<span class="text-danger">No roles</span>{% endif %}</td>
+            <td data-label="Auto-approve">{% if entry.link.approves_at_once %}<span class="pill warn">on</span>{% else %}<span class="pill mute">off</span>{% endif %}</td>
+            <td data-label="Status">{% if entry.link.active %}<span class="pill ok">active</span>{% else %}<span class="pill mute">off</span>{% endif %}</td>
+            <td data-label="QR code">{% if entry.link.active %}<span class="join-qr-mini">{{ entry.qr_svg }}</span>{% else %}<span class="muted">&ndash;</span>{% endif %}</td>
+            <td class="text-end stack-actions" data-label="">
               <div class="d-inline-flex gap-2">
                 <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:join_link_edit' slug=tournament.slug pk=entry.link.pk %}">Edit</a>
                 {% if not tournament.is_archived %}
                   <form method="post" action="{% url 'tournament:join_link_action' slug=tournament.slug pk=entry.link.pk %}" data-confirm-label="Delete the join link" data-confirm-danger data-confirm="Delete {{ entry.link.label }}? Its link and QR code stop working for good. People who already joined keep their roles.">
                     {% csrf_token %}
+                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
                     <button type="submit" name="action" value="delete" class="btn btn-sm btn-outline-danger">Delete</button>
                   </form>
                 {% endif %}
