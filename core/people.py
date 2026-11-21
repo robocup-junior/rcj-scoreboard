@@ -611,6 +611,22 @@ def role_options(tournament) -> list[RoleOption]:
     ]
 
 
+def sport_options(tournament, sport: str) -> list[RoleOption]:
+    """The roles of one sport's people: that sport's and the general ones (those without a
+    sport); for the whole tournament (``sport=""``) every role."""
+    options = role_options(tournament)
+    return [option for option in options if option.league_type in ("", sport)] if sport else options
+
+
+def editable_options(tournament, sport: str, *, organizer: bool) -> list[RoleOption]:
+    """The roles a People page of ``sport`` shows and sets: an organizer every one of them, a
+    sport's committee all but the committee roles (:func:`assignable_roles` has the last word)."""
+    options = sport_options(tournament, sport)
+    if organizer:
+        return options
+    return [option for option in options if not (option.builtin and ROLES[option.token].committee)]
+
+
 def group_options(options, leagues) -> list[RoleGroup]:
     """Options grouped: built-in roles, general roles, then each league that has roles.
 

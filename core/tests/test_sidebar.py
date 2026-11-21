@@ -446,3 +446,13 @@ def test_roles_link_only_for_organizers(client, host_client, tournament):
     aside = sidebar_html(client, dashboard(tournament))
     assert "<span>People</span>" in aside
     assert f'href="{roles}"' not in aside
+
+
+def test_a_committee_gets_everyone_but_not_join_links(client, tournament):
+    links = _people_links(tournament)
+    client.force_login(_committee(tournament))
+    aside = sidebar_html(client, dashboard(tournament))
+    assert re.search(rf'href="{links["Everyone"]}"><span>Everyone</span>', aside)
+    assert f'href="{links["Join links"]}"' not in aside
+    # The Join links item and its page share one gate.
+    assert client.get(links["Join links"]).status_code == 403

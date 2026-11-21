@@ -12,7 +12,7 @@ from django import forms
 from django.contrib.auth import get_user_model
 
 from core.audit import created_changes, log_bulk
-from core.default_roles import default_keys_given_by
+from core.default_roles import default_keys_given_by, may_move_account
 from core.forms.team import PinnedParentUniqueMixin
 from core.models import League, Person, Role, VolunteerEvent
 from core.models_people import next_external_id
@@ -22,9 +22,10 @@ from core.people import (
     assign_roles,
     assigned_tokens,
     builtin_role_names,
+    editable_options,
     group_options,
     league_label,
-    role_options,
+    may_edit_roles,
     set_account,
 )
 from core.roles import ROLES
@@ -52,12 +53,13 @@ SPORT_HELP = (
 
 
 class VolunteerRoleForm(_TournamentPinnedForm):
-    """Edit one role without a permission. New roles go through :class:`VolunteerRoleCreateForm`.
+    """Edit one role. New roles go through :class:`VolunteerRoleCreateForm`.
 
     A custom role that means one of the staff roles can be replaced by it
     (``merge_into``): its holders get the staff role and this role is deleted, applied
-    by the view through ``core.people.merge_into_builtin``. The referee role is built in:
-    it keeps its sport and league, only its name and position change.
+    by the view through ``core.people.merge_into_builtin``. A built-in role (one carrying a
+    permission, or the referee role) only gets a new name or position: what it carries
+    (``permission``, ``is_referee``), its sport and league stay. Organizers only.
     """
 
     merge_into = forms.ChoiceField(
@@ -77,7 +79,7 @@ class VolunteerRoleForm(_TournamentPinnedForm):
 
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, tournament=tournament, **kwargs)
-        if self.instance.is_referee:
+        if self.instance.is_referee or self.instance.permission:
             for name in ("league", "sport", "merge_into"):
                 del self.fields[name]
             return
@@ -97,8 +99,9 @@ class VolunteerRoleForm(_TournamentPinnedForm):
             cleaned["sport"] = cleaned["league"].league_type  # a league role takes its sport
         # Replacing it deletes the name, so only a kept name must not pose as a built-in.
         if "name" in cleaned and not cleaned.get("merge_into"):
+            check = _builtin_name if self.instance.permission else _custom_name
             try:
-                _custom_name(cleaned["name"], self.instance.tournament, exclude=self.instance.pk)
+                check(cleaned["name"], self.instance.tournament, exclude=self.instance.pk)
             except forms.ValidationError as exc:
                 self.add_error("name", exc)
         return cleaned
@@ -113,6 +116,20 @@ def _custom_name(name: str, tournament, *, exclude=None) -> str:
             f"{builtin.label if builtin else name.strip()!r} is a built-in role, which every "
             "tournament already has: assign that one, so it has its effect."
         )
+    return name
+
+
+def _builtin_name(name: str, tournament, *, exclude) -> str:
+    """A built-in role (``exclude``: its pk) may be renamed, but never to the name of another
+    built-in role, which would make two look the same."""
+    own = Role.objects.get(pk=exclude)
+    preset = ROLES[own.permission]
+    taken = builtin_role_names(tournament, exclude=exclude) - {
+        preset.label.lower(),
+        preset.display_label.lower(),
+    }
+    if name.strip().lower() in taken:
+        raise forms.ValidationError(f"{name.strip()!r} is the name of another built-in role.")
     return name
 
 
@@ -247,11 +264,17 @@ class VolunteerForm(_TournamentPinnedForm):
             "preferences": forms.Textarea(attrs={"rows": 3}),
         }
 
-    def __init__(self, *args, tournament, actor=None, **kwargs):
+    def __init__(self, *args, tournament, actor=None, sport="", **kwargs):
         super().__init__(*args, tournament=tournament, **kwargs)
+        self.actor = actor
+        # An organizer (or no actor: scripts, tests) sets everything. Anyone else (a sport's
+        # committee adding a person) offers only the roles it may give, never sees the notes,
+        # and adds the person to its ``sport``.
+        self.organizer = actor is None or may_edit_roles(actor, tournament)
+        self.sport = "" if self.organizer else sport
         self.leagues = list(tournament.leagues.all())
         # Evaluated once: the form reads each option's role by its token.
-        self.options = role_options(tournament)
+        self.options = editable_options(tournament, self.sport, organizer=self.organizer)
         self.fields["experience"].queryset = tournament.volunteer_events.all()
         # One searchable pick list, grouped: built-in roles, general roles, then each league's.
         self.fields["assigned_roles"].choices = [
@@ -260,6 +283,10 @@ class VolunteerForm(_TournamentPinnedForm):
         ]
         self.fields["disciplines"].choices = list(League.Type.ordered_choices())
         self.fields["disciplines"].initial = self.instance.discipline_list
+        if not self.organizer:
+            del self.fields["notes"]
+            if self.sport:
+                del self.fields["disciplines"]
         self._shown = set()
         self._unlink = False
 
@@ -307,7 +334,27 @@ class VolunteerForm(_TournamentPinnedForm):
 
         ``preferences`` and ``disciplines`` sit under their own heading instead.
         """
-        return [self[name] for name in self._meta.fields if name != "preferences"]
+        return [
+            self[name]
+            for name in self._meta.fields
+            if name != "preferences" and name in self.fields
+        ]
+
+    def clean_email(self):
+        """A new e-mail moves the person's sign-in to another account: only for whoever could
+        give every role they hold (``core.default_roles.may_move_account``, Ruling AA)."""
+        email = self.cleaned_data.get("email") or ""
+        if (
+            self.instance.pk is not None
+            and self.actor is not None
+            and email.strip().lower() != (self.instance.email or "").lower()
+            and not may_move_account(self.actor, self.instance)
+        ):
+            raise forms.ValidationError(
+                "This person holds roles you cannot give, so only an organizer can change "
+                "their sign-in email."
+            )
+        return email
 
     def _taken(self, **lookup) -> bool:
         """Another volunteer in this tournament already holds ``lookup``."""
@@ -366,7 +413,10 @@ class VolunteerForm(_TournamentPinnedForm):
     def save(self, commit=True):
         # Unlinking waits for sync_related: the staff roles shown are revoked from the
         # account still linked, which needs the link to exist until then.
-        self.instance.set_disciplines(self.cleaned_data.get("disciplines") or [])
+        disciplines = (
+            self.cleaned_data.get("disciplines") if "disciplines" in self.fields else [self.sport]
+        )
+        self.instance.set_disciplines(disciplines or [])
         self._unlink = not self.cleaned_data.get("link_account")
         account = None
         if not self._unlink and self.instance.user_id is None:

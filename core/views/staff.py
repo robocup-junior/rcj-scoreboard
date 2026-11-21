@@ -1,244 +1,42 @@
-"""Users & roles: hosts and committee members hand out the hardcoded staff roles.
+"""The People area's Join links page (organizers) and, until the Volunteer applications page
+replaces it, the list of people waiting for approval.
 
-Hosts (and site/region admins) grant any role, including tournament host; a committee
-member grants the non-committee roles of their own sport. A role is held by assigning the
-tournament's role carrying that permission set to the person (``core.people``). The reviewer
-role is mirrored to ``documents.Reviewer`` because review assignments hang off that row.
-Grants go through ``core.people.assign_role`` and ``unassign_role``, the one gated path, so the
-volunteer pages show the same assignments.
+Who holds which role is the Everyone page (``core.views.people``); what each role may do is the
+Roles page.
 """
 
-import logging
-from functools import cached_property
-
 from django.contrib import messages
-from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.http import Http404, HttpResponseBadRequest, JsonResponse
-from django.shortcuts import get_object_or_404, redirect
+from django.shortcuts import redirect
 from django.views.generic import TemplateView, View
 
 from core.archive import TournamentArchived, lock_tournament
-from core.default_roles import assignable_keys, default_keys_given_by
-from core.ids import parse_pk
+from core.default_roles import assignable_keys
 from core.join_links import ensure_default_join_links
 from core.mixins import CapabilityRequiredMixin, archived_response
-from core.models import (
-    RegionAdmin,
-    TodoDismissal,
-    TournamentMembership,
-)
+from core.models import TodoDismissal
 from core.models_people import Person, share_leagues
 from core.nav import safe_next_url
-from core.people import (
-    assign_role,
-    grantable_keys,
-    held_permissions,
-    notify_grant,
-    permission_role,
-    person_for,
-    unassign_role,
-)
-from core.roles import CAP_LABELS, REVIEWER_ROLES, ROLES, SPORTS_ORDERED, Cap, Role
-from core.views.auth import _get_or_create_user
+from core.roles import Cap
 from core.views.join import join_links, link_role_ticks
 from core.views.volunteer_request import volunteer_link
 from core.volunteer_requests import SENTENCES, _role_names, add_role_ticks, join_summary
-from core.widgets import PickGroup
-
-HOST_OPTION = "host"
-
-logger = logging.getLogger(__name__)
 
 
-def _known_accounts(tournament) -> list:
-    """Accounts that already work in this tournament or another of its region.
+class JoinLinksView(CapabilityRequiredMixin, TemplateView):
+    """How people join (organizers): the join links, the volunteer request link and who
+    approves. The wizard's People step is this page. The sidebar's Join links item has the
+    same gate (``core.context_processors.people_links``)."""
 
-    Suggestions for the grant form; not every user on the site, so committee members
-    don't get a directory of everyone's email.
-    """
-    from django.contrib.auth import get_user_model
-    from django.db.models import Q
-
-    from documents.models import Reviewer
-    from soccer.models import Referee
-
-    in_scope = Q(tournament=tournament)
-    person_scope = Q(person__tournament=tournament)
-    reviewer_scope = Q(league__tournament=tournament)
-    if tournament.region:
-        in_scope |= Q(tournament__region=tournament.region)
-        person_scope |= Q(person__tournament__region=tournament.region)
-        reviewer_scope |= Q(league__tournament__region=tournament.region)
-    ids = (
-        set(TournamentMembership.objects.filter(in_scope).values_list("user", flat=True))
-        | set(
-            held_permissions(person_scope, person__user__isnull=False).values_list(
-                "person__user", flat=True
-            )
-        )
-        | set(Reviewer.objects.filter(reviewer_scope).values_list("user", flat=True))
-        | set(
-            Referee.objects.filter(in_scope, person__user__isnull=False).values_list(
-                "person__user", flat=True
-            )
-        )
-        | set(RegionAdmin.objects.filter(region=tournament.region).values_list("user", flat=True))
-    )
-    return list(
-        get_user_model()
-        .objects.filter(pk__in=ids, is_active=True)
-        .order_by("email")
-        .only("email", "first_name", "last_name")
-    )
-
-
-def _join(labels: list[str]) -> str:
-    if len(labels) > 1:
-        return ", ".join(labels[:-1]) + " and " + labels[-1]
-    return labels[0] if labels else ""
-
-
-class StaffRolesView(CapabilityRequiredMixin, TemplateView):
-    template_name = "staff/roles.html"
-    required_caps = Cap.STAFF_GRANT
-
-    @cached_property
-    def grantable(self) -> dict[str, Role]:
-        """The roles the caller may grant and revoke, by key."""
-        keys = grantable_keys(self.request.user, self.tournament)
-        return {key: role for key, role in ROLES.items() if key in keys}
+    template_name = "people/join_links.html"
+    required_caps = Cap.TOURNAMENT_SETTINGS
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        tournament = self.tournament
-        is_host = Cap.TOURNAMENT_HOSTS_MANAGE in self.staff.caps()
-
-        grant_rows = []
-        grants = held_permissions(
-            person__tournament=tournament, person__user__isnull=False
-        ).select_related("person__user", "role", "granted_by")
-        for grant in grants.order_by("role__permission", "person__user__email"):
-            role = ROLES.get(grant.role.permission)
-            if role is None:
-                continue
-            grant_rows.append(
-                {
-                    "kind": "grant",
-                    "pk": grant.pk,
-                    "user": grant.person.user,
-                    "role": role,
-                    "league": None,
-                    "granted_by": grant.granted_by,
-                    "can_revoke": role.key in self.grantable,
-                }
-            )
-        grant_rows.sort(key=lambda r: (r["role"].sport, not r["role"].committee, r["role"].label))
-
-        memberships = (
-            TournamentMembership.objects.filter(tournament=tournament)
-            .select_related("user")
-            .order_by("user__email")
-        )
-        inherited = RegionAdmin.objects.filter(region=tournament.region).select_related("user")
-
-        option_groups = []
-        if is_host:
-            option_groups.append(("Tournament", [(HOST_OPTION, "Organizer — whole tournament")]))
-        for sport in SPORTS_ORDERED:
-            roles = [r for r in self.grantable.values() if r.sport == sport]
-            if roles:
-                option_groups.append((sport.label, [(r.key, r.display_label) for r in roles]))
-
-        role_groups = [
-            {"sport": sport.label, "roles": [r for r in ROLES.values() if r.sport == sport]}
-            for sport in SPORTS_ORDERED
-        ]
-        # One table: a row per person, a column per role (the old list is this table).
-        people_rows = []
-        held: dict[int, dict] = {}
-        for grant in grants.order_by("person__user__email"):
-            key = grant.role.permission
-            if key in ROLES:
-                entry = held.setdefault(
-                    grant.person.user_id, {"user": grant.person.user, "roles": set(), "by": {}}
-                )
-                entry["roles"].add(key)
-                entry["by"][key] = grant.granted_by
-        role_columns = [role for group in role_groups for role in group["roles"]]
-        from documents.coverage import counting_reviews, no_longer_count
-
-        reviewer_sports = {key: sport for sport, key in REVIEWER_ROLES.items()}
-        for entry in held.values():
-            entry["cells"] = [
-                {
-                    "role": role,
-                    "checked": role.key in entry["roles"],
-                    "disabled": role.key not in self.grantable,
-                    "granted_by": entry["by"].get(role.key),
-                    # Revoking a reviewer role drops every review they submitted in the sport.
-                    "drop_warning": no_longer_count(
-                        counting_reviews(entry["user"], tournament, reviewer_sports[role.key])
-                    )
-                    if role.key in reviewer_sports and role.key in entry["roles"]
-                    else "",
-                }
-                for role in role_columns
-            ]
-            entry["sports"] = sorted({ROLES[k].sport.value for k in entry["roles"]})
-            people_rows.append(entry)
-        defaults = set(default_keys_given_by(tournament, self.request.user))
-        # Only the roles the caller may give get a box; the others stay blank, so the columns
-        # still line up with the table above.
-        invite_cells = [
-            {
-                "role": role,
-                "offered": role.key in self.grantable,
-                "checked": role.key in self.grantable and role.key in defaults,
-            }
-            for role in role_columns
-        ]
-        known_accounts = _known_accounts(tournament)
-        ctx.update(
-            {
-                "known_accounts": known_accounts,
-                "known_emails": {account.email for account in known_accounts},
-                "is_host": is_host,
-                "memberships": memberships,
-                "inherited_admins": inherited,
-                "grant_rows": grant_rows,
-                "option_groups": option_groups,
-                "default_keys": defaults,
-                "filter_roles": sorted({row["role"].label for row in grant_rows}),
-                "capability_rows": [
-                    {
-                        "label": CAP_LABELS[cap],
-                        "cells": [
-                            cap in role.caps for group in role_groups for role in group["roles"]
-                        ],
-                    }
-                    for cap in Cap
-                ],
-                "email": kwargs.get("email", ""),
-                "join_panel": self._join_panel()
-                if Cap.TOURNAMENT_SETTINGS in self.staff.caps()
-                else None,
-                "volunteer_requests": self._waiting_requests(),
-                "people_rows": people_rows,
-                "invite_cells": invite_cells,
-                "sport_pick": [(sport.value, sport.label) for sport in SPORTS_ORDERED],
-                "role_pick": [
-                    (PickGroup(group["sport"]), [(r.key, r.label) for r in group["roles"]])
-                    for group in role_groups
-                ],
-                "role_groups": role_groups,
-            }
-        )
+        ctx["join_panel"] = self._join_panel()
         return ctx
 
     def _join_panel(self) -> dict:
-        """How people join (hosts only): the join links, the volunteer request link
-        and who approves. The wizard's "Participants" step is this page."""
         tournament = self.tournament
         # First visit: one link per discipline (P-V1). Idempotent by label.
         if not tournament.is_archived:
@@ -282,10 +80,18 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
             "pending_requests": tournament.people.filter(status=Person.Status.APPLIED).count(),
         }
 
-    def _waiting_requests(self):
-        """People who applied and wait for a decision (VA-02): decided here, with a count in the
-        sidebar. Roles they would get are ticked from the join link they came by."""
-        return add_role_ticks(
+
+class ApplicationsView(CapabilityRequiredMixin, TemplateView):
+    """People who applied and wait for a decision (VA-02), with a count in the sidebar. The
+    roles they would get are ticked from the join link they came by. The Volunteer applications
+    page and its three tabs replace this list."""
+
+    template_name = "staff/applications.html"
+    required_caps = Cap.STAFF_GRANT
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["volunteer_requests"] = add_role_ticks(
             self.request.user,
             self.tournament,
             self.staff,
@@ -296,174 +102,11 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                 self.tournament,
             ),
         )
-
-    # -- writes ---------------------------------------------------------
-
-    def post(self, request, *args, **kwargs):
-        action = request.POST.get("action")
-        if action == "grant":
-            return self._grant(request)
-        if action == "revoke":
-            return self._revoke(request)
-        if action == "set_roles":
-            return self._set_roles(request)
-        return redirect(self.url("tournament:people_accounts"))
-
-    def _grant(self, request):
-        tournament = self.tournament
-        # A typed email wins over the account list (both are sent when JavaScript is off).
-        account = request.POST.get("account", "")
-        if account == "other":
-            account = ""
-        email = (request.POST.get("email") or account).strip().lower()
-        # The role checkboxes; the older single "assignment" select still works.
-        choices = request.POST.getlist("roles") or [request.POST.get("assignment", "")]
-        make_host = HOST_OPTION in choices
-        role_keys = sorted({c for c in choices if c != HOST_OPTION})
-
-        # Authorise and validate everything before an account is created for the email.
-        if make_host and Cap.TOURNAMENT_HOSTS_MANAGE not in self.staff.caps():
-            raise PermissionDenied("Only organizers can add organizers.")
-        if (not make_host and not role_keys) or any(k not in ROLES for k in role_keys):
-            messages.error(request, "Pick a role.")
-            return self.render_to_response(self.get_context_data(email=email), status=400)
-        if any(k not in self.grantable for k in role_keys):
-            raise PermissionDenied("You cannot grant this role.")
-
-        with transaction.atomic():
-            person = _get_or_create_user(email) if email else None
-            if person is None:
-                messages.error(request, "Enter a valid email address.")
-                return self.render_to_response(self.get_context_data(email=email), status=400)
-            # Inactive accounts hold no rights (core.scopes); a grant would only wake on reactivation.
-            if not person.is_active:
-                messages.error(request, f"{person.email} is deactivated. Pick an active account.")
-                return self.render_to_response(self.get_context_data(email=email), status=400)
-            labels = []
-            if make_host:
-                _, created = TournamentMembership.objects.update_or_create(
-                    user=person,
-                    tournament=tournament,
-                    defaults={"role": TournamentMembership.Role.HOST},
-                )
-                if created:
-                    labels.append("an organizer")
-            holder = person_for(person, tournament, by=request.user) if role_keys else None
-            for key in role_keys:
-                if assign_role(holder, permission_role(tournament, key), by=request.user):
-                    labels.append(ROLES[key].label)
-        if make_host:
-            messages.success(request, f"{person.email} is now an organizer.")
-        if labels:
-            # Newly granted roles only: with Host new and every other role already held, the
-            # list is empty and only "is now a host" is said.
-            roles = [ROLES[k].label for k in role_keys if ROLES[k].label in labels]
-            if roles:
-                messages.success(request, f"{person.email} is now {_join(roles)}.")
-            notify_grant(request, person, tournament, labels)
-        elif not make_host:
-            names = _join([ROLES[k].label for k in role_keys])
-            messages.info(request, f"{person.email} already is {names}.")
-        return redirect(self.url("tournament:people_accounts"))
-
-    def _revoke(self, request):
-        tournament = self.tournament
-        kind = request.POST.get("kind")
-        pk = parse_pk(request.POST.get("pk"))
-        if kind not in ("grant", "membership"):
-            return HttpResponseBadRequest("Unknown kind of permission.")
-        if pk is None:
-            raise Http404
-        if kind == "grant":
-            grant = get_object_or_404(
-                held_permissions(person__tournament=tournament).select_related("person", "role"),
-                pk=pk,
-            )
-            unassign_role(grant.person, grant.role, by=request.user)
-        else:
-            membership = get_object_or_404(TournamentMembership, pk=pk, tournament=tournament)
-            if Cap.TOURNAMENT_HOSTS_MANAGE not in self.staff.caps():
-                raise PermissionDenied("Only organizers can remove organizers.")
-            if membership.user_id == request.user.pk:
-                messages.error(request, "You cannot remove your own organizer permissions.")
-                return redirect(self.url("tournament:people_accounts"))
-            membership.delete()
-        messages.success(request, "Permissions removed.")
-        return redirect(self.url("tournament:people_accounts"))
-
-    def _set_roles(self, request):
-        """Advanced view: replace one person's staff roles with the checked set.
-
-        The table autosaves (``static/js/staff_roles.js``): every change posts the row and
-        wants JSON back. Without JS the row's Save button posts and gets a redirect.
-        """
-        tournament = self.tournament
-        user_id = parse_pk(request.POST.get("user"))
-        held = {}
-        if user_id is not None:
-            held = {
-                g.role.permission: g
-                for g in held_permissions(
-                    person__tournament=tournament, person__user_id=user_id
-                ).select_related("person__user", "role")
-                if g.role.permission in ROLES
-            }
-        if not held:
-            return self._roles_saved(
-                request, "This person holds no role here any more. Reload the page.", status=404
-            )
-        person = next(iter(held.values())).person.user
-        wanted = {key for key in request.POST.getlist("roles") if key in ROLES}
-        added = wanted - held.keys()
-        removed = held.keys() - wanted
-        if any(key not in self.grantable for key in added | removed):
-            return self._roles_saved(request, "You cannot change one of these roles.", status=403)
-        # Same rule as _grant; removing a deactivated person's roles stays allowed.
-        if added and not person.is_active:
-            return self._roles_saved(
-                request, f"{person.email} is deactivated. Roles can only be removed.", status=400
-            )
-
-        newly_granted = []
-        holder = next(iter(held.values())).person
-        with transaction.atomic():
-            for key in sorted(added):
-                if assign_role(holder, permission_role(tournament, key), by=request.user):
-                    newly_granted.append(key)
-            for key in sorted(removed):
-                unassign_role(held[key].person, held[key].role, by=request.user)
-        if newly_granted:
-            notify_grant(request, person, tournament, [ROLES[k].label for k in newly_granted])
-        if not wanted:
-            message = f"{person.email} holds no roles here any more."
-        elif added or removed:
-            message = f"Roles updated for {person.email}."
-        else:
-            message = ""
-        return self._roles_saved(request, message, gone=not wanted)
-
-    def _roles_saved(self, request, message: str, *, status: int = 200, gone: bool = False):
-        """Answer a ``set_roles`` POST: JSON for the autosave, else the no-JS redirect.
-
-        ``gone``: the person lost their last role, so the table drops their row.
-        """
-        if request.headers.get("X-Requested-With") == "fetch":
-            return JsonResponse(
-                {"ok": status == 200, "message": message, "gone": gone}, status=status
-            )
-        if status == 404:
-            raise Http404
-        if status == 403:
-            raise PermissionDenied(message)
-        if status != 200:
-            messages.error(request, message)
-        elif message:
-            messages.success(request, message)
-        return redirect(self.url("tournament:people_accounts"))
+        return ctx
 
 
 class JoinSettingsView(CapabilityRequiredMixin, View):
-    """POST of the "How people join" panel on Users & roles: who sees the referee join link,
+    """POST of the "How people join" panel on Join links: who sees the referee join link,
     whether volunteer requests are taken, and whether volunteers may decide them. The four
     boxes are always sent together (``panel=join``), so an unticked box means off."""
 

@@ -23,7 +23,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from core.tests.volunteer_import_helpers import post_confirm
-from core.views.volunteer import _session_key_for
+from core.views.people import _session_key_for
 from tests.helpers import give_permission, held_keys, permission_assignments
 
 pytestmark = pytest.mark.django_db
@@ -79,7 +79,7 @@ def _held(tournament, email):
 
 def _listed_tokens(client, tournament, volunteer):
     response = client.get(_url("people", tournament))
-    return next(v for v in response.context["volunteers"] if v.pk == volunteer.pk).assigned_tokens
+    return next(v for v in response.context["people"] if v.pk == volunteer.pk).assigned_tokens
 
 
 def _upload(*rows: dict):

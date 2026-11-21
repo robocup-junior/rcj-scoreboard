@@ -531,7 +531,7 @@ class TestJoinThroughALink:
         )
         host = client_for("host")
         html = host.get(
-            reverse("tournament:people_accounts", kwargs={"slug": tournament.slug})
+            reverse("tournament:applications", kwargs={"slug": tournament.slug})
         ).content.decode()
         assert "via Helpers Saturday" in html
         import re

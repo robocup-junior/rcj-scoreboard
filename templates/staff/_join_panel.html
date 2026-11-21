@@ -3,7 +3,7 @@
 <section class="card mb-4" aria-labelledby="join-panel-title" data-join-panel>
   <div class="card-body">
     <h3 class="h6" id="join-panel-title">How people join</h3>
-    <p class="text-muted">Pick how people get into this tournament. Adding people right away is optional: use the form below, or let them join.</p>
+    <p class="text-muted">Pick how people get into this tournament. Adding people right away is optional: <a href="{% url 'tournament:person_create' slug=tournament.slug %}">add a person</a>, or let them join.</p>
     <div class="row g-3">
       <div class="col-12">
         <h4 class="h6">Join links <span class="muted">&middot; {{ join_panel.join_links|length }}</span></h4>
@@ -52,7 +52,7 @@
       <ol class="small mb-0" data-join-lines>{% for line in join_panel.summary.lines %}<li>{{ line }}</li>{% endfor %}</ol>
       {{ join_panel.join_model|json_script:"join-model" }}
     </div>
-    <p class="form-text mt-3 mb-0">What each role may do is the table at the bottom of this page; who holds which role is the Staff roles table.</p>
+    <p class="form-text mt-3 mb-0">What each role may do is on <a href="{% url 'tournament:roles' slug=tournament.slug %}">Roles</a>; who holds which role is on <a href="{% url 'tournament:people' slug=tournament.slug %}">Everyone</a>.</p>
   </div>
 </section>
 <script src="{% static 'js/join_link.js' %}" defer></script>

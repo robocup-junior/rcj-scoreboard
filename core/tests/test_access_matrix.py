@@ -368,11 +368,17 @@ CAPABILITIES = {
     "tournament:referee_conflict_reason": CapabilityRule(
         Cap.TOURNAMENT_REFEREE_CONFLICT_REASONS, SOCCER
     ),
-    "tournament:people_accounts": CapabilityRule(Cap.STAFF_GRANT, None),
     "tournament:applications": CapabilityRule(Cap.STAFF_GRANT, None),
     "tournament:applications_approved": CapabilityRule(Cap.STAFF_GRANT, None),
     "tournament:applications_declined": CapabilityRule(Cap.STAFF_GRANT, None),
-    "tournament:join_links": CapabilityRule(Cap.STAFF_GRANT, None),
+    "tournament:join_links": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    # Everyone: a sport's committee sees and adds its own sport's people; adding and removing
+    # organizers is the POST.
+    "tournament:people": CapabilityRule(
+        Cap.VOLUNTEERS_MANAGE, None, post=Cap.TOURNAMENT_HOSTS_MANAGE
+    ),
+    "tournament:person_create": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
+    "tournament:people_inline_assign": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
     "tournament:activity": CapabilityRule(Cap.TOURNAMENT_ACTIVITY_VIEW, None),
     "tournament:activity_csv": CapabilityRule(Cap.TOURNAMENT_ACTIVITY_VIEW, None),
     "tournament:mail_compose": CapabilityRule(Cap.MAIL_SEND, None),
@@ -392,14 +398,11 @@ CAPABILITIES = {
     **{
         f"tournament:{name}": CapabilityRule(Cap.TOURNAMENT_VOLUNTEERS_MANAGE, None)
         for name in (
-            "people",
-            "person_create",
             "person_edit",
             "person_delete",
             "people_import",
             "people_import_confirm",
             "people_import_template",
-            "people_inline_assign",
             "roles",
             "role_create",
             "role_edit",

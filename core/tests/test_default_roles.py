@@ -337,37 +337,41 @@ def test_import_keeps_default_role_choices_alongside_a_file_role(
         assert (role.label in mail.outbox[0].body) == (key in expected)
 
 
-# -- Users & roles ---------------------------------------------------------------
+# -- Add person (Everyone) -----------------------------------------------------------
 
 
-def test_staff_panel_pre_ticks_the_defaults_but_not_host(host_client, tournament):
-    html = host_client.get(_url("people_accounts", tournament)).content.decode()
-    boxes = [line for line in html.splitlines() if 'name="roles"' in line]
-    assert len(boxes) == len(ROLES) + 1  # every role and the host option
-    ticked = [line for line in boxes if "checked" in line]
-    assert len(ticked) == len(ROLES)
-    assert not any('value="host"' in line for line in ticked)
+def _offered(form) -> set[str]:
+    """The permission keys the Add person form's role list offers."""
+    choices = form.fields["assigned_roles"].choices
+    return {value for _group, options in choices for value, _ in options if value in ROLES}
 
 
-def test_committee_staff_panel_only_offers_and_ticks_roles_it_can_grant(
+def test_add_person_pre_ticks_the_defaults_and_never_offers_host(host_client, tournament):
+    form = host_client.get(_url("person_create", tournament)).context["form"]
+    assert _offered(form) == ALL
+    assert set(form.fields["assigned_roles"].initial) == ALL
+    assert form.fields["link_account"].initial is True
+
+
+def test_committee_add_person_only_offers_and_ticks_roles_it_can_grant(
     client, tournament, soccer_chair
 ):
     client.force_login(soccer_chair)
-    html = client.get(_url("people_accounts", tournament)).content.decode()
-    # The invite row (its boxes belong to the invite form); the people rows above are other forms.
-    boxes = [
-        line
-        for line in html.splitlines()
-        if 'form="invite-form"' in line and 'name="roles"' in line
-    ]
-    assert len(boxes) == len(SOCCER_PEER)
-    assert all("checked" in line for line in boxes)  # the invite row: only what it may give
+    form = client.get(_url("person_create", tournament)).context["form"]
+    assert _offered(form) == SOCCER_PEER
+    assert set(form.fields["assigned_roles"].initial) == SOCCER_PEER
 
 
-def test_granting_the_ticked_roles_makes_one_mail_and_never_a_host(host_client, tournament):
+def test_adding_with_the_ticked_roles_makes_one_mail_and_never_a_host(host_client, tournament):
     response = host_client.post(
-        _url("people_accounts", tournament),
-        {"action": "grant", "email": "p@example.test", "roles": sorted(ALL)},
+        _url("person_create", tournament),
+        {
+            "first_name": "P",
+            "last_name": "Q",
+            "email": "p@example.test",
+            "assigned_roles": sorted(ALL),
+            "link_account": "on",
+        },
     )
     assert response.status_code == 302
     assert _held(tournament, "p@example.test") == ALL
@@ -378,10 +382,16 @@ def test_granting_the_ticked_roles_makes_one_mail_and_never_a_host(host_client, 
 def test_a_committee_member_cannot_post_a_role_it_may_not_grant(client, tournament, soccer_chair):
     client.force_login(soccer_chair)
     response = client.post(
-        _url("people_accounts", tournament),
-        {"action": "grant", "email": "p@example.test", "roles": ["rescue.judge"]},
+        _url("person_create", tournament),
+        {
+            "first_name": "P",
+            "last_name": "Q",
+            "email": "p@example.test",
+            "assigned_roles": ["rescue.judge"],
+            "link_account": "on",
+        },
     )
-    assert response.status_code == 403
+    assert response.status_code == 400
     assert not RoleAssignment.objects.filter(person__user__email="p@example.test").exists()
 
 
@@ -608,5 +618,5 @@ def test_settings_form_explains_the_daily_hours_apply_to_every_day(host_client, 
     html = host_client.get(_url("edit", tournament)).content.decode()
     assert "Avoid calendar item to the calendar" in html
     assert "Show volunteer application on tournament page" not in html
-    accounts = host_client.get(_url("people_accounts", tournament)).content.decode()
-    assert "Show volunteer application on tournament page" in accounts
+    join = host_client.get(_url("join_links", tournament)).content.decode()
+    assert "Show volunteer application on tournament page" in join

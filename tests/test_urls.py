@@ -270,12 +270,19 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(VOLUNTEERS_MANAGE; sport=soccer)": {
         "soccer:people",
     },
+    # Everyone: a sport's committee sees its own sport (core.views.people._PeopleAccessMixin);
+    # its POST adds and removes organizers.
+    "CapabilityRequiredMixin(GET=VOLUNTEERS_MANAGE, POST=TOURNAMENT_HOSTS_MANAGE)": {
+        "tournament:people",
+    },
+    "CapabilityRequiredMixin(VOLUNTEERS_MANAGE)": {
+        "tournament:person_create",
+        "tournament:people_inline_assign",
+    },
     "CapabilityRequiredMixin(STAFF_GRANT)": {
-        "tournament:people_accounts",
         "tournament:applications",
         "tournament:applications_approved",
         "tournament:applications_declined",
-        "tournament:join_links",
     },
     "CapabilityRequiredMixin(MAIL_SEND)": {
         "tournament:notification_log",
@@ -298,7 +305,6 @@ EXPECTED_GATES = {
         "tournament:mail_template_list",
     },
     "CapabilityRequiredMixin(TOURNAMENT_VOLUNTEERS_MANAGE)": {
-        "tournament:person_create",
         "tournament:person_delete",
         "tournament:person_edit",
         "tournament:past_event_create",
@@ -307,8 +313,6 @@ EXPECTED_GATES = {
         "tournament:people_import",
         "tournament:people_import_confirm",
         "tournament:people_import_template",
-        "tournament:people_inline_assign",
-        "tournament:people",
         "tournament:roles",
     },
     "CapabilityRequiredMixin(TOURNAMENT_VOLUNTEERS_MANAGE; has_required_role=_RoleEditGate)": {
@@ -348,6 +352,7 @@ EXPECTED_GATES = {
         "rescue:stage_map_save_as",
     },
     "CapabilityRequiredMixin(TOURNAMENT_SETTINGS)": {
+        "tournament:join_links",
         "tournament:contact_kinds",
         "tournament:contact_kind_delete",
         "tournament:archive",

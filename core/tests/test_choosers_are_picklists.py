@@ -78,15 +78,6 @@ CRAWL_CALLERS = ("host", "soccer.committee")
 # ---------------------------------------------------------------------------
 
 _D = "CHOOSER-SWEEP"
-# The account page opens under each of these People names until Tasks 4.2-4.3 split it.
-_STAFF_PAGE_ROUTES = (
-    "people_accounts",
-    "applications",
-    "applications_approved",
-    "applications_declined",
-    "join_links",
-)
-
 ALLOWED_SINGLE: dict[str, str] = {
     # D-1: "a match is on one table" (MV-1 a, the Match schedule table row; page12 frag-A:116).
     "form:MatchScheduleForm.field": f"{_D} D-1: the match schedule's Table select; a match is on one table",
@@ -106,12 +97,19 @@ ALLOWED_TEXT: dict[str, str] = {
         "like the other text searches"
     ),
     "route:soccer:modules.q": "MAC, label, team and robot search in the Modules filter bar (user OK 2026-11-15)",
-    "tpl:templates/staff/roles.html:staff-known-accounts": (
-        f"{_D} D-8 b: the invite takes a new address (anyone); the datalist only suggests known accounts"
+    # D-8 b moved from the old staff roles page: organizers type a new address (anyone); the
+    # datalist only suggests known accounts (Everyone's Add organizer, Add person).
+    "tpl:templates/people/_known_accounts.html:known-accounts": (
+        f"{_D} D-8 b: the address is typed (anyone); the datalist only suggests known accounts"
     ),
     **{
-        f"route:tournament:{name}.staff-known-accounts": f"{_D} D-8 b: invite address suggestions"
-        for name in _STAFF_PAGE_ROUTES
+        f"route:{name}.known-accounts": f"{_D} D-8 b: address suggestions for organizers"
+        for name in (
+            "tournament:people",
+            "tournament:person_create",
+            "soccer:people",
+            "rescue:people",
+        )
     },
     "tpl:templates/rescue/map_editor.html:search": "map tiles, not an entity (search over the tile palette)",
     "route:rescue:stage_map_editor.Search tiles": "map tiles, not an entity",
@@ -223,7 +221,7 @@ NOT_ENTITY: dict[str, str] = {
             "portal/document.html:Autosave delay": "team portal: 1 / 3 / 5 / 10 seconds, beside the save status (2026-11-13 team portal design)",
             "portal/document.html:portal-sections": "team portal: the Sections jump dropdown on phones (2026-11-13 team portal design)",
             "portal/document.html:{{ question.question_id }}": "documents port: a choice question's own options in a team's hand-in",
-            "volunteer/_type_select.html:row_type_{{ volunteer.pk }}": "conversion pending: volunteer.js reads select[data-row-type]; needs JS changes and single-choice pick list support",
+            "people/_type_select.html:row_type_{{ person.pk }}": "conversion pending: people.js reads select[data-row-type]; needs JS changes and single-choice pick list support",
         }.items()
     },
 }
@@ -258,8 +256,8 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         "CALF-6, MV-1",
         "CK-CHOOSERS-01",
         "W3-B5",
-        "Volunteers list: name/e-mail box instead of the Volunteers pick list",
-        _P + "volunteer/list.html:q",
+        "Everyone: name/e-mail box instead of the People pick list",
+        _P + "people/_filter_controls.html:q",
         "route:tournament:people.q",
         "route:soccer:people.q",
         "route:rescue:people.q",
@@ -428,14 +426,6 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         "W3-B2",
         "Activity: Who is a plain select",
         _P + "activity/_filter_controls.html:who",
-    ),
-    "C-26": _gap(
-        "CALF-6, MV-1",
-        "CK-CHOOSERS-13",
-        "W3-B5",
-        "Staff roles: Filter by email box",
-        _P + "staff/roles.html:staff-filter-text",
-        *(f"route:tournament:{name}.staff-filter-text" for name in _STAFF_PAGE_ROUTES),
     ),
     "C-27": _gap(
         "CALF-6, FE-07",

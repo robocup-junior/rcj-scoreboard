@@ -1,8 +1,8 @@
 {% comment %}
-  Assignment grid: one row per volunteer, the league type, then one checkbox column per
+  Assignment grid: one row per person, the league type, then one checkbox column per
   role, grouped by league. Posts the same row_type_<pk> / row_roles_<pk> / shown_<pk> fields as
-  the table layout, so the inline-assign endpoint and the autosave in volunteer.js serve both.
-  Context: volunteers (with grid_cells), grid_groups (core.views.volunteer).
+  the table layout, so the inline-assign endpoint and the autosave in people.js serve both.
+  Context: people (with grid_cells), grid_groups (core.views.people).
 {% endcomment %}
 <div class="table-wrap volunteer-grid-wrap">
   <table class="table table-sm align-middle volunteer-grid"
@@ -10,7 +10,7 @@
          data-volunteer-grid>
     <thead>
       <tr>
-        <th scope="col" rowspan="2" class="grid-name">Volunteer</th>
+        <th scope="col" rowspan="2" class="grid-name">Person</th>
         <th scope="col" rowspan="2" class="grid-type">League</th>
         {% for group in grid_groups %}
           <th scope="colgroup" class="grid-group grid-group-start" colspan="{{ group.options|length }}">
@@ -28,19 +28,20 @@
       </tr>
     </thead>
     <tbody>
-      {% for volunteer in volunteers %}
-      <tr data-volunteer-row="{{ volunteer.pk }}">
+      {% for person in people %}
+      <tr data-volunteer-row="{{ person.pk }}">
         <th scope="row" class="grid-name">
-          {% include "volunteer/_row_name.html" %}
+          {% include "people/_row_name.html" %}
         </th>
-        <td class="grid-type">{% include "volunteer/_type_select.html" %}</td>
-        {% for cell in volunteer.grid_cells %}
+        <td class="grid-type">{% include "people/_type_select.html" %}</td>
+        {% for cell in person.grid_cells %}
           <td class="grid-cell{% if cell.group_start %} grid-group-start{% endif %}">
             <label class="grid-hit">
               <input class="form-check-input" type="checkbox"
-                     name="row_roles_{{ volunteer.pk }}" value="{{ cell.token }}" data-role-type
-                     aria-label="{{ cell.label }} for {{ volunteer.full_name }}"
-                     {% if cell.checked %}checked{% endif %}>
+                     name="row_roles_{{ person.pk }}" value="{{ cell.token }}" data-role-type
+                     aria-label="{{ cell.label }} for {{ person.full_name }}"
+                     {% if cell.drop_warning %}data-drop-warning="{{ cell.drop_warning }}"{% endif %}
+                     {% if cell.checked %}checked title="{{ cell.title }}"{% endif %}>
             </label>
           </td>
         {% endfor %}
@@ -50,6 +51,6 @@
   </table>
 </div>
 <p class="form-text mt-2 mb-0">
-  Any role can be ticked for anyone, whatever their league. Built-in roles give
-  the volunteer's sign-in account that staff role.
+  Any role you may give can be ticked for anyone, whatever their league. Built-in roles give
+  the person's sign-in account their permissions.
 </p>

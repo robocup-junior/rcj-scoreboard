@@ -332,12 +332,14 @@ def test_the_referee_role_is_renamed_but_never_moved_or_deleted(client, tourname
     assert Role.objects.filter(pk=referee.pk).exists()
 
 
-def test_permission_roles_stay_off_the_role_pages(client, tournament, host):
+def test_permission_roles_are_renamed_but_never_deleted_on_the_role_pages(client, tournament, host):
     judge = permission_role(tournament, "rescue.judge")
     client.force_login(host)
     kwargs = {"slug": tournament.slug, "pk": judge.pk}
 
-    assert client.get(reverse("tournament:role_edit", kwargs=kwargs)).status_code == 404
+    edit = client.get(reverse("tournament:role_edit", kwargs=kwargs))
+    assert edit.status_code == 200
+    assert set(edit.context["form"].fields) == {"name", "position"}
     assert client.post(reverse("tournament:role_delete", kwargs=kwargs)).status_code == 404
 
 
@@ -351,7 +353,7 @@ def test_a_sport_page_shows_only_that_sports_and_general_roles(client, tournamen
 
     response = client.get(reverse("rescue:people", kwargs={"slug": tournament.slug}))
 
-    labels = {option.label for option in response.context["filter_roles"]}
+    labels = {label for _token, label in response.context["role_pick"]}
     assert {rescue.label, general.label} <= labels
     assert soccer.label not in labels
     assert _referee_role(tournament).label not in labels

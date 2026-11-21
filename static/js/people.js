@@ -1,14 +1,14 @@
-// Volunteer table and grid: autosave a row as soon as its league type or roles change.
+// Everyone (table and grid): autosave a row as soon as its league type or roles change.
 // The table's role picker shows general roles, the roles of the row's league type, and
 // anything already ticked (built-in roles carry their sport as their type); the grid shows
-// every role to everyone. Without JS both post through the "Save" fallback button.
+// every role to everyone. Unticking a reviewer role that drops submitted reviews asks first
+// (data-drop-warning). Without JS both post through the "Save" fallback button. The filter
+// bar swaps the table in place (tab_swap.js), so listeners hang on the document and the rows
+// are set up again on `content:swapped`.
 (function () {
   "use strict";
 
-  var table = document.querySelector("[data-volunteer-table]");
-  if (!table) return;
-  var url = table.dataset.volunteerTable;
-  var isGrid = table.hasAttribute("data-volunteer-grid");
+  var TABLE = "[data-volunteer-table]";
   var csrf = document.querySelector('meta[name="csrf-token"]');
 
   function note(message, level) {
@@ -22,7 +22,7 @@
   }
 
   function syncRoles(row) {
-    if (!isGrid) {
+    if (!row.closest("[data-volunteer-grid]")) {
       var type = rowType(row);
       row.querySelectorAll("[data-role-type]").forEach(function (box) {
         var roleType = box.dataset.roleType;
@@ -111,7 +111,7 @@
     shownStaff(row).forEach(function (key) { body.append("shown_" + pk, key); });
 
     row.classList.add("row-saving");
-    fetch(url, {
+    fetch(row.closest(TABLE).dataset.volunteerTable, {
       method: "POST",
       body: body,
       credentials: "same-origin",
@@ -140,22 +140,43 @@
       });
   }
 
-  table.addEventListener("change", function (event) {
+  document.addEventListener("change", function (event) {
     var target = event.target;
-    var row = target.closest("tr");
-    if (!row || !row.dataset.volunteerRow) return;
+    var row = target.closest(TABLE + " tr[data-volunteer-row]");
+    if (!row) return;
     if (target.matches("[data-row-type]")) {
       syncRoles(row);
       save(row);
     } else if (target.matches("[data-role-type]")) {
+      var warning = target.getAttribute("data-drop-warning");
+      if (warning && !target.checked && window.rcjConfirm) {
+        // Taking a reviewer role drops the reviews they submitted: say so before saving.
+        target.checked = true;
+        window.rcjConfirm(
+          warning + ". Remove the role anyway?",
+          function () {
+            target.checked = false;
+            target.removeAttribute("data-drop-warning");
+            summarise(row);
+            save(row);
+          },
+          "Remove the role",
+          { danger: true, anchor: target }
+        );
+        return;
+      }
       summarise(row);
       save(row);
     }
   });
 
-  table.querySelectorAll("tr[data-volunteer-row]").forEach(syncRoles);
+  function init() {
+    document.querySelectorAll(TABLE + " tr[data-volunteer-row]").forEach(syncRoles);
+    // The manual button is the no-JS fallback; autosave makes it noise.
+    var fallback = document.querySelector("[data-table-save-fallback]");
+    if (fallback) fallback.hidden = true;
+  }
 
-  // The manual button is the no-JS fallback; autosave makes it noise.
-  var fallback = document.querySelector("[data-table-save-fallback]");
-  if (fallback) fallback.hidden = true;
+  init();
+  document.addEventListener("content:swapped", init); // the filter bar swapped the table in
 })();

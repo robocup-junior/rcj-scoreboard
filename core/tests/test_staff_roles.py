@@ -1,14 +1,16 @@
-"""Hardcoded staff roles: capability checks and who may grant what."""
+"""Hardcoded staff roles: capability checks and who may grant what.
+
+The pages that give and take roles are tested in core/tests/test_people_views.py (Everyone).
+"""
 
 import pytest
-from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.urls import reverse
 from django.utils.html import escape
 
 from core.models import League, Role, RoleAssignment, TournamentMembership
-from core.people import grantable_keys
+from core.people import grantable_keys, take_role
 from core.roles import CAP_LABELS, ROLES, TOURNAMENT_CAPS, Cap
 from core.scopes import can, leagues_for
 from core.tests.factories import (
@@ -18,8 +20,7 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
 )
-from documents.coverage import counting_reviews
-from tests.helpers import give_permission, held_keys, make_scorer, permission_assignments
+from tests.helpers import give_permission, held_keys, make_scorer
 
 pytestmark = pytest.mark.django_db
 
@@ -54,16 +55,18 @@ def test_committee_cannot_open_a_host_page(client, tournament):
     assert client.get(edit).status_code == 403
 
 
-def test_role_table_lists_every_capability_with_a_hosts_column(client, tournament):
-    chair = UserFactory()
-    give_permission(chair, tournament, "rescue.committee")
-    client.force_login(chair)
+def test_role_table_lists_every_capability_with_an_organizers_column(client, tournament):
+    host = UserFactory()
+    TournamentMembershipFactory(user=host, tournament=tournament, role="host")
+    client.force_login(host)
 
-    html = client.get(_panel(tournament)).content.decode()
+    html = client.get(
+        reverse("tournament:roles", kwargs={"slug": tournament.slug})
+    ).content.decode()
 
-    assert "What each role can do" in html
+    assert "What each built-in role can do" in html
     assert ">Organizers<" in html
-    for label in (*(r.label for r in ROLES.values()), *CAP_LABELS.values()):
+    for label in (*(r.display_label for r in ROLES.values()), *CAP_LABELS.values()):
         assert escape(label) in html
 
 
@@ -158,124 +161,27 @@ def _provision(tournament, abbrev, subleague):
     return league
 
 
-def test_rescue_wide_reviewer_covers_every_rescue_league_until_revoked(client, tournament):
+def test_rescue_wide_reviewer_covers_every_rescue_league_until_revoked(tournament):
     from documents.models import Reviewer
 
     line = _provision(tournament, "RL", "line")
-    client.force_login(UserFactory(is_superuser=True))
-    client.post(
-        _panel(tournament),
-        {"action": "grant", "email": "rev@example.org", "assignment": "rescue.reviewer"},
-    )
-    reviewer = permission_assignments(tournament, key="rescue.reviewer").get().person.user
+    reviewer = UserFactory(email="rev@example.org")
+    grant = give_permission(reviewer, tournament, "rescue.reviewer")
     maze = _provision(tournament, "RM", "maze")  # created after the grant
 
     rows = Reviewer.objects.filter(user=reviewer)
     assert set(rows.values_list("league", flat=True)) == {line.pk, maze.pk}
 
-    grant_row = permission_assignments(tournament, key="rescue.reviewer").get()
-    client.post(_panel(tournament), {"action": "revoke", "kind": "grant", "pk": grant_row.pk})
+    take_role(grant.person, grant.role)
     assert not rows.exists()
-
-
-# -- Users & roles panel ----------------------------------------------------
-
-
-def _panel(tournament):
-    return reverse("tournament:people_accounts", kwargs={"slug": tournament.slug})
-
-
-def test_panel_is_403_for_staff_without_grant_rights(client, tournament, rl):
-    judge = UserFactory()
-    give_permission(judge, tournament, "rescue.judge")
-    client.force_login(judge)
-    assert client.get(_panel(tournament)).status_code == 403
-
-
-def test_committee_grants_a_new_person_from_the_panel(client, tournament, rl):
-    chair = UserFactory()
-    give_permission(chair, tournament, "rescue.committee")
-    client.force_login(chair)
-
-    response = client.post(
-        _panel(tournament),
-        {"action": "grant", "email": "New.Judge@Example.org", "assignment": "rescue.judge"},
-    )
-
-    assert response.status_code == 302
-    new = permission_assignments(tournament, key="rescue.judge").get()
-    assert new.person.user.email == "new.judge@example.org"
-    assert new.granted_by == chair
-
-
-def test_admin_grant_form_offers_every_role(client, tournament):
-    client.force_login(UserFactory(is_superuser=True))
-
-    options = {
-        value
-        for _group, choices in client.get(_panel(tournament)).context["option_groups"]
-        for value, _ in choices
-    }
-
-    assert options == {"host", *ROLES}
-
-
-def test_unknown_role_key_is_rejected_by_the_grant_post(client, tournament):
-    client.force_login(UserFactory(is_superuser=True))
-
-    response = client.post(
-        _panel(tournament),
-        {"action": "grant", "email": "x@example.org", "assignment": "rescue.map_designer"},
-    )
-
-    assert response.status_code == 400
-    assert not permission_assignments(tournament).exists()
-    assert not get_user_model().objects.filter(email="x@example.org").exists()
-
-
-def test_new_role_holder_is_emailed_once(client, tournament, rl, mailoutbox):
-    client.force_login(UserFactory(is_superuser=True))
-    data = {"action": "grant", "email": "judge@example.org", "assignment": "rescue.judge"}
-
-    client.post(_panel(tournament), data)
-    client.post(_panel(tournament), data)
-
-    assert len(mailoutbox) == 1
-    [mail] = mailoutbox
-    assert mail.to == ["judge@example.org"]
-    assert tournament.name in mail.subject
-    assert reverse("accounts:login") in mail.body
-
-
-def test_grant_form_suggests_region_staff_but_not_strangers(client, tournament, rl):
-    sibling = TournamentFactory(region=tournament.region)
-    colleague = UserFactory(email="colleague@example.org")
-    give_permission(colleague, sibling, "soccer.scorekeeper")
-    stranger = UserFactory(email="stranger@example.org")
-    other_region = "usa" if tournament.region != "usa" else "japan"
-    give_permission(stranger, TournamentFactory(region=other_region), "soccer.scorekeeper")
-    client.force_login(UserFactory(is_superuser=True))
-
-    suggested = client.get(_panel(tournament)).context["known_accounts"]
-
-    assert colleague in suggested
-    assert stranger not in suggested
 
 
 def test_one_account_holds_several_roles(client, tournament, rl):
     from documents.models import Reviewer
 
     person = UserFactory(email="judge.reviewer@example.org")
-    client.force_login(UserFactory(is_superuser=True))
-    # Picked from the account list, then by email: both reach the same account.
-    client.post(
-        _panel(tournament),
-        {"action": "grant", "account": person.email, "assignment": "rescue.judge"},
-    )
-    client.post(
-        _panel(tournament),
-        {"action": "grant", "email": person.email, "assignment": "rescue.reviewer"},
-    )
+    give_permission(person, tournament, "rescue.judge")
+    give_permission(person, tournament, "rescue.reviewer")
 
     assert held_keys(tournament, person) == {"rescue.judge", "rescue.reviewer"}
     assert Reviewer.objects.filter(user=person, league=rl).exists()
@@ -296,56 +202,8 @@ def test_linked_referee_reaches_my_matches_on_a_private_tournament(client, tourn
 
     assert client.get(reverse("tournament:my_matches", kwargs={"slug": slug})).status_code == 200
     # Seeing the tournament grants no internal data.
-    assert (
-        client.get(reverse("tournament:people_accounts", kwargs={"slug": slug})).status_code == 403
-    )
+    assert client.get(reverse("tournament:people", kwargs={"slug": slug})).status_code == 403
     assert client.get(reverse("rescue:fields", kwargs={"slug": slug})).status_code == 403
-
-
-def test_committee_cannot_grant_committee_or_other_sport(client, tournament, rl, so):
-    chair = UserFactory()
-    give_permission(chair, tournament, "rescue.committee")
-    client.force_login(chair)
-
-    for assignment in ("rescue.committee", "soccer.scorekeeper", "host"):
-        response = client.post(
-            _panel(tournament),
-            {"action": "grant", "email": "x@example.org", "assignment": assignment},
-        )
-        assert response.status_code == 403, assignment
-    assert not permission_assignments(tournament).filter(person__user__email="x@example.org")
-
-
-def test_committee_cannot_revoke_another_committee(client, tournament, rl):
-    chair = UserFactory()
-    give_permission(chair, tournament, "rescue.committee")
-    other = give_permission(UserFactory(), tournament, "rescue.committee")
-    client.force_login(chair)
-
-    response = client.post(
-        _panel(tournament), {"action": "revoke", "kind": "grant", "pk": other.pk}
-    )
-
-    assert response.status_code == 403
-    assert RoleAssignment.objects.filter(pk=other.pk).exists()
-
-
-def test_committee_revokes_a_judge_of_its_sport(client, tournament, rl):
-    chair = UserFactory()
-    give_permission(chair, tournament, "rescue.committee")
-    judge = give_permission(UserFactory(), tournament, "rescue.judge")
-    client.force_login(chair)
-
-    page = client.get(_panel(tournament))
-    assert [row["can_revoke"] for row in page.context["grant_rows"] if row["pk"] == judge.pk] == [
-        True
-    ]
-    response = client.post(
-        _panel(tournament), {"action": "revoke", "kind": "grant", "pk": judge.pk}
-    )
-
-    assert response.status_code == 302
-    assert not RoleAssignment.objects.filter(pk=judge.pk).exists()
 
 
 def test_rescue_committee_gets_403_on_soccer_league_setup(client, tournament, rl, so):
@@ -441,61 +299,16 @@ def test_host_keeps_full_navigation(client, tournament, rl, so):
     assert {Cap.MAIL_SEND, Cap.TOURNAMENT_LEAGUES_MANAGE} <= ctx["nav_caps"]
 
 
-def _sidebar(client, tournament):
-    return client.get(_dashboard_url(tournament)).context
-
-
-def test_committee_without_any_league_still_sees_users_and_roles(client, tournament):
+def test_committee_without_any_league_still_opens_everyone(client, tournament):
     chair = UserFactory()
     give_permission(chair, tournament, "rescue.committee")
     client.force_login(chair)
 
-    assert Cap.STAFF_GRANT in _sidebar(client, tournament)["nav_caps"]
-    assert client.get(_panel(tournament)).status_code == 200
-
-
-def test_denied_grant_does_not_create_an_account(client, tournament, rl):
-    chair = UserFactory()
-    give_permission(chair, tournament, "rescue.committee")
-    client.force_login(chair)
-
-    for assignment in ("host", "rescue.committee", "nonsense"):
-        client.post(
-            _panel(tournament),
-            {"action": "grant", "email": "ghost@example.org", "assignment": assignment},
-        )
-    assert not get_user_model().objects.filter(email="ghost@example.org").exists()
-
-
-def test_grant_to_a_deactivated_account_is_refused(client, tournament, rl):
-    UserFactory(email="gone@example.org", is_active=False)
-    client.force_login(UserFactory(is_superuser=True))
-
-    for assignment in ("host", "rescue.judge"):
-        response = client.post(
-            _panel(tournament),
-            {"action": "grant", "email": "Gone@Example.org", "assignment": assignment},
-        )
-        assert response.status_code == 400
-    assert not permission_assignments(tournament).exists()
-    assert not TournamentMembership.objects.filter(tournament=tournament).exists()
-
-
-def test_tampered_pk_is_not_found_not_a_crash(client, tournament, rl):
-    client.force_login(UserFactory(is_superuser=True))
-
-    bad_pk = {"action": "revoke", "kind": "grant", "pk": "abc"}
-    assert client.post(_panel(tournament), bad_pk).status_code == 404
-
-
-def test_revoke_with_unknown_kind_is_a_bad_request(client, tournament, rl):
-    keep = give_permission(UserFactory(), tournament, "rescue.judge")
-    client.force_login(UserFactory(is_superuser=True))
-
-    response = client.post(_panel(tournament), {"action": "revoke", "kind": "bogus", "pk": keep.pk})
-
-    assert response.status_code == 400
-    assert RoleAssignment.objects.filter(pk=keep.pk).exists()
+    assert Cap.STAFF_GRANT in client.get(_dashboard_url(tournament)).context["nav_caps"]
+    assert (
+        client.get(reverse("tournament:people", kwargs={"slug": tournament.slug})).status_code
+        == 200
+    )
 
 
 def test_judge_sees_the_public_rescue_pages_on_dashboard_and_landing(client, tournament, rl):
@@ -519,217 +332,7 @@ def test_judge_sees_the_public_rescue_pages_on_dashboard_and_landing(client, tou
         assert reverse(name, kwargs={"slug": slug}) not in landing_html, name
 
 
-def _set_roles(client, tournament, person, roles):
-    return client.post(
-        _panel(tournament),
-        {"action": "set_roles", "user": person.pk, "roles": roles},
-    )
-
-
-def test_one_table_lists_one_row_per_person_with_no_view_toggle(client, tournament, rl):
-    person = UserFactory(email="both@example.org")
-    give_permission(person, tournament, "rescue.judge")
-    give_permission(person, tournament, "rescue.reviewer")
-    client.force_login(UserFactory(is_superuser=True))
-
-    page = client.get(_panel(tournament) + "?view=people")
-    html = page.content.decode()
-
-    assert 'data-testid="staff-people"' in html and 'data-testid="staff-grants"' not in html
-    assert "Advanced view" not in html and "Invite by e-mail" in html
-    assert [r["user"] for r in page.context["people_rows"]] == [person]
-    checked = {c["role"].key for c in page.context["people_rows"][0]["cells"] if c["checked"]}
-    assert checked == {"rescue.judge", "rescue.reviewer"}
-
-
-def test_a_ticked_box_names_who_granted_it(client, tournament, rl):
-    person = UserFactory(email="granted@example.org")
-    host = UserFactory(email="the.host@example.org")
-    TournamentMembershipFactory(user=host, tournament=tournament, role="host")
-    client.force_login(host)
-    client.post(
-        _panel(tournament), {"action": "grant", "email": person.email, "roles": ["rescue.judge"]}
-    )
-    html = client.get(_panel(tournament)).content.decode()
-    assert "Granted by the.host@example.org" in html
-
-
-def test_the_invite_row_grants_a_role_to_a_new_email(client, tournament, rl):
-    client.force_login(UserFactory(is_superuser=True))
-    response = client.post(
-        _panel(tournament),
-        {"action": "grant", "email": "new.person@example.org", "roles": ["rescue.judge"]},
-    )
-    assert response.status_code == 302
-    assert permission_assignments(tournament, key="rescue.judge").filter(
-        person__user__email="new.person@example.org"
-    )
-
-
-def test_advanced_save_grants_and_revokes_roles(client, tournament, rl):
-    person = UserFactory()
-    give_permission(person, tournament, "rescue.judge")
-    admin = UserFactory(is_superuser=True)
-    client.force_login(admin)
-
-    response = _set_roles(client, tournament, person, ["rescue.reviewer", "soccer.scorekeeper"])
-
-    assert response.status_code == 302
-    roles = permission_assignments(tournament, person)
-    assert held_keys(tournament, person) == {"rescue.reviewer", "soccer.scorekeeper"}
-    assert all(g.granted_by == admin for g in roles)
-
-
-def test_advanced_save_adds_no_role_to_a_deactivated_account(client, tournament, rl):
-    person = UserFactory(is_active=False)
-    give_permission(person, tournament, "rescue.judge")
-    give_permission(person, tournament, "rescue.reviewer")
-    client.force_login(UserFactory(is_superuser=True))
-
-    _set_roles(client, tournament, person, ["rescue.judge", "soccer.scorekeeper"])
-    assert held_keys(tournament, person) == {"rescue.judge", "rescue.reviewer"}
-
-    _set_roles(client, tournament, person, ["rescue.judge"])
-    assert held_keys(tournament, person) == {"rescue.judge"}
-
-
-def test_advanced_unchecking_everything_removes_the_person(client, tournament, rl):
-    person = UserFactory()
-    give_permission(person, tournament, "rescue.judge")
-    client.force_login(UserFactory(is_superuser=True))
-
-    _set_roles(client, tournament, person, [])
-
-    assert not held_keys(tournament, person)
-    assert client.get(_panel(tournament) + "?view=people").context["people_rows"] == []
-
-
-def test_advanced_reviewer_checkbox_mirrors_league_rows(client, tournament):
-    from documents.models import Reviewer
-
-    line = _provision(tournament, "RL", "line")
-    person = UserFactory()
-    give_permission(person, tournament, "rescue.judge")
-    client.force_login(UserFactory(is_superuser=True))
-
-    _set_roles(client, tournament, person, ["rescue.judge", "rescue.reviewer"])
-    mirrored = Reviewer.objects.filter(user=person, league=line)
-    assert mirrored.exists()
-
-    _set_roles(client, tournament, person, ["rescue.judge"])
-    assert not Reviewer.objects.filter(user=person).exists()
-
-
-def test_advanced_save_by_committee_cannot_touch_other_sport_roles(client, tournament, rl, so):
-    chair = UserFactory()
-    give_permission(chair, tournament, "rescue.committee")
-    person = UserFactory()
-    give_permission(person, tournament, "soccer.scorekeeper")
-    client.force_login(chair)
-
-    response = _set_roles(client, tournament, person, [])
-    assert response.status_code == 403
-    response = _set_roles(client, tournament, person, ["soccer.scorekeeper", "soccer.inspector"])
-    assert response.status_code == 403
-    response = _set_roles(client, tournament, person, ["soccer.scorekeeper", "rescue.committee"])
-    assert response.status_code == 403
-
-    assert held_keys(tournament, person) == {"soccer.scorekeeper"}
-
-
-def test_advanced_save_by_committee_ignores_unchanged_locked_roles(client, tournament, rl):
-    chair = UserFactory()
-    give_permission(chair, tournament, "rescue.committee")
-    person = UserFactory()
-    give_permission(person, tournament, "rescue.committee")
-    give_permission(person, tournament, "rescue.judge")
-    client.force_login(chair)
-
-    # The committee checkbox is disabled in the browser, so it is not submitted.
-    response = _set_roles(client, tournament, person, ["rescue.committee", "rescue.reviewer"])
-
-    assert response.status_code == 302
-    assert held_keys(tournament, person) == {"rescue.committee", "rescue.reviewer"}
-
-
-def test_advanced_save_for_someone_without_a_grant_here_is_404(client, tournament, rl):
-    outsider = UserFactory()
-    other = TournamentFactory()
-    give_permission(outsider, other, "rescue.judge")
-    client.force_login(UserFactory(is_superuser=True))
-
-    assert _set_roles(client, tournament, outsider, ["rescue.judge"]).status_code == 404
-    response = client.post(_panel(tournament), {"action": "set_roles", "user": "abc"})
-    assert response.status_code == 404
-    assert not held_keys(tournament, outsider)
-
-
-def _autosave(client, tournament, person, roles):
-    return client.post(
-        _panel(tournament),
-        {"action": "set_roles", "user": person.pk, "roles": roles},
-        headers={"X-Requested-With": "fetch"},
-    )
-
-
-def test_autosave_answers_json_and_reports_the_last_role_gone(client, tournament, rl):
-    person = UserFactory()
-    give_permission(person, tournament, "rescue.judge")
-    client.force_login(UserFactory(is_superuser=True))
-
-    response = _autosave(client, tournament, person, ["rescue.judge", "rescue.reviewer"])
-    assert response.status_code == 200
-    assert response.json() == {
-        "ok": True,
-        "message": f"Roles updated for {person.email}.",
-        "gone": False,
-    }
-
-    response = _autosave(client, tournament, person, [])
-    assert response.json()["gone"] is True
-    assert not held_keys(tournament, person)
-
-
-def test_autosave_refusals_answer_json_and_change_nothing(client, tournament, rl, so):
-    chair = UserFactory()
-    give_permission(chair, tournament, "rescue.committee")
-    person = UserFactory()
-    give_permission(person, tournament, "soccer.scorekeeper")
-    gone = UserFactory(is_active=False)
-    give_permission(gone, tournament, "rescue.judge")
-    client.force_login(chair)
-
-    refused = _autosave(client, tournament, person, [])
-    deactivated = _autosave(client, tournament, gone, ["rescue.judge", "rescue.reviewer"])
-    outsider = _autosave(client, tournament, UserFactory(), ["rescue.judge"])
-
-    assert (refused.status_code, refused.json()["ok"]) == (403, False)
-    assert (deactivated.status_code, deactivated.json()["ok"]) == (400, False)
-    assert (outsider.status_code, outsider.json()["ok"]) == (404, False)
-    assert held_keys(tournament, person) == {"soccer.scorekeeper"}
-    assert held_keys(tournament, gone) == {"rescue.judge"}
-
-
-def test_granting_host_with_roles_already_held_is_not_a_server_error(client, tournament, rl):
-    person = UserFactory(email="both@example.org")
-    give_permission(person, tournament, "rescue.judge")
-    client.force_login(UserFactory(is_superuser=True))
-
-    response = client.post(
-        _panel(tournament),
-        {"action": "grant", "email": "both@example.org", "roles": ["host", "rescue.judge"]},
-        follow=True,
-    )
-    assert response.status_code == 200
-    assert TournamentMembership.objects.get(user=person, tournament=tournament).role == "host"
-    assert permission_assignments(tournament, person).count() == 1
-    shown = [str(m) for m in response.context["messages"]]
-    assert shown == ["both@example.org is now an organizer."]
-
-
 def test_display_labels_name_the_sport_once():
-    from core.roles import ROLES
-
     labels = {key: role.display_label for key, role in ROLES.items()}
     assert labels["rescue.reviewer"] == "Rescue: Document reviewer"
     assert labels["soccer.reviewer"] == "Soccer: Document reviewer"
@@ -738,53 +341,3 @@ def test_display_labels_name_the_sport_once():
     assert labels["onstage.reviewer"] == "OnStage: Document reviewer"
     assert labels["onstage.committee"] == "OnStage committee"
     assert all(label.startswith(("Rescue", "Soccer", "OnStage")) for label in labels.values())
-
-
-def _submitted_reviews_by(person, league, count):
-    from django.utils import timezone
-
-    from core.tests.factories import TeamFactory
-    from documents.tests.factories import DocumentFactory, ReviewFactory, SubmissionFactory
-
-    config = DocumentFactory(league=league, name="TDP")
-    for _ in range(count):
-        submission = SubmissionFactory(
-            team=TeamFactory(league=league), document=config, submitted_at=timezone.now()
-        )
-        ReviewFactory(submission=submission, reviewer=person, submitted_at=timezone.now())
-
-
-def test_revoke_reviewer_role_form_warns_with_count(client, tournament, rl):
-    person = UserFactory(email="rev@example.org")
-    give_permission(person, tournament, "rescue.reviewer")
-
-    _submitted_reviews_by(person, rl, 3)
-    client.force_login(UserFactory(is_superuser=True))
-
-    html = client.get(_panel(tournament)).content.decode()
-
-    assert "3 submitted reviews will no longer count" in html
-
-
-def test_revoke_reviewer_role_form_has_no_warning_at_zero(client, tournament, rl):
-    person = UserFactory(email="rev@example.org")
-    give_permission(person, tournament, "rescue.reviewer")
-
-    client.force_login(UserFactory(is_superuser=True))
-
-    assert "will no longer count" not in client.get(_panel(tournament)).content.decode()
-
-
-def test_unticking_reviewer_role_drops_the_scores(client, tournament, rl):
-    from documents.models import Review
-
-    person = UserFactory(email="rev@example.org")
-    give_permission(person, tournament, "rescue.reviewer")
-
-    _submitted_reviews_by(person, rl, 2)
-    client.force_login(UserFactory(is_superuser=True))
-
-    _set_roles(client, tournament, person, [])
-
-    assert Review.objects.filter(reviewer=person).count() == 2  # kept, no longer counted
-    assert counting_reviews(person, tournament, "rescue") == 0

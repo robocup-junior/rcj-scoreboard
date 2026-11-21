@@ -16,15 +16,16 @@ def test_ck_vol_52_approve_on_accounts_and_count_drops(host_page, smoke):
         tournament=smoke.tournament, first_name="Mia", last_name="Applicant", referee=False
     )
     page = host_page
-    response = page.goto(
-        reverse("tournament:people_accounts", kwargs={"slug": smoke.tournament.slug})
-    )
+    slug = {"slug": smoke.tournament.slug}
+    response = page.goto(reverse("tournament:join_links", kwargs=slug))
+    assert response.status == 200
+    expect(page.get_by_label("Show the join links to members", exact=True)).to_be_visible()
+    expect(page.locator('[data-join-settings] input[type="checkbox"]')).to_have_count(4)
+    response = page.goto(reverse("tournament:applications", kwargs=slug))
     assert response.status == 200
     expect(page.locator('[title="Waiting for approval (1)"]')).to_be_visible()
     panel = page.locator("#waiting-for-approval")
     expect(panel).to_contain_text("Waiting for approval (1)")
-    expect(page.get_by_label("Show the join links to members", exact=True)).to_be_visible()
-    expect(page.locator('[data-join-settings] input[type="checkbox"]')).to_have_count(4)
     panel.get_by_role("button", name="Approve", exact=True).click()
     expect(page.locator("#waiting-for-approval")).to_have_count(0)
     expect(page.locator('[title="Waiting for approval (1)"]')).to_have_count(0)

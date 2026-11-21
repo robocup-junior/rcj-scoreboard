@@ -7,8 +7,8 @@ Mounted under ``/t/<slug:slug>/`` beside ``core.tournament_urls`` and
 from django.urls import path
 
 from core.models import League
+from core.views.people import RescuePeopleListView
 from core.views.sport import SportOverviewView
-from core.views.volunteer import RescueVolunteerListView
 from rescue import (
     judging_line,
     judging_maze,
@@ -30,7 +30,7 @@ urlpatterns = [
     path("rescue/rounds/", views.RescueRoundListView.as_view(), name="rounds"),
     path(
         "rescue/people/",
-        RescueVolunteerListView.as_view(),
+        RescuePeopleListView.as_view(),
         name="people",
     ),
     path(

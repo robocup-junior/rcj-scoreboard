@@ -30,8 +30,8 @@ def test_the_four_volunteer_switches_leave_the_settings_form(tournament):
         assert not set(VOLUNTEER_SWITCHES) & set(names)
 
 
-def test_the_four_volunteer_switches_stay_on_volunteer_accounts(host_client, tournament):
-    page = reverse("tournament:people_accounts", kwargs={"slug": tournament.slug})
+def test_the_four_volunteer_switches_stay_on_join_links(host_client, tournament):
+    page = reverse("tournament:join_links", kwargs={"slug": tournament.slug})
     html = host_client.get(page).content.decode()
     for name in VOLUNTEER_SWITCHES:
         assert f'name="{name}"' in html

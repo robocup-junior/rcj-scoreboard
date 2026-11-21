@@ -592,7 +592,7 @@ class TestDecide:
 class TestHostSection:
     def _html(self, client, tournament):
         return client.get(
-            reverse("tournament:people_accounts", kwargs={"slug": tournament.slug})
+            reverse("tournament:applications", kwargs={"slug": tournament.slug})
         ).content.decode()
 
     def test_hosts_see_pending_requests(self, client_for, tournament):
@@ -630,7 +630,7 @@ class TestApprovalExplainsRoles:
         make_applicant(tournament=tournament, last_name="Pending")
         html = (
             client_for("host")
-            .get(reverse("tournament:people_accounts", kwargs={"slug": tournament.slug}))
+            .get(reverse("tournament:applications", kwargs={"slug": tournament.slug}))
             .content.decode()
         )
         assert '<details class="text-start mb-1" open>' in html

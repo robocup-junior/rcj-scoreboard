@@ -3,8 +3,8 @@
 from django.urls import include, path
 
 from core.models import League
+from core.views.people import SoccerPeopleListView
 from core.views.sport import SportOverviewView
-from core.views.volunteer import SoccerVolunteerListView
 from soccer import ranking_page
 from soccer.views import (
     advance,
@@ -171,7 +171,7 @@ urlpatterns = [
     ),
     path(
         "soccer/people/",
-        SoccerVolunteerListView.as_view(),
+        SoccerPeopleListView.as_view(),
         name="people",
     ),
     path("referees/plan/", refplan.RefereePlanView.as_view(), name="referee_plan"),

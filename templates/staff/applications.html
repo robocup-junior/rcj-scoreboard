@@ -1,0 +1,9 @@
+{% extends "tournament/_base_tournament.html" %}
+{# Waiting for approval until the Volunteer applications page with its three tabs replaces it. #}
+
+{% block tournament_content %}
+{% include "_back_link.html" %}
+<h2 class="h4 mb-3">Volunteer applications</h2>
+{% include "staff/_waiting_for_approval.html" %}
+{% if not volunteer_requests %}<p class="text-muted">Nobody is waiting for approval.</p>{% endif %}
+{% endblock %}

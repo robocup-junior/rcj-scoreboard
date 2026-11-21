@@ -481,8 +481,8 @@ def test_open_templates_are_derived_from_the_views():
         assert name in found, name
     for name in (
         "templates/setup/modules.html",
-        "templates/volunteer/setup.html",
-        "templates/staff/roles.html",
+        "templates/people/setup.html",
+        "templates/people/list.html",
     ):
         assert name not in found, name
 
@@ -536,7 +536,9 @@ PAGES = [
     "tournament:calendar",
     "tournament:team_event_list",
     "tournament:team_list_all",
-    "tournament:people_accounts",
+    "tournament:join_links",
+    "tournament:applications",
+    "tournament:person_create",
     "tournament:activity",
     "tournament:mail_outgoing",
     "tournament:mail_drafts",

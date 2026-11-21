@@ -160,9 +160,10 @@ def sport_key(base: str, sport: str | None = None) -> str:
     return f"{base}:{sport}" if sport else base
 
 
-def count_label(shown: int, total: int, noun: str, *, filtered: bool) -> str:
-    """ "30 referees" unfiltered, "12 of 30 referees" when a filter is active."""
-    unit = noun if total == 1 else f"{noun}s"
+def count_label(shown: int, total: int, noun: str, *, filtered: bool, plural: str = "") -> str:
+    """ "30 referees" unfiltered, "12 of 30 referees" when a filter is active. ``plural`` for a
+    noun that does not just take an s ("person", "people")."""
+    unit = noun if total == 1 else plural or f"{noun}s"
     return f"{shown} of {total} {unit}" if filtered else f"{total} {unit}"
 
 
@@ -209,6 +210,7 @@ def filter_bar_context(
     shown: int,
     total: int,
     noun: str,
+    plural: str = "",
     choices: tuple = (),
     next_url: str | None = None,
     q_label: str = "Name",
@@ -219,10 +221,10 @@ def filter_bar_context(
 
     ``league`` and ``q`` (or the ``league_field`` / ``q_field`` a page names them, ``q_label`` the
     chip's label) are the fields every list shares; ``choices`` adds one chip per further
-    field, as ``(field, label, {value: text})``, after them. The chips come from
-    ``filter_chips``: a chip's remove link carries every other active value and the emptied
-    field. ``next_url`` (the validated Back target) rides along so the Back link survives
-    filtering.
+    field, as ``(field, label, {value: text})``, after them (a ``multi`` field: one chip per
+    value). The chips come from ``filter_chips``: a chip's remove link carries every other
+    active value and the emptied field. ``next_url`` (the validated Back target) rides along so
+    the Back link survives filtering. ``plural`` as in :func:`count_label`.
     """
     values = state.values
     active = {}  # field -> (label, text, raw GET value)
@@ -238,11 +240,16 @@ def filter_bar_context(
     if q_field in values:
         active[q_field] = (q_label, values[q_field], values[q_field])
     for name, label, texts in choices:
-        if name in values:
-            active[name] = (label, texts[values[name]], values[name])
+        if name not in values:
+            continue
+        value = values[name]
+        if isinstance(value, list):
+            active[name] = (label, [(v, texts[v]) for v in value], ",".join(value))
+        else:
+            active[name] = (label, texts[value], value)
 
     return {
         "state": state,
         "chips": filter_chips(spec, active, next_url, state.carry),
-        "count_label": count_label(shown, total, noun, filtered=bool(values)),
+        "count_label": count_label(shown, total, noun, filtered=bool(values), plural=plural),
     }

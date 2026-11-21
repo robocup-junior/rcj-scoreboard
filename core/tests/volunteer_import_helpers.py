@@ -2,7 +2,7 @@
 
 from django.urls import reverse
 
-from core.views.volunteer import _session_key_for
+from core.views.people import _session_key_for
 
 
 def post_confirm(client, tournament, data=None, **extra):

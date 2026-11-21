@@ -2,9 +2,9 @@
 
 One table, read by ``core.context_processors.nav``, so the topbar crumb and the highlighted
 sidebar item agree on every nested page. ``landing`` must be reversible from the tournament
-slug alone; sections without such a page for everyone who reaches them (volunteer request;
-People, whose Everyone page sport committees cannot open yet) carry ``None`` and render as
-plain text.
+slug alone; sections without such a page for everyone who reaches them (volunteer request)
+carry ``None`` and render as plain text. People lands on Everyone, which every caller of a
+People page may open (a sport's committee sees its own sport there).
 """
 
 from typing import NamedTuple
@@ -24,7 +24,7 @@ _TEAMS = Section("teams", "Teams", "tournament:team_list_all")
 _REFEREES = Section("referees", "Referees", "tournament:referee_list")
 _MY_MATCHES = Section("my_matches", "My matches", "tournament:my_matches")
 _MY_REVIEWS = Section("my_reviews", "My reviews", "documents:my_reviews")
-_PEOPLE = Section("people", "People", None)
+_PEOPLE = Section("people", "People", "tournament:people")
 _VOLUNTEER_REQUEST = Section("volunteer_request", "Volunteer", None)
 _RESCUE = Section("rescue", "Rescue", "rescue:landing")
 _SOCCER = Section("soccer", "Soccer", "soccer:landing")

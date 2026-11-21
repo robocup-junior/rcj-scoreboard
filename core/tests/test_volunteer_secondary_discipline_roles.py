@@ -24,7 +24,8 @@ def save(client, tournament, sport, volunteer, target):
         {
             "row": [volunteer.pk],
             f"row_type_{volunteer.pk}": target,
-            f"row_roles_{volunteer.pk}": [ROLE[sport], f"{sport}.committee"],
+            # A forged committee role is refused outright: test_people_views covers it.
+            f"row_roles_{volunteer.pk}": [ROLE[sport]],
             f"shown_{volunteer.pk}": list(held_keys(tournament, volunteer.user)),
         },
         headers={"x-requested-with": "fetch"},
@@ -49,7 +50,7 @@ def test_secondary_committee_can_save_roles_from_the_rendered_page(
         reverse(f"{secondary}:people", kwargs={"slug": tournament.slug}), {"view": layout}
     )
     assert response.status_code == 200
-    assert volunteer in response.context["volunteers"]
+    assert volunteer in response.context["people"]
     assert (
         f'<input type="hidden" name="row_type_{volunteer.pk}" value="{primary}">'.encode()
         in response.content

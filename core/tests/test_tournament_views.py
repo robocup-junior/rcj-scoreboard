@@ -498,7 +498,7 @@ class TestTournamentUpdateView:
         assert entries.exists() and {entry.actor for entry in entries} == {host}
 
     def test_host_can_hide_the_join_link_from_members(self, host_client, tournament, url):
-        accounts = reverse("tournament:people_accounts", kwargs={"slug": tournament.slug})
+        accounts = reverse("tournament:join_links", kwargs={"slug": tournament.slug})
         settings = reverse("tournament:join_link_settings", kwargs={"slug": tournament.slug})
         assert b"Show the join links to members" not in host_client.get(url).content
         assert b"Show the join links to members" in host_client.get(accounts).content
@@ -509,7 +509,7 @@ class TestTournamentUpdateView:
         assert tournament.show_join_link_to_members is False
 
     def test_host_can_stop_volunteer_requests(self, host_client, tournament, url):
-        accounts = reverse("tournament:people_accounts", kwargs={"slug": tournament.slug})
+        accounts = reverse("tournament:join_links", kwargs={"slug": tournament.slug})
         settings = reverse("tournament:join_link_settings", kwargs={"slug": tournament.slug})
         assert b"Show volunteer application on tournament page" not in host_client.get(url).content
         assert b"Show volunteer application on tournament page" in host_client.get(accounts).content

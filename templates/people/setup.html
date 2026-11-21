@@ -2,12 +2,12 @@
 
 {% block tournament_actions %}
   <a class="btn btn-outline-secondary btn-sm"
-     href="{% url 'tournament:people' slug=tournament.slug %}">Back to volunteers</a>
+     href="{% url 'tournament:people' slug=tournament.slug %}">Back to Everyone</a>
 {% endblock %}
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
-<h2 class="h4 mb-3">Volunteer setup</h2>
+<h2 class="h4 mb-3">Roles</h2>
 
 <h3 class="h5 mt-4 mb-2">Leagues</h3>
 <p class="text-muted">
@@ -27,15 +27,14 @@
 
 <h3 class="h5 mt-4 mb-2">Roles</h3>
 <p class="text-muted">
-  <strong>Built-in roles</strong> are the staff roles every tournament has (Rescue judge,
-  Scorekeeper, …). Giving one to a volunteer gives their sign-in account that role, the same
-  as granting it under
-  <a href="{% url 'tournament:people_accounts' slug=tournament.slug %}">People</a>;
-  it covers all of Soccer or all of Rescue.
+  <strong>Built-in roles</strong> are the roles with permissions every tournament has (Rescue
+  judge, Scorekeeper, …). Giving one to a person, on
+  <a href="{% url 'tournament:people' slug=tournament.slug %}">Everyone</a> or their page, gives
+  their sign-in account its permissions; it covers all of Soccer, Rescue or OnStage.
   <strong>Custom roles</strong> are only labels for staffing and have no effect: one belongs
   to one league and is shown with its short name in front (e.g. “RMZ Judge”); without a
   league it is a general role anyone can be given. A custom role that means a built-in
-  one can be merged into it from its Edit page. Custom roles do not appear in the permissions table under People.
+  one can be merged into it from its Edit page.
 </p>
 <h4 class="h6 mt-3 mb-2">Built-in roles</h4>
 <div class="table-wrap">
@@ -45,18 +44,48 @@
         <th scope="col">Role</th>
         <th scope="col">Covers</th>
         <th scope="col">Effect</th>
+        <th scope="col" class="text-end">Actions</th>
       </tr>
     </thead>
     <tbody>
-      {% for role in builtin_roles %}
+      {% for entry in builtin_roles %}
       <tr>
-        <td>{{ role.label }} <span class="pill ok">built-in</span></td>
-        <td>All of {{ role.sport.value|title }}</td>
-        <td class="text-muted">{{ role.summary }}</td>
+        <td>{% if entry.role %}{{ entry.role.name }}{% else %}{{ entry.preset.display_label }}{% endif %} <span class="pill ok">built-in</span></td>
+        <td>All of {{ entry.preset.sport.value|title }}</td>
+        <td class="text-muted">{{ entry.preset.summary }}</td>
+        <td class="text-end stack-actions" data-label="">
+          {% if entry.role %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:role_edit' slug=tournament.slug pk=entry.role.pk %}" aria-label="Rename {{ entry.role.name }}">Rename</a>{% endif %}
+        </td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
+</div>
+
+<h4 class="h6 mt-3 mb-2">What each built-in role can do</h4>
+<p class="small text-muted">Generated from the roles defined in code. Organizers, region admins and site admins hold every permission.</p>
+<div class="table-wrap mb-4">
+<table class="table table-sm align-middle">
+  <thead>
+    <tr>
+      <th scope="col" rowspan="2">Permission</th>
+      {% for group in role_groups %}<th scope="colgroup" colspan="{{ group.roles|length }}" class="text-center">{{ group.sport }}</th>{% endfor %}
+      <th scope="col" rowspan="2" class="text-center">Organizers</th>
+    </tr>
+    <tr>
+      {% for group in role_groups %}{% for role in group.roles %}<th scope="col" class="text-center" title="{{ role.summary }}">{{ role.display_label }}</th>{% endfor %}{% endfor %}
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in capability_rows %}
+      <tr>
+        <th scope="row" class="fw-normal">{{ row.label }}</th>
+        {% for held in row.cells %}<td class="text-center">{% if held %}<span aria-label="Yes">&#10003;</span>{% else %}<span class="text-muted" aria-label="No">&ndash;</span>{% endif %}</td>{% endfor %}
+        <td class="text-center"><span aria-label="Yes">&#10003;</span></td>
+      </tr>
+    {% endfor %}
+  </tbody>
+</table>
 </div>
 
 <h4 class="h6 mt-3 mb-2">Custom roles</h4>

@@ -18,11 +18,12 @@
 
   <h3 class="h6 mt-4">Preferences</h3>
   {% include "tournament/_form_field.html" with field=form.preferences %}
-  {% include "tournament/_form_field.html" with field=form.disciplines %}
+  {% if "disciplines" in form.fields %}{% include "tournament/_form_field.html" with field=form.disciplines %}{% endif %}
 
   <h3 class="h6 mt-4">Assigned roles</h3>
   {% include "tournament/_form_field.html" with field=form.assigned_roles %}
 
   <h3 class="h6 mt-4">Permissions</h3>
   {% include "tournament/_form_field.html" with field=form.link_account %}
+  {% if known_accounts %}{% include "people/_known_accounts.html" %}{% endif %}
 {% endblock %}

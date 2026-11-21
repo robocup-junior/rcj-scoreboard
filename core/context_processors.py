@@ -150,13 +150,14 @@ _PEOPLE_CAPS = frozenset({Cap.STAFF_GRANT, Cap.VOLUNTEERS_MANAGE, Cap.TOURNAMENT
 
 def people_links(snapshot, slug, view_name, application_count) -> list[dict]:
     """The sidebar's People group: label, url, active flag and badge of each nested page the
-    caller may open, in order; the group links to the first. Join links and Roles are
-    organizers'."""
+    caller may open, in order; the group links to the first. Everyone is a sport committee's too
+    (scoped to its sport, ``core.views.people``); Join links (the same gate as its page) and
+    Roles are organizers'."""
     caps = snapshot.caps()
     if not caps & _PEOPLE_CAPS:
         return []
     items = []  # (label, url name, other pages of the tournament namespace it is active on)
-    if Cap.TOURNAMENT_VOLUNTEERS_MANAGE in caps:
+    if Cap.VOLUNTEERS_MANAGE in caps:
         items.append(("Everyone", "people", ("person_", "people_import")))
     if Cap.STAFF_GRANT in caps:
         items.append(("Volunteer applications", "applications", ("application",)))

@@ -4,7 +4,7 @@ import pytest
 from django.urls import reverse
 
 from core.nav_sections import _EXACT, _PREFIXES, resolve_section
-from core.tests.factories import LeagueFactory, StageFactory
+from core.tests.factories import LeagueFactory, StageFactory, UserFactory
 from soccer.tests.factories import RefereeFactory
 
 pytestmark = pytest.mark.django_db
@@ -54,7 +54,7 @@ pytestmark = pytest.mark.django_db
         ("tournament:application_decide", "people"),
         ("tournament:join_links", "people"),
         ("tournament:past_event_create", "people"),
-        ("tournament:people_accounts", "people"),
+        ("tournament:people", "people"),
     ],
 )
 def test_views_resolve_to_their_section(view_name, key):
@@ -104,6 +104,22 @@ def test_a_section_landing_page_shows_its_name_unlinked(host_client, tournament)
     crumbs = _crumbs(host_client.get(url))
     assert "People" in crumbs
     assert f'href="{url}"' not in crumbs
+
+
+def test_the_people_crumb_links_everyone_for_organizers_and_committees(
+    client, host_client, tournament
+):
+    from tests.helpers import give_permission
+
+    everyone = reverse("tournament:people", kwargs={"slug": tournament.slug})
+    roles = reverse("tournament:roles", kwargs={"slug": tournament.slug})
+    assert f'href="{everyone}"' in _crumbs(host_client.get(roles))
+    chair = UserFactory()
+    give_permission(chair, tournament, "rescue.committee")
+    client.force_login(chair)
+    applications = reverse("tournament:applications", kwargs={"slug": tournament.slug})
+    assert f'href="{everyone}"' in _crumbs(client.get(applications))
+    assert client.get(everyone).status_code == 200
 
 
 def _trail(client, url) -> list[str]:
