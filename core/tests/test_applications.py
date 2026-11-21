@@ -1224,3 +1224,35 @@ def test_an_approved_nonreferee_can_request_after_volunteer_membership_removal(a
     }
     assert requester.post(path, data).status_code == 302
     assert request.tournament.people.filter(user=request.user, status="applied").exists()
+
+
+COMMITTEES = [key for key, preset in applications.ROLES.items() if preset.committee]
+
+
+def _committee_roles(tournament):
+    return [permission_role(tournament, key) for key in COMMITTEES]
+
+
+def test_a_fresh_tournament_lists_no_committee_role_as_a_default(tournament):
+    assert not any(role.permission in COMMITTEES for role in tournament.default_roles.all())
+
+
+def test_approving_without_the_picker_grants_no_committee_role(host_client, tournament):
+    # An older tournament whose default list still holds the committee roles.
+    tournament.default_roles.add(*_committee_roles(tournament))
+    person = make_applicant(tournament=tournament)
+    _decide(host_client, person, decision="approve")
+    person.refresh_from_db()
+    assert person.status == "approved"
+    assert held_keys(tournament, person.user)  # the other defaults were given
+    assert not held_keys(tournament, person.user) & set(COMMITTEES)
+
+
+def test_the_picker_offers_committee_roles_unticked(host_client, tournament):
+    tournament.default_roles.add(*_committee_roles(tournament))
+    make_applicant(tournament=tournament)
+    [row] = host_client.get(_url("applications", tournament)).context["people"]
+    committee_ids = {str(role.pk) for role in _committee_roles(tournament)}
+    picks = [tick for tick in row.role_picks if tick.key in committee_ids]
+    assert len(picks) == len(COMMITTEES)  # still there to tick by hand
+    assert not any(tick.checked for tick in picks)

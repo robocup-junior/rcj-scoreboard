@@ -121,12 +121,19 @@ SETUP_OPTION_NAMES = ("is_public", "default_roles_for_self_added")
 
 
 def _default_role_choices(names: dict[str, str]) -> list:
-    """The default-roles pick list: each built-in role by ``names``, grouped Rescue, OnStage,
-    Soccer (VA-05)."""
+    """The default-roles pick list: each built-in non-committee role by ``names`` (a committee
+    role is never a default), grouped Rescue, OnStage, Soccer (VA-05)."""
     return [
-        (sport.label, [(key, names[key]) for key, role in ROLES.items() if role.sport == sport])
+        (
+            sport.label,
+            [
+                (key, names[key])
+                for key, role in ROLES.items()
+                if role.sport == sport and not role.committee
+            ],
+        )
         for sport in SPORTS_ORDERED
-        if any(role.sport == sport for role in ROLES.values())
+        if any(role.sport == sport and not role.committee for role in ROLES.values())
     ]
 
 
@@ -188,7 +195,7 @@ class TournamentSettingsForm(forms.ModelForm):
         self.initial["default_roles"] = (
             [role.permission for role in self.instance.default_roles.all() if role.permission]
             if self.instance.pk
-            else list(ROLES)
+            else [key for key, role in ROLES.items() if not role.committee]
         )
         if self.instance.pk and "default_roles" in self.fields:
             # Each role by the name it has here (organizers may rename the built-in ones).

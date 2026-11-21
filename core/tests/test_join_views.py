@@ -861,3 +861,13 @@ def test_the_applications_and_join_links_pages_cost_the_same_however_many_rows(
     add_rows()
     add_rows()
     assert [_query_count(host_client, url) for url in pages] == few
+
+
+def test_an_auto_approve_link_never_grants_a_committee_role(client, joiner, tournament):
+    link = JoinLink.create_for(
+        tournament,
+        auto_approve=True,
+        roles=roles(tournament, "soccer.scorekeeper", "soccer.committee"),
+    )
+    client.post(_join_url(link.code), {"first_name": "Grace", "last_name": "Hopper"})
+    assert held_keys(tournament, joiner) == {"soccer.scorekeeper"}

@@ -40,17 +40,21 @@ def in_role_order(roles) -> list[Role]:
 
 def default_roles_for(tournament, *, self_added: bool) -> list[Role]:
     """The tournament's default roles; none for a person who added themselves or was added by
-    another volunteer when the tournament switched that off."""
+    another volunteer when the tournament switched that off. Never a committee role, even one an
+    older default list still holds: a committee role is only ever given by hand."""
     if self_added and not tournament.default_roles_for_self_added:
         return []
-    return in_role_order(tournament.default_roles.all())
+    return in_role_order(r for r in tournament.default_roles.all() if not is_committee(r))
 
 
 def start_role_list(tournament) -> None:
-    """A new tournament's built-in roles, with every permission role a default (as the form
-    starts ticked). Runs for every new tournament row (``post_save`` in ``core.models``)."""
+    """A new tournament's built-in roles, with every non-committee permission role a default (as
+    the form starts ticked). Runs for every new tournament row (``post_save`` in
+    ``core.models``)."""
     roles = ensure_builtin_roles(tournament)
-    tournament.default_roles.set([role for key, role in roles.items() if key in ROLES])
+    tournament.default_roles.set(
+        [role for key, role in roles.items() if key in ROLES and not ROLES[key].committee]
+    )
 
 
 def may_give(role: Role, allowed: frozenset[str]) -> bool:
@@ -62,9 +66,9 @@ def may_give(role: Role, allowed: frozenset[str]) -> bool:
 def default_roles_given_by(tournament, actor=None, *, added_by=HOST_ADDED) -> list[Role]:
     """The default roles a person added by ``actor`` gets.
 
-    Only roles ``actor`` may grant: a committee member never hands out the other sport's roles
-    or a committee role. Without an actor the whole default list applies, committee roles
-    included. ``added_by=SELF_ADDED`` yields nothing when the tournament switched that off.
+    Only roles ``actor`` may grant: a committee member never hands out the other sport's roles.
+    The list never holds a committee role (:func:`default_roles_for`).
+    ``added_by=SELF_ADDED`` yields nothing when the tournament switched that off.
     """
     roles = default_roles_for(tournament, self_added=added_by == SELF_ADDED)
     if actor is None:
@@ -216,7 +220,7 @@ def grant_default_roles(
         allowed = assignable_keys(actor, tournament)
         roles = [role for role in roles if may_give(role, allowed)]
     if skip_committee:
-        roles = [role for role in roles if not _is_committee(role)]
+        roles = [role for role in roles if not is_committee(role)]
     newly = []
     if roles:
         with audit_context(additional_data={"reason": reason}) if reason else nullcontext():
@@ -235,6 +239,6 @@ def grant_default_roles(
     return newly
 
 
-def _is_committee(role: Role) -> bool:
+def is_committee(role: Role) -> bool:
     preset = ROLES.get(role.permission)
     return preset is not None and preset.committee

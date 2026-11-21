@@ -287,6 +287,7 @@ def approve_without_decider(
         granted_by=link.created_by,
         reason=f"joined through the auto-approve join link {link.label!r}",
         roles=list(link.roles.all()),
+        skip_committee=True,  # anyone the link reaches: a committee role only ever by hand
         given=given,
     )
     return person
