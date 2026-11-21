@@ -463,7 +463,8 @@ class Person(models.Model):
     def wished_sports(self) -> set[str]:
         """The sports their application is for: those of the leagues their wishes name, of the
         roles of no league their wishes name (a Referee wish: soccer) and of their join link's
-        disciplines. Empty when it names none (any sport's committee decides it)."""
+        disciplines. Empty when it names none: then any sport's committee decides it if it has
+        no wishes, the organizers alone if it wishes only for roles of no sport (Ruling AM)."""
         sports = {league.league_type for league in self.wish_leagues()}
         for wish in self.preferred_roles or []:
             if wish["league"]:

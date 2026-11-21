@@ -4,7 +4,8 @@ they may give with the decision (#221, #354).
 An application is a ``Person`` who applied (``applied_at``): waiting with status ``applied``, then
 ``approved`` or ``declined``. Hosts decide any. A committee member decides applications for their
 own sport (``Person.wished_sports``: the wished leagues' and roles' sports and the join link's
-disciplines), and any that names no sport. If the tournament allows it
+disciplines), and any with no wishes and no link discipline; one wishing only for roles of no
+sport is the organizers' alone (Ruling AM). If the tournament allows it
 (``volunteers_may_decide_requests``, on by default), any other approved volunteer of the
 tournament, one linked to a login account, may decide too, and likewise every referee of the
 tournament when ``referees_may_decide_requests`` (on by default, Q11) is on. Those peers decide on
@@ -66,10 +67,12 @@ def decider_kind(user, tournament, staff, applicant, *, peer=None) -> str | None
 
 
 def _committee_decides(staff, applicant) -> bool:
-    return any(
-        Cap.VOLUNTEERS_MANAGE in staff.caps(None, sport)
-        for sport in (applicant.wished_sports() or Sport)
-    )
+    sports = applicant.wished_sports()
+    if not sports:
+        if applicant.preferred_roles:
+            return False  # only roles of no sport: the organizers decide (Ruling AM)
+        sports = Sport  # no wishes and no link discipline: any committee
+    return any(Cap.VOLUNTEERS_MANAGE in staff.caps(None, sport) for sport in sports)
 
 
 def _is_peer(user, tournament) -> bool:

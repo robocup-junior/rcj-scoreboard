@@ -281,10 +281,23 @@ class TestWishedSports:
         assert self._listed(tournament, "rescue.committee") == {"Judge"}
         assert self._listed(tournament, "soccer.committee") == {"Whistle", "Keeper"}
 
-    def test_a_wish_of_no_sport_goes_to_every_committee(self, tournament):
+    def test_wishes_only_for_roles_of_no_sport_are_the_organizers(self, host_client, tournament):
+        """Ruling AM: no committee decides them, the organizers do."""
         _apply(tournament, "Helper", RoleFactory(tournament=tournament, name="Helper"))
-        assert self._listed(tournament, "rescue.committee") == {"Helper"}
-        assert self._listed(tournament, "soccer.committee") == {"Helper"}
+        assert self._listed(tournament, "rescue.committee") == set()
+        assert self._listed(tournament, "soccer.committee") == set()
+        assert _names(host_client.get(_url("applications", tournament))) == {"Ada Helper"}
+
+    def test_a_role_of_no_sport_beside_a_rescue_role_stays_with_rescue(self, tournament):
+        helper = RoleFactory(tournament=tournament, name="Helper")
+        _apply(tournament, "Mixed", permission_role(tournament, "rescue.judge"), helper)
+        assert self._listed(tournament, "rescue.committee") == {"Mixed"}
+        assert self._listed(tournament, "soccer.committee") == set()
+
+    def test_no_wishes_and_no_link_discipline_go_to_every_committee(self, tournament):
+        make_applicant(tournament=tournament, last_name="Open", referee=False)
+        assert self._listed(tournament, "rescue.committee") == {"Open"}
+        assert self._listed(tournament, "soccer.committee") == {"Open"}
 
     def test_approval_gives_the_sport_of_a_role_wish(self, host_client, tournament):
         person = _apply(tournament, "Judge", permission_role(tournament, "rescue.judge"))

@@ -48,8 +48,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   Volunteer applications page is for organizers and committee members only (`staff.grant`): it
   shows the applicant's e-mail, days, T-shirt size, languages and note (never gender or age).
   Organizers see every application; a committee member sees only the applications for their
-  sports (the wished leagues' and roles' sports and the join link's disciplines) plus those
-  naming no sport, and the peer-deciding switch never widens that page or its badge. Other
+  sports (the wished leagues' and roles' sports and the join link's disciplines) plus those with
+  no wishes and no join-link discipline (one wishing only for roles of no sport is the
+  organizers' alone), and the peer-deciding switch never widens that page or its badge. Other
   volunteers or referees who may decide (where the organizers allow it) decide only on the
   tournament dashboard, which shows the name, the referee offer, the wished leagues and a note
   excerpt of up to 80 characters. In the audit log gender, age, languages and the note are masked;
