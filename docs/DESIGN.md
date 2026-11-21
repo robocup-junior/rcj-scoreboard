@@ -188,6 +188,9 @@ Filter chip (on/off). Dashed border off, solid-on when active
 ### `.side-item` / `.side-section` / `.side-sep`
 Sidebar primitives. Already baked into `_sidebar.html` — extend that
 partial rather than reaching for these directly.
+The People and Messages groups fold like the sport groups below
+(`.side-fold`, a `.side-toggle` beside the parent link, `data-nav-node`,
+`data-nav-current`); folded People shows the applications badge on its row.
 
 ### Sports: sidebar tree and overview page
 `core/sports.py` holds one entry per sport: its overview URL and the tools

@@ -458,3 +458,27 @@ def test_a_committee_gets_everyone_but_not_join_links(client, tournament):
     assert f'href="{links["Join links"]}"' not in aside
     # The Join links item and its page share one gate.
     assert client.get(links["Join links"]).status_code == 403
+
+
+@pytest.mark.parametrize(("node", "body"), [("people", "nav-people"), ("mail", "side-mail-group")])
+def test_people_and_messages_fold_and_the_current_group_stays_open(
+    host_client, tournament, node, body
+):
+    aside = sidebar_html(host_client, dashboard(tournament))
+    assert f'data-nav-node="{node}">' in aside
+    toggle = re.search(
+        rf'<button type="button" class="side-toggle"[^>]*aria-controls="{body}"[^>]*>', aside
+    )
+    assert toggle and 'aria-expanded="true"' in toggle.group() and "aria-label=" in toggle.group()
+    assert f'id="{body}"' in aside
+    page = {"people": "tournament:people", "mail": "tournament:mail_outgoing"}[node]
+    aside = sidebar_html(host_client, reverse(page, kwargs={"slug": tournament.slug}))
+    assert f'data-nav-node="{node}" data-nav-current>' in aside
+
+
+def test_folded_people_row_carries_the_applications_badge(host_client, tournament):
+    make_applicant(tournament=tournament, leagues=[LeagueFactory(tournament=tournament)])
+    aside = sidebar_html(host_client, dashboard(tournament))
+    assert re.search(
+        r'<span>People</span><span class="side-badge side-fold-badge"[^>]*>1</span>', aside
+    )

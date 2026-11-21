@@ -491,6 +491,11 @@ a.side-group-link:hover { background: var(--surface-2); color: var(--ink); text-
 .side-toggle-spacer { flex: 0 0 20px; }
 .side-league-head { display: flex; align-items: center; padding-left: 12px; }
 .side-league-head .side-item.nested { flex: 1; min-width: 0; padding-left: 6px; }
+/* People and Messages (templates/_sidebar.html) fold the same way; the toggle replaces the item's left padding. */
+.side-fold-head { display: flex; align-items: center; padding-left: 4px; }
+.side-fold-head .side-item { flex: 1; min-width: 0; padding-left: 4px; }
+.side-fold-badge { display: none; }
+.side-toggle[aria-expanded="false"] + .side-item .side-fold-badge { display: inline-block; }
 
 /* Page head */
 .main-head {
