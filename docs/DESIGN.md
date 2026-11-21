@@ -422,6 +422,11 @@ A ranked choice (the volunteer form's role wishes) is `core.widgets.RankedPicker
 `RankedChoiceField`: two lists, `.ranker` (available, then picked in order of preference),
 driven by `static/js/ranked_picker.js`; without the script it is one rank input per choice.
 
+A button next to an input is the input's height. One rule in `rcj-theme.css` does it for
+every inline row (a flex `form`/`div` holding a `.form-control`/`.form-select`, directly or
+in its label wrapper): its `.btn` children get the input's height and sit on its baseline.
+Don't size such buttons by hand; the filter bar (`.fbar-row`) sizes its own smaller controls.
+
 ---
 
 ## 8. Icons + unicode
