@@ -356,3 +356,20 @@ def test_an_organizer_gives_a_name_matched_organizer_an_email_by_import(client_f
     person.refresh_from_db()
     assert person.email == "ada@example.org"
     assert Referee.objects.get().person == person
+
+
+def test_a_committee_cannot_make_a_name_matched_organizer_a_referee_without_an_email(tournament):
+    person = _organizer_by_name(tournament)
+    client = _committee_client(tournament)
+    response = client.post(_url("referee_create", tournament), {**_FORM, "email": ""})
+    assert "only an organizer" in str(response.context["form"].errors["email"])
+    body = b"first_name,last_name\nAda,Lovelace\n"
+    client.post(_url("referee_import", tournament), {"file": SimpleUploadedFile("refs.csv", body)})
+    response = client.post(
+        _url("referee_import_confirm", tournament),
+        {"preview_id": client.session[f"referee_import:{tournament.pk}"]["preview_id"]},
+        follow=True,
+    )
+    assert b"only an organizer" in response.content
+    assert not Referee.objects.exists()
+    assert not person.assignments.filter(role__is_referee=True).exists()

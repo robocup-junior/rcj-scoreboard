@@ -583,6 +583,12 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
                         f"{by_name.full_name} holds roles you cannot give, so only an organizer "
                         "can give them a sign-in email."
                     )
+            if is_new and person is not None and not may_move_account(self.request.user, person):
+                # Like the referee form: joining someone makes them a referee.
+                raise _ImportAborted(
+                    f"{person.full_name} holds roles you cannot give, so only an organizer "
+                    "can make them a referee."
+                )
             if person is None:
                 person = Person(
                     tournament=self.tournament,

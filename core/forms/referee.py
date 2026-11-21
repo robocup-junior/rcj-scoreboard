@@ -274,6 +274,15 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
         self._linked_user = None
         self._match = None
         if not email:
+            if self.instance.person_id is None:
+                # A new referee without an e-mail joins the person of their name (_save_person).
+                self._refuse_join(
+                    person_without_referee(
+                        self._tournament,
+                        self.cleaned_data.get("first_name", ""),
+                        self.cleaned_data.get("last_name", ""),
+                    )
+                )
             return email
         if (
             self.instance.person_id is not None
@@ -309,6 +318,7 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
                 "account (%(name)s).",
                 params={"name": other.full_name},
             )
+        self._refuse_join(other)
         self._match = other  # "join", or nobody
         if other is None and self.instance.person_id is None and self.recorded_by is not None:
             # A new referee whose e-mail matched nobody joins the person of their name
@@ -327,6 +337,21 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
                     params={"name": by_name.full_name},
                 )
         return email
+
+    def _refuse_join(self, person):
+        """A new referee joins ``person`` (their e-mail or name matched): the same gate as moving
+        their account, so a committee cannot make a referee of someone holding roles it cannot
+        give."""
+        if (
+            person is not None
+            and self.recorded_by is not None
+            and not may_move_account(self.recorded_by, person)
+        ):
+            raise forms.ValidationError(
+                "%(name)s holds roles you cannot give, so only an organizer can make them a "
+                "referee.",
+                params={"name": person.full_name},
+            )
 
     def _clean_notify(self, cleaned):
         """Ticking "Schedule emails" needs an address and, for a new one, the consent tick."""
