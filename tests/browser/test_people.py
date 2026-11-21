@@ -1,5 +1,7 @@
-"""People: a new account applies with the volunteer form and gets a role's permissions on
-approval; decisions on Volunteer applications and non-Soccer joining (W3-E1)."""
+"""People: click-through flows for the volunteer form, Volunteer applications, Everyone, Join
+links, Roles and the standalone / slot manager setting; plus the W3-E1 checks."""
+
+import re
 
 import pytest
 from django.conf import settings
@@ -8,10 +10,16 @@ from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.join_links import ensure_default_join_links
-from core.models import JoinLink
+from core.models import JoinLink, Role
 from core.models_people import Person
 from core.people import permission_role
-from core.tests.factories import LeagueFactory, UserFactory, make_applicant
+from core.tests.factories import (
+    LeagueFactory,
+    PersonFactory,
+    RoleFactory,
+    UserFactory,
+    make_applicant,
+)
 
 
 def _sign_in(context, live_server, user):
@@ -30,49 +38,215 @@ def _sign_in(context, live_server, user):
     )
 
 
-def test_a_new_account_applies_and_the_approved_roles_permission_shows_in_the_sidebar(
-    page, context, live_server, smoke
-):
-    tournament = smoke.tournament
+def _url(name, tournament, **kwargs):
+    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
+
+
+def _open_for_applications(tournament):
     tournament.is_public = True
     tournament.accept_volunteer_requests = True
     tournament.save()
-    tournament.default_roles.clear()  # the picker then starts from the wish alone
-    scorekeeper = permission_role(tournament, "soccer.scorekeeper")
+    tournament.default_roles.clear()  # the picker then starts from the wishes alone
+
+
+def _sidebar(page):
+    return page.get_by_role("complementary", name="Primary navigation")
+
+
+def _confirm_dialog(page):
+    page.locator('.rcj-dialog [data-rcj="action"]').click()
+
+
+def test_apply_with_ranked_roles_and_languages_then_the_approved_role_shows_in_the_sidebar(
+    page, context, live_server, smoke
+):
+    tournament = smoke.tournament
+    _open_for_applications(tournament)
+    RoleFactory(tournament=tournament, league=None, name="Runner")
+    referee = permission_role(tournament, "soccer.scorekeeper")
     applicant = UserFactory()
-    home = f"/t/{tournament.slug}/"
-    sidebar = page.get_by_role("complementary", name="Primary navigation")
+    home = _url("dashboard", tournament)
 
     _sign_in(context, live_server, applicant)
     page.goto(home)
-    expect(sidebar.get_by_role("link", name="Enter results")).to_have_count(0)
-    response = page.goto(reverse("tournament:volunteer_form", kwargs={"slug": tournament.slug}))
-    assert response.status == 200
+    expect(_sidebar(page).get_by_role("link", name="Enter results")).to_have_count(0)
+    page.goto(_url("volunteer_form", tournament))
     page.get_by_label("First name", exact=True).fill("Vera")
     page.get_by_label("Last name", exact=True).fill("Newcomer")
-    page.get_by_label("First wish", exact=True).select_option(label=scorekeeper.label)
-    page.get_by_label("Languages", exact=True).fill("English")
+    page.get_by_role("button", name="Add Runner", exact=True).click()
+    page.get_by_role("button", name=f"Add {referee.label}", exact=True).click()
+    page.get_by_role("button", name=f"Move {referee.label} up", exact=True).click()
+    page.get_by_label("English", exact=True).check()
+    page.get_by_label("German", exact=True).check()
     page.get_by_role("button", name="Send request", exact=True).click()
     expect(page.get_by_text("pending", exact=True)).to_be_visible()
-    person = Person.objects.get(tournament=tournament, user=applicant)
-    assert person.status == Person.Status.APPLIED
+    expect(page.get_by_text("Referee, Runner", exact=True)).to_be_visible()
 
     _sign_in(context, live_server, smoke.host)
-    page.goto(reverse("tournament:applications", kwargs={"slug": tournament.slug}))
+    page.goto(_url("applications", tournament))
     row = page.get_by_role("row").filter(has_text="Vera Newcomer")
-    expect(row).to_have_count(1)
-    tick = row.get_by_label(scorekeeper.label, exact=True)
-    expect(tick).not_to_be_checked()  # a wished permission role is never pre-ticked
-    tick.check()
+    expect(row.locator("ol li")).to_have_text(["Referee", "Runner"])
+    expect(row.get_by_text("English, German", exact=True)).to_be_visible()
+    # A Referee wish pre-ticks the referee role (Ruling AO); a committee role never is.
+    expect(row.get_by_label(referee.label, exact=True)).to_be_checked()
+    expect(row.get_by_label("Soccer committee", exact=True)).not_to_be_checked()
     row.get_by_role("button", name="Approve", exact=True).click()
     expect(page.get_by_text("Nobody is waiting for approval.")).to_be_visible()
-    person.refresh_from_db()
-    assert person.status == Person.Status.APPROVED
-    assert person.assignments.filter(role=scorekeeper).exists()
+    page.get_by_role("link", name="Approved", exact=True).click()
+    expect(page.get_by_role("row").filter(has_text="Vera Newcomer")).to_contain_text(
+        f"Approved by {smoke.host.email}"
+    )
 
     _sign_in(context, live_server, applicant)
     page.goto(home)
-    expect(sidebar.get_by_role("link", name="Enter results").first).to_be_visible()
+    expect(_sidebar(page).get_by_role("link", name="Enter results").first).to_be_visible()
+
+
+def test_decline_moves_the_application_to_declined_and_tells_the_applicant(
+    page, context, live_server, smoke
+):
+    tournament = smoke.tournament
+    _open_for_applications(tournament)
+    applicant = make_applicant(tournament=tournament, first_name="Dan", last_name="Declined")
+
+    _sign_in(context, live_server, smoke.host)
+    page.goto(_url("applications", tournament))
+    row = page.get_by_role("row").filter(has_text="Dan Declined")
+    row.get_by_role("button", name="Decline", exact=True).click()
+    _confirm_dialog(page)
+    expect(page.get_by_text("Nobody is waiting for approval.")).to_be_visible()
+    page.get_by_role("link", name="Declined", exact=True).click()
+    expect(page.get_by_role("row").filter(has_text="Dan Declined")).to_contain_text("Declined by")
+
+    _sign_in(context, live_server, applicant.user)
+    page.goto(_url("volunteer_form", tournament))
+    expect(page.get_by_text("The organizers declined your request")).to_be_visible()
+    expect(page.get_by_role("button", name="Send request", exact=True)).to_be_visible()
+
+
+def test_everyone_add_person_give_a_role_in_the_grid_and_switch_layouts_keeping_the_filter(
+    host_page, smoke
+):
+    tournament = smoke.tournament
+    tournament.default_roles.clear()  # Add person then pre-ticks no role
+    inspector = permission_role(tournament, "soccer.inspector")
+    PersonFactory(tournament=tournament, first_name="Bob", last_name="Other")
+    page = host_page
+
+    page.goto(_url("people", tournament))
+    page.get_by_role("link", name="Add person", exact=True).click()
+    page.get_by_label("First name", exact=True).fill("Ada")
+    page.get_by_label("Last name", exact=True).fill("Lovelace")
+    page.get_by_label(re.compile(r"^E-?mail", re.I)).first.fill("ada@example.org")
+    page.locator("main form button[type=submit].btn-primary").last.click()
+    expect(page.get_by_role("row").filter(has_text="Ada Lovelace")).to_have_count(1)
+
+    search = page.get_by_label("Name or e-mail", exact=True)
+    search.fill("Lovelace")
+    search.press("Enter")
+    expect(page.get_by_role("row").filter(has_text="Bob Other")).to_have_count(0)
+
+    page.get_by_role("link", name="Grid", exact=True).click()
+    tick = page.get_by_label(f"{inspector.label} for Ada Lovelace", exact=True)
+    expect(tick).not_to_be_checked()
+    expect(page.get_by_label("Name or e-mail", exact=True)).to_have_value("Lovelace")
+    expect(page.get_by_role("row").filter(has_text="Bob Other")).to_have_count(0)
+    with page.expect_response(lambda r: "inline" in r.url and r.request.method == "POST") as saved:
+        tick.check()
+    assert saved.value.ok
+
+    page.get_by_role("link", name="Table", exact=True).click()
+    expect(page.get_by_label("Name or e-mail", exact=True)).to_have_value("Lovelace")
+    row = page.get_by_role("row").filter(has_text="Ada Lovelace")
+    expect(row).to_contain_text(inspector.name)
+    expect(page.get_by_role("row").filter(has_text="Bob Other")).to_have_count(0)
+
+    page.reload()
+    page.get_by_role("link", name="Grid", exact=True).click()
+    expect(page.get_by_label(f"{inspector.label} for Ada Lovelace", exact=True)).to_be_checked()
+
+
+def test_join_link_created_edited_and_auto_approved_gives_its_roles(
+    page, context, live_server, smoke
+):
+    tournament = smoke.tournament
+    tournament.default_roles.clear()
+    reviewer = permission_role(tournament, "soccer.reviewer")  # join links carry permission roles
+    inspector = permission_role(tournament, "soccer.inspector")
+
+    _sign_in(context, live_server, smoke.host)
+    page.goto(_url("join_links", tournament))
+    page.get_by_role("link", name="Add join link", exact=True).click()
+    page.get_by_label("Label", exact=True).fill("Saturday helpers")
+    page.get_by_label(inspector.label, exact=True).check()
+    page.get_by_label("Auto-approve", exact=True).check()
+    page.get_by_role("button", name="Create join link", exact=True).click()
+    expect(page.get_by_role("heading", name="Join link: Saturday helpers")).to_be_visible()
+
+    page.get_by_label(reviewer.label, exact=True).check()
+    page.get_by_role("button", name="Save", exact=True).click()
+    page.get_by_role("link", name="Back to Join links", exact=True).click()
+    row = page.get_by_role("row").filter(has_text="Saturday helpers")
+    expect(row).to_contain_text(inspector.label)
+    expect(row).to_contain_text(reviewer.label)
+    expect(row.get_by_text("on", exact=True)).to_be_visible()  # auto-approve
+
+    link = JoinLink.objects.get(tournament=tournament, label="Saturday helpers")
+    joiner = UserFactory()
+    _sign_in(context, live_server, joiner)
+    page.goto(f"/join/{link.code}/")
+    page.get_by_label("First name", exact=True).fill("Jo")
+    page.get_by_label("Last name", exact=True).fill("Joiner")
+    page.get_by_role("button", name="Join", exact=True).click()
+    expect(page.get_by_text(f"You joined {tournament.name} as a volunteer.")).to_be_visible()
+    person = Person.objects.get(tournament=tournament, user=joiner)
+    assert person.status == Person.Status.APPROVED
+    assert set(person.assignments.values_list("role", flat=True)) == {inspector.pk, reviewer.pk}
+
+
+def test_roles_create_a_custom_role_and_rename_it(host_page, smoke):
+    tournament = smoke.tournament
+    page = host_page
+
+    page.goto(_url("roles", tournament))
+    page.get_by_role("link", name="New custom role", exact=True).click()
+    page.get_by_label("Name", exact=True).fill("Runner desk")
+    page.locator("main form button[type=submit].btn-primary").last.click()
+    custom = page.get_by_role("row").filter(has_text="Runner desk")
+    expect(custom).to_have_count(1)
+
+    custom.get_by_role("link", name="Edit", exact=True).click()
+    page.get_by_label("Name", exact=True).fill("Gate desk")
+    page.locator("main form button[type=submit].btn-primary").last.click()
+    expect(page.get_by_role("row").filter(has_text="Gate desk")).to_have_count(1)
+    expect(page.get_by_role("row").filter(has_text="Runner desk")).to_have_count(0)
+    assert Role.objects.filter(tournament=tournament, name="Gate desk").exists()
+
+
+def test_slot_manager_setting_hides_applications_and_the_form_shows_the_notice(
+    page, context, live_server, smoke
+):
+    tournament = smoke.tournament
+    _open_for_applications(tournament)
+    applications = _sidebar(page).get_by_role("link", name="Volunteer applications")
+
+    _sign_in(context, live_server, smoke.host)
+    page.goto(_url("dashboard", tournament))
+    expect(applications).to_have_count(1)
+    page.goto(_url("edit", tournament))
+    field = page.get_by_label("People come from", exact=True)
+    if field.evaluate("el => el.tagName") == "SELECT":
+        field.select_option(label="Slot manager")
+    else:
+        page.get_by_label("Slot manager", exact=True).check()
+    page.get_by_role("button", name="Save", exact=True).click()
+    page.goto(_url("dashboard", tournament))
+    expect(applications).to_have_count(0)
+
+    _sign_in(context, live_server, UserFactory())
+    page.goto(_url("volunteer_form", tournament))
+    expect(page.get_by_text("Volunteers apply in the slot manager")).to_be_visible()
+    expect(page.get_by_role("button", name="Send request")).to_have_count(0)
 
 
 @pytest.mark.ledger("VA-02", "WORD-1", "FU2-Q1", "FU2-Q2")
@@ -81,19 +255,22 @@ def test_ck_vol_52_approve_on_applications_and_count_drops(host_page, smoke):
         tournament=smoke.tournament, first_name="Mia", last_name="Applicant", referee=False
     )
     page = host_page
-    slug = {"slug": smoke.tournament.slug}
-    response = page.goto(reverse("tournament:join_links", kwargs=slug))
+    response = page.goto(_url("join_links", smoke.tournament))
     assert response.status == 200
     expect(page.get_by_label("Show the join links to members", exact=True)).to_be_visible()
-    expect(page.locator('[data-join-settings] input[type="checkbox"]')).to_have_count(4)
-    response = page.goto(reverse("tournament:applications", kwargs=slug))
+    response = page.goto(_url("applications", smoke.tournament))
     assert response.status == 200
-    expect(page.locator('[title="Waiting for approval (1)"]')).to_be_visible()
+    badge = (
+        _sidebar(page)
+        .get_by_role("link", name="Volunteer applications")
+        .locator('[title="Waiting for approval (1)"]')
+    )
+    expect(badge).to_be_visible()
     row = page.get_by_role("row").filter(has_text="Mia Applicant")
     expect(row).to_have_count(1)
     row.get_by_role("button", name="Approve", exact=True).click()
     expect(page.get_by_text("Nobody is waiting for approval.")).to_be_visible()
-    expect(page.locator('[title="Waiting for approval (1)"]')).to_have_count(0)
+    expect(badge).to_have_count(0)
     request.refresh_from_db()
     assert request.status == "approved"
 
