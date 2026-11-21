@@ -1,7 +1,7 @@
 import datetime as dt
 
 import pytest
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.test import RequestFactory
 from django.urls import reverse
 from django.utils import timezone
@@ -40,7 +40,8 @@ def test_result_submission_unique_per_token_and_key(minted):
     ResultSubmission.objects.create(
         token=token, idempotency_key="k1", request_hash="h", response_status=200, response_body={}
     )
-    with pytest.raises(IntegrityError):
+    # A savepoint keeps the test's transaction usable: the audit guard queries after the test.
+    with pytest.raises(IntegrityError), transaction.atomic():
         ResultSubmission.objects.create(
             token=token,
             idempotency_key="k1",

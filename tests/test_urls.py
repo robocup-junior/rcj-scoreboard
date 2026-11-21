@@ -305,6 +305,7 @@ EXPECTED_GATES = {
         "tournament:mail_template_list",
     },
     "CapabilityRequiredMixin(TOURNAMENT_VOLUNTEERS_MANAGE)": {
+        "tournament:applications_settings",
         "tournament:person_delete",
         "tournament:person_edit",
         "tournament:past_event_create",
