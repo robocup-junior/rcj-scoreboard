@@ -17,7 +17,7 @@ from core.applications import record_application
 from core.default_roles import default_roles_for
 from core.models import JoinLink, PendingToast, RoleAssignment
 from core.models_people import Person
-from core.people import permission_role, referee_role
+from core.people import permission_role, referee_role, take_referee_roles
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
@@ -943,13 +943,38 @@ def test_approval_mail_destination_is_reachable_for_the_actual_role(approve, ref
 
 def test_an_approved_former_referee_can_still_request_after_role_removal(approve):
     requester, request, path = approve(True)
-    # Their referee add-on goes inactive: they may offer to referee again.
+    # Their referee role is taken away (their add-on goes inactive): they may offer again.
+    take_referee_roles(request)
+    assert not request.tournament.referees.get(person__user=request.user).active
+    response = requester.get(path)
+    assert response.status_code == 200
+    assert b'name="first_name"' in response.content
+
+
+def test_a_former_referee_who_offers_again_waits_on_the_approved_tab(approve):
+    requester, request, path = approve(True)
+    take_referee_roles(request)
+    [league] = request.wish_leagues()
+    data = {"first_name": "Grace", "last_name": "Hopper", "referee": "on", "leagues": [league.pk]}
+    assert requester.post(path, data).status_code == 302
+    request.refresh_from_db()
+    assert request.status == "approved" and request.wishes_changed_at is not None
+    host = Client()
+    host.force_login(make_caller("host", request.tournament))
+    page = host.get(_url("applications_approved", request.tournament))
+    [row] = page.context["people"]
+    assert row.pk == request.pk and row.wishes_changed
+    assert page.context["nav_application_count"] == 1
+
+
+def test_an_inactive_referee_who_still_holds_the_role_sees_the_approval(approve):
+    requester, request, path = approve(True)
     referee = request.tournament.referees.get(person__user=request.user)
     referee.active = False
     referee.save(update_fields=["active"])
     response = requester.get(path)
-    assert response.status_code == 200
-    assert b'name="first_name"' in response.content
+    assert b"approved your request" in response.content
+    assert b'name="first_name"' not in response.content
 
 
 @pytest.mark.parametrize("referee", [False, True])

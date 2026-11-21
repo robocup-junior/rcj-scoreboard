@@ -255,7 +255,10 @@ def record_application(
         person.add_referee_wishes(leagues, offer=referee)
         person.application_note = note or person.application_note
         new_link = join_link is not None and join_link.pk != person.join_link_id
-        if new_link or person.preferred_roles != wishes:
+        # Offering to referee without an active referee add-on (one whose seat was taken away)
+        # is new even when the wishes read the same.
+        re_offer = referee and not tournament.referees.filter(person=person, active=True).exists()
+        if new_link or re_offer or person.preferred_roles != wishes:
             person.wishes_changed_at = timezone.now()
     else:
         person.first_name, person.last_name = first_name, last_name

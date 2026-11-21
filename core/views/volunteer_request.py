@@ -137,9 +137,14 @@ class VolunteerRequestView(LoginRequiredVisibleMixin, FormView):
             and person.decided_at is not None
             and person.decided_at >= person.applied_at
         )
-        # An approved applicant whose referee add-on went inactive may offer again.
+        # An approved applicant whose referee add-on went inactive and who holds no referee role
+        # may offer again.
         lost_seat = (
-            decided and person.offers_to_referee and referee is not None and not referee.active
+            decided
+            and person.offers_to_referee
+            and referee is not None
+            and not referee.active
+            and not person.assignments.filter(role__is_referee=True).exists()
         )
         if referee is not None and not lost_seat:
             if decided:
