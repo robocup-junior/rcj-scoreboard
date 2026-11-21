@@ -24,7 +24,7 @@ from core.views.volunteer_form import volunteer_link
 
 
 class JoinLinksView(CapabilityRequiredMixin, TemplateView):
-    """How people join (organizers): the join links, the volunteer request link and who
+    """How people join (organizers): the join links, the volunteer form link and who
     approves. The wizard's People step is this page. The sidebar's Join links item has the
     same gate (``core.context_processors.people_links``)."""
 

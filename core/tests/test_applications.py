@@ -688,6 +688,18 @@ class TestApprovingMakesAVolunteer:
         assert pending.tournament.people.filter(user=pending.user).exists()
         assert not Referee.objects.filter(person__user=pending.user).exists()
 
+    def test_a_wished_permission_role_is_not_pre_ticked(self, host_client, pending):
+        """An applicant cannot pre-tick a permission for the decider: a pickerless approve
+        gives a wished permission role only if the tournament's defaults do."""
+        tournament = pending.tournament
+        tournament.default_roles.clear()
+        inspector = permission_role(tournament, "soccer.inspector")
+        pending.preferred_roles = [{"rank": 1, "role_name": inspector.name, "league": None}]
+        pending.save()
+        host_client.post(_decide_url(pending), {"decision": "approve"})
+        assert pending.tournament.people.get(user=pending.user).status == "approved"
+        assert not RoleAssignment.objects.filter(person=pending, role__permission__gt="").exists()
+
 
 class TestWhoMayDecide:
     @pytest.fixture

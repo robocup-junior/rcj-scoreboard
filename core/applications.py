@@ -191,9 +191,10 @@ def role_wish(role) -> dict:
 
 def prefilled_roles(person, roles, defaults) -> list[Role]:
     """The roles of ``roles`` the picker starts with for ``person``: the role of their first
-    wish, plus the roles of the join link they came by. A new application without a link
-    starts from ``defaults`` (:func:`decision_defaults`); wishes changed after approval only
-    from what they asked for."""
+    wish unless it carries a permission (an applicant never pre-ticks permissions for the
+    decider; the referee role has none), plus the roles of the join link they came by. A new
+    application without a link starts from ``defaults`` (:func:`decision_defaults`); wishes
+    changed after approval only from what they asked for."""
     if person.join_link_id:
         base = list(person.join_link.roles.all())
     elif wishes_changed(person):
@@ -202,7 +203,7 @@ def prefilled_roles(person, roles, defaults) -> list[Role]:
         base = defaults
     ids = {role.pk for role in base}
     wished = wished_role(person, roles)
-    if wished is not None:
+    if wished is not None and not wished.permission:
         ids.add(wished.pk)
     return [role for role in roles if role.pk in ids]
 

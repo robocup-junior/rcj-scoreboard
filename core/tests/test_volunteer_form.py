@@ -176,6 +176,13 @@ class TestForm:
         # No league lists: a referee offer is a wish of the Referee role.
         assert "leagues" not in form.fields
 
+    def test_a_rescue_tournament_offers_its_judge_role(self, client, volunteer, public_tournament):
+        """Judge roles carry a permission; they are still something to apply for."""
+        LeagueFactory(tournament=public_tournament, league_type="rescue", abbrev="RL")
+        judge = permission_role(public_tournament, "rescue.judge")
+        form = client.get(_url(public_tournament)).context["form"]
+        assert judge in form.fields["wish_1"].queryset
+
     def test_submit_creates_applied_person_with_wishes(
         self, client, volunteer, public_tournament, runner
     ):
@@ -582,7 +589,7 @@ class TestTournamentPage:
         html = self._html(client_for("referee"), public_tournament)
         assert re.findall(r"<title>([^<]*)</title>", html.split("</head>", 1)[1]) == [
             "QR code for the join link Referees",
-            "QR code for the volunteer request link",
+            "QR code for the volunteer form link",
         ]
 
 

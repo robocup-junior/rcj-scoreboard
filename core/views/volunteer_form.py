@@ -31,13 +31,13 @@ _RATELIMIT_GROUP = "core.volunteer.submit"
 
 
 def volunteer_link(request, tournament) -> dict | None:
-    """Template context for the request URL and its QR code; None while requests are closed."""
+    """Template context for the volunteer form URL and its QR code; None while it is closed."""
     if not tournament.accepts_volunteer_requests:
         return None
     url = request.build_absolute_uri(
         reverse("tournament:volunteer_form", kwargs={"slug": tournament.slug})
     )
-    return {"url": url, "qr_svg": qr_svg(url, title="QR code for the volunteer request link")}
+    return {"url": url, "qr_svg": qr_svg(url, title="QR code for the volunteer form link")}
 
 
 def _decision_toast_text(tournament, status, *, referee=True) -> str:
@@ -120,7 +120,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
             return self._render(volunteer_request=person)
         if not tournament.accepts_volunteer_requests:
             return self._render(status=404, closed=True)
-        if self.staff.has_role and status != Person.Status.APPLIED and not lost_seat:
+        if self.staff.has_role and not lost_seat:
             # VA-03: someone who already holds a role (a person given it here without applying,
             # or one that only holds a host or admin seat) has no use for "Request to
             # volunteer" (the button is hidden for them), so a typed or bookmarked URL says so

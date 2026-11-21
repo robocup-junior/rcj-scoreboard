@@ -403,7 +403,9 @@ class Person(models.Model):
         person = super().from_db(db, field_names, values)
         # What was stored, so ``clean`` checks only days being written: a tournament that moved
         # must not lock the People form for someone who picked the old days.
-        person._stored_days = person.__dict__.get("days_available")
+        # A copy: an in-place edit of the loaded list must still count as a write.
+        days = person.__dict__.get("days_available")
+        person._stored_days = list(days) if isinstance(days, list) else days
         return person
 
     def clean(self):

@@ -74,7 +74,12 @@ class VolunteerForm(forms.Form):
         for name in WISH_FIELDS:
             self.fields[name].queryset = roles
             self.fields[name].label_from_instance = lambda role: role.label
-        self.fields["wish_1"].required = join_link is None
+        if join_link is not None and join_link.approves_at_once:
+            # The link gives its roles at once: nobody would read wishes.
+            for name in WISH_FIELDS:
+                del self.fields[name]
+        else:
+            self.fields["wish_1"].required = join_link is None
         self.fields["days_available"].choices = [
             (day.isoformat(), day_label(day)) for day in tournament_days(tournament)
         ]

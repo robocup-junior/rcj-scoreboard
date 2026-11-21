@@ -591,18 +591,27 @@ class TestJoinThroughALink:
 class TestTheLinkOpensTheVolunteerForm:
     """A join link opens the volunteer form: its preset roles stand, so no wish is required."""
 
-    def test_the_form_names_the_preset_roles(self, client, joiner, tournament):
+    def test_a_link_that_approves_at_once_names_its_roles_and_asks_no_wishes(
+        self, client, joiner, tournament
+    ):
         link = JoinLink.create_for(
             tournament, auto_approve=True, roles=roles(tournament, "soccer.scorekeeper")
         )
         response = client.get(_join_url(link.code))
         form = response.context["form"]
         assert isinstance(form, VolunteerForm)
-        assert not form.fields["wish_1"].required
+        assert not {"wish_1", "wish_2", "wish_3"} & set(form.fields)
         html = response.content.decode()
         assert 'name="days_available"' in html and 'name="tshirt_size"' in html
         [role] = roles(tournament, "soccer.scorekeeper")
         assert f"<strong>{role.label}</strong>" in html
+        assert "wishes of your own" not in html
+
+    def test_a_waiting_link_asks_for_optional_wishes(
+        self, client, joiner, tournament, request_code
+    ):
+        form = client.get(_join_url(request_code)).context["form"]
+        assert "wish_1" in form.fields and not form.fields["wish_1"].required
 
     def test_wishes_and_details_are_stored(self, client, joiner, tournament, request_code):
         runner = RoleFactory(tournament=tournament, name="Runner")
