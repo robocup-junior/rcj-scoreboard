@@ -1,5 +1,7 @@
 """Where a reviewer lands after signing in, and the home page's review line."""
 
+import datetime
+
 import pytest
 from django.conf import settings
 from django.urls import reverse
@@ -106,6 +108,8 @@ def test_a_member_with_one_team_lands_in_the_portal():
         "reviewer",
         "admin",
         "removed",
+        "past tournament",
+        "archived tournament",
     ],
 )
 def test_who_stays_on_home(case):
@@ -136,6 +140,13 @@ def test_who_stays_on_home(case):
         user.save()
     elif case == "removed":
         team.contacts.all().delete()
+    elif case in ("past tournament", "archived tournament"):
+        tournament = team.league.tournament
+        if case == "archived tournament":
+            tournament.is_archived = True
+        else:
+            tournament.start_date = tournament.end_date = datetime.date(2020, 1, 1)
+        tournament.save()
     assert post_login_url(user) == settings.LOGIN_REDIRECT_URL
 
 

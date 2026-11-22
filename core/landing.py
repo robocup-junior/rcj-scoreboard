@@ -14,8 +14,8 @@ from core.team_contacts import linked_teams
 def member_portal_url(user) -> str | None:
     """The team portal when the user's only link is one ``member`` contact row and they hold no
     other role or link (``own_tournament_roles``: host, reviewer, staff, referee, volunteer,
-    pending volunteer or organizer request; nor admin); else None. A removed row lands on Home."""
-    from core.models import TeamContact
+    pending volunteer or organizer request; nor admin) and the tournament is not archived or past; else None. A removed row lands on Home."""
+    from core.models import TeamContact, tournament_tz
     from core.scopes import own_tournament_roles
     from documents.portal import portal_url
 
@@ -39,7 +39,14 @@ def member_portal_url(user) -> str | None:
     ):
         return None
     team = rows[0].team
-    return portal_url(team, team.league.tournament)
+    tournament = team.league.tournament
+    if (
+        tournament.is_archived
+        or tournament_status(tournament, datetime.now(tournament_tz(tournament)).date())[0]
+        == "past"
+    ):
+        return None
+    return portal_url(team, tournament)
 
 
 def post_login_url(user) -> str:
