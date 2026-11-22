@@ -20,6 +20,24 @@ access matrix, the archive-lock sweep, the role link crawl, the reachability cra
 visibility matrix's reader test (its doc-sync test went). The "rule called directly" tests stay
 until input/output tests replace them; the activity-log guard (`tests/audit_guard.py`) stays.
 
+Kept or restored on review, although listed for deletion below: the "implementation" label also
+caught regression tests for security, privacy, external API contracts and locking, which no
+other test covers. These stay on the per-push gate:
+
+- referee API: `soccer/tests/test_api_guard.py`, `test_api_ratelimit_keys.py`, the auth and 429
+  tests in `test_api_auth.py`, the recovery and lock tests in `test_api_match_result.py`, and
+  `core/tests/test_ratelimit_keys.py` (the referee app parses the 401/429 bodies);
+- logs and the activity log: `core/tests/test_logging_filters.py` and `test_audit_scope.py`
+  (token redaction, password and volunteer masking, entries naming another tournament);
+- locking on PostgreSQL: `soccer/tests/test_schedule_locking.py`,
+  `test_knockout_fill_locking_pg.py`, `test_swiss_pairing_locking_pg.py`,
+  `core/tests/test_notifications_outbox_pg.py`, and the lock rechecks in
+  `core/tests/test_archive_under_lock.py`;
+- mail: `core/tests/test_notifications_outbox.py` (send once, limits, retries, stale claims,
+  test mode), `test_notification_action_retention.py`, `test_notification_long_mailing_key.py`;
+- `soccer/tests/test_match_results_entry.py::test_json_requires_csrf` and the query-count test
+  in `soccer/tests/test_award_ranking.py`.
+
 ## New tests
 
 ### 1. Who may open what: one access matrix, the real cast
@@ -31,7 +49,9 @@ That is the role-access test; the per-view `access_route` tests repeat it. Chang
 - Callers: the cast instead of all 23 role keys. Anonymous, logged-in stranger, team contact,
   site admin, host, committee, scorekeeper (also the soccer interviewer), inspector, reviewer,
   judge, referee and assigned referee. Two of a kind only where the answer differs
-  (referee vs assigned referee). Roughly halves its time.
+  (referee vs assigned referee). Roughly halves its time. The matrix also keeps the edge cases
+  its gates treat differently (`EDGE_CALLERS`: inactive accounts, region admins, the combined
+  scorer, reviewer rows, a soccer reviewer, an OnStage committee); the link crawls skip them.
 - Add the team contact caller (portal routes).
 - Keep `test_role_link_crawl.py` (no link leads a role to a refusal) and `test_reachability.py`
   (every screen a role may open is linked): together they check that the navigation matches the
