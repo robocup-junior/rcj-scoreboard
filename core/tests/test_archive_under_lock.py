@@ -15,7 +15,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from django.utils import timezone
 
-from core.archive import ARCHIVED_MESSAGE
+from core.archive import ARCHIVED_MESSAGE, TournamentArchived, lock_tournament
 from core.csv_import_volunteer import COLUMN_ORDER as VOLUNTEER_COLUMNS
 from core.forms.tournament import blank_if_none
 from core.models import Field, League, Stage, StageEntry, Tournament, Volunteer
@@ -42,22 +42,41 @@ from rescue.tests.factories import (
     RescueMapFactory,
     RescueRunFactory,
 )
+from soccer.assignments import (
+    AssignmentError,
+    assign_referee,
+    remove_referee,
+    update_conflicts,
+)
+from soccer.fixtures import FixtureGenerationError, generate_fixtures, generate_single_elim
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
+    STAGE_TYPE_SWISS,
     Match,
     MatchCapabilityToken,
     MatchReferee,
     Referee,
     RefereeTeamConflict,
 )
+from soccer.schedule_changes import (
+    ScheduleChange,
+    ScheduleChangeError,
+    change_schedule,
+    resolve_match,
+)
+from soccer.scheduling import autoplace_stage
+from soccer.services import AutoSeedError, auto_seed_from_source
+from soccer.services.match_writes import resolve_downstream_placeholders_best_effort
 from soccer.tests.factories import (
     MatchFactory,
+    MatchRefereeFactory,
     RefereeFactory,
     RefereeTeamConflictFactory,
+    make_soccer_stage,
     report_match,
 )
-from soccer.tests.scheduling_helpers import at, pending_match
+from soccer.tests.scheduling_helpers import at, open_field, pending_match
 from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
@@ -80,6 +99,14 @@ def archive_after_dispatch(monkeypatch, tournament):
 def _assert_locked_page(response):
     assert response.status_code == 423
     assert b"Changes are locked" in response.content
+
+
+def test_lock_tournament_returns_the_live_row_and_refuses_an_archived_one(tournament):
+    assert lock_tournament(tournament.pk) == tournament
+    _archive(tournament)
+    with pytest.raises(TournamentArchived) as exc:
+        lock_tournament(tournament.pk)
+    assert exc.value.tournament.is_archived
 
 
 # -- HTML views: the "Changes are locked" page ------------------------------------------
@@ -253,6 +280,75 @@ def test_schedule_view_refuses_an_archive_after_dispatch(
     assert (match.scheduled_start, match.field_id, match.version) == (None, None, 0)
 
 
+def test_change_schedule_refuses_an_archive_after_the_check(stage):
+    tournament = stage.league.tournament
+    match = pending_match(stage)
+    field = FieldFactory(tournament=tournament)
+    _archive(tournament)  # ``match`` still carries the live tournament the view saw
+    with pytest.raises(ScheduleChangeError, match="archived"):
+        change_schedule([ScheduleChange(match, 0, at(tournament, 10), field)])
+    match.refresh_from_db()
+    assert (match.scheduled_start, match.field_id, match.version) == (None, None, 0)
+
+
+def test_resolve_match_refuses_an_archive_after_the_check(stage):
+    tournament = stage.league.tournament
+    template = tournament.schedule_template
+    template.referees_per_match = 0
+    template.save()
+    open_field(tournament)
+    match = pending_match(stage)
+    _archive(tournament)
+    with pytest.raises(ScheduleChangeError, match="archived"):
+        resolve_match(match, version=0)
+    match.refresh_from_db()
+    assert (match.scheduled_start, match.version) == (None, 0)
+
+
+def test_autoplace_refuses_an_archive_after_the_check(stage):
+    tournament = stage.league.tournament
+    template = tournament.schedule_template
+    template.referees_per_match = 0
+    template.save()
+    open_field(tournament)
+    match = pending_match(stage)
+    _archive(tournament)
+    # ValueError is the refusal autoplace's views already render.
+    with pytest.raises(ValueError, match="archived"):
+        autoplace_stage(stage)
+    match.refresh_from_db()
+    assert match.scheduled_start is None
+
+
+@pytest.mark.parametrize("stage_type", [STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SWISS])
+def test_round_robin_and_swiss_generation_refuse_an_archive_after_the_check(stage_type):
+    stage, _ = make_soccer_stage(stage_type, entries=4)
+    _archive(stage.league.tournament)
+    with pytest.raises(FixtureGenerationError, match="archived"):
+        generate_fixtures(stage)
+    assert not Match.objects.filter(stage=stage).exists()
+    assert not stage.entries.filter(frozen_at__isnull=False).exists()
+
+
+def test_auto_seed_refuses_an_archive_after_the_check(stage):
+    entries = list(StageEntry.objects.filter(stage=stage).values_list("pk", flat=True))
+    _archive(stage.league.tournament)
+    # AutoSeedError is what the seeding and advance views already render.
+    with pytest.raises(AutoSeedError, match="archived"):
+        auto_seed_from_source(stage)
+    assert list(StageEntry.objects.filter(stage=stage).values_list("pk", flat=True)) == entries
+
+
+def test_single_elim_generation_refuses_an_archive_after_the_check():
+    stage, _ = make_soccer_stage(STAGE_TYPE_SINGLE_ELIM, entries=4, se_bracket_size=4)
+    _archive(stage.league.tournament)
+    # FixtureGenerationError is the refusal the fixture and advance views already render.
+    with pytest.raises(FixtureGenerationError, match="archived"):
+        generate_single_elim(stage)
+    assert not Match.objects.filter(stage=stage).exists()
+    assert not stage.entries.filter(frozen_at__isnull=False).exists()
+
+
 # -- Referee assignments: AssignmentError, flashed on the match edit page ---------------
 
 
@@ -279,6 +375,17 @@ def test_referee_assign_view_refuses_an_archive_after_dispatch(
     assert ARCHIVED_MESSAGE in [m.message for m in response.context["messages"]]
     assert not MatchReferee.objects.exists()
     assert Match.objects.get(pk=scheduled.pk).version == scheduled.version
+
+
+def test_assign_and_remove_refuse_an_archive_after_the_check(tournament, scheduled):
+    referee = RefereeFactory(tournament=tournament)
+    assigned = MatchRefereeFactory(match=scheduled, referee=RefereeFactory(tournament=tournament))
+    _archive(tournament)
+    with pytest.raises(AssignmentError, match="archived"):
+        assign_referee(scheduled, referee)
+    with pytest.raises(AssignmentError, match="archived"):
+        remove_referee(scheduled, assigned.pk)
+    assert list(MatchReferee.objects.values_list("pk", flat=True)) == [assigned.pk]
 
 
 # Referee and conflict writes (#382) take the same lock as assign and remove.
@@ -310,6 +417,15 @@ def test_conflict_add_and_remove_refuse_an_archive_after_dispatch(
     delete_url = _tournament_url("referee_conflict_delete", tournament, pk=referee.pk, cid=kept.pk)
     _assert_locked_page(host_client.post(delete_url))
     assert list(RefereeTeamConflict.objects.values_list("pk", flat=True)) == [kept.pk]
+
+
+def test_update_conflicts_refuses_an_archive_after_the_check(tournament):
+    referee = RefereeFactory(tournament=tournament)
+    team = TeamFactory(league=LeagueFactory(tournament=tournament))
+    _archive(tournament)
+    with pytest.raises(TournamentArchived):
+        update_conflicts(referee, add=[team.pk])
+    assert not RefereeTeamConflict.objects.exists()
 
 
 # -- the tournament-level Fields page (#377) ----------------------------------------------
@@ -544,6 +660,25 @@ def test_match_reopen_rechecks_the_archive_under_the_lock(
     else:
         assert response.status_code == 302
         assert _result(match)[0] == Match.Status.SCHEDULED
+
+
+def _final_and_semi():
+    stage, _ = make_soccer_stage(STAGE_TYPE_SINGLE_ELIM, entries=4, se_bracket_size=4)
+    bracket = {m.code.rsplit(":", 1)[1]: m for m in generate_single_elim(stage)}
+    return bracket["F"], report_match(bracket["SF1"], 3, 1)
+
+
+@both
+def test_result_propagation_rechecks_the_archive_under_the_lock(archived):
+    final, sf1 = _final_and_semi()
+    _settle(final.stage.league.tournament, archived)
+    propagated = resolve_downstream_placeholders_best_effort(
+        sf1, actor=None, expected_feeder_version=sf1.version
+    )
+    final.refresh_from_db()
+    # False tells the caller to warn: the archived bracket keeps its placeholder.
+    assert propagated is (not archived)
+    assert (final.home_team_id is None) is archived
 
 
 def test_referee_app_link_mint_refuses_an_archive_after_dispatch(

@@ -8,6 +8,7 @@ from html.parser import HTMLParser
 import pytest
 from auditlog.models import LogEntry
 from django.contrib.messages import get_messages
+from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
@@ -430,6 +431,12 @@ def test_draw_that_feeds_a_placeholder_still_fails_with_a_specific_reason(scorer
     assert ok is False
     assert "no winner could be determined" in caplog.text
     assert "depend on it" in caplog.text
+
+
+def test_json_requires_csrf(scorer, match):
+    client = Client(enforce_csrf_checks=True)
+    client.force_login(scorer)
+    assert _post(client, match, _score(match)).status_code == 403
 
 
 def test_sequential_submits_keep_their_rows_listed(scorer_client, tournament, stage):
