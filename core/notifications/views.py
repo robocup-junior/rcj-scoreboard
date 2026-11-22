@@ -32,6 +32,7 @@ from core.mixins import (
     LeagueScopedMixin,
     LoginRequiredVisibleMixin,
     PublicOrMemberMixin,
+    archived_response,
 )
 from core.models import (
     NotificationOptIn,
@@ -455,8 +456,7 @@ class TeamFollowView(PublicOrMemberMixin, LeagueScopedMixin, View):
             messages.info(request, FOLLOW_NEUTRAL)
             return redirect(back)
         if request.user.is_authenticated and "email" not in request.POST:
-            self._account_follow(team, request)
-            return redirect(back)
+            return self._account_follow(team, request) or redirect(back)
         email = (request.POST.get("email") or "").strip().lower()
         try:
             validate_email(email)
@@ -485,6 +485,7 @@ class TeamFollowView(PublicOrMemberMixin, LeagueScopedMixin, View):
         """A signed-in person follows (or stops following) with their account address.
 
         Signing in proved the address, so the click is the consent: no confirmation mail.
+        Returns the archived answer when an archive landed first, else None.
         """
         email = (request.user.email or "").strip().lower()
         if not email:
@@ -494,8 +495,8 @@ class TeamFollowView(PublicOrMemberMixin, LeagueScopedMixin, View):
         with transaction.atomic():
             try:
                 lock_tournament(self.tournament.pk)
-            except TournamentArchived:
-                return
+            except TournamentArchived as exc:
+                return archived_response(request, exc.tournament)
             follow = TeamFollow.objects.filter(team=team, email__iexact=email).first()
             if stop:
                 if follow is not None and follow.unsubscribed_at is None:
