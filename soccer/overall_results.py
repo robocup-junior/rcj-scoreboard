@@ -2,7 +2,7 @@
 
 Live standings and match results stay public (decision V3). What stays internal until a host
 presses "Publish" is the *declaration*: the table labelled "Final ranking". Hosts and staff who
-may see undisclosed rankings always see it, marked internal, so they can review and fix results
+may edit the schedule always see it, marked internal, so they can review and fix results
 first. The award ranking is staff only and has no public page.
 
 * Final ranking: ``League.final_ranking_published_at`` (empty = internal).

@@ -14,16 +14,16 @@ from soccer.overall_results import final_ranking_context
 from soccer.scoring import counted_note_context
 
 
-def shown_stages(staff, leagues) -> dict[int, list]:
-    """``{league pk: [stages]}``: each league's stages with results ``staff`` may see, in order:
-    a soccer stage with a reported match (standings are never gated by visibility,
-    ``core.visibility``), a rescue stage whose ranking the caller may see (disclosed, or any for
-    the committee). At most two queries, however many leagues."""
-    from rescue.views import ranking_stages
+def shown_stages(leagues) -> dict[int, list]:
+    """``{league pk: [stages]}``: each league's stages with results the public may see, in
+    order: a soccer stage with a reported match (standings are never gated by visibility,
+    ``core.visibility``), a rescue stage with a published round (``rescue.publishing``). At most
+    two queries, however many leagues."""
+    from rescue.publishing import published_stages
 
     shown = {league.pk: [] for league in leagues}
     rescue = [league for league in leagues if league.league_type == League.Type.RESCUE]
-    shown.update(ranking_stages(staff, rescue))
+    shown.update(published_stages(rescue))
     soccer = [league.pk for league in leagues if league.league_type != League.Type.RESCUE]
     if soccer:
         reported = Match.objects.filter(
@@ -96,24 +96,25 @@ def _soccer_card(league, stage, caps) -> dict:
 
 
 class LeagueStandingsView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
-    """The league's standings of every stage with results the caller may see, one card per
-    stage in stage order; a soccer league's final ranking (the last stage's table, once it is
-    the final ranking) comes first instead of in its place."""
+    """The league's standings, one card per stage in stage order: a soccer stage with results (the
+    final ranking, once it is one, comes first instead of in its place), or a rescue stage with a
+    published round, under the league's Overall ranking once the committee publishes it."""
 
     template_name = "soccer/standings/full.html"
 
     def get_context_data(self, **kwargs):
         league = self.league
-        stages = shown_stages(self.staff, [league])[league.pk]
         if league.league_type == League.Type.RESCUE:
-            from rescue.views import _ranking_context
+            from rescue.publishing import public_overall, round_tables
 
-            cards = [_ranking_context(self.staff, league.tournament, s)[1] for s in stages]
-        else:
-            caps = self.staff.caps(league)
-            cards = [_soccer_card(league, s, caps) for s in stages]
-            final = [c for c in cards if c["is_final_table"]]
-            cards = final + [c for c in cards if not c["is_final_table"]]
+            return super().get_context_data(
+                cards=round_tables(league), overall_rows=public_overall(league), **kwargs
+            )
+        stages = shown_stages([league])[league.pk]
+        caps = self.staff.caps(league)
+        cards = [_soccer_card(league, s, caps) for s in stages]
+        final = [c for c in cards if c["is_final_table"]]
+        cards = final + [c for c in cards if not c["is_final_table"]]
         return super().get_context_data(cards=cards, **kwargs)
 
 

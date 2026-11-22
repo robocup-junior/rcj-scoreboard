@@ -50,7 +50,7 @@ class SportOverviewView(PublicOrMemberMixin, TemplateView):
                 link_stages(slug, league, league_caps)
             else:
                 others.append(league)
-        shown = shown_stages(self.staff, others)
+        shown = shown_stages(others)
         for league in others:
             full = reverse(
                 "soccer:league_standings", kwargs={"slug": slug, "abbrev": league.abbrev}

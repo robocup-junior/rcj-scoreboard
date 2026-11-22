@@ -27,6 +27,7 @@ from rescue.models import (
     RUN_STAGE_TYPES,
     RescueField,
     RescueMap,
+    RescuePublishing,
     RescueRankingConfig,
     RescueRound,
     RescueRun,
@@ -728,12 +729,13 @@ class RescueRankingConfigForm(forms.ModelForm):
         widgets = {"best_n": forms.NumberInput(attrs={"min": 1})}
 
 
-class RescueDiscloseForm(forms.ModelForm):
-    """Whether a stage's standings are public (the stage's Ranking page)."""
+class RescuePublishingForm(forms.ModelForm):
+    """How the public sees a league's published rounds (score display, rerun rule): the top of
+    the Ranking page's Runs tab card. See ``rescue.models.RescuePublishing``."""
 
     class Meta:
-        model = RescueRankingConfig
-        fields = ["disclose"]
+        model = RescuePublishing
+        fields = ["score_display", "rerun_rule"]
 
 
 class RescueScheduleGeneratorForm(forms.Form):

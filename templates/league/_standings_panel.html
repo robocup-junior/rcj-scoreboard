@@ -37,12 +37,12 @@
     {% include "soccer/standings/_table.html" with rows=featured_standings_rows cut=None tie_phrase=tie_phrase %}
     {% include "soccer/standings/_cap_note.html" %}
   </div>
-{% elif rescue_featured_stage %}
+{% elif rescue_published %}
   <div class="panel" id="league-standings">
     <div class="panel-head">
-      <div class="panel-title">Ranking <span class="muted">· {{ rescue_featured_stage.name }}</span></div>
+      <div class="panel-title">Standings</div>
       <a class="btn btn-sm" href="{% url 'soccer:league_standings' slug=tournament.slug abbrev=league.abbrev %}">Full standings</a>
     </div>
-    {% include "rescue/_ranking_table.html" with rows=rescue_featured_rows only %}
+    <p class="panel-empty">Published round scores and ranking are on the full standings page.</p>
   </div>
 {% endif %}

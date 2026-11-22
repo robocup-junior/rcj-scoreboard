@@ -45,7 +45,7 @@
         <div class="card-link-desc">Generate or import the round-robin schedule in bulk.</div>
       </a>
     {% endif %}
-    {% if "ranking.view_undisclosed" in caps or ranking_disclosed %}
+    {% if "ranking.view" in caps %}
       <a class="card-link" href="{% url 'rescue:stage_ranking' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
         <div class="card-link-icon">&#127942;</div>
         <div class="card-link-title">Ranking</div>

@@ -43,7 +43,7 @@ class Cap(StrEnum):
     SCHEDULE_EDIT = "schedule.edit"  # generate fixtures / schedules, delete runs
     RESULTS_ENTER = "results.enter"  # score matches and runs, judge screens
     RESULTS_CORRECT = "results.correct"  # change signed runs, reopen finished matches
-    RANKING_VIEW_UNDISCLOSED = "ranking.view_undisclosed"
+    RANKING_VIEW = "ranking.view"  # the internal Rescue stage rankings
     REFEREES_MANAGE = "referees.manage"  # referee roster, availability, assignments
     STAFF_GRANT = "staff.grant"  # Users & roles panel: grant non-committee roles
     VOLUNTEERS_MANAGE = "volunteers.manage"  # the sport's volunteers page and their roles
@@ -91,7 +91,7 @@ CAP_LABELS: dict[Cap, str] = {
     Cap.SCHEDULE_EDIT: "Generate and change schedules",
     Cap.RESULTS_ENTER: "Enter scores",
     Cap.RESULTS_CORRECT: "Correct signed results, reopen matches",
-    Cap.RANKING_VIEW_UNDISCLOSED: "See rankings before they are disclosed",
+    Cap.RANKING_VIEW: "See the internal stage rankings",
     Cap.REFEREES_MANAGE: "Manage referees and assign them",
     Cap.STAFF_GRANT: "Grant the sport's other roles",
     Cap.VOLUNTEERS_MANAGE: "See and assign the sport's volunteers",
