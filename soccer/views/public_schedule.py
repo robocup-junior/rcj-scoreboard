@@ -14,13 +14,41 @@ from core.numbering import natural_name_key
 from core.roles import Cap, Sport
 from core.saved_filters import FilterSpec, count_label, filter_chips, resolve_filters, sport_key
 from core.widgets import league_label
-from soccer.models import Match, MatchReferee
+from soccer.models import Match, MatchReferee, Referee
 from soccer.published import only_what_the_caller_may_see, published_view
 
 # Who officiates first, then who is on standby: the choices' declaration order.
 ROLE_RANK = Case(
     *(When(role=role, then=Value(rank)) for rank, role in enumerate(MatchReferee.Role.values))
 )
+
+
+def shown_referees(rows):
+    """Set each row's ``shown_referees``: ``(referee, role label)`` pairs, main first.
+
+    A row in its published view (``soccer.published``) shows the published assignments from its
+    snapshot, so an unpublished referee swap does not leak; other rows (schedule editors, and
+    snapshots written before they held the referees) show the working ``match_referees``.
+    """
+    snapped = {
+        m.pk: m.published_snapshot["referees"]
+        for m in rows
+        if getattr(m, "_published_view", False) and "referees" in m.published_snapshot
+    }
+    referees = Referee.objects.in_bulk(
+        {referee_id for pairs in snapped.values() for referee_id, _role in pairs}
+    )
+    rank = {role: i for i, role in enumerate(MatchReferee.Role.values)}
+    labels = dict(MatchReferee.Role.choices)
+    for m in rows:
+        if m.pk not in snapped:
+            m.shown_referees = [
+                (mr.referee, mr.get_role_display()) for mr in m.match_referees.all()
+            ]
+            continue
+        pairs = [(referees[rid], role) for rid, role in snapped[m.pk] if rid in referees]
+        pairs.sort(key=lambda p: (rank.get(p[1], len(rank)), p[0].last_name, p[0].first_name))
+        m.shown_referees = [(referee, labels.get(role, role)) for referee, role in pairs]
 
 
 def group_by_day(matches, tz):
@@ -121,6 +149,7 @@ class ScheduleView(PublicOrMemberMixin, TemplateView):
             m.shown_home = m.public_home_label
             m.shown_away = m.public_away_label
             m.is_internal = not m.is_published
+        shown_referees(rows)
         total = len(rows)
         # Day and field come from what is shown (the snapshot for the public), so they are
         # filtered here rather than in the database: an unpublished move must not leak.

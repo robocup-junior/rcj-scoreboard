@@ -23,9 +23,10 @@ this table and the code disagree.
 - **Publishing with unpublished changes (2026-11-04).** Publishing stores a *snapshot* of what
   teams and the public see: start time, duration, table, the two teams or placeholders,
   `hide_placeholders`, whether the match is cancelled and the referee assignments
-  (`Match.published_snapshot`, `soccer.published`). Results and comments are not in it. Only
-  the referees' own notices read the assigned referees from it: assigning or removing a referee
-  on a published match is an unpublished change, and the referee is told when it is published.
+  (`Match.published_snapshot`, `soccer.published`). Results and comments are not in it. The
+  referees' own notices and the full schedule (for people who cannot edit it) read the assigned
+  referees from it: assigning or removing a referee on a published match is an unpublished
+  change, and the referee is told when it is published.
   The referees' pages and feed show their live assignments of published matches. A match is in
   one of three states: *internal* (never published, or unpublished: the snapshot is removed),
   *published* (the snapshot equals the working values) and *published, with unpublished changes*

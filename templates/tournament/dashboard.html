@@ -5,7 +5,7 @@
 {% if not public_view %}
   <a class="btn" href="{% url 'soccer:schedule' slug=tournament.slug %}">Schedule</a>
   {% if "schedule.view" in caps %}<a class="btn" href="{% url 'tournament:calendar' slug=tournament.slug %}">Calendar</a>{% endif %}
-  {% if nav_is_staff or not request.user.is_authenticated %}<a class="btn" href="{% url 'tournament:field_list_all' slug=tournament.slug %}">Fields</a>{% endif %}
+  {% if nav_is_staff %}<a class="btn" href="{% url 'tournament:field_list_all' slug=tournament.slug %}">Fields</a>{% endif %}
   {% if "tournament.settings" in caps %}
     <a class="btn" href="{% url 'tournament:edit' slug=tournament.slug %}">Edit</a>
     <form method="post" action="{% url 'tournament:setup_move' slug=tournament.slug %}" class="d-inline">
@@ -54,9 +54,12 @@
       </div>
     {% endif %}
     {% if tournament.description %}<div class="pub-hero-desc">{{ tournament.description|linebreaksbr }}</div>{% endif %}
-    <div class="pub-hero-links">
-      <a href="{% url 'soccer:schedule' slug=tournament.slug %}">Full schedule →</a>
-    </div>
+    {# The full schedule lists soccer matches only. #}
+    {% if has_soccer %}
+      <div class="pub-hero-links">
+        <a href="{% url 'soccer:schedule' slug=tournament.slug %}">Full schedule →</a>
+      </div>
+    {% endif %}
   </section>
 {% else %}{{ block.super }}{% endif %}{% endblock %}
 

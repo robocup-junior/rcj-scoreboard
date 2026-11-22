@@ -22,7 +22,7 @@
 <div class="panel" id="league-schedule" aria-labelledby="league-schedule-title">
   <div class="panel-head"><div class="panel-title" id="league-schedule-title">Schedule</div></div>
   <div class="panel-body">
-    <p class="muted mb-1">The schedule for this league will appear here.</p>
+    {% if not upcoming_matches %}<p class="muted mb-1">The schedule for this league will appear here.</p>{% endif %}
     {% if league.league_type == "soccer" %}<a href="{% url 'soccer:schedule' slug=tournament.slug %}?league={{ league.abbrev|urlencode }}">Full schedule →</a>{% endif %}
   </div>
 </div>

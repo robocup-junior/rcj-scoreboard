@@ -7,6 +7,7 @@ from django.utils import timezone
 
 from core.tests.factories import LeagueFactory, StageFactory
 from rescue.models import RescueRankingConfig
+from soccer import publishing
 from soccer.tests.factories import MatchFactory, report_match
 
 pytestmark = pytest.mark.django_db
@@ -60,6 +61,26 @@ def test_published_final_ranking_heads_the_standings_panel(client, public_tourna
     assert "Final ranking" in panel and "Final stage" in panel
 
 
+def test_stage_added_after_the_published_final_ranking_is_not_called_final(
+    client, public_tournament
+):
+    league = LeagueFactory(tournament=public_tournament, abbrev="SO", league_type="soccer")
+    final = StageFactory(league=league, name="Final stage", order=1)
+    report_match(MatchFactory(stage=final), 1, 0)
+    league.final_ranking_published_at = timezone.now()
+    league.save(update_fields=["final_ranking_published_at"])
+    extra = StageFactory(league=league, name="Extra stage", order=2)
+    MatchFactory(stage=extra)
+
+    panel = _page(client, league).split('id="league-standings"')[1]
+    assert "Final ranking" not in panel and "Extra stage" not in panel
+    assert "Final stage" in panel
+    # Half played, the added stage is the current standings, not the final ranking.
+    report_match(MatchFactory(stage=extra), 2, 0)
+    panel = _page(client, league).split('id="league-standings"')[1]
+    assert "Final ranking" not in panel and "Extra stage" in panel
+
+
 def test_no_standings_panel_until_something_is_published(client, public_tournament):
     league = LeagueFactory(tournament=public_tournament, abbrev="SO", league_type="soccer")
     MatchFactory(stage=StageFactory(league=league))
@@ -71,6 +92,16 @@ def test_rescue_league_page_does_not_link_the_soccer_schedule(client, public_tou
     html = _page(client, league)
     assert 'id="league-schedule"' in html
     assert reverse("soccer:schedule", kwargs={"slug": public_tournament.slug}) not in html
+
+
+def test_schedule_placeholder_gives_way_to_up_next(client, public_tournament):
+    league = LeagueFactory(tournament=public_tournament, abbrev="SO", league_type="soccer")
+    placeholder = "The schedule for this league will appear here."
+    assert placeholder in _page(client, league)
+    stage = StageFactory(league=league)
+    match = MatchFactory(stage=stage)
+    publishing.set_visibility(public_tournament, [match.pk], publishing.PUBLISH)
+    assert placeholder not in _page(client, league)
 
 
 def test_committee_keeps_the_workspace(client_for, public_tournament):
@@ -168,3 +199,19 @@ def test_overview_stage_pills_link_the_league_full_standings(client, public_tour
     assert '<span class="pill">Knockout</span>' in soccer
     rescue_html = client.get(reverse("rescue:landing", kwargs={"slug": slug})).content.decode()
     assert f'<a class="pill" href="{_full(rescue)}">Day 1</a>' in rescue_html
+
+
+def test_committee_sees_workspace_only_on_its_own_sports_leagues(client_for, public_tournament):
+    soccer = LeagueFactory(tournament=public_tournament, abbrev="SO", league_type="soccer")
+    rescue = LeagueFactory(tournament=public_tournament, abbrev="RE", league_type="rescue")
+    client = client_for("rescue.committee")
+
+    def workspace(league):
+        return "league-schedule" not in client.get(_url(league)).content.decode()
+
+    assert workspace(rescue) and not workspace(soccer)
+
+
+def _url(league):
+    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev}
+    return reverse("tournament:league_detail", kwargs=kwargs)

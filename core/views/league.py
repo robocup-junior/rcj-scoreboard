@@ -32,7 +32,6 @@ from core.mixins import (
 )
 from core.models import Field, League, StageEntry
 from core.roles import Cap
-from core.scopes import is_below_committee
 from core.stage_summary import fixture_summaries
 from core.todo import TodoContext, build_panel, league_todo, next_step, stage_step
 from core.views.ordering import AppendOrderMixin, ReorderMixin
@@ -162,10 +161,9 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         # Visitors and people below the committee first see the league's schedule and its
-        # published results; committee and above keep the workspace as it was.
-        ctx["public_view"] = not self.request.user.is_authenticated or is_below_committee(
-            self.staff
-        )
+        # published results; this league's committee, hosts and admins keep the workspace.
+        # Judged by capabilities in THIS league: another sport's committee gets the public view.
+        ctx["public_view"] = Cap.LEAGUE_CONFIGURE not in self.staff.caps(self.league)
         # EXISTS annotation gates the per-stage Unfreeze button without N+1 queries.
         stages = list(
             self.league.stages.select_related("soccer_config")
@@ -299,9 +297,10 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
 
     def _public_featured(self, stages, ctx):
         """The soccer stage whose table the public league page shows: the last stage once the
-        final ranking is published, else the stage being played when it has a reported match,
-        else the last one that has (standings are never gated by visibility,
-        ``core.visibility``); a rescue league puts its last disclosed ranking in ``ctx``."""
+        final ranking is published and that stage is fully reported, else the stage being
+        played when it has a reported match, else the last one that has (standings are never
+        gated by visibility, ``core.visibility``); a rescue league puts its last disclosed
+        ranking in ``ctx``."""
         if self.league.league_type == League.Type.RESCUE:
             disclosed_ids = set(
                 self.league.stages.filter(rescue_ranking_config__disclose=True).values_list(
@@ -315,9 +314,17 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
                 ctx["rescue_featured_stage"] = stage
                 ctx["rescue_featured_rows"] = rows
             return None
-        if stages and final_ranking_published(self.league):
+        # A stage added after the final ranking was published is not the final ranking: as on
+        # the full standings page, the last stage must be played out (every Swiss round too).
+        last = stages[-1] if stages else None
+        if (
+            last is not None
+            and last.fixture_summary is not None
+            and last.fixture_summary.is_complete
+            and final_ranking_published(self.league)
+        ):
             ctx["final_ranking_shown"] = True
-            return stages[-1]
+            return last
         reported_ids = set(
             Match.objects.filter(
                 stage__league=self.league, is_bye=False, status__in=Match.REPORTED_STATUSES

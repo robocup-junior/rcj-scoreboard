@@ -236,6 +236,22 @@ def test_a_signed_in_person_follows_and_stops_with_one_click(client, world, djan
     assert b"Notify me about this team" in response.content
 
 
+def test_an_archive_that_lands_first_answers_the_signed_in_follow(
+    client, world, django_user_model, monkeypatch
+):
+    from core.archive import TournamentArchived
+    from core.notifications import views
+
+    def archived(_pk):
+        raise TournamentArchived(world.tournament)
+
+    # The archive lands between the view's archive check and the write lock.
+    monkeypatch.setattr(views, "lock_tournament", archived)
+    client.force_login(django_user_model.objects.create_user("ref@example.test"))
+    assert client.post(world.url, {"action": "follow"}).status_code == 423
+    assert not TeamFollow.objects.exists()
+
+
 def test_archiving_deletes_follows_and_item_state(world):
     from core.notifications.archive import purge_for_archive
 

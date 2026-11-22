@@ -301,6 +301,29 @@ def test_finished_knockout_shows_its_final_ranking(linked, public_tournament):
     assert "Won the final" in html and "Lost the final" in html
 
 
+def test_a_knockout_followed_by_another_stage_is_not_the_final_ranking(
+    client, linked, public_tournament
+):
+    stage = _played_final(public_tournament)
+    league = stage.league
+    league.final_ranking_published_at = timezone.now()
+    league.save(update_fields=["final_ranking_published_at"])
+    StageFactory(league=league, name="Extra stage", order=stage.order + 1)
+
+    html = body(linked, stage)
+    assert "Ranking so far" in html and "Final ranking" not in html
+    full = reverse(
+        "soccer:league_standings", kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev}
+    )
+    assert "Final ranking" not in client.get(full).content.decode()
+    page = reverse(
+        "tournament:league_detail",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
+    )
+    panel = client.get(page).content.decode().split('id="league-standings"')[1]
+    assert "Ranking so far" in panel and "Final ranking" not in panel
+
+
 def test_knockout_without_results_keeps_the_empty_state(linked, public_tournament):
     html = body(linked, _played_final(public_tournament, finish=False))
     assert "No results recorded yet" in html
