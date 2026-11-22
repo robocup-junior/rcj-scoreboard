@@ -101,6 +101,7 @@ def test_a_member_with_one_team_lands_in_the_portal():
         "volunteer",
         "request",
         "organizer request",
+        "admin",
         "removed",
     ],
 )
@@ -119,6 +120,9 @@ def test_who_stays_on_home(case):
         VolunteerRequestFactory(tournament=team.league.tournament, user=user)
     elif case == "organizer request":
         OrganizerRequestFactory(requester=user)
+    elif case == "admin":
+        user.is_superuser = True
+        user.save()
     elif case == "removed":
         team.contacts.all().delete()
     assert post_login_url(user) == settings.LOGIN_REDIRECT_URL
