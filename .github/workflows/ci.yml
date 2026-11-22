@@ -208,6 +208,13 @@ jobs:
     # condition the implicit success() would skip this job too.
     if: ${{ !cancelled() && needs.lint-and-test.result == 'success' }}
     runs-on: [self-hosted, linux, x64, portainer, docker]
+    # One browser-smoke job at a time across all branches: the runners share one host's
+    # CPUs. `queue: max` keeps every waiting job (the default keeps one and cancels the
+    # rest); the timeout counts only from when a job starts running.
+    concurrency:
+      group: ci-browser-smoke
+      cancel-in-progress: false
+      queue: max
     timeout-minutes: 30
     continue-on-error: true
     steps:
