@@ -6,7 +6,8 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.tests.factories import LeagueFactory, StageFactory
-from rescue.models import RescueRankingConfig
+from rescue.models import RescuePublishedRound
+from rescue.tests.factories import RescueRoundFactory
 from soccer import publishing
 from soccer.tests.factories import MatchFactory, report_match
 
@@ -153,16 +154,6 @@ def test_full_standings_shows_every_stage_with_a_result_and_no_filter(client, pu
     assert 'class="fbar' not in html and 'role="tab"' not in html
 
 
-def test_full_standings_of_a_rescue_league_are_its_disclosed_rankings(client, public_tournament):
-    league = LeagueFactory(tournament=public_tournament, abbrev="RL", league_type="rescue")
-    for name, disclose in (("Day 1", True), ("Day 2", True), ("Day 3", False)):
-        stage = StageFactory(league=league, league_app="rescue", stage_type="line", name=name)
-        RescueRankingConfig.objects.create(stage=stage, disclose=disclose)
-
-    html = _full_standings(client, league)
-    assert "Day 1" in html and "Day 2" in html and "Day 3" not in html
-
-
 @pytest.mark.parametrize(("role", "button"), [("anon", "View"), ("soccer.committee", "Manage")])
 def test_sport_overview_hides_referees_below_committee(client_for, public_tournament, role, button):
     LeagueFactory(tournament=public_tournament, abbrev="SO", league_type="soccer")
@@ -191,7 +182,9 @@ def test_overview_stage_pills_link_the_league_full_standings(client, public_tour
     report_match(MatchFactory(stage=played), 2, 1)
     rescue = LeagueFactory(tournament=public_tournament, abbrev="RL", league_type="rescue")
     day = StageFactory(league=rescue, league_app="rescue", stage_type="line", name="Day 1")
-    RescueRankingConfig.objects.create(stage=day, disclose=True)
+    RescuePublishedRound.objects.create(
+        stage=day, round=RescueRoundFactory(tournament=public_tournament)
+    )
     slug = public_tournament.slug
 
     soccer = client.get(reverse("soccer:landing", kwargs={"slug": slug})).content.decode()

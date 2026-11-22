@@ -83,7 +83,6 @@ from rescue.constants import (
     RESCUE_STAGE_TYPE_SIMULATION,
     RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE,
 )
-from rescue.models import RescueRankingConfig
 from rescue.tests.factories import (
     RescueFieldFactory,
     RescueMapFactory,
@@ -493,6 +492,8 @@ CAPABILITIES = {
     "rescue:stage_map_import": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_schedule": CapabilityRule(Cap.SCHEDULE_VIEW, "league", post=Cap.SCHEDULE_EDIT),
     "rescue:stage_runs": CapabilityRule(Cap.SCHEDULE_VIEW, "league", post=Cap.SCHEDULE_EDIT),
+    "rescue:stage_ranking": CapabilityRule(Cap.RANKING_VIEW, "league"),
+    "rescue:stage_ranking_print": CapabilityRule(Cap.RANKING_VIEW, "league"),
     "rescue:stage_run_edit": CapabilityRule(Cap.RESULTS_ENTER, "league"),
     "rescue:stage_technical_challenge": CapabilityRule(Cap.RESULTS_ENTER, "league"),
     "rescue:stage_map_save_as": CapabilityRule(Cap.TOURNAMENT_MAPS_COPY, "league"),
@@ -540,8 +541,6 @@ MEMBERS = frozenset(
         "rescue:league",
         "rescue:stage",
         "soccer:stage_standings",
-        "rescue:stage_ranking",
-        "rescue:stage_ranking_print",
     }
 )
 
@@ -550,7 +549,6 @@ MEMBERS = frozenset(
 # 404 of a closed page). A value may be
 # ``(cap, sport)`` when the cap is read in one sport.
 PUBLIC_POST = {
-    "rescue:stage_ranking": Cap.LEAGUE_CONFIGURE,
     # The referee page is the edit form for whoever holds referees.manage (DET-1).
     "tournament:referee_detail": (Cap.REFEREES_MANAGE, SOCCER),
     # One page per field (DET-1): everyone who may see the tournament reads it, a save needs this.
@@ -1014,7 +1012,7 @@ def _team_event(tournament, league, team):
     return event
 
 
-def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
+def build_world(public: bool) -> World:
     tournament = TournamentFactory(is_public=public)
     JoinLink.create_for(tournament)  # for the root-mounted /join/<code>/ route
     so = LeagueFactory(tournament=tournament, abbrev="SO", league_type=League.Type.SOCCER)
@@ -1042,7 +1040,6 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
     maze = rescue_stage(RESCUE_STAGE_TYPE_MAZE)
     simulation = rescue_stage(RESCUE_STAGE_TYPE_SIMULATION)
     challenge = rescue_stage(RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE)
-    RescueRankingConfig.objects.create(stage=line, disclose=disclose_rankings)
     line_map = RescueMapFactory(stage=line, is_finished=True)
     maze_map = RescueMazeMapFactory(stage=maze, is_finished=True)
     rl_team = TeamFactory(league=rl)
@@ -1713,28 +1710,6 @@ def test_a_wrong_team_token_is_a_404_for_everyone(kind, settings, tmp_path):
             if response.status_code not in _NOTHING_THERE:
                 wrong.append(f"{method.upper()} {route.label}: {response.status_code}")
     assert not wrong, "\n".join(wrong)
-
-
-@pytest.mark.parametrize("kind", list(CALLERS))
-def test_an_undisclosed_ranking_is_staff_only(kind, settings, tmp_path):
-    settings.MEDIA_ROOT = tmp_path
-    world = build_world(True, disclose_rankings=False)
-    caller = CALLERS[kind]
-    client = new_client(kind, world)
-    wrong = []
-    for route in TOURNAMENT_ROUTES:
-        if route.name not in (
-            "rescue:stage_ranking",
-            "rescue:stage_ranking_print",
-        ):
-            continue
-        sport = RESCUE
-        sees = Cap.RANKING_VIEW_UNDISCLOSED in caller.caps(sport) and not caller.anonymous
-        url = url_for(route, route_kwargs(route, world, sport))
-        got = observed_outcome(send(client, "get", url))
-        if got != (Outcome.ALLOW if sees else Outcome.NOT_FOUND):
-            wrong.append(f"GET {route.label} {url}: {got.name}")
-    assert not wrong, f"{kind}:\n" + "\n".join(wrong)
 
 
 # --- root-mounted routes -----------------------------------------------------
