@@ -69,11 +69,16 @@ def test_stage_added_after_the_published_final_ranking_is_not_called_final(
     report_match(MatchFactory(stage=final), 1, 0)
     league.final_ranking_published_at = timezone.now()
     league.save(update_fields=["final_ranking_published_at"])
-    MatchFactory(stage=StageFactory(league=league, name="Extra stage", order=2))
+    extra = StageFactory(league=league, name="Extra stage", order=2)
+    MatchFactory(stage=extra)
 
     panel = _page(client, league).split('id="league-standings"')[1]
     assert "Final ranking" not in panel and "Extra stage" not in panel
     assert "Final stage" in panel
+    # Half played, the added stage is the current standings, not the final ranking.
+    report_match(MatchFactory(stage=extra), 2, 0)
+    panel = _page(client, league).split('id="league-standings"')[1]
+    assert "Final ranking" not in panel and "Extra stage" in panel
 
 
 def test_no_standings_panel_until_something_is_published(client, public_tournament):
