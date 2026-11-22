@@ -323,7 +323,8 @@ def ensure_referee(person, *, leagues=None, wanted=None, actor=None, availabilit
 
     A new referee may referee ``leagues`` (None: every soccer league of the tournament) and
     wants ``wanted`` of them (None: all, R32); with ``availability`` it gets availability from
-    the leagues' time windows. An existing one keeps its leagues and availability. Call it
+    the leagues' time windows, on the days the person said they can help (every day when they
+    named none). An existing one keeps its leagues and availability. Call it
     inside the caller's transaction."""
     from auditlog.models import LogEntry
 
@@ -354,7 +355,9 @@ def ensure_referee(person, *, leagues=None, wanted=None, actor=None, availabilit
     )
     log_bulk(eligibilities, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes)
     if availability:
-        fill_availability_from_time_window(referee, leagues, actor=actor)
+        fill_availability_from_time_window(
+            referee, leagues, actor=actor, days=set(person.days_available or [])
+        )
     return referee
 
 

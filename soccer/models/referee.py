@@ -368,9 +368,10 @@ def conflict_of_interest_label(match, conflicted) -> str | None:
 
 
 def fill_availability_from_time_window(
-    referee, leagues, *, actor=None
+    referee, leagues, *, actor=None, days=None
 ) -> list[RefereeAvailability]:
-    """Give ``referee`` one availability window per tournament day from the daily hours.
+    """Give ``referee`` one availability window per tournament day from the daily hours
+    (only on ``days``, ISO dates, when given).
 
     The window runs from the earliest start to the latest end of the chosen
     ``leagues``' time windows (each a league's own, else the tournament's), or is
@@ -394,6 +395,8 @@ def fill_availability_from_time_window(
     new = []
     for offset in range((tournament.end_date - tournament.start_date).days + 1):
         day = tournament.start_date + datetime.timedelta(days=offset)
+        if days and day.isoformat() not in days:
+            continue
         start = datetime.datetime.combine(day, starts_at, tzinfo=tz)
         end = datetime.datetime.combine(day, ends_at, tzinfo=tz)
         if any(s < end and e > start for s, e in taken):

@@ -630,6 +630,23 @@ class TestDecide:
         req.refresh_from_db()
         assert req.status == "applied"
 
+    def test_approve_gives_availability_only_on_the_days_they_can_help(
+        self, host_client, tournament, req
+    ):
+        tournament.day_starts_at, tournament.day_ends_at = datetime.time(9), datetime.time(17)
+        tournament.save(update_fields=["day_starts_at", "day_ends_at"])
+        ir = LeagueFactory(tournament=tournament, abbrev="IR")
+        req.set_referee_wishes([ir])
+        req.days_available = [tournament.start_date.isoformat()]
+        req.save()
+
+        host_client.post(_decide_url(req), {"decision": "approve"})
+
+        referee = Referee.objects.get(tournament=tournament, person__user=req.user)
+        tz = zoneinfo.ZoneInfo(tournament.timezone)
+        days = [w.starts_at.astimezone(tz).date() for w in referee.availability.all()]
+        assert days == [tournament.start_date]
+
     def test_approve_enlists_the_requester(self, host_client, host, tournament, req):
         tournament.day_starts_at, tournament.day_ends_at = datetime.time(9), datetime.time(17)
         tournament.save(update_fields=["day_starts_at", "day_ends_at"])
