@@ -431,7 +431,3 @@ These move the `rule_no_http` tests of scoring and ranking to what users see.
 | `core/tests/test_wizard_api_save.py` | access_route 1 | input_output 1 |
 | `core/tests/test_wizard_confirmation_save.py` | implementation 1 | input_output 2, rule_no_http 1 |
 | `core/tests/test_wizard_middleware.py` | implementation 1 | input_output 3 |
-
-## Per-test labels
-
-`docs/superpowers/plans/2026-11-19-test-audit.json` maps every test id to its label.
