@@ -2,7 +2,6 @@ import pytest
 from django.contrib.messages import get_messages
 from django.contrib.messages.middleware import MessageMiddleware
 from django.contrib.sessions.middleware import SessionMiddleware
-from django.db import connection
 from django.test import RequestFactory
 from django.utils import timezone
 
@@ -39,27 +38,6 @@ def test_drain_renders_undelivered_once_in_order():
     second.refresh_from_db()
     assert first.delivered_at is not None and second.delivered_at is not None
     assert drain(user) == []
-
-
-def _force_bogus_level(row):
-    """Simulate a legacy row written before the level CheckConstraint existed."""
-    if connection.vendor == "sqlite":
-        with connection.cursor() as cursor:
-            cursor.execute("PRAGMA ignore_check_constraints=1;")
-            cursor.execute("UPDATE core_pendingtoast SET level=%s WHERE id=%s", ["bogus", row.pk])
-            cursor.execute("PRAGMA ignore_check_constraints=0;")
-        return
-    # Postgres has no toggle, so drop the constraint; the DDL is rolled back
-    # with the test transaction. Deferred FK triggers queued by the INSERT
-    # would block ALTER TABLE, so fire them first.
-    constraint = next(
-        c for c in PendingToast._meta.constraints if c.name == "core_pendingtoast_level_in_choices"
-    )
-    with connection.cursor() as cursor:
-        cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
-    with connection.schema_editor() as editor:
-        editor.remove_constraint(PendingToast, constraint)
-    PendingToast.objects.filter(pk=row.pk).update(level="bogus")
 
 
 def test_concurrent_claims_never_double_deliver():
