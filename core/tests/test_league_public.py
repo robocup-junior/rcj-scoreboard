@@ -60,6 +60,21 @@ def test_published_final_ranking_heads_the_standings_panel(client, public_tourna
     assert "Final ranking" in panel and "Final stage" in panel
 
 
+def test_stage_added_after_the_published_final_ranking_is_not_called_final(
+    client, public_tournament
+):
+    league = LeagueFactory(tournament=public_tournament, abbrev="SO", league_type="soccer")
+    final = StageFactory(league=league, name="Final stage", order=1)
+    report_match(MatchFactory(stage=final), 1, 0)
+    league.final_ranking_published_at = timezone.now()
+    league.save(update_fields=["final_ranking_published_at"])
+    MatchFactory(stage=StageFactory(league=league, name="Extra stage", order=2))
+
+    panel = _page(client, league).split('id="league-standings"')[1]
+    assert "Final ranking" not in panel and "Extra stage" not in panel
+    assert "Final stage" in panel
+
+
 def test_no_standings_panel_until_something_is_published(client, public_tournament):
     league = LeagueFactory(tournament=public_tournament, abbrev="SO", league_type="soccer")
     MatchFactory(stage=StageFactory(league=league))

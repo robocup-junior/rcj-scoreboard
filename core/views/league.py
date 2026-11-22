@@ -299,9 +299,10 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
 
     def _public_featured(self, stages, ctx):
         """The soccer stage whose table the public league page shows: the last stage once the
-        final ranking is published, else the stage being played when it has a reported match,
-        else the last one that has (standings are never gated by visibility,
-        ``core.visibility``); a rescue league puts its last disclosed ranking in ``ctx``."""
+        final ranking is published and that stage has a reported match, else the stage being
+        played when it has a reported match, else the last one that has (standings are never
+        gated by visibility, ``core.visibility``); a rescue league puts its last disclosed
+        ranking in ``ctx``."""
         if self.league.league_type == League.Type.RESCUE:
             disclosed_ids = set(
                 self.league.stages.filter(rescue_ranking_config__disclose=True).values_list(
@@ -315,14 +316,16 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
                 ctx["rescue_featured_stage"] = stage
                 ctx["rescue_featured_rows"] = rows
             return None
-        if stages and final_ranking_published(self.league):
-            ctx["final_ranking_shown"] = True
-            return stages[-1]
         reported_ids = set(
             Match.objects.filter(
                 stage__league=self.league, is_bye=False, status__in=Match.REPORTED_STATUSES
             ).values_list("stage_id", flat=True)
         )
+        # A stage added after the final ranking was published is not the final ranking: the
+        # last stage must have results, as on the full standings page.
+        if stages and stages[-1].pk in reported_ids and final_ranking_published(self.league):
+            ctx["final_ranking_shown"] = True
+            return stages[-1]
         shown = [s for s in stages if s.pk in reported_ids]
         current = run_state.current_stage_for_league(self.league)
         if current is not None and current.pk in reported_ids:
