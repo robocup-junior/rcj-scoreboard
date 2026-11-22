@@ -273,6 +273,17 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
         email = (self.cleaned_data.get("email") or "").strip().lower()
         self._linked_user = None
         self._match = None
+        if (
+            self.instance.person_id is not None
+            and email != self.email_before
+            and self.recorded_by is not None
+            and not may_move_account(self.recorded_by, self.instance.person)
+        ):
+            # Clearing the e-mail unlinks the account, which takes its roles' access away.
+            raise forms.ValidationError(
+                "This person holds roles you cannot give, so only an organizer can change "
+                "their sign-in email."
+            )
         if not email:
             if self.instance.person_id is None:
                 # A new referee without an e-mail joins the person of their name (_save_person).
@@ -284,16 +295,6 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
                     )
                 )
             return email
-        if (
-            self.instance.person_id is not None
-            and email != self.email_before
-            and self.recorded_by is not None
-            and not may_move_account(self.recorded_by, self.instance.person)
-        ):
-            raise forms.ValidationError(
-                "This person holds roles you cannot give, so only an organizer can change "
-                "their sign-in email."
-            )
         self._linked_user = get_user_model().objects.filter(email__iexact=email).first()
         kind, other = referee_email_holder(
             self._tournament,

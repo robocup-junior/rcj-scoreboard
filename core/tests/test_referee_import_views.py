@@ -1298,6 +1298,32 @@ def test_the_unlink_tick_unlinks_the_account(host_client, tournament):
     assert mia.person.user is None and mia.person.email == ""
 
 
+def test_a_committee_cannot_unlink_someone_holding_a_hosts_roles(tournament):
+    """A blank cell unlinks the account like a changed e-mail would: the same gate."""
+    from core.people import give_role, permission_role
+
+    chair = UserFactory()
+    give_permission(chair, tournament, "soccer.committee")
+    client = Client()
+    client.force_login(chair)
+    account = UserFactory(email="mia@example.test")
+    mia = RefereeFactory(
+        tournament=tournament,
+        person__first_name="Mia",
+        person__last_name="Schulz",
+        person__email="mia@example.test",
+        person__user=account,
+    )
+    give_role(mia.person, permission_role(tournament, "rescue.committee"))
+    _login_upload(client, tournament, "Mia,Schulz,,")
+    response = _confirm(client, tournament, confirm_overwrite="on", confirm_unlink="on")
+
+    [message] = _flash(response)
+    assert "only an organizer can change their sign-in email" in message
+    mia.person.refresh_from_db()
+    assert mia.person.user == account and mia.person.email == "mia@example.test"
+
+
 def _reviewing_referee(tournament):
     """A linked referee holding the soccer reviewer role, so their account holds reviewer rows."""
     from core.people import give_role, permission_role

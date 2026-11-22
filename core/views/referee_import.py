@@ -545,7 +545,7 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
                 if relink and email
                 else None
             )
-            if relink and email and person and not may_move_account(self.request.user, person):
+            if relink and person and not may_move_account(self.request.user, person):
                 raise _ImportAborted(
                     f"{person.full_name} holds roles you cannot give, so only an organizer can "
                     "change their sign-in email."

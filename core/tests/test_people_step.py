@@ -344,6 +344,30 @@ def test_a_committee_cannot_move_a_hosts_roles_to_another_account(tournament):
     assert referee.person.email == "old@example.test"
 
 
+def test_a_committee_cannot_clear_the_email_of_someone_holding_a_hosts_roles(tournament):
+    """Clearing the e-mail unlinks the account, so it takes the same gate as changing it."""
+    from core.people import give_role, permission_role
+
+    chair = _grant(tournament, UserFactory(), "soccer.committee")
+    account = UserFactory(email="old@example.test")
+    referee = RefereeFactory(
+        tournament=tournament, person__email="old@example.test", person__user=account
+    )
+    give_role(referee.person, permission_role(tournament, "rescue.committee"))
+    data = {
+        "first_name": referee.person.first_name,
+        "last_name": referee.person.last_name,
+        "active": "on",
+        "email": "",
+        "confirm_reviews": "on",
+    }
+    response = _client(chair).post(_url("referee_edit", tournament, pk=referee.pk), data)
+    assert response.status_code == 400
+    assert "only an organizer can change" in response.content.decode()
+    referee.person.refresh_from_db()
+    assert referee.person.user == account
+
+
 def test_referee_form_without_ticks_keeps_non_committee_defaults(host_client, tournament):
     user = UserFactory(email="ada@example.test")
     _referee_post(host_client, tournament, email="ada@example.test")
