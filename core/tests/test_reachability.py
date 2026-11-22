@@ -6,9 +6,10 @@ the tournament dashboard (depth 3). A screen that is only reachable by typing it
 "DB-only" feature of the navigation (DBONLY.md section d) and fails here, naming the route and
 the caller.
 
-Inputs, all reused from ``test_access_matrix.py``: ``CALLERS``, ``build_world``, the route
-walk and ``expected_outcome``. Only tournament-mounted GET routes are compared; root-mounted
-routes (login, join, shortlinks, ...) are outside the dashboard crawl by definition.
+Inputs, all reused from ``test_access_matrix.py``: ``CALLERS`` less ``EDGE_CALLERS``,
+``build_world``, the route walk and ``expected_outcome``. Only tournament-mounted GET routes are
+compared; root-mounted routes (login, join, shortlinks, ...) are outside the dashboard crawl by
+definition.
 
 Three explicit lists, all keyed by route name, are the only ways a route escapes:
 
@@ -35,6 +36,7 @@ from core.roles import Sport
 from core.tests.factories import StageEntryFactory, StageFactory
 from core.tests.test_access_matrix import (
     CALLERS,
+    EDGE_CALLERS,
     TOURNAMENT_ROUTES,
     Outcome,
     build_world,
@@ -627,7 +629,7 @@ def route_sport(route, sport):
 
 
 @pytest.mark.parametrize("public", [True, False], ids=["public", "private"])
-@pytest.mark.parametrize("kind", list(CALLERS))
+@pytest.mark.parametrize("kind", [kind for kind in CALLERS if kind not in EDGE_CALLERS])
 def test_every_screen_a_role_may_open_is_linked_for_that_role(kind, public, settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
     world = reach_world(public)

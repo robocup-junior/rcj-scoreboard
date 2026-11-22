@@ -894,7 +894,10 @@ class Caller:
 
 
 # One caller per kind of user (the cast): a staff role is tried in one sport, the other sport's
-# pages then check its scope. Two referees only because an assigned one may do more.
+# pages then check its scope. Two referees only because an assigned one may do more. CALLERS
+# adds EDGE_CALLERS, cases that a route's gate treats differently: inactive accounts, region
+# admins, the combined scorer, reviewer rows, and a soccer reviewer for the soccer reviewer-row
+# rules. The link crawls use the cast only.
 CAST_ROLES = {
     "committee": "soccer.committee",
     "scorekeeper": "soccer.scorekeeper",  # also the soccer interviewer
@@ -907,7 +910,11 @@ CALLERS = {
     c.kind: c
     for c in [
         Caller("anon", anonymous=True),
+        Caller("inactive_host", anonymous=True),
+        Caller("inactive_superuser", anonymous=True),
         Caller("viewer"),
+        Caller("foreign_admin", any_region_admin=True),
+        Caller("scorer", roles=("rescue.judge", "soccer.scorekeeper")),
         Caller("team_contact", team_contact=True),
         *(
             Caller(
@@ -916,14 +923,27 @@ CALLERS = {
                 reviewer_rows=key == REVIEWER_ROLES[Sport.RESCUE],  # a grant mirrors its rows
                 soccer_reviewer_rows=key == "soccer.reviewer",
             )
-            for key in CAST_ROLES.values()
+            for key in (*CAST_ROLES.values(), "soccer.reviewer")
         ),
+        Caller("reviewer_row", reviewer_rows=True),
         Caller("referee", referee_linked=True),
         Caller("assigned_referee", referee_linked=True, assigned_referee=True),
         Caller("host", everything=True),
+        Caller("region_admin", everything=True, any_region_admin=True),
         Caller("superuser", everything=True, site_admin=True, any_region_admin=True),
     ]
 }
+EDGE_CALLERS = frozenset(
+    {
+        "inactive_host",
+        "inactive_superuser",
+        "foreign_admin",
+        "scorer",
+        "soccer.reviewer",
+        "reviewer_row",
+        "region_admin",
+    }
+)
 
 
 # ---------------------------------------------------------------------------
