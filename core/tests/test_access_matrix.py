@@ -896,8 +896,9 @@ class Caller:
 # One caller per kind of user (the cast): a staff role is tried in one sport, the other sport's
 # pages then check its scope. Two referees only because an assigned one may do more. CALLERS
 # adds EDGE_CALLERS, cases that a route's gate treats differently: inactive accounts, region
-# admins, the combined scorer, reviewer rows, and a soccer reviewer for the soccer reviewer-row
-# rules. The link crawls use the cast only.
+# admins, the combined scorer, reviewer rows, a soccer reviewer for the soccer reviewer-row
+# rules, and an OnStage committee for the rules that need a soccer or rescue league. The link
+# crawls use the cast only.
 CAST_ROLES = {
     "committee": "soccer.committee",
     "scorekeeper": "soccer.scorekeeper",  # also the soccer interviewer
@@ -923,7 +924,7 @@ CALLERS = {
                 reviewer_rows=key == REVIEWER_ROLES[Sport.RESCUE],  # a grant mirrors its rows
                 soccer_reviewer_rows=key == "soccer.reviewer",
             )
-            for key in (*CAST_ROLES.values(), "soccer.reviewer")
+            for key in (*CAST_ROLES.values(), "soccer.reviewer", "onstage.committee")
         ),
         Caller("reviewer_row", reviewer_rows=True),
         Caller("referee", referee_linked=True),
@@ -940,6 +941,7 @@ EDGE_CALLERS = frozenset(
         "foreign_admin",
         "scorer",
         "soccer.reviewer",
+        "onstage.committee",
         "reviewer_row",
         "region_admin",
     }
