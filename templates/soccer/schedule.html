@@ -61,7 +61,7 @@
                   {% if m.field %}<span class="mono">{{ m.field.name }}</span>{% else %}<span class="progress-missing">No field</span>{% endif %}
                 </td>
                 <td data-label="Referees">
-                  {% for mr in m.match_referees.all %}{{ mr.referee.first_name }} {{ mr.referee.last_name }} ({{ mr.get_role_display }}){% if not forloop.last %}, {% endif %}{% empty %}<span class="progress-missing">—</span>{% endfor %}
+                  {% for referee, role in m.shown_referees %}{{ referee.first_name }} {{ referee.last_name }} ({{ role }}){% if not forloop.last %}, {% endif %}{% empty %}<span class="progress-missing">—</span>{% endfor %}
                 </td>
                 <td data-label="Status / result">
                   <span class="progress-status-result">
