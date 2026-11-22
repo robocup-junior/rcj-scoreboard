@@ -325,10 +325,12 @@ def test_query_count_does_not_grow_per_match(client, auckland, stage):
 
 
 def test_dashboard_links_to_schedule_for_anonymous(client, public_tournament):
-    html = get_html(
-        client, reverse("tournament:dashboard", kwargs={"slug": public_tournament.slug})
-    )
-    assert f'href="{schedule_url(public_tournament)}"' in html
+    dashboard = reverse("tournament:dashboard", kwargs={"slug": public_tournament.slug})
+    # The full schedule lists soccer matches only: a Rescue-only tournament has no link.
+    LeagueFactory(tournament=public_tournament, abbrev="RL", league_type="rescue")
+    assert f'href="{schedule_url(public_tournament)}"' not in get_html(client, dashboard)
+    LeagueFactory(tournament=public_tournament, abbrev="SO", league_type="soccer")
+    assert f'href="{schedule_url(public_tournament)}"' in get_html(client, dashboard)
 
 
 def test_soccer_tools_link_to_schedule_and_mark_it_active(client_for, public_tournament, stage):
