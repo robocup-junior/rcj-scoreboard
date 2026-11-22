@@ -67,6 +67,21 @@ def test_gameplay_places_come_from_the_last_complete_stage_derived_from_results(
     assert ar.gameplay_places(league) == {teams[0].pk: 1, teams[1].pk: 2}
 
 
+def test_query_count_is_fixed_per_league(league):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    def count():
+        with CaptureQueriesContext(connection) as ctx:
+            ar.award_ranking(league)
+        return len(ctx)
+
+    TeamFactory.create_batch(2, league=league)
+    few = count()
+    TeamFactory.create_batch(20, league=league)
+    assert count() == few
+
+
 def test_organizer_override_needs_a_reason_shows_and_resets(client, league):
     from auditlog.models import LogEntry
 
