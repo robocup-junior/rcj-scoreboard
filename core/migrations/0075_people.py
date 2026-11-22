@@ -8,14 +8,16 @@ import django_countries.fields
 from django.conf import settings
 from django.db import migrations, models
 
-#: The people tables this migration replaces without copying their rows. Old referee rows stop
-#: soccer 0070 on its NOT NULL ``person`` column by themselves.
+#: The people tables this migration replaces without copying their rows. ``soccer_referee`` is
+#: checked too: soccer 0070 cannot give an old referee row its NOT NULL ``person``, and by then
+#: this migration has already committed, leaving the database half-migrated.
 OLD_TABLES = (
     "core_staffgrant",
     "core_volunteer",
     "core_volunteerassignment",
     "core_volunteerrequest",
     "core_volunteerrole",
+    "soccer_referee",
 )
 
 
