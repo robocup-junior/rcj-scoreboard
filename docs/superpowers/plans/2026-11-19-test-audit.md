@@ -46,7 +46,8 @@ other test covers. These stay on the per-push gate:
   (`inspection/tests/test_photos.py`), concurrent match numbers stay distinct
   (`soccer/tests/test_match_numbers.py`), tracked mail still counts against the change cap
   (`core/tests/test_notifications_planner.py`), the token mint audit leaves out the secret
-  (`soccer/tests/test_referee_app_mint.py`), a second planner solve is refused
+  (`soccer/tests/test_referee_app_mint.py`), the calendar token stays out of the activity log
+  (`core/tests/test_ical_export.py`), a second planner solve is refused
   (`soccer/tests/test_refplan_flow.py`);
 - `soccer/tests/test_match_results_entry.py::test_json_requires_csrf` and the query-count test
   in `soccer/tests/test_award_ranking.py`.
