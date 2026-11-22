@@ -35,9 +35,13 @@ other test covers. These stay on the per-push gate:
   `core/tests/test_archive_under_lock.py`;
 - mail: `core/tests/test_notifications_outbox.py` (send once, limits, retries, stale claims,
   test mode), `test_notification_action_retention.py`, `test_notification_long_mailing_key.py`;
-- production commands: `core/tests/test_activity_backfill.py`, and the refusal tests (no
-  DEBUG, archived, not ours) of `seed_onboarding_demo`, `seed_demo`, `seed_inspection_demo`
-  and `replay_catigoal`;
+- production commands: `core/tests/test_activity_backfill.py`,
+  `soccer/tests/test_audit_schedule_templates_command.py`, and the refusal tests (no DEBUG,
+  archived, not ours) of `seed_onboarding_demo`, `seed_demo`, `seed_inspection_demo` and
+  `replay_catigoal`;
+- races: the `waits_for_an_uncommitted_*` tests in `core/tests/test_autoplace_views.py`, the
+  concurrent account create in `core/tests/test_auth_views.py`, and the toast claim tests in
+  `core/tests/test_pending_toasts.py`;
 - one test each guarding a shipped fix: rolled-back photo deletes keep the file
   (`inspection/tests/test_photos.py`), concurrent match numbers stay distinct
   (`soccer/tests/test_match_numbers.py`), tracked mail still counts against the change cap
