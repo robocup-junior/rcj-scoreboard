@@ -11,16 +11,6 @@ from core.scopes import can_create_tournaments
 from core.team_contacts import linked_teams
 
 
-def _has_staff_role(user) -> bool:
-    """Site admin, tournament member, non-reviewer staff grant or referee."""
-    return (
-        can_create_tournaments(user)
-        or TournamentMembership.objects.filter(user=user).exists()
-        or StaffGrant.objects.filter(user=user).exclude(role__in=REVIEWER_ROLE_KEYS).exists()
-        or user.referee_records.exists()
-    )
-
-
 def member_portal_url(user) -> str | None:
     """The team portal when the user's only link is one ``member`` contact row and they hold no
     other role or link (``own_tournament_roles``: host, reviewer, staff, referee, volunteer,
@@ -67,7 +57,14 @@ def post_login_url(user) -> str:
             "league__tournament__slug", flat=True
         )
     }
-    if len(tournaments) != 1 or linked_teams(user).exists() or _has_staff_role(user):
+    if (
+        len(tournaments) != 1
+        or can_create_tournaments(user)
+        or TournamentMembership.objects.filter(user=user).exists()
+        or StaffGrant.objects.filter(user=user).exclude(role__in=REVIEWER_ROLE_KEYS).exists()
+        or linked_teams(user).exists()
+        or user.referee_records.exists()
+    ):
         return settings.LOGIN_REDIRECT_URL
     return reverse("documents:my_reviews", kwargs={"slug": next(iter(tournaments))})
 

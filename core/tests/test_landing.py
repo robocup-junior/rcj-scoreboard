@@ -101,6 +101,9 @@ def test_a_member_with_one_team_lands_in_the_portal():
         "volunteer",
         "request",
         "organizer request",
+        "host",
+        "grant",
+        "reviewer",
         "admin",
         "removed",
     ],
@@ -120,6 +123,14 @@ def test_who_stays_on_home(case):
         VolunteerRequestFactory(tournament=team.league.tournament, user=user)
     elif case == "organizer request":
         OrganizerRequestFactory(requester=user)
+    elif case == "host":
+        TournamentMembership.objects.create(
+            user=user, tournament=team.league.tournament, role="host"
+        )
+    elif case == "grant":
+        StaffGrantFactory(user=user, tournament=team.league.tournament, role="rescue.judge")
+    elif case == "reviewer":
+        ReviewerFactory(user=user, league=team.league)
     elif case == "admin":
         user.is_superuser = True
         user.save()
