@@ -76,7 +76,9 @@ def _controls(staff, league) -> bool:
 def may_edit_location(staff, field, tournament) -> bool:
     """Who may rename, retype, re-league or delete ``field``: whoever may set its hours
     (``may_write_field``), and for a rescue field the rescue committee in every league it serves
-    (a field listing no league serves every rescue league). Rooms and other locations: hosts."""
+    (a field listing no league serves every rescue league). Rooms: hosts. Other locations: hosts,
+    or the fields capability in every OnStage league it serves (OnStage leagues play in that
+    group, ``Field.LEAGUE_GROUPS``; a location listing no league serves all of them)."""
     if may_write_field(staff, field, tournament):
         return True
     if field.group != Field.Group.RESCUE:
