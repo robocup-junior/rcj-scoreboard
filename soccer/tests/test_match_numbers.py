@@ -1,8 +1,10 @@
 """Match numbers: unique per tournament, the lookup, the URLs and the old-link redirects."""
 
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote
 
 import pytest
+from django.db import connection
 from django.urls import reverse
 
 from core.tests.factories import StageFactory, TournamentFactory
@@ -147,3 +149,17 @@ def test_saving_a_manual_number_preserves_it_after_deletion(stage, missing_templ
     match.delete()
 
     assert MatchFactory(stage=stage).number == 3
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
+def test_concurrent_creates_get_distinct_numbers_pg(stage):
+    def create():
+        try:
+            return MatchFactory(stage=stage).number
+        finally:
+            connection.close()
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        numbers = list(pool.map(lambda _: create(), range(12)))
+    assert sorted(numbers) == list(range(1, 13))

@@ -1,20 +1,23 @@
-"""Photos: upload normalisation, metadata stripping and thumbnails."""
+"""Photos: upload normalisation, metadata stripping, thumbnails, storage cleanup."""
 
 import io
+import pathlib
 
 import pytest
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import transaction
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 
+from inspection.models import Photo
 from inspection.photos import (
     ROBOT_PHOTO_MAX_BYTES,
     make_thumbnail,
     strip_metadata,
     validate_original,
 )
-from inspection.tests.factories import gps_jpeg, pixels_equal
+from inspection.tests.factories import PhotoFactory, gps_jpeg, pixels_equal
 from inspection.tests.factories import upload as make_upload
 
 pytestmark = pytest.mark.django_db
@@ -109,3 +112,14 @@ class TestStripMetadata:
             assert dict(im.getexif()) == {0x0112: 3}
         assert pixels_equal(buf.getvalue(), clean)
         assert strip_metadata(clean) == clean
+
+
+class TestStorageCleanup:
+    def test_rolled_back_delete_keeps_file(self):
+        photo = PhotoFactory()
+        pk, stored = photo.pk, pathlib.Path(photo.image.path)
+        with pytest.raises(RuntimeError), transaction.atomic():
+            photo.delete()
+            raise RuntimeError
+        assert Photo.objects.filter(pk=pk).exists()
+        assert stored.exists()

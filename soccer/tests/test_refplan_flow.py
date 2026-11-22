@@ -18,7 +18,7 @@ from soccer.models import Match, MatchReferee, RefereePlanDraft
 from soccer.refplan import solve
 from soccer.refplan.apply import MovesNeedConfirmation, apply_draft
 from soccer.refplan.snapshot import build_snapshot, default_plan_day
-from soccer.refplan.solve import PlanTooBig, run_plan
+from soccer.refplan.solve import PlanBusy, PlanTooBig, one_solve_at_a_time, run_plan
 from soccer.scheduling import autoplace_stage
 from soccer.tests.factories import (
     MatchFactory,
@@ -582,3 +582,19 @@ def test_v1_11_a_plan_with_moves_offers_only_the_anyway_buttons(host_client, wor
     html = page.content.decode()
     assert 'name="confirm_moves"' in html and 'name="confirm_all"' in html
     assert ">Apply selected</button>" not in html and ">Apply all</button>" not in html
+
+
+@PG_ONLY
+def test_a_second_concurrent_solve_is_refused():
+    other = connection.copy()
+    try:
+        with other.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_lock(382, 99)")
+        try:
+            with pytest.raises(PlanBusy), one_solve_at_a_time(99):
+                pass
+        finally:
+            with other.cursor() as cursor:
+                cursor.execute("SELECT pg_advisory_unlock(382, 99)")
+    finally:
+        other.close()  # an open copy would be reported as a leak in whichever test runs next
