@@ -139,8 +139,8 @@ def _place_checks(run, start, end, location, tz, when, amber):
     if start < first or end > last:
         amber(
             OUTSIDE_DATES,
-            f"{start.astimezone(tz):%a %d %b} is outside the tournament's dates "
-            f"({days[0]:%a %d %b}-{days[-1]:%a %d %b}).",
+            f"The run at {when} on {start.astimezone(tz):%a %d %b} would not fit inside the "
+            f"tournament's dates ({days[0]:%a %d %b}-{days[-1]:%a %d %b}).",
         )
     hours = TournamentHours(tournament, [location])
     # A location nobody gave hours to (no painted day, no league or tournament hours) is not

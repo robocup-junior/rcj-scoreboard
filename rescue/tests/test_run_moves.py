@@ -485,7 +485,7 @@ def test_a_run_moved_after_the_tournament_asks_first(host_client, w):
     }
     r = post(host_client, w.t, "calendar_move", payload)
     assert r.status_code == 409
-    assert any("outside the tournament's dates" in x for x in r.json()["warnings"])
+    assert any("would not fit inside the tournament's dates" in x for x in r.json()["warnings"])
     w.run.refresh_from_db()
     assert w.run.start_time == at(w.t, 9)
 
