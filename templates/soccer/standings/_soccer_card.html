@@ -24,7 +24,7 @@
       </div>
     {% endif %}
     {% if c.ranking and c.has_results %}
-      <div class="panel-subhead">{% if c.ranking.complete and c.final_visible %}Final ranking{% else %}Ranking so far{% endif %}</div>
+      <div class="panel-subhead">{% if c.ranking.complete and c.is_final_table %}Final ranking{% else %}Ranking so far{% endif %}</div>
       {% include "soccer/standings/_ranking_table.html" with ranking=c.ranking can_override=c.can_override override_url=c.override_url csrf_token=csrf_token only %}
     {% elif c.has_results or c.overall_rows %}
       {% if c.is_final_table %}<div class="panel-subhead">Final ranking <span class="muted">· this is the last stage, so this table decides the places</span></div>{% endif %}

@@ -3,7 +3,7 @@
   <div class="panel" id="league-standings">
     <div class="panel-head">
       <div class="panel-title">
-        {% if featured_ranking.complete and final_visible %}Final ranking{% else %}Ranking so far{% endif %} <span class="muted">· {{ featured_stage.name }}</span>
+        {% if final_ready and final_visible %}Final ranking{% else %}Ranking so far{% endif %} <span class="muted">· {{ featured_stage.name }}</span>
       </div>
       <span class="d-inline-flex gap-2 align-items-center">
         {% include "soccer/standings/_publish_final.html" %}
