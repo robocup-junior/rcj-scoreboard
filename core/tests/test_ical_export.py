@@ -479,3 +479,21 @@ def test_links_page_says_the_link_is_a_secret(world, host_client):
 
 def test_etag_ignores_the_build_time():
     assert etag_for(b"x\r\nDTSTAMP:1\r\ny") == etag_for(b"x\r\nDTSTAMP:2\r\ny")
+
+
+def test_the_token_never_reaches_the_audit_log(world):
+    link = event_link(world["tournament"])
+    old = link.token
+    links.rotate_link(link)
+    links.revoke_link(link)
+    entries = list(LogEntry.objects.filter(additional_data__tournament_id=world["tournament"].pk))
+    text = " ".join(f"{e.changes} {e.changes_text} {e.object_repr}" for e in entries)
+    assert old not in text and link.token not in text
+    actions = [
+        e
+        for e in entries
+        if e.object_pk == str(link.pk) and e.content_type.model == "calendarexportlink"
+    ]
+    assert [bool(e.changes) for e in actions] == [True, True, True]  # create, rotate, revoke
+    assert any("rotated_at" in e.changes for e in actions)
+    assert any("revoked_at" in e.changes for e in actions)
