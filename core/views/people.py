@@ -545,7 +545,9 @@ def assignment_stats(tournament, sport="") -> dict:
     """Staffing counts over the whole tournament (on a sport's page, the whole sport), never
     the filtered page, so a filter cannot hide what is left to do. Built-in roles count too.
     """
-    people = tournament.people.filter(status=Person.Status.APPROVED).only("pk", "user_id")
+    people = tournament.people.filter(status=Person.Status.APPROVED).only(
+        "pk", "user_id", "tournament_id"
+    )
     leagues = tournament.leagues.all()
     options = sport_options(tournament, sport)
     if sport:

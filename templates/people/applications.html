@@ -11,7 +11,7 @@
 {% endif %}
 
 {# The filter bar stays visible on an empty result, or a bad filter cannot be cleared. #}
-{% include "_saved_filter_bar.html" with controls="people/_application_filters.html" %}
+{% include "_saved_filter_bar.html" with controls="people/_application_filters.html" live=1 %}
 
 {% if people %}
 <div class="table-wrap">
