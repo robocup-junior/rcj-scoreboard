@@ -7,7 +7,7 @@ from django.urls import reverse
 
 from core.models import OrganizerRequest, StaffGrant, TournamentMembership
 from core.roles import REVIEWER_ROLE_KEYS
-from core.scopes import can_create_tournaments
+from core.scopes import TEAM_CONTACT_ROLE, can_create_tournaments
 from core.team_contacts import linked_teams
 
 
@@ -30,7 +30,7 @@ def member_portal_url(user) -> str | None:
         len(rows) != 1
         or rows[0].kind != TeamContact.Kind.MEMBER
         or any(
-            label != "Team contact"
+            label != TEAM_CONTACT_ROLE
             for labels in own_tournament_roles(user).values()
             for label in labels
         )

@@ -44,6 +44,9 @@ def _admin_regions(user):
     return RegionAdmin.objects.filter(user=user).values("region")
 
 
+TEAM_CONTACT_ROLE = "Team contact"  # the pill label of a team contact link
+
+
 def _own_sources(user: User) -> list[tuple[QuerySet, str | None]]:
     """The caller's links to tournaments: ``(rows with "tid", pill label)``. A ``None``
     label means the row's ``role`` names it (staff grants)."""
@@ -70,7 +73,7 @@ def _own_sources(user: User) -> list[tuple[QuerySet, str | None]]:
     ]
     if user.email:
         contacts = TeamContact.objects.filter(email__iexact=user.email)
-        sources.append((contacts.values(tid=F("team__league__tournament")), "Team contact"))
+        sources.append((contacts.values(tid=F("team__league__tournament")), TEAM_CONTACT_ROLE))
     return sources
 
 

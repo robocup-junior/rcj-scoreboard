@@ -75,3 +75,27 @@ def test_home_lists_each_linked_team_with_its_tournament_and_portal(client):
         assert f'href="{portal_url(team)}"' in yours
     client.force_login(UserFactory())
     assert "Your teams" not in client.get("/").content.decode()
+
+
+def test_a_current_team_card_shows_its_next_published_item(client):
+    from core.tests.factories import TeamFactory, make_event_block, make_rescue_league
+
+    user = UserFactory()
+    today = datetime.date.today()
+    tournament = TournamentFactory(
+        start_date=today - datetime.timedelta(days=1), end_date=today + datetime.timedelta(days=2)
+    )
+    league = make_rescue_league(tournament)
+    team = TeamFactory(league=league)
+    team.contacts.create(email=user.email, kind="mentor")
+    make_event_block(
+        tournament=tournament,
+        league=league,
+        date=today + datetime.timedelta(days=1),
+        starts_at=datetime.time(10),
+        ends_at=datetime.time(11),
+        kind="interview",
+        name="Team interview",
+    )
+    client.force_login(user)
+    assert "Next: Team interview" in " ".join(client.get("/").content.decode().split())

@@ -146,7 +146,7 @@
       <li><span class="dash-task-icon" aria-hidden="true">✎</span><a href="{% url 'soccer:results_entry' slug=tournament.slug %}">Enter results</a></li>
     {% endif %}
     {% for team in my_tasks.teams %}
-      <li><span class="dash-task-icon" aria-hidden="true">◍</span><a href="{% url 'tournament:team_schedule' slug=tournament.slug abbrev=team.league.abbrev team_pk=team.pk %}">{{ team.name }}</a> <span class="muted">your team's schedule · {{ team.league.name }}</span></li>
+      <li><span class="dash-task-icon" aria-hidden="true">◍</span><a href="{% url 'portal:home' slug=tournament.slug team_pk=team.pk %}">{{ team.name }}</a> <span class="muted">your team's schedule · {{ team.league.name }}</span></li>
     {% endfor %}
     {% if my_tasks.pending_request %}
       <li><span class="dash-task-icon" aria-hidden="true">…</span><span class="pill warn">Waiting for approval</span> <span class="muted">Your request to help here is waiting for an organizer.</span></li>
