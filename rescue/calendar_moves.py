@@ -7,9 +7,11 @@ what a move would mean, like ``soccer.calendar_moves.evaluate`` does for a match
 
 * refused (red, never written): the field is not a rescue field the run's league may use, or
   the run is cancelled;
-* amber (confirmable, by kind): the field is busy then (another run, a match, a calendar item
-  holding it), the team is busy (its match, run or calendar item), or a judge seated on the run
-  is busy (another run's seat, a match they referee, a calendar item seat);
+* amber (confirmable, by kind): the run falls outside the tournament's dates or the field's
+  hours for its league, the field is a test field the run is not already on, the field is busy
+  then (another run, a match, a calendar item holding it), the team is busy (its match, run or
+  calendar item), or a judge seated on the run is busy (another run's seat, a match they
+  referee, a calendar item seat);
 * played: a running, scored or signed run moves only with the red confirmation, as a played
   match.
 
@@ -36,6 +38,7 @@ from core.archive import TournamentArchived, lock_tournament
 from core.busy import holds
 from core.calendar_feed import Mover, register_mover
 from core.concurrency import Stale, check_token
+from core.hours import TournamentHours, tournament_days
 from core.mixins import archived_response
 from core.models import Field
 from core.roles import Cap
@@ -51,6 +54,9 @@ LOCATION = "run_location_busy"
 TEAM = "run_team_busy"
 JUDGE = "run_judge_busy"
 AVOID_PERIOD = "run_in_avoid_period"
+OUTSIDE_DATES = "run_outside_tournament_dates"
+OUTSIDE_HOURS = "run_outside_hours"
+TEST_FIELD = "run_test_field"
 PLAYED = "played_run"
 PLAYED_SENTENCE = (
     "This run is being played or has been played (running, scored or signed). Moving it "
@@ -119,6 +125,44 @@ def _matches(tournament, start, end):
     return [m for m in rows if m.scheduled_start + effective_match_duration(m) > start]
 
 
+def _place_checks(run, start, end, location, tz, when, amber):
+    """The checks a match move makes on its table (``soccer.schedule_changes``
+    ``placement_problems``): the tournament's days, the location's hours for the run's league,
+    and a test field the run is not already on. Each asks through ``amber``."""
+    tournament = run.stage.league.tournament
+    league = run.stage.league
+    days = tournament_days(tournament)
+    first = datetime.datetime.combine(days[0], datetime.time(), tzinfo=tz)
+    last = datetime.datetime.combine(
+        days[-1] + datetime.timedelta(days=1), datetime.time(), tzinfo=tz
+    )
+    if start < first or end > last:
+        amber(
+            OUTSIDE_DATES,
+            f"{start.astimezone(tz):%a %d %b} is outside the tournament's dates "
+            f"({days[0]:%a %d %b}-{days[-1]:%a %d %b}).",
+        )
+    hours = TournamentHours(tournament, [location])
+    # A location nobody gave hours to (no painted day, no league or tournament hours) is not
+    # checked, as auto-place leaves an unconfigured table alone.
+    if any(hours.decided(location, day) or hours.windows(location, day) for day in days):
+        windows = [
+            (
+                datetime.datetime.combine(day, a, tzinfo=tz),
+                datetime.datetime.combine(day, b, tzinfo=tz),
+            )
+            for day in days
+            for a, b in hours.placement(location, league, day)
+        ]
+        if not any(ws <= start and end <= we for ws, we in windows):
+            amber(OUTSIDE_HOURS, f"{location.name} is not open for {league.abbrev} at {when}.")
+    if location.is_test and location.pk != run.field_id:
+        amber(
+            TEST_FIELD,
+            f"{location.name} is a test field: the schedule generator never puts runs there.",
+        )
+
+
 def evaluate_run_move(run, start, location, *, moving=(), judges=None) -> RunVerdict:
     """What moving ``run`` to ``start`` on ``location`` means. ``moving`` names the other runs
     moving in the same request (a shift), which are not counted as in the way. ``judges``
@@ -143,6 +187,11 @@ def evaluate_run_move(run, start, location, *, moving=(), judges=None) -> RunVer
     def amber(kind, line):
         verdict.kinds.add(kind)
         verdict.soft.append(line)
+
+    # Like the match page: a save that leaves the run where it is (a new judge) is not asked
+    # about its dates, hours or test field again.
+    if start != run.start_time or location.pk != run.field_id:
+        _place_checks(run, start, end, location, tz, when, amber)
 
     users = (
         judges

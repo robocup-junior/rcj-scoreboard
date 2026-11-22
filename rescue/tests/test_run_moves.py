@@ -1,6 +1,7 @@
 """Runs are movable on the calendar (#553, replacing D-RES-03-1): the move, unplace and shift
 endpoints with ``kind: "run"``, the page data that shows the result, and the audit log."""
 
+import datetime
 import json
 
 import pytest
@@ -453,3 +454,47 @@ def test_a_judge_who_referees_a_match_then_warns(host_client, w, league, stage):
     r = move(host_client, w.run, w.f1, "11:05")
     assert r.status_code == 409
     assert any(f"Jo Judge referees {match.code} then" in x for x in r.json()["warnings"])
+
+
+def test_a_run_moved_outside_its_fields_hours_asks_first(host_client, w):
+    """The field's hours (here 09:00-12:00 on day one) apply to a run as to a match."""
+    from soccer.tests.factories import FieldAvailabilityFactory
+
+    FieldAvailabilityFactory(field=w.f1, starts_at=datetime.time(9), ends_at=datetime.time(12))
+    r = move(host_client, w.run, w.f1, "03:00")
+    assert r.status_code == 409
+    body = r.json()
+    assert any("Line 1 is not open for" in x for x in body["warnings"])
+    w.run.refresh_from_db()
+    assert w.run.start_time == at(w.t, 9)
+    r = move(host_client, w.run, w.f1, "03:00", confirm={"kinds": body["kinds"]})
+    assert r.status_code == 200, r.content
+    w.run.refresh_from_db()
+    assert w.run.start_time == at(w.t, 3)
+    assert move(host_client, w.run, w.f1, "11:00").status_code == 200
+
+
+def test_a_run_moved_after_the_tournament_asks_first(host_client, w):
+    later = (w.t.end_date + datetime.timedelta(days=40)).isoformat()
+    payload = {
+        "kind": "run",
+        "id": w.run.pk,
+        "version": w.run.version,
+        "start": f"{later}T10:00",
+        "table": w.f1.pk,
+    }
+    r = post(host_client, w.t, "calendar_move", payload)
+    assert r.status_code == 409
+    assert any("outside the tournament's dates" in x for x in r.json()["warnings"])
+    w.run.refresh_from_db()
+    assert w.run.start_time == at(w.t, 9)
+
+
+def test_a_run_moved_onto_a_test_field_asks_first(host_client, w):
+    w.f2.is_test = True
+    w.f2.save()
+    r = move(host_client, w.run, w.f2, "12:00")
+    assert r.status_code == 409
+    assert any("Line 2 is a test field" in x for x in r.json()["warnings"])
+    w.run.refresh_from_db()
+    assert w.run.field == w.f1
