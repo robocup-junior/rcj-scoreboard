@@ -1,0 +1,46 @@
+"""The demo seed refuses to run without DEBUG or on an archived tournament."""
+
+import pytest
+from django.core.management import CommandError, call_command
+
+from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
+from inspection.models import Inspection, InspectionPoint, Photo
+
+pytestmark = pytest.mark.django_db
+
+
+def seeded_tournament():
+    tournament = TournamentFactory()
+    soccer = LeagueFactory(tournament=tournament, league_type="soccer", name="Soccer Open")
+    rescue = LeagueFactory(tournament=tournament, league_type="rescue", name="Rescue Line")
+    for league, count in ((soccer, 12), (rescue, 6)):
+        for _ in range(count):
+            TeamFactory(league=league)
+    return tournament, soccer, rescue
+
+
+def counts(tournament):
+    inspections = Inspection.objects.filter(robot__team__league__tournament=tournament)
+    return {
+        "inspections": inspections.count(),
+        "pass": inspections.filter(result="pass").count(),
+        "fail": inspections.filter(result="fail").count(),
+        "conditional": inspections.filter(result="conditional", cleared_at__isnull=True).count(),
+        "points": InspectionPoint.objects.filter(league__tournament=tournament).count(),
+        "photos": Photo.objects.filter(tournament=tournament).count(),
+    }
+
+
+def test_refuses_without_debug():
+    tournament, *_ = seeded_tournament()
+    with pytest.raises(CommandError):
+        call_command("seed_inspection_demo", slug=tournament.slug)
+
+
+def test_refuses_an_archived_tournament():
+    tournament, *_ = seeded_tournament()
+    tournament.is_archived = True
+    tournament.save()
+    with pytest.raises(CommandError, match="archived"):
+        call_command("seed_inspection_demo", slug=tournament.slug, force=True)
+    assert counts(tournament)["inspections"] == 0
