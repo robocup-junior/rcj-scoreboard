@@ -574,9 +574,9 @@ def next_external_id(tournament) -> str:
 
 
 class RoleAssignment(models.Model):
-    """A role a person was given (staff grants became these, migration ``0082``). A role with a
-    ``permission`` makes it what an approved person may change here; deleting it also drops
-    the reviewer rows that permission made (``documents.models``)."""
+    """A role a person was given. A role with a ``permission`` makes it what an approved
+    person may change here; deleting it also drops the reviewer rows that permission made
+    (``documents.models``)."""
 
     person = models.ForeignKey(Person, on_delete=models.CASCADE, related_name="assignments")
     role = models.ForeignKey(Role, on_delete=models.CASCADE, related_name="assignments")

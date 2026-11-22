@@ -12,9 +12,9 @@
   </p>
 {% endif %}
 {% if "referees.manage" in caps %}
-  {% include "_saved_filter_bar.html" with controls="referee/_filter_controls.html" bar_actions="referee/_list_actions.html" %}
+  {% include "_saved_filter_bar.html" with controls="referee/_filter_controls.html" bar_actions="referee/_list_actions.html" live=1 %}
 {% else %}
-  {% include "_saved_filter_bar.html" with controls="referee/_filter_controls.html" %}
+  {% include "_saved_filter_bar.html" with controls="referee/_filter_controls.html" live=1 %}
 {% endif %}
 
 {% if referees %}

@@ -934,7 +934,9 @@ class PeopleImportUploadView(FormPageMixin, _PeopleManagerMixin, FormView):
                 parsed.summary,
                 has_errors=has_errors,
                 preview_id=preview_id,
-                default_roles=[ROLES[key] for key in default_keys],
+                default_roles=[
+                    {"key": key, "label": role_names(self.tournament)[key]} for key in default_keys
+                ],
                 people=people,
             ),
         )
