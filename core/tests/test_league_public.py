@@ -199,3 +199,19 @@ def test_overview_stage_pills_link_the_league_full_standings(client, public_tour
     assert '<span class="pill">Knockout</span>' in soccer
     rescue_html = client.get(reverse("rescue:landing", kwargs={"slug": slug})).content.decode()
     assert f'<a class="pill" href="{_full(rescue)}">Day 1</a>' in rescue_html
+
+
+def test_committee_sees_workspace_only_on_its_own_sports_leagues(client_for, public_tournament):
+    soccer = LeagueFactory(tournament=public_tournament, abbrev="SO", league_type="soccer")
+    rescue = LeagueFactory(tournament=public_tournament, abbrev="RE", league_type="rescue")
+    client = client_for("rescue.committee")
+
+    def workspace(league):
+        return "league-schedule" not in client.get(_url(league)).content.decode()
+
+    assert workspace(rescue) and not workspace(soccer)
+
+
+def _url(league):
+    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev}
+    return reverse("tournament:league_detail", kwargs=kwargs)
