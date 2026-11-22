@@ -368,3 +368,34 @@ def test_a_longer_map_on_an_unplayed_run_checks_the_new_length(host_client, w):
 
     assert r.status_code == 400
     assert "Line 1 already has run" in r.content.decode()
+
+
+def test_a_longer_map_that_ends_after_the_fields_hours_asks_first(host_client, w):
+    from rescue.tests.factories import RescueMapFactory
+    from soccer.tests.factories import FieldAvailabilityFactory
+
+    FieldAvailabilityFactory(field=w.f1, starts_at=datetime.time(9), ends_at=datetime.time(10, 15))
+    w.run.map.duration_seconds = 600
+    w.run.map.save()
+    long_map = RescueMapFactory(stage=w.stage, duration_seconds=1800)
+
+    r = save(host_client, w.run, w.f1, "10:00", map=long_map.pk)
+
+    assert r.status_code == 400
+    assert "Line 1 is not open for" in r.content.decode()
+    w.run.refresh_from_db()
+    assert w.run.map_id != long_map.pk
+
+
+def test_a_new_judge_alone_does_not_ask_about_the_fields_hours(host_client, w):
+    from soccer.tests.factories import FieldAvailabilityFactory
+
+    # The run at 10:00 is already outside the field's hours; only its judge changes.
+    FieldAvailabilityFactory(field=w.f1, starts_at=datetime.time(13), ends_at=datetime.time(15))
+    judge = UserFactory(first_name="Jo", last_name="Judge")
+    StaffGrant.objects.create(tournament=w.t, user=judge, role="rescue.judge")
+
+    r = save(host_client, w.run, w.f1, "10:00", judge=f"user:{judge.pk}")
+
+    assert r.status_code == 302, r.content.decode()
+    assert RunPerson.objects.filter(run=w.run, user=judge).exists()

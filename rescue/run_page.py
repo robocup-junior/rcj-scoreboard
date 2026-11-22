@@ -272,7 +272,12 @@ class RescueRunView(CapabilityRequiredMixin, StageScopedMixin, View):
             proposed = copy.copy(run)
             proposed.map = rescue_map
             verdict, ask = check_run_change(
-                proposed, start, location, _confirmed(request.POST), judges=judges
+                proposed,
+                start,
+                location,
+                _confirmed(request.POST),
+                judges=judges,
+                resized=proposed.length != run.length,
             )
             if verdict.refused:
                 return self.render_page(run, form, errors=verdict.refused, status=400)

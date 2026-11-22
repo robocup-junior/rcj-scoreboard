@@ -163,11 +163,12 @@ def _place_checks(run, start, end, location, tz, when, amber):
         )
 
 
-def evaluate_run_move(run, start, location, *, moving=(), judges=None) -> RunVerdict:
+def evaluate_run_move(run, start, location, *, moving=(), judges=None, resized=False) -> RunVerdict:
     """What moving ``run`` to ``start`` on ``location`` means. ``moving`` names the other runs
     moving in the same request (a shift), which are not counted as in the way. ``judges``
     (``{user id: user}``) are the judges the run will have when the run page changes them;
-    by default the ones seated on it."""
+    by default the ones seated on it. ``resized``: the run page gives the run a new length (a
+    new map), so it may end somewhere new even where it starts as before."""
     tournament = run.stage.league.tournament
     tz = zoneinfo.ZoneInfo(tournament.timezone)
     verdict = RunVerdict(played=run.status in PLAYED_STATUSES)
@@ -188,9 +189,9 @@ def evaluate_run_move(run, start, location, *, moving=(), judges=None) -> RunVer
         verdict.kinds.add(kind)
         verdict.soft.append(line)
 
-    # Like the match page: a save that leaves the run where it is (a new judge) is not asked
+    # Like the match page: a save that leaves the run's slot as it is (a new judge) is not asked
     # about its dates, hours or test field again.
-    if start != run.start_time or location.pk != run.field_id:
+    if resized or start != run.start_time or location.pk != run.field_id:
         _place_checks(run, start, end, location, tz, when, amber)
 
     users = (
@@ -283,7 +284,7 @@ def commit_run_move(
     return fresh
 
 
-def check_run_change(run, start, location, confirmed_kinds, *, judges=None):
+def check_run_change(run, start, location, confirmed_kinds, *, judges=None, resized=False):
     """The calendar's and the run page's one check of a new start (``None``: off the calendar),
     field and judges: ``(verdict, ask)``, ``ask`` the confirmation still missing
     (``{"lines", "strong", "kinds"}``) or ``None``. Refused when ``verdict.refused``."""
@@ -297,7 +298,7 @@ def check_run_change(run, start, location, confirmed_kinds, *, judges=None):
             league = run.stage.league.abbrev
             verdict.refused.append(f"{location.name} is not a rescue field {league} may use.")
     else:
-        verdict = evaluate_run_move(run, start, location, judges=judges)
+        verdict = evaluate_run_move(run, start, location, judges=judges, resized=resized)
     if verdict.refused or not verdict.asks(confirmed_kinds):
         return verdict, None
     return verdict, {

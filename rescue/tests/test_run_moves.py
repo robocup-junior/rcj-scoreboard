@@ -498,3 +498,10 @@ def test_a_run_moved_onto_a_test_field_asks_first(host_client, w):
     assert any("Line 2 is a test field" in x for x in r.json()["warnings"])
     w.run.refresh_from_db()
     assert w.run.field == w.f1
+
+
+def test_a_run_already_on_a_test_field_moves_along_it_without_asking(host_client, w):
+    w.f1.is_test = True
+    w.f1.save()
+    r = move(host_client, w.run, w.f1, "12:00")
+    assert r.status_code == 200, r.content
