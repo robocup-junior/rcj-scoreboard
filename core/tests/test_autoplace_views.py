@@ -1,12 +1,16 @@
 import datetime
 import re
+import threading
+import time
 import zoneinfo
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from urllib.parse import quote
 
 import pytest
 from auditlog.models import LogEntry
 from django.contrib.messages import get_messages
+from django.db import connection, transaction
 from django.urls import reverse
 
 from core.models import StaffGrant
@@ -208,6 +212,25 @@ def _disable_autoplace(stage):
 def _break_timezone(stage):
     stage.league.tournament.timezone = "Not/A/Real/Zone"
     stage.league.tournament.save()
+
+
+def _another_transaction_waits_on_this_one(timeout=10.0):
+    """PostgreSQL: poll ``pg_locks`` until another transaction waits on this one's row locks.
+
+    A row-lock waiter queues on the holder's transaction ID, so this sees exactly the
+    transactions blocked by the current one. Returns False after ``timeout`` seconds.
+    """
+    deadline = time.monotonic() + timeout
+    with connection.cursor() as cursor:
+        while time.monotonic() < deadline:
+            cursor.execute(
+                "SELECT count(*) FROM pg_locks WHERE locktype = 'transactionid' "
+                "AND NOT granted AND transactionid = xid(pg_current_xact_id())"
+            )
+            if cursor.fetchone()[0]:
+                return True
+            time.sleep(0.02)
+    return False
 
 
 def _drop_fields(stage):
@@ -692,6 +715,131 @@ class TestNothingLeftToPlace:
             body = host_client.get(_url(ready_stage, name)).content.decode()
             assert not re.search(r">\s*Schedule automatically\s*</a>", body), name
             assert "Schedule automatically again" in body, name
+
+    @pytest.mark.django_db(transaction=True)
+    @pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
+    def test_clear_and_rerun_waits_for_an_uncommitted_settings_save(self, host_client, ready_stage):
+        """Real row locks: a reset racing a settings save that turns auto-placement off waits
+        for it, then refuses."""
+        from soccer.models import ScheduleTemplate
+
+        _place_all(ready_stage)
+        before = Match.objects.get(stage=ready_stage).scheduled_start
+        saving = threading.Event()
+        reset_waited = []
+
+        def settings_save():
+            try:
+                with transaction.atomic():
+                    ScheduleTemplate.objects.filter(
+                        tournament=ready_stage.league.tournament
+                    ).update(autoplace_enabled=False)
+                    saving.set()
+                    # Commit only once the reset is blocked on this save, so the test cannot
+                    # pass by the reset arriving late and reading the committed value.
+                    reset_waited.append(_another_transaction_waits_on_this_one())
+            finally:
+                connection.close()
+
+        def reset():
+            try:
+                assert saving.wait(timeout=5)
+                return host_client.post(_url(ready_stage), {"action": "reset"})
+            finally:
+                connection.close()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            saved = pool.submit(settings_save)
+            resp = pool.submit(reset).result(timeout=15)
+            saved.result(timeout=15)
+        assert reset_waited == [True], "the reset never waited on the uncommitted save"
+        assert resp.status_code == 200
+        assert b"Nothing was cleared" in resp.content
+        assert Match.objects.get(stage=ready_stage).scheduled_start == before
+
+    @pytest.mark.django_db(transaction=True)
+    @pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
+    def test_plain_post_waits_for_an_uncommitted_field_window_removal(
+        self, host_client, ready_stage
+    ):
+        """Real row locks: a plain run racing a field window removal waits, then refuses."""
+        from soccer.models import FieldAvailability
+
+        deleting = threading.Event()
+        waited = []
+
+        def remove_windows():
+            try:
+                with transaction.atomic():
+                    FieldAvailability.objects.all().delete()
+                    deleting.set()
+                    waited.append(_another_transaction_waits_on_this_one())
+            finally:
+                connection.close()
+
+        def run():
+            try:
+                assert deleting.wait(timeout=5)
+                return host_client.post(_url(ready_stage))
+            finally:
+                connection.close()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            removed = pool.submit(remove_windows)
+            resp = pool.submit(run).result(timeout=15)
+            removed.result(timeout=15)
+        assert waited == [True], "the run never waited on the uncommitted removal"
+        assert b"Nothing was scheduled" in resp.content
+        assert Match.objects.get(stage=ready_stage).scheduled_start is None
+
+    @pytest.mark.django_db(transaction=True)
+    @pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
+    def test_clear_and_rerun_waits_for_an_uncommitted_referee_deactivation(
+        self, host_client, ready_stage
+    ):
+        """Real row locks: a referee deactivated while the reset runs either waits for it or is
+        seen by it; the match is never left silently unstaffed."""
+        _place_all(ready_stage)
+        referee = Referee.objects.get()
+        deactivating = threading.Event()
+        waited = []
+
+        def reset():
+            try:
+                return host_client.post(_url(ready_stage), {"action": "reset"})
+            finally:
+                connection.close()
+
+        def deactivate():
+            try:
+                with transaction.atomic():
+                    # Take the referee row first, as a save that began before the reset would.
+                    Referee.objects.select_for_update().get(pk=referee.pk)
+                    deactivating.set()
+                    waited.append(_another_transaction_waits_on_this_one())
+                    Referee.objects.filter(pk=referee.pk).update(active=False)
+            finally:
+                connection.close()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            saving = pool.submit(deactivate)
+            assert deactivating.wait(timeout=5)
+            resp = pool.submit(reset).result(timeout=15)
+            saving.result(timeout=15)
+        assert waited == [True], "the reset never waited on the referee row"
+        assert resp.status_code in (200, 302)
+        match = Match.objects.get(stage=ready_stage)
+        # Re-placed after the deactivation committed: with nobody left it is understaffed, and
+        # W-26 words it once on the plan page (or the reset refused and kept the schedule).
+        if resp.status_code == 302:
+            body = host_client.get(resp.url).content.decode()
+            assert not match.match_referees.exists()
+            # With no active referee left, W-26 drops the per-match "understaffed" line: the
+            # match is re-placed and simply has nobody yet (the plan page carries the hint).
+            assert match.scheduled_start is not None
+            assert "Understaffed" not in body
+        else:
+            assert match.scheduled_start is not None
 
 
 class TestOldReportUrl:

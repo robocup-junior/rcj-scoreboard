@@ -9,6 +9,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.sessions.models import Session
 from django.core import mail
 from django.core.cache import cache
+from django.db import IntegrityError
 from django.test import Client, override_settings
 from django.urls import reverse
 from sesame.utils import get_query_string
@@ -313,3 +314,27 @@ def test_staff_adding_a_person_still_mails_when_the_ceiling_is_spent(host_client
     )
     assert response.status_code == 200
     assert any("added@example.test" in m.to for m in mail.outbox)
+
+
+def test_concurrent_create_race_returns_generic_302(client, monkeypatch):
+    email = "race@example.test"
+    User.objects.create_user(email=email)  # the winning concurrent POST
+    calls = {"create": 0, "missed": False}
+
+    def exploding_create_user(**kwargs):
+        calls["create"] += 1
+        raise IntegrityError("simulated race on core_user_email_ci_uniq")
+
+    original_filter = User.objects.filter
+
+    def racy_filter(*args, **kwargs):
+        if not calls["missed"] and kwargs == {"email__iexact": email}:
+            calls["missed"] = True
+            return User.objects.none()
+        return original_filter(*args, **kwargs)
+
+    monkeypatch.setattr(User.objects, "create_user", exploding_create_user)
+    monkeypatch.setattr(User.objects, "filter", racy_filter)
+    _assert_generic(_post(client, email))
+    assert User.objects.filter(email__iexact=email).count() == 1
+    assert calls == {"create": 1, "missed": True}
