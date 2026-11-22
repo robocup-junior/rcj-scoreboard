@@ -4,6 +4,7 @@ The panel has its own gate (the viewer gives roles they hold, takes back what th
 gives and takes through ``core.people.give_role`` and ``take_role`` directly."""
 
 from django.contrib import messages
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.http import JsonResponse
 from django.shortcuts import redirect
@@ -46,6 +47,9 @@ class VolunteerPeerRolesView(_PeerRolesGate, View):
                 return self._apply(request)
         except TournamentArchived as exc:
             return archived_response(request, exc.tournament)
+        except ValidationError as exc:
+            # The referee role stays while its referee has matches to play (take_role).
+            return self._answer(request, " ".join(exc.messages), ok=False, status=400)
 
     def _answer(self, request, message, *, ok=True, status=200):
         if request.headers.get("X-Requested-With") == "fetch":

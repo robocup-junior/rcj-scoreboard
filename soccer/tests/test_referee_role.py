@@ -151,6 +151,25 @@ def test_the_grid_refuses_to_untick_referee_while_matches_are_assigned(client_fo
     assert person.referee.__class__.objects.get(person=person).active is False
 
 
+def test_the_peer_panel_refuses_to_untick_referee_while_matches_are_assigned(client, tournament):
+    """A referee unticking their own role on the Approved volunteers panel gets the reason,
+    not a server error."""
+    person, role, _ = _held_referee_with_a_match(tournament)
+    person.user = UserFactory(email=person.email)
+    person.save()
+    client.force_login(person.user)
+
+    response = client.post(
+        _url("people_peer_roles", tournament),
+        {"user": person.user.pk, "roles": [], "roles_shown": ["soccer.scorekeeper"]},
+        headers={"X-Requested-With": "fetch"},
+    )
+
+    assert response.status_code == 400
+    assert "1 match(es) to play" in response.json()["message"]
+    assert RoleAssignment.objects.filter(person=person, role=role).exists()
+
+
 def test_the_person_form_refuses_to_untick_referee_while_matches_are_assigned(
     client_for, tournament
 ):
