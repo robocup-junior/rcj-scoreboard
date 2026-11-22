@@ -317,12 +317,12 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
                 ctx["rescue_featured_rows"] = rows
             return None
         # A stage added after the final ranking was published is not the final ranking: as on
-        # the full standings page, the last stage must have results and no match left to play.
+        # the full standings page, the last stage must be played out (every Swiss round too).
         last = stages[-1] if stages else None
         if (
             last is not None
             and last.fixture_summary is not None
-            and last.fixture_summary.round_reported
+            and last.fixture_summary.is_complete
             and final_ranking_published(self.league)
         ):
             ctx["final_ranking_shown"] = True
