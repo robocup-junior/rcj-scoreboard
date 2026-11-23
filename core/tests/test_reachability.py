@@ -216,6 +216,17 @@ _STAGE_PAGES_UNLINKED = (
     "pills link the league's full standings (user decision 2026-11-19)",
 )
 
+# Pages another sport's committee may open but that no longer link for them: the league page
+# picks its workspace by this league's own capabilities (``Cap.LEAGUE_CONFIGURE``), so another
+# sport's committee gets the public view, without the Teams and Fields buttons (#555, 323c1048).
+# Their own sport's variant of each page must still be linked.
+UNLINKED_FOR_OTHER_SPORT_COMMITTEE = (
+    "tournament:team_list",
+    "tournament:field_list",
+    "tournament:field_detail",
+)
+
+
 # route name -> (the test ids it is exempt for, the decision). Unlike ``UNLINKED`` this hides the
 # route for the named callers only, so a staff gap on the same route still fails.
 UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
@@ -779,6 +790,13 @@ def test_every_screen_a_role_may_open_is_linked_for_that_role(kind, public, sett
     missing = {key: label for key, label in wanted.items() if key not in linked}
     missing = {k: v for k, v in missing.items() if k[0] not in UNLINKED}
     missing = {k: v for k, v in missing.items() if k not in UNLINKED_FOR_SPORT}
+    if kind.endswith(".committee"):
+        own_sport = kind.split(".")[0]
+        missing = {
+            k: v
+            for k, v in missing.items()
+            if not (k[0] in UNLINKED_FOR_OTHER_SPORT_COMMITTEE and k[1] != own_sport)
+        }
     missing = {
         k: v
         for k, v in missing.items()
