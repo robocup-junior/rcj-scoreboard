@@ -8,8 +8,12 @@ list. Every staff role belongs to rescue, soccer or onstage and covers the whole
 Who holds what, outside this list: site admins, region admins of the tournament's
 region and tournament hosts hold every capability in every sport. The old
 tournament-wide EDITOR membership is gone (migration ``core/0026``): former editors
-got a Rescue judge grant (no rights yet, only tournament visibility) and a soccer
-Scorekeeper grant (now the Referee role).
+got a Rescue judge grant (no rights yet, only tournament visibility); the soccer
+Scorekeeper grant went to the Soccer committee, which runs the results desk.
+
+Referees are not here: the referee role carries no permission set (``Role.is_referee``). A
+referee edits the results of their own assigned matches through their referee add-on, nothing
+more; results entry for every match and the teams' contact details are the Soccer committee's.
 """
 
 from dataclasses import dataclass
@@ -125,15 +129,6 @@ class Role:
     summary: str  # one line on the People pages
     caps: frozenset[Cap]
     committee: bool = False  # committee roles are granted by hosts only
-    # Its row is the tournament's referee role (``Role.is_referee``): holders referee. Never a
-    # default role: a decider gives it by hand (a link may carry it).
-    referee: bool = False
-    former_names: tuple[str, ...] = ()  # names imports still resolve to it
-
-    @property
-    def may_be_default(self) -> bool:
-        """Whether a tournament may give it by default: committee and referee roles never."""
-        return not (self.committee or self.referee)
 
     @property
     def display_label(self) -> str:
@@ -214,28 +209,10 @@ ROLES: dict[str, Role] = {
             "soccer.committee",
             Sport.SOCCER,
             "Soccer committee",
-            "Runs soccer: leagues, fixtures, referees, inspection, module registry, results; "
-            "grants soccer roles.",
+            "Runs soccer: leagues, fixtures, referees, inspection, module registry; the results "
+            "desk (results for every match, how to reach a team); grants soccer roles.",
             _SOCCER_ALL,
             committee=True,
-        ),
-        Role(
-            "soccer.scorekeeper",
-            Sport.SOCCER,
-            "Referee",
-            "Referees matches (My matches) and runs the results desk: enters and corrects "
-            "unsigned match results for every match; sees how to reach a team (Discord, phone).",
-            frozenset(
-                {
-                    Cap.RESULTS_ENTER,
-                    Cap.SCHEDULE_VIEW,
-                    Cap.TEAMS_AFFILIATION_VIEW,
-                    Cap.TEAMS_REACH_VIEW,
-                }
-            ),
-            referee=True,
-            # Scorekeeper until the Referee role was merged into it.
-            former_names=("Scorekeeper", "Soccer: Scorekeeper"),
         ),
         Role(
             "soccer.inspector",
@@ -256,9 +233,6 @@ ROLES: dict[str, Role] = {
         ),
     ]
 }
-
-#: The key of the referee role (``Role.referee``): the soccer results desk.
-REFEREE_KEY = next(key for key, role in ROLES.items() if role.referee)
 
 #: Each sport's reviewer role. A grant is mirrored into per-league reviewer rows of that
 #: sport's leagues (``documents.models.sync_reviewer_rows``).

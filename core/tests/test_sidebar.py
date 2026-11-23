@@ -9,6 +9,7 @@ from django.urls import get_resolver, resolve, reverse
 
 from core.context_processors import _TOURNAMENT_SCOPED_NAMESPACES, nav
 from core.models import League
+from core.people import give_role, referee_role
 from core.roles import Cap
 from core.tests.factories import (
     LeagueFactory,
@@ -88,16 +89,16 @@ def test_a_referee_with_a_staff_role_is_labelled_a_referee_too(public_tournament
     from soccer.tests.factories import RefereeFactory
 
     user = UserFactory()
-    RefereeFactory(tournament=public_tournament, person__user=user)
+    referee = RefereeFactory(tournament=public_tournament, person__user=user)
     assert nav_for(user, dashboard(public_tournament)).get("role_label") == "Referee"
     give_permission(user, public_tournament, "soccer.inspector")
     # The staff role by its name here (core.people.role_names).
     label = nav_for(user, dashboard(public_tournament))["role_label"]
     assert label == "Referee, Soccer: Robot inspector"
     # The referee role says referee itself: never twice.
-    give_permission(user, public_tournament, "soccer.scorekeeper")
+    give_role(referee.person, referee_role(public_tournament))
     label = nav_for(user, dashboard(public_tournament))["role_label"]
-    assert label == "Soccer: Referee, Soccer: Robot inspector"
+    assert label == "Referee, Soccer: Robot inspector"
 
 
 def test_unscoped_or_unknown_slug_leaves_tournament_keys_empty(public_tournament):
@@ -147,7 +148,7 @@ def test_nav_can_enter_results(public_tournament, role, expected):
     if role == "host":
         TournamentMembershipFactory(user=user, tournament=public_tournament, role=role)
     elif role == "scorer":
-        for staff_role in ("rescue.judge", "soccer.scorekeeper"):
+        for staff_role in ("rescue.judge", "soccer.committee"):
             give_permission(user, public_tournament, staff_role)
     elif role == "region_admin":
         RegionAdminFactory(user=user, region=public_tournament.region)
@@ -277,7 +278,7 @@ def test_the_current_leagues_stages_start_open_and_the_others_folded(
     [
         (None, {"Rounds", "Documents", "Referees", "Enter results", "People"}, set()),
         ("rescue.committee", {"Rounds", "Documents", "People"}, {"Enter results"}),
-        ("soccer.scorekeeper", {"Referees", "Enter results"}, {"Rounds", "People"}),
+        ("soccer.committee", {"Referees", "Enter results", "People"}, {"Rounds"}),
     ],
 )
 def test_sport_tools_follow_the_callers_roles(

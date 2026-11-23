@@ -148,12 +148,12 @@ def test_nothing_is_asked_when_the_numbers_agree(host_client, tournament):
     assert "data-past-events-ask" not in host_client.get(url).content.decode()
 
 
-def test_only_referee_managers_can_set_the_number(scorer_client, tournament):
+def test_only_referee_managers_can_set_the_number(client_for, tournament):
     referee = RefereeFactory(tournament=tournament, past_events=1)
     pick = reverse(
         "tournament:referee_past_events", kwargs={"slug": tournament.slug, "pk": referee.pk}
     )
-    assert scorer_client.post(pick, {"past_events": "9"}).status_code == 403
+    assert client_for("referee").post(pick, {"past_events": "9"}).status_code == 403
     referee.refresh_from_db()
     assert referee.past_events == 1
 

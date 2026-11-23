@@ -55,8 +55,8 @@ def _pages(tournament, stage, match):
     }
 
 
-@pytest.mark.parametrize("role", ["soccer.committee", "soccer.scorekeeper"])
-def test_committee_and_scorekeeper_see_reach_team(client, tournament, stage, match, role):
+@pytest.mark.parametrize("role", ["soccer.committee"])
+def test_committee_sees_reach_team(client, tournament, stage, match, role):
     _client(client, tournament, role)
     for name, url in _pages(tournament, stage, match).items():
         body = client.get(url).content.decode()

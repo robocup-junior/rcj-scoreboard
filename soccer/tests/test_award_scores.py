@@ -65,7 +65,7 @@ def test_committee_and_host_can_open_it_reviewers_and_others_cannot(client, leag
         assert client.get(_url(league)).status_code == 200
     _host(client, league)
     assert client.get(_url(league)).status_code == 200
-    for role in ("soccer.reviewer", "soccer.inspector", "soccer.scorekeeper"):
+    for role in ("soccer.reviewer", "soccer.inspector"):
         _as(client, league, role)
         assert client.get(_url(league)).status_code == 403
     client.logout()

@@ -32,7 +32,7 @@ def _url(tournament):
     return reverse("tournament:people_peer_roles", kwargs={"slug": tournament.slug})
 
 
-def _post(client, tournament, person, roles, shown=("soccer.scorekeeper",)):
+def _post(client, tournament, person, roles, shown=("soccer.inspector",)):
     return client.post(
         _url(tournament),
         {"user": person.pk, "roles": list(roles), "roles_shown": list(shown)},
@@ -41,61 +41,61 @@ def _post(client, tournament, person, roles, shown=("soccer.scorekeeper",)):
 
 
 def test_a_volunteer_sees_everyone_with_columns_for_only_their_roles(client, tournament):
-    me = _volunteer(tournament, "soccer.scorekeeper")
-    other = _volunteer(tournament, "soccer.scorekeeper", "rescue.judge")
+    me = _volunteer(tournament, "soccer.inspector")
+    other = _volunteer(tournament, "soccer.inspector", "rescue.judge")
     client.force_login(me)
     html = client.get(
         reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
     ).content.decode()
     assert "Approved volunteers" in html and other.email in html
-    assert [r.key for r in viewer_columns(me, tournament)] == ["soccer.scorekeeper"]
-    assert "Soccer: Referee" in html
+    assert [r.key for r in viewer_columns(me, tournament)] == ["soccer.inspector"]
+    assert "Soccer: Robot inspector" in html
     assert "rescue.judge" not in html.split("data-approved-table")[1].split("</thead>")[0]
 
 
 def test_giving_a_role_you_hold_works(client, tournament):
-    me = _volunteer(tournament, "soccer.scorekeeper")
+    me = _volunteer(tournament, "soccer.inspector")
     other = _volunteer(tournament, "rescue.judge")
     client.force_login(me)
-    response = _post(client, tournament, other, ["soccer.scorekeeper"])
+    response = _post(client, tournament, other, ["soccer.inspector"])
     assert response.status_code == 200 and response.json()["ok"]
-    grant = permission_assignments(tournament, other, "soccer.scorekeeper").get()
+    grant = permission_assignments(tournament, other, "soccer.inspector").get()
     assert grant.granted_by == me
 
 
 def test_a_role_you_do_not_hold_is_not_given(client, tournament):
-    me = _volunteer(tournament, "soccer.scorekeeper")
-    other = _volunteer(tournament, "soccer.scorekeeper")
+    me = _volunteer(tournament, "soccer.inspector")
+    other = _volunteer(tournament, "soccer.inspector")
     client.force_login(me)
     _post(
         client,
         tournament,
         other,
-        ["soccer.scorekeeper", "rescue.judge"],
-        shown=("soccer.scorekeeper", "rescue.judge"),
+        ["soccer.inspector", "rescue.judge"],
+        shown=("soccer.inspector", "rescue.judge"),
     )
     assert "rescue.judge" not in held_keys(tournament, other)
 
 
 def test_you_may_take_back_only_what_you_gave_or_your_own(client, tournament):
-    me = _volunteer(tournament, "soccer.scorekeeper")
+    me = _volunteer(tournament, "soccer.inspector")
     stranger = _volunteer(tournament)
-    mine = _volunteer(tournament, "soccer.scorekeeper", granted_by=me)
-    theirs = _volunteer(tournament, "soccer.scorekeeper", granted_by=stranger)
+    mine = _volunteer(tournament, "soccer.inspector", granted_by=me)
+    theirs = _volunteer(tournament, "soccer.inspector", granted_by=stranger)
     client.force_login(me)
     assert _post(client, tournament, theirs, []).status_code == 403
-    assert "soccer.scorekeeper" in held_keys(tournament, theirs)
+    assert "soccer.inspector" in held_keys(tournament, theirs)
     assert _post(client, tournament, mine, []).status_code == 200
-    assert "soccer.scorekeeper" not in held_keys(tournament, mine)
+    assert "soccer.inspector" not in held_keys(tournament, mine)
     # My own role: I may take it away from myself.
     assert _post(client, tournament, me, []).status_code == 200
     assert not held_keys(tournament, me)
 
 
 def test_the_panel_greys_out_roles_you_cannot_take_back(client, tournament):
-    me = _volunteer(tournament, "soccer.scorekeeper")
+    me = _volunteer(tournament, "soccer.inspector")
     stranger = _volunteer(tournament)
-    theirs = _volunteer(tournament, "soccer.scorekeeper", granted_by=stranger)
+    theirs = _volunteer(tournament, "soccer.inspector", granted_by=stranger)
     client.force_login(me)
     rows = {r["user"].pk: r for r in peer_rows(me, tournament)}
     assert rows[theirs.pk]["cells"][0]["locked"] is True
@@ -105,8 +105,8 @@ def test_the_panel_greys_out_roles_you_cannot_take_back(client, tournament):
 def test_nobody_else_may_use_it(client, tournament):
     tournament.volunteers_may_decide_requests = False
     tournament.save()
-    me = _volunteer(tournament, "soccer.scorekeeper")
-    other = _volunteer(tournament, "soccer.scorekeeper")
+    me = _volunteer(tournament, "soccer.inspector")
+    other = _volunteer(tournament, "soccer.inspector")
     client.force_login(me)
     assert _post(client, tournament, other, []).status_code == 403
     assert held_keys(tournament, other)
@@ -118,7 +118,7 @@ def test_nobody_else_may_use_it(client, tournament):
 def test_hosts_keep_the_grid_and_get_no_second_panel(client, tournament):
     host = UserFactory()
     TournamentMembershipFactory(user=host, tournament=tournament, role="host")
-    _volunteer(tournament, "soccer.scorekeeper")
+    _volunteer(tournament, "soccer.inspector")
     client.force_login(host)
     html = client.get(
         reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
@@ -129,9 +129,9 @@ def test_hosts_keep_the_grid_and_get_no_second_panel(client, tournament):
 def test_a_renamed_built_in_role_goes_by_its_name_on_the_panel_and_the_chip(client, tournament):
     from core.people import permission_role
 
-    me = _volunteer(tournament, "soccer.scorekeeper")
-    _volunteer(tournament, "soccer.scorekeeper")
-    keeper = permission_role(tournament, "soccer.scorekeeper")
+    me = _volunteer(tournament, "soccer.inspector")
+    _volunteer(tournament, "soccer.inspector")
+    keeper = permission_role(tournament, "soccer.inspector")
     keeper.name = "Score desk"
     keeper.save(update_fields=["name"])
     client.force_login(me)

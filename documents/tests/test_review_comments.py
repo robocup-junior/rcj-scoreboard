@@ -157,7 +157,7 @@ def test_status_shows_comments_to_host_only(client, world):
         < page.index("Strategy</strong>")
         < page.index("Overall</strong>")
     )
-    staff = add_staff(world["tournament"], "soccer.scorekeeper")
+    staff = add_staff(world["tournament"], "soccer.inspector")
     for user in (staff, world["user"], world["other"]):
         client.force_login(user)
         response = _status(client, world)

@@ -1,6 +1,6 @@
 """How staff reach a team: its contacts' Discord handles and phone numbers (#384).
 
-Shown only to holders of ``Cap.TEAMS_REACH_VIEW`` (hosts, committees, admins and
+Shown only to holders of ``Cap.TEAMS_REACH_VIEW`` (hosts, committees and admins; not
 referees). Storing them needs the contact's consent, so a row here always has it.
 """
 

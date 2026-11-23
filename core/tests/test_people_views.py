@@ -108,7 +108,7 @@ def test_grid_post_by_committee_for_committee_role_is_forbidden(client, tourname
     base = _url("people_inline_assign", tournament)
 
     for url in (f"{base}?sport=rescue", base):
-        for forged in ("rescue.committee", "soccer.scorekeeper"):
+        for forged in ("rescue.committee", "soccer.inspector"):
             response = client.post(
                 url,
                 {
@@ -156,7 +156,7 @@ def test_add_person_by_email_with_roles(client, host_client, tournament, vocabul
         value for _group, choices in form.fields["assigned_roles"].choices for value, _ in choices
     }
     assert "rescue.judge" in offered and "rescue.committee" not in offered
-    assert "soccer.scorekeeper" not in offered and "notes" not in form.fields
+    assert "soccer.inspector" not in offered and "notes" not in form.fields
     response = client.post(
         _url("person_create", tournament),
         {
@@ -173,7 +173,7 @@ def test_add_person_by_email_with_roles(client, host_client, tournament, vocabul
     assert permission_assignments(tournament, bea.user).get().granted_by == chair
 
 
-@pytest.mark.parametrize("forged", ["rescue.committee", "soccer.scorekeeper"])
+@pytest.mark.parametrize("forged", ["rescue.committee", "soccer.inspector"])
 def test_a_committee_cannot_add_a_person_with_a_role_it_cannot_give(
     client, tournament, vocabulary, forged
 ):
@@ -382,7 +382,7 @@ def test_a_member_of_two_committees_adds_to_the_sport_shown(client, tournament, 
             "first_name": "Sam",
             "last_name": "Keeper",
             "email": "sam@example.org",
-            "assigned_roles": ["soccer.scorekeeper"],
+            "assigned_roles": ["soccer.inspector"],
             "link_account": "on",
         },
     )
@@ -420,7 +420,7 @@ def test_the_import_never_creates_a_role_named_like_a_built_in(tournament, vocab
 
     from core.views.people import PeopleImportConfirmView
 
-    keeper = permission_role(tournament, "soccer.scorekeeper")
+    keeper = permission_role(tournament, "soccer.inspector")
     keeper.name = "Score desk"
     keeper.save(update_fields=["name"])
     view = PeopleImportConfirmView()
@@ -432,21 +432,22 @@ def test_the_import_never_creates_a_role_named_like_a_built_in(tournament, vocab
     assert not Role.objects.filter(tournament=tournament, name__iexact="score desk", permission="")
 
 
-def test_the_grid_mails_a_new_referee_role_once(host_client, tournament, mailoutbox):
-    referee_role(tournament)
+def test_the_grid_sends_no_sign_in_mail_for_the_referee_role(host_client, tournament, mailoutbox):
+    referee = referee_role(tournament)
     person = PersonFactory(tournament=tournament, email="ada@example.org", league_type="soccer")
     data = {
         "row": [person.pk],
         f"row_type_{person.pk}": "soccer",
-        f"row_roles_{person.pk}": ["soccer.scorekeeper"],
+        f"row_roles_{person.pk}": [str(referee.pk)],
     }
 
     for _ in range(2):
         response = host_client.post(_url("people_inline_assign", tournament), data, headers=FETCH)
         assert response.json()["ok"]
 
-    mails = [m for m in mailoutbox if m.to == ["ada@example.org"]]
-    assert len(mails) == 1 and "Referee" in mails[0].subject
+    # It grants no permissions, so there is nothing to sign in for: no mail.
+    assert [m for m in mailoutbox if m.to == ["ada@example.org"]] == []
+    assert [a.role for a in person.assignments.all()] == [referee]
 
 
 @pytest.fixture
@@ -467,7 +468,7 @@ def roster(tournament, vocabulary):
         ),
         "bystander": PersonFactory(tournament=tournament, last_name="Bystander"),
         "scorer": PersonFactory(
-            tournament=tournament, last_name="Scorer", staff_roles=["soccer.scorekeeper"]
+            tournament=tournament, last_name="Scorer", staff_roles=["soccer.inspector"]
         ),
     }
 
@@ -479,7 +480,7 @@ def roster(tournament, vocabulary):
         pytest.param({"q": "ada"}, ["judge"], id="search name"),
         pytest.param({"q": "stopwatch"}, ["wisher"], id="search preferences"),
         pytest.param({"role": "maze"}, ["judge"], id="custom role"),
-        pytest.param({"role": "soccer.scorekeeper"}, ["scorer"], id="built-in role"),
+        pytest.param({"role": "soccer.inspector"}, ["scorer"], id="built-in role"),
         pytest.param(
             {"unassigned": "1"}, ["wisher", "bystander"], id="no role: built-in counts as one"
         ),
@@ -561,7 +562,7 @@ def test_the_soccer_page_lists_its_referees(host_client, tournament, make):
 
 def test_a_committee_save_stays_within_its_sport(client, tournament, vocabulary):
     ours = PersonFactory(
-        tournament=tournament, league_type="rescue", staff_roles=["soccer.scorekeeper"]
+        tournament=tournament, league_type="rescue", staff_roles=["soccer.inspector"]
     )
     RoleAssignmentFactory(person=ours, role=vocabulary["timekeeper"])
     theirs = PersonFactory(tournament=tournament, league_type="soccer")
@@ -581,7 +582,7 @@ def test_a_committee_save_stays_within_its_sport(client, tournament, vocabulary)
         vocabulary["timekeeper"].pk,
     }
     roles = held_keys(ours.tournament, ours.user)
-    assert roles == {"soccer.scorekeeper"}
+    assert roles == {"soccer.inspector"}
     theirs.refresh_from_db()
     assert theirs.league_type == "soccer", "another sport's volunteer is out of reach"
 
@@ -637,8 +638,10 @@ def test_the_statistics_cover_the_whole_tournament_whatever_the_filter(
         for role in group["roles"]
     }
     assert counts[("Built-in roles", "Rescue judge")] == 1, "built-in roles count too"
-    assert counts[("Built-in roles", "Soccer: Referee")] == 0
-    assert {key: n for key, n in counts.items() if key[0] != "Built-in roles"} == {
+    assert [n for (_, name), n in counts.items() if name == "Referee"] == [0]
+    assert {
+        key: n for key, n in counts.items() if key[0] != "Built-in roles" and key[1] != "Referee"
+    } == {
         ("RES · Rescue", "Maze Judge"): 2,
         ("SOC · Soccer", "Timekeeper"): 0,
         ("General roles", "Desk"): 1,
@@ -676,7 +679,7 @@ def test_the_grid_lays_out_filtered_rows_against_the_roles_that_matter(
     assert len(groups[0].options) == len(ROLES), "every built-in role is a column"
     cells = {c["token"]: c["checked"] for c in response.context["people"][0].grid_cells}
     assert cells["rescue.judge"] is True
-    assert cells["soccer.scorekeeper"] is False
+    assert cells["soccer.inspector"] is False
     assert cells[str(general.pk)] is True
     assert cells[str(vocabulary["maze"].pk)] is False
     assert cells[str(vocabulary["timekeeper"].pk)] is True
@@ -1011,8 +1014,8 @@ def test_sidebar_shows_people_only_to_managers(client_for, tournament):
     people = f'href="{_url("people", tournament)}"'
     host_page = client_for("host").get(_url("dashboard", tournament))
     assert people in host_page.content.decode()
-    scorer_page = client_for("scorer").get(_url("dashboard", tournament))
-    assert people not in scorer_page.content.decode()
+    referee_page = client_for("referee").get(_url("dashboard", tournament))
+    assert people not in referee_page.content.decode()
 
 
 HEADER = ",".join(COLUMN_ORDER)
@@ -1067,13 +1070,13 @@ def _listed(host_client, tour, **params):
 
 def test_the_role_filter_and_no_role_filter_see_built_in_roles(host_client, tour, vocabulary):
     scorer = PersonFactory(tournament=tour, last_name="Scorer", user=UserFactory())
-    give_permission(scorer.user, tour, "soccer.scorekeeper")
+    give_permission(scorer.user, tour, "soccer.inspector")
     nobody = PersonFactory(tournament=tour, last_name="Nobody")
 
     def listed(**params):
         return set(_listed(host_client, tour, **params))
 
-    assert listed(role="soccer.scorekeeper") == {scorer}
+    assert listed(role="soccer.inspector") == {scorer}
     assert listed(role="rescue.judge") == set()
     assert listed(unassigned="1") == {nobody}, "holding a built-in role counts as having a role"
 
@@ -1095,7 +1098,7 @@ def test_the_league_type_filter_reads_the_hosts_pick(host_client, tour, vocabula
 @pytest.mark.parametrize("sport", ["rescue", "soccer"])
 def test_sport_pages_are_for_hosts_and_that_sports_committee(client_for, client, tour, sport):
     assert_access(
-        client_for, _sport_url(sport, tour), anon="login", viewer=403, scorer=403, host=200
+        client_for, _sport_url(sport, tour), anon="login", viewer=403, referee=403, host=200
     )
     other = "soccer" if sport == "rescue" else "rescue"
     _committee_client(client, tour, sport)
@@ -1107,7 +1110,7 @@ def test_sport_pages_are_for_hosts_and_that_sports_committee(client_for, client,
 def test_a_committee_save_keeps_the_other_sports_roles(client, tour, vocabulary):
     volunteer = PersonFactory(tournament=tour, league_type="rescue", user=UserFactory())
     RoleAssignmentFactory(person=volunteer, role=vocabulary["timekeeper"])
-    give_permission(volunteer.user, tour, "soccer.scorekeeper")
+    give_permission(volunteer.user, tour, "soccer.inspector")
     _committee_client(client, tour, "rescue").post(
         f"{_url('people_inline_assign', tour)}?sport=rescue",
         {
@@ -1124,7 +1127,7 @@ def test_a_committee_save_keeps_the_other_sports_roles(client, tour, vocabulary)
         vocabulary["timekeeper"].pk,
     }
     roles = held_keys(volunteer.tournament, volunteer.user)
-    assert roles == {"soccer.scorekeeper"}
+    assert roles == {"soccer.inspector"}
 
 
 def test_a_committee_cannot_save_another_sports_volunteer(client, tour, vocabulary):
@@ -1326,7 +1329,7 @@ def test_several_disciplines_and_roles_can_be_picked_in_the_filters(
     assert 'name="league_type"' in both.content.decode()
     roles = host_client.get(
         _url("people", tournament),
-        {"role": [str(vocabulary["maze"].pk), "soccer.scorekeeper"]},
+        {"role": [str(vocabulary["maze"].pk), "soccer.inspector"]},
     )
     assert {roster["judge"], roster["scorer"]} == set(roles.context["people"])
 
@@ -1376,7 +1379,7 @@ def test_the_grid_adds_no_role_to_a_deactivated_account(host_client, tournament,
     give_permission(person.user, tournament, "rescue.reviewer")
     both = ["rescue.judge", "rescue.reviewer"]
 
-    added = _grid_save(host_client, tournament, person, [*both, "soccer.scorekeeper"], shown=both)
+    added = _grid_save(host_client, tournament, person, [*both, "soccer.inspector"], shown=both)
     assert (added.status_code, added.json()["ok"]) == (400, False)
     assert held_keys(tournament, person.user) == set(both)
 
@@ -1510,10 +1513,10 @@ def test_organizers_e_mail_fields_suggest_region_accounts_but_not_strangers(
 
     sibling = TournamentFactory(region=tournament.region)
     colleague = UserFactory(email="colleague@example.org")
-    give_permission(colleague, sibling, "soccer.scorekeeper")
+    give_permission(colleague, sibling, "soccer.inspector")
     stranger = UserFactory(email="stranger@example.org")
     other_region = "usa" if tournament.region != "usa" else "japan"
-    give_permission(stranger, TournamentFactory(region=other_region), "soccer.scorekeeper")
+    give_permission(stranger, TournamentFactory(region=other_region), "soccer.inspector")
 
     for name in ("people", "person_create"):
         page = host_client.get(_url(name, tournament))
@@ -1530,9 +1533,9 @@ def test_organizers_e_mail_fields_suggest_region_accounts_but_not_strangers(
 def test_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
     client, host_client, tournament
 ):
-    scorekeeper = permission_role(tournament, "soccer.scorekeeper")
+    desk = permission_role(tournament, "soccer.inspector")
     permission_role(tournament, "rescue.judge")
-    url = _url("role_edit", tournament, pk=scorekeeper.pk)
+    url = _url("role_edit", tournament, pk=desk.pk)
     assert f'href="{url}"' in host_client.get(_url("roles", tournament)).content.decode()
     # An organizer's form offers the name and position only, never what it carries.
     assert set(host_client.get(url).context["form"].fields) == {"name", "position"}
@@ -1542,29 +1545,31 @@ def test_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
         {"name": "Score desk", "position": 3, "permission": "soccer.committee", "is_referee": "on"},
     )
     assert response.status_code == 302
-    scorekeeper.refresh_from_db()
-    assert (scorekeeper.name, scorekeeper.position) == ("Score desk", 3)
-    assert (scorekeeper.permission, scorekeeper.is_referee) == ("soccer.scorekeeper", True)
+    desk.refresh_from_db()
+    assert (desk.name, desk.position) == ("Score desk", 3)
+    assert (desk.permission, desk.is_referee) == ("soccer.inspector", False)
 
     # The new name is the role's name everywhere: Everyone, its filter, the Roles table, mail.
     person = PersonFactory(tournament=tournament, email="ada@example.org", league_type="soccer")
     everyone = host_client.get(_url("people", tournament))
-    assert ("soccer.scorekeeper", "Score desk") in everyone.context["role_pick"]
+    assert ("soccer.inspector", "Score desk") in everyone.context["role_pick"]
     assert ">Score desk</span>" in everyone.content.decode()
     assert ">Score desk</th>" in host_client.get(_url("roles", tournament)).content.decode()
     mail.outbox.clear()
-    _grid_save(host_client, tournament, person, ["soccer.scorekeeper"], shown=[])
+    _grid_save(host_client, tournament, person, ["soccer.inspector"], shown=[])
     assert [m.subject for m in mail.outbox] == [f"You are now Score desk at {tournament.name}"]
 
-    for taken in ("Rescue judge", "RESCUE JUDGE", "Soccer: Robot inspector"):
+    for taken in ("Rescue judge", "RESCUE JUDGE", "Soccer committee", "Referee"):
         response = host_client.post(url, {"name": taken, "position": 0})
         assert response.status_code == 400, taken
         assert "name" in response.context["form"].errors, taken
-    scorekeeper.refresh_from_db()
-    assert scorekeeper.name == "Score desk"
+    desk.refresh_from_db()
+    assert desk.name == "Score desk"
     # Its own label, and the name it had before, are fine again.
-    assert host_client.post(url, {"name": "Scorekeeper", "position": 0}).status_code == 302
-    assert host_client.post(url, {"name": "Referee", "position": 0}).status_code == 302
+    assert host_client.post(url, {"name": "Robot inspector", "position": 0}).status_code == 302
+    assert (
+        host_client.post(url, {"name": "Soccer: Robot inspector", "position": 0}).status_code == 302
+    )
 
     _committee(client, tournament, "soccer")
     assert client.post(url, {"name": "Mine", "position": 0}).status_code == 403
@@ -1594,3 +1599,66 @@ def test_roles_page_orders_built_in_custom_then_permissions(host_client, tour):
     custom = body.index(">Custom roles<")
     permissions = body.index("What each built-in role can do")
     assert built_in < custom < body.index("New custom role") < permissions
+
+
+def test_the_referee_role_is_a_general_token_on_the_forms_and_needs_no_email(
+    host_client, tour, vocabulary
+):
+    referee = referee_role(tour)
+    token = str(referee.pk)
+    form = host_client.get(_url("person_create", tour)).context["form"]
+    offered = {v for _group, choices in form.fields["assigned_roles"].choices for v, _ in choices}
+    assert token in offered
+    response = host_client.post(
+        _url("person_create", tour),
+        {"first_name": "Rae", "last_name": "Ferry", "email": "", "assigned_roles": [token]},
+    )
+    assert response.status_code == 302, response.context["form"].errors
+    rae = Person.objects.get(tournament=tour, last_name="Ferry")
+    assert rae.user_id is None
+    assert [a.role for a in rae.assignments.all()] == [referee]
+    grid = PersonFactory(tournament=tour, email="", league_type="soccer")
+    response = _grid_save(host_client, tour, grid, [token], shown=[])
+    assert response.json()["ok"]
+    assert [a.role for a in grid.assignments.all()] == [referee]
+
+
+def test_roles_page_lists_the_referee_role_among_the_built_ins_only(host_client, tour):
+    referee = referee_role(tour)
+    response = host_client.get(_url("roles", tour))
+    body = response.content.decode()
+    entry = next(e for e in response.context["builtin_roles"] if e["role"] == referee)
+    assert entry["name"] == "Referee"
+    assert len(response.context["builtin_roles"]) == len(ROLES) + 1
+    assert referee not in response.context["volunteer_roles"]
+    assert 'aria-label="Rename Referee"' in body
+    delete = _url("role_delete", tour, pk=referee.pk)
+    assert f'href="{delete}"' not in body
+    assert host_client.get(delete).status_code == 404
+    assert host_client.post(delete).status_code == 404
+    assert Role.objects.filter(pk=referee.pk).exists()
+
+
+def test_picker_offers_the_referee_role_to_a_soccer_committee_only(client, tournament):
+    from core.people import assignable_roles
+
+    referee = referee_role(tournament)
+    soccer = UserFactory()
+    give_permission(soccer, tournament, "soccer.committee")
+    rescue = UserFactory()
+    give_permission(rescue, tournament, "rescue.committee")
+    assert referee in assignable_roles(soccer, tournament)
+    assert referee not in assignable_roles(rescue, tournament)
+    person = PersonFactory(tournament=tournament, email="", league_type="rescue")
+    client.force_login(rescue)
+    response = client.post(
+        f"{_url('people_inline_assign', tournament)}?sport=rescue",
+        {
+            "row": [person.pk],
+            f"row_type_{person.pk}": "rescue",
+            f"row_roles_{person.pk}": [str(referee.pk)],
+        },
+        headers=FETCH,
+    )
+    assert response.status_code == 403
+    assert not person.assignments.exists()

@@ -49,11 +49,11 @@ def default_roles_for(tournament, *, self_added: bool) -> list[Role]:
 
 
 def start_role_list(tournament) -> None:
-    """A new tournament's built-in roles, with every permission role that may be a default
-    ticked (as the form starts). Runs for every new tournament row (``post_save`` in
-    ``core.models``)."""
+    """A new tournament's built-in roles, with every one that may be a default ticked (as the
+    form starts): not the committee roles nor the referee role. Runs for every new tournament
+    row (``post_save`` in ``core.models``)."""
     roles = ensure_builtin_roles(tournament)
-    tournament.default_roles.set([role for key, role in roles.items() if ROLES[key].may_be_default])
+    tournament.default_roles.set([role for role in roles.values() if may_be_default(role)])
 
 
 def may_give(role: Role, allowed: frozenset[str]) -> bool:
@@ -257,6 +257,6 @@ def is_committee(role: Role) -> bool:
 
 def may_be_default(role: Role) -> bool:
     """Whether ``role`` may be one of the tournament's default roles: a custom one, or a
-    built-in one other than a committee role and the referee role."""
-    preset = ROLES.get(role.permission)
-    return preset is None or preset.may_be_default
+    built-in permission role other than a committee role; never the referee role (it makes
+    whoever holds it a referee, so a decider gives it by hand)."""
+    return not (role.is_referee or is_committee(role))

@@ -270,7 +270,7 @@ def test_archive_hosts_and_roles_are_access_entries(tournament):
     )
     membership = factories.TournamentMembershipFactory(tournament=tournament)
     assert _latest(membership, CREATE).additional_data["event"] == "host_added"
-    grant = give_permission(factories.UserFactory(), tournament, "soccer.scorekeeper")
+    grant = give_permission(factories.UserFactory(), tournament, "soccer.committee")
     assert _latest(grant, CREATE).additional_data["event"] == "role_granted"
 
 

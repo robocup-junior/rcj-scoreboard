@@ -48,9 +48,7 @@ def test_the_committee_and_the_host_open_every_tab(client, league, name, role):
 
 
 @pytest.mark.parametrize("name", TABS)
-@pytest.mark.parametrize(
-    "role", ["soccer.reviewer", "soccer.inspector", "soccer.scorekeeper", "rescue.committee"]
-)
+@pytest.mark.parametrize("role", ["soccer.reviewer", "soccer.inspector", "rescue.committee"])
 def test_reviewers_inspectors_and_others_get_403(client, league, name, role):
     _login(client, league, role)
     assert client.get(_url(league, name)).status_code == 403

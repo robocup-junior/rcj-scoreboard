@@ -524,7 +524,7 @@ class JoinLink(models.Model):
 
     @property
     def gives_referee(self) -> bool:
-        """The organizer ticked the referee role (Soccer: Referee) on this link: approving at
+        """The organizer ticked the Referee role on this link: approving at
         once makes the joiner a referee (Ruling AT). Without it they are approved without it."""
         return any(role.is_referee for role in self.roles.all())
 

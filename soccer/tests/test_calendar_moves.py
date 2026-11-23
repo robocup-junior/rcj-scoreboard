@@ -881,12 +881,12 @@ def test_a_red_selection_drag_needs_the_stronger_confirmation(host_client, w):
 
 
 def test_a_selection_drag_is_for_one_stage_in_steps_of_five_and_needs_edit_rights(
-    host_client, client_for, w
+    host_client, schedule_viewer_for, w
 ):
     url = api("calendar_shift", w.t)
     assert post(host_client, url, shift_body(w, [w.o], 7)).status_code == 400
     assert post(host_client, url, {"matches": [], "minutes": 5}).status_code == 400
-    r = post(client_for("soccer.scorekeeper"), url, shift_body(w, [w.o], 25))
+    r = post(schedule_viewer_for(w.t), url, shift_body(w, [w.o], 25))
     assert r.status_code == 403
 
 

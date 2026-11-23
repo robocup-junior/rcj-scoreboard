@@ -157,7 +157,7 @@ class TestForm:
         assert 'value="Grace"' in html and 'value="Hopper"' in html
         form = response.context["form"]
         labels = [label for _, label in form.fields["wish_roles"].choices]
-        assert "Runner" in labels and "IR Judge" in labels and "Soccer: Referee" in labels
+        assert "Runner" in labels and "IR Judge" in labels and "Referee" in labels
         # Committee seats are not something to apply for.
         assert "Soccer committee" not in labels
         assert form.fields["wish_roles"].required

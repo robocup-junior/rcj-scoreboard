@@ -36,7 +36,7 @@ def test_current_tournament_accounts_remain_valid_named_mail_recipients(tourname
     if seat == "membership":
         TournamentMembershipFactory(tournament=tournament, user=user)
     elif seat == "grant":
-        give_permission(user, tournament, "soccer.scorekeeper")
+        give_permission(user, tournament, "soccer.inspector")
     else:
         PersonFactory(tournament=tournament, user=user)
     result = evaluate({"audience": {"people": [user.pk]}}, tournament=tournament)

@@ -35,8 +35,11 @@ def event(tournament, league):
     return row
 
 
-def panel(client, tournament, event, role):
-    client.force_login(make_caller(role, tournament))
+def panel(client, tournament, event, role, schedule_viewer_for):
+    if role == "viewer":
+        client = schedule_viewer_for(tournament)
+    else:
+        client.force_login(make_caller(role, tournament))
     response = client.get(
         reverse("tournament:calendar_reminders", kwargs={"slug": tournament.slug}),
         {"items": f"event:{event.pk}"},
@@ -45,13 +48,13 @@ def panel(client, tournament, event, role):
     return response.json()
 
 
-@pytest.mark.parametrize("role", ["soccer.scorekeeper", "soccer.committee"])
+@pytest.mark.parametrize("role", ["viewer", "soccer.committee"])
 def test_draft_event_details_and_rules_are_only_in_the_editor_preflight(
-    client, tournament, event, role
+    client, schedule_viewer_for, tournament, event, role
 ):
     assert public_events(tournament) == []
 
-    data = panel(client, tournament, event, role)
+    data = panel(client, tournament, event, role, schedule_viewer_for)
 
     if role == "soccer.committee":
         assert data["selected"] == 1
@@ -67,44 +70,50 @@ def test_draft_event_details_and_rules_are_only_in_the_editor_preflight(
         assert "1378" not in json.dumps(data)
 
 
-@pytest.mark.parametrize("role", ["soccer.scorekeeper", "soccer.committee"])
-def test_published_event_is_available_in_both_preflights(client, tournament, event, role):
+@pytest.mark.parametrize("role", ["viewer", "soccer.committee"])
+def test_published_event_is_available_in_both_preflights(
+    client, schedule_viewer_for, tournament, event, role
+):
     publish_events(tournament, [event])
     assert [row.name for row in public_events(tournament)] == [event.name]
 
-    data = panel(client, tournament, event, role)
+    data = panel(client, tournament, event, role, schedule_viewer_for)
 
     assert data["selected"] == 1
     assert data["categories"][0]["items"][0]["name"] == event.name
     assert data["levels"][0]["rows"] == [1378]
 
 
-@pytest.mark.parametrize("role", ["soccer.scorekeeper", "soccer.committee"])
-def test_only_editors_see_an_unpublished_working_name_in_preflight(client, tournament, event, role):
+@pytest.mark.parametrize("role", ["viewer", "soccer.committee"])
+def test_only_editors_see_an_unpublished_working_name_in_preflight(
+    client, schedule_viewer_for, tournament, event, role
+):
     published_name = event.name
     publish_events(tournament, [event])
     event.name = "Unannounced changed jury interview"
     event.save(update_fields=["name"])
     assert [row.name for row in public_events(tournament)] == [published_name]
 
-    data = panel(client, tournament, event, role)
+    data = panel(client, tournament, event, role, schedule_viewer_for)
 
     assert data["selected"] == 1
     expected = event.name if role == "soccer.committee" else published_name
     assert data["categories"][0]["items"][0]["name"] == expected
-    if role == "soccer.scorekeeper":
+    if role == "viewer":
         assert event.name not in json.dumps(data)
 
 
-@pytest.mark.parametrize("role", ["soccer.scorekeeper", "soccer.committee"])
-def test_preflight_category_follows_the_same_published_boundary(client, tournament, event, role):
+@pytest.mark.parametrize("role", ["viewer", "soccer.committee"])
+def test_preflight_category_follows_the_same_published_boundary(
+    client, schedule_viewer_for, tournament, event, role
+):
     publish_events(tournament, [event])
     event.refresh_from_db()
     event.kind = "briefing"
     event.categories = ["briefing"]
     event.save()
 
-    data = panel(client, tournament, event, role)
+    data = panel(client, tournament, event, role, schedule_viewer_for)
 
     expected = "briefing" if role == "soccer.committee" else "interview"
     assert data["categories"][0]["category"] == expected

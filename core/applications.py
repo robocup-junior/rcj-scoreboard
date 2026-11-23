@@ -8,7 +8,7 @@ disciplines), and any with no wishes and no link discipline; one wishing only fo
 sport is the organizers' alone (Ruling AM). If the tournament allows it
 (``volunteers_may_decide_requests``, on by default), an approved volunteer of the tournament
 decides the applications of their own sport too: those whose wished sports include a sport of a
-role they hold (a referee holds Soccer: Referee, so soccer), and gives only roles of that sport
+role they hold (a referee holds the Referee role, so soccer), and gives only roles of that sport
 they hold themselves (Ruling AW). Nobody decides their own application.
 
 An approved person who sends the form again or follows another join link stays approved with
@@ -158,8 +158,8 @@ def decidable_requests(user, tournament, staff) -> list[Person]:
 def offered_roles(user, tournament, kind, applicant=None) -> list[Role]:
     """The roles ``user`` may give with a decision of ``kind``: what they may assign on the
     People pages (organizers every role, a committee its sports' roles), and the permission
-    roles they may pass on (:func:`core.default_roles.assignable_keys`: those they hold, such as
-    the referee role). A fellow volunteer (``PEER``) gives only the roles they hold themselves
+    roles they may pass on (:func:`core.default_roles.assignable_keys`: those they hold). A
+    fellow volunteer (``PEER``) gives only the roles they hold themselves
     (:func:`peer_roles`) of the sports ``applicant`` wishes, never a committee role (Ruling AW).
     """
     if kind == PEER:
@@ -248,7 +248,7 @@ def rename_role_wishes(role, old_name: str, old_league: str | None, *, to=None) 
 def prefilled_roles(person, roles, defaults) -> list[Role]:
     """The roles of ``roles`` the picker starts with for ``person``: the role of their first
     wish unless it carries a permission (an applicant never pre-ticks permissions for the
-    decider), save the referee role (a Referee wish is the offer to referee, Ruling AO), plus
+    decider; the referee role has none, so a Referee wish pre-ticks it, Ruling AO), plus
     the roles of the join link they came by, never a committee role (the decider ticks one by
     hand). A new application without a link starts from ``defaults``
     (:func:`decision_defaults`); wishes changed after approval only from what they asked for."""
@@ -260,7 +260,7 @@ def prefilled_roles(person, roles, defaults) -> list[Role]:
         base = defaults
     ids = {role.pk for role in base}
     wished = wished_role(person, roles)
-    if wished is not None and (wished.is_referee or not wished.permission):
+    if wished is not None and not wished.permission:
         ids.add(wished.pk)
     return [role for role in roles if role.pk in ids and not is_committee(role)]
 

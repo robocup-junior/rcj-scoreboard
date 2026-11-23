@@ -101,12 +101,11 @@ CALLERS = {
     "rescue.committee": _grant("rescue.committee"),
     "rescue.judge": _grant("rescue.judge"),
     "soccer.committee": _grant("soccer.committee"),
-    "soccer.scorekeeper": _grant("soccer.scorekeeper"),
     "soccer.inspector": _grant("soccer.inspector"),
     "reviewer": _reviewer,
     "referee": _referee,
     "host": _host,
-    "former editor (judge + scorekeeper)": lambda world: make_scorer(world["tournament"]),
+    "results desk (judge + committee)": lambda world: make_scorer(world["tournament"]),
     "signed-in, no role": lambda world: UserFactory(),
 }
 

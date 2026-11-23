@@ -9,7 +9,7 @@ from django.urls import reverse
 from core.default_roles import assignable_keys, chosen_roles, role_ticks, roles_for_keys
 from core.models import JoinLink
 from core.models_people import Role
-from core.people import link_people, permission_role
+from core.people import give_role, link_people, permission_role, referee_role
 from core.roles import ROLES
 from core.tests.factories import TournamentFactory, UserFactory, make_applicant
 from soccer.tests.factories import RefereeFactory
@@ -18,7 +18,7 @@ from tests.helpers import give_permission, held_keys, permission_assignments
 pytestmark = pytest.mark.django_db
 
 # Committee roles and the referee role are never a default (Ruling AN).
-DEFAULTS = {key for key, role in ROLES.items() if role.may_be_default}
+DEFAULTS = {key for key, role in ROLES.items() if not role.committee}
 
 
 def _url(name, tournament, **kwargs):
@@ -74,7 +74,7 @@ def test_default_ticks_follow_the_tournaments_default_roles(tournament, host):
     assert not ticks["soccer.committee"].checked
     assert not ticks["soccer.committee"].disabled  # a host may still tick it
     assert ticks["soccer.inspector"].checked
-    assert not ticks["soccer.scorekeeper"].checked  # the referee role is never a default
+    assert "soccer.scorekeeper" not in ticks  # the referee role is no permission set, so no tick
 
 
 def test_a_non_host_may_only_offer_what_they_hold(tournament):
@@ -93,7 +93,7 @@ def test_a_non_host_may_only_offer_what_they_hold(tournament):
 def test_a_committee_keeps_its_own_sports_non_committee_roles(tournament):
     chair = _grant(tournament, UserFactory(), "soccer.committee")
     keys = assignable_keys(chair, tournament)
-    assert "soccer.scorekeeper" in keys and "soccer.committee" not in keys
+    assert "soccer.inspector" in keys and "soccer.committee" not in keys
     assert not any(k.startswith("rescue.") for k in keys)
 
 
@@ -109,15 +109,15 @@ def test_approval_pre_ticks_the_defaults_on_the_page(host_client, tournament, pe
     page = host_client.get(_url("applications", tournament))
     picks = _picked_keys(page.context["people"][0].role_picks)
     # The applicant offers to referee, so the referee role is pre-ticked too (Ruling AO).
-    expected = DEFAULTS | {"soccer.scorekeeper"}
+    expected = DEFAULTS
     assert {key for key, pick in picks.items() if key and pick.checked} == expected
     html = page.content.decode()
     assert 'name="roles"' in html and 'name="roles_shown"' in html
 
 
 def test_host_approval_grants_exactly_the_ticked_roles(host_client, tournament, pending):
-    _approve(host_client, pending, ["soccer.scorekeeper", "soccer.inspector"])
-    assert held_keys(tournament, pending.user) == {"soccer.scorekeeper", "soccer.inspector"}
+    _approve(host_client, pending, ["soccer.reviewer", "soccer.inspector"])
+    assert held_keys(tournament, pending.user) == {"soccer.reviewer", "soccer.inspector"}
     entries = LogEntry.objects.get_for_objects(permission_assignments(tournament, pending.user))
     assert entries.count() == 2
     assert {e.additional_data["reason"] for e in entries} == {"volunteer application approved"}
@@ -140,7 +140,7 @@ def test_host_cannot_grant_host_by_post(host_client, tournament, pending):
 
 def test_approval_without_a_tick_list_grants_the_defaults(host_client, tournament, pending):
     _approve(host_client, pending)
-    assert held_keys(tournament, pending.user) == DEFAULTS | {"soccer.scorekeeper"}
+    assert held_keys(tournament, pending.user) == DEFAULTS
 
 
 def test_committee_scope_counts_the_leagues_a_requester_can_referee(tournament):
@@ -169,39 +169,40 @@ def test_the_dashboard_request_row_shows_the_leagues_they_can_referee(tournament
 
 
 def test_a_non_host_approver_cannot_grant_a_role_they_lack(tournament, pending):
-    approver = _grant(tournament, UserFactory(), "soccer.scorekeeper")
+    approver = _grant(tournament, UserFactory(), "soccer.inspector")
     # Crafted: roles the approver does not hold, plus host.
     response = _approve(
         _client(approver),
         pending,
-        ["soccer.scorekeeper", "soccer.inspector", "soccer.committee", "host"],
+        ["soccer.inspector", "soccer.reviewer", "soccer.committee", "host"],
     )
     assert response.status_code == 302
-    assert held_keys(tournament, pending.user) == {"soccer.scorekeeper"}
+    assert held_keys(tournament, pending.user) == {"soccer.inspector"}
 
 
 def test_a_non_host_approver_without_a_tick_list_gets_only_their_own_roles(tournament, pending):
-    approver = _grant(tournament, UserFactory(), "soccer.scorekeeper")
+    approver = _grant(tournament, UserFactory(), "soccer.inspector")
     _approve(_client(approver), pending)
-    assert held_keys(tournament, pending.user) == {"soccer.scorekeeper"}
+    assert held_keys(tournament, pending.user) == {"soccer.inspector"}
 
 
 def test_the_dashboard_offers_only_the_roles_they_hold(tournament, pending):
-    approver = _grant(tournament, UserFactory(), "soccer.scorekeeper")
+    approver = _grant(tournament, UserFactory(), "soccer.inspector")
     page = _client(approver).get(_url("dashboard", tournament))
     picks = _picked_keys(page.context["decidable_requests"][0].role_picks)
-    assert picks.keys() == {"soccer.scorekeeper"}
-    assert picks["soccer.scorekeeper"].checked
+    assert picks.keys() == {"soccer.inspector"}
+    assert picks["soccer.inspector"].checked
 
 
 # -- referees decide as soccer volunteers (Ruling AW) ----------------------------------
 
 
 def _referee_user(tournament):
-    """A referee holding the referee role (Soccer: Referee), so a soccer volunteer."""
+    """A referee holding the referee role, so a soccer volunteer."""
     user = UserFactory()
-    RefereeFactory(tournament=tournament, person__user=user)
-    return _grant(tournament, user, "soccer.scorekeeper")
+    referee = RefereeFactory(tournament=tournament, person__user=user)
+    give_role(referee.person, referee_role(tournament))
+    return user
 
 
 def test_a_referee_decides_soccer_applications_and_passes_on_their_role(tournament, pending):
@@ -209,7 +210,8 @@ def test_a_referee_decides_soccer_applications_and_passes_on_their_role(tourname
     assert response.status_code == 302
     pending.refresh_from_db()
     assert pending.status == "approved"
-    assert held_keys(tournament, pending.user) == {"soccer.scorekeeper"}
+    # The referee role carries no permission set: nothing for the approver to pass on.
+    assert held_keys(tournament, pending.user) == set()
 
 
 def test_a_referee_without_the_referee_role_decides_nothing(tournament, pending):
@@ -270,9 +272,9 @@ def test_referee_form_existing_account_gets_exactly_the_ticked_roles(host_client
         tournament,
         email="ada@example.test",
         grant_roles_shown="1",
-        grant_roles=["soccer.scorekeeper"],
+        grant_roles=["soccer.inspector"],
     )
-    assert held_keys(tournament, user) == {"soccer.scorekeeper"}
+    assert held_keys(tournament, user) == {"soccer.inspector"}
 
 
 def _person_keys(tournament, first_name="Ada"):
@@ -291,7 +293,7 @@ def test_referee_form_ticks_wait_on_the_person_for_the_first_login(host_client, 
         grant_roles=["soccer.inspector"],
     )
     # The referee role comes with the referee: no tick needed.
-    keys = {"soccer.inspector", "soccer.scorekeeper"}
+    keys = {"soccer.inspector"}
     assert _person_keys(tournament) == keys
     user = UserFactory(email="ada@example.test")
     assert len(link_people(user)) == 1
@@ -306,9 +308,9 @@ def test_referee_form_crafted_roles_are_clamped_for_a_committee(tournament):
         tournament,
         email="ada@example.test",
         grant_roles_shown="1",
-        grant_roles=["soccer.scorekeeper", "rescue.judge", "soccer.committee", "host"],
+        grant_roles=["soccer.inspector", "rescue.judge", "soccer.committee", "host"],
     )
-    assert held_keys(tournament, user) == {"soccer.scorekeeper"}
+    assert held_keys(tournament, user) == {"soccer.inspector"}
 
 
 def test_referee_form_without_ticks_gives_the_clamped_default_for_a_committee(tournament):
@@ -371,7 +373,7 @@ def test_a_committee_cannot_clear_the_email_of_someone_holding_a_hosts_roles(tou
 def test_referee_form_without_ticks_keeps_non_committee_defaults(host_client, tournament):
     user = UserFactory(email="ada@example.test")
     _referee_post(host_client, tournament, email="ada@example.test")
-    assert held_keys(tournament, user) == DEFAULTS | {"soccer.scorekeeper"}
+    assert held_keys(tournament, user) == DEFAULTS
 
 
 # -- referee CSV import ------------------------------------------------------------------
@@ -408,12 +410,12 @@ def test_import_with_a_custom_role_selection(host_client, tournament):
         host_client,
         tournament,
         grant_roles_shown="1",
-        grant_roles=["soccer.scorekeeper", "soccer.inspector"],
+        grant_roles=["soccer.reviewer", "soccer.inspector"],
     )
-    assert held_keys(tournament, existing) == {"soccer.scorekeeper", "soccer.inspector"}
+    assert held_keys(tournament, existing) == {"soccer.reviewer", "soccer.inspector"}
     grace = UserFactory(email="grace@example.test")
     link_people(grace)
-    assert held_keys(tournament, grace) == {"soccer.scorekeeper", "soccer.inspector"}
+    assert held_keys(tournament, grace) == {"soccer.reviewer", "soccer.inspector"}
 
 
 def test_import_without_ticks_keeps_the_default(host_client, tournament):
@@ -421,7 +423,7 @@ def test_import_without_ticks_keeps_the_default(host_client, tournament):
     _csv_upload(host_client, tournament, "Ada,Lovelace,ada@example.test")
     _csv_confirm(host_client, tournament)
     # The referee role comes with the referee.
-    assert held_keys(tournament, existing) == DEFAULTS | {"soccer.scorekeeper"}
+    assert held_keys(tournament, existing) == DEFAULTS
 
 
 def test_import_clamps_a_crafted_selection(tournament):
@@ -433,9 +435,9 @@ def test_import_clamps_a_crafted_selection(tournament):
         client,
         tournament,
         grant_roles_shown="1",
-        grant_roles=["soccer.scorekeeper", "rescue.judge", "host"],
+        grant_roles=["soccer.inspector", "rescue.judge", "host"],
     )
-    assert held_keys(tournament, existing) == {"soccer.scorekeeper"}
+    assert held_keys(tournament, existing) == {"soccer.inspector"}
 
 
 def test_a_join_link_without_roles_grants_no_roles(tournament):

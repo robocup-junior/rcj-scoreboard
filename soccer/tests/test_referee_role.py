@@ -11,7 +11,7 @@ from core.people import assign_role, referee_role, unassign_role
 from core.tests.factories import LeagueFactory, PersonFactory, StageFactory, UserFactory
 from soccer.models import Referee
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory, report_match
-from tests.helpers import make_caller
+from tests.helpers import give_permission, make_caller
 
 pytestmark = pytest.mark.django_db
 
@@ -128,7 +128,7 @@ def _grid_post(client, tournament, person, roles):
             "row": [person.pk],
             f"row_type_{person.pk}": "soccer",
             f"row_roles_{person.pk}": roles,
-            f"shown_{person.pk}": ["soccer.scorekeeper"],
+            f"shown_{person.pk}": [str(referee_role(tournament).pk)],
         },
         headers={"X-Requested-With": "fetch"},
     )
@@ -151,22 +151,22 @@ def test_the_grid_refuses_to_untick_referee_while_matches_are_assigned(client_fo
     assert person.referee.__class__.objects.get(person=person).active is False
 
 
-def test_the_peer_panel_refuses_to_untick_referee_while_matches_are_assigned(client, tournament):
-    """A referee unticking their own role on the Approved volunteers panel gets the reason,
-    not a server error."""
+def test_the_peer_panel_never_takes_the_referee_role(client, tournament):
+    """The Approved volunteers panel lists permission sets only: a referee who also holds one
+    and unticks it keeps the referee role (it has no column there)."""
     person, role, _ = _held_referee_with_a_match(tournament)
     person.user = UserFactory(email=person.email)
     person.save()
+    give_permission(person.user, tournament, "soccer.inspector")
     client.force_login(person.user)
 
     response = client.post(
         _url("people_peer_roles", tournament),
-        {"user": person.user.pk, "roles": [], "roles_shown": ["soccer.scorekeeper"]},
+        {"user": person.user.pk, "roles": [], "roles_shown": ["soccer.inspector"]},
         headers={"X-Requested-With": "fetch"},
     )
 
-    assert response.status_code == 400
-    assert "1 match(es) to play" in response.json()["message"]
+    assert response.status_code == 200
     assert RoleAssignment.objects.filter(person=person, role=role).exists()
 
 
@@ -295,7 +295,7 @@ def test_deleting_a_person_whose_referee_has_matches_names_them(client_for, tour
     assert Referee.objects.filter(pk=referee.pk).exists()
 
 
-def test_importing_the_referee_role_makes_a_referee_and_mails_it_once(client_for, tournament):
+def test_importing_the_referee_role_makes_a_referee_without_a_mail(client_for, tournament):
     from core.tests.factories import volunteer_csv
     from core.tests.volunteer_import_helpers import post_confirm
 
@@ -316,11 +316,11 @@ def test_importing_the_referee_role_makes_a_referee_and_mails_it_once(client_for
     assert list(person.assignments.values_list("role", flat=True)) == [role.pk]
     assert person.referee.league_eligibilities.get().league == league
     assert not Role.objects.filter(tournament=tournament, name="Referee", is_referee=False).exists()
-    mails = [m for m in mail.outbox if m.to == ["ada@example.org"]]
-    assert len(mails) == 1 and "Referee" in mails[0].subject
+    # The referee role carries no permission set: no sign-in mail for it.
+    assert not [m for m in mail.outbox if m.to == ["ada@example.org"]]
 
 
-def test_the_volunteer_form_mails_the_referee_role_once(client_for, tournament):
+def test_the_volunteer_form_gives_the_referee_role_without_a_mail(client_for, tournament):
     referee_role(tournament)
     response = client_for("host").post(
         _url("person_create", tournament),
@@ -335,14 +335,14 @@ def test_the_volunteer_form_mails_the_referee_role_once(client_for, tournament):
             "notes": "",
             "preferences": "",
             "league_type": "",
-            "assigned_roles": ["soccer.scorekeeper"],
+            "assigned_roles": [str(referee_role(tournament).pk)],
             "link_account": "on",
         },
     )
     assert response.status_code == 302
     assert Referee.objects.filter(person__email="ada@example.org").exists()
-    mails = [m for m in mail.outbox if m.to == ["ada@example.org"]]
-    assert len(mails) == 1 and "Referee" in mails[0].subject
+    # The referee role carries no permission set: no sign-in mail for it.
+    assert not [m for m in mail.outbox if m.to == ["ada@example.org"]]
 
 
 def test_approving_a_referee_sends_only_the_approval_mail(client_for, tournament):

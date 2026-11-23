@@ -364,7 +364,7 @@ def test_internal_matches_are_for_schedule_editors_only(client_for, public_tourn
     MatchFactory(stage=stage, code="PUB-1", scheduled_start=local(12, 9))
     MatchFactory(stage=stage, code="INT-1", scheduled_start=local(12, 10), visibility="internal")
     url = schedule_url(public_tournament)
-    for role in ("anon", "viewer", "scorer"):
+    for role in ("anon", "viewer", "referee"):
         html = get_html(client_for(role), url)
         assert "PUB-1" in html and "INT-1" not in html, role
         assert 'data-publish-state="internal"' not in html, role

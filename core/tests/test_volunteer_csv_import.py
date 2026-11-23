@@ -169,35 +169,48 @@ def test_a_new_volunteers_staff_role_needs_a_usable_account(
 
 
 def test_builtin_labels_resolve_to_builtin_tokens_case_insensitively(tournament, more_roles):
-    parsed, row = _roles_cell(tournament, "rescue JUDGE;Scorekeeper;Desk", email="a@example.org")
+    parsed, row = _roles_cell(
+        tournament, "rescue JUDGE;soccer: robot INSPECTOR;Desk", email="a@example.org"
+    )
     assert row.errors == {}
     assert [spec["builtin"] for spec in row.data["assigned_role_specs"]] == [
         "rescue.judge",
-        "soccer.scorekeeper",
+        "soccer.inspector",
         "",
     ]
     assert parsed.summary["new_roles"] == 0, "built-in roles exist everywhere: never created"
 
 
-@pytest.mark.parametrize(
-    "name", ["Referee", "soccer: referee", "Scorekeeper", "Soccer: Scorekeeper"]
-)
-def test_referee_and_its_former_name_import_as_the_referee_role(tournament, vocabulary, name):
-    parsed, row = _roles_cell(tournament, name, email="a@example.org")
-    assert row.errors == {}
-    assert [spec["builtin"] for spec in row.data["assigned_role_specs"]] == ["soccer.scorekeeper"]
+@pytest.mark.parametrize("email", ["a@example.org", ""], ids=["with email", "no email"])
+@pytest.mark.parametrize("name", ["Referee", "REFEREE"])
+def test_referee_imports_as_the_referee_role_with_or_without_an_email(
+    tournament, vocabulary, name, email
+):
+    from core.people import referee_role
+
+    parsed, row = _roles_cell(tournament, name, email=email)
+    assert row.errors == {} and row.action == "create"
+    (spec,) = row.data["assigned_role_specs"]
+    assert (spec["pk"], spec["builtin"]) == (referee_role(tournament).pk, "")
     assert parsed.summary["new_roles"] == 0
+
+
+def test_the_former_scorekeeper_name_is_no_built_in_any_more(tournament, vocabulary):
+    parsed, row = _roles_cell(tournament, "Scorekeeper", email="a@example.org")
+    assert row.errors == {}
+    assert [spec["builtin"] for spec in row.data["assigned_role_specs"]] == [""]
+    assert parsed.summary["new_roles"] == 1, "an ordinary name: the import creates that role"
 
 
 def test_a_renamed_built_in_imports_under_its_name_as_the_built_in(tournament, vocabulary):
     from core.people import permission_role
 
-    keeper = permission_role(tournament, "soccer.scorekeeper")
+    keeper = permission_role(tournament, "soccer.inspector")
     keeper.name = "Score desk"
     keeper.save(update_fields=["name"])
     parsed, row = _roles_cell(tournament, "score DESK", email="a@example.org")
     assert row.errors == {}
-    assert [spec["builtin"] for spec in row.data["assigned_role_specs"]] == ["soccer.scorekeeper"]
+    assert [spec["builtin"] for spec in row.data["assigned_role_specs"]] == ["soccer.inspector"]
     assert parsed.summary["new_roles"] == 0, "no custom role named like a built-in one"
     _, row = _roles_cell(tournament, "SOC · Score desk")
     assert "'Score desk' is a built-in role" in row.errors["assigned_roles"]
@@ -552,10 +565,10 @@ def test_a_new_volunteer_given_a_staff_role_needs_an_email(tournament, vocabular
         ),
         tournament,
     )
-    assert [row.action for row in parsed.rows] == ["error", "error"]
+    assert [row.action for row in parsed.rows] == ["error", "create"]
     assert "email" in parsed.rows[0].errors["assigned_roles"]
-    # The referee role is a staff role too; the referee import takes referees without one.
-    assert "referee import" in parsed.rows[1].errors["assigned_roles"]
+    # The referee role grants nothing, so it needs no account: an e-mail-less row is accepted.
+    assert parsed.rows[1].errors == {}
 
 
 def test_a_staff_role_for_a_deactivated_account_is_a_row_error(tournament, vocabulary):
@@ -735,4 +748,4 @@ def test_a_league_qualified_referee_name_is_a_row_error(tournament, vocabulary):
 
     referee_role(tournament)
     _, row = _roles_cell(tournament, "SOC · Referee")
-    assert "'Soccer: Referee' is a built-in role" in row.errors["assigned_roles"]
+    assert "'Referee' is a built-in role" in row.errors["assigned_roles"]

@@ -44,7 +44,7 @@ def test_non_staff_see_no_admin_sidebar(client_for, public_t, role):
         assert entry not in body, (role, entry)
 
 
-@pytest.mark.parametrize("role", ["host", "soccer.committee", "soccer.scorekeeper"])
+@pytest.mark.parametrize("role", ["host", "soccer.committee", "soccer.inspector"])
 def test_staff_see_the_sidebar(client_for, public_t, role):
     body = _sidebar(_dash(client_for(role), public_t))
     assert ">Teams<" in body and ">Fields<" in body
@@ -58,7 +58,7 @@ def test_staff_see_the_sidebar(client_for, public_t, role):
         ("referee", False),
         ("host", True),
         ("soccer.committee", True),
-        ("soccer.scorekeeper", True),
+        ("soccer.inspector", True),
     ],
 )
 def test_dashboard_fields_button_for_visitors_and_staff_only(client_for, public_t, role, visible):
@@ -141,11 +141,11 @@ def test_role_ticks_carry_the_name_each_role_has_here(public_t):
     from core.default_roles import role_ticks
     from core.people import permission_role
 
-    keeper = permission_role(public_t, "soccer.scorekeeper")
-    keeper.name = "Score desk"
-    keeper.save(update_fields=["name"])
+    inspector_role = permission_role(public_t, "soccer.inspector")
+    inspector_role.name = "Score desk"
+    inspector_role.save(update_fields=["name"])
     labels = {tick.key: tick.label for tick in role_ticks(public_t, None, allowed=frozenset())}
-    assert labels["soccer.scorekeeper"] == "Score desk"
+    assert labels["soccer.inspector"] == "Score desk"
     # Not renamed: the stored name, the sport in front (VA-06).
     assert labels["soccer.committee"] == "Soccer committee"
     assert labels["rescue.judge"] == "Rescue judge"

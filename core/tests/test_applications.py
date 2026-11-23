@@ -19,7 +19,6 @@ from core.default_roles import default_roles_for
 from core.models import JoinLink, PendingToast, RoleAssignment
 from core.models_people import REFEREE_WISH, Person
 from core.people import permission_role, referee_role, set_status, take_referee_roles
-from core.roles import Cap
 from core.scopes import staff_snapshot
 from core.tests.factories import (
     LeagueFactory,
@@ -97,7 +96,7 @@ def test_tabs_are_separate_urls_and_waiting_is_default(host_client, tournament):
 
 def test_approve_assigns_picked_roles_in_one_step(host_client, host, tournament):
     helper = RoleFactory(tournament=tournament, name="Helper")
-    scorekeeper = permission_role(tournament, "soccer.scorekeeper")
+    referee = referee_role(tournament)
     person = make_applicant(
         tournament=tournament, user=UserFactory(email="grace@example.test"), first_name="Grace"
     )
@@ -120,7 +119,7 @@ def test_approve_assigns_picked_roles_in_one_step(host_client, host, tournament)
     assert re.search(rf'name="roles" value="{helper.pk}"[^>]*checked', html)
 
     response = _decide(
-        host_client, person, decision="approve", roles=[helper.pk, scorekeeper.pk], roles_shown="1"
+        host_client, person, decision="approve", roles=[helper.pk, referee.pk], roles_shown="1"
     )
     assert response.status_code == 302
     person.refresh_from_db()
@@ -128,13 +127,13 @@ def test_approve_assigns_picked_roles_in_one_step(host_client, host, tournament)
     assert person.decided_at is not None
     assert set(RoleAssignment.objects.filter(person=person).values_list("role", flat=True)) == {
         helper.pk,
-        scorekeeper.pk,
+        referee.pk,
     }
     to_them = [m for m in mail.outbox if m.to == ["grace@example.test"]]
     # The approval mail and one mail naming every new role (Ruling W).
     assert len(to_them) == 2
     [grant] = [m for m in to_them if m.subject == f"Your roles at {tournament.name}"]
-    assert "Helper" in grant.body and scorekeeper.label in grant.body
+    assert "Helper" in grant.body and referee.name in grant.body
 
 
 def test_link_roles_are_preticked_whatever_the_wishes_which_only_add(host_client, tournament):
@@ -301,7 +300,7 @@ class TestWishedSports:
     def test_each_committee_lists_the_wishes_of_its_sport(self, tournament):
         _apply(tournament, "Judge", permission_role(tournament, "rescue.judge"))
         _apply(tournament, "Whistle", referee_role(tournament))
-        _apply(tournament, "Keeper", permission_role(tournament, "soccer.scorekeeper"))
+        _apply(tournament, "Keeper", permission_role(tournament, "soccer.inspector"))
         assert self._listed(tournament, "rescue.committee") == {"Judge"}
         assert self._listed(tournament, "soccer.committee") == {"Whistle", "Keeper"}
 
@@ -541,16 +540,17 @@ class TestWishesChanged:
         assert labels[1] == "Approved (1 changed)"
 
     def test_a_forged_post_on_changed_wishes_gives_only_what_was_offered(self, tournament, changed):
-        peer = make_caller("soccer.scorekeeper", tournament)  # an approved person: a peer
-        scorekeeper = permission_role(tournament, "soccer.scorekeeper")
+        peer = make_caller("soccer.inspector", tournament)  # an approved person: a peer
+        inspector = permission_role(tournament, "soccer.inspector")
         forged = [
-            permission_role(tournament, "soccer.inspector").pk,
+            inspector.pk,
             permission_role(tournament, "soccer.committee").pk,
-            scorekeeper.pk,
+            referee_role(tournament).pk,
         ]
         _decide(_client(peer), changed, decision="approve", roles_shown="1", roles=forged)
         given = set(RoleAssignment.objects.filter(person=changed).values_list("role", flat=True))
-        assert given == {scorekeeper.pk}
+        # Only the role the peer holds: no committee role, nor the referee role they cannot give.
+        assert given == {inspector.pk}
         changed.refresh_from_db()
         assert changed.wishes_changed_at is None
 
@@ -606,7 +606,7 @@ class TestDecide:
             anon=404,
             viewer=403,
             referee=403,  # a referee decides only holding a role of the sport (Ruling AW)
-            scorer=302,  # holds Soccer: Referee: a soccer volunteer, and this is a soccer request
+            scorer=302,  # the results desk holds the Soccer committee, which decides soccer
             host=302,
             region_admin=302,
         )
@@ -683,11 +683,11 @@ class TestDecide:
     def test_approving_keeps_an_existing_staff_grant(self, host_client, tournament, req):
 
         RoleAssignment.objects.create(
-            person=req, role=permission_role(tournament, "soccer.scorekeeper")
+            person=req, role=permission_role(tournament, "soccer.inspector")
         )
         host_client.post(_decide_url(req), {"decision": "approve"})
         assert Referee.objects.filter(tournament=tournament, person__user=req.user).exists()
-        assert permission_assignments(tournament, req.user, "soccer.scorekeeper").count() == 1
+        assert permission_assignments(tournament, req.user, "soccer.inspector").count() == 1
 
     def test_approving_an_existing_referee_just_marks_it_approved(
         self, host_client, tournament, req
@@ -888,7 +888,8 @@ class TestApprovingMakesAVolunteer:
         keys = held_keys(pending.tournament, pending.user)
         defaults = default_roles_for(pending.tournament, self_added=False)
         # The Referee wish pre-ticks the referee role (Ruling AO); it is no default.
-        assert keys == {role.permission for role in defaults} | {"soccer.scorekeeper"}
+        assert keys == {role.permission for role in defaults}
+        assert RoleAssignment.objects.filter(person=pending, role__is_referee=True).exists()
 
     def test_not_ticking_refereeing_makes_only_the_volunteer(self, host_client, pending):
         pending.set_referee_wishes([], offer=False)
@@ -910,19 +911,19 @@ class TestApprovingMakesAVolunteer:
         assert not RoleAssignment.objects.filter(person=pending, role__permission__gt="").exists()
 
     def test_a_referee_wish_gives_the_referee_role_with_results_entry(self, host_client, pending):
-        """Ruling AO: a Referee wish pre-ticks "Soccer: Referee", the one role that is a wish for
-        a permission and still pre-ticked: a pickerless approve gives it, results entry too."""
+        """Ruling AO: a Referee wish pre-ticks the referee role: a pickerless approve gives it, and
+        it grants no capability (a referee edits only their own matches)."""
         tournament = pending.tournament
         tournament.default_roles.clear()
         host_client.post(_decide_url(pending), {"decision": "approve"})
-        assert held_keys(tournament, pending.user) == {"soccer.scorekeeper"}
-        assert RoleAssignment.objects.get(person=pending).role.name == "Soccer: Referee"
+        assert held_keys(tournament, pending.user) == set()
+        assert RoleAssignment.objects.get(person=pending).role == referee_role(tournament)
         referee = Referee.objects.get(person=pending)
         assert referee.active
         assert list(referee.league_eligibilities.values_list("league__abbrev", flat=True)) == [
             "SIR"
         ]
-        assert Cap.RESULTS_ENTER in staff_snapshot(pending.user, tournament).caps(None, "soccer")
+        assert not staff_snapshot(pending.user, tournament).caps(None, "soccer")
 
 
 class TestWhoMayDecide:
@@ -952,7 +953,6 @@ class TestWhoMayDecide:
             ("soccer.committee", True),
             ("rescue.committee", False),
             ("soccer.inspector", False),
-            ("soccer.scorekeeper", False),  # with the switch off, only as a volunteer (AW)
             ("viewer", False),
             ("referee", False),  # no referee switch any more (Ruling AW)
         ],
@@ -1023,11 +1023,12 @@ class TestWhoMayDecide:
 
     def test_a_peer_grants_only_the_roles_they_hold(self, tournament, pending):
         # V5-1: no committee roles and no roles the approver lacks.
-        self._as(tournament, "soccer.scorekeeper", volunteer=True).post(
+        self._as(tournament, "soccer.inspector", volunteer=True).post(
             _decide_url(pending), {"decision": "approve"}
         )
         roles = held_keys(tournament, pending.user)
-        assert roles == {"soccer.scorekeeper"}
+        assert roles <= {"soccer.inspector"}
+        assert not RoleAssignment.objects.filter(person=pending, role__is_referee=True).exists()
 
     def test_a_peer_cannot_post_a_role_without_permission_they_do_not_hold(
         self, tournament, pending
@@ -1061,9 +1062,7 @@ class TestWhoMayDecide:
         role = referee_role(tournament)
         _decide(host_client, req, decision="approve", roles_shown="1", roles=[role.pk])
         grants = [
-            m
-            for m in mail.outbox
-            if m.subject == f"You are now Soccer: Referee at {tournament.name}"
+            m for m in mail.outbox if m.subject == f"You are now Referee at {tournament.name}"
         ]
         assert len(grants) == 1
 

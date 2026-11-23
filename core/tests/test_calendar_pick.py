@@ -194,9 +194,9 @@ def test_an_unchanged_off_grid_time_is_not_warned_about(host_client, tournament,
     assert response.status_code == 302
 
 
-def test_only_someone_who_may_edit_can_pick(client_for, tournament, world):
+def test_only_someone_who_may_edit_can_pick(schedule_viewer_for, tournament, world):
     _field, mover = world
-    page = client_for("soccer.scorekeeper").get(day(tournament, mover))
+    page = schedule_viewer_for(tournament).get(day(tournament, mover))
     assert page.status_code == 200
     assert page.context["pick"] is None and page.context["pick_missing"]
     assert not offered(page)
@@ -210,12 +210,12 @@ def test_a_played_match_cannot_be_picked(host_client, tournament, world):
     assert host_client.get(day(tournament, mover)).context["pick"] is None
 
 
-def test_the_tray_lists_matches_without_a_time(host_client, client_for, tournament, world):
+def test_the_tray_lists_matches_without_a_time(host_client, schedule_viewer_for, tournament, world):
     _field, mover = world
     page = host_client.get(cal(tournament, view="day", date=tournament.start_date))
     assert [m.pk for m, _ in page.context["unplaced"]] == [mover.pk]
     assert (
-        not client_for("soccer.scorekeeper")
+        not schedule_viewer_for(tournament)
         .get(cal(tournament, view="day", date=tournament.start_date))
         .context["unplaced"]
     )

@@ -39,7 +39,7 @@ def test_league_contact_kind_survives_without_named_people():
     source, target = TournamentFactory(), TournamentFactory()
     league = LeagueFactory(tournament=source)
     person = UserFactory()
-    give_permission(person, source, "soccer.scorekeeper")
+    give_permission(person, source, "soccer.inspector")
     rule = audience.from_values(
         [f"l:teams:{league.pk}", "c:soccer:mentor", f"u:{person.pk}"], source
     )
@@ -80,7 +80,7 @@ def test_explicit_team_events_and_people_only_events_are_not_copied():
     source, target = TournamentFactory(), TournamentFactory()
     team = TeamFactory(league=LeagueFactory(tournament=source))
     person = UserFactory()
-    give_permission(person, source, "soccer.scorekeeper")
+    give_permission(person, source, "soccer.inspector")
     make(source, audience.from_values([f"t:{team.pk}"], source), "Team-specific", "ceremony")
     make(source, audience.from_values([f"u:{person.pk}"], source), "Named person", "ceremony")
     report = copy_setup(source, target)

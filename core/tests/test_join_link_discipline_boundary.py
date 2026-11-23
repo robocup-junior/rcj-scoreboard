@@ -102,8 +102,8 @@ def test_following_rendered_join_form_preserves_discipline_through_approval(
     # A soccer joiner offers to referee. An approver gives the referee role on top of the
     # link's; an auto-approve link without it leaves the offer waiting (Ruling AT).
     made_referee = discipline == "soccer" and not link.approves_at_once
-    referee_key = {"soccer.scorekeeper"} if made_referee else set()
-    assert held_keys(tournament, user) == set(link_keys(link)) | referee_key
+    # The referee role grants no permission set: only the link's own keys are held.
+    assert held_keys(tournament, user) == set(link_keys(link))
     assert Referee.objects.filter(tournament=tournament, person__user=user).exists() == made_referee
     request.refresh_from_db()
     assert request.offers_to_referee == (discipline == "soccer")

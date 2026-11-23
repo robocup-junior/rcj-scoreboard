@@ -220,12 +220,12 @@ class TestEmptyStandingsExplanation:
         assert stage_action_url("entry_list", stage) not in html
         assert stage_action_url("stage_progress", stage, "soccer") not in html
 
-    def test_host_is_pointed_at_teams_and_fixtures(self, client_for, stage):
+    def test_host_is_pointed_at_teams_and_fixtures(self, client_for, schedule_viewer_for, stage):
         html = body(client_for("host"), stage)
         assert stage_action_url("entry_list", stage) in html
-        # Scorekeepers keep scores but cannot edit entries, so the link stays with
-        # league.configure.
-        assert stage_action_url("entry_list", stage) not in body(client_for("scorer"), stage)
+        # A schedule viewer cannot edit entries, so the link stays with league.configure.
+        viewer = schedule_viewer_for(stage.league.tournament)
+        assert stage_action_url("entry_list", stage) not in body(viewer, stage)
 
     def test_unreported_fixtures_link_progress_for_scorers(
         self, client_for, public_tournament, stage

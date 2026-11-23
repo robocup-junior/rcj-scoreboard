@@ -448,14 +448,16 @@ def test_the_calendar_data_tells_the_page_which_tables_can_be_painted(host_clien
 # --- Q6: drafts are for people who can edit the schedule ------------------------------------
 
 
-def test_q6_viewers_see_published_events_only_and_editors_see_drafts(client_for, host_client, w):
+def test_q6_viewers_see_published_events_only_and_editors_see_drafts(
+    client_for, schedule_viewer_for, host_client, w
+):
     event(w.t, name="Staff briefing", hour=15, place="Secret room", published_at=None)
     event(w.t, name="Teams briefing", published_at=timezone.now(), hour=16)
     for role in ("host", "soccer.committee"):
         client = host_client if role == "host" else client_for(role)
         names = {e["name"] for e in data_of(client.get(page(w.t)))["events"]}
         assert {"Staff briefing", "Teams briefing"} <= names, role
-    viewer = client_for("soccer.scorekeeper")  # schedule.view only
+    viewer = schedule_viewer_for(w.t)  # schedule.view only
     response = viewer.get(page(w.t))
     names = {e["name"] for e in data_of(response)["events"]}
     assert "Teams briefing" in names and "Staff briefing" not in names
@@ -473,13 +475,15 @@ def test_q6_viewers_see_published_events_only_and_editors_see_drafts(client_for,
     assert "Staff briefing" not in viewer.get(page(w.t, classic=1)).content.decode()
 
 
-def test_q6_internal_matches_are_for_schedule_editors_in_the_calendar(client_for, host_client, w):
+def test_q6_internal_matches_are_for_schedule_editors_in_the_calendar(
+    client_for, schedule_viewer_for, host_client, w
+):
     w.m1.visibility = "internal"
     w.m1.save(update_fields=["visibility"])
     editor = client_for("soccer.committee")
     for client in (host_client, editor):
         assert w.m1.code in {m["code"] for m in data_of(client.get(page(w.t)))["matches"]}
-    viewer = client_for("soccer.scorekeeper")  # schedule.view only
+    viewer = schedule_viewer_for(w.t)  # schedule.view only
     response = viewer.get(page(w.t))
     assert {m["code"] for m in data_of(response)["matches"]} == {w.m2.code}
     assert w.m1.code not in response.content.decode()
@@ -495,7 +499,7 @@ def test_q6_internal_matches_are_for_schedule_editors_in_the_calendar(client_for
 
 
 def test_q6_internal_matches_are_hidden_from_viewers_on_the_fixtures_pages(
-    client_for, host_client, w, stage
+    client_for, schedule_viewer_for, host_client, w, stage
 ):
     w.m1.visibility = "internal"
     w.m1.save(update_fields=["visibility"])
@@ -505,7 +509,7 @@ def test_q6_internal_matches_are_hidden_from_viewers_on_the_fixtures_pages(
     )
     assert w.m1.code in host_client.get(url).content.decode()
     assert w.m1.code in client_for("soccer.committee").get(url).content.decode()
-    assert w.m1.code not in client_for("soccer.scorekeeper").get(url).content.decode()
+    assert w.m1.code not in schedule_viewer_for(w.t).get(url).content.decode()
 
 
 # --- bands (P-C4): an event is drawn across the tables of its scope ---------------------------

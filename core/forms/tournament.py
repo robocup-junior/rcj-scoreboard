@@ -123,9 +123,9 @@ _SETTINGS_FIELDS = [
 SETUP_OPTION_NAMES = ("is_public", "default_roles_for_self_added")
 
 
-#: The built-in roles a tournament may give by default: never a committee role nor the referee
-#: role, which are only ever given by hand.
-_DEFAULTABLE = [key for key, role in ROLES.items() if role.may_be_default]
+#: The built-in roles a tournament may give by default: never a committee role (the referee
+#: role has no permission set, so it is not among them either); those are only given by hand.
+_DEFAULTABLE = [key for key, role in ROLES.items() if not role.committee]
 
 
 def _default_role_choices(names: dict[str, str]) -> list:
@@ -238,9 +238,14 @@ class TournamentSettingsForm(forms.ModelForm):
     def _save_m2m(self):
         # ModelForm runs this after the tournament is saved, with ``commit`` or by save_m2m().
         super()._save_m2m()
-        # The checklist shows the permission roles; a default role without one stays.
+        # The checklist shows the permission roles; a default custom role stays (the referee
+        # role is never a default).
         tournament, chosen = self.instance, set(self.cleaned_data["default_roles"])
-        kept = [role for role in tournament.default_roles.all() if not role.permission]
+        kept = [
+            role
+            for role in tournament.default_roles.all()
+            if not role.permission and not role.is_referee
+        ]
         tournament.default_roles.set(
             [*kept, *(permission_role(tournament, key) for key in ROLES if key in chosen)]
         )

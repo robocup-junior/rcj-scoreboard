@@ -62,6 +62,8 @@ from core.models import (
 from core.models_people import in_discipline
 from core.nav import NextUrlMixin, append_next, safe_next_url
 from core.people import (
+    REFEREE_ROLE,
+    REFEREE_SUMMARY,
     assign_roles,
     assigned_tokens,
     builtin_role_names,
@@ -80,7 +82,7 @@ from core.people import (
     sport_options,
     without_roles,
 )
-from core.roles import CAP_LABELS, REVIEWER_ROLES, ROLES, SPORTS_ORDERED, Cap
+from core.roles import CAP_LABELS, REVIEWER_ROLES, ROLES, SPORTS_ORDERED, Cap, Sport
 from core.saved_filters import (
     FilterSpec,
     clean_text,
@@ -1297,18 +1299,33 @@ class RolesView(_PeopleManagerMixin, TemplateView):
         ctx = super().get_context_data(**kwargs)
         # Leagues come from the tournament itself; this page only owns roles.
         ctx["leagues"] = self.tournament.leagues.all()
-        # Each built-in role with the tournament's row carrying it, which organizers may rename.
+        # Each built-in role with the tournament's row carrying it, which organizers may rename;
+        # the referee role last: a built-in role that carries no permission set.
         stored = {
             role.permission: role
             for role in self.tournament.roles.filter(permission__in=list(ROLES))
         }
+        referee = self.tournament.roles.filter(is_referee=True, league=None).first()
         ctx["builtin_roles"] = [
-            {"preset": preset, "role": stored.get(key)} for key, preset in ROLES.items()
+            {
+                "name": stored[key].name if key in stored else preset.display_label,
+                "sport": preset.sport.label,
+                "summary": preset.summary,
+                "role": stored.get(key),
+            }
+            for key, preset in ROLES.items()
+        ] + [
+            {
+                "name": referee.name if referee else REFEREE_ROLE,
+                "sport": Sport.SOCCER.label,
+                "summary": REFEREE_SUMMARY,
+                "role": referee,
+            }
         ]
-        # Roles carrying a permission are the built-in roles above, not custom ones.
-        ctx["volunteer_roles"] = self.tournament.roles.filter(permission="").select_related(
-            "league"
-        )
+        # Roles carrying a permission, and the referee role, are the built-in roles above.
+        ctx["volunteer_roles"] = self.tournament.roles.filter(
+            permission="", is_referee=False
+        ).select_related("league")
         names = role_names(self.tournament)
         role_groups = [
             {

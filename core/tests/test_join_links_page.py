@@ -7,7 +7,8 @@ import pytest
 from django.urls import reverse
 
 from core.models import JoinLink, Tournament
-from core.models_people import Person
+from core.models_people import Person, Role
+from core.people import referee_role
 from core.tests.factories import LeagueFactory, UserFactory, make_applicant
 from core.views.join import link_role_labels
 from soccer.models import Referee
@@ -123,6 +124,48 @@ class TestListAndEdit:
         )
         assert link_keys(link) == ["soccer.inspector"]
 
+    def test_the_referee_tick_is_stored_on_the_link_and_an_unticked_save_removes_it(
+        self, host_client, tournament
+    ):
+        link = JoinLink.create_for(tournament, label="Helpers")
+        assert not link.gives_referee
+        html = host_client.get(_url("join_link_edit", tournament, pk=link.pk)).content.decode()
+        assert re.search(r'name="roles" value="referee"', html)
+        assert not re.search(r'value="referee"[^>]*checked', html)
+        action = reverse(
+            "tournament:join_link_action", kwargs={"slug": tournament.slug, "pk": link.pk}
+        )
+        form = {"action": "save", "label": "Helpers", "roles_shown": "1"}
+        host_client.post(action, {**form, "roles": ["referee", "soccer.inspector"]})
+        link = tournament.join_links.get(pk=link.pk)
+        assert link.gives_referee
+        assert referee_role(tournament) in link.roles.all()
+        assert link_keys(link) == ["soccer.inspector", ""]
+        html = host_client.get(_url("join_link_edit", tournament, pk=link.pk)).content.decode()
+        assert re.search(r'value="referee"[^>]*checked', html)
+        host_client.post(action, {**form, "roles": ["soccer.inspector"]})
+        link = tournament.join_links.get(pk=link.pk)
+        assert not link.gives_referee
+        assert link_keys(link) == ["soccer.inspector"]
+
+    def test_a_forged_referee_tick_is_ignored_when_the_poster_may_not_give_it(
+        self, host_client, committee_client, tournament, monkeypatch
+    ):
+        link = JoinLink.create_for(tournament, label="Helpers")
+        action = reverse(
+            "tournament:join_link_action", kwargs={"slug": tournament.slug, "pk": link.pk}
+        )
+        form = {"action": "save", "label": "Helpers", "roles_shown": "1", "roles": ["referee"]}
+        # Someone who cannot edit links at all changes nothing.
+        assert committee_client.post(action, form).status_code == 403
+        assert not tournament.join_links.get(pk=link.pk).gives_referee
+        # Someone who reaches the form but may not give the role: the tick is dropped.
+        monkeypatch.setattr(
+            "core.views.join.assignable_roles", lambda user, tournament: Role.objects.none()
+        )
+        host_client.post(action, form)
+        assert not tournament.join_links.get(pk=link.pk).gives_referee
+
     def test_delete_removes_the_link_and_a_default_link_stays_gone(self, host_client, tournament):
         LeagueFactory(tournament=tournament, league_type="soccer")
         host_client.get(_url("join_links", tournament))
@@ -169,9 +212,7 @@ class TestAutoApproveReferee:
         self, client, joiner, tournament
     ):
         league = LeagueFactory(tournament=tournament, league_type="soccer")
-        link = JoinLink.create_for(
-            tournament, auto_approve=True, roles=roles(tournament, "soccer.scorekeeper")
-        )
+        link = JoinLink.create_for(tournament, auto_approve=True, roles=[referee_role(tournament)])
         self._join(client, link, leagues=[league.pk])
         person = tournament.people.get(user=joiner)
         assert person.status == Person.Status.APPROVED
@@ -319,7 +360,7 @@ class TestSlotManagerWaiting:
     def test_a_referee_link_walk_in_referees_every_soccer_league(self, client, tournament):
         soccer = LeagueFactory(tournament=tournament, league_type="soccer")
         _slot_manager(tournament)
-        link = JoinLink.create_for(tournament, roles=roles(tournament, "soccer.scorekeeper"))
+        link = JoinLink.create_for(tournament, roles=[referee_role(tournament)])
         assert link.gives_referee
         user = UserFactory()
         client.force_login(user)

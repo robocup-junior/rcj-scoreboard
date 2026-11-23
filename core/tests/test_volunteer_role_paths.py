@@ -29,7 +29,7 @@ from tests.helpers import give_permission, held_keys, permission_assignments
 pytestmark = pytest.mark.django_db
 
 JUDGE = "rescue.judge"
-SCOREKEEPER = "soccer.scorekeeper"
+SCOREKEEPER = "soccer.inspector"
 FETCH = {"HTTP_X_REQUESTED_WITH": "fetch"}
 REFUSED_JUDGE = "You cannot give or take away Rescue judge"
 
@@ -285,7 +285,7 @@ def test_import_preview_flags_a_role_the_caller_may_not_give(tournament, soccer_
             "first_name": "S",
             "last_name": "S",
             "email": "s@example.test",
-            "assigned_roles": "Scorekeeper",
+            "assigned_roles": "Robot inspector",
         },
     )
 

@@ -73,7 +73,7 @@ def test_judge_holds_no_capability_anywhere(tournament, rl, so):
 
 def test_grant_covers_the_whole_sport_including_later_leagues(tournament, rl, so):
     keeper = UserFactory()
-    give_permission(keeper, tournament, "soccer.scorekeeper")
+    give_permission(keeper, tournament, "soccer.committee")
     later = LeagueFactory(tournament=tournament, abbrev="SX", league_type=League.Type.SOCCER)
 
     assert can(keeper, tournament, Cap.RESULTS_ENTER, league=so)
@@ -83,12 +83,11 @@ def test_grant_covers_the_whole_sport_including_later_leagues(tournament, rl, so
     assert set(leagues_for(keeper, tournament, Cap.RESULTS_ENTER)) == {so, later}
 
 
-def test_former_editor_scores_soccer_but_nothing_more(tournament, rl, so):
-    """Migration core/0026 turned every EDITOR into a Rescue judge plus a Scorekeeper."""
+def test_former_editor_scores_soccer_but_not_rescue(tournament, rl, so):
+    """Migration core/0026 turned every EDITOR into a Rescue judge plus a Scorekeeper (now the results desk: judge + soccer committee)."""
     scorer = make_scorer(tournament)
     assert can(scorer, tournament, Cap.RESULTS_ENTER, league=so)
     assert not can(scorer, tournament, Cap.RESULTS_ENTER, league=rl)
-    assert not can(scorer, tournament, Cap.LEAGUE_CONFIGURE, league=so)
 
 
 def test_host_grants_every_role_including_committee(tournament):
@@ -199,7 +198,7 @@ def _aside(client, tournament):
 
 
 @pytest.mark.parametrize(
-    "role", ["rescue.judge", "rescue.reviewer", "soccer.scorekeeper", "soccer.inspector"]
+    "role", ["rescue.judge", "rescue.reviewer", "soccer.committee", "soccer.inspector"]
 )
 def test_role_holder_sidebar_has_the_visitors_navigation(client, tournament, rl, so, role):
     rescue_stage = StageFactory(league=rl, league_app="rescue", stage_type="line")
@@ -222,10 +221,10 @@ def test_role_holder_sidebar_has_the_visitors_navigation(client, tournament, rl,
         assert url in aside, url
 
 
-def test_scorekeeper_sidebar_adds_enter_results_to_the_visitors_navigation(
+def test_committee_sidebar_adds_enter_results_to_the_visitors_navigation(
     client, tournament, rl, so
 ):
-    keeper = give_permission(UserFactory(), tournament, "soccer.scorekeeper").person.user
+    keeper = give_permission(UserFactory(), tournament, "soccer.committee").person.user
     client.force_login(keeper)
 
     aside = _aside(client, tournament)

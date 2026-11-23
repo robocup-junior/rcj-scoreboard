@@ -9,7 +9,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   emails stay in the entries written before the deletion. Decided 2026-10-29: kept for now,
   to be revisited (see Open).
 - **Team contacts' Discord/WhatsApp data** ([#384](https://github.com/robocup-junior/rcj-scoreboard/issues/384)):
-  - **Who sees it:** organizers, committees, admins and referees. Never public, never in exports.
+  - **Who sees it:** organizers, committees (the Soccer committee runs the results desk) and
+    admins. A referee does not, not even for their own matches (2026-11-22). Never public, never
+    in exports.
   - **Consent:** two flags on the contact. `consent_at` (with `consent_by` and
     `consent_source`) records consent to store the Discord handle and phone at all; a database
     constraint refuses a handle or phone without it. `keep_after_archive` is a separate

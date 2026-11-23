@@ -13,8 +13,10 @@ from core.default_roles import (
     SELF_ADDED,
     default_keys_given_by,
     default_roles_for,
+    default_roles_given_by,
     grant_default_roles,
     roles_for_keys,
+    start_role_list,
 )
 from core.forms.volunteer import VolunteerForm
 from core.models import Person, Role, RoleAssignment, Tournament, TournamentMembership
@@ -29,10 +31,10 @@ from tests.helpers import give_permission, permission_assignments
 pytestmark = pytest.mark.django_db
 
 ALL = set(ROLES)
-DEFAULTS = {key for key, role in ROLES.items() if role.may_be_default}
+DEFAULTS = {key for key, role in ROLES.items() if not role.committee}
 # What a soccer committee may give, and what it gives by default (never the referee role).
-SOCCER_PEER = {"soccer.scorekeeper", "soccer.inspector", "soccer.reviewer"}
-SOCCER_DEFAULTS = SOCCER_PEER - {"soccer.scorekeeper"}
+SOCCER_PEER = {"soccer.inspector", "soccer.reviewer"}
+SOCCER_DEFAULTS = SOCCER_PEER
 
 
 def _url(name, tournament, **kwargs):
@@ -70,10 +72,10 @@ def test_a_tournament_made_by_create_has_its_builtin_roles_and_default_list():
         sorted(ROLES)
     )
     referee = tournament.roles.get(is_referee=True)
-    assert (referee.name, referee.permission) == ("Soccer: Referee", "soccer.scorekeeper")
+    assert (referee.name, referee.permission, referee.league_id) == ("Referee", "", None)
     assert {role.permission for role in tournament.default_roles.all()} == DEFAULTS
     tournament.save()  # only a new row gets them
-    assert tournament.roles.count() == len(ROLES)
+    assert tournament.roles.count() == len(ROLES) + 1
 
 
 def test_a_new_tournament_defaults_to_every_role_but_committees_and_referee(tournament):
@@ -275,7 +277,7 @@ def test_import_keeps_default_role_choices_alongside_a_file_role(
 ):
     preview = host_client.post(
         _url("people_import", tournament),
-        {"csv_file": _upload({**ROWS[0], "assigned_roles": "Scorekeeper"})},
+        {"csv_file": _upload({**ROWS[0], "assigned_roles": "Robot inspector"})},
     )
     assert 'name="default_roles_shown"' in preview.content.decode()
     payload = {"default_roles_shown": "1", "default_roles": selected}
@@ -299,11 +301,11 @@ def test_import_keeps_default_role_choices_alongside_a_file_role(
         assert payload["default_roles"] == selected
         response = post_confirm(host_client, tournament, payload)
     assert response.status_code == 302
-    expected = {"soccer.scorekeeper", *selected}
+    expected = {"soccer.inspector", *selected}
     assert _held(tournament, "judy@example.test") == expected
     assert len(mail.outbox) == 1
     for key, role in ROLES.items():
-        assert (role.label in mail.outbox[0].body) == (key in expected)
+        assert (role.display_label in mail.outbox[0].body) == (key in expected)
 
 
 # -- Add person (Everyone) -----------------------------------------------------------
@@ -415,8 +417,11 @@ def test_referee_form_honours_a_narrowed_default_set(host_client, tournament):
     _narrow(tournament, ["soccer.inspector"])
     UserFactory(email="ref@example.test")
     _referee_post(host_client, tournament, email="ref@example.test")
-    # The referee role comes with the referee, whatever the defaults.
-    assert _held(tournament, "ref@example.test") == {"soccer.inspector", "soccer.scorekeeper"}
+    # The referee role comes with the referee, whatever the defaults, and holds no key.
+    assert _held(tournament, "ref@example.test") == {"soccer.inspector"}
+    assert RoleAssignment.objects.filter(
+        person__user__email="ref@example.test", role__is_referee=True
+    ).exists()
 
 
 # -- referee form with an existing account ---------------------------------------
@@ -434,11 +439,11 @@ def test_referee_form_without_posted_ticks_grants_only_non_committee_defaults(
     page = host_client.get(_url("referee_create", tournament))
     # PR532 offers explicit ticks; never the referee role, which the form gives itself.
     keys = {tick.key for tick in page.context["form"].role_ticks}
-    assert keys == ALL - {"soccer.scorekeeper"}
+    assert keys == ALL
     response = _referee_post(host_client, tournament, email="ref@example.test")
     assert response.status_code == 302
     assert tournament.referees.get().person.user_id == person.pk
-    assert _held(tournament, "ref@example.test") == DEFAULTS | {"soccer.scorekeeper"}
+    assert _held(tournament, "ref@example.test") == DEFAULTS
     assert not TournamentMembership.objects.filter(user=person).exists()
     assert len(mail.outbox) == 1
     assert RoleAssignment.objects.filter(person__user=person).first().granted_by.is_active
@@ -472,7 +477,7 @@ def test_referee_form_with_an_unknown_email_gives_the_roles_to_the_person(host_c
     held = RoleAssignment.objects.filter(person__email="new@example.test").exclude(
         role__permission=""
     )
-    assert set(held.values_list("role__permission", flat=True)) == DEFAULTS | {"soccer.scorekeeper"}
+    assert set(held.values_list("role__permission", flat=True)) == DEFAULTS
     assert mail.outbox[0].to == ["new@example.test"]
 
 
@@ -486,7 +491,7 @@ def test_resaving_a_linked_referee_does_not_regrant(host_client, tournament):
         {"first_name": "Ada", "last_name": "L", "active": "on", "email": "ref@example.test"},
     )
     # Only the referee role, which an active referee always holds: no default comes back.
-    assert _held(tournament, "ref@example.test") == {"soccer.scorekeeper"}
+    assert _held(tournament, "ref@example.test") == set()
 
 
 # -- settings form --------------------------------------------------------------
@@ -590,3 +595,14 @@ def test_the_default_roles_pick_list_names_each_role_as_it_is_called_here(host_c
     labels = {key: name for _, group in choices.choices for key, name in group}
     assert labels["soccer.inspector"] == "Bot desk"
     assert labels["rescue.judge"] == "Rescue judge"
+
+
+def test_the_referee_role_is_no_default_and_not_on_the_start_list(tournament):
+    from core.people import referee_role
+
+    referee = referee_role(tournament)
+    start_role_list(tournament)
+    assert referee not in tournament.default_roles.all()
+    tournament.default_roles.add(referee)  # an older list may still hold it
+    assert referee not in default_roles_for(tournament, self_added=False)
+    assert referee not in default_roles_given_by(tournament, None)

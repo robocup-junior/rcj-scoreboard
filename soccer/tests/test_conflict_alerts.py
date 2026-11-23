@@ -86,7 +86,7 @@ def test_referee_managers_are_hosts_and_roles_that_assign(match):
     committee = UserFactory()
     give_permission(committee, tournament, "soccer.committee")
     scorer = UserFactory()
-    give_permission(scorer, tournament, "soccer.scorekeeper")
+    give_permission(scorer, tournament, "soccer.inspector")
     found = set(referee_managers(tournament))
     assert host in found and committee in found and scorer not in found
 

@@ -58,7 +58,6 @@ def team(league):
         ("anon", False),
         ("viewer", False),
         ("soccer.inspector", False),
-        ("soccer.scorekeeper", True),
         ("soccer.committee", True),
         ("host", True),
         ("superuser", True),
@@ -79,7 +78,7 @@ def test_team_lists_show_school_and_region_only_to_staff(
         assert ("School / region" in body) is sees, (role, url)
 
 
-@pytest.mark.parametrize("role", ["anon", "viewer", "soccer.scorekeeper", "host"])
+@pytest.mark.parametrize("role", ["anon", "viewer", "soccer.committee", "host"])
 def test_team_schedule_page_never_shows_school_or_region(
     client_for, public_tournament, league, team, role
 ):
@@ -107,7 +106,7 @@ def test_public_tournament_pages_do_not_show_the_affiliation(
     [
         ("anon", False),
         ("viewer", False),
-        ("soccer.scorekeeper", False),
+        ("referee", False),
         ("soccer.committee", True),
         ("host", True),
     ],

@@ -77,7 +77,7 @@ def chooser_world(public: bool = True) -> ChooserWorld:
         last_name="Twentyfour",
         email=user.email,
     )
-    give_permission(user, world.tournament, "soccer.scorekeeper")
+    give_permission(user, world.tournament, "soccer.committee")
 
     tid = world.tournament
     models = {

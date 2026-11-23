@@ -22,12 +22,11 @@ def discipline_label(league_type: str) -> str:
 
 def discipline_roles(tournament, league_type: str) -> list[Role]:
     """The tournament's permission roles of a discipline that may be a default (never a
-    committee role nor the referee role, :attr:`core.roles.Role.may_be_default`); none for a
-    discipline without."""
+    committee role); none for a discipline without."""
     return [
         permission_role(tournament, r.key)
         for r in ROLES.values()
-        if r.sport.value == league_type and r.may_be_default
+        if r.sport.value == league_type and not r.committee
     ]
 
 

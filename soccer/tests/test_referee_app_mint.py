@@ -8,7 +8,7 @@ from django.conf import settings
 from django.test import override_settings
 from django.urls import reverse
 
-from soccer.models import Match, MatchCapabilityToken
+from soccer.models import Match, MatchCapabilityToken, Referee
 from soccer.tests.factories import MatchFactory
 from tests.audit_guard import unlogged_writes
 
@@ -134,10 +134,13 @@ def test_minting_a_link_is_audited_without_the_secret(scorer_client, scorer, mat
 
 
 def _linked_referee(match, user):
-    """The referee add-on of ``user``: the scorer holds the referee role, so is a referee."""
-    from soccer.models import Referee
+    """The referee add-on of ``user``, who is given the referee role (the results desk alone is
+    no referee)."""
+    from core.people import give_role, person_for, referee_role
 
-    return Referee.objects.get(tournament=match.stage.league.tournament, person__user=user)
+    tournament = match.stage.league.tournament
+    give_role(person_for(user, tournament), referee_role(tournament))
+    return Referee.objects.get(tournament=tournament, person__user=user)
 
 
 def test_minting_adds_the_opening_referee_to_the_match(scorer_client, scorer, match):

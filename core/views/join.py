@@ -20,7 +20,14 @@ from django_ratelimit.core import is_ratelimited
 
 from core.applications import record_application
 from core.archive import TournamentArchived, lock_tournament
-from core.default_roles import HOST_ADDED, chosen_roles, in_role_order, is_committee, role_ticks
+from core.default_roles import (
+    HOST_ADDED,
+    RoleTick,
+    chosen_roles,
+    in_role_order,
+    is_committee,
+    role_ticks,
+)
 from core.forms.join import VolunteerForm
 from core.join_links import forget_default
 from core.mixins import CapabilityRequiredMixin, archived_response
@@ -33,8 +40,9 @@ from core.models import (
 )
 from core.models_people import Person
 from core.nav import safe_next_url
+from core.people import REFEREE_SUMMARY, assignable_roles, referee_role
 from core.ratelimit import client_ip
-from core.roles import ROLES, Cap
+from core.roles import ROLES, Cap, Sport
 from soccer.models import Referee
 
 MISS_RATE = "20/h"
@@ -382,10 +390,16 @@ class JoinLinkActionView(CapabilityRequiredMixin, View):
         if "active_shown" in request.POST:
             fields["active"] = request.POST.get("active") == "on"
         # A post that carried no tick list (a stale form, a script) leaves the roles as they are.
-        # A link never gives a committee role, so its form offers none.
+        # A link never gives a committee role, so its form offers none. The referee role has no
+        # permission set: it is ticked as ``REFEREE_TICK``, for whoever may give it.
         if "roles_shown" in request.POST or "roles" in request.POST:
-            chosen = chosen_roles(request.POST.getlist("roles"), self.tournament, request.user)
-            fields["roles"] = [role for role in chosen if not is_committee(role)]
+            posted = request.POST.getlist("roles")
+            chosen = chosen_roles(posted, self.tournament, request.user)
+            roles = [role for role in chosen if not is_committee(role)]
+            referee = _giveable_referee_role(self.tournament, request.user)
+            if REFEREE_TICK in posted and referee is not None:
+                roles.append(referee)
+            fields["roles"] = roles
         return fields
 
     def _apply(self, request):
@@ -413,8 +427,10 @@ class JoinLinkActionView(CapabilityRequiredMixin, View):
                     setattr(link, key, value)
                 link.save(update_fields=list(fields))
                 if roles is not None:
-                    # The tick list shows the permission roles; a role without one stays.
-                    link.roles.set([*link.roles.filter(permission=""), *roles])
+                    # The tick list shows the permission roles and the referee role; a custom
+                    # role stays.
+                    kept = link.roles.filter(permission="", is_referee=False)
+                    link.roles.set([*kept, *roles])
                 messages.success(request, f"Join link {link.label!r} saved.")
         elif action == "deactivate" and not link.is_revoked:
             link.deactivate()
@@ -449,10 +465,21 @@ class JoinLinkActionView(CapabilityRequiredMixin, View):
         return self._back(request)
 
 
+#: The value of the join link grid's tick for the referee role.
+REFEREE_TICK = "referee"
+
+
+def _giveable_referee_role(tournament, actor):
+    """The tournament's referee role if ``actor`` may give it, else None."""
+    role = referee_role(tournament)
+    return role if assignable_roles(actor, tournament).filter(pk=role.pk).exists() else None
+
+
 def link_role_groups(tournament, actor, link=None) -> list[tuple[str, list]]:
     """The tick list of a join link form as ``(sport label, [(column label, tick)])`` grid
     groups: the link's roles, or the tournament default, never a committee role (a link never
-    gives one). The sport heads its columns: "Rescue: Robot inspector" is "Robot inspector"."""
+    gives one). The sport heads its columns: "Rescue: Robot inspector" is "Robot inspector".
+    The referee role closes the soccer group (it has no permission set, so no key of its own)."""
     ticked = None if link is None else [role.permission for role in link.roles.all()]
     groups: dict[str, list] = {}
     for tick in role_ticks(tournament, actor, ticked=ticked, added_by=HOST_ADDED):
@@ -460,4 +487,14 @@ def link_role_groups(tournament, actor, link=None) -> list[tuple[str, list]]:
         if not role.committee:
             sport = role.sport.label
             groups.setdefault(sport, []).append((tick.label.removeprefix(f"{sport}: "), tick))
+    referee = _giveable_referee_role(tournament, actor)
+    if referee is not None:
+        tick = RoleTick(
+            key=REFEREE_TICK,
+            label=referee.name,
+            summary=REFEREE_SUMMARY,
+            checked=link is not None and any(r.is_referee for r in link.roles.all()),
+            disabled=False,
+        )
+        groups.setdefault(Sport.SOCCER.label, []).append((referee.name, tick))
     return list(groups.items())

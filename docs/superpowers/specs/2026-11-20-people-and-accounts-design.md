@@ -108,10 +108,19 @@ person by e-mail first, then by normalised name as today. Both keep their previe
 
 **Role** (replaces `VolunteerRole`): per tournament, what someone does on site ("Maze judge",
 "Registration desk", "Soccer referee"). Optional sport and optional league; optionally carries
-one permission set key from `core/roles.py` (`soccer.scorekeeper`, `rescue.committee`, ...); a
+one permission set key from `core/roles.py` (`soccer.committee`, `rescue.inspector`, ...); a
 soccer role may be marked "referee". The permission sets stay fixed in code, guarded by
 capabilities, as decided on 2026-10-20. *(Call: sport on the role, so committee approval can
 follow it; a role with neither sport nor league is decided by organizers only.)*
+
+**The referee role carries no permission set** (user, 2026-11-22): it is the built-in soccer
+role marked "referee" and nothing else. A referee edits the result of their own assigned
+matches (through the referee add-on, as before this change) and sees nothing more: results entry
+for every match and the teams' contact details (Discord, phone) belong to the **Soccer
+committee**, which holds them with its other soccer capabilities. There is no separate results
+desk or scorekeeper role. Because it has no permission set, giving the referee role needs no
+e-mail address and no sign-in account, a Referee wish is pre-ticked on approval without
+granting anything beyond refereeing, and it is never a default role.
 
 Only organizers create roles, edit them, or set and change a role's permission set (changing it
 re-permissions everyone holding it). Assigning stays gated by the permission set, as

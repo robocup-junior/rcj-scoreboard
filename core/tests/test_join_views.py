@@ -15,6 +15,7 @@ from django.urls import reverse
 from core.forms.join import VolunteerForm
 from core.models import JoinLink, PendingToast, TournamentMembership
 from core.models_people import Person
+from core.people import referee_role
 from core.tests.factories import (
     LeagueFactory,
     RoleFactory,
@@ -62,9 +63,7 @@ def _switch_off(tournament):
 def code(tournament):
     """An auto-approve link for the (private) ``tournament``: the old join code. It needs a role:
     a link without roles always waits for approval."""
-    link = JoinLink.create_for(
-        tournament, auto_approve=True, roles=roles(tournament, "soccer.scorekeeper")
-    )
+    link = JoinLink.create_for(tournament, auto_approve=True, roles=[referee_role(tournament)])
     return link.code
 
 
@@ -166,7 +165,7 @@ class TestJoinPage:
         TournamentMembershipFactory(
             tournament=tournament, role="host", user=UserFactory(is_active=False)
         )
-        give_permission(UserFactory(), tournament, "soccer.scorekeeper")
+        give_permission(UserFactory(), tournament, "soccer.inspector")
         response = client.post(
             _join_url(code), {"first_name": "Grace", "last_name": "Hopper", "leagues": [ir.pk]}
         )
@@ -374,7 +373,7 @@ class TestJoinLinkActions:
             {
                 "action": "create",
                 "label": "Referees",
-                "roles": ["soccer.scorekeeper"],
+                "roles": ["referee"],
                 "roles_shown": "1",
             },
         )
@@ -383,7 +382,11 @@ class TestJoinLinkActions:
         )
         client.post(url, {"action": "create", "label": "Helpers Saturday"})
         referees, helpers = tournament.join_links.order_by("id")
-        assert (referees.label, link_keys(referees)) == ("Referees", ["soccer.scorekeeper"])
+        assert (referees.label, list(referees.roles.all())) == (
+            "Referees",
+            [referee_role(tournament)],
+        )
+        assert referees.gives_referee and not helpers.gives_referee
         assert (helpers.label, link_keys(helpers)) == ("Helpers Saturday", [])
         assert not referees.auto_approve and not helpers.auto_approve  # off by default
         assert referees.code != helpers.code
@@ -396,9 +399,9 @@ class TestJoinLinkActions:
     def test_host_is_never_a_preset_role_and_crafted_keys_are_dropped(self, client_for, tournament):
         client_for("host").post(
             self._create(tournament),
-            {"action": "create", "label": "X", "roles": ["host", "nonsense", "soccer.scorekeeper"]},
+            {"action": "create", "label": "X", "roles": ["host", "nonsense", "referee"]},
         )
-        assert link_keys(tournament.join_links.get()) == ["soccer.scorekeeper"]
+        assert list(tournament.join_links.get().roles.all()) == [referee_role(tournament)]
 
     def test_auto_approve_is_only_set_when_ticked(self, client_for, tournament):
         client_for("host").post(
@@ -410,20 +413,20 @@ class TestJoinLinkActions:
         link = JoinLink.create_for(tournament, label="Old", auto_approve=True)
         client_for("host").post(
             self._url(tournament, link),
-            {"action": "save", "label": "New", "roles": ["soccer.scorekeeper"]},
+            {"action": "save", "label": "New", "roles": ["referee"]},
         )
         link.refresh_from_db()
-        assert (link.label, link_keys(link), link.auto_approve) == (
+        assert (link.label, list(link.roles.all()), link.auto_approve) == (
             "New",
-            ["soccer.scorekeeper"],
+            [referee_role(tournament)],
             False,
         )
 
     def test_save_without_a_tick_list_keeps_the_preset_roles(self, client_for, tournament):
-        link = JoinLink.create_for(tournament, roles=roles(tournament, "soccer.scorekeeper"))
+        link = JoinLink.create_for(tournament, roles=[referee_role(tournament)])
         client_for("host").post(self._url(tournament, link), {"action": "save", "label": "New"})
         link.refresh_from_db()
-        assert (link.label, link_keys(link)) == ("New", ["soccer.scorekeeper"])
+        assert (link.label, list(link.roles.all())) == ("New", [referee_role(tournament)])
 
     def test_disable_enable(self, client_for, tournament):
         client = client_for("host")
@@ -443,9 +446,7 @@ class TestJoinLinkActions:
         self, client_for, tournament
     ):
         host = client_for("host")
-        link = JoinLink.create_for(
-            tournament, roles=roles(tournament, "soccer.scorekeeper"), auto_approve=True
-        )
+        link = JoinLink.create_for(tournament, roles=[referee_role(tournament)], auto_approve=True)
         url, first = self._url(tournament, link), link.code
         host.post(url, {"action": "rotate"})
         link.refresh_from_db()
@@ -553,7 +554,7 @@ class TestJoinThroughALink:
             ),
             {"decision": "approve"},
         )
-        assert held_keys(tournament, joiner) == {"soccer.inspector", "soccer.scorekeeper"}
+        assert held_keys(tournament, joiner) == {"soccer.inspector"}
         assert Referee.objects.filter(tournament=tournament, person__user=joiner).exists()
 
     def test_an_approving_volunteer_cannot_give_more_than_they_hold(
@@ -565,7 +566,7 @@ class TestJoinThroughALink:
         from tests.helpers import make_caller
 
         link = tournament.join_links.get()
-        link.roles.set(roles(tournament, "soccer.scorekeeper", "rescue.judge"))
+        link.roles.set([*roles(tournament, "rescue.judge"), referee_role(tournament)])
         joiner = UserFactory()
         req = make_applicant(
             tournament=tournament, user=joiner, first_name="G", last_name="H", join_link=link
@@ -581,7 +582,7 @@ class TestJoinThroughALink:
         )
         req.refresh_from_db()
         assert req.status == Person.Status.APPROVED
-        assert not held_keys(tournament, joiner) & {"soccer.scorekeeper", "rescue.judge"}
+        assert not held_keys(tournament, joiner) & {"rescue.judge"}
 
     def test_a_disabled_link_is_invalid(self, client, joiner, tournament, request_code):
         _switch_off(tournament)
@@ -598,17 +599,15 @@ class TestTheLinkOpensTheVolunteerForm:
     def test_a_link_that_approves_at_once_names_its_roles_and_asks_no_wishes(
         self, client, joiner, tournament
     ):
-        link = JoinLink.create_for(
-            tournament, auto_approve=True, roles=roles(tournament, "soccer.scorekeeper")
-        )
+        link = JoinLink.create_for(tournament, auto_approve=True, roles=[referee_role(tournament)])
         response = client.get(_join_url(link.code))
         form = response.context["form"]
         assert isinstance(form, VolunteerForm)
         assert "wish_roles" not in form.fields
         html = response.content.decode()
         assert 'name="days_available"' in html and 'name="tshirt_size"' in html
-        [role] = roles(tournament, "soccer.scorekeeper")
-        assert f"<strong>{role.label}</strong>" in html
+        role = referee_role(tournament)
+        assert f"<strong>{role.name}</strong>" in html
         assert "wishes of your own" not in html
 
     def test_a_waiting_link_asks_for_optional_wishes(
@@ -644,13 +643,13 @@ class TestAutoApproveLink:
             tournament,
             label="Trusted",
             auto_approve=True,
-            roles=roles(tournament, "soccer.scorekeeper"),
+            roles=[referee_role(tournament)],
             created_by=host,
         )
         response = client.post(_join_url(link.code), {"first_name": "Grace", "last_name": "Hopper"})
         assert response["Location"] == _my_matches(tournament)
         assert Referee.objects.filter(tournament=tournament, person__user=joiner).exists()
-        assert held_keys(tournament, joiner) == {"soccer.scorekeeper"}
+        assert held_keys(tournament, joiner) == set()
         req = Person.objects.get(user=joiner)
         assert req.status == Person.Status.APPROVED and req.join_link == link
 
@@ -660,9 +659,7 @@ class TestAutoApproveLink:
         roleless_html = client.get(_join_url(roleless_link.code)).content.decode()
         assert "Send request" in roleless_html  # no preset roles means approval is still required
         assert "Join as referee" not in roleless_html
-        link = JoinLink.create_for(
-            tournament, auto_approve=True, roles=roles(tournament, "soccer.scorekeeper")
-        )
+        link = JoinLink.create_for(tournament, auto_approve=True, roles=[referee_role(tournament)])
         assert "Join as referee" in client.get(_join_url(link.code)).content.decode()
 
 
@@ -847,10 +844,11 @@ def test_an_auto_approve_link_never_grants_a_committee_role(client, joiner, tour
     link = JoinLink.create_for(
         tournament,
         auto_approve=True,
-        roles=roles(tournament, "soccer.scorekeeper", "soccer.committee"),
+        roles=[referee_role(tournament), *roles(tournament, "soccer.committee")],
     )
     client.post(_join_url(link.code), {"first_name": "Grace", "last_name": "Hopper"})
-    assert held_keys(tournament, joiner) == {"soccer.scorekeeper"}
+    assert held_keys(tournament, joiner) == set()
+    assert Referee.objects.filter(tournament=tournament, person__user=joiner).exists()
 
 
 def test_an_auto_approve_link_names_no_committee_role(client, joiner, tournament, rf):

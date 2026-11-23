@@ -12,7 +12,7 @@ from playwright.sync_api import expect
 from core.join_links import ensure_default_join_links
 from core.models import JoinLink, Role
 from core.models_people import Person
-from core.people import permission_role
+from core.people import permission_role, referee_role
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
@@ -63,7 +63,7 @@ def test_apply_with_ranked_roles_and_languages_then_the_approved_role_shows_in_t
     tournament = smoke.tournament
     _open_for_applications(tournament)
     RoleFactory(tournament=tournament, league=None, name="Runner")
-    referee = permission_role(tournament, "soccer.scorekeeper")
+    referee = referee_role(tournament)
     applicant = UserFactory()
     home = _url("dashboard", tournament)
 

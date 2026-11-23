@@ -400,7 +400,7 @@ def test_a_created_tournament_has_the_builtin_roles_and_the_ticked_defaults(clie
     permission_roles = created.roles.exclude(permission="")
     assert sorted(permission_roles.values_list("permission", flat=True)) == sorted(ROLES)
     assert list(created.roles.filter(is_referee=True).values_list("name", "permission")) == [
-        ("Soccer: Referee", "soccer.scorekeeper")
+        ("Referee", "")
     ]
     assert set(created.default_roles.values_list("permission", flat=True)) == {
         "rescue.judge",
@@ -451,7 +451,7 @@ def test_a_renamed_builtin_role_is_not_copied_twice(client, source):
     client.post(reverse("core:tournament_create"), _payload(source.region, copy_from="last-year"))
     created = Tournament.objects.get(slug="this-year")
     referee = created.roles.get(is_referee=True)
-    assert (referee.name, referee.permission) == ("Soccer: Referee", "soccer.scorekeeper")
+    assert (referee.name, referee.permission) == ("Referee", "")
     assert created.roles.exclude(permission="").count() == len(ROLES)
     assert not created.roles.filter(name__in=["Soccer referee", "Bot desk"]).exists()
 

@@ -20,7 +20,7 @@ from core.people import (
     set_status,
     unassign_role,
 )
-from core.roles import ROLES, Cap, Sport
+from core.roles import ROLES, Sport
 from core.scopes import staff_snapshot
 from core.tests.factories import (
     LeagueFactory,
@@ -95,19 +95,20 @@ def test_committee_can_assign_the_referee_role_in_own_sport(tournament, soccer_c
     assert person.referee.active
 
 
-def test_one_built_in_referee_role_carries_the_results_desk(tournament):
+def test_the_referee_role_is_a_plain_role_without_permission(tournament):
     referee = Role.objects.get(tournament=tournament, is_referee=True)
 
-    assert referee == referee_role(tournament) == permission_role(tournament, "soccer.scorekeeper")
-    assert ensure_builtin_roles(tournament)["soccer.scorekeeper"] == referee
-    assert (referee.name, referee.sport, referee.league) == ("Soccer: Referee", "soccer", None)
+    assert referee == referee_role(tournament)
+    assert ensure_builtin_roles(tournament)["Referee"] == referee
+    assert (referee.name, referee.sport, referee.league) == ("Referee", "soccer", None)
+    assert referee.permission == ""
     # Never a default role: a decider gives it by hand.
     assert referee not in tournament.default_roles.all()
     tournament.default_roles.add(referee)
     assert referee not in default_roles_for(tournament, self_added=False)
 
 
-def test_giving_the_referee_role_makes_a_referee_who_enters_results(tournament, soccer_chair):
+def test_giving_the_referee_role_makes_a_referee_without_capabilities(tournament, soccer_chair):
     league = LeagueFactory(tournament=tournament, league_type=League.Type.SOCCER)
     user = UserFactory()
     person = PersonFactory(tournament=tournament, user=user, status=Person.Status.APPLIED)
@@ -115,10 +116,10 @@ def test_giving_the_referee_role_makes_a_referee_who_enters_results(tournament, 
     assign_role(person, referee_role(tournament), by=soccer_chair)
 
     person.refresh_from_db()
-    assert person.status == Person.Status.APPROVED
+    assert person.status == Person.Status.APPLIED  # no permission set: no approval
     assert person.referee.active
     assert list(person.referee.league_eligibilities.values_list("league", flat=True)) == [league.pk]
-    assert Cap.RESULTS_ENTER in staff_snapshot(user, tournament).caps(None, Sport.SOCCER)
+    assert not staff_snapshot(user, tournament).caps(None, Sport.SOCCER)
 
 
 def test_committee_assigns_own_sport_and_general_roles_without_permission(tournament, soccer_chair):
@@ -320,7 +321,7 @@ def test_a_new_general_role_may_have_a_sport(tournament):
     assert (role.league, role.sport) == (None, "soccer")
 
 
-@pytest.mark.parametrize("name", ["Scorekeeper", "Soccer: Robot inspector", "referee"])
+@pytest.mark.parametrize("name", ["Soccer: Robot inspector", "referee"])
 def test_a_role_may_not_take_a_built_in_roles_label(tournament, name):
     role = RoleFactory(tournament=tournament, name="Helper")
 
@@ -342,7 +343,7 @@ def test_a_role_may_not_take_a_renamed_built_in_roles_name(tournament):
 
 def test_the_referee_role_is_renamed_but_never_moved_or_deleted(client, tournament, host):
     referee = _referee_role(tournament)
-    assert referee.name == "Soccer: Referee"
+    assert referee.name == "Referee"
     client.force_login(host)
     kwargs = {"slug": tournament.slug, "pk": referee.pk}
 

@@ -386,7 +386,7 @@ def client_as(client_for, tournament):
 # Same gate as the referee roster: ``referees.manage`` in soccer.
 _IMPORT_ACCESS = {
     "anon": 404,
-    "scorer": 403,
+    "referee": 403,
     "rescue.committee": 403,
     "soccer.committee": 200,
     "host": 200,
@@ -399,7 +399,7 @@ def test_needs_referees_manage(client_as, tournament):
         client_as,
         _url("referee_import_confirm", tournament),
         method="post",
-        scorer=403,
+        referee=403,
         **{"rescue.committee": 403},
     )
 
@@ -421,7 +421,7 @@ def test_list_shows_import_button_to_referee_managers_only(client_as, tournament
     url = _url("referee_list", tournament)
     for role in ("host", "soccer.committee"):
         assert b"Import CSV" in client_as(role).get(url).content, role
-    for role in ("scorer", "rescue.committee"):
+    for role in ("referee", "rescue.committee"):
         assert b"Import CSV" not in client_as(role).get(url).content, role
 
 
@@ -517,7 +517,7 @@ def test_unchanged_referees_need_no_tick(host_client, tournament, league):
     assert [(e.content_type.model, e.object_repr) for e in _logged_since(before)] == [
         ("referee", "Roth, Tim"),
         # Set inactive, Tim loses the referee role (Ruling AU).
-        ("roleassignment", "Roth, Tim -> Soccer: Referee"),
+        ("roleassignment", "Roth, Tim -> Referee"),
     ]
 
 
@@ -885,7 +885,6 @@ _MORE_IMPORT_ACCESS = {
     "foreign_admin": 403,
     "superuser": 200,
     "inactive_host": 404,
-    "soccer.scorekeeper": 403,
     "soccer.inspector": 403,
     "rescue.judge": 403,
     "referee": 403,
@@ -901,7 +900,7 @@ def test_confirm_by_a_caller_without_referees_manage_writes_nothing(
     client_as, host_client, tournament, league
 ):
     _upload(host_client, tournament, "Mia,Schulz,yes,,IR,,")
-    for role in ("viewer", "foreign_admin", "soccer.scorekeeper", "referee"):
+    for role in ("viewer", "foreign_admin", "soccer.inspector", "referee"):
         client = client_as(role)
         response = client.post(_url("referee_import_confirm", tournament), {"preview_id": "x"})
         assert response.status_code == 403, role

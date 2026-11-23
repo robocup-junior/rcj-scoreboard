@@ -326,10 +326,16 @@ def test_conflict_writes_need_referee_management(client_for, tour, referee, conf
         kwargs["cid"] = conflict.pk
     url = _url(name, tour, **kwargs)
     assert_access(
-        client_for, url, anon="login", viewer=403, scorer=403, host=200, **{"soccer.committee": 200}
+        client_for,
+        url,
+        anon="login",
+        viewer=403,
+        referee=403,
+        host=200,
+        **{"soccer.committee": 200},
     )
     assert_access(
-        client_for, url, method="post", data={"teams": []}, scorer=403, **{"soccer.inspector": 403}
+        client_for, url, method="post", data={"teams": []}, referee=403, **{"soccer.inspector": 403}
     )
     assert RefereeTeamConflict.objects.filter(pk=conflict.pk).exists()
 
@@ -340,7 +346,7 @@ def test_reason_edit_is_host_only(client_for, tour, referee, conflict):
         client_for,
         url,
         anon="login",
-        scorer=403,
+        referee=403,
         host=200,
         region_admin=200,
         **{"soccer.committee": 403},
@@ -371,7 +377,7 @@ def test_detail_page_shows_the_reason_to_hosts_only(client_for, tour, referee, c
     assert 'name="reason"' not in committee_page
     assert "/reason/" not in committee_page
 
-    for role in ("anon", "viewer", "scorer"):
+    for role in ("anon", "viewer", "referee"):
         page = client_for(role).get(url).content.decode()
         assert "Conflicts of interest" not in page
         assert SECRET not in page

@@ -35,7 +35,6 @@ from core.people import (
     refused_message,
     role_names,
 )
-from core.roles import REFEREE_KEY
 
 # Documented order for the header row shown on the upload page.
 COLUMN_ORDER = (
@@ -380,8 +379,6 @@ def _check_staff_account(row: ParsedRow, catalog: _Catalog) -> None:
         problem = refused_message(catalog.role_names[key] for key in refused)
     elif not email:
         problem = "Staff roles are given to a sign-in account, which needs an email address."
-        if REFEREE_KEY in staff_keys:
-            problem += " Import referees without one through the referee import (Referees page)."
     else:
         problem = catalog.staff_account_problem(email, staff_keys)
     if problem:

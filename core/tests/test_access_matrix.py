@@ -911,15 +911,14 @@ CALLERS = {
         Caller("inactive_superuser", anonymous=True),
         Caller("viewer"),
         Caller("foreign_admin", any_region_admin=True),
-        # The referee role (soccer.scorekeeper) makes its holder a referee of the tournament.
-        Caller("scorer", roles=("rescue.judge", "soccer.scorekeeper"), referee_linked=True),
+        # The results desk: judge + committee (no referee role).
+        Caller("scorer", roles=("rescue.judge", "soccer.committee")),
         *(
             Caller(
                 key,
                 roles=(key,),
                 reviewer_rows=key == REVIEWER_ROLES[Sport.RESCUE],  # a grant mirrors its rows
                 soccer_reviewer_rows=key == "soccer.reviewer",
-                referee_linked=ROLES[key].referee,
             )
             for key in ROLES
         ),

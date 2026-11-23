@@ -17,7 +17,7 @@ from tests.helpers import give_permission
 pytestmark = pytest.mark.django_db
 
 
-def _holder(tournament, *, status="approved", permission="soccer.scorekeeper"):
+def _holder(tournament, *, status="approved", permission="soccer.committee"):
     user = UserFactory()
     person = PersonFactory(tournament=tournament, user=user, email=user.email, status=status)
     role = RoleFactory(tournament=tournament, sport="soccer", name="Scorer", permission=permission)
@@ -34,7 +34,7 @@ def test_assigned_role_with_permission_gives_its_caps():
 def test_give_permission_gives_its_caps():
     tournament = TournamentFactory()
     user = UserFactory()
-    give_permission(user, tournament, "soccer.scorekeeper")
+    give_permission(user, tournament, "soccer.committee")
     assert Cap.RESULTS_ENTER in staff_snapshot(user, tournament).caps(sport="soccer")
 
 
@@ -70,7 +70,7 @@ def test_giving_a_permission_approves_an_applied_or_declined_person(status):
     tournament, by = TournamentFactory(), UserFactory()
     user = UserFactory()
     person = PersonFactory(tournament=tournament, user=user, email=user.email, status=status)
-    give_permission(user, tournament, "soccer.scorekeeper", by=by)
+    give_permission(user, tournament, "soccer.committee", by=by)
     person.refresh_from_db()
     assert (person.status, person.decided_by) == ("approved", by)
     assert Cap.RESULTS_ENTER in staff_snapshot(user, tournament).caps(sport="soccer")

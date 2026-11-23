@@ -82,12 +82,12 @@ def roles(tournament, *keys) -> list:
 
 
 def make_scorer(tournament, user=None):
-    """What a former EDITOR became (migration ``core/0026``): a sport-wide Rescue judge
-    plus a sport-wide soccer Scorekeeper. Returns the user."""
+    """The results desk: a sport-wide Rescue judge plus the Soccer committee, which holds results
+    entry for every match (a referee does not). Returns the user."""
     from core.tests.factories import UserFactory
 
     user = user or UserFactory()
-    for role in ("rescue.judge", "soccer.scorekeeper"):
+    for role in ("rescue.judge", "soccer.committee"):
         give_permission(user, tournament, role)
     return user
 
@@ -170,7 +170,7 @@ CALLER_KINDS = (
     "anon",
     "none",
     "viewer",  # authenticated, no membership anywhere
-    "scorer",  # sport-wide Rescue judge + Scorekeeper: what an EDITOR became
+    "scorer",  # the results desk: sport-wide Rescue judge + Soccer committee
     "host",
     "inactive_host",
     "region_admin",

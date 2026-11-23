@@ -45,8 +45,15 @@ def test_only_this_tournaments_custom_roles_are_offered_and_accepted(tournament,
     foreign = RoleFactory(league=None, name="Foreign")
     choices = VolunteerForm(tournament=tournament).fields["assigned_roles"].choices
     tokens = [token for _, group in choices for token, _ in group]
-    assert tokens[: len(ROLES)] == list(ROLES), "built-in roles first (the referee role too)"
-    assert tokens[len(ROLES) :] == [str(vocabulary["maze"].pk), str(vocabulary["timekeeper"].pk)]
+    assert tokens[: len(ROLES)] == list(ROLES), "built-in roles first"
+    from core.people import referee_role
+
+    # The referee role is a general role: its pk, before the tournament's custom roles.
+    assert tokens[len(ROLES) :] == [
+        str(referee_role(tournament).pk),
+        str(vocabulary["maze"].pk),
+        str(vocabulary["timekeeper"].pk),
+    ]
 
     for token in (str(foreign.pk), "rescue.nobody"):
         form = VolunteerForm(_payload(assigned_roles=[token]), tournament=tournament)
@@ -55,23 +62,25 @@ def test_only_this_tournaments_custom_roles_are_offered_and_accepted(tournament,
 
 
 def test_an_email_less_referee_saves_unchanged(tournament):
-    """The referee role an e-mail-less referee holds (referee import) needs no account to keep:
-    only a staff role newly ticked does."""
-    from core.people import referee_by_name
+    """The referee role needs no e-mail (it grants nothing): an e-mail-less referee keeps it,
+    and it may be ticked for an e-mail-less person. Only a staff role newly ticked needs the
+    account."""
+    from core.people import referee_by_name, referee_role
 
     person = referee_by_name(tournament, "Ada", "Lovelace").person
+    token = str(referee_role(tournament).pk)
     form = VolunteerForm(
-        _payload(email="", assigned_roles=["soccer.scorekeeper"]),
+        _payload(email="", assigned_roles=[token]),
         tournament=tournament,
         instance=person,
     )
     assert form.is_valid(), form.errors
     volunteer = _save(form)
-    assert person.assignments.get().role.permission == "soccer.scorekeeper"
+    assert person.assignments.get().role.is_referee
     assert volunteer.user_id is None
     # A staff role newly ticked still needs the account.
     form = VolunteerForm(
-        _payload(email="", assigned_roles=["soccer.scorekeeper", "soccer.inspector"]),
+        _payload(email="", assigned_roles=[token, "soccer.inspector"]),
         tournament=tournament,
         instance=person,
     )
@@ -234,7 +243,7 @@ def test_role_form_offers_the_tournament_leagues_and_allows_a_general_role(tourn
 
 
 @pytest.mark.parametrize(
-    "name", ["Maze Judge", "Scorekeeper"], ids=["duplicate in its league", "built-in name"]
+    "name", ["Maze Judge", "Referee"], ids=["duplicate in its league", "built-in name"]
 )
 def test_role_form_rejects_a_name_that_clashes(tournament, vocabulary, name):
     form = VolunteerRoleForm(

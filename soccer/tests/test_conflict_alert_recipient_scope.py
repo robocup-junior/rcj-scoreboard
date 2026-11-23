@@ -26,7 +26,7 @@ pytestmark = pytest.mark.django_db
         (["rescue.committee"], True, False),
         (["soccer.committee"], True, True),
         (["rescue.committee", "soccer.committee"], True, True),
-        (["soccer.scorekeeper"], True, False),
+        (["soccer.inspector"], True, False),
         (["soccer.committee"], False, False),
     ],
 )

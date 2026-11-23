@@ -5,11 +5,9 @@ import json
 import pytest
 from django.urls import reverse
 
-from core.tests.factories import UserFactory
 from soccer.models import FieldAvailability, Match
 from soccer.tests.scheduling_helpers import at, open_field, scheduled_match, slot_25
 from tests.calendar_tokens import displayed_tokens, with_tokens
-from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -106,13 +104,11 @@ def test_every_status_is_listed(host_client, tournament, stage, tables):
 
 
 def test_matches_of_other_leagues_are_refused_for_a_caller_who_may_not_edit_them(
-    client, tournament, stage, tables
+    client, schedule_viewer_for, tournament, stage, tables
 ):
     broken, spare = tables
     match = on(stage, broken, 10)
-    viewer = UserFactory()
-    give_permission(viewer, tournament, "soccer.scorekeeper")
-    client.force_login(viewer)
+    client = schedule_viewer_for(tournament)
     data = move(client, tournament, matches=[match.pk], target=spare.pk).json()
     assert data["refused"] and "may not change" in data["refused"][0]["messages"][0]
     assert Match.objects.get(pk=match.pk).field == broken

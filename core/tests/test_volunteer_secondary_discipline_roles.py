@@ -8,7 +8,7 @@ from tests.helpers import give_permission, held_keys
 
 pytestmark = pytest.mark.django_db
 
-ROLE = {"soccer": "soccer.scorekeeper", "rescue": "rescue.judge"}
+ROLE = {"soccer": "soccer.inspector", "rescue": "rescue.judge"}
 
 
 def committee(client, tournament, sport):

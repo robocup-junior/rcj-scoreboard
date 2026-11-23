@@ -26,7 +26,7 @@ How to write a Banned cell:
 | league (no type term) | There is no word for the type of a league (soccer, rescue, ...); describe it ("What does this league play?"). | `league type`, `type of league`, `sport type` | RUL-09, T-05 |
 | volunteers | People helping who are not team members. | `helpers`, `helper` | RUL-10, T-06 |
 | role | What someone does on site (Maze judge, Registration desk). | `job`, `jobs` | RUL-11, T-07 |
-| permissions | What someone may change in the system (Soccer: Referee, Soccer committee bundles). | `access level`, `access levels`, `access rights` | RUL-12, T-07 |
+| permissions | What someone may change in the system (Soccer committee, Rescue judge bundles). | `access level`, `access levels`, `access rights` | RUL-12, T-07 |
 | stage | A phase of a league's competition (group stage, knockout stage). A league plays a series of stages. | - | RUL-13, T-09 |
 | published / not published | The visibility state. No extra word. | `not yet public` | RUL-14, T-11 |
 | message | Something sent to people (future channels beyond e-mail): "Messages", "Send a message", "Outgoing messages", "Message templates". Never "mail" for a message; "e-mail" stays for the address and the channel. "Notifications" may stay as an ordinary word. The two automatic kinds are **reminder** and **schedule change e-mail**; the two settings are labelled "Reminders" and "Schedule change e-mails". | `mail`, `mails`, `sent log`, `Mail list`, `Mail kind` | RUL-15, T-12, WD-04, message ruling 2026-11-07 |

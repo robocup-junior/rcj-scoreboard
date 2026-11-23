@@ -82,9 +82,9 @@ def test_mutation_views_are_host_only(client_for, tour, referee, window, name, k
     url = _url(name, tour, **kwargs.get(kind, {}))
     # The edit URL only forwards to the referee's one page (DET-1).
     assert_access(
-        client_for, url, anon="login", scorer=403, host=302 if name == "referee_edit" else 200
+        client_for, url, anon="login", referee=403, host=302 if name == "referee_edit" else 200
     )
-    assert_access(client_for, url, method="post", data=_window_data(tour), scorer=403)
+    assert_access(client_for, url, method="post", data=_window_data(tour), referee=403)
     assert RefereeAvailability.objects.filter(pk=window.pk).exists()
     if name in ("referee_edit", "referee_delete"):
         assert b"Lovelace" in client_for("host").get(url, follow=True).content
@@ -257,7 +257,7 @@ def test_delete_refused_while_assigned_to_a_match(host_client, tour, referee, as
 
 
 @pytest.mark.parametrize(
-    "role, sees", [("anon", False), ("viewer", False), ("scorer", False), ("host", True)]
+    "role, sees", [("anon", False), ("viewer", False), ("referee", False), ("host", True)]
 )
 def test_availability_is_hidden_from_the_public(client_for, tour, referee, window, role, sees):
     client = client_for(role)
@@ -269,7 +269,7 @@ def test_availability_is_hidden_from_the_public(client_for, tour, referee, windo
     assert "Lovelace" in detail and "Lovelace" in listing
 
 
-@pytest.mark.parametrize("role, sees", [("soccer.committee", True), ("soccer.scorekeeper", False)])
+@pytest.mark.parametrize("role, sees", [("soccer.committee", True), ("soccer.inspector", False)])
 def test_availability_follows_the_referee_manage_cap(client, tour, referee, window, role, sees):
     from core.tests.factories import UserFactory
 
@@ -330,7 +330,7 @@ def test_the_one_page_saves_on_post(host_client, tour, referee):
     assert referee.person.first_name == "Renamed"
 
 
-@pytest.mark.parametrize("who", ["anon", "viewer", "scorer"])
+@pytest.mark.parametrize("who", ["anon", "viewer", "referee"])
 def test_without_the_capability_the_page_is_read_only(client_for, tour, referee, who):
     client = client_for(who)
     page = client.get(_url("referee_detail", tour, pk=referee.pk)).content.decode()
@@ -347,8 +347,9 @@ def test_without_the_capability_the_page_is_read_only(client_for, tour, referee,
     assert referee.person.first_name != "X"
 
 
-def test_an_inactive_referee_loses_results_entry_and_gets_it_back(host_client, tour):
-    """Ruling AU: the referee role (results desk) follows Active on the referee form."""
+def test_the_referee_role_gives_no_results_entry_whatever_active_says(host_client, tour):
+    """The referee role has no permission set: the form's Active switch never grants (or takes
+    away) results entry; a referee edits only their assigned matches (can_edit_match)."""
     from core.roles import Cap
     from core.scopes import can
     from core.tests.factories import UserFactory
@@ -358,10 +359,10 @@ def test_an_inactive_referee_loses_results_entry_and_gets_it_back(host_client, t
     data = {"first_name": "Ada", "last_name": "Lovelace", "email": user.email}
     url = _url("referee_detail", tour, pk=referee.pk)
     host_client.post(url, {**data, "active": "on"})
-    assert can(user, tour, Cap.RESULTS_ENTER, sport="soccer")
+    assert not can(user, tour, Cap.RESULTS_ENTER, sport="soccer")
     host_client.post(url, data)
     referee.refresh_from_db()
     assert not referee.active
     assert not can(user, tour, Cap.RESULTS_ENTER, sport="soccer")
     host_client.post(url, {**data, "active": "on"})
-    assert can(user, tour, Cap.RESULTS_ENTER, sport="soccer")
+    assert not can(user, tour, Cap.RESULTS_ENTER, sport="soccer")

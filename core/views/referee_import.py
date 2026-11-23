@@ -55,7 +55,7 @@ from core.referee_import import (
     referee_email,
     windows_from_iso,
 )
-from core.roles import REFEREE_KEY, Cap, Sport
+from core.roles import Cap, Sport
 from soccer.assignments import (
     ImportNeedsConfirmation,
     UnassignNeedsConfirmation,
@@ -192,12 +192,7 @@ def _preview_context(view, display_rows, summary, **extra) -> dict:
     return {
         **view.scope_context(),
         # U007: the roles a row's login email grants once it links (default: all but host).
-        # Never the referee role: every imported active referee gets it anyway.
-        "role_ticks": [
-            tick
-            for tick in role_ticks(view.tournament, view.request.user, ticked=ticked)
-            if tick.key != REFEREE_KEY
-        ],
+        "role_ticks": role_ticks(view.tournament, view.request.user, ticked=ticked),
         "rows": display_rows,
         "summary": summary,
         "has_errors": summary["error"] > 0,
