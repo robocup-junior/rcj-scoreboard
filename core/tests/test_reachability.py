@@ -24,6 +24,7 @@ Three explicit lists, all keyed by route name, are the only ways a route escapes
 
 from __future__ import annotations
 
+import datetime
 import re
 from collections import deque
 from urllib.parse import urlsplit
@@ -667,8 +668,13 @@ def reach_world(public: bool):
     )
     SoccerStageConfigFactory(stage=bracket)
 
+    # Sent two days ago, so it is listed only behind "Show messages from before today" and the
+    # crawl reaches it the same way whatever the time of day (it used to fail past midnight).
     OutboundEmailFactory(
-        tournament=world.tournament, team=world.team[SOCCER], status="sent", sent_at=timezone.now()
+        tournament=world.tournament,
+        team=world.team[SOCCER],
+        status="sent",
+        sent_at=timezone.now() - datetime.timedelta(days=2),
     )
     return world
 
@@ -710,11 +716,17 @@ def _crawl(client, world, sports_by_abbrev):
         if not response.get("Content-Type", "").startswith("text/html"):
             continue
         for href in _LINK.findall(response.content.decode()):
+            # Outgoing messages lists only today's sent mail until "Show messages from
+            # before today" (a query-only ``?earlier=1`` link on the same page) is clicked.
+            # Following it keeps the seeded mail reachable when the crawl runs past midnight.
+            if href.startswith("?") and "earlier=1" in href:
+                href = urlsplit(path).path + href
             parts = urlsplit(href)
             target = parts.path
             # The sport tools of the sidebar open a page through ``?sport=``: that is a
             # different screen (the Cabinet's "All <sport> teams" card), so it is followed.
-            fetch = f"{target}?{parts.query}" if "sport=" in parts.query else target
+            keep_query = "sport=" in parts.query or "earlier=1" in parts.query
+            fetch = f"{target}?{parts.query}" if keep_query else target
             # "Home" is in everyone's sidebar; the tournament pages it lists (an assigned
             # referee's own matches) are two clicks from the dashboard.
             if target == HOME:
