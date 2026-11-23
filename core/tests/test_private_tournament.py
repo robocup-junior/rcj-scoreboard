@@ -43,10 +43,11 @@ def _keep_list_urls(world):
     ]
 
 
-def _member_urls(world):
-    """Read pages for people linked to the tournament: the public gets a 404 even on a public one."""
+def _member_urls(world, sport="soccer"):
+    """Read pages for people linked to the tournament: the public gets a 404 even on a public one.
+    The league page is of ``sport``: another sport's staff are the public on league pages."""
     scope = {"slug": world["slug"]}
-    league = {**scope, "abbrev": world["soccer"].abbrev}
+    league = {**scope, "abbrev": world[sport].abbrev}
     return [
         reverse("tournament:league_list", kwargs=scope),
         reverse("tournament:team_list_all", kwargs=scope),
@@ -55,8 +56,8 @@ def _member_urls(world):
     ]
 
 
-def _read_urls(world):
-    return [*_keep_list_urls(world), *_member_urls(world)]
+def _read_urls(world, sport="soccer"):
+    return [*_keep_list_urls(world), *_member_urls(world, sport)]
 
 
 def _internal_urls(world):
@@ -124,7 +125,7 @@ def test_linked_person_sees_the_private_tournament(client, world, tournament, li
     LINKS[link](world, user)
     client.force_login(user)
 
-    for url in _read_urls(world):
+    for url in _read_urls(world, "rescue" if link in {"judge", "reviewer"} else "soccer"):
         assert client.get(url).status_code == 200, url
     assert tournament.name in client.get("/").content.decode()
 

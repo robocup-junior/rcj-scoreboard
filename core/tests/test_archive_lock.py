@@ -1034,7 +1034,12 @@ def test_a_public_write_keeps_its_403_when_archived(name, public, settings, tmp_
     world = build_world(public)
     route = next(r for r in TOURNAMENT_ROUTES if r.name == name)
     url = url_for(route, route_kwargs(route, world, route.sports[0]))
-    visitor = new_client("anon" if public and name in PUBLIC else "rescue.judge", world)
+    # A member without the role, of the route's own sport where it has one: another sport's
+    # staff are the public on league pages (404), so they could not reach the page's own 403.
+    member = {"soccer": "soccer.inspector", "onstage": "onstage.judge"}.get(
+        route.sports[0], "rescue.judge"
+    )
+    visitor = new_client("anon" if public and name in PUBLIC else member, world)
     writer = new_client("host", world)
 
     for archived in (False, True):
