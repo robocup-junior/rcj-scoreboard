@@ -380,5 +380,7 @@ for _model, _path in (
     (RescueField, "tournament"),
     (RescueMap, "stage__league__tournament"),
     (RescueRun, "stage__league__tournament"),
+    (RescuePublishing, "league__tournament"),
+    (RescuePublishedRound, "stage__league__tournament"),
 ):
     audit_register(_model, tournament=_path)

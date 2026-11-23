@@ -9,8 +9,10 @@ run's score, and the league's Overall ranking after the committee publishes it
 
 from dataclasses import dataclass
 
+from auditlog.models import LogEntry
 from django.utils import timezone
 
+from core.audit import created_changes, log_bulk
 from core.models import Stage
 from core.numbering import natural_name_key
 from rescue.models import RescuePublishedRound, RescuePublishing, RescueRound, RescueRun
@@ -45,9 +47,11 @@ def save_published_rounds(stage, round_ids) -> None:
     wanted = {r.pk for r in stage_rounds(stage)} & {int(i) for i in round_ids if str(i).isdigit()}
     held = set(RescuePublishedRound.objects.filter(stage=stage).values_list("round_id", flat=True))
     RescuePublishedRound.objects.filter(stage=stage, round_id__in=held - wanted).delete()
-    RescuePublishedRound.objects.bulk_create(
+    created = RescuePublishedRound.objects.bulk_create(
         RescuePublishedRound(stage=stage, round_id=pk) for pk in wanted - held
     )
+    # bulk_create skips auditlog: one CREATE entry per published round.
+    log_bulk(created, action=LogEntry.Action.CREATE, changes_for=created_changes)
 
 
 def published_stages(leagues) -> dict[int, list]:
