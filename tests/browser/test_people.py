@@ -69,7 +69,7 @@ def test_apply_with_ranked_roles_and_languages_then_the_approved_role_shows_in_t
 
     _sign_in(context, live_server, applicant)
     page.goto(home)
-    expect(_sidebar(page).get_by_role("link", name="Enter results")).to_have_count(0)
+    expect(_sidebar(page).get_by_role("link", name="My matches")).to_have_count(0)
     page.goto(_url("volunteer_form", tournament))
     page.get_by_label("First name", exact=True).fill("Vera")
     page.get_by_label("Last name", exact=True).fill("Newcomer")
@@ -87,7 +87,7 @@ def test_apply_with_ranked_roles_and_languages_then_the_approved_role_shows_in_t
     row = page.get_by_role("row").filter(has_text="Vera Newcomer")
     expect(row.locator("ol li")).to_have_text(["Referee", "Runner"])
     expect(row.get_by_text("English, German", exact=True)).to_be_visible()
-    # A Referee wish pre-ticks the referee role (Ruling AO); a committee role never is.
+    # A Referee wish pre-ticks the referee role; a committee role never is.
     expect(row.get_by_label(referee.label, exact=True)).to_be_checked()
     expect(row.get_by_label("Soccer committee", exact=True)).not_to_be_checked()
     # Only the first wish pre-ticks its role (the design: "pre-filled with the first wish"), so the
@@ -112,7 +112,7 @@ def test_apply_with_ranked_roles_and_languages_then_the_approved_role_shows_in_t
 
     _sign_in(context, live_server, applicant)
     page.goto(home)
-    expect(_sidebar(page).get_by_role("link", name="Enter results").first).to_be_visible()
+    expect(_sidebar(page).get_by_role("link", name="My matches").first).to_be_visible()
 
 
 def test_decline_moves_the_application_to_declined_and_tells_the_applicant(
