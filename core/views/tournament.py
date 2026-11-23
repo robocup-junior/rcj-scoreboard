@@ -161,10 +161,12 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         return ctx
 
     def _member_join_links(self):
-        """Any staff member or referee may recruit referees, if the hosts allow it; never public."""
+        """Any staff member or referee may recruit referees, if the hosts allow it; never public.
+        None when the tournament's people come from the slot manager: it serves no join links."""
         tournament, user = self.tournament, self.request.user
         if (
             not tournament.show_join_link_to_members
+            or tournament.uses_slot_manager
             or tournament.is_archived
             or not user.is_authenticated
             or not self.has_staff_role

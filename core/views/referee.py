@@ -149,7 +149,9 @@ class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
             status_choices=list(STATUS_LABELS.items()),
         )
         # The join links live on the People Join links page; this page only points there.
-        ctx["may_edit_join_links"] = Cap.TOURNAMENT_SETTINGS in self.staff.caps()
+        ctx["may_edit_join_links"] = (
+            Cap.TOURNAMENT_SETTINGS in self.staff.caps() and not self.tournament.uses_slot_manager
+        )
         return ctx
 
 

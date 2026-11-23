@@ -10,8 +10,12 @@ Status: approved 2026-11-20. Refs #551, #251, #282, #283, #188, #189, #397.
    `slot_manager_season`) now exists in phase 1, on the tournament create and settings forms,
    with a placeholder link (`settings.SLOT_MANAGER_URL`; empty shows "(link coming)") and no
    slot manager API calls. "Slot manager" hides Volunteer applications (its pages answer with a
-   notice), the volunteer form points to the slot manager, and join links stay for walk-ins on
-   site: they ask only for the name and add people at once with the link's roles.
+   notice), the volunteer form points to the slot manager, and **the scoreboard serves no join
+   links** (user, 2026-11-22): no default links are made, the Join links page, its new/edit/delete
+   routes and `/join/<code>` answer with a notice pointing to the slot manager and create nothing,
+   and the sidebar has no Join links item. The switch is per tournament and only read where links
+   are served: no link field is ever written when it flips, so switching back to "Entered here"
+   makes the links work as they did (a link organizers had switched off stays off).
 2. **Slot manager:** the sync and the read-only fields, once the slot manager endpoints exist.
    The user builds those in `rcj-slot-manager`; the contract below is also saved there as an
    uncommitted draft (`docs/superpowers/specs/2026-11-20-scoreboard-people-api-design.md`).
@@ -208,7 +212,7 @@ second one.
 People
     Everyone
     Volunteer applications      (standalone only, badge = waiting)
-    Join links
+    Join links                  (standalone only)
 ```
 
 - **Everyone:** every person with their roles; role assignment; in slot manager mode, the source,

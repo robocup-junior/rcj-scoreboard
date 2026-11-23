@@ -17,16 +17,17 @@ from core.models import TodoDismissal
 from core.models_people import Person
 from core.nav import safe_next_url
 from core.roles import Cap
-from core.slot_manager import slot_manager_url
+from core.slot_manager import NoJoinLinksMixin
 from core.views.join import join_link_context, join_links, link_role_groups
 from core.views.volunteer_form import volunteer_link
 
 
-class JoinLinksView(CapabilityRequiredMixin, TemplateView):
-    """How people join (organizers): General (the volunteer form switch and link, or the slot
-    manager), the join links as a list (each row opens :class:`JoinLinkEditView`) and who
-    approves. The wizard's People step is this page. The sidebar's Join links item has the
-    same gate (``core.context_processors.people_links``)."""
+class JoinLinksView(CapabilityRequiredMixin, NoJoinLinksMixin, TemplateView):
+    """How people join (organizers): General (the volunteer form switch and link), the join
+    links as a list (each row opens :class:`JoinLinkEditView`) and who approves. The wizard's
+    People step is this page. The sidebar's Join links item has the same gate
+    (``core.context_processors.people_links``). When the tournament's people come from the slot
+    manager it only shows a notice pointing there (:class:`core.slot_manager.NoJoinLinksMixin`)."""
 
     template_name = "people/join_links.html"
     required_caps = Cap.TOURNAMENT_SETTINGS
@@ -75,13 +76,12 @@ class JoinLinksView(CapabilityRequiredMixin, TemplateView):
             "join_model": model,
             "join_links": links,
             "volunteer_link": volunteer_link(self.request, tournament),
-            "slot_manager_url": slot_manager_url(),
             "tournament": tournament,
             "pending_requests": tournament.people.filter(status=Person.Status.APPLIED).count(),
         }
 
 
-class JoinLinkEditView(CapabilityRequiredMixin, TemplateView):
+class JoinLinkEditView(CapabilityRequiredMixin, NoJoinLinksMixin, TemplateView):
     """One join link's page (organizers): label, roles, auto-approve and on/off, with the QR
     code and the link to copy; Turn off / Turn on, New code and Delete. Without ``pk`` it is
     the empty form for a new link. The form posts to ``core.views.join.JoinLinkActionView``."""

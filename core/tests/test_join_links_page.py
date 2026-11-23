@@ -267,16 +267,6 @@ class TestGeneralSection:
         assert not tournament.accept_volunteer_requests
         assert tournament.show_join_link_to_members
 
-    def test_slot_manager_points_there_with_a_placeholder(self, host_client, tournament, settings):
-        settings.SLOT_MANAGER_URL = ""
-        _slot_manager(tournament)
-        html = host_client.get(_url("join_links", tournament)).content.decode()
-        assert "Volunteers apply in the" in html and "(link coming)" in html
-        assert 'name="accept_volunteer_requests"' not in html
-        settings.SLOT_MANAGER_URL = "https://slots.example.org/"
-        html = host_client.get(_url("join_links", tournament)).content.decode()
-        assert 'href="https://slots.example.org/"' in html
-
 
 class TestPeopleSource:
     def test_slot_manager_hides_applications_and_answers_with_a_notice(
@@ -300,23 +290,6 @@ class TestPeopleSource:
         assert b"Volunteers apply in the" in response.content
         assert b'name="first_name"' not in response.content
         assert not public_tournament.accepts_volunteer_requests
-
-    def test_a_join_link_asks_only_the_name_and_adds_at_once(self, client, tournament):
-        LeagueFactory(tournament=tournament, league_type="soccer")
-        _slot_manager(tournament)
-        link = JoinLink.create_for(tournament, roles=roles(tournament, "soccer.inspector"))
-        user = UserFactory()
-        client.force_login(user)
-        html = client.get(reverse("core:join_code", args=[link.code])).content.decode()
-        assert 'name="first_name"' in html and 'name="tshirt_size"' not in html
-        assert 'name="leagues"' not in html
-        client.post(
-            reverse("core:join_code", args=[link.code]),
-            {"first_name": "Ada", "last_name": "Lovelace"},
-        )
-        person = tournament.people.get(user=user)
-        assert person.status == Person.Status.APPROVED
-        assert person.assignments.filter(role__permission="soccer.inspector").exists()
 
     def test_the_setting_is_on_the_settings_form(self, host_client, tournament):
         html = host_client.get(_url("edit", tournament)).content.decode()
@@ -344,40 +317,15 @@ class TestSlotManagerWaiting:
         assert f'href="{applications}"' not in aside
         assert f'href="{_url("applications_settings", tournament)}"' in aside
 
-    def test_a_waiting_applicant_who_opens_a_link_joins_at_once(self, client, tournament):
-        user = UserFactory()
-        make_applicant(tournament=tournament, user=user, referee=False)
-        _slot_manager(tournament)
-        link = JoinLink.create_for(tournament, roles=roles(tournament, "soccer.inspector"))
-        client.force_login(user)
-        url = reverse("core:join_code", args=[link.code])
-        assert b'name="first_name"' in client.get(url).content
-        client.post(url, {"first_name": "Ada", "last_name": "Lovelace"})
-        person = tournament.people.get(user=user)
-        assert person.status == Person.Status.APPROVED
-        assert person.assignments.filter(role__permission="soccer.inspector").exists()
 
-    def test_a_referee_link_walk_in_referees_every_soccer_league(self, client, tournament):
-        soccer = LeagueFactory(tournament=tournament, league_type="soccer")
-        _slot_manager(tournament)
-        link = JoinLink.create_for(tournament, roles=[referee_role(tournament)])
-        assert link.gives_referee
-        user = UserFactory()
-        client.force_login(user)
-        client.post(
-            reverse("core:join_code", args=[link.code]),
-            {"first_name": "Ada", "last_name": "Lovelace"},
-        )
-        referee = Referee.objects.get(person__user=user)
-        assert list(referee.league_eligibilities.values_list("league", flat=True)) == [soccer.pk]
-
-    def test_a_link_names_no_committee_role_when_it_approves_at_once(self, tournament):
-        _slot_manager(tournament)
-        link = JoinLink.create_for(
-            tournament, roles=roles(tournament, "soccer.committee", "soccer.inspector")
-        )
-        labels = link_role_labels(link)
-        assert len(labels) == 1 and "ommittee" not in labels[0]
+def test_a_link_names_no_committee_role_when_it_approves_at_once(tournament):
+    link = JoinLink.create_for(
+        tournament,
+        auto_approve=True,
+        roles=roles(tournament, "soccer.committee", "soccer.inspector"),
+    )
+    labels = link_role_labels(link)
+    assert len(labels) == 1 and "ommittee" not in labels[0]
 
 
 def test_past_tournaments_highlight_volunteer_applications_not_roles(host_client, tournament):

@@ -45,7 +45,10 @@ def forget_default(link, actor=None) -> None:
 
 
 def ensure_default_join_links(tournament, actor=None) -> list[JoinLink]:
-    """Create the missing default links; returns the ones created now."""
+    """Create the missing default links; returns the ones created now. None when the tournament's
+    people come from the slot manager: it serves no join links (Ruling BA)."""
+    if tournament.uses_slot_manager:
+        return []
     present = set(tournament.leagues.values_list("league_type", flat=True))
     existing = set(tournament.join_links.values_list("label", flat=True))
     forgotten = set(

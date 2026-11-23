@@ -35,7 +35,7 @@
     {% card_actions %}
       <details class="info-tip">
         <summary aria-label="About auto-approve" title="About auto-approve">i</summary>
-        <div class="info-tip-body"><strong>Auto-approve</strong><br>{% include "join/_auto_approve_help.html" %}{% if tournament.uses_slot_manager %}<br><br>People come from the slot manager: this link asks only for the name and adds people at once with its roles, whatever auto-approve says.{% endif %}</div>
+        <div class="info-tip-body"><strong>Auto-approve</strong><br>{% include "join/_auto_approve_help.html" %}</div>
       </details>
     {% endcard_actions %}
     {% if link %}

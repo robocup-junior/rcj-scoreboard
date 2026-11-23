@@ -155,7 +155,9 @@ def people_links(snapshot, slug, view_name, application_count, *, slot_manager=F
     (scoped to its sport, ``core.views.people``); Join links (the same gate as its page) and
     Roles are organizers'. Volunteers of a ``slot_manager`` tournament apply there: Volunteer
     applications stays while applications from before still wait (Ruling AV), else it leads
-    organizers to its Settings tab (past tournaments) and is gone for the rest."""
+    organizers to its Settings tab (past tournaments) and is gone for the rest. Such a
+    tournament serves no join links (Ruling BA): there is no Join links item, and its page is
+    only a notice."""
     caps = snapshot.caps()
     if not caps & _PEOPLE_CAPS:
         return []
@@ -167,7 +169,7 @@ def people_links(snapshot, slug, view_name, application_count, *, slot_manager=F
         items.append(("Volunteer applications", "applications", applications))
     elif slot_manager and Cap.TOURNAMENT_VOLUNTEERS_MANAGE in caps:
         items.append(("Volunteer applications", "applications_settings", applications))
-    if Cap.TOURNAMENT_SETTINGS in caps:
+    if Cap.TOURNAMENT_SETTINGS in caps and not slot_manager:
         items.append(("Join links", "join_links", ("join_link_", "join_warning_done")))
     if snapshot.everything:
         items.append(("Roles", "roles", ("role",)))

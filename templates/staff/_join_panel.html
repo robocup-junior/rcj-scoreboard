@@ -1,28 +1,23 @@
-{% load static ui %}{% comment %} How people join (organizers): General (the volunteer form, or the slot manager), the join
+{% load static ui %}{% comment %} How people join (organizers): General (the volunteer form), the join
    links as a list (each row opens its own page) and who approves. This is the wizard's People
    step; the same page is under People at any time. {% endcomment %}
 {% card title="General" id="join-general" %}
     <p class="text-muted" data-join-panel>Pick how people get into this tournament. Adding people right away is optional: <a href="{% url 'tournament:person_create' slug=tournament.slug %}">add a person</a>, or let them join.</p>
-    {% if tournament.uses_slot_manager %}
-      {% include "people/_slot_manager_line.html" with slot_manager_url=join_panel.slot_manager_url %}
-      <p class="form-text mb-0">People come from the slot manager (tournament settings). Join links below still add people on site: they ask only for the name and add them at once with the link's roles.</p>
-    {% else %}
-      <form method="post" action="{% url 'tournament:join_link_settings' slug=tournament.slug %}" data-join-settings>
-        {% csrf_token %}
-        <input type="hidden" name="fields" value="accept_volunteer_requests">
-        <input type="hidden" name="next" value="{{ request.get_full_path }}">
-        <div class="form-check"><input class="form-check-input" type="checkbox" id="join-accept" name="accept_volunteer_requests"{% if tournament.accept_volunteer_requests %} checked{% endif %}><label class="form-check-label" for="join-accept">Show volunteer application on tournament page</label></div>
-        <p class="form-text mt-0 ms-4">While the tournament is public, its main page shows everyone a link and QR code to ask to volunteer. Requests wait for someone allowed to approve them. {{ join_panel.pending_requests }} application{{ join_panel.pending_requests|pluralize }} waiting.</p>
-        <button class="btn btn-sm" type="submit">Save</button>
-      </form>
-      <div class="mt-3">
-        {% if join_panel.volunteer_link %}
-          {% include "people/_volunteer_link.html" with volunteer_link=join_panel.volunteer_link can_request_to_volunteer=False %}
-        {% else %}
-          <p class="small text-muted mb-0">The volunteer form link and QR code show here while "Show volunteer application on tournament page" is on and the tournament is public.</p>
-        {% endif %}
-      </div>
-    {% endif %}
+    <form method="post" action="{% url 'tournament:join_link_settings' slug=tournament.slug %}" data-join-settings>
+      {% csrf_token %}
+      <input type="hidden" name="fields" value="accept_volunteer_requests">
+      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <div class="form-check"><input class="form-check-input" type="checkbox" id="join-accept" name="accept_volunteer_requests"{% if tournament.accept_volunteer_requests %} checked{% endif %}><label class="form-check-label" for="join-accept">Show volunteer application on tournament page</label></div>
+      <p class="form-text mt-0 ms-4">While the tournament is public, its main page shows everyone a link and QR code to ask to volunteer. Requests wait for someone allowed to approve them. {{ join_panel.pending_requests }} application{{ join_panel.pending_requests|pluralize }} waiting.</p>
+      <button class="btn btn-sm" type="submit">Save</button>
+    </form>
+    <div class="mt-3">
+      {% if join_panel.volunteer_link %}
+        {% include "people/_volunteer_link.html" with volunteer_link=join_panel.volunteer_link can_request_to_volunteer=False %}
+      {% else %}
+        <p class="small text-muted mb-0">The volunteer form link and QR code show here while "Show volunteer application on tournament page" is on and the tournament is public.</p>
+      {% endif %}
+    </div>
 {% endcard %}
 
 {% card title="Join links" count=join_panel.join_links|length id="join-links" flush=True %}

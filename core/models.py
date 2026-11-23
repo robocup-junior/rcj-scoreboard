@@ -515,11 +515,7 @@ class JoinLink(models.Model):
 
     @property
     def approves_at_once(self) -> bool:
-        """Auto-approve counts only for a link that gives roles: one with no roles always waits.
-        When volunteers apply in the slot manager nobody decides here, so every link approves
-        at once (it only adds walk-ins on site)."""
-        if self.tournament.uses_slot_manager:
-            return True
+        """Auto-approve counts only for a link that gives roles: one with no roles always waits."""
         return bool(self.auto_approve and self.roles.all())
 
     @property

@@ -11,6 +11,7 @@ from django import forms
 from django.contrib import messages
 from django.contrib.auth.views import redirect_to_login
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.safestring import SafeString, mark_safe
@@ -43,6 +44,7 @@ from core.nav import safe_next_url
 from core.people import REFEREE_SUMMARY, assignable_roles, referee_role
 from core.ratelimit import client_ip
 from core.roles import ROLES, Cap, Sport
+from core.slot_manager import NoJoinLinksMixin, slot_manager_url
 from soccer.models import Referee
 
 MISS_RATE = "20/h"
@@ -149,13 +151,19 @@ class JoinView(FormView):
             if self._is_limited(increment=True):  # this miss went over the limit
                 return self._limited()
             return render(request, "join/invalid.html", status=404)
+        if self.tournament.uses_slot_manager:
+            # The tournament's people come from the slot manager: no join link works here, so
+            # nothing is shown, asked or created, whatever the link's own switches say.
+            return render(
+                request,
+                "join/slot_manager.html",
+                {"join_tournament": self.tournament, "slot_manager_url": slot_manager_url()},
+            )
         if self.link.enlists_referee and self.existing_referee is not None:
             messages.info(request, f"You are already a referee in {self.tournament.name}.")
             return self._my_matches()
         pending = self.pending_request
-        # Nobody decides here once volunteers apply in the slot manager: a waiting applicant
-        # who opens a link joins through it at once (Ruling AV).
-        if pending is not None and not self.tournament.uses_slot_manager:
+        if pending is not None:
             return render(
                 request,
                 "join/requested.html",
@@ -180,8 +188,11 @@ class JoinView(FormView):
         code = normalize_join_code(self.kwargs["code"])
         if code is None:
             return None
+        # A tournament whose people come from the slot manager answers every code of its links
+        # with a notice, whatever the link's own switches say: they are only read, never changed.
+        works = Q(active=True) | Q(tournament__people_source=Tournament.PeopleSource.SLOT_MANAGER)
         return (
-            JoinLink.objects.filter(code=code, active=True, tournament__is_archived=False)
+            JoinLink.objects.filter(works, code=code, tournament__is_archived=False)
             .select_related("tournament")
             .first()
         )
@@ -349,7 +360,7 @@ def notify_hosts(tournament, text, *, exclude) -> None:
     )
 
 
-class JoinLinkActionView(CapabilityRequiredMixin, View):
+class JoinLinkActionView(CapabilityRequiredMixin, NoJoinLinksMixin, View):
     """POST ``action=create|save|deactivate|recreate|disable|enable|delete``: hosts manage the
     tournament's join links.
 

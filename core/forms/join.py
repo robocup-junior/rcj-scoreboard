@@ -124,14 +124,7 @@ class VolunteerForm(ReviewCountsMixin, forms.Form):
         else:
             del self.fields["leagues"]
             del self.fields["wanted_leagues"]
-        if join_link is not None and tournament.uses_slot_manager:
-            # Volunteers apply in the slot manager; a join link only adds walk-ins on site,
-            # so it asks for the name and nothing else.
-            for name in list(self.fields):
-                if name not in ("first_name", "last_name"):
-                    del self.fields[name]
-        else:
-            self._add_review_counts(tournament, roles, join_link)
+        self._add_review_counts(tournament, roles, join_link)
 
     #: The least a Document reviewer wish asks for in total (shown in the section).
     review_min = MIN_TOTAL
