@@ -335,3 +335,16 @@ def test_new_team_page_has_no_schedule_link(host_client, league):
 
 def _tournament_url(name, league):
     return reverse(f"tournament:{name}", kwargs={"slug": league.tournament.slug})
+
+
+def test_another_sports_committee_is_the_public_on_a_league_team_list(client_for, tournament):
+    soccer = LeagueFactory(tournament=tournament, abbrev="SO", league_type="soccer")
+    rescue = LeagueFactory(tournament=tournament, abbrev="RE", league_type="rescue")
+    client = client_for("rescue.committee")
+
+    def team_list(league):
+        kwargs = {"slug": tournament.slug, "abbrev": league.abbrev}
+        return client.get(reverse("tournament:team_list", kwargs=kwargs)).status_code
+
+    assert team_list(soccer) == 404
+    assert team_list(rescue) == 200

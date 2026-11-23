@@ -893,6 +893,15 @@ class Caller:
         linked = self.everything or self.roles or self.reviewer_rows or self.soccer_reviewer_rows
         return not self.anonymous and bool(linked or self.referee_linked)
 
+    def in_sport(self, sport: str | None) -> bool:
+        """Rights in a league of ``sport``: admin or host, a role or reviewer row of that sport,
+        or a link that is no seat (a referee record). Another sport's staff are the public there."""
+        if self.everything or self.referee_linked:
+            return True
+        if any(ROLES[k].sport == sport for k in self.roles):
+            return True
+        return self.soccer_reviewer_rows if sport == SOCCER else self.reviewer_rows
+
     def sees(self, public: bool) -> bool:
         """Whether the tournament shows: public, or the caller is linked to it."""
         return public or self.linked
@@ -1357,6 +1366,13 @@ def _gate_outcome(
         return Outcome.NOT_FOUND
     if klass == "member" and not caller.linked:
         return Outcome.NOT_FOUND  # closed to the public, on a public tournament too
+    if (
+        klass == "member"
+        and issubclass(route.view, LeagueScopedMixin)
+        and not caller.in_sport(sport)
+    ):
+        # Another sport's staff are the public in this league (Cap.LEAGUE_CONFIGURE rule)
+        return Outcome.NOT_FOUND
     if klass in ("public", "member"):
         inline = PUBLIC_POST.get(route.name) if method != "GET" else None
         if isinstance(inline, tuple):  # (cap, the sport it is read in)
