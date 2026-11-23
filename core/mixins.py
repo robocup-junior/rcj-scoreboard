@@ -242,7 +242,7 @@ class PublicOrMemberMixin(TournamentScopedMixin):
         if not isinstance(self, LeagueScopedMixin):
             return False
         return not self.staff.has_role_in_sport(self.league.league_type) and not (
-            has_link_beyond_roles(self.request.user, self.tournament)
+            has_link_beyond_roles(self.request.user, self.tournament.pk)
         )
 
     def check_write_permission(self) -> None:
