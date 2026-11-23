@@ -20,6 +20,7 @@ from core.models import League, RegionAdmin, Stage, Tournament
 from core.roles import ROLES, Cap
 from core.scopes import (
     StaffSnapshot,
+    has_link_beyond_roles,
     is_linked_referee,
     is_linked_to,
     staff_snapshot,
@@ -233,13 +234,24 @@ class PublicOrMemberMixin(TournamentScopedMixin):
     normal 403/404 and only an authorised writer gets the 423.
     """
 
+    @cached_property
+    def public_in_league(self) -> bool:
+        """On a league page: a person whose only rights are in another sport's staff roles
+        (a rescue committee member on a soccer league) is the public there, as on the league
+        page. Referees, volunteers and team contacts stay linked."""
+        if not isinstance(self, LeagueScopedMixin):
+            return False
+        return not self.staff.has_role_in_sport(self.league.league_type) and not (
+            has_link_beyond_roles(self.request.user, self.tournament.pk)
+        )
+
     def check_write_permission(self) -> None:
         """Hook: refuse an unsafe method for a caller who may only read. Default: allow."""
 
     def dispatch(self, request, *args, **kwargs):
         self.ensure_visible(request)
         page = getattr(request.resolver_match, "view_name", None)
-        if page not in PUBLIC_PAGES and self.public_caller:
+        if page not in PUBLIC_PAGES and (self.public_caller or self.public_in_league):
             raise Http404
         method = request.method.lower()
         if (

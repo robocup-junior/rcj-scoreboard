@@ -32,7 +32,6 @@ from core.mixins import (
     PublicOrMemberMixin,
     StageScopedMixin,
     archived_response,
-    role_denied_message,
 )
 from core.models import League, Stage, tournament_tz
 from core.nav import safe_next_url
@@ -48,7 +47,6 @@ from rescue.constants import (
 )
 from rescue.forms import (
     RescueCsvImportForm,
-    RescueDiscloseForm,
     RescueFieldForm,
     RescueMapCreateForm,
     RescueMapEditorForm,
@@ -276,8 +274,6 @@ class RescueStageLandingView(PublicOrMemberMixin, StageScopedMixin, TemplateView
                 ctx["map_count"] = stage.rescue_maps.count()
         elif is_technical_challenge_stage:
             ctx["technical_challenge_team_count"] = league.teams.count()
-        config = getattr(stage, "rescue_ranking_config", None)
-        ctx["ranking_disclosed"] = bool(config and config.disclose)
         return ctx
 
 
@@ -1262,40 +1258,12 @@ class RescueRunInspectionConfirmView(
 # ---------------------------------------------------------------------------
 
 
-def _can_view_ranking(staff, league, disclose):
-    """Undisclosed rankings need the league-scoped ranking visibility capability."""
-    return disclose or Cap.RANKING_VIEW_UNDISCLOSED in staff.caps(league)
-
-
-def ranking_stages(staff, leagues) -> dict[int, list]:
-    """``{league pk: [run stages]}``: each league's run stages whose ranking ``staff`` may see,
-    in order (the Stage filter). One query, however many leagues."""
-    by_pk = {league.pk: league for league in leagues}
-    shown = {pk: [] for pk in by_pk}
-    if not by_pk:
-        return shown
-    stages = (
-        Stage.objects.filter(league__in=list(by_pk), stage_type__in=RUN_STAGE_TYPES)
-        .select_related("rescue_ranking_config")
-        .order_by("order")
+def _ranking_context(tournament, stage):
+    """Shared standings context for the ranking and print views: the internal stage ranking."""
+    rows, mode, best_n = compute_ranking(
+        stage, config=getattr(stage, "rescue_ranking_config", None)
     )
-    for s in stages:
-        config = getattr(s, "rescue_ranking_config", None)
-        if _can_view_ranking(staff, by_pk[s.league_id], config is not None and config.disclose):
-            shown[s.league_id].append(s)
-    return shown
-
-
-def _ranking_context(staff, tournament, stage):
-    """Shared standings context for the ranking and print views; 404s when
-    ``staff`` may not see this stage's ranking (see ``_can_view_ranking``).
-    Returns ``(config, context)``."""
-    config = getattr(stage, "rescue_ranking_config", None)
-    disclose = config.disclose if config else False
-    if not _can_view_ranking(staff, stage.league, disclose):
-        raise Http404
-    rows, mode, best_n = compute_ranking(stage, config=config)
-    return config, {
+    return {
         "tournament": tournament,
         "league": stage.league,
         "stage": stage,
@@ -1303,52 +1271,23 @@ def _ranking_context(staff, tournament, stage):
         "mode": mode,
         "mode_label": RescueRankingConfig.Counting(mode).label,
         "best_n": best_n,
-        "disclose": disclose,
     }
 
 
-class RescueRankingView(PublicOrMemberMixin, StageScopedMixin, TemplateView):
-    """Team standings for a Rescue run stage. Host can configure
-    mode/best-N/disclose inline; everyone else sees the computed table only
-    when the stage is disclosed (or they're a member)."""
+class RescueRankingView(CapabilityRequiredMixin, StageScopedMixin, TemplateView):
+    """Team standings for a Rescue run stage, internal: the public sees round scores and the
+    Overall ranking on the league's standings page once the committee publishes them
+    (``rescue.publishing``)."""
 
+    required_caps = Cap.RANKING_VIEW
     template_name = "rescue/ranking.html"
 
     def get(self, request, *args, **kwargs):
         stage = _require_run_stage(_require_rescue_stage(self.stage))
-        config, ctx = _ranking_context(self.staff, self.tournament, stage)
-        caps = self.staff.caps(stage.league)
-        ctx["caps"] = caps
-        ctx["config_form"] = (
-            RescueDiscloseForm(instance=config) if Cap.LEAGUE_CONFIGURE in caps else None
-        )
-        return render(request, self.template_name, ctx)
-
-    def check_write_permission(self):
-        stage = _require_run_stage(_require_rescue_stage(self.stage))
-        if Cap.LEAGUE_CONFIGURE not in self.staff.caps(stage.league):
-            raise PermissionDenied(
-                role_denied_message("Rescue committee and hosts", self.tournament)
-            )
-
-    def post(self, request, *args, **kwargs):
-        stage = _require_run_stage(_require_rescue_stage(self.stage))
-        config, _created = RescueRankingConfig.objects.get_or_create(stage=stage)
-        form = RescueDiscloseForm(request.POST, instance=config)
-        if form.is_valid():
-            form.save()
-            messages.success(request, "Disclosure saved.")
-        else:
-            messages.error(request, "Could not save the disclosure.")
-        return redirect(
-            "rescue:stage_ranking",
-            slug=self.tournament.slug,
-            abbrev=stage.league.abbrev,
-            pk=stage.pk,
-        )
+        return render(request, self.template_name, _ranking_context(self.tournament, stage))
 
 
-class RescueRankingPrintView(PublicOrMemberMixin, StageScopedMixin, TemplateView):
+class RescueRankingPrintView(CapabilityRequiredMixin, StageScopedMixin, TemplateView):
     """Standalone, chrome-free standings page for Ctrl+P -> "Save as PDF"
     (source: CMS ``admin/rankingPrint/<type>_<rule>.pug``, its own
     dedicated print layout reached from the "Print ranking" button on
@@ -1357,13 +1296,13 @@ class RescueRankingPrintView(PublicOrMemberMixin, StageScopedMixin, TemplateView
     (``helper/scoreSheetPDFLine2.js`` etc.); this mirrors that exactly
     rather than inventing a new server-rendered-PDF code path).
 
-    Same visibility rule as :class:`RescueRankingView`: undisclosed
-    rankings stay staff-only even on a public tournament."""
+    Same access as :class:`RescueRankingView`."""
 
+    required_caps = Cap.RANKING_VIEW
     template_name = "rescue/ranking_print.html"
 
     def get(self, request, *args, **kwargs):
         stage = _require_run_stage(_require_rescue_stage(self.stage))
-        _config, ctx = _ranking_context(self.staff, self.tournament, stage)
+        ctx = _ranking_context(self.tournament, stage)
         ctx["generated_at"] = timezone.now()
         return render(request, self.template_name, ctx)

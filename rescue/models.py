@@ -302,7 +302,7 @@ class RescueRankingConfig(models.Model):
     """Per-stage run counting, set on the Ranking page's Runs tab: how many of a team's best
     runs count (``best_n``) and whether they are added up or averaged after normalizing per
     normalization group (``count_mode``). The stage's weight in the league's Overall ranking is
-    in ``documents.RankingSettings``. ``disclose`` makes the stage's standings public.
+    in ``documents.RankingSettings``.
     """
 
     class Counting(models.TextChoices):
@@ -314,7 +314,6 @@ class RescueRankingConfig(models.Model):
     )
     count_mode = models.CharField(max_length=8, choices=Counting.choices, default=Counting.SUM)
     best_n = models.PositiveSmallIntegerField(default=20, validators=[MinValueValidator(1)])
-    disclose = models.BooleanField(default=False)
 
     def __str__(self):
         return f"{self.stage}: {self.count_mode} (best {self.best_n})"
@@ -323,6 +322,52 @@ class RescueRankingConfig(models.Model):
         super().clean()
         if self.stage_id:
             _validate_run_stage(self.stage)
+
+
+class RescuePublishing(models.Model):
+    """What the public sees of one Rescue league's runs, set on the Ranking page's Runs tab:
+    the scores of the rounds listed in ``RescuePublishedRound`` (nothing is public by default),
+    shown as points or normalized per normalization group (``score_display``), and which run of
+    a round counts when a team has several (``rerun_rule``). The rerun rule holds for the
+    internal stage ranking too, so both agree. The overall ranking is published with
+    ``core.League.final_ranking_published_at``.
+    """
+
+    class Display(models.TextChoices):
+        POINTS = "points", "Points"
+        NORMALIZED = "normalized", "Normalized"
+
+    class Rerun(models.TextChoices):
+        BEST = "best", "Best run counts"
+        LAST = "last", "Last run counts"
+
+    league = models.OneToOneField(
+        "core.League", on_delete=models.CASCADE, related_name="rescue_publishing"
+    )
+    score_display = models.CharField(max_length=10, choices=Display.choices, default=Display.POINTS)
+    rerun_rule = models.CharField(max_length=4, choices=Rerun.choices, default=Rerun.BEST)
+
+    def __str__(self):
+        return f"{self.league}: {self.score_display}, {self.rerun_rule}"
+
+
+class RescuePublishedRound(models.Model):
+    """The scores of ``round`` in ``stage`` are public (see ``RescuePublishing``)."""
+
+    stage = models.ForeignKey(
+        "core.Stage", on_delete=models.CASCADE, related_name="rescue_published_rounds"
+    )
+    round = models.ForeignKey(RescueRound, on_delete=models.CASCADE, related_name="+")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["stage", "round"], name="rescue_published_round_stage_round_uniq"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.stage}: {self.round.name}"
 
 
 # Technical Challenge feature — model physically lives in
@@ -335,5 +380,7 @@ for _model, _path in (
     (RescueField, "tournament"),
     (RescueMap, "stage__league__tournament"),
     (RescueRun, "stage__league__tournament"),
+    (RescuePublishing, "league__tournament"),
+    (RescuePublishedRound, "stage__league__tournament"),
 ):
     audit_register(_model, tournament=_path)

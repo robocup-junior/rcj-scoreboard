@@ -224,7 +224,7 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
                 title="Ranking",
                 hint="Open the ranking." if ready else "When every run has a score.",
                 url=reverse("rescue:stage_ranking", kwargs={**league_kw, "pk": last.pk}),
-                cap=Cap.RANKING_VIEW_UNDISCLOSED,  # the page answers 404 without it until disclosed
+                cap=Cap.RANKING_VIEW,
                 required=True,
                 due=ctx.now if ready else None,
                 done=False,

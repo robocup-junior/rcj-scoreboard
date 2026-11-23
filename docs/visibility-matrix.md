@@ -11,8 +11,9 @@ this table and the code disagree.
   feeds carry, and what the public schedule and public pages list. Whether *anonymous* visitors
   reach any of it is the tournament's own **"public" switch** (`Tournament.is_public`).
 - **The public** (visitors, and accounts with no role or link in the tournament) opens only the
-  public pages of a public tournament: dashboard, sport overviews, league page, standings and
-  disclosed rescue rankings, the full schedule, a team's schedule, the display, the volunteer
+  public pages of a public tournament: dashboard, sport overviews, league page, standings (a
+  rescue league's standings show only the rounds and the Overall ranking its committee
+  published, never a stage ranking), the full schedule, a team's schedule, the display, the volunteer
   request and join pages (`core.mixins.PUBLIC_PAGES`). Every other page (stage pages, All
   matches, team, field and referee pages, ...) answers them 404; people with a role or link
   keep the pages their role needs (decided 2026-11-19).

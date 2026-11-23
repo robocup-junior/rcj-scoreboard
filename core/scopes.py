@@ -99,6 +99,22 @@ def is_linked_to(user_or_token, slug: str) -> bool:
     ).exists()
 
 
+def has_link_beyond_roles(user_or_token, tournament_pk: int) -> bool:
+    """A link that is no staff seat: referee, volunteer (or pending request) or team contact.
+
+    Host, staff-grant and reviewer rows are left out: they are rights in a sport, which
+    :meth:`StaffSnapshot.has_role_in_sport` answers per league. One query.
+    """
+    user = _resolve_principal(user_or_token)
+    if user is None:
+        return False
+    other = Q()
+    for rows, label in _own_sources(user):
+        if label not in (None, "Host", "Reviewer"):
+            other |= Q(pk__in=rows.values("tid"))
+    return Tournament.objects.filter(other, pk=tournament_pk).exists()
+
+
 def _grant_label(role_key: str) -> str:
     role = ROLES.get(role_key)
     if role is None:
@@ -240,6 +256,16 @@ class StaffSnapshot:
         if reviews:
             caps |= REVIEWER_CAPS
         return frozenset(caps)
+
+    def has_role_in_sport(self, sport: str) -> bool:
+        """Admin or host, or a role grant or reviewer row of ``sport``."""
+        return (
+            self.everything
+            or sport in self.reviewed_sports
+            or any(
+                (role := ROLES.get(key)) is not None and role.sport == sport for key in self.grants
+            )
+        )
 
     @property
     def has_role(self) -> bool:

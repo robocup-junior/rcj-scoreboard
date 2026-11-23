@@ -313,6 +313,8 @@ TAGS: dict[str, Tags] = {
     "rescue.RescueField": _none(SETUP, "a Rescue field, not a core Field (plan Q6)"),
     "rescue.RescueMap": Tags(SETUP, leagues=("stage__league_id",)),
     "rescue.RescueRun": Tags(GAMEPLAY, leagues=("stage__league_id",), teams=("team_id",)),
+    "rescue.RescuePublishing": Tags(SETUP, leagues=("league_id",)),
+    "rescue.RescuePublishedRound": Tags(SETUP, leagues=("stage__league_id",)),
     "soccer.AwardScore": Tags(SETUP, leagues=("team__league_id",), teams=("team_id",)),
     "documents.Document": Tags(SETUP, leagues=("league_id",)),
     "documents.Submission": Tags(SETUP, leagues=("team__league_id",), teams=("team_id",)),

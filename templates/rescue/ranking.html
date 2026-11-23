@@ -15,26 +15,16 @@
 
 {% block tournament_content %}
 {% if "league.configure" in caps %}
-<div class="panel">
-  <div class="panel-head"><div class="panel-title">Disclosure</div></div>
-  <form method="post" class="panel-body d-flex gap-3 align-items-end flex-wrap">
-    {% csrf_token %}
-    <label class="d-flex align-items-center gap-1" style="margin-bottom: 0;">
-      {{ config_form.disclose }} Disclose publicly
-    </label>
-    <button type="submit" class="btn btn-primary">Save</button>
-  </form>
-  <p class="muted" style="padding: 0 16px 16px;">
-    How runs count (best N, sum or normalized mean) and the weight of this stage in the
-    league's Overall ranking are set on the <a href="{% url 'rescue:ranking_runs' slug=tournament.slug %}?sport=rescue">Ranking page</a>.
-  </p>
-</div>
+<p class="muted">
+  How runs count (best N, sum or normalized mean), which rounds and the Overall ranking are public
+  and the weight of this stage in the Overall ranking are set on the <a href="{% url 'rescue:ranking_runs' slug=tournament.slug %}?sport=rescue">Ranking page</a>.
+</p>
 {% endif %}
 
 <div class="panel">
   <div class="panel-head">
     <div class="panel-title">Standings <span class="muted">&middot; {{ mode_label }}, best {{ best_n }}</span></div>
-    {% if not disclose %}<span class="pill mute">Not publicly disclosed</span>{% endif %}
+    <span class="pill mute">Internal, never public</span>
   </div>
   {% include "rescue/_ranking_table.html" %}
 </div>

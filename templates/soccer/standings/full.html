@@ -10,6 +10,7 @@
 {% block tournament_heading %}<span class="lg-code">{{ league.abbrev }}</span> Standings{% endblock %}
 
 {% block tournament_content %}
+  {% if overall_rows is not None %}{% include "soccer/standings/_rescue_overall_card.html" with rows=overall_rows only %}{% endif %}
   {% for c in cards %}
     {% if league.league_type == "rescue" %}
       {% include "soccer/standings/_rescue_card.html" %}
@@ -17,6 +18,8 @@
       {% include "soccer/standings/_soccer_card.html" %}
     {% endif %}
   {% empty %}
-    {% card title="Standings" flush=True %}{% card_empty "Nothing published yet. Standings appear here once results are published." %}{% endcard %}
+    {% if overall_rows is None %}
+      {% card title="Standings" flush=True %}{% card_empty "Nothing published yet. Standings appear here once results are published." %}{% endcard %}
+    {% endif %}
   {% endfor %}
 {% endblock %}

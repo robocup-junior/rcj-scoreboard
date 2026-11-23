@@ -264,9 +264,14 @@ def page_sport(league, section_key) -> str | None:
     return league.league_type if league is not None else _SECTION_SPORT.get(section_key)
 
 
-def stage_url(slug: str, league, stage, league_caps) -> str:
-    """A stage's own page: rescue's stage page; soccer's Progress (staff) or Standings."""
+def stage_url(slug: str, league, stage, league_caps, *, public: bool = False) -> str:
+    """A stage's own page: rescue's stage page; soccer's Progress (staff) or Standings.
+
+    ``public``: the caller is the public in this league (``PublicOrMemberMixin.public_in_league``),
+    so the stage pages answer 404: link the league's full standings, which holds its table."""
     kwargs = {"slug": slug, "abbrev": league.abbrev, "pk": stage.pk}
+    if public:
+        return reverse("soccer:league_standings", kwargs={"slug": slug, "abbrev": league.abbrev})
     if stage.league_app == "rescue":
         return reverse("rescue:stage", kwargs=kwargs)
     name = "soccer:stage_progress" if Cap.SCHEDULE_VIEW in league_caps else "soccer:stage_standings"
@@ -277,10 +282,10 @@ def stage_url(slug: str, league, stage, league_caps) -> str:
 STAGES_PREFETCH = Prefetch("stages", queryset=Stage.objects.order_by("order"), to_attr="nav_stages")
 
 
-def link_stages(slug: str, league, league_caps) -> None:
+def link_stages(slug: str, league, league_caps, *, public: bool = False) -> None:
     """Give each of the league's ``nav_stages`` the ``nav_url`` of its own page."""
     for stage in league.nav_stages:
-        stage.nav_url = stage_url(slug, league, stage, league_caps)
+        stage.nav_url = stage_url(slug, league, stage, league_caps, public=public)
 
 
 # A stage's own pages: either one marks the stage's sidebar link (and ends its topbar crumb),
@@ -325,7 +330,7 @@ def sport_tree(
             continue
         for league in members:
             league.nav_current = league is current_league
-            link_stages(slug, league, league.nav_caps)
+            link_stages(slug, league, league.nav_caps, public=getattr(league, "nav_public", False))
             on_stage_page = league.nav_current and view_name in _STAGE_PAGES
             for stage in league.nav_stages:
                 stage.nav_active = on_stage_page and stage.pk == stage_pk

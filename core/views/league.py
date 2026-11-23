@@ -36,7 +36,7 @@ from core.stage_summary import fixture_summaries
 from core.todo import TodoContext, build_panel, league_todo, next_step, stage_step
 from core.views.ordering import AppendOrderMixin, ReorderMixin
 from rescue.league_provisioning import provision_rescue_league
-from rescue.ranking import compute_ranking
+from rescue.publishing import overall_published, published_stages
 from soccer import place_overrides, ranking, run_state, standings
 from soccer.format_suggestions import format_minutes, suggest_formats
 from soccer.models import (
@@ -299,20 +299,12 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
         """The soccer stage whose table the public league page shows: the last stage once the
         final ranking is published and that stage is fully reported, else the stage being
         played when it has a reported match, else the last one that has (standings are never
-        gated by visibility, ``core.visibility``); a rescue league puts its last disclosed
-        ranking in ``ctx``."""
+        gated by visibility, ``core.visibility``); a rescue league only says whether it has
+        published rounds or an Overall ranking, for the link to its full standings."""
         if self.league.league_type == League.Type.RESCUE:
-            disclosed_ids = set(
-                self.league.stages.filter(rescue_ranking_config__disclose=True).values_list(
-                    "pk", flat=True
-                )
+            ctx["rescue_published"] = overall_published(self.league) or bool(
+                published_stages([self.league])[self.league.pk]
             )
-            shown = [s for s in stages if s.pk in disclosed_ids]
-            if shown:
-                stage = shown[-1]
-                rows, _mode, _best_n = compute_ranking(stage, config=stage.rescue_ranking_config)
-                ctx["rescue_featured_stage"] = stage
-                ctx["rescue_featured_rows"] = rows
             return None
         # A stage added after the final ranking was published is not the final ranking: as on
         # the full standings page, the last stage must be played out (every Swiss round too).

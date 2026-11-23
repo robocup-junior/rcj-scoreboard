@@ -28,6 +28,7 @@ from core.models import (
 from core.nav_sections import SHARED_NAMESPACES, resolve_section
 from core.roles import Cap
 from core.scopes import (
+    has_link_beyond_roles,
     is_below_committee,
     is_linked_referee,
     staff_snapshot,
@@ -190,6 +191,15 @@ def _tournament_context(user, slug, is_region_admin, request, match):
     )
     for league in leagues:
         league.nav_caps = snapshot.caps(league)
+    # The public in a league (``PublicOrMemberMixin.public_in_league``); the link lookup runs
+    # once, and only when some league is of a sport the caller holds no role in.
+    beyond_roles = None
+    for league in leagues:
+        league.nav_public = False
+        if not snapshot.has_role_in_sport(league.league_type):
+            if beyond_roles is None:
+                beyond_roles = has_link_beyond_roles(user, leagues[0].tournament_id)
+            league.nav_public = not beyond_roles
 
     # Rows are deleted when emptied, but check the value so a stray empty row never badges.
     filtered_lists = {

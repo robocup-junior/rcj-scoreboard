@@ -170,6 +170,13 @@ House style matches `rcj-slot-manager`.
   Expected build time is seconds for tens of thousands of entries. After deploy run
   `python manage.py backfill_activity_tags --apply` to tag old entries.
 
+## Notes for the rescue publishing release (migration rescue 0019)
+
+- **Rescue publishing:** rescue `0019` drops `RescueRankingConfig.disclose` and adds the
+  per-league publishing settings and published rounds. A stage ranking that was disclosed is no
+  longer public after deploy: the committee ticks the rounds to publish on the Ranking page's
+  Runs tab and publishes the Overall ranking on its Overall tab.
+
 ## Operational notes
 
 - **Logs** are structured JSON on stdout (`docker logs`-friendly;
