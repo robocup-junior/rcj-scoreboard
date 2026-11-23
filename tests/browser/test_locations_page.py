@@ -18,8 +18,12 @@ def test_renaming_a_field_from_its_column_header(host_page, smoke):
     expect(panel).to_be_visible()
     expect(page.locator("[data-loc-title]")).to_have_text("Field 7")
     # The card sits below the grid, and its leagues are the compact drop-down naming the picks.
-    grid = page.locator("[data-calendar-host]").bounding_box()
-    assert panel.bounding_box()["y"] >= grid["y"] + grid["height"]
+    # Both are measured in one go: the page scrolls the card into view right after it opens.
+    card_top, grid_bottom = page.evaluate(
+        """() => [document.querySelector('[data-loc-panel]').getBoundingClientRect().top,
+                  document.querySelector('[data-calendar-host]').getBoundingClientRect().bottom]"""
+    )
+    assert card_top >= grid_bottom
     drop = panel.locator('[data-loc-leagues="soccer"] summary')
     expect(drop).to_have_text(f"Leagues: {smoke.league.abbrev}")
     drop.click()
