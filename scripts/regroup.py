@@ -235,17 +235,10 @@ PATHS = re.compile(
     + r")(\.py\b)"
 )
 # A package that moved as a directory is also referred to as ``core/name/``.
+# Listed by hand: asking the disk would give a different answer before the move.
+DIR_MOVES = ("core.setup_templates",)
 DIR_PATHS = re.compile(
-    r"(?<![\w/])("
-    + "|".join(
-        re.escape(o)
-        for o in AS_PATH
-        if (ROOT / AS_PATH[o]).is_dir()
-        and o not in AS_PATH.values()
-        and not (ROOT / (AS_PATH[o] + ".py")).exists()
-        and "/".join(AS_PATH[o].split("/")[:-1]) != o
-    )
-    + r")(/)"
+    r"(?<![\w/])(" + "|".join(re.escape(o.replace(".", "/")) for o in DIR_MOVES) + r")(/)"
 )
 
 
@@ -302,7 +295,9 @@ def rewrite(text: str, apps: set[str]) -> str:
                 lines = [f"{indent}from {app} import {k}" for k in keep] + lines
             elif keep:
                 lines.insert(0, f"{indent}from {app} import {', '.join(keep)}")
-            return "\n".join(lines)
+            # Keep the file's line ending on every line written.
+            eol = "\r\n" if m[0].endswith("\r") else "\n"
+            return eol.join(lines) + ("\r" if eol == "\r\n" else "")
 
         text = pattern.sub(split_import, text)
     return text

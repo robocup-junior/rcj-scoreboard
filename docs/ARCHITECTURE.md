@@ -58,11 +58,12 @@ At the top level:
 
 ## Conventions
 
-These hold for new code. Older code that does not follow them yet is named.
+These hold for new code. Some older code does not follow them yet.
 
 - A package's `__init__.py` is empty; import from the module
-  (`from core.mail.recipients import ...`). Not yet: `core/forms`,
-  `core/setup/setup_templates` and several `soccer` packages.
+  (`from core.mail.recipients import ...`). Not yet, for example:
+  `core/forms`, `core/setup/setup_templates`, `documents/library`,
+  `inspection/library` and several `soccer` packages.
 - Imports are absolute. Not yet: 13 relative imports in `soccer`.
 - A source file is at most 1,000 lines; `scripts/check_file_size.py` checks it
   in CI and lists the files that are still over.
