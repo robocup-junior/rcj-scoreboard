@@ -10,3 +10,8 @@
 ## Filters and tables
 
 - New filters and tables must follow docs/DESIGN.md § Filters and tables.
+
+## Code layout
+
+- docs/ARCHITECTURE.md says where code lives. Put a new module in its domain's package, not at the top level of an app.
+- A source file is at most 1,000 lines (`scripts/check_file_size.py`, run in CI).

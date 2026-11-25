@@ -57,15 +57,8 @@ people, and the open questions on retention, are in
 
 ## Repository layout
 
-| Path | What lives there |
-|---|---|
-| `core/` | Users, regions, tournaments, leagues, stages, teams, fields, auth, scopes/permissions, `/healthz/` |
-| `soccer/` | Matches, fixture generation, scheduling, standings, results entry, modules |
-| `inspection/` | Robot inspection for soccer and rescue: checklists, points, robots, photos |
-| `rcj_scoreboard/` | Settings (env-driven via django-environ), root URLconf, WSGI |
-| `templates/`, `static/` | Server-rendered HTML + the `rcj-theme.css` design system |
-| `docs/` | Design specs, UI design language, deployment + CatiGoal import guides, mockups |
-| `tests/`, `*/tests/` | pytest suite (`uv run pytest --collect-only -q` for the current count) |
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the apps, the packages inside
+`core` and the conventions.
 
 ## Getting started (local development)
 

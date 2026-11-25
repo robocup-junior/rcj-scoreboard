@@ -58,9 +58,13 @@ At the top level:
 
 ## Conventions
 
-- A package's `__init__.py` is empty. Import from the module:
-  `from core.mail.recipients import ...`.
-- Imports are absolute.
-- A source file is at most 1,000 lines. Split it before it gets there.
+These hold for new code. Older code that does not follow them yet is named.
+
+- A package's `__init__.py` is empty; import from the module
+  (`from core.mail.recipients import ...`). Not yet: `core/forms`,
+  `core/setup/setup_templates` and several `soccer` packages.
+- Imports are absolute. Not yet: 13 relative imports in `soccer`.
+- A source file is at most 1,000 lines; `scripts/check_file_size.py` checks it
+  in CI and lists the files that are still over.
 - Templates are in `templates/<area>/`, static files in `static/`.
 - Tests are in `<app>/tests/`; browser tests are in `tests/browser/`.
