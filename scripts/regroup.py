@@ -1,0 +1,297 @@
+"""Move flat modules into domain packages and rewrite every reference to them.
+
+The mapping below is the whole design: ``old dotted module -> new dotted module``.
+Run from the repo root on a clean tree::
+
+    uv run python scripts/regroup.py          # move files, rewrite references
+    uv run ruff check --fix . && uv run ruff format .
+
+It is safe to re-run: a module that is already moved is skipped, and references
+to old names (for example on a branch rebased over the move) are still rewritten.
+Delete this script once the branches that predate the move have landed.
+"""
+
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+MOVES = {
+    # calendar: the event calendar page and what it is built from
+    "core.calendar": "core.calendar.rows",
+    "core.calendar_page": "core.calendar.page",
+    "core.calendar_component": "core.calendar.component",
+    "core.calendar_filters": "core.calendar.filters",
+    "core.calendar_moves": "core.calendar.moves",
+    "core.hours": "core.calendar.hours",
+    "core.availability": "core.calendar.availability",
+    "core.default_hours": "core.calendar.default_hours",
+    # team events: breaks, ceremonies and other calendar events
+    "core.team_events": "core.team_events.service",
+    "core.team_event_models": "core.team_events.models",
+    "core.team_events_calendar": "core.team_events.calendar_provider",
+    "core.team_events_notify": "core.team_events.notify",
+    "core.event_categories": "core.team_events.categories",
+    "core.event_plan": "core.team_events.plan",
+    "core.event_planner": "core.team_events.planner",
+    # teams: contacts, import and what a team sees
+    "core.team_schedule": "core.teams.schedule",
+    "core.team_contacts": "core.teams.contacts",
+    "core.team_reach": "core.teams.reach",
+    "core.contact_kinds": "core.teams.contact_kinds",
+    "core.contact_retention": "core.teams.contact_retention",
+    "core.csv_import": "core.teams.csv_import",
+    # mail: composed mail, recipients and saved texts
+    "core.mail_models": "core.mail.models",
+    "core.mail_recipients": "core.mail.recipients",
+    "core.mail_texts": "core.mail.texts",
+    "core.mail_views": "core.mail.views",
+    "core.html_text": "core.mail.html_text",
+    "core.richtext": "core.mail.richtext",
+    # notifications (existing package): reminders and the models join it
+    "core.notification_models": "core.notifications.models",
+    "core.reminders": "core.notifications.reminders",
+    "core.reminders_describe": "core.notifications.reminders_describe",
+    # publish: working and published values, the publish bar
+    "core.publish_bar": "core.publish.bar",
+    "core.publish_items": "core.publish.items",
+    "core.publish_notice": "core.publish.notice",
+    "core.publish_state": "core.publish.state",
+    # activity: the audit trail and the Activity page
+    "core.activity": "core.activity.page",
+    "core.activity_tags": "core.activity.tags",
+    "core.activity_backfill": "core.activity.backfill",
+    "core.audit": "core.activity.audit",
+    "core.migration_audit": "core.activity.migration_audit",
+    # setup: the wizard, templates, copying a tournament, the to-do list
+    "core.wizard": "core.setup.wizard",
+    "core.wizard_middleware": "core.setup.middleware",
+    "core.setup_apply": "core.setup.apply_template",
+    "core.setup_copy": "core.setup.copy_tournament",
+    "core.setup_templates": "core.setup.setup_templates",
+    "core.breaks_setup": "core.setup.breaks",
+    "core.league_setup": "core.setup.leagues",
+    "core.todo": "core.setup.todo",
+    # volunteers: roles, requests, join links, import
+    "core.models_volunteer": "core.volunteers.models",
+    "core.volunteer_peers": "core.volunteers.peers",
+    "core.volunteer_requests": "core.volunteers.requests",
+    "core.csv_import_volunteer": "core.volunteers.csv_import",
+    "core.builtin_roles": "core.volunteers.builtin_roles",
+    "core.default_roles": "core.volunteers.default_roles",
+    "core.join_links": "core.volunteers.join_links",
+    # referees
+    "core.referee_import": "core.referees.csv_import",
+    "core.referee_calendar": "core.referees.calendar",
+    "core.schedule": "core.referees.schedule",
+    # fields (tables)
+    "core.field_types": "core.fields.types",
+    "core.field_routes": "core.fields.routes",
+    "core.field_setup": "core.fields.setup",
+    # ical (existing package)
+    "core.ical_models": "core.ical.models",
+    # web: page chrome and helpers shared by views
+    "core.nav": "core.web.nav",
+    "core.nav_sections": "core.web.nav_sections",
+    "core.crumbs": "core.web.crumbs",
+    "core.context_processors": "core.web.context_processors",
+    "core.ui": "core.web.ui",
+    "core.widgets": "core.web.widgets",
+    "core.picklists": "core.web.picklists",
+    "core.forms_rendering": "core.web.forms_rendering",
+    "core.saved_filters": "core.web.saved_filters",
+    "core.crud": "core.web.crud",
+    "core.actions": "core.web.actions",
+    "core.landing": "core.web.landing",
+}
+
+TEXT_SUFFIXES = {".py", ".toml", ".yml", ".yaml", ".md", ".html", ".sh", ".cfg", ".ini", ".txt"}
+SKIP_DIRS = {".git", ".venv", "node_modules", "staticfiles", "media", "__pycache__", "vendor"}
+SKIP_FILES = {Path("scripts/regroup.py")}
+# Dated design records describe the code as it was; leave them alone.
+SKIP_PREFIXES = ("docs/superpowers/",)
+
+
+def path_of(dotted: str) -> Path:
+    """The file (or package directory) of a dotted module, whichever exists."""
+    base = ROOT / dotted.replace(".", "/")
+    return base if base.is_dir() else base.with_suffix(".py")
+
+
+def tracked_text_files() -> list[Path]:
+    out = subprocess.run(
+        ["git", "ls-files", "-co", "--exclude-standard"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines()
+    files = []
+    for rel in out:
+        p = Path(rel)
+        if p in SKIP_FILES or rel.startswith(SKIP_PREFIXES):
+            continue
+        if SKIP_DIRS & set(p.parts) or p.suffix not in TEXT_SUFFIXES:
+            continue
+        if (ROOT / p).is_file():
+            files.append(p)
+    return files
+
+
+def module_of(rel: Path) -> str:
+    parts = list(rel.with_suffix("").parts)
+    if parts[-1] == "__init__":
+        parts.pop()
+    return ".".join(parts)
+
+
+REL_IMPORT = re.compile(r"^(\s*)from (\.+)([\w.]*) import ", re.M)
+
+
+def absolutize(rel: Path, text: str) -> str:
+    """Turn relative imports absolute, so a moved file keeps importing the same modules."""
+    package = module_of(rel).split(".")
+    if rel.name != "__init__.py":
+        package = package[:-1]
+
+    def fix(m: re.Match) -> str:
+        indent, dots, tail = m.groups()
+        base = package[: len(package) - (len(dots) - 1)]
+        target = ".".join([*base, tail] if tail else base)
+        return f"{indent}from {target} import "
+
+    return REL_IMPORT.sub(fix, text)
+
+
+def _dotted_pattern() -> re.Pattern:
+    """Old dotted names, longest first. A module that became a package of the same
+    name is not matched where it is already followed by one of its new children,
+    which is what makes a second run a no-op."""
+    packages = {n.rsplit(".", 1)[0] for n in MOVES.values()}
+    alternatives = []
+    for old in sorted(MOVES, key=len, reverse=True):
+        alt = re.escape(old) + r"(?![\w])"
+        if old in packages:  # the old name is now a package
+            kids = "|".join(
+                sorted({n.rsplit(".", 1)[1] for n in MOVES.values() if n.startswith(old + ".")})
+            )
+            alt += rf"(?!\.(?:{kids})\b)(?! import \(?\s*(?:{kids})\b)"
+        alternatives.append(f"(?P<m{len(alternatives)}>{alt})")
+    return re.compile(r"(?<![\w.])(?:" + "|".join(alternatives) + ")")
+
+
+DOTTED = _dotted_pattern()
+OLDS = sorted(MOVES, key=len, reverse=True)
+AS_PATH = {o.replace(".", "/"): n.replace(".", "/") for o, n in MOVES.items()}
+PATHS = re.compile(
+    r"(?<![\w/])("
+    + "|".join(re.escape(o) for o in sorted(AS_PATH, key=len, reverse=True))
+    + r")(\.py\b)"
+)
+
+
+def rewrite(text: str, apps: set[str]) -> str:
+    # 1. Dotted names (imports, strings, docstrings) and file paths, in one pass each.
+    text = DOTTED.sub(lambda m: MOVES[OLDS[int(m.lastgroup[1:])]], text)
+    text = PATHS.sub(lambda m: AS_PATH[m[1]] + m[2], text)
+
+    # 2. ``from core import a, b as c`` -> one import per moved module. This runs
+    #    second so that the lines it writes are not rewritten again by step 1.
+    for app in apps:
+        moved = {
+            old.split(".", 1)[1]: new for old, new in MOVES.items() if old.startswith(app + ".")
+        }
+        pattern = re.compile(
+            rf"^(?P<indent>[ \t]*)from {app} import (?P<names>\((?:[^)#]|#[^\n]*)*\)|[^\n(]+)$",
+            re.M,
+        )
+
+        def split_import(m: re.Match, app=app, moved=moved) -> str:
+            indent = m["indent"]
+            # (name, trailing comment) pairs; a comment such as a ``noqa`` stays
+            # with its name, or ruff would delete a side-effect import as unused.
+            raw = m["names"]
+            raw = raw[1:-1] if raw.startswith("(") else raw
+            names = []
+            for line in raw.split("\n"):
+                code, hash_, note = line.partition("#")
+                note = f"  #{note.rstrip()}" if hash_ else ""
+                names += [(n.strip(), note) for n in code.split(",") if n.strip()]
+            if not any(n.split(" as ")[0].strip() in moved for n, _ in names):
+                return m[0]
+            keep, lines = [], []
+            for n, comment in names:
+                name, _, alias = (part.strip() for part in n.partition(" as "))
+                if name not in moved:
+                    keep.append(n + comment if comment else n)
+                    continue
+                pkg, leaf = moved[name].rsplit(".", 1)
+                bound = alias or name
+                lines.append(
+                    f"{indent}from {pkg} import {leaf}"
+                    + ("" if bound == leaf else f" as {bound}")
+                    + comment
+                )
+            if any("#" in k for k in keep):
+                lines = [f"{indent}from {app} import {k}" for k in keep] + lines
+            elif keep:
+                lines.insert(0, f"{indent}from {app} import {', '.join(keep)}")
+            return "\n".join(lines)
+
+        text = pattern.sub(split_import, text)
+    return text
+
+
+def main() -> int:
+    apps = {old.split(".")[0] for old in MOVES}
+
+    # Relative imports first, while every file still sits where they resolve.
+    for rel in tracked_text_files():
+        if rel.suffix == ".py" and rel.parts[0] in apps and "migrations" not in rel.parts:
+            p = ROOT / rel
+            text = p.read_text()
+            new = absolutize(rel, text)
+            if new != text:
+                p.write_text(new)
+
+    # A module that becomes a package of the same name (core/calendar.py ->
+    # core/calendar/rows.py) has to step aside before the directory is made.
+    pending = []
+    for old, new in MOVES.items():
+        src = path_of(old)
+        if not src.exists() or (
+            src.is_dir() and old in {n.rsplit(".", 1)[0] for n in MOVES.values()}
+        ):
+            continue
+        tmp = src.with_name(src.name + ".moving")
+        subprocess.run(["git", "mv", str(src), str(tmp)], cwd=ROOT, check=True)
+        pending.append((tmp, src.is_dir() or tmp.is_dir(), new))
+    for tmp, is_dir, new in pending:
+        dst = ROOT / new.replace(".", "/")
+        if not is_dir:
+            dst = dst.with_suffix(".py")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        init = dst.parent / "__init__.py"
+        if not init.exists():
+            init.write_text("")
+        subprocess.run(["git", "mv", str(tmp), str(dst)], cwd=ROOT, check=True)
+
+    changed = 0
+    for rel in tracked_text_files():
+        p = ROOT / rel
+        try:
+            text = p.read_text()
+        except UnicodeDecodeError:
+            continue
+        new = rewrite(text, apps)
+        if new != text:
+            p.write_text(new)
+            changed += 1
+    print(f"moved {len(pending)} modules, rewrote references in {changed} files")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
