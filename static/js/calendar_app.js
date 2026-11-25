@@ -1,11 +1,11 @@
 /* The tournament calendar: days by tables, an Events lane, chip filters, drag and drop,
  * group blocks, selection and a list view. Vanilla JS, no libraries.
  *
- * The page gives it one JSON dataset (#cal-data, see core/calendar_page.py) and the first state
+ * The page gives it one JSON dataset (#cal-data, see core/calendar/page.py) and the first state
  * (#cal-state). Every write is a POST to a server endpoint (core/views/calendar_api.py), which
  * runs the schedule checks, the archive lock and the audit log; this file only asks, shows what
  * the server says (amber, red, swap) and sends the confirmation back. The filter rules mirror
- * core/calendar_filters.py: keep the two in step.
+ * core/calendar/filters.py: keep the two in step.
  *
  * Step 8 hook: publishing actions register with window.RCJCalendar.addBulkAction({id, label,
  * enabled(selection), run(selection)}); selection is a list of {key, kind, id, item}. They show
@@ -558,7 +558,7 @@
   function selection() {
     return [...S.sel].map((k) => { const [kind, id] = k.split(':'); return { key: k, kind, id: +id, item: kind === 'event' ? EVENT[id] : MATCH[k] }; }).filter((s) => s.item);
   }
-  /* ---- the Reminders panel (P-C13, REM-B b): one question first, which level; see core/reminders_describe.py ---- */
+  /* ---- the Reminders panel (P-C13, REM-B b): one question first, which level; see core/notifications/reminders_describe.py ---- */
   const REM = { open: false, level: 'items', data: null, timer: 0, seq: 0 };
   const remUnits = [['minutes', 1], ['hours', 60], ['days', 1440]];
   const remSplit = (m) => { for (const [u, n] of remUnits.slice().reverse()) if (m % n === 0) return [m / n, u]; return [m, 'minutes']; };

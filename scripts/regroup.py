@@ -8,6 +8,10 @@ Run from the repo root on a clean tree::
 
 It is safe to re-run: a module that is already moved is skipped, and references
 to old names (for example on a branch rebased over the move) are still rewritten.
+Read the diff after a re-run. Where an old module gave its name to a package
+(``core.calendar``, ``core.team_events``, ``core.activity``), a bare reference to
+that name is taken to mean the old module, which is wrong for code written after
+the move that means the package.
 Delete this script once the branches that predate the move have landed.
 """
 
@@ -108,7 +112,20 @@ MOVES = {
     "core.landing": "core.web.landing",
 }
 
-TEXT_SUFFIXES = {".py", ".toml", ".yml", ".yaml", ".md", ".html", ".sh", ".cfg", ".ini", ".txt"}
+TEXT_SUFFIXES = {
+    ".py",
+    ".js",
+    ".css",
+    ".toml",
+    ".yml",
+    ".yaml",
+    ".md",
+    ".html",
+    ".sh",
+    ".cfg",
+    ".ini",
+    ".txt",
+}
 SKIP_DIRS = {".git", ".venv", "node_modules", "staticfiles", "media", "__pycache__", "vendor"}
 SKIP_FILES = {Path("scripts/regroup.py")}
 # Dated design records describe the code as it was; leave them alone.
@@ -123,13 +140,6 @@ def path_of(dotted: str) -> Path:
     """
     base = ROOT / dotted.replace(".", "/")
     return base.with_suffix(".py") if base.with_suffix(".py").exists() else base
-
-
-def _tracked(path: Path) -> bool:
-    out = subprocess.run(
-        ["git", "ls-files", "--", str(path)], cwd=ROOT, capture_output=True, text=True, check=True
-    )
-    return bool(out.stdout.strip())
 
 
 def tracked_text_files() -> list[Path]:
@@ -189,7 +199,7 @@ def _dotted_pattern() -> re.Pattern:
             kids = "|".join(
                 sorted({n.rsplit(".", 1)[1] for n in MOVES.values() if n.startswith(old + ".")})
             )
-            alt += rf"(?!\.(?:{kids})\b)(?! import \(?\s*(?:{kids})\b)"
+            alt += rf"(?!\.(?:{kids})\b)(?! import \(?(?:\s|#[^\n]*\n)*(?:{kids})\b)"
         alternatives.append(f"(?P<m{len(alternatives)}>{alt})")
     return re.compile(r"(?<![\w.])(?:" + "|".join(alternatives) + ")")
 
@@ -216,7 +226,7 @@ def rewrite(text: str, apps: set[str]) -> str:
             old.split(".", 1)[1]: new for old, new in MOVES.items() if old.startswith(app + ".")
         }
         pattern = re.compile(
-            rf"^(?P<indent>[ \t]*)from {app} import (?P<names>\((?:[^)#]|#[^\n]*)*\)|[^\n(]+)$",
+            rf"^(?P<indent>[ \t]*)from {app} import (?P<names>\((?:[^)#]|#[^\n]*)*\)|[^\n(]+)(?P<tail>[ \t]*#[^\n]*)?$",
             re.M,
         )
 
@@ -225,7 +235,13 @@ def rewrite(text: str, apps: set[str]) -> str:
             # (name, trailing comment) pairs; a comment such as a ``noqa`` stays
             # with its name, or ruff would delete a side-effect import as unused.
             raw = m["names"]
-            raw = raw[1:-1] if raw.startswith("(") else raw
+            if raw.startswith("("):
+                # A comment after the closing bracket applies to every name.
+                tail = (m["tail"] or "").strip()
+                raw = "\n".join(
+                    line + (f"  {tail}" if tail and "#" not in line and line.strip() else "")
+                    for line in raw[1:-1].split("\n")
+                )
             names = []
             for line in raw.split("\n"):
                 code, hash_, note = line.partition("#")
@@ -284,8 +300,8 @@ def main() -> int:
         dst = ROOT / new.replace(".", "/")
         if not is_dir:
             dst = dst.with_suffix(".py")
-        if dst.is_dir() and not _tracked(dst):
-            shutil.rmtree(dst)  # only a stale __pycache__; git mv would move *into* it
+        if dst.is_dir() and all(c.name == "__pycache__" for c in dst.iterdir()):
+            shutil.rmtree(dst)  # a stale cache only; git mv would move *into* it
         dst.parent.mkdir(parents=True, exist_ok=True)
         init = dst.parent / "__init__.py"
         if not init.exists():

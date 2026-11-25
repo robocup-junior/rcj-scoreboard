@@ -1,6 +1,6 @@
 /* The Add events screen (P-C16): the form places events, the one calendar below draws them as a
  * proposed layer, the user drags and resizes them, and "Add events" sends them back as
- * items_json. Placing is done by the server (core/event_plan.py): one request per change. */
+ * items_json. Placing is done by the server (core/team_events/plan.py): one request per change. */
 (function () {
   const form = document.getElementById('add-events-form');
   if (!form) return;

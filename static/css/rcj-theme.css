@@ -2569,7 +2569,7 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .field-chip.is-ticked { border-style: solid; border-color: currentColor; font-weight: 600; }
 .field-will { font-size: .9rem; min-height: 1.3em; }
 
-/* The pick list (core.widgets.PickList, static/js/picklist.js): search, sticky headings, count. */
+/* The pick list (core.web.widgets.PickList, static/js/picklist.js): search, sticky headings, count. */
 .pl-tools { margin-bottom: 0.4rem; }
 .pl-search { max-width: 22rem; }
 .pl-foot { margin-top: 0.25rem; display: flex; align-items: center; gap: 0.25rem; }
@@ -2595,7 +2595,7 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .picklist .pl-covered > .pl-row, .picklist .pl-row.pl-covered { color: var(--bs-secondary-color, #6c757d); }
 .picklist .pl-group.pl-covered > .pl-head { opacity: 0.75; }
 
-/* Pick list as a filter-bar drop-down (core.widgets.PickList popover=...). */
+/* Pick list as a filter-bar drop-down (core.web.widgets.PickList popover=...). */
 .pl-pop { position: relative; display: inline-block; }
 .pl-pop-btn { text-align: left; white-space: nowrap; }
 .pl-pop-panel {

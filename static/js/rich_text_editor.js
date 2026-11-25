@@ -26,7 +26,7 @@
  *
  * SECURITY: this file provides *editing affordance* only, not a security
  * boundary. A submitted value is only ever trusted after
- * core.richtext.sanitize_host_html / sanitize_answer_html runs
+ * core.mail.richtext.sanitize_host_html / sanitize_answer_html runs
  * server-side -- see that module's docstring. Likewise every uploaded
  * image is re-validated server-side by
  * rescue.forms.RescueDocumentAnswerImageUploadForm regardless of what
