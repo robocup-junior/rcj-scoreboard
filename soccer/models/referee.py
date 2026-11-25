@@ -18,8 +18,8 @@ from django.db.models.signals import m2m_changed
 from django.dispatch import receiver
 from django.utils import timezone as dj_timezone
 
+from core.activity.audit import created_changes, log_bulk, not_yet_logged
 from core.affiliation import home_region, validate_organizations, validate_regions
-from core.audit import created_changes, log_bulk, not_yet_logged
 from soccer.models.match import Match
 
 #: The default "experienced" level. The live value is per tournament: ``soccer.experience``.

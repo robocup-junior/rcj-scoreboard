@@ -1,0 +1,156 @@
+"""The context of the calendar component: the page (``calendar/app.html``) and the stage
+fixtures page embed the same ``calendar/_component.html`` with it.
+
+The embed passes its ``stage``: matches of other stages and leagues are then shown *faded*
+(state ``grey``, as a chip greys them), and moving one asks first (F4b). The browser applies
+the same rule in ``static/js/calendar_app.js`` (``matchState``): keep the two in step.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from types import SimpleNamespace
+
+from django.template.loader import render_to_string
+
+from core.calendar.filters import event_state, match_state, parse
+from core.calendar.page import build_calendar_data, list_days
+from core.ids import parse_pk
+from core.web.widgets import league_group
+
+
+def list_html(context, request=None) -> str:
+    """Render the same list rows for the initial page and a data refresh."""
+    if request is not None:
+        from core.web.nav import safe_next_url
+
+        context = {**context, "return_to": safe_next_url(request) or context.get("return_to", "")}
+    return render_to_string("calendar/_app_list.html", context, request=request)
+
+
+@dataclass(frozen=True)
+class Slice:
+    """How much of the calendar an embed shows (SLICE-7 a). The Calendar page uses the default
+    and is unchanged. An embed passes what it needs: ``tables`` (table ids; ``None`` = all),
+    ``events_lane`` (the Events lane at the left), ``paint`` (Hours mode on from the start) and
+    ``toggle`` (the "Full calendar" switch at the top right; every embed has it)."""
+
+    tables: tuple[int, ...] | None = None
+    events_lane: bool = True
+    paint: bool = False
+    toggle: bool = False
+
+    @property
+    def tables_csv(self) -> str:
+        return ",".join(str(t) for t in self.tables) if self.tables is not None else ""
+
+
+def scope_badge(scope, leagues, teams) -> str:
+    """The short scope text of an event row (ALL, SOCCER, IR+IR2, TEAM name, GROUP 3...)."""
+    if not scope:
+        return ""
+    parts = [d.upper() for d in scope["disciplines"]]
+    parts += [leagues[i]["abbrev"] for i in scope["leagues"] if i in leagues]
+    if len(scope["teams"]) == 1:
+        parts.append("TEAM " + teams.get(scope["teams"][0], {}).get("name", ""))
+    elif scope["teams"]:
+        parts.append(f"GROUP {len(scope['teams'])}")
+    return "+".join(parts) if parts else "ALL"
+
+
+def first_day_of_stage(data: dict, stage_id: int) -> str:
+    """The date of the stage's earliest placed match, else ``"tour"`` (all days)."""
+    days = sorted(m["day"] for m in data["matches"] if m.get("stage") == stage_id and m["day"])
+    return days[0] if days else "tour"
+
+
+def app_page_context(
+    tournament, staff, get, return_to, *, stage=None, data=None, compact=False, slice=None
+) -> dict:
+    """The template context of the calendar component.
+
+    ``stage`` (a ``core.models.Stage``) makes it an embed: no chips, other stages' matches
+    faded, no state in the URL, and the first day shown is the stage's own. ``compact`` draws the
+    smaller grid without being an embed of a stage (the wizard's Breaks step).
+    """
+    data = data if data is not None else build_calendar_data(tournament, staff)
+    if slice is None:
+        slice = Slice(toggle=True) if stage is not None else Slice()
+    leagues = {lg["id"]: lg for lg in data["leagues"]}
+    teams = {t["id"]: t for t in data["teams"]}
+    state = parse(get)
+    if stage is None:
+        # Old links: ``?league=<pk>`` meant "only this league".
+        only = parse_pk(get.get("league"))
+        if only in leagues:
+            for lid in leagues:
+                if lid != only:
+                    state.chips.setdefault(f"l:{lid}", "hide")
+    else:
+        state.chips.clear()
+        state.teams.clear()
+        state.hide_others = False
+    state.teams &= set(teams)
+    days = [d["date"] for d in data["days"]]
+    if stage is not None:
+        day = get.get("day") or first_day_of_stage(data, stage.pk)
+    else:
+        day = get.get("day") or get.get("date") or "tour"
+        if get.get("view") == "week":
+            day = "tour"
+    if day not in days:
+        day = "tour"
+    view = "list" if get.get("view") == "list" else "calendar"
+    level = "blocks" if get.get("detail") == "blocks" else "every"
+    rows = list_days(data)
+    for day_rows in rows:
+        for row in day_rows["rows"]:
+            if row["kind"] == "event":
+                row["state"] = event_state(state, row["data"], leagues, teams)
+            else:
+                row["state"] = match_state(state, row["data"], leagues)
+                if stage is not None and row["data"].get("stage") != stage.pk:
+                    row["state"] = "grey"
+            row["selected_scope"] = scope_badge(row.get("data", {}).get("scope"), leagues, teams)
+        day_rows["shown"] = sum(1 for r in day_rows["rows"] if r["state"] != "hide")
+    from core.notifications import reminders
+
+    return {
+        "data": data,
+        # Publishing a cancelled event remains possible even though it cannot be dragged.
+        "can_publish": any(m["edit"] for m in [*data["matches"], *data["unplaced"]])
+        or any(e.get("publishable", False) for e in data["events"]),
+        "rows": rows,
+        "rem_units": [name for name, _ in reminders.UNITS],
+        "filters": state,
+        "view": view,
+        "level": level,
+        "day": day,
+        "embed_stage": stage.pk if stage is not None else None,
+        "compact": compact or stage is not None,
+        "slice": slice,
+        "page_state": {"view": view, "level": level, "day": day, **state.as_dict()},
+        "disciplines": [
+            {**d, "chip": f"d:{d['key']}", "state": state.chip(f"d:{d['key']}")}
+            for d in data["disciplines"]
+        ],
+        "league_chips": [
+            {**lg, "chip": f"l:{lg['id']}", "state": state.chip(f"l:{lg['id']}")}
+            for lg in data["leagues"]
+        ],
+        "team_groups": [
+            (
+                league_group(SimpleNamespace(pk=lg["id"], name=lg["name"], abbrev=lg["abbrev"])),
+                [
+                    (t["id"], t["name"])
+                    for t in sorted(data["teams"], key=lambda t: t["name"].casefold())
+                    if t["league"] == lg["id"]
+                ],
+            )
+            for lg in data["leagues"]
+        ],
+        "team_picked": sorted(state.teams),
+        "team_attrs": {"data-team": ""},
+        "return_to": return_to,
+        "total_rows": sum(len(d["rows"]) for d in rows),
+    }

@@ -7,7 +7,6 @@ import pytest
 from django.test import RequestFactory
 from django.urls import get_resolver, resolve, reverse
 
-from core.context_processors import _TOURNAMENT_SCOPED_NAMESPACES, nav
 from core.models import StaffGrant
 from core.roles import Cap
 from core.tests.factories import (
@@ -18,6 +17,7 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
 )
+from core.web.context_processors import _TOURNAMENT_SCOPED_NAMESPACES, nav
 
 pytestmark = pytest.mark.django_db
 

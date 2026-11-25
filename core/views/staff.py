@@ -3,7 +3,7 @@
 Hosts (and site/region admins) grant any role, including tournament host; a committee
 member grants the non-committee roles of their own sport. The reviewer role is written to
 ``documents.Reviewer`` because review assignments hang off that row. Grants go
-through ``core.builtin_roles`` so a linked volunteer's assignments follow.
+through ``core.volunteers.builtin_roles`` so a linked volunteer's assignments follow.
 """
 
 import logging
@@ -18,10 +18,7 @@ from django.shortcuts import get_object_or_404, redirect
 from django.views.generic import TemplateView, View
 
 from core.archive import TournamentArchived, lock_tournament
-from core.builtin_roles import add_grant, notify_grant, remove_grant
-from core.default_roles import assignable_keys, default_role_keys_for
 from core.ids import parse_pk
-from core.join_links import ensure_default_join_links
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import (
     RegionAdmin,
@@ -30,14 +27,17 @@ from core.models import (
     TournamentMembership,
     VolunteerRequest,
 )
-from core.nav import safe_next_url
 from core.roles import CAP_LABELS, REVIEWER_ROLES, ROLES, SPORTS_ORDERED, Cap, Role
 from core.scopes import grantable_roles
 from core.views.auth import _get_or_create_user
 from core.views.join import join_links, link_role_ticks
 from core.views.volunteer_request import volunteer_link
-from core.volunteer_requests import SENTENCES, _role_names, add_role_ticks, join_summary
-from core.widgets import PickGroup
+from core.volunteers.builtin_roles import add_grant, notify_grant, remove_grant
+from core.volunteers.default_roles import assignable_keys, default_role_keys_for
+from core.volunteers.join_links import ensure_default_join_links
+from core.volunteers.requests import SENTENCES, _role_names, add_role_ticks, join_summary
+from core.web.nav import safe_next_url
+from core.web.widgets import PickGroup
 
 HOST_OPTION = "host"
 

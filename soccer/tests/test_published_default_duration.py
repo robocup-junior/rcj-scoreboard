@@ -4,7 +4,7 @@ import datetime as dt
 
 import pytest
 
-from core.publish_bar import match_changes
+from core.publish.bar import match_changes
 from core.stage_summary import fixture_summaries
 from soccer import publishing
 from soccer.models import Match

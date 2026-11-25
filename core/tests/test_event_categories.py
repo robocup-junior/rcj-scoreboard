@@ -5,10 +5,10 @@ import re
 import pytest
 from django.urls import reverse
 
-from core import event_categories as cats
 from core.models import TeamEvent
-from core.notification_models import ReminderRule
-from core.team_event_models import EventCategory
+from core.notifications.models import ReminderRule
+from core.team_events import categories as cats
+from core.team_events.models import EventCategory
 from core.tests.factories import TournamentFactory
 
 pytestmark = pytest.mark.django_db

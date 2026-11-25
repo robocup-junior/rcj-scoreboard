@@ -30,7 +30,7 @@ from django.core.validators import MaxValueValidator
 from django.db import transaction
 from django.db.models import Q
 
-from core.audit import audit_context, created_changes, log_bulk
+from core.activity.audit import audit_context, created_changes, log_bulk
 from core.models import (
     Field,
     League,

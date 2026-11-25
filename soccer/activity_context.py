@@ -1,6 +1,6 @@
 """Write-time context of soccer's module audit entries (#399).
 
-``core.activity_tags`` names this function in ``Tags.write_context``. It returns markers for
+``core.activity.tags`` names this function in ``Tags.write_context``. It returns markers for
 the entry: ``context_match`` (the match the action happened during, so the line shows when
 filtering for that game). An explicit ``audit_context`` marker, such as the referee API's,
 wins over what is derived here. The inspection entries' context is ``inspection.activity_context``.

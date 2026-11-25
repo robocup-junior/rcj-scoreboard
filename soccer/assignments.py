@@ -13,8 +13,8 @@ from auditlog.models import LogEntry
 from django.db import IntegrityError, transaction
 from django.db.models import F, Q
 
+from core.activity.audit import audit_context, created_changes, log_bulk, updated_changes
 from core.archive import TournamentArchived, lock_tournament
-from core.audit import audit_context, created_changes, log_bulk, updated_changes
 from soccer import warnings as registry
 from soccer.conflicts import conflict_map
 from soccer.models import (

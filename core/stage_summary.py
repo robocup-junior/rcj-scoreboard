@@ -1,6 +1,6 @@
 """What each stage's fixtures look like: counts, Swiss rounds, what is scored.
 
-Read by the league page, the stage views and the to-do engine (``core.todo``).
+Read by the league page, the stage views and the to-do engine (``core.setup.todo``).
 """
 
 from collections import defaultdict

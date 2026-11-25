@@ -5,10 +5,11 @@ import json
 import pytest
 from django.urls import reverse
 
-from core import audience, contact_kinds
+from core import audience
 from core.models import TeamEvent
-from core.team_events import publish_events
-from core.team_events_notify import team_event_items
+from core.team_events.notify import team_event_items
+from core.team_events.service import publish_events
+from core.teams import contact_kinds
 from core.tests.factories import TeamFactory
 
 pytestmark = pytest.mark.django_db

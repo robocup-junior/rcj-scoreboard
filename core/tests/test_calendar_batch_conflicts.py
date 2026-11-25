@@ -6,7 +6,7 @@ import pytest
 
 from core import audience
 from core.models import TeamEvent
-from core.team_events import (
+from core.team_events.service import (
     TeamEventNeedsConfirmation,
     probe_items,
     save_team_events,

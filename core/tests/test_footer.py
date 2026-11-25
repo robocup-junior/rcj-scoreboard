@@ -1,7 +1,7 @@
 import pytest
 from django.urls import reverse
 
-from core import context_processors
+from core.web import context_processors
 
 pytestmark = pytest.mark.django_db
 

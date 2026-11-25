@@ -11,8 +11,8 @@ from django.urls import reverse
 from django.views import View
 
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
-from core.nav import safe_next_url
 from core.roles import Cap
+from core.web.nav import safe_next_url
 from soccer import warnings as registry
 from soccer.schedule_changes import (
     KEEP_SLOT,

@@ -1,9 +1,9 @@
 from django import forms
 
-from core import field_types
+from core.fields import types as field_types
 from core.forms.team import PinnedParentUniqueMixin
 from core.models import Field, League, tournament_tz
-from core.widgets import PickGroup, PickList, league_label
+from core.web.widgets import PickGroup, PickList, league_label
 from soccer.models import Match
 
 ANY_LEAGUE = "any"

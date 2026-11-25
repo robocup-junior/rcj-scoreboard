@@ -3,7 +3,7 @@
 from core.models import League
 from core.roles import Cap
 
-# core.saved_filters list keys: the Checklists tab (one filter per sport) and the site library
+# core.web.saved_filters list keys: the Checklists tab (one filter per sport) and the site library
 # (no tournament).
 CHECKLISTS_LIST = "inspection_checklists"
 SITE_CHECKLISTS_LIST = "inspection_site_checklists"

@@ -2,8 +2,8 @@
 
 One function that ``soccer.todo`` calls where the stage's items are built (lane S2 owns that
 file; this one is ours). It opens the calendar filtered to the stage, where Publish lives.
-Draft events have no stage; they are in the publish bar (``core.publish_bar``) and, once P-C19
-is forward, in a tournament-wide to-do built from ``core.publish_items``.
+Draft events have no stage; they are in the publish bar (``core.publish.bar``) and, once P-C19
+is forward, in a tournament-wide to-do built from ``core.publish.items``.
 """
 
 from __future__ import annotations

@@ -4,7 +4,7 @@ and the results page share."""
 import json
 import re
 
-from core.richtext import sanitize_answer_html
+from core.mail.richtext import sanitize_answer_html
 
 #: How the description editor writes an attached Cabinet file: a relative placeholder path that
 #: survives sanitizing; the team page swaps it for the file's download link.

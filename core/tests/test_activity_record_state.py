@@ -13,8 +13,8 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import dateformat
 
-from core.activity import UNKNOWN, record_states
-from core.audit import LINKS_EXACT, created_changes, log_change
+from core.activity.audit import LINKS_EXACT, created_changes, log_change
+from core.activity.page import UNKNOWN, record_states
 from core.models import League, Volunteer, VolunteerAssignment
 from core.tests.factories import (
     FieldFactory,
@@ -454,7 +454,7 @@ def test_a_cleared_membership_logged_before_the_create_reads_from_the_row(tourna
 
 
 def test_an_auditlog_clear_entry_leaves_the_membership_before_it_unknown(tournament):
-    """Logged by auditlog's own receiver (as before core.audit swapped it), a clear lists
+    """Logged by auditlog's own receiver (as before core.activity.audit swapped it), a clear lists
     every league as removed. Undoing it would claim them all, so before it is unknown;
     after it, nothing is left either way."""
     from auditlog.context import disable_auditlog

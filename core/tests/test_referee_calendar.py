@@ -7,7 +7,7 @@ import zoneinfo
 import pytest
 from django.urls import reverse
 
-from core import referee_calendar as rc
+from core.referees import calendar as rc
 from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory
 from soccer.models import MatchReferee, Referee, RefereeAvailability, RefereeLeagueEligibility
 from soccer.tests.factories import MatchFactory, RefereeFactory, StageFactory

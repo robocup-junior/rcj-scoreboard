@@ -15,8 +15,8 @@ from auditlog.models import LogEntry
 from django.db import transaction
 from django.db.models import F
 
+from core.activity.audit import created_changes, log_bulk
 from core.archive import lock_tournament
-from core.audit import created_changes, log_bulk
 from soccer import warnings as registry
 from soccer.fixtures.common import actor_context
 from soccer.models import Match, MatchReferee, Referee

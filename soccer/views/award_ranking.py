@@ -11,8 +11,8 @@ from django.http import Http404
 from django.shortcuts import redirect
 from django.views.generic import View
 
+from core.activity.audit import audit_context
 from core.archive import locks_tournament
-from core.audit import audit_context
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
 from core.models import League
 from core.roles import Cap

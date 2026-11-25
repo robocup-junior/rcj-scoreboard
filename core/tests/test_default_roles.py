@@ -9,19 +9,19 @@ from django.core import mail
 from django.urls import reverse
 from django.utils import timezone
 
-from core.audit import audit_context
-from core.csv_import_volunteer import COLUMN_ORDER
-from core.default_roles import (
-    SELF_ADDED,
-    configured_keys,
-    default_role_keys_for,
-    grant_default_roles,
-)
+from core.activity.audit import audit_context
 from core.forms.volunteer import VolunteerForm
 from core.models import StaffGrant, Tournament, TournamentMembership, Volunteer
 from core.roles import ROLES
 from core.tests.factories import UserFactory
 from core.tests.volunteer_import_helpers import post_confirm
+from core.volunteers.csv_import import COLUMN_ORDER
+from core.volunteers.default_roles import (
+    SELF_ADDED,
+    configured_keys,
+    default_role_keys_for,
+    grant_default_roles,
+)
 from soccer.referee_link import link_referees
 from soccer.tests.factories import RefereeFactory
 from tests.audit_guard import unlogged_writes
@@ -84,7 +84,7 @@ def test_no_actor_gets_the_whole_default_set_committee_included(tournament):
 
 
 def test_a_role_added_to_the_code_later_is_a_default_unless_excluded(tournament, monkeypatch):
-    from core import default_roles
+    from core.volunteers import default_roles
 
     tournament.default_roles_excluded = ["soccer.inspector"]
     fake = dict(ROLES, **{"future.role": ROLES["soccer.scorekeeper"]})

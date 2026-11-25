@@ -1,4 +1,4 @@
-"""Regression tests for the rich-text sanitizer (core/richtext.py) used
+"""Regression tests for the rich-text sanitizer (core/mail/richtext.py) used
 by Mail compose/templates (``sanitize_host_html``) and Rescue Document
 Submission answers (``sanitize_answer_html``). Every test exercises a
 real payload -- allowed markup that must survive, or a concrete attack
@@ -12,7 +12,7 @@ from html.parser import HTMLParser
 import pytest
 from django.urls import reverse
 
-from core.richtext import sanitize_answer_html, sanitize_host_html
+from core.mail.richtext import sanitize_answer_html, sanitize_host_html
 
 _IMAGE_KEY = "A" * 43
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime
 
-from core.hours import TournamentHours, tournament_days
+from core.calendar.hours import TournamentHours, tournament_days
 from core.models import Field
 from core.numbering import natural_name_key
 
@@ -12,7 +12,7 @@ from core.numbering import natural_name_key
 def table_hours(league) -> dict:
     """``{"days": [date, ...], "rows": [(field, [text per day])]}``: "09:20-12:40" or "closed".
 
-    The hours are the effective ones (``core.hours``) inside the league's own hours, as
+    The hours are the effective ones (``core.calendar.hours``) inside the league's own hours, as
     auto-placement reads them. Only the days some table has hours on are listed; tables the
     league may not use are left out.
     """

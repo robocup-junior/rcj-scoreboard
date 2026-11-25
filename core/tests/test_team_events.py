@@ -9,7 +9,7 @@ from django.db import IntegrityError, transaction
 
 from core.archive import TournamentArchived
 from core.models import TeamEvent
-from core.team_events import (
+from core.team_events.service import (
     TeamEventError,
     TeamEventNeedsConfirmation,
     audience_team_ids,

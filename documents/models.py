@@ -15,7 +15,7 @@ from django.db.models.signals import post_delete, post_save
 from django.dispatch import receiver
 from django.utils import timezone
 
-from core.audit import audit_register, created_changes, log_bulk, not_yet_logged
+from core.activity.audit import audit_register, created_changes, log_bulk, not_yet_logged
 from core.models import League, StaffGrant
 from core.roles import REVIEWER_ROLES
 from core.storage import delete_storage_file_on_commit
@@ -370,7 +370,7 @@ class Document(models.Model):
     ranking_weight = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
     #: What the host calls the item ("Poster", "Safety form"). Unique within a league.
     name = models.CharField(max_length=120, blank=True, default="")
-    #: What the team reads on its form (sanitized rich text, ``core.richtext``).
+    #: What the team reads on its form (sanitized rich text, ``core.mail.richtext``).
     description = models.TextField(blank=True, default="")
     #: Cabinet files the description links to (rebuilt on every save of the item).
     linked_files = models.ManyToManyField(
@@ -936,7 +936,7 @@ class ReviewQuestion(models.Model):
     """One scale rubric question (default 1-6, host-configurable bounds)
     within a :class:`ReviewBlock`. ``description`` is the rubric
     text a reviewer reads before voting -- host-authored, sanitized like
-    Mail compose bodies (``core.richtext.sanitize_host_html``), NOT the
+    Mail compose bodies (``core.mail.richtext.sanitize_host_html``), NOT the
     team-authored ``sanitize_answer_html`` used for submission answers
     (different trust level, see that module's docstring)."""
 

@@ -6,8 +6,8 @@ import re
 import pytest
 from django.urls import reverse
 
-from core.mail_models import MailTemplate, OutboundEmail
-from core.mail_texts import ensure_mail_texts
+from core.mail.models import MailTemplate, OutboundEmail
+from core.mail.texts import ensure_mail_texts
 from core.tests.factories import MailTemplateFactory, TeamFactory
 from tests.helpers import make_caller
 

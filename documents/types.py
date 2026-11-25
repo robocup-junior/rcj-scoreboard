@@ -14,7 +14,7 @@ from operator import attrgetter
 
 from django.db import transaction
 
-from core.richtext import sanitize_host_html
+from core.mail.richtext import sanitize_host_html
 from documents.library import FIELDS as TEMPLATE_FIELDS
 from documents.models import Document, DocumentType, ReviewAssignment
 from documents.rubric import sync_review_blocks

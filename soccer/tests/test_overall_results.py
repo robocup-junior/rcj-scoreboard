@@ -88,7 +88,7 @@ def test_next_url_must_be_local(client, public_tournament, league, host):
 
 def _items(league):
     from core.scopes import StaffSnapshot
-    from core.todo import TodoContext, league_todo
+    from core.setup.todo import TodoContext, league_todo
 
     ctx = TodoContext.load(
         league.tournament, staff=StaffSnapshot(everything=True), leagues=[league]

@@ -14,9 +14,9 @@ import zoneinfo
 from dataclasses import dataclass
 from itertools import combinations
 
-from core.hours import TournamentHours, tournament_days
-from core.team_event_models import AVOID, TRY_TO_AVOID
-from core.team_events import field_event_spans, labelled_events, team_event_spans
+from core.calendar.hours import TournamentHours, tournament_days
+from core.team_events.models import AVOID, TRY_TO_AVOID
+from core.team_events.service import field_event_spans, labelled_events, team_event_spans
 from soccer import warnings as registry
 from soccer.models import Match
 from soccer.scheduling import (
@@ -153,7 +153,7 @@ def detect(tournament, stage=None) -> list[Problem]:
 def _outside_window(tournament, matches) -> list[Problem]:
     """A match on a table whose hours do not hold the whole slot.
 
-    The hours are the table's effective hours (``core.hours``) inside the match league's own
+    The hours are the table's effective hours (``core.calendar.hours``) inside the match league's own
     hours (the placement clip). A table with no hours at all (no windows, no league hours) is
     "unconfigured" and allowed (hand-scheduled), as in ``placement_conflicts``.
     """

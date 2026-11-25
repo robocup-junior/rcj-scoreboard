@@ -929,7 +929,7 @@ def _generate_fixtures(world):
 
 # route -> (body for the world, built before the snapshot; extra client kwargs)
 def _a_painted_range(world):
-    from core.availability import digest
+    from core.calendar.availability import digest
 
     return {
         "fields": [world.field.pk],

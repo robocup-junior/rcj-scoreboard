@@ -2,7 +2,7 @@
 
 from django.template.loader import render_to_string
 
-from core import reminders
+from core.notifications import reminders
 
 
 def test_before_rows_render_values_units_and_the_template():

@@ -6,10 +6,10 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
 from django.urls import reverse
 
-from core.default_roles import assignable_keys, chosen_role_keys, role_ticks
 from core.models import JoinLink, StaffGrant, Volunteer
 from core.roles import ROLES
 from core.tests.factories import TournamentFactory, UserFactory, VolunteerRequestFactory
+from core.volunteers.default_roles import assignable_keys, chosen_role_keys, role_ticks
 from soccer.referee_link import link_referees
 from soccer.tests.factories import RefereeFactory
 
@@ -419,8 +419,8 @@ def test_a_join_link_without_roles_grants_no_roles(tournament):
 
 
 def test_rescue_join_request_is_decidable_by_rescue_committee_only(client, tournament):
-    from core.join_links import discipline_role_keys
     from core.tests.factories import LeagueFactory
+    from core.volunteers.join_links import discipline_role_keys
 
     LeagueFactory(tournament=tournament, league_type="rescue")
     link = JoinLink.create_for(

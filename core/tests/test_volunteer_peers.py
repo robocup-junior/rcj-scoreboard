@@ -10,7 +10,7 @@ from core.tests.factories import (
     UserFactory,
     VolunteerFactory,
 )
-from core.volunteer_peers import peer_rows, viewer_columns
+from core.volunteers.peers import peer_rows, viewer_columns
 
 pytestmark = pytest.mark.django_db
 

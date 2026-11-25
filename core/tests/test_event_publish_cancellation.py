@@ -7,7 +7,7 @@ from django.urls import reverse
 
 from core import audience
 from core.models import TeamEvent
-from core.team_events import (
+from core.team_events.service import (
     publish_events,
     save_team_event,
     set_cancelled,

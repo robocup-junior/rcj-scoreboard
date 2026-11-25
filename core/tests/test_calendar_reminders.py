@@ -6,10 +6,10 @@ import json
 import pytest
 from django.urls import reverse
 
-from core import reminders
-from core import reminders_describe as rd
 from core.models import ReminderRule, TeamEvent
-from core.notification_models import NotificationSettings
+from core.notifications import reminders
+from core.notifications import reminders_describe as rd
+from core.notifications.models import NotificationSettings
 from core.tests.factories import LeagueFactory, TeamFactory
 from soccer.tests.factories import MatchFactory, StageFactory
 
@@ -121,8 +121,8 @@ def test_event_items_reach_league_and_discipline_rules(tournament, world):
     world["lunch"].leagues.set([world["league"]])
     event = TeamEvent.objects.get(pk=world["lunch"].pk)
     assert rd.scope_target(event) == ("soccer", world["league"].pk)
-    from core.team_events import publish_events
-    from core.team_events_notify import team_event_items
+    from core.team_events.notify import team_event_items
+    from core.team_events.service import publish_events
 
     team = world["matches"][0].home_team
     event.teams.set([team])

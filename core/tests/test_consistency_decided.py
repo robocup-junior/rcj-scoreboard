@@ -10,7 +10,7 @@ from django.urls import reverse
 
 from core import audience as aud
 from core.models import TeamEvent
-from core.team_events import save_team_event
+from core.team_events.service import save_team_event
 from tests.helpers import as_edit_event
 
 pytestmark = pytest.mark.django_db
@@ -83,7 +83,7 @@ def test_an_event_keeps_several_categories(host_client, tournament):
 def test_join_and_referee_forms_use_the_pick_list():
     from core.forms.referee import RefereeForm
     from core.views.join import JoinForm
-    from core.widgets import PickList
+    from core.web.widgets import PickList
 
     assert isinstance(RefereeForm.base_fields["leagues"].widget, PickList)
     assert isinstance(RefereeForm.base_fields["wanted_leagues"].widget, PickList)

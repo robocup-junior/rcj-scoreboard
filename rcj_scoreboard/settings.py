@@ -61,7 +61,7 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     # Innermost, so it sees the messages a view queued (the wizard's background save).
-    "core.wizard_middleware.WizardSaveMiddleware",
+    "core.setup.middleware.WizardSaveMiddleware",
 ]
 
 ROOT_URLCONF = "rcj_scoreboard.urls"
@@ -76,16 +76,16 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
-                "core.context_processors.nav",
-                "core.context_processors.pending_toasts",
-                "core.context_processors.deployment_metadata",
-                "core.context_processors.mail_test_mode",
+                "core.web.context_processors.nav",
+                "core.web.context_processors.pending_toasts",
+                "core.web.context_processors.deployment_metadata",
+                "core.web.context_processors.mail_test_mode",
             ],
         },
     },
 ]
 
-FORM_RENDERER = "core.forms_rendering.RcjFormRenderer"
+FORM_RENDERER = "core.web.forms_rendering.RcjFormRenderer"
 
 DATABASES = {"default": env.db("DATABASE_URL", default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}")}
 

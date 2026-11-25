@@ -12,12 +12,12 @@ from django.http import Http404, JsonResponse
 from django.views import View
 from django.views.generic import TemplateView
 
-from core import referee_calendar as rc
 from core.archive import lock_tournament
-from core.availability import AVAILABLE, UNAVAILABLE
-from core.calendar_component import app_page_context, list_html
+from core.calendar.availability import AVAILABLE, UNAVAILABLE
+from core.calendar.component import app_page_context, list_html
 from core.forms.calendar import RESTORE, CalendarPaintForm
 from core.mixins import CapabilityRequiredMixin, archived_response
+from core.referees import calendar as rc
 from core.roles import Cap, Sport
 
 

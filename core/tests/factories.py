@@ -226,7 +226,7 @@ class ShortLinkFactory(factory.django.DjangoModelFactory):
 
 def volunteer_csv(*rows: dict, header: str | None = None) -> io.BytesIO:
     """An uploaded volunteer CSV. Rows are dicts of column -> cell; unlisted cells are empty."""
-    from core.csv_import_volunteer import COLUMN_ORDER
+    from core.volunteers.csv_import import COLUMN_ORDER
 
     header = header or ",".join(COLUMN_ORDER)
     columns = header.split(",")

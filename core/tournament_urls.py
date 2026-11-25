@@ -2,8 +2,8 @@
 
 from django.urls import include, path
 
-from core import mail_views
 from core.ical import views as ical_views
+from core.mail import views as mail_views
 from core.notifications import views as notification_views
 from core.views import (
     activity,

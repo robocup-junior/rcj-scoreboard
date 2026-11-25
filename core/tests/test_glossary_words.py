@@ -41,7 +41,7 @@ GLOSSARY = ROOT / "docs" / "GLOSSARY.md"
 # (pattern, globs) -> reason. Needs the user's OK to grow. "Event category" is no longer here:
 # it is "Calendar item category" now (TERMINOLOGY-RULINGS, 2026-11-07).
 ALLOWED: dict[tuple[str, tuple[str, ...]], str] = {
-    (r"audit event", ("core/activity_tags.py",)): (
+    (r"audit event", ("core/activity/tags.py",)): (
         "an audit-log marker in a developer error, not a calendar item"
     ),
     (

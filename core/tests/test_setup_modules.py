@@ -3,8 +3,8 @@
 import pytest
 from django.urls import reverse
 
-from core import setup_templates, wizard
-from core.setup_apply import apply_template
+from core.setup import setup_templates, wizard
+from core.setup.apply_template import apply_template
 from core.tests.factories import LeagueFactory, TeamFactory
 from soccer.models import Module
 

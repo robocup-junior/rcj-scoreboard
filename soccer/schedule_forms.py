@@ -8,7 +8,7 @@ from django import forms
 from core.forms.datetime import TournamentDateTimeField
 from core.models import Field
 from core.numbering import natural_name_key
-from core.widgets import PickList
+from core.web.widgets import PickList
 from soccer.grid import is_five_minute_mark
 from soccer.importance import IMPORTANT_AT, MANUAL_IMPORTANT, MANUAL_NORMAL
 from soccer.models import Referee

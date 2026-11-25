@@ -13,9 +13,9 @@ from core.archive import locks_tournament
 from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, TournamentScopedMixin
 from core.models import League, Team
-from core.nav import safe_next_url
 from core.roles import Cap
 from core.scopes import leagues_for
+from core.web.nav import safe_next_url
 from documents.blocks import CABINET_LINK_RE
 from documents.cabinet import FolderRules, league_scope
 from documents.forms import CabinetFileUploadForm, DocumentForm, TeamDocumentForm

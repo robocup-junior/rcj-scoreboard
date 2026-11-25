@@ -147,7 +147,7 @@ def test_painting_a_table_closed_reports_where_the_stranded_matches_begin(
 ):
     broken, _ = tables
     on(stage, broken, 11)
-    from core.availability import digest
+    from core.calendar.availability import digest
 
     day = tournament.start_date.isoformat()
     response = host_client.post(

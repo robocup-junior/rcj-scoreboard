@@ -17,10 +17,10 @@ from core.archive import locks_tournament
 from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin
 from core.models import League, tournament_tz
-from core.nav import append_next
 from core.roles import Cap
 from core.scopes import leagues_for
-from core.ui import tab_items
+from core.web.nav import append_next
+from core.web.ui import tab_items
 from documents import todo
 from documents.deadlines import (
     AOE_CHOICE,

@@ -12,8 +12,8 @@ from core.mixins import PublicOrMemberMixin
 from core.models import League, tournament_tz
 from core.numbering import natural_name_key
 from core.roles import Cap, Sport
-from core.saved_filters import FilterSpec, count_label, filter_chips, resolve_filters, sport_key
-from core.widgets import league_label
+from core.web.saved_filters import FilterSpec, count_label, filter_chips, resolve_filters, sport_key
+from core.web.widgets import league_label
 from soccer.models import Match, MatchReferee, Referee
 from soccer.published import only_what_the_caller_may_see, published_view
 

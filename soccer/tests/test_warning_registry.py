@@ -10,7 +10,7 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 
 from core.scopes import StaffSnapshot
-from core.todo import TodoContext, league_todo
+from core.setup.todo import TodoContext, league_todo
 from soccer import ripple
 from soccer import schedule_problems as problems
 from soccer import warnings as registry

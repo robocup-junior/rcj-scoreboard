@@ -6,7 +6,7 @@ import django.utils.timezone
 from django.conf import settings
 from django.db import migrations, models
 
-import core.mail_models
+import core.mail.models
 
 BATCH = 1000
 
@@ -110,7 +110,7 @@ class Migration(migrations.Migration):
             name="tracking_token",
             field=models.CharField(
                 db_index=True,
-                default=core.mail_models.new_tracking_token,
+                default=core.mail.models.new_tracking_token,
                 max_length=43,
                 unique=True,
             ),

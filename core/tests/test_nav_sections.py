@@ -3,8 +3,8 @@ import re
 import pytest
 from django.urls import reverse
 
-from core.nav_sections import _EXACT, _PREFIXES, resolve_section
 from core.tests.factories import LeagueFactory, StageFactory
+from core.web.nav_sections import _EXACT, _PREFIXES, resolve_section
 from soccer.tests.factories import RefereeFactory
 
 pytestmark = pytest.mark.django_db

@@ -19,9 +19,21 @@ from django.views import View
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, FormView, UpdateView
 
+from core.activity.audit import import_context
 from core.archive import lock_tournament
-from core.audit import import_context
-from core.builtin_roles import (
+from core.forms.team import CsvUploadForm
+from core.forms.volunteer import (
+    VolunteerEventForm,
+    VolunteerForm,
+    VolunteerRoleCreateForm,
+    VolunteerRoleForm,
+)
+from core.mixins import CapabilityRequiredMixin
+from core.models import League, Volunteer, VolunteerEvent, VolunteerRole
+from core.roles import ROLES, Cap
+from core.teams.csv_import import MAX_ROWS
+from core.views.team_import import failure_reason
+from core.volunteers.builtin_roles import (
     assign_roles,
     assigned_tokens,
     grant_staff_defaults,
@@ -33,9 +45,7 @@ from core.builtin_roles import (
     role_options,
     without_roles,
 )
-from core.crud import ConfirmDeleteView, FormPageMixin
-from core.csv_import import MAX_ROWS
-from core.csv_import_volunteer import (
+from core.volunteers.csv_import import (
     CSV_TEMPLATE_HEADER,
     csv_template,
     needs_staff_confirmation,
@@ -43,20 +53,10 @@ from core.csv_import_volunteer import (
     parse_volunteers_csv,
     spec_key,
 )
-from core.default_roles import default_role_keys_for
-from core.forms.team import CsvUploadForm
-from core.forms.volunteer import (
-    VolunteerEventForm,
-    VolunteerForm,
-    VolunteerRoleCreateForm,
-    VolunteerRoleForm,
-)
-from core.mixins import CapabilityRequiredMixin
-from core.models import League, Volunteer, VolunteerEvent, VolunteerRole
-from core.models_volunteer import in_discipline
-from core.nav import NextUrlMixin, safe_next_url
-from core.roles import ROLES, Cap
-from core.views.team_import import failure_reason
+from core.volunteers.default_roles import default_role_keys_for
+from core.volunteers.models import in_discipline
+from core.web.crud import ConfirmDeleteView, FormPageMixin
+from core.web.nav import NextUrlMixin, safe_next_url
 
 logger = logging.getLogger(__name__)
 

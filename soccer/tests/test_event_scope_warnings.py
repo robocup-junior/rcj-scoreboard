@@ -7,7 +7,7 @@ import datetime
 import pytest
 
 from core.models import TeamEvent
-from core.team_events import (
+from core.team_events.service import (
     TeamEventNeedsConfirmation,
     conflict_count,
     save_team_event,
@@ -215,7 +215,7 @@ def test_a_discipline_scoped_blocked_period_blocks_only_that_disciplines_leagues
 
 
 def test_a_soccer_event_warns_on_soccer_leagues_not_on_rescue_or_onstage(tournament, world):
-    from core.team_events import audience_team_ids
+    from core.team_events.service import audience_team_ids
 
     onstage = LeagueFactory(tournament=tournament, abbrev="OS", league_type="onstage")
     o1 = TeamFactory(league=onstage, name="O1")

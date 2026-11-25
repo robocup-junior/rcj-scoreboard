@@ -22,10 +22,10 @@ from dataclasses import dataclass, field
 from auditlog.models import LogEntry
 from django.db import transaction
 
+from core.activity.audit import log_change
 from core.archive import TournamentArchived, lock_tournament
-from core.audit import log_change
-from core.availability import AVAILABLE, UNAVAILABLE, diff, paint
-from core.hours import TournamentHours, tournament_days
+from core.calendar.availability import AVAILABLE, UNAVAILABLE, diff, paint
+from core.calendar.hours import TournamentHours, tournament_days
 from soccer.fixtures.common import actor_context
 from soccer.models import FieldAvailability, FieldHoursDay, Match
 from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, change_schedule

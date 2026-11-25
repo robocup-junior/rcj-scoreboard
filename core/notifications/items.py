@@ -16,8 +16,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from core import reminders
 from core.models import Stage
+from core.notifications import reminders
 
 PROVIDERS: list[Callable] = []
 
@@ -40,7 +40,7 @@ class Item:
     extra: dict = field(default_factory=dict)
     #: ``False``: not for people who only follow a team (they get public items only).
     public: bool = True
-    #: What a reminder rule matches on (``core.reminders.Target``): the event category
+    #: What a reminder rule matches on (``core.notifications.reminders.Target``): the event category
     #: (``match``, ``shift``, ``briefing`` ...), the discipline, the league and, for a team's
     #: item, the team. ``rule_key`` is the key an item-level rule is stored under; it is
     #: shared by everyone the item concerns (``shift:12`` is every referee of match 12).

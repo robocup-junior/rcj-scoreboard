@@ -7,8 +7,8 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from core import audience
-from core.setup_copy import copy_setup
-from core.team_events import publish_events, published_view, save_team_event, venue_events
+from core.setup.copy_tournament import copy_setup
+from core.team_events.service import publish_events, published_view, save_team_event, venue_events
 from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory, TournamentFactory
 
 pytestmark = pytest.mark.django_db

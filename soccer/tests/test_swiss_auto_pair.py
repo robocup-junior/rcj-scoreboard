@@ -7,7 +7,7 @@ from django.urls import reverse
 
 from core.models import StageRound
 from core.scopes import StaffSnapshot
-from core.todo import TodoContext, league_todo
+from core.setup.todo import TodoContext, league_todo
 from soccer.fixtures import generate_swiss_round
 from soccer.models import STAGE_TYPE_SWISS, Match
 from soccer.services.swiss_auto_pair import auto_pair_next_round

@@ -1,5 +1,5 @@
 """Forms for team events (#435). They validate and offer choices; every write is a service
-call in ``core.team_events`` (tournament lock, archive re-check, audit)."""
+call in ``core.team_events.service`` (tournament lock, archive re-check, audit)."""
 
 import json
 import zoneinfo
@@ -8,13 +8,13 @@ from django import forms
 from django.urls import reverse
 
 from core import audience as audience_module
-from core.event_categories import categories_of, default_scheduling
 from core.forms.audience import AudienceField
 from core.forms.datetime import TournamentDateTimeField
 from core.models import Field, StaffGrant, TournamentMembership, User, Volunteer
 from core.numbering import natural_name_key
-from core.team_event_models import AVOID, VENUE_KINDS, TeamEvent
-from core.widgets import PickList
+from core.team_events.categories import categories_of, default_scheduling
+from core.team_events.models import AVOID, VENUE_KINDS, TeamEvent
+from core.web.widgets import PickList
 
 
 def staff_users_for(tournament):
@@ -202,7 +202,7 @@ class EditEventForm(_EventFields):
         cleaned = super().clean()
         kind = _set_categories(self, cleaned)
         _check_scope_for(self, cleaned)
-        from core import event_plan
+        from core.team_events import plan as event_plan
 
         raw = cleaned.get("items_json") or ""
         try:
@@ -241,7 +241,7 @@ class EditEventForm(_EventFields):
         if kind in VENUE_KINDS:
             cleaned["tables"] = []
         if "reminders_present" in self.data:
-            from core import reminders, reminders_describe
+            from core.notifications import reminders, reminders_describe
 
             try:
                 befores = reminders.parse_rows(self.data, "evrem")
@@ -319,7 +319,7 @@ class AddEventsForm(_EventFields):
             parsed = json.loads(raw) if raw else []
         except ValueError:
             parsed = []
-        from core import event_plan
+        from core.team_events import plan as event_plan
 
         try:
             self.items = event_plan.items_from_json(self.tournament, parsed)

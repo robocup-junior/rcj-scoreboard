@@ -1,4 +1,4 @@
-"""The pick list (core.widgets.PickList, static/js/picklist.js): markup and POST round-trip.
+"""The pick list (core.web.widgets.PickList, static/js/picklist.js): markup and POST round-trip.
 
 The script itself is not unit-tested; these tests cover the markup it works on and the form shapes.
 """
@@ -15,7 +15,7 @@ from core.forms.referee import RefereeConflictAddForm, RefereeForm
 from core.forms.team import TeamForm
 from core.models import Team
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
-from core.widgets import PickGroup, PickList
+from core.web.widgets import PickGroup, PickList
 from soccer.tests.factories import RefereeFactory
 
 pytestmark = pytest.mark.django_db

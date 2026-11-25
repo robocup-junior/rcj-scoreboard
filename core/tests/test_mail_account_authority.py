@@ -7,8 +7,8 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core import audience
-from core.mail_models import Mailing, OutboundEmail
-from core.mail_recipients import evaluate
+from core.mail.models import Mailing, OutboundEmail
+from core.mail.recipients import evaluate
 from core.models import StaffGrant
 from core.notifications.outbox import expand_due_mailings
 from core.tests.factories import TournamentMembershipFactory, UserFactory, VolunteerFactory

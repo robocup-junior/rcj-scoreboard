@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from django.utils import timezone
 
 from core.models import TeamEvent
-from core.team_events import venue_events
+from core.team_events.service import venue_events
 from soccer.conflicts import conflict_map
 from soccer.importance import ImportanceContext, match_importance
 from soccer.models import (

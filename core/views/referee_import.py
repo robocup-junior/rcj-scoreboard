@@ -21,17 +21,15 @@ from django.utils.http import content_disposition_header
 from django.views import View
 from django.views.generic.edit import FormView
 
+from core.activity.audit import import_context
 from core.affiliation import region_name
 from core.archive import TournamentArchived, lock_tournament
-from core.audit import import_context
-from core.crud import FormPageMixin
 from core.csv_safe import csv_safe
-from core.default_roles import chosen_role_keys, grant_default_roles, role_ticks, stored_login_roles
 from core.forms.referee import RefereeImportUploadForm
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import League, Team
 from core.notifications import optin
-from core.referee_import import (
+from core.referees.csv_import import (
     COLUMNS,
     assignment_problems,
     current_data,
@@ -42,6 +40,13 @@ from core.referee_import import (
     windows_from_iso,
 )
 from core.roles import Cap, Sport
+from core.volunteers.default_roles import (
+    chosen_role_keys,
+    grant_default_roles,
+    role_ticks,
+    stored_login_roles,
+)
+from core.web.crud import FormPageMixin
 from soccer.assignments import (
     ImportNeedsConfirmation,
     UnassignNeedsConfirmation,

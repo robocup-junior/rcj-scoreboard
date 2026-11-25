@@ -12,22 +12,13 @@ from django.utils import timezone
 from django.views.generic import TemplateView, View
 from django.views.generic.edit import FormView, UpdateView
 
-from core import setup_templates, wizard
 from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
-from core.contact_retention import archive_tournament, contacts_to_purge
-from core.crud import (
-    ConfirmDeleteView,
-    FailedSaveStatusMixin,
-    FormPageMixin,
-    UniqueRaceMixin,
-)
 from core.forms.tournament import (
     ScheduleTemplateForm,
     TournamentCreateForm,
     TournamentUpdateForm,
 )
-from core.landing import review_todo_lines, tournament_cards, tournament_status
 from core.mixins import (
     CapabilityRequiredMixin,
     PublicOrMemberMixin,
@@ -43,25 +34,38 @@ from core.models import (
     VolunteerRequest,
     tournament_tz,
 )
-from core.nav import NextUrlMixin
 from core.notifications.archive import purge_for_archive as purge_notifications_for_archive
+from core.referees.schedule import (
+    partition_assignments,
+    published_assignments,
+    referee_assignments_qs,
+)
 from core.roles import Cap
-from core.schedule import partition_assignments, published_assignments, referee_assignments_qs
 from core.scopes import (
     can_create_tournaments,
     is_below_committee,
     reviewable_requests,
     tournaments_editable_by,
 )
-from core.setup_apply import apply_template
-from core.setup_copy import copy_setup
+from core.setup import setup_templates, wizard
+from core.setup.apply_template import apply_template
+from core.setup.copy_tournament import copy_setup
+from core.setup.todo import TodoContext, build_panel, tournament_todo
 from core.sports import SPORTS_BY_KEY
-from core.team_contacts import linked_teams
-from core.todo import TodoContext, build_panel, tournament_todo
+from core.teams.contact_retention import archive_tournament, contacts_to_purge
+from core.teams.contacts import linked_teams
 from core.views.join import join_links
 from core.views.volunteer_request import volunteer_link
-from core.volunteer_peers import may_manage_peers, peer_rows, viewer_columns
-from core.volunteer_requests import decidable_requests
+from core.volunteers.peers import may_manage_peers, peer_rows, viewer_columns
+from core.volunteers.requests import decidable_requests
+from core.web.crud import (
+    ConfirmDeleteView,
+    FailedSaveStatusMixin,
+    FormPageMixin,
+    UniqueRaceMixin,
+)
+from core.web.landing import review_todo_lines, tournament_cards, tournament_status
+from core.web.nav import NextUrlMixin
 
 
 class HomeView(TemplateView):
@@ -138,7 +142,7 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             if user.is_authenticated:
                 ctx["my_tasks"] = self._my_tasks()
         ctx["todo_groups"] = self._todo_groups() if self.has_staff_role else []
-        from core.team_events import public_events
+        from core.team_events.service import public_events
 
         ctx["other_events"] = list(public_events(self.tournament))
         # A past event (a rerun, or a copy with last year's dates): every dated task is overdue.

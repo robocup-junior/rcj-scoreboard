@@ -25,7 +25,7 @@ from django.db import transaction
 from django.db.models import F, prefetch_related_objects
 from django.utils import timezone
 
-from core.audit import log_bulk, updated_changes
+from core.activity.audit import log_bulk, updated_changes
 from soccer import schedule_problems as kinds
 from soccer import warnings as registry
 from soccer.fixtures.common import actor_context

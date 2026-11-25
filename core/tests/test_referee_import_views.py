@@ -14,7 +14,7 @@ from django.test import Client
 from django.urls import reverse
 
 from core.models import StaffGrant
-from core.referee_import import COLUMNS, LEGACY_POSITION_WARNING
+from core.referees.csv_import import COLUMNS, LEGACY_POSITION_WARNING
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
 from soccer.models import Match, Referee, RefereeAvailability
 from soccer.tests.factories import (

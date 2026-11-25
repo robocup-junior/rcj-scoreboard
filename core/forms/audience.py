@@ -10,7 +10,7 @@ cleans to the audience dict, so a view or a service never sees the encoding.
 from django import forms
 
 from core import audience as aud
-from core.widgets import PickList
+from core.web.widgets import PickList
 
 
 def _sub_tick_label(key: str, name: str) -> str:

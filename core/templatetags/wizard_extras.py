@@ -1,10 +1,10 @@
 """Template tags of the setup wizard: the bar on the normal pages, and the counts for the
-dashboard banner and the sidebar badge (``core.wizard``)."""
+dashboard banner and the sidebar badge (``core.setup.wizard``)."""
 
 from django import template
 from django.template.loader import render_to_string
 
-from core import wizard
+from core.setup import wizard
 
 register = template.Library()
 

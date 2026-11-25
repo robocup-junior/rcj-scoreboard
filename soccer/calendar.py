@@ -1,6 +1,6 @@
 """Soccer on the event calendar: tables as lanes, matches as cards, leagues as week bands (#370).
 
-A provider for ``core.calendar``. It reads the schedule; it never changes it. A match
+A provider for ``core.calendar.rows``. It reads the schedule; it never changes it. A match
 shows to a caller who holds ``Cap.SCHEDULE_VIEW`` in its league, so a committee sees only
 its own leagues. Matches without a time are not on the grid; they are counted in a note
 that links to the stage's schedule page.
@@ -16,7 +16,7 @@ from urllib.parse import urlencode
 from django.db.models import prefetch_related_objects
 from django.urls import reverse
 
-from core.calendar import CalendarContext, CalItem, Lane, register
+from core.calendar.rows import CalendarContext, CalItem, Lane, register
 from core.numbering import natural_name_key
 from core.roles import Cap
 from soccer import schedule_problems
@@ -301,7 +301,7 @@ class SoccerCalendar:
 
     def _windows(self, ctx) -> list[CalItem]:
         """The playing times of each table; outside them the lane reads as closed."""
-        from core.hours import TournamentHours
+        from core.calendar.hours import TournamentHours
 
         fields = self._fields(ctx)
         if not fields:

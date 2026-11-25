@@ -7,9 +7,10 @@ import zoneinfo
 import pytest
 from django.urls import reverse
 
-from core import breaks_setup, setup_templates, wizard
 from core.models import TeamEvent
-from core.setup_apply import apply_template
+from core.setup import breaks as breaks_setup
+from core.setup import setup_templates, wizard
+from core.setup.apply_template import apply_template
 from core.tests.factories import LeagueFactory, StageFactory
 from inspection.models import LeagueInspection
 from tests.helpers import assert_access

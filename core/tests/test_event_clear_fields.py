@@ -7,7 +7,7 @@ import pytest
 from django.urls import reverse
 
 from core import audience
-from core.team_events import (
+from core.team_events.service import (
     save_team_event,
 )
 from core.tests.factories import FieldFactory, TeamFactory

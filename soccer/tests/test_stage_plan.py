@@ -3,8 +3,8 @@
 import pytest
 from django.core.exceptions import ValidationError
 
-from core import setup_templates
 from core.models import Stage
+from core.setup import setup_templates
 from core.tests.factories import LeagueFactory
 from soccer.models import SoccerStageConfig
 from soccer.stage_plan import StageSpec, check_plan, create_stage_plan, specs_from_template

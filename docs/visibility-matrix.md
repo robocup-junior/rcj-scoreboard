@@ -69,12 +69,12 @@ editing it now.
 
 Columns, and the reader each one runs:
 
-- **Public schedule:** `core.team_schedule.team_schedule(public=True)`, the public team page.
+- **Public schedule:** `core.teams.schedule.team_schedule(public=True)`, the public team page.
 - **Team portal:** `team_schedule(public=False)`, My teams and the team portal.
 - **Staff pages:** the schedule and publish pages and the league page's "Up next" for an organizer, the team-event list, the event-block
   list, the stage standings.
 - **Notifications:** the planner's providers (`core.notifications.items`,
-  `core.team_events_notify`). Notifications only ever concern published items.
+  `core.team_events.notify`). Notifications only ever concern published items.
 - **Team iCal:** the team's calendar feed (`core.ical.team`, `core.ical.team_events`,
   `core.ical.blocks`).
 - **Referee iCal:** a referee's own feed (`soccer.ical`, `core.ical.team_events`). It follows

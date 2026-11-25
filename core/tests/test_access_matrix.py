@@ -36,13 +36,13 @@ from django.test import Client
 from django.urls import URLPattern, URLResolver, get_resolver, reverse
 from PIL import Image
 
-from core.contact_kinds import add_kind
-from core.event_categories import add_category
-from core.field_types import add_type as add_field_type
+from core.fields.types import add_type as add_field_type
 from core.ical.links import get_or_create_link
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
 from core.models import JoinLink, League, Mailing, TeamEvent
 from core.roles import REVIEWER_ROLES, ROLES, Cap, Sport
+from core.team_events.categories import add_category
+from core.teams.contact_kinds import add_kind
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,

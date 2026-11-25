@@ -26,16 +26,18 @@ from django.db import transaction
 from django.http import Http404, JsonResponse
 from django.views import View
 
-from core import event_plan, publish_notice, reminders_describe
 from core.archive import TournamentArchived, lock_tournament
-from core.calendar_moves import event_marks, move_event
-from core.calendar_page import build_calendar_data, event_days
+from core.calendar.moves import event_marks, move_event
+from core.calendar.page import build_calendar_data, event_days
 from core.concurrency import Stale, check_token
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import Field, Team
+from core.notifications import reminders_describe
+from core.publish import notice as publish_notice
 from core.roles import Cap
-from core.team_event_models import TeamEvent
-from core.team_events import (
+from core.team_events import plan as event_plan
+from core.team_events.models import TeamEvent
+from core.team_events.service import (
     TeamEventError,
     TeamEventNeedsConfirmation,
     can_edit_event,
@@ -148,7 +150,7 @@ class CalendarDataView(_Api):
     required_caps = Cap.SCHEDULE_VIEW
 
     def get(self, request, *args, **kwargs):
-        from core.calendar_component import app_page_context, list_html
+        from core.calendar.component import app_page_context, list_html
 
         data = build_calendar_data(self.tournament, self.staff)
         context = app_page_context(
@@ -764,7 +766,7 @@ class CalendarRemindersView(_Api):
 
     def get(self, request, *args, **kwargs):
         keys = self.keys(request.GET.get("items", ""))
-        from core.team_events import can_see_drafts
+        from core.team_events.service import can_see_drafts
 
         published_only = not can_see_drafts(
             self.staff, editable=editable_leagues(self.staff, self.tournament)

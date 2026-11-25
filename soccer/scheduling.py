@@ -14,13 +14,13 @@ from django.db import transaction
 from django.db.models import F, Q
 from django.utils import timezone
 
+from core.activity.audit import created_changes, log_bulk, updated_changes
 from core.archive import TournamentArchived, lock_tournament
-from core.audit import created_changes, log_bulk, updated_changes
-from core.hours import TournamentHours, tournament_days
+from core.calendar.hours import TournamentHours, tournament_days
 from core.models import Field, Stage, TeamEvent, User
 from core.numbering import natural_name_key
-from core.team_event_models import AVOID, TRY_TO_AVOID, VENUE_KINDS
-from core.team_events import (
+from core.team_events.models import AVOID, TRY_TO_AVOID, VENUE_KINDS
+from core.team_events.service import (
     field_event_spans,
     labelled_events,
     staff_event_spans,
@@ -522,7 +522,7 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
         else tournament.fields.prefetch_related("leagues")
     )
     # The hours of a table: its decided days' stored windows, else the leagues' live default
-    # (core.hours), and only inside this league's own hours on the day (the placement clip).
+    # (core.calendar.hours), and only inside this league's own hours on the day (the placement clip).
     hours = TournamentHours(tournament, pitches)
     # Table 2 is tried before Table 10; the name order in the database is text order.
     for pitch in sorted(pitches, key=natural_name_key):

@@ -14,7 +14,7 @@ from django.urls import reverse
 
 from core.models import League, Stage
 from core.roles import Cap
-from core.saved_filters import sport_key
+from core.web.saved_filters import sport_key
 from inspection.sports import view_prefixes
 from soccer.modules import MODULES_LIST
 
@@ -32,7 +32,9 @@ class Tool:
     url_name: str  # reversible from the tournament slug alone
     prefixes: tuple[str, ...]  # view names of the pages under the tool (highlights it)
     cap: Cap | None = None  # None: everyone
-    filter_key: str | None = None  # core.saved_filters list key: the sidebar dots a saved filter
+    filter_key: str | None = (
+        None  # core.web.saved_filters list key: the sidebar dots a saved filter
+    )
     query: str = ""  # appended to the link, for a page several sports share ("?sport=soccer")
     #: More view-name prefixes, read when asked: what a sport registers after this table is built.
     more_prefixes: Callable[[], tuple[str, ...]] | None = None
@@ -53,7 +55,7 @@ class Sport:
     key: str
     icon: str
     landing: str | None  # the overview page; None: the sport has none yet
-    sections: frozenset[str]  # core.nav_sections keys filed under the sport
+    sections: frozenset[str]  # core.web.nav_sections keys filed under the sport
     tools: tuple[Tool, ...] = ()
 
     @property
@@ -255,7 +257,7 @@ def tool_links(
     ]
 
 
-# Section keys (core.nav_sections) that belong to a sport even without a league in the URL.
+# Section keys (core.web.nav_sections) that belong to a sport even without a league in the URL.
 _SECTION_SPORT = {key: sport.key for sport in SPORTS for key in sport.sections}
 
 

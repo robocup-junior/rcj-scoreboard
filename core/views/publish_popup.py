@@ -11,7 +11,7 @@ import zoneinfo
 
 from django.utils import timezone
 
-from core import publish_bar
+from core.publish import bar as publish_bar
 from core.roles import Cap
 from core.views.calendar_api import _Api, _json
 from soccer.models import Match
@@ -81,7 +81,7 @@ class CalendarPublishPreviewView(_Api):
     def notify(self, event_items):
         """What publishing the events will tell people (addresses, teams, batching), or ``None``
         when notifications are off or no event is in the list."""
-        from core.team_events import publish_notice
+        from core.team_events.service import publish_notice
 
         ids = [i["id"] for i in event_items]
         if not ids:
@@ -90,8 +90,8 @@ class CalendarPublishPreviewView(_Api):
         return publish_notice(self.tournament, events)
 
     def event_rows(self, event_ids, tz, limit, now) -> list[dict]:
-        from core import publish_state
-        from core.team_events import (
+        from core.publish import state as publish_state
+        from core.team_events.service import (
             can_edit_event,
             change_lines,
             editable_leagues,
@@ -148,6 +148,6 @@ def parse_items(items: str, matches: str = "") -> tuple[list[int], list[int]]:
 
 
 def publishing_notices():
-    from core import publish_notice
+    from core.publish import notice as publish_notice
 
     return publish_notice.NOTICES

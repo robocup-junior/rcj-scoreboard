@@ -5,8 +5,8 @@ from django.core.cache import cache
 from django.urls import reverse
 
 from core.models import StaffGrant, VolunteerRequest
-from core.models_volunteer import Volunteer
 from core.tests.test_join_link_discipline_boundary import setup_link
+from core.volunteers.models import Volunteer
 from soccer.models import Referee
 
 pytestmark = pytest.mark.django_db

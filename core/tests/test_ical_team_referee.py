@@ -13,7 +13,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.ical import links
-from core.ical_models import CalendarExportLink
+from core.ical.models import CalendarExportLink
 from core.models import Stage, StageRound, TeamContact
 from core.tests.factories import (
     LeagueFactory,

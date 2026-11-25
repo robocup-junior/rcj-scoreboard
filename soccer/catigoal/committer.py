@@ -15,8 +15,8 @@ from auditlog.models import LogEntry
 from django.db import transaction
 from django.utils import timezone as djtz
 
+from core.activity.audit import created_changes, log_bulk, log_change, updated_changes
 from core.archive import TournamentArchived, lock_tournament
-from core.audit import created_changes, log_bulk, log_change, updated_changes
 from core.models import (
     Field,
     League,
@@ -28,7 +28,7 @@ from core.models import (
     TournamentMembership,
 )
 from core.regions import region_for_country
-from core.team_events import write_imported_event
+from core.team_events.service import write_imported_event
 from core.visibility import Visibility
 from soccer.match_numbers import assign_numbers
 from soccer.models import Match, MatchReferee, Referee, SoccerStageConfig

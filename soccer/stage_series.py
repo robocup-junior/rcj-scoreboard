@@ -11,7 +11,7 @@ Nothing here is a new kind of stage. The services that already exist do the work
   them (``seed_source_stage`` is the stage before, ``takes_to_place`` is how many it takes);
 * **a group phase is one round-robin stage whose entries carry a ``group`` number.** The
   round-robin generator already plays a double or single round robin inside each group. The
-  group count is remembered in the wizard state (``core.wizard.series_meta``) until teams exist;
+  group count is remembered in the wizard state (``core.setup.wizard.series_meta``) until teams exist;
 * "top K of each group" is carried by ``takes_to_place = K x groups`` and receiving intake
   metadata; auto-seeding uses group-first order for it and overall standings for best N;
 * fixtures: round-robin and Swiss round 1 come from ``soccer.fixtures.generate_fixtures`` for the
@@ -32,9 +32,9 @@ from dataclasses import dataclass, field
 from auditlog.models import LogEntry
 from django.db import transaction
 
-from core import wizard
-from core.audit import created_changes, log_bulk
+from core.activity.audit import created_changes, log_bulk
 from core.models import Stage, StageEntry
+from core.setup import wizard
 from soccer.fixtures import generate_fixtures
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.fixtures.single_elim import is_planned_row, plan_single_elim

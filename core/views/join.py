@@ -19,13 +19,8 @@ from django.views.generic import TemplateView, View
 from django.views.generic.edit import FormView
 from django_ratelimit.core import is_ratelimited
 
+from core.activity.audit import created_changes, log_bulk
 from core.archive import TournamentArchived, lock_tournament
-from core.audit import created_changes, log_bulk
-from core.default_roles import (
-    HOST_ADDED,
-    chosen_role_keys,
-    role_ticks,
-)
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import (
     JoinLink,
@@ -35,10 +30,15 @@ from core.models import (
     VolunteerRequest,
     normalize_join_code,
 )
-from core.nav import safe_next_url
 from core.ratelimit import client_ip
 from core.roles import ROLES, Cap
-from core.widgets import PickList
+from core.volunteers.default_roles import (
+    HOST_ADDED,
+    chosen_role_keys,
+    role_ticks,
+)
+from core.web.nav import safe_next_url
+from core.web.widgets import PickList
 from soccer.models import Referee, RefereeLeagueEligibility
 from soccer.models.referee import fill_availability_from_time_window
 

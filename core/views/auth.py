@@ -29,9 +29,9 @@ from django_ratelimit.core import is_ratelimited
 from django_ratelimit.decorators import ratelimit
 from sesame.utils import get_query_string, get_user
 
-from core.landing import post_login_url
-from core.nav import safe_next_url
 from core.ratelimit import client_ip
+from core.web.landing import post_login_url
+from core.web.nav import safe_next_url
 from soccer.referee_link import link_referees
 
 User = get_user_model()

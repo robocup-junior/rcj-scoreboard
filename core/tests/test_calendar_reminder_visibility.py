@@ -7,7 +7,7 @@ import pytest
 from django.urls import reverse
 
 from core.models import ReminderRule, TeamEvent
-from core.team_events import public_events, publish_events
+from core.team_events.service import public_events, publish_events
 from core.tests.factories import TeamFactory
 from tests.helpers import make_caller
 

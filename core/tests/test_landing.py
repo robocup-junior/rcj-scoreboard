@@ -5,7 +5,6 @@ from django.conf import settings
 from django.urls import reverse
 from django.utils import timezone
 
-from core.landing import post_login_url
 from core.models import TournamentMembership
 from core.tests.factories import (
     StaffGrantFactory,
@@ -15,6 +14,7 @@ from core.tests.factories import (
     add_member,
     make_rescue_league,
 )
+from core.web.landing import post_login_url
 from documents.models import Reviewer
 from documents.tests.factories import (
     DocumentFactory,

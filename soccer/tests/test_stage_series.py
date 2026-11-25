@@ -3,8 +3,8 @@
 import pytest
 from django.utils import timezone
 
-from core import wizard
 from core.models import StageEntry
+from core.setup import wizard
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
 from soccer import stage_series as series
 from soccer.models import Match

@@ -21,19 +21,19 @@ from django.views.generic.edit import FormView
 from django_ratelimit.core import is_ratelimited
 
 from core.archive import TournamentArchived, lock_tournament
-from core.default_roles import (
+from core.mixins import LoginRequiredVisibleMixin, RoleRequiredMixin, archived_response
+from core.models import PendingToast, VolunteerRequest
+from core.roles import Cap
+from core.views.join import JoinForm, enlist_referee, notify_hosts, qr_svg
+from core.volunteers.default_roles import (
     HOST_ADDED,
     SELF_ADDED,
     chosen_role_keys,
     grant_default_roles,
     role_ticks,
 )
-from core.mixins import LoginRequiredVisibleMixin, RoleRequiredMixin, archived_response
-from core.models import PendingToast, VolunteerRequest
-from core.models_volunteer import Volunteer
-from core.roles import Cap
-from core.views.join import JoinForm, enlist_referee, notify_hosts, qr_svg
-from core.volunteer_requests import PEER, decider_kind
+from core.volunteers.models import Volunteer
+from core.volunteers.requests import PEER, decider_kind
 
 logger = logging.getLogger(__name__)
 
@@ -318,7 +318,7 @@ def _notify_requester(volunteer_request, *, level, text, subject, body):
 
 class _VolunteerRequestDeciderMixin(RoleRequiredMixin):
     """Who may decide a request: hosts, the committees of the requested leagues' sports and, if
-    the tournament allows it, its other volunteers (``core.volunteer_requests``)."""
+    the tournament allows it, its other volunteers (``core.volunteers.requests``)."""
 
     @cached_property
     def target(self) -> VolunteerRequest:

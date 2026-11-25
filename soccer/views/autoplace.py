@@ -20,7 +20,12 @@ from django.urls import reverse
 from django.utils import dateformat
 from django.views.generic import View
 
-from core.actions import (
+from core.activity.audit import log_change
+from core.calendar.hours import TournamentHours, tournament_days
+from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
+from core.models import Field
+from core.roles import Cap
+from core.web.actions import (
     ActionPlan,
     SessionReportMixin,
     StageActionView,
@@ -28,12 +33,7 @@ from core.actions import (
     stage_type_label,
     stage_url,
 )
-from core.audit import log_change
-from core.hours import TournamentHours, tournament_days
-from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
-from core.models import Field
-from core.nav import append_next, safe_next_url
-from core.roles import Cap
+from core.web.nav import append_next, safe_next_url
 from soccer import warnings as registry
 from soccer.importance import ImportanceContext, match_importance
 from soccer.models import Match, MatchReferee, Referee, ScheduleTemplate, SoccerStageConfig
@@ -427,7 +427,7 @@ def build_plan(stage, round_index: int | None = None) -> AutoplacePlan:
     scope = {"slug": tournament.slug, "abbrev": stage.league.abbrev}
     autoplace_url = stage_url(stage, "tournament:stage_autoplace_confirm")
     # Only the field/referee/schedule-settings pages honour ``next`` (validated in
-    # core.nav), so only their fix links promise a round-trip back here.
+    # core.web.nav), so only their fix links promise a round-trip back here.
     generate = fix_link(stage, "tournament:stage_generate_fixtures_confirm", "Generate fixtures")
 
     checks.check(

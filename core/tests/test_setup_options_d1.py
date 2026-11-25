@@ -6,7 +6,7 @@ import datetime
 import pytest
 from django.urls import reverse
 
-from core.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
+from core.calendar.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
 from core.forms.tournament import LeagueForm, TournamentCreateForm, TournamentUpdateForm
 from core.tests.factories import LeagueFactory, UserFactory
 
@@ -94,7 +94,7 @@ def test_grid_start_sits_in_the_hours_block_of_the_league_form(host_client, tour
 
 
 def test_the_setup_template_has_one_ceremony_at_15_00_and_a_15_minute_transition():
-    from core import setup_templates
+    from core.setup import setup_templates
 
     template = setup_templates.load("rcj-standard")
     names = [block.name for block in template.blocks]

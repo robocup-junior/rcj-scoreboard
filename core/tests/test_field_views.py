@@ -4,9 +4,9 @@ import pytest
 from django.urls import reverse
 
 from core.models import Field
-from core.nav import append_next
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TournamentFactory
 from core.views import field as field_views
+from core.web.nav import append_next
 from soccer.models import FieldAvailability, Match
 from soccer.tests.factories import FieldAvailabilityFactory, MatchFactory
 from tests.audit_guard import unlogged_writes

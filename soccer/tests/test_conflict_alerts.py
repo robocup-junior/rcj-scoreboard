@@ -5,8 +5,8 @@ from django.urls import reverse
 
 from core.models import PendingToast, StaffGrant
 from core.scopes import StaffSnapshot
+from core.setup.todo import TodoContext, league_todo
 from core.tests.factories import TournamentMembershipFactory, UserFactory
-from core.todo import TodoContext, league_todo
 from soccer import assignments
 from soccer.conflict_alerts import (
     NOTICE,

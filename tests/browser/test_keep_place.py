@@ -35,7 +35,7 @@ def test_ck_keepplace_01_02_stage_save_keeps_other_drafts_and_scroll(host_page, 
 
 
 def test_ck_keepplace_03_category_delete_stays_on_page(host_page, smoke):
-    from core.team_event_models import EventCategory
+    from core.team_events.models import EventCategory
 
     category = EventCategory.objects.create(
         tournament=smoke.tournament, key="custom", label="Custom"

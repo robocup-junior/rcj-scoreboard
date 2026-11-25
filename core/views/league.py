@@ -16,14 +16,11 @@ from django.views import View
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, UpdateView
 
-from core import setup_templates, wizard
 from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
-from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
+from core.calendar.hours import TournamentHours, tournament_days
 from core.forms.tournament import LeagueForm
-from core.hours import TournamentHours, tournament_days
 from core.league_catalog import BY_KEY, CATALOG, CatalogLeague, catalog_entry_by_name
-from core.league_setup import create_catalog_leagues
 from core.mixins import (
     CapabilityRequiredMixin,
     LeagueScopedMixin,
@@ -32,9 +29,12 @@ from core.mixins import (
 )
 from core.models import Field, League, StageEntry
 from core.roles import Cap
+from core.setup import setup_templates, wizard
+from core.setup.leagues import create_catalog_leagues
+from core.setup.todo import TodoContext, build_panel, league_todo, next_step, stage_step
 from core.stage_summary import fixture_summaries
-from core.todo import TodoContext, build_panel, league_todo, next_step, stage_step
 from core.views.ordering import AppendOrderMixin, ReorderMixin
+from core.web.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from rescue.league_provisioning import provision_rescue_league
 from rescue.publishing import overall_published, published_stages
 from soccer import place_overrides, ranking, run_state, standings

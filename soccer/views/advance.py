@@ -18,10 +18,10 @@ from django.template.defaultfilters import pluralize
 from django.urls import NoReverseMatch, reverse
 from django.views.generic import TemplateView
 
-from core.actions import SessionReportMixin, StageActionView, StageReportView
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.models import Team
 from core.roles import Cap
+from core.web.actions import SessionReportMixin, StageActionView, StageReportView
 from soccer.fixtures import GENERATED_MATCH_COUNT_ATTR, FillNeedsConfirmation, generate_fixtures
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.fixtures.proposal import GeneratedBracket

@@ -19,9 +19,9 @@ from dataclasses import dataclass, field
 
 from django.urls import reverse
 
-from core.actions import stage_url
 from core.models import Stage, StageEntry
 from core.roles import Cap
+from core.web.actions import stage_url
 from soccer import schedule_problems
 from soccer.fixtures.edits import moved_seats
 from soccer.models import Match

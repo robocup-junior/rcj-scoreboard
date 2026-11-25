@@ -215,7 +215,7 @@ A sport's Volunteers page is the volunteer list fixed to that league type
 `volunteers.manage` in that sport (its committee). It shows and saves only that
 sport's and the general roles; the volunteer keeps the rest.
 
-**Topbar trail** (`core/crumbs.py`, `templates/_crumbs.html`): built the same way,
+**Topbar trail** (`core/web/crumbs.py`, `templates/_crumbs.html`): built the same way,
 so it always matches the sidebar: `Home / <tournament> / <Sport> / <tool> /
 <league> / <stage>`, each part only where the page sits in it; pages outside a
 sport show their section (`Mail`, `Teams`, …). A template's
@@ -242,7 +242,7 @@ One page shape for a section with several views: **page header, tab bar, filter 
 
 - `mode="pages"`: every tab is a page; `tab_swap.js` swaps the page in place (the base template needs `data-swap-root`, `_base_tournament.html` has it).
 - `mode="panels"`: every tab shows one panel of the same page (`editor_tabs.js`, which reads `data-tab`).
-- `tabs` are items `{key, label, url, active}`. Build them from a `(key, label, url_name)` list with `core.ui.tab_items`:
+- `tabs` are items `{key, label, url, active}`. Build them from a `(key, label, url_name)` list with `core.web.ui.tab_items`:
 
 ```python
 # documents/nav.py: the section declares its tabs once (an excerpt: the real tuple has six)
@@ -251,7 +251,7 @@ DOCUMENTS_TABS = (("items", "Documents", "documents:hub"), ("submissions", "Stat
 ctx["tabs"] = tab_items(request, DOCUMENTS_TABS, active_key, keep=("sport",), slug=tournament.slug)
 ```
 
-  `keep` names the GET parameters carried to every tab; the remaining keyword arguments are the URL kwargs. Items for URLs you build yourself: `core.ui.tab_list(active, [(key, label, url), …])`.
+  `keep` names the GET parameters carried to every tab; the remaining keyword arguments are the URL kwargs. Items for URLs you build yourself: `core.web.ui.tab_list(active, [(key, label, url), …])`.
 
 ### Filter bar
 
@@ -346,7 +346,7 @@ Dense by default. 13 px body text. Headers in Geist Mono uppercase 10.5 px.
 ### Filters and tables
 Every filtered list and every table behaves the same way:
 - **Saved filter bar.** A filter is the saved-filter bar (`templates/_saved_filter_bar.html`,
-  `core/saved_filters.py`): saved per user as soon as it is used, restored on the next visit
+  `core/web/saved_filters.py`): saved per user as soon as it is used, restored on the next visit
   with a "Showing your saved filter" note, removable chips and a "Clear filters" link. A list
   that exists per sport (`?sport=`) keeps one saved filter per sport (`sport_key`).
 - **No Filter or Apply buttons.** Controls apply on change: selects, checkboxes and dates at
@@ -357,7 +357,7 @@ Every filtered list and every table behaves the same way:
   the URL. Focus, caret and an open pick list stay. Filter JS ends in `form.requestSubmit()`,
   never `form.submit()`.
 - **The team-access table** (`documents/teams.html`) is the exception: it filters client-side with `static/js/team_access_filter.js`, because its rows are live forms a swapped page would lose. The count reads "x of y teams".
-- **Multi-select** is `_league_filter.html` (leagues) or the pick list (`core.widgets.PickList`,
+- **Multi-select** is `_league_filter.html` (leagues) or the pick list (`core.web.widgets.PickList`,
   `static/js/picklist.js`) inside a `data-auto-submit` form.
 - **The filter bar shows the number of matching rows** (`count_label`: "12 of 30 teams");
   no separate count under the table.

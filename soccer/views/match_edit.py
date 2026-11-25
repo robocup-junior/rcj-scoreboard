@@ -19,9 +19,9 @@ from django.utils.decorators import method_decorator
 from django.utils.functional import SimpleLazyObject
 from django.views.generic import View
 
+from core.activity.audit import log_change
 from core.archive import lock_tournament
 from core.archive_views import TournamentLockedPostMixin
-from core.audit import log_change
 from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin
 from core.models import League
 from core.roles import Cap, Sport

@@ -6,14 +6,14 @@ from decimal import Decimal
 
 import pytest
 
-from core.csv_import import JSON_NUL_ERROR
-from core.referee_import import (
+from core.referees.csv_import import (
     COLUMNS,
     LEGACY_POSITION_WARNING,
     normalize_name,
     parse_referee_file,
     parse_windows,
 )
+from core.teams.csv_import import JSON_NUL_ERROR
 from core.tests.factories import LeagueFactory, TeamFactory
 from soccer.models import Match
 from soccer.tests.factories import (
@@ -580,7 +580,7 @@ def test_completed_match_is_not_reported(tournament, assigned):
 
 
 def test_assignment_problems_function_direct(tournament, league, assigned):
-    from core.referee_import import assignment_problems
+    from core.referees.csv_import import assignment_problems
 
     ref, match = assigned
     ok = {
@@ -603,7 +603,7 @@ def test_assignment_problems_function_direct(tournament, league, assigned):
 
 
 def test_assignment_check_uses_template_duration_when_match_has_none(tournament, league, stage):
-    from core.referee_import import assignment_problems
+    from core.referees.csv_import import assignment_problems
 
     ref = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
     start = datetime.datetime.combine(

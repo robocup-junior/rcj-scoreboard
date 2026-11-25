@@ -20,13 +20,11 @@ from django.views.generic import TemplateView, UpdateView
 from django_ratelimit.core import is_ratelimited
 from django_ratelimit.decorators import ratelimit
 
-from core import reminders
+from core.activity.audit import audit_context
 from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
-from core.audit import audit_context
-from core.crud import FormPageMixin
 from core.ids import parse_pk
-from core.mail_views import _MailScopeMixin
+from core.mail.views import _MailScopeMixin
 from core.mixins import (
     CapabilityRequiredMixin,
     LeagueScopedMixin,
@@ -44,12 +42,14 @@ from core.models import (
     TeamFollow,
 )
 from core.notifications import optin as optins
+from core.notifications import reminders
 from core.notifications.audience import audience, enable_counts, follows_on, has_extra_role
 from core.notifications.forms import NotificationSettingsForm
 from core.notifications.preview import Preview, preview
 from core.ratelimit import client_ip
 from core.roles import Cap
-from core.team_contacts import linked_teams
+from core.teams.contacts import linked_teams
+from core.web.crud import FormPageMixin
 
 CONFIRM_FIELD = "confirm_enable"
 DUE_FIELD = "confirm_due"
@@ -752,7 +752,7 @@ class NotificationRemindersView(TournamentLockedPostMixin, CapabilityRequiredMix
 
 
 def reminder_defaults() -> dict:
-    """The suggested reminders (the seed of ``core.reminders``), with no fixed times."""
+    """The suggested reminders (the seed of ``core.notifications.reminders``), with no fixed times."""
     return {
         "offsets": {kind: list(before) for kind, (before, _floor) in reminders.SEED.items()},
         "minimum": {
@@ -764,7 +764,7 @@ def reminder_defaults() -> dict:
 
 def _listed_events(tournament):
     """The one-off events the editor lists (at most 40): no series, venue or briefing."""
-    from core.team_event_models import VENUE_KINDS, TeamEvent
+    from core.team_events.models import VENUE_KINDS, TeamEvent
 
     return (
         TeamEvent.objects.filter(tournament=tournament, series="")
@@ -854,8 +854,8 @@ def reminder_context(tournament, conf=None) -> dict:
     """What the Reminders panel shows (P-S13b'): the event categories (Match first), the
     ``mode="where"`` tree of the levels, and whether anything is saved yet. Before anything is
     saved the panel shows the suggested reminders."""
-    from core import reminders_describe
     from core.forms.audience import AudienceField
+    from core.notifications import reminders_describe
 
     unset = not _tournament_rules(tournament)
     field = AudienceField(mode="where", required=False)

@@ -7,12 +7,12 @@ from django.shortcuts import redirect
 from django.views.generic import View
 
 from core.archive import TournamentArchived, lock_tournament
-from core.builtin_roles import add_grant, notify_grant, remove_grant
 from core.mixins import RoleRequiredMixin, archived_response
 from core.models import StaffGrant, User
-from core.nav import safe_next_url
 from core.roles import ROLES
-from core.volunteer_peers import can_take_back, may_manage_peers, viewer_columns
+from core.volunteers.builtin_roles import add_grant, notify_grant, remove_grant
+from core.volunteers.peers import can_take_back, may_manage_peers, viewer_columns
+from core.web.nav import safe_next_url
 
 
 class _PeerRolesGate(RoleRequiredMixin):

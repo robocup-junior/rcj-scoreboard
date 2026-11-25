@@ -8,9 +8,8 @@ from django.db import transaction
 from django.utils.html import format_html, format_html_join
 from django.utils.safestring import mark_safe
 
-from core import field_types, setup_templates
-from core.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
-from core.default_roles import configured_keys
+from core.calendar.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
+from core.fields import types as field_types
 from core.forms import RegionPickerMixin, TimezoneField
 from core.forms.team import PinnedParentUniqueMixin
 from core.models import (
@@ -31,7 +30,9 @@ from core.models import (
 from core.regions import timezone_aliases
 from core.roles import ROLES, SPORTS_ORDERED
 from core.scopes import tournaments_editable_by
-from core.widgets import PickList
+from core.setup import setup_templates
+from core.volunteers.default_roles import configured_keys
+from core.web.widgets import PickList
 from rescue.models import RescueLeagueConfig
 from soccer.models import _SOCCER_TYPE_FIELD as _STAGE_TYPE_CONFIG_FIELD
 from soccer.models import (

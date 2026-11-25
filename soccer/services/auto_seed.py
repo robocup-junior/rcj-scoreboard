@@ -10,10 +10,10 @@ from auditlog.models import LogEntry
 from django.db import transaction
 from django.utils import timezone
 
-from core import wizard
+from core.activity.audit import audit_context, created_changes, log_bulk
 from core.archive import TournamentArchived, lock_tournament
-from core.audit import audit_context, created_changes, log_bulk
 from core.models import Stage, StageEntry, Team
+from core.setup import wizard
 from soccer import ranking, standings
 from soccer.fixtures.common import actor_context
 from soccer.fixtures.single_elim import is_planned_row

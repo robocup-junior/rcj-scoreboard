@@ -145,7 +145,7 @@ UNLINKED: dict[str, str] = {
     ),
     "tournament:stage_series": (
         "wizard step page: the Setup wizard's Continue/Back buttons post to setup_move, which "
-        "redirects here (core/wizard.py:118); later stages are added on the League page"
+        "redirects here (core/setup/wizard.py:118); later stages are added on the League page"
     ),
 }
 

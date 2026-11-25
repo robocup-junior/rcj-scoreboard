@@ -11,7 +11,6 @@ from django.contrib.auth import get_user_model
 from django.core import mail
 from django.urls import reverse
 
-from core.csv_import_volunteer import COLUMN_ORDER
 from core.models import StaffGrant, User, Volunteer, VolunteerAssignment, VolunteerRole
 from core.roles import ROLES
 from core.tests.factories import (
@@ -25,6 +24,7 @@ from core.tests.factories import (
 )
 from core.tests.volunteer_import_helpers import post_confirm
 from core.views.volunteer import _session_key_for
+from core.volunteers.csv_import import COLUMN_ORDER
 
 pytestmark = pytest.mark.django_db
 

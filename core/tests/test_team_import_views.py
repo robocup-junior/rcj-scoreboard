@@ -9,8 +9,8 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
-from core.csv_import import COLUMNS
 from core.models import Team, TeamContact
+from core.teams.csv_import import COLUMNS
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
 from tests.helpers import assert_access
 

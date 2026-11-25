@@ -9,7 +9,7 @@ from django.conf import settings
 from django.urls import reverse
 from django.utils import timezone
 
-from core.calendar_filters import event_state, match_state, parse
+from core.calendar.filters import event_state, match_state, parse
 from core.models import TeamEvent
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
 from soccer.tests.factories import MatchFactory
@@ -557,7 +557,7 @@ def test_the_page_has_no_toggle_and_the_default_slice_changes_nothing(host_clien
 
 
 def test_a_slice_lists_its_tables_as_data_flags():
-    from core.calendar_component import Slice
+    from core.calendar.component import Slice
 
     one = Slice(tables=(7,), events_lane=False, paint=True, toggle=True)
     assert one.tables_csv == "7" and Slice().tables_csv == "" and Slice().tables is None

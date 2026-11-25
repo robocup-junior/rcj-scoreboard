@@ -14,7 +14,7 @@ from urllib.parse import urlencode
 
 from django.urls import reverse
 
-from core.calendar import CalendarContext, CalItem, Lane, register
+from core.calendar.rows import CalendarContext, CalItem, Lane, register
 from core.numbering import natural_name_key
 from rescue.models import RescueRun
 

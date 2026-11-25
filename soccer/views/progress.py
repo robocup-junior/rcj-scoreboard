@@ -5,8 +5,8 @@ from django.views.generic import TemplateView
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.models import StageEntry
 from core.roles import Cap
-from core.team_reach import attach_reach
-from core.todo import TodoContext, league_todo, next_step
+from core.setup.todo import TodoContext, league_todo, next_step
+from core.teams.reach import attach_reach
 from soccer import publishing, run_state
 from soccer.models import Match
 from soccer.published import published_view

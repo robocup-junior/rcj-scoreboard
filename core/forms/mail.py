@@ -7,10 +7,10 @@ from django.urls import reverse
 
 from core import audience as aud
 from core.forms.audience import AudienceField
-from core.mail_models import MailTemplate
+from core.mail.models import MailTemplate
+from core.mail.richtext import sanitize_host_html
 from core.models import Team
-from core.richtext import sanitize_host_html
-from core.widgets import PickList, team_league_group
+from core.web.widgets import PickList, team_league_group
 
 
 class MailDirectory(aud.Directory):
@@ -146,7 +146,7 @@ class MailTemplateForm(forms.ModelForm):
     """Create/edit a tournament-scoped (non-system) MailTemplate.
     ``tournament``/``is_system`` are set by the view, not exposed here —
     system templates are never editable through this form (see
-    core.mail_views.MailTemplateEditView)."""
+    core.mail.views.MailTemplateEditView)."""
 
     class Meta:
         model = MailTemplate

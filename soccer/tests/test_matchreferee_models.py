@@ -67,7 +67,7 @@ def _bye(match, ref):
 
 
 def _other_tournament(match, ref):
-    # In memory only: saving a referee into another tournament is refused by core.audit.
+    # In memory only: saving a referee into another tournament is refused by core.activity.audit.
     ref.tournament = RefereeFactory().tournament
 
 

@@ -1,4 +1,4 @@
-{# One tournament as a card (core.landing.tournament_cards). The whole card is the link. #}
+{# One tournament as a card (core.web.landing.tournament_cards). The whole card is the link. #}
 {% with t=card.tournament %}
 <a class="t-card" href="{% url 'tournament:dashboard' slug=t.slug %}">
   <span class="t-card-band" aria-hidden="true">

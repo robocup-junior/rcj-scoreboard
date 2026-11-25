@@ -5,7 +5,7 @@ import json
 
 from django import forms
 
-from core.availability import MODES
+from core.calendar.availability import MODES
 
 _TIME = ["%H:%M", "%H:%M:%S"]
 RESTORE = "restore"

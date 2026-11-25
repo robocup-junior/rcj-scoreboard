@@ -3,7 +3,7 @@
 import pytest
 
 from core import audience as aud
-from core.team_events import (
+from core.team_events.service import (
     events_for_staff,
     events_for_team,
     public_events,

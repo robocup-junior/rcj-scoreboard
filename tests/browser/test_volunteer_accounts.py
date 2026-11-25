@@ -4,9 +4,9 @@ import pytest
 from django.urls import reverse
 from playwright.sync_api import expect
 
-from core.join_links import ensure_default_join_links
 from core.models import JoinLink, VolunteerRequest
 from core.tests.factories import LeagueFactory, UserFactory
+from core.volunteers.join_links import ensure_default_join_links
 
 
 @pytest.mark.ledger("VA-02", "WORD-1", "FU2-Q1", "FU2-Q2")

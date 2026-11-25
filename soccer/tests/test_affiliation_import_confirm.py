@@ -31,7 +31,7 @@ def assigned(tournament, stage):
 
 def _upload_referees(client, tournament, organizations):
     tournament_league = tournament.leagues.first().abbrev
-    from core.referee_import import COLUMNS
+    from core.referees.csv_import import COLUMNS
 
     row = {
         "first_name": "Mia",
@@ -61,7 +61,7 @@ def _confirm_referees(client, tournament, **data):
 
 
 def _upload_teams(client, league, team, organizations):
-    from core.csv_import import COLUMNS
+    from core.teams.csv_import import COLUMNS
 
     row = {
         "name": team.name,

@@ -70,8 +70,8 @@ from django.db.models import Max
 from django_countries import countries
 from pymongo.errors import ConfigurationError, PyMongoError
 
+from core.activity.audit import import_context
 from core.archive import TournamentArchived, lock_tournament
-from core.audit import import_context
 from core.models import League, Stage, Team, Tournament
 from core.regions import region_for_country
 from rescue.constants import RESCUE_APP_LABEL
@@ -126,7 +126,7 @@ _SKIPPED_COLLECTIONS = {
     "reviews": "Document review/reviewer assignments -- not imported; set reviewers up in Documents.",
     "surveys": "Survey/questionnaire definitions -- the scoreboard has no surveys; a document covers them.",
     "surveyanswers": "Survey answers -- see 'surveys' above.",
-    "mails": "Outbound CMS mail log -- superseded by core.mail_models, not backfilled.",
+    "mails": "Outbound CMS mail log -- superseded by core.mail.models, not backfilled.",
     "mailauths": "CMS mail-auth tokens -- not applicable to scoreboard's auth model.",
     "shorturls": "CMS short-link redirects -- not backfilled into core.shorturl.",
     "reservations": "Equipment/table reservation bookings -- the scoreboard has no reservations.",

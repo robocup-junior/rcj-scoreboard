@@ -6,7 +6,7 @@ tournament (``DocumentSettings.conflicts_off``); all are on by default.
 """
 
 from core.affiliation import organization_keys, regions_overlap
-from core.team_contacts import linked_teams
+from core.teams.contacts import linked_teams
 
 RULES = {
     "contacts": "The reviewer is a contact of the team",

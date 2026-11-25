@@ -14,8 +14,8 @@ from django.db import transaction
 from django.http import Http404
 from django.views.generic import TemplateView
 
+from core.activity.audit import audit_context
 from core.archive import lock_tournament
-from core.audit import audit_context
 from core.models import League
 from core.roles import Sport
 from documents.conflicts import conflict_reasons

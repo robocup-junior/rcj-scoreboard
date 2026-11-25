@@ -21,11 +21,10 @@ from django.views import View
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView
 
+from core.activity.audit import created_changes, log_bulk, not_yet_logged
 from core.archive import lock_tournament
 from core.archive_views import TournamentLockedPostMixin
-from core.audit import created_changes, log_bulk, not_yet_logged
-from core.calendar_component import app_page_context
-from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
+from core.calendar.component import app_page_context
 from core.forms.tournament import StageEntryBulkFormSet, StageEntryForm, blank_if_none
 from core.mixins import (
     CapabilityRequiredMixin,
@@ -34,6 +33,7 @@ from core.mixins import (
 )
 from core.models import Stage, StageEntry, StageRound, tournament_tz
 from core.roles import Cap
+from core.web.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from soccer.fixtures.single_elim import is_planned_row
 from soccer.models import Match
 from soccer.services import (

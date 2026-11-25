@@ -3,12 +3,6 @@ import io
 
 import pytest
 
-from core.csv_import_volunteer import (
-    COLUMN_ORDER,
-    _name_key,
-    csv_template,
-    parse_volunteers_csv,
-)
 from core.tests.factories import (
     LeagueFactory,
     UserFactory,
@@ -16,6 +10,12 @@ from core.tests.factories import (
     VolunteerFactory,
     VolunteerRoleFactory,
     volunteer_csv,
+)
+from core.volunteers.csv_import import (
+    COLUMN_ORDER,
+    _name_key,
+    csv_template,
+    parse_volunteers_csv,
 )
 
 pytestmark = pytest.mark.django_db
@@ -359,7 +359,7 @@ def test_non_utf8_file_is_rejected(tournament):
 
 
 def test_row_cap_is_enforced(tournament, monkeypatch):
-    monkeypatch.setattr("core.csv_import.MAX_ROWS", 2)
+    monkeypatch.setattr("core.teams.csv_import.MAX_ROWS", 2)
     rows = [{"first_name": f"A{i}", "last_name": "B"} for i in range(3)]
     parsed = parse_volunteers_csv(_csv(*rows), tournament)
     assert parsed.rows == []

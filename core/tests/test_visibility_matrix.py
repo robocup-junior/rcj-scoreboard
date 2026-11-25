@@ -17,9 +17,9 @@ from core.ical import team_events as ical_team_events
 from core.ical.export import ExportRequest
 from core.models import TeamEvent
 from core.notifications.items import soccer_team_items
-from core.team_events import public_events
-from core.team_events_notify import team_event_items
-from core.team_schedule import team_schedule
+from core.team_events.notify import team_event_items
+from core.team_events.service import public_events
+from core.teams.schedule import team_schedule
 from core.tests.factories import (
     LeagueFactory,
     StageEntryFactory,

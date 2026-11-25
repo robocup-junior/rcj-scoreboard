@@ -151,7 +151,7 @@ class TestChecklistPreselect:
 @pytest.mark.django_db
 def test_a_superteam_league_starts_with_a_three_to_nothing_bye_and_the_standard_points():
     from core.league_catalog import BY_KEY
-    from core.league_setup import create_catalog_leagues
+    from core.setup.leagues import create_catalog_leagues
 
     tournament = TournamentFactory()
     standard, superteam = create_catalog_leagues(

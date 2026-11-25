@@ -15,7 +15,7 @@ per-tournament role applies; this maps 1:1 to Django's
 
 Model + views are co-located here (not split into ``core/models.py`` +
 a separate views module) per the file-layout convention this codebase's
-per-feature slices use (``core/mail_models.py``/``core/mail_views.py``
+per-feature slices use (``core/mail/models.py``/``core/mail/views.py``
 split for a *large* feature; ``rescue/cabinet.py`` etc. combine model +
 views + forms in one file -- short links are the
 latter). Only a bare bottom-import lands in ``core/models.py`` so
@@ -36,8 +36,8 @@ from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse_lazy
 from django.views.generic import CreateView, ListView, UpdateView, View
 
-from core.crud import FailedSaveStatusMixin
 from core.mixins import SiteAdminDenied
+from core.web.crud import FailedSaveStatusMixin
 
 
 class ShortLink(models.Model):

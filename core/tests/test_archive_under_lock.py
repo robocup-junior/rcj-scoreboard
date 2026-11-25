@@ -16,10 +16,9 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.archive import ARCHIVED_MESSAGE, TournamentArchived, lock_tournament
-from core.csv_import_volunteer import COLUMN_ORDER as VOLUNTEER_COLUMNS
 from core.forms.tournament import blank_if_none
 from core.models import Field, League, Stage, StageEntry, Tournament, Volunteer
-from core.referee_import import COLUMNS
+from core.referees.csv_import import COLUMNS
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
@@ -30,6 +29,7 @@ from core.tests.factories import (
     VolunteerFactory,
 )
 from core.tests.volunteer_import_helpers import post_confirm
+from core.volunteers.csv_import import COLUMN_ORDER as VOLUNTEER_COLUMNS
 from rescue import views as rescue_views
 from rescue.constants import (
     RESCUE_APP_LABEL,

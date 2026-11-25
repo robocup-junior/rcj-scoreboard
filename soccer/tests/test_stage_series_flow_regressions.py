@@ -2,8 +2,8 @@
 
 import pytest
 
-from core import wizard
 from core.models import StageEntry
+from core.setup import wizard
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
 from soccer import stage_series as series
 from soccer.fixtures import generate_fixtures

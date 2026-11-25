@@ -4,9 +4,9 @@ import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
 
-from core import setup_templates, wizard
 from core.models import Field
-from core.setup_apply import apply_template
+from core.setup import setup_templates, wizard
+from core.setup.apply_template import apply_template
 from core.tests.factories import FieldFactory, LeagueFactory
 from tests.helpers import assert_access
 

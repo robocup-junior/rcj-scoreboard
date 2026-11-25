@@ -9,7 +9,8 @@ from django.db import IntegrityError
 from django.shortcuts import redirect
 from django.template.defaultfilters import pluralize
 
-from core.actions import (
+from core.models import StageRound
+from core.web.actions import (
     ActionPlan,
     Checklist,
     StageActionView,
@@ -18,7 +19,6 @@ from core.actions import (
     manage_teams_fix,
     match_count,
 )
-from core.models import StageRound
 from soccer import standings
 from soccer.fixtures import (
     DELETED_ROW_COUNT_ATTR,

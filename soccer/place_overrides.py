@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
-from core.audit import audit_context
+from core.activity.audit import audit_context
 from core.models import PlaceOverride, QualifyOverride, Stage
 from core.roles import Cap
 

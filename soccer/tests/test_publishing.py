@@ -15,7 +15,7 @@ from django.urls import reverse
 from core.models import NotificationSettings, OutboundEmail, StageRound, TeamContact
 from core.notifications import optin as optins
 from core.notifications.items import soccer_team_items
-from core.team_schedule import team_schedule
+from core.teams.schedule import team_schedule
 from core.tests.factories import (
     LeagueFactory,
     StageFactory,
@@ -505,7 +505,7 @@ def test_the_host_team_page_says_when_matches_are_not_published(host_client, wor
 
 def test_the_todo_list_links_unpublished_matches_to_the_publish_table(world):
     from core.scopes import StaffSnapshot
-    from core.todo import TodoContext, league_todo
+    from core.setup.todo import TodoContext, league_todo
 
     world.match(1, home_team=world.mine, away_team=world.rival)
     world.match(2, home_team=world.mine, away_team=world.rival)

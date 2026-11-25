@@ -4,7 +4,7 @@ import pytest
 from django.test import Client
 from django.urls import reverse
 
-from core.audit import audit_context
+from core.activity.audit import audit_context
 from core.models import StaffGrant, TournamentMembership
 from core.tests.factories import TournamentFactory, UserFactory
 from soccer.referee_link import link_referees

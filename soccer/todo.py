@@ -13,8 +13,7 @@ from django.utils import timezone
 
 from core.models import League, Stage, StageEntry
 from core.roles import Cap
-from core.stage_summary import FixtureSummary, fixture_summaries
-from core.todo import (
+from core.setup.todo import (
     PHASE_SETUP,
     PHASE_STAGE_STEP,
     PHASE_STAGES,
@@ -22,6 +21,7 @@ from core.todo import (
     TodoItem,
     TodoSport,
 )
+from core.stage_summary import FixtureSummary, fixture_summaries
 from inspection.models import LeagueInspection
 from soccer.conflict_alerts import open_conflicts
 from soccer.models import (

@@ -24,12 +24,11 @@ from django.template.defaultfilters import pluralize
 from django.views.generic import ListView
 from django.views.generic.edit import CreateView, UpdateView
 
-from core import field_types
 from core.archive_views import TournamentLockedPostMixin
-from core.calendar_component import Slice, app_page_context
-from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
-from core.field_routes import FIELD_ROUTES
-from core.field_setup import (
+from core.calendar.component import Slice, app_page_context
+from core.fields import types as field_types
+from core.fields.routes import FIELD_ROUTES
+from core.fields.setup import (
     DEFAULT_PREFIX,
     MAX_BULK,
     NamesError,
@@ -45,9 +44,10 @@ from core.mixins import (
     TournamentScopedMixin,
 )
 from core.models import Field, League
-from core.nav import NextUrlMixin, safe_next_url
 from core.numbering import natural_name_key
 from core.roles import Cap
+from core.web.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
+from core.web.nav import NextUrlMixin, safe_next_url
 
 SHARED_FIELD_WARNING = "This field is shared by every league in this tournament."
 

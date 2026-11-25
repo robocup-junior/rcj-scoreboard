@@ -3,8 +3,8 @@
 ``view=week`` shows the tournament's days side by side with a compact band per league;
 ``view=day`` shows one day with a column per table; ``view=list`` is the same day as an
 agenda, for a phone. What is on the page comes from the calendar providers
-(``core.calendar``); this view only picks the days, applies the filters and the caller's
-visibility, and keeps the view and filters per user (``core.saved_filters``).
+(``core.calendar.rows``); this view only picks the days, applies the filters and the caller's
+visibility, and keeps the view and filters per user (``core.web.saved_filters``).
 """
 
 import datetime
@@ -23,19 +23,20 @@ from django.utils import timezone
 from django.views import View
 from django.views.generic import TemplateView
 
-from core import breaks_setup, wizard
+from core.activity.audit import created_changes, log_bulk
 from core.archive_views import TournamentLockedPostMixin
-from core.audit import created_changes, log_bulk
-from core.availability import diff, paint
-from core.calendar import CalendarContext, build_calendar
-from core.calendar_component import Slice, app_page_context
+from core.calendar.availability import diff, paint
+from core.calendar.component import Slice, app_page_context
+from core.calendar.hours import TournamentHours, tournament_days
+from core.calendar.rows import CalendarContext, build_calendar
 from core.forms.calendar import RESTORE, CalendarPaintForm
-from core.hours import TournamentHours, tournament_days
 from core.mixins import CapabilityRequiredMixin
 from core.models import Field, Stage
-from core.nav import safe_next_url
 from core.roles import Cap
-from core.saved_filters import FilterSpec, league_cleaner, resolve_filters
+from core.setup import breaks as breaks_setup
+from core.setup import wizard
+from core.web.nav import safe_next_url
+from core.web.saved_filters import FilterSpec, league_cleaner, resolve_filters
 
 VIEWS = {"week": "Tournament", "day": "Day", "list": "List"}
 

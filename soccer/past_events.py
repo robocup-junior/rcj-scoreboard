@@ -33,7 +33,7 @@ class PastEventCounts:
 
 def counts_for(referee) -> PastEventCounts:
     """The two numbers for ``referee`` (None for a source that does not apply)."""
-    from core.models_volunteer import Volunteer
+    from core.volunteers.models import Volunteer
     from soccer.models import Match, MatchReferee
 
     if referee.user_id is None:

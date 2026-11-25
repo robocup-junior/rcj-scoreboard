@@ -8,11 +8,10 @@ from django.core import mail
 from django.core.cache import cache
 from django.urls import reverse
 
-from core import reminders
 from core.models import NotificationOptIn, NotificationSettings, OutboundEmail, ReminderRule
 from core.notifications import audience as audience_module
 from core.notifications import optin as optins
-from core.notifications import outbox
+from core.notifications import outbox, reminders
 from core.notifications.planner import plan_tournament
 from core.tests.factories import (
     FieldFactory,

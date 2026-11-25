@@ -33,8 +33,8 @@ from auditlog.models import LogEntry
 from django.db import transaction
 from django.utils import timezone
 
+from core.activity.audit import log_bulk
 from core.archive import lock_tournament
-from core.audit import log_bulk
 from core.visibility import Visibility
 from soccer.models import Match
 from soccer.published import CHANGED, snapshot_of
@@ -173,7 +173,7 @@ def _seed_legacy_notice_ends(tournament, matches) -> None:
     from django.db.models import Q
     from django.utils.dateparse import parse_datetime
 
-    from core.notification_models import NotifiedItemState
+    from core.notifications.models import NotifiedItemState
 
     durations = {}
     for match in matches:

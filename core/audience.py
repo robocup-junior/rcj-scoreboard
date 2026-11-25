@@ -183,13 +183,13 @@ class Directory:
     def contact_kinds(self) -> tuple[str, ...]:
         """The keys of the tournament's contact kinds, in order (TP-12 b): Member and Mentor
         and any a host added. What a section without an explicit ``contacts`` list tells."""
-        from core import contact_kinds
+        from core.teams import contact_kinds
 
         return contact_kinds.keys_of(self.tournament)
 
     @cached_property
     def contact_names(self) -> dict[str, str]:
-        from core import contact_kinds
+        from core.teams import contact_kinds
 
         return contact_kinds.name_map(self.tournament)
 
@@ -243,7 +243,7 @@ class Directory:
     @cached_property
     def volunteers(self) -> dict:
         """``{volunteer id: {name, user_id, email}}``."""
-        from core.models_volunteer import Volunteer
+        from core.volunteers.models import Volunteer
 
         return {
             pk: {"name": f"{first} {last}".strip(), "user_id": user_id, "email": email.lower()}
@@ -258,7 +258,7 @@ class Directory:
     def volunteer_leagues(self) -> dict:
         """``{volunteer id: {league id or None}}``: the leagues of their roles (None: a role with
         no league)."""
-        from core.models_volunteer import VolunteerAssignment
+        from core.volunteers.models import VolunteerAssignment
 
         out: dict[int, set] = {}
         for volunteer_id, league_id in VolunteerAssignment.objects.filter(
@@ -402,7 +402,7 @@ def describe(
     tournament, recipients: Recipients, audience: dict | None = None, names_of=None
 ) -> list[str]:
     """The live list: "This will notify: ..." as one line per kind of recipient."""
-    from core import contact_kinds
+    from core.teams import contact_kinds
 
     names_of = names_of or (lambda: contact_kinds.name_map(tournament))
     c = recipients.counts
@@ -426,7 +426,7 @@ def tree(tournament) -> list[dict]:
     """The options with counts: per discipline its three sections and the leagues under them,
     plus Everyone and General volunteers at the top."""
     from core.models import Team
-    from core.models_volunteer import VolunteerAssignment
+    from core.volunteers.models import VolunteerAssignment
     from soccer.models import RefereeLeagueEligibility
 
     by_discipline = _disciplines(tournament)
@@ -646,7 +646,7 @@ def tree_choices(directory: Directory, *, mode: str = "full") -> list:
     ``d:``) its sections (``s:``), the leagues under them (``l:``) and the rows (``t:``,
     ``r:``, ``v:``). ``mode="where"`` is Everyone, discipline, league, team: no sections, no
     referees or volunteers (reminder levels)."""
-    from core.widgets import PickGroup
+    from core.web.widgets import PickGroup
 
     where = mode == "where"
     teams_of: dict[int, list] = {}
@@ -736,7 +736,7 @@ def people_choices(directory: Directory) -> list:
     """Accounts for "Additionally include these people": hosts, role holders, referees with a
     login and volunteers with a login. Values ``u:<user>`` and ``r:<referee>``."""
     from core.models import TournamentMembership, User
-    from core.widgets import PickGroup
+    from core.web.widgets import PickGroup
 
     def label(user):
         return user.get_full_name().strip() or user.email
@@ -867,7 +867,7 @@ def people_audience(event) -> dict:
 
 def team_ids_in(audience: dict | None, rows, tournament_id=None) -> set:
     """The teams an audience covers, from ``(team id, league id, league type, tournament id)``
-    rows (``core.team_events._team_rows``). Nothing here queries."""
+    rows (``core.team_events.service._team_rows``). Nothing here queries."""
     a = audience or empty()
     everyone = bool(a.get("everyone"))
     disciplines = set(a.get("disciplines", ()))

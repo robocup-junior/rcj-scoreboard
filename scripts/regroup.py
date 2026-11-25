@@ -12,6 +12,7 @@ Delete this script once the branches that predate the move have landed.
 """
 
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -115,9 +116,20 @@ SKIP_PREFIXES = ("docs/superpowers/",)
 
 
 def path_of(dotted: str) -> Path:
-    """The file (or package directory) of a dotted module, whichever exists."""
+    """The file of a dotted module, or its directory when it is a package.
+
+    The file wins: a stale ``__pycache__`` can leave a directory of the same name
+    behind, and that must not hide a module that still has to move.
+    """
     base = ROOT / dotted.replace(".", "/")
-    return base if base.is_dir() else base.with_suffix(".py")
+    return base.with_suffix(".py") if base.with_suffix(".py").exists() else base
+
+
+def _tracked(path: Path) -> bool:
+    out = subprocess.run(
+        ["git", "ls-files", "--", str(path)], cwd=ROOT, capture_output=True, text=True, check=True
+    )
+    return bool(out.stdout.strip())
 
 
 def tracked_text_files() -> list[Path]:
@@ -272,6 +284,8 @@ def main() -> int:
         dst = ROOT / new.replace(".", "/")
         if not is_dir:
             dst = dst.with_suffix(".py")
+        if dst.is_dir() and not _tracked(dst):
+            shutil.rmtree(dst)  # only a stale __pycache__; git mv would move *into* it
         dst.parent.mkdir(parents=True, exist_ok=True)
         init = dst.parent / "__init__.py"
         if not init.exists():

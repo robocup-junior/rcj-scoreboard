@@ -288,7 +288,7 @@ class TestArchiveAuditLog:
 
     def test_the_toggles_show_on_the_activity_page(self, host_client, host, tournament):
         activity = pytest.importorskip(
-            "core.activity", reason="the tournament Activity page comes with #344"
+            "core.activity.page", reason="the tournament Activity page comes with #344"
         )
         host_client.post(self._url(tournament), {"archive": "1"})
         host_client.post(self._url(tournament), {"archive": "0"})
@@ -521,7 +521,7 @@ def test_django_admin_is_not_locked(admin_client, tournament, league):
 
 @pytest.mark.parametrize("route", ["core:mail_open", "core:mail_click"])
 def test_mail_tracking_still_records_on_an_archived_tournament(client, tournament, route):
-    from core.mail_models import OutboundEmail
+    from core.mail.models import OutboundEmail
     from core.tests.factories import OutboundEmailFactory
 
     email = OutboundEmailFactory(

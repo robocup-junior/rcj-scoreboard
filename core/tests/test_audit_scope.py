@@ -7,7 +7,7 @@ from django.apps import apps
 from django.contrib.contenttypes.models import ContentType
 from django.db import transaction
 
-from core.audit import (
+from core.activity.audit import (
     SITE_MODELS,
     AuditScopeError,
     audit_context,
@@ -48,7 +48,7 @@ def test_site_scope_is_only_the_allowlist():
 
 
 #: Models auditlog does not watch, and why. A new model fails the test below until it is
-#: registered (``core.audit.audit_register``) or listed here. Message templates, short links
+#: registered (``core.activity.audit.audit_register``) or listed here. Message templates, short links
 #: and team followers left the list on 2026-11-07 (user OK, ML-09 b).
 UNAUDITED = {
     "core.PendingToast": "transient UI message",
@@ -126,7 +126,7 @@ def test_every_model_is_audited_or_exempt():
         if not auditlog.contains(model) and model._meta.label not in UNAUDITED
     ]
     assert not unlisted, (
-        f"Register with core.audit.audit_register (adding to UNAUDITED {NEEDS_OK}): {unlisted}"
+        f"Register with core.activity.audit.audit_register (adding to UNAUDITED {NEEDS_OK}): {unlisted}"
     )
     audited = [m._meta.label for m in _project_models() if auditlog.contains(m)]
     assert not set(audited) & set(UNAUDITED), f"audited models listed as exempt: {NEEDS_OK}"

@@ -3,7 +3,6 @@
 import pytest
 from django.urls import reverse
 
-from core.join_links import discipline_label, ensure_default_join_links
 from core.models import JoinLink
 from core.tests.factories import (
     LeagueFactory,
@@ -11,6 +10,7 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
 )
+from core.volunteers.join_links import discipline_label, ensure_default_join_links
 
 pytestmark = pytest.mark.django_db
 

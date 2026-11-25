@@ -10,7 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import TeamEvent
-from core.team_events import (
+from core.team_events.service import (
     audience_team_ids,
     audiences,
     calendar_events,

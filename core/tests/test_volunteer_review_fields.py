@@ -3,8 +3,8 @@
 import pytest
 from django.core.exceptions import ValidationError
 
-from core.models_volunteer import validate_preferred_roles
 from core.tests.factories import VolunteerFactory
+from core.volunteers.models import validate_preferred_roles
 
 pytestmark = pytest.mark.django_db
 

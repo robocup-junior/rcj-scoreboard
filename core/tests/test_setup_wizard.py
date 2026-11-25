@@ -5,9 +5,9 @@ range inputs, the dashboard banner and the sidebar badge."""
 import pytest
 from django.urls import reverse
 
-from core import setup_templates, wizard
 from core.models import League
-from core.setup_apply import apply_template
+from core.setup import setup_templates, wizard
+from core.setup.apply_template import apply_template
 from core.tests.factories import LeagueFactory
 from tests.helpers import assert_access
 

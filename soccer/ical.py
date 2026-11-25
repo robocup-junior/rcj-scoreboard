@@ -17,7 +17,7 @@ _FALLBACK_DURATION = dt.timedelta(minutes=20)
 def match_queryset(leagues):
     """Placed, playable, published matches of ``leagues`` as the public sees them (the published
     snapshot): no byes, cancelled rows or internal matches (the rule of
-    ``core.team_schedule.team_schedule(public=True)``). A list; one query plus two for the
+    ``core.teams.schedule.team_schedule(public=True)``). A list; one query plus two for the
     snapshot's teams and fields."""
     rows = published_view(
         Match.objects.filter(stage__league__in=leagues, is_bye=False)
@@ -54,7 +54,7 @@ def _referee_items(referee) -> list[ExportItem]:
 
     The feed is a link, so like the notifications it carries published matches only (the pages
     show a referee every assigned match; see ``docs/visibility-matrix.md``)."""
-    from core.schedule import published_assignments, referee_assignments_qs
+    from core.referees.schedule import published_assignments, referee_assignments_qs
 
     items = []
     # One batch for the snapshot's teams and fields, not two queries per assignment (V8-7).

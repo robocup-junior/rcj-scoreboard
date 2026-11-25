@@ -2,12 +2,12 @@ from django import forms
 from django.contrib.auth import get_user_model
 
 from core.affiliation import OrganizationsField, add_regions_fields, clean_regions_fields
-from core.csv_import import MAX_ROWS
-from core.default_roles import chosen_role_keys, role_ticks, stored_login_roles
 from core.ids import parse_pk
 from core.models import League, Team
 from core.notifications import optin
-from core.widgets import PickList
+from core.teams.csv_import import MAX_ROWS
+from core.volunteers.default_roles import chosen_role_keys, role_ticks, stored_login_roles
+from core.web.widgets import PickList
 from soccer.assignments import (
     conflicted_assignments,
     settle_affiliation_conflicts,

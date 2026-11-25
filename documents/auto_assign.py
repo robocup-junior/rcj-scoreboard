@@ -12,9 +12,9 @@ from fractions import Fraction
 from auditlog.models import LogEntry
 from django.db import transaction
 
-from core.audit import audit_context, created_changes, log_bulk, not_yet_logged
+from core.activity.audit import audit_context, created_changes, log_bulk, not_yet_logged
 from core.models import User
-from core.models_volunteer import Volunteer
+from core.volunteers.models import Volunteer
 from documents.conflicts import conflict_reasons
 from documents.models import Review, ReviewAssignment, ReviewBlock, Reviewer
 

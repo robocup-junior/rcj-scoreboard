@@ -8,7 +8,7 @@ import pytest
 from django.conf import settings
 from django.urls import reverse
 
-from core import wizard
+from core.setup import wizard
 from core.tests.test_tournament_views import _update_payload
 from tests.helpers import run_node
 

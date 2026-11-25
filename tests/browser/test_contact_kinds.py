@@ -27,7 +27,7 @@ def test_add_a_kind_and_it_appears_as_a_sub_tick_in_the_tree(host_page, smoke):
 
 
 def test_deleting_a_kind_in_use_is_a_red_confirmation_that_moves_the_contacts(host_page, smoke):
-    from core import contact_kinds
+    from core.teams import contact_kinds
 
     page = host_page
     team = TeamFactory(league=smoke.league, name="Wolves")

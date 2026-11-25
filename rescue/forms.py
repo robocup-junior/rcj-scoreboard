@@ -5,10 +5,10 @@ import json
 from django import forms
 from django.core.exceptions import ValidationError
 
-from core.csv_import import JSON_NUL_ERROR, ParsedImport, contains_nul, decode_upload
 from core.forms.datetime import localize_datetime_fields
 from core.models import Stage, Team
-from core.widgets import PickList
+from core.teams.csv_import import JSON_NUL_ERROR, ParsedImport, contains_nul, decode_upload
+from core.web.widgets import PickList
 from rescue.constants import (
     RESCUE_MAZE_COGNITIVE_COLOR_VALUES,
     RESCUE_MAZE_COGNITIVE_RING_COLORS,

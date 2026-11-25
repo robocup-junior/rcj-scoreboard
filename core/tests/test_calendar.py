@@ -8,7 +8,7 @@ import pytest
 from django.conf import settings
 from django.urls import reverse
 
-from core.calendar import (
+from core.calendar.rows import (
     ALL_LANES,
     CalendarContext,
     CalItem,

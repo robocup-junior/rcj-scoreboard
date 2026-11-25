@@ -21,11 +21,9 @@ from django.utils.http import content_disposition_header
 from django.views.generic import TemplateView, View
 from django.views.generic.edit import CreateView
 
+from core.activity.audit import created_changes, import_context, log_bulk
 from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
-from core.audit import created_changes, import_context, log_bulk
-from core.crud import FailedSaveStatusMixin
-from core.csv_import import ParsedImport, decode_upload
 from core.mixins import (
     CapabilityRequiredMixin,
     LeagueScopedMixin,
@@ -34,9 +32,11 @@ from core.mixins import (
     archived_response,
 )
 from core.models import League, Stage, tournament_tz
-from core.nav import safe_next_url
 from core.roles import Cap, Sport
 from core.scopes import tournaments_editable_by
+from core.teams.csv_import import ParsedImport, decode_upload
+from core.web.crud import FailedSaveStatusMixin
+from core.web.nav import safe_next_url
 from inspection.gate_views import confirm_conditions_post
 from inspection.rules import block_message
 from rescue.constants import (

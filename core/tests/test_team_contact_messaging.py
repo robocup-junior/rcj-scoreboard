@@ -9,8 +9,8 @@ from django.db import IntegrityError, transaction
 from django.urls import reverse
 from django.utils.timezone import now
 
-from core import contact_retention
 from core.models import TeamContact, normalize_discord, normalize_phone
+from core.teams import contact_retention
 from core.tests.factories import LeagueFactory, TeamFactory
 
 pytestmark = pytest.mark.django_db

@@ -13,8 +13,8 @@ from django.urls import reverse
 from core.models import NotificationSettings, OutboundEmail, ReminderRule, TeamEvent
 from core.notifications import optin as optins
 from core.notifications.planner import plan_tournament
-from core.team_events import publish_events, set_cancelled
-from core.team_events_notify import affected_recipients, team_event_items
+from core.team_events.notify import affected_recipients, team_event_items
+from core.team_events.service import publish_events, set_cancelled
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 
 pytestmark = pytest.mark.django_db

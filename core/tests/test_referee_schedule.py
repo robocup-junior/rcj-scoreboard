@@ -5,7 +5,7 @@ import datetime
 import pytest
 from django.urls import reverse
 
-from core.schedule import partition_assignments, referee_assignments_qs
+from core.referees.schedule import partition_assignments, referee_assignments_qs
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,

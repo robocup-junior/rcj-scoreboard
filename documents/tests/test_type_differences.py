@@ -6,8 +6,8 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
+from core.mail.richtext import sanitize_host_html
 from core.models import TournamentMembership
-from core.richtext import sanitize_host_html
 from core.tests.factories import TeamFactory, UserFactory
 from documents.forms import DocumentForm
 from documents.models import (

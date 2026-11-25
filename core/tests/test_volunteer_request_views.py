@@ -16,9 +16,7 @@ from django.db import IntegrityError
 from django.test import Client
 from django.urls import reverse
 
-from core.default_roles import configured_keys
 from core.models import JoinLink, PendingToast, StaffGrant, VolunteerRequest
-from core.models_volunteer import Volunteer
 from core.tests.factories import (
     LeagueFactory,
     TournamentFactory,
@@ -29,6 +27,8 @@ from core.tests.factories import (
 from core.views import join as join_views
 from core.views import volunteer_request as volunteer_views
 from core.views.volunteer_request import VolunteerRequestView
+from core.volunteers.default_roles import configured_keys
+from core.volunteers.models import Volunteer
 from soccer.models import Referee
 from soccer.tests.factories import RefereeFactory
 from tests.helpers import assert_access, make_caller

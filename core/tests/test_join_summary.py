@@ -5,7 +5,7 @@ from django.urls import reverse
 
 from core.models import JoinLink, TodoDismissal
 from core.tests.factories import TournamentFactory, TournamentMembershipFactory, UserFactory
-from core.volunteer_requests import SENTENCES, join_summary
+from core.volunteers.requests import SENTENCES, join_summary
 
 pytestmark = pytest.mark.django_db
 

@@ -17,8 +17,8 @@ from django.db.models.signals import m2m_changed
 from django.dispatch import receiver
 from django.utils.timezone import now
 
+from core.activity.audit import audit_register, audit_register_site, audit_scope
 from core.affiliation import home_region, validate_organizations, validate_regions
-from core.audit import audit_register, audit_register_site, audit_scope
 from core.regions import region_choices
 from core.roles import ROLES
 
@@ -240,7 +240,7 @@ class Tournament(models.Model):
     # The setup template this tournament was started from, e.g. "rcj-standard@1" (#310), or
     # "copy:<slug>" for a copy of an earlier tournament. Blank: started from nothing.
     setup_template = models.CharField(max_length=210, blank=True, default="", editable=False)
-    # The setup wizard's state (``core.wizard``): empty for a tournament that never had one.
+    # The setup wizard's state (``core.setup.wizard``): empty for a tournament that never had one.
     # Keys: ``enabled``, ``closed`` (the bar was closed), ``current``, ``league`` (the league
     # being walked in the league-settings step) and ``steps`` ({step key: "done" | "skipped"}).
     setup_wizard = models.JSONField(default=dict, blank=True, editable=False)
@@ -530,7 +530,7 @@ class JoinLink(models.Model):
     @property
     def join_disciplines(self) -> list[str]:
         """Disciplines represented by preset roles or a roleless default link."""
-        from core.join_links import discipline_label
+        from core.volunteers.join_links import discipline_label
 
         sports = {ROLES[key].sport.value for key in self.role_keys if key in ROLES}
         if not self.role_keys:
@@ -550,7 +550,7 @@ class JoinLink(models.Model):
         model, so a link for another kind of league does not: one whose roles are all Rescue or
         OnStage roles, or a roleless Rescue or OnStage default link. Roles take precedence;
         otherwise use the saved default discipline, then the legacy label fallback."""
-        from core.join_links import discipline_label
+        from core.volunteers.join_links import discipline_label
 
         if self.role_keys:
             return any(
@@ -1241,8 +1241,8 @@ class Field(models.Model):
 
     def get_table_type_display(self) -> str:
         """The name of the field's type (a renamed or added type shows its own name). The map is
-        read once per field instance; lists call ``core.field_types.attach_labels`` first."""
-        from core.field_types import label_for
+        read once per field instance; lists call ``core.fields.types.attach_labels`` first."""
+        from core.fields.types import label_for
 
         return label_for(self)
 
@@ -1532,13 +1532,13 @@ audit_register(
     TeamContact,
     tournament="team__league__tournament",
     mask_fields=["discord_handle", "phone"],
-    mask_callable="core.audit.redact_for_audit",
+    mask_callable="core.activity.audit.redact_for_audit",
 )
 audit_register(Field, tournament="tournament", m2m_fields={"leagues"})
 audit_register(VolunteerRequest, tournament="tournament", m2m_fields={"leagues", "can_leagues"})
 # The code is a credential, so it never reaches the log.
 audit_register(JoinLink, tournament="tournament", exclude_fields=["code"])
-# Above any tournament: their entries are site-scoped (core.audit.SITE_MODELS). The password
+# Above any tournament: their entries are site-scoped (core.activity.audit.SITE_MODELS). The password
 # hash never reaches the log, a login is not a change to the account, and the sidebar's
 # sport order is personal UI state.
 audit_register_site(User, exclude_fields=["password", "last_login", "nav_sport_order"])
@@ -1547,17 +1547,20 @@ audit_register_site(RegionAdmin)
 audit_register_site(OrganizerRequest)
 
 # Bare imports so migration autodetection sees models living in feature modules.
-from core.ical_models import (  # noqa: E402
-    CalendarExportLink,
-)
-from core.mail_models import Mailing, MailTemplate, OutboundEmail  # noqa: E402
-from core.models_volunteer import (  # noqa: E402
+# The order matters, so isort is off: ``core.shorturl`` reaches ``core.scopes``, which
+# imports ``Volunteer`` back from this module, so the volunteer models come first.
+# isort: off
+from core.volunteers.models import (  # noqa: E402
     Volunteer,
     VolunteerAssignment,
     VolunteerEvent,
     VolunteerRole,
 )
-from core.notification_models import (  # noqa: E402, F401
+from core.ical.models import (  # noqa: E402
+    CalendarExportLink,
+)
+from core.mail.models import Mailing, MailTemplate, OutboundEmail  # noqa: E402
+from core.notifications.models import (  # noqa: E402, F401
     NotificationOptIn,
     NotificationRecipientState,
     NotificationSettings,
@@ -1567,7 +1570,8 @@ from core.notification_models import (  # noqa: E402, F401
     TeamFollow,
 )
 from core.shorturl import ShortLink  # noqa: E402
-from core.team_event_models import EventCategory, TeamEvent  # noqa: E402
+from core.team_events.models import EventCategory, TeamEvent  # noqa: E402
+# isort: on
 
 audit_register(NotificationSettings, tournament="tournament")
 # A short link sits above any tournament, so its entries are site-scoped (user OK 2026-11-07,
@@ -1584,7 +1588,7 @@ audit_register(
     tournament="tournament",
     exclude_fields=["token", "events"],
     mask_fields=["email"],
-    mask_callable="core.audit.redact_for_audit",
+    mask_callable="core.activity.audit.redact_for_audit",
 )
 audit_register(Mailing, tournament="tournament")
 # The send log is its own record: no automatic entries for every status change, but the
@@ -1616,5 +1620,5 @@ audit_register(
     tournament="tournament",
     m2m_fields={"experience"},
     mask_fields=["gender", "age", "country", "notes", "preferences", "external_id"],
-    mask_callable="core.audit.redact_for_audit",
+    mask_callable="core.activity.audit.redact_for_audit",
 )

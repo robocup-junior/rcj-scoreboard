@@ -12,7 +12,7 @@ NOTICE_DEFAULT = 60
 
 
 def merge_settings(apps, schema_editor):
-    from core import migration_audit
+    from core.activity import migration_audit
 
     ScheduleTemplate = apps.get_model("soccer", "ScheduleTemplate")
     for template in ScheduleTemplate.objects.all():

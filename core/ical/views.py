@@ -26,8 +26,8 @@ from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.ical import links
 from core.ical.export import ExportRequest, build_calendar, etag_for, uid_host
+from core.ical.models import CalendarExportLink
 from core.ical.providers import collect_items
-from core.ical_models import CalendarExportLink
 from core.mixins import (
     CapabilityRequiredMixin,
     LoginRequiredVisibleMixin,
@@ -37,7 +37,7 @@ from core.mixins import (
 from core.ratelimit import client_ip
 from core.roles import Cap
 from core.scopes import staff_snapshot
-from core.team_contacts import linked_teams
+from core.teams.contacts import linked_teams
 
 #: Scopes the feed builder serves. Team and referee feeds are enabled with their own pages.
 SERVED_SCOPES = frozenset({"event", "league", "team", "referee"})

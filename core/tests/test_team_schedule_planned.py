@@ -4,7 +4,7 @@ import datetime
 
 import pytest
 
-from core.team_schedule import team_schedule
+from core.teams.schedule import team_schedule
 from soccer import scheduling
 from soccer.fixtures import generate_swiss_round
 from soccer.models import STAGE_TYPE_SWISS

@@ -13,8 +13,8 @@ from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 from django_ratelimit.decorators import ratelimit
 
+from core.activity.audit import audit_context
 from core.archive import TournamentArchived, lock_tournament
-from core.audit import audit_context
 from core.ratelimit import client_ip
 from inspection.notices import notices_for_league
 from inspection.rules import block_message

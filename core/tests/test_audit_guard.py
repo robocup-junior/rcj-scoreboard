@@ -5,7 +5,7 @@ from auditlog.models import LogEntry
 from django.db import transaction
 from django.utils import timezone
 
-from core.audit import created_changes, log_bulk, seed_context, updated_changes
+from core.activity.audit import created_changes, log_bulk, seed_context, updated_changes
 from core.models import League, Tournament
 from core.tests.factories import LeagueFactory, TournamentFactory
 from soccer.models import Match, MatchReferee
@@ -109,11 +109,11 @@ def test_unlogged_bulk_update_is_flagged(flagged):
 
 
 def test_set_null_on_delete_is_tracked(flagged, monkeypatch):
-    from core import audit
+    from core.activity import audit
     from core.models import Field
     from core.tests.factories import FieldFactory
 
-    monkeypatch.setitem(audit._SET_NULL, Field, [])  # without core.audit's own logging
+    monkeypatch.setitem(audit._SET_NULL, Field, [])  # without core.activity.audit's own logging
     match = MatchFactory()
     match.field = FieldFactory(tournament=match.stage.league.tournament)
     match.save()

@@ -13,7 +13,7 @@ from core.archive_views import TournamentLockedPostMixin
 from core.mixins import CapabilityRequiredMixin
 from core.models import TodoDismissal
 from core.roles import Cap
-from core.todo import State, can_dismiss, tournament_todo
+from core.setup.todo import State, can_dismiss, tournament_todo
 
 
 class _TodoWriteView(TournamentLockedPostMixin, CapabilityRequiredMixin, View):

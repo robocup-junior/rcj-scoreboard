@@ -3,7 +3,7 @@
 Who may change an event (C-CAL-1): a host any event; anyone else who may edit the schedule of
 some league any event except one for the whole competition (nothing selected in the scope),
 which is host-only. Saving an event that touches leagues the caller may not schedule asks for
-a confirmation first. The writes are services in ``core.team_events``; this module reads,
+a confirmation first. The writes are services in ``core.team_events.service``; this module reads,
 validates the form and shows the warnings.
 """
 
@@ -23,15 +23,14 @@ from django.views import View
 from django.views.generic import TemplateView
 
 from core import audience as audience_module
-from core import event_categories as cats
 from core.archive import TournamentArchived, lock_tournament
 from core.concurrency import Stale, check_token, token_for
 from core.forms.team_event import AddEventsForm, EditEventForm
 from core.mixins import CapabilityRequiredMixin, archived_response, role_denied_message
-from core.nav import safe_next_url
 from core.roles import Cap
-from core.team_event_models import TeamEvent
-from core.team_events import (
+from core.team_events import categories as cats
+from core.team_events.models import TeamEvent
+from core.team_events.service import (
     TeamEventError,
     TeamEventNeedsConfirmation,
     can_edit_event,
@@ -50,6 +49,7 @@ from core.team_events import (
     summarise,
     unschedulable_leagues,
 )
+from core.web.nav import safe_next_url
 
 
 class _EventAccessMixin(CapabilityRequiredMixin):
@@ -132,7 +132,7 @@ class _ScreenMixin:
     def screen_context(
         self, form, *, warnings=(), errors=(), foreign=(), leagues_ok=False, **extra
     ):
-        from core.calendar_component import Slice, app_page_context
+        from core.calendar.component import Slice, app_page_context
 
         return self.get_context_data(
             form=form,
@@ -306,7 +306,7 @@ class _EventObjectMixin:
         return super().permission_denied_message()
 
     def status_line(self) -> dict:
-        from core import publish_state
+        from core.publish import state as publish_state
 
         event = self.event
         tz = zoneinfo.ZoneInfo(self.tournament.timezone)
@@ -389,7 +389,7 @@ class TeamEventUpdateView(_EventObjectMixin, _ScreenMixin, _EventAccessMixin, Te
 
     def reminders_now(self) -> dict:
         """What is in effect for this event (with where it comes from) and the rows to edit."""
-        from core import reminders, reminders_describe
+        from core.notifications import reminders, reminders_describe
 
         tz = zoneinfo.ZoneInfo(self.tournament.timezone)
         sel = reminders_describe.selection(self.tournament, [f"event:{self.event.pk}"])
@@ -437,7 +437,7 @@ class TeamEventUpdateView(_EventObjectMixin, _ScreenMixin, _EventAccessMixin, Te
         }
 
     def render(self, form, *, status=200, warnings=(), errors=(), foreign=(), leagues_ok=False):
-        from core import reminders, reminders_describe
+        from core.notifications import reminders, reminders_describe
 
         now = self.reminders_now()
         rows = now["rows"]
@@ -506,7 +506,7 @@ class TeamEventUpdateView(_EventObjectMixin, _ScreenMixin, _EventAccessMixin, Te
     def save_reminders(self, event, befores, at):
         """The event's own reminders (an item rule), only when the rows differ from what is in
         effect: an untouched list does not become a rule of its own."""
-        from core import reminders, reminders_describe
+        from core.notifications import reminders, reminders_describe
 
         sel = reminders_describe.selection(self.tournament, [f"event:{event.pk}"])
         if not sel:
@@ -849,8 +849,8 @@ class TeamEventPublishView(_EventAccessMixin, View):
         event_ids = {int(value) for value in request.POST.getlist("ids") if value.isdigit()}
         match_ids = {int(value) for value in request.POST.getlist("match_ids") if value.isdigit()}
         try:
-            from core import publish_notice
-            from core.team_events import publish_events
+            from core.publish import notice as publish_notice
+            from core.team_events.service import publish_events
             from soccer import publishing
 
             with transaction.atomic():
@@ -900,7 +900,7 @@ class TeamEventPublishView(_EventAccessMixin, View):
 
 
 def _reminder_text(rule) -> str:
-    from core import reminders
+    from core.notifications import reminders
 
     if rule is None or not rule.reminders:
         return ""
@@ -919,7 +919,7 @@ class EventCategoriesView(_EventAccessMixin, TemplateView):
     required_caps = {"GET": Cap.SCHEDULE_VIEW, "POST": Cap.TOURNAMENT_SETTINGS}
 
     def rows(self):
-        from core.notification_models import ReminderRule
+        from core.notifications.models import ReminderRule
 
         counts = cats.item_counts(self.tournament)
         rules = {

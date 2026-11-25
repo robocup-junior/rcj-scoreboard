@@ -7,8 +7,8 @@ from django.views import View
 
 from core.ical.views import is_host, team_calendar
 from core.notifications.optin import own_toggle
-from core.team_contacts import linked_teams
-from core.team_schedule import team_schedule
+from core.teams.contacts import linked_teams
+from core.teams.schedule import team_schedule
 from documents.portal import portal_url
 
 

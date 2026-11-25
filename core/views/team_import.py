@@ -14,21 +14,21 @@ from django.views import View
 from django.views.generic import TemplateView
 from django.views.generic.edit import FormView
 
+from core.activity.audit import import_context
 from core.archive import lock_tournament
-from core.audit import import_context
-from core.crud import FormPageMixin
-from core.csv_import import COLUMNS, parse_teams_csv
 from core.forms.team import CsvUploadForm
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
 from core.models import League, Team
 from core.roles import Cap
-from core.team_contacts import (
+from core.teams.contacts import (
     apply_decisions,
     contact_fields,
     decision_labels,
     import_decisions,
     legacy_contacts,
 )
+from core.teams.csv_import import COLUMNS, parse_teams_csv
+from core.web.crud import FormPageMixin
 from soccer.assignments import (
     ImportNeedsConfirmation,
     affiliation_conflicts_if,

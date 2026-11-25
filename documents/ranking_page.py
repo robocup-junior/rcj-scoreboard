@@ -15,18 +15,18 @@ from django.utils.functional import cached_property
 
 from core.archive import locks_tournament
 from core.mixins import CapabilityRequiredMixin
-from core.picklists import league_filter_groups
 from core.roles import Cap
-from core.saved_filters import (
+from core.scopes import leagues_for
+from core.sports import RANKING_LIST
+from core.web.picklists import league_filter_groups
+from core.web.saved_filters import (
     FilterSpec,
     filter_bar_context,
     leagues_cleaner,
     resolve_filters,
     sport_key,
 )
-from core.scopes import leagues_for
-from core.sports import RANKING_LIST
-from core.ui import tab_items
+from core.web.ui import tab_items
 from documents.ranking import documents_part, save_documents_settings, settings_of
 from documents.scoring import effective_weights, weights_text
 

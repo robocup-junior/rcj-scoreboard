@@ -1,11 +1,11 @@
 """Guard for data migrations: each one that changes what a host or the public sees writes its
-summary audit entry (``core.migration_audit.summary``), or is listed here with its reason.
+summary audit entry (``core.activity.migration_audit.summary``), or is listed here with its reason.
 
 Historical models do not fire auditlog, so a ``RunPython`` / ``RunSQL`` migration is invisible
 to the audit log unless it writes an entry itself. This test scans every migration file:
 
 - migrations already on ``origin/main`` (``PRE_STACK``, frozen once) are not judged;
-- every other one that runs data code must call ``summary`` from ``core.migration_audit``, or be
+- every other one that runs data code must call ``summary`` from ``core.activity.migration_audit``, or be
   in ``EXEMPT_DATA_MIGRATIONS`` with a reason (re-encodings of a value that mean the same thing,
   models auditlog does not watch, schema-only steps, derived data).
 
@@ -89,6 +89,9 @@ EXEMPT_DATA_MIGRATIONS = {
 }
 
 
+helper = "core.activity.migration_audit"
+
+
 def _data_migrations():
     """``{relative path: calls summary}`` for every migration that runs data code."""
     found = {}
@@ -97,16 +100,10 @@ def _data_migrations():
         if "RunPython" not in source and "RunSQL" not in source:
             continue
         tree = ast.parse(source)
-        # ``from core.migration_audit import summary`` or ``from core import migration_audit``.
+        # ``from core.activity.migration_audit import summary`` or ``from core.activity import migration_audit``.
         imports_helper = any(
             isinstance(node, ast.ImportFrom)
-            and (
-                node.module == "core.migration_audit"
-                or (
-                    node.module == "core"
-                    and any(alias.name == "migration_audit" for alias in node.names)
-                )
-            )
+            and any(helper in (node.module, f"{node.module}.{alias.name}") for alias in node.names)
             for node in ast.walk(tree)
         )
         calls = any(
@@ -128,7 +125,7 @@ def test_every_stack_data_migration_writes_a_summary_entry_or_is_exempt_with_a_r
         if path not in PRE_STACK and not audited and path not in EXEMPT_DATA_MIGRATIONS
     ]
     assert not unaudited, (
-        "Data migrations with no summary audit entry (call core.migration_audit.summary per "
+        "Data migrations with no summary audit entry (call core.activity.migration_audit.summary per "
         "tournament; do not exempt a migration that changes what an organizer or the public sees): "
         + ", ".join(unaudited)
     )

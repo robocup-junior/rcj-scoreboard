@@ -9,9 +9,9 @@ from auditlog.models import LogEntry
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
-from core.csv_import import COLUMNS as TEAM_COLUMNS
 from core.models import Team
-from core.referee_import import COLUMNS as REFEREE_COLUMNS
+from core.referees.csv_import import COLUMNS as REFEREE_COLUMNS
+from core.teams.csv_import import COLUMNS as TEAM_COLUMNS
 from core.tests.factories import TeamFactory
 from soccer.models import Referee
 from soccer.tests.factories import RefereeFactory

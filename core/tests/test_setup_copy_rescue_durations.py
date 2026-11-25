@@ -4,8 +4,8 @@ import datetime as dt
 
 import pytest
 
-from core.setup_copy import copy_setup
-from core.team_schedule import team_schedule
+from core.setup.copy_tournament import copy_setup
+from core.teams.schedule import team_schedule
 from core.tests.factories import TeamFactory, TournamentFactory
 from rescue.models import RescueRound, RescueRun
 from rescue.tests.factories import RescueRoundFactory, RescueRunFactory

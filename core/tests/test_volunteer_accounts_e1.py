@@ -7,9 +7,9 @@ import re
 import pytest
 from django.urls import reverse
 
-from core.join_links import ensure_default_join_links
 from core.models import JoinLink, VolunteerRequest
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
+from core.volunteers.join_links import ensure_default_join_links
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
@@ -136,8 +136,8 @@ def test_only_soccer_links_enlist_referees(client_for, public_t, client):
 
 
 def test_role_ticks_carry_the_kind_of_league():
-    from core.default_roles import tick_label
     from core.roles import ROLES
+    from core.volunteers.default_roles import tick_label
 
     labels = {tick_label(r) for r in ROLES.values()}
     assert {
@@ -171,7 +171,7 @@ def test_glossary_term_is_waiting_for_approval():
 def test_a_volunteer_can_be_saved_with_several_kinds_of_league_and_a_warning(
     host_client, tournament
 ):
-    from core.models_volunteer import Volunteer
+    from core.volunteers.models import Volunteer
 
     url = reverse("tournament:volunteer_create", kwargs={"slug": tournament.slug})
     response = host_client.post(
@@ -196,8 +196,8 @@ def test_the_grid_save_keeps_every_kind_when_the_primary_kind_is_unchanged(host_
     """F's inline grid posts one kind per row. Unchanged, it must not collapse the list. (A change
     of the primary kind in the grid still replaces the list with that one kind: W3-E6 stores the
     kinds as one list and fixes that save.)"""
-    from core.models_volunteer import Volunteer
     from core.tests.factories import VolunteerFactory
+    from core.volunteers.models import Volunteer
 
     volunteer = VolunteerFactory(tournament=tournament, league_type="rescue")
     volunteer.set_disciplines(["rescue", "soccer"])

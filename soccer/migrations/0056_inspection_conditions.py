@@ -7,7 +7,7 @@ import django.utils.timezone
 from django.conf import settings
 from django.db import migrations, models
 
-from core.migration_audit import summary
+from core.activity.migration_audit import summary
 
 
 NOTE = "Recorded before conditions existed"

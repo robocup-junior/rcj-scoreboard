@@ -8,7 +8,7 @@ from django.utils import timezone
 
 from core.models import NotificationOptIn, OutboundEmail, TeamEvent
 from core.notifications import optin as optins
-from core.team_events import publish_events
+from core.team_events.service import publish_events
 from core.tests import test_team_events_notify as base
 from soccer.tests.factories import MatchFactory, StageFactory
 from tests.calendar_tokens import with_tokens
@@ -76,7 +76,7 @@ def test_a_published_unchanged_event_is_not_listed(host_client, world):
 
 
 def test_the_notice_buttons_work_on_event_keys(host_client, world):
-    from core.notification_models import NotifiedItemState
+    from core.notifications.models import NotifiedItemState
     from core.notifications.planner import plan_tournament
 
     row = base.make(world, published=True)

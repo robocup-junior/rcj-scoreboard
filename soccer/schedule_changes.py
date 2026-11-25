@@ -11,9 +11,9 @@ from auditlog.models import LogEntry
 from django.db import transaction
 from django.utils import timezone
 
+from core.activity.audit import created_changes, log_bulk, log_change
 from core.archive import TournamentArchived
-from core.audit import created_changes, log_bulk, log_change
-from core.hours import tournament_days
+from core.calendar.hours import tournament_days
 from core.models import Field
 from soccer import warnings as registry
 from soccer.fixtures.common import actor_context

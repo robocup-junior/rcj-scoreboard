@@ -6,8 +6,8 @@ import json
 import pytest
 from django.urls import reverse
 
-from core import availability
-from core.hours import TournamentHours, effective_windows, league_window
+from core.calendar import availability
+from core.calendar.hours import TournamentHours, effective_windows, league_window
 from core.tests.factories import FieldFactory, LeagueFactory
 from soccer import scheduling
 from soccer.models import FieldAvailability, FieldHoursDay

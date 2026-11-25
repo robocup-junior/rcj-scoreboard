@@ -6,7 +6,6 @@ from django.db import IntegrityError
 from django.test import Client
 from django.urls import reverse
 
-from core.csv_import_volunteer import COLUMN_ORDER
 from core.models import StaffGrant, Volunteer, VolunteerRole
 from core.roles import ROLES
 from core.tests.factories import (
@@ -20,6 +19,7 @@ from core.tests.factories import (
     volunteer_csv,
 )
 from core.tests.volunteer_import_helpers import post_confirm
+from core.volunteers.csv_import import COLUMN_ORDER
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db

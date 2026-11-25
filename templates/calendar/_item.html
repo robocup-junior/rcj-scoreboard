@@ -1,4 +1,4 @@
-{# One placed item. `p` is a core.calendar.Placed. #}
+{# One placed item. `p` is a core.calendar.rows.Placed. #}
 {% with item=p.item %}
 {% if item.kind == "window" %}
   <div class="cal-window" style="grid-column:{{ p.col }};grid-row:{{ p.row|add:2 }} / span {{ p.row_span }}" aria-hidden="true"></div>

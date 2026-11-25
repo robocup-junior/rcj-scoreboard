@@ -153,7 +153,7 @@ CALLER_KINDS = (
 )
 
 
-#: What the audit layer derives for every tournament entry (``core.activity_tags``), on top
+#: What the audit layer derives for every tournament entry (``core.activity.tags``), on top
 #: of its markers. A named ``event`` is kept: a marker may set it, and it is rare.
 DERIVED_KEYS = frozenset({"unchanged", "involves", "category", "source", "tag_v"})
 

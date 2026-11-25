@@ -3,7 +3,7 @@
 ``VolunteerForm`` carries proxy fields the model has no column for: ticked experience,
 assigned roles (built-in and custom, addressed by token) and an opt-in login account.
 The view pins ``tournament`` and calls :meth:`VolunteerForm.sync_related` after save,
-inside its transaction; assignments go through ``core.builtin_roles``, which turns a
+inside its transaction; assignments go through ``core.volunteers.builtin_roles``, which turns a
 staff role into a ``StaffGrant``.
 """
 
@@ -11,8 +11,11 @@ from auditlog.models import LogEntry
 from django import forms
 from django.contrib.auth import get_user_model
 
-from core.audit import created_changes, log_bulk
-from core.builtin_roles import (
+from core.activity.audit import created_changes, log_bulk
+from core.forms.team import PinnedParentUniqueMixin
+from core.models import League, Volunteer, VolunteerEvent, VolunteerRole
+from core.roles import ROLES
+from core.volunteers.builtin_roles import (
     BUILTIN_BY_LABEL,
     account_for_email,
     assign_roles,
@@ -21,12 +24,9 @@ from core.builtin_roles import (
     league_label,
     role_options,
 )
-from core.default_roles import default_role_keys_for
-from core.forms.team import PinnedParentUniqueMixin
-from core.models import League, Volunteer, VolunteerEvent, VolunteerRole
-from core.models_volunteer import next_external_id
-from core.roles import ROLES
-from core.widgets import PickList
+from core.volunteers.default_roles import default_role_keys_for
+from core.volunteers.models import next_external_id
+from core.web.widgets import PickList
 
 
 class _TournamentPinnedForm(PinnedParentUniqueMixin, forms.ModelForm):
@@ -44,7 +44,7 @@ class VolunteerRoleForm(_TournamentPinnedForm):
 
     A custom role that means one of the staff roles can be replaced by it
     (``merge_into``): its holders get the staff role and this role is deleted, applied
-    by the view through ``core.builtin_roles.merge_into_builtin``.
+    by the view through ``core.volunteers.builtin_roles.merge_into_builtin``.
     """
 
     merge_into = forms.ChoiceField(
@@ -352,7 +352,7 @@ class VolunteerForm(_TournamentPinnedForm):
     def sync_related(self, volunteer, *, granted_by) -> list[str]:
         """Write the proxy fields; called inside the view's transaction.
 
-        Returns the staff role keys newly granted (``core.builtin_roles.assign_roles``).
+        Returns the staff role keys newly granted (``core.volunteers.builtin_roles.assign_roles``).
         """
         data = self.cleaned_data
         volunteer.experience.set(data["experience"])
