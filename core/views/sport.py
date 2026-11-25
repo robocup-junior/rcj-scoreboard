@@ -8,10 +8,12 @@ import json
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db.models import Count
 from django.http import HttpResponse, JsonResponse
+from django.urls import reverse
 from django.views import View
 from django.views.generic import TemplateView
 
 from core.mixins import PublicOrMemberMixin
+from core.roles import Cap
 from core.sports import (
     SPORTS_BY_KEY,
     STAGES_PREFETCH,
@@ -19,6 +21,7 @@ from core.sports import (
     reorder_sports,
     tool_links,
 )
+from soccer.views.standings import shown_stages
 
 
 class SportOverviewView(PublicOrMemberMixin, TemplateView):
@@ -38,11 +41,33 @@ class SportOverviewView(PublicOrMemberMixin, TemplateView):
             .annotate(team_count=Count("teams"))
             .prefetch_related(STAGES_PREFETCH)
         )
+        # Anyone without a stage page of their own (the public, reviewers, inspectors, ...): a
+        # stage with results links the league's full standings.
+        others = []
         for league in leagues:
-            link_stages(slug, league, self.staff.caps(league))
+            league_caps = self.staff.caps(league)
+            if Cap.LEAGUE_CONFIGURE in league_caps or Cap.SCHEDULE_VIEW in league_caps:
+                link_stages(slug, league, league_caps)
+            else:
+                others.append(league)
+        shown = shown_stages(others)
+        for league in others:
+            full = reverse(
+                "soccer:league_standings", kwargs={"slug": slug, "abbrev": league.abbrev}
+            )
+            shown_pks = {stage.pk for stage in shown[league.pk]}
+            for stage in league.nav_stages:
+                stage.nav_url = full if stage.pk in shown_pks else None
         sport = SPORTS_BY_KEY[self.sport]
         ctx["sport"] = sport
-        ctx["tools"] = tool_links(sport, self.staff.caps(sport=self.sport), slug=slug)
+        caps = self.staff.caps(sport=self.sport)
+        tools = tool_links(sport, caps, slug=slug)
+        if Cap.REFEREES_MANAGE not in caps:
+            # The public and roles below committee: the roster stays in the sidebar of who needs it.
+            referees = reverse("tournament:referee_list", kwargs={"slug": slug})
+            tools = [tool for tool in tools if tool.url != referees]
+        ctx["tools"] = tools
+        ctx["can_manage_leagues"] = Cap.LEAGUE_CONFIGURE in caps
         ctx["leagues"] = leagues
         return ctx
 

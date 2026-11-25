@@ -7,8 +7,8 @@ read the snapshot until the host publishes the changes (``soccer.publishing``).
 
 In the snapshot: start, the duration override and effective duration, field, both teams or
 placeholders, ``hide_placeholders``, whether the match is cancelled and the referee assignments
-(``[referee id, role]`` pairs; only the referees' own notices read them, V8-10). Not in it:
-results and status (standings and results stay public and live).
+(``[referee id, role]`` pairs; the referees' own notices, V8-10, and the full schedule read
+them). Not in it: results and status (standings and results stay public and live).
 
 States (``publish_state``): ``internal`` (never published, or unpublished), ``published`` (the
 snapshot equals the working values) and ``changed`` (they differ). A published match without a

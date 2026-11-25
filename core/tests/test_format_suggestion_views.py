@@ -163,7 +163,7 @@ def test_apply_access(client_for, public_tournament, league):
 def test_apply_hides_a_private_tournament(client_for, league):
     _teams(league, 4)
     assert_access(
-        client_for, _apply_url(league), method="post", data={"key": "rr1"}, anon=404, viewer=403
+        client_for, _apply_url(league), method="post", data={"key": "rr1"}, anon=404, viewer=404
     )
 
 

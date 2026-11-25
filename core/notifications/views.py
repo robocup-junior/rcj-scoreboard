@@ -32,6 +32,7 @@ from core.mixins import (
     LeagueScopedMixin,
     LoginRequiredVisibleMixin,
     PublicOrMemberMixin,
+    archived_response,
 )
 from core.models import (
     NotificationOptIn,
@@ -454,6 +455,8 @@ class TeamFollowView(PublicOrMemberMixin, LeagueScopedMixin, View):
         if not follows_on(self.tournament):  # off: same answer, nothing happens
             messages.info(request, FOLLOW_NEUTRAL)
             return redirect(back)
+        if request.user.is_authenticated and "email" not in request.POST:
+            return self._account_follow(team, request) or redirect(back)
         email = (request.POST.get("email") or "").strip().lower()
         try:
             validate_email(email)
@@ -477,6 +480,43 @@ class TeamFollowView(PublicOrMemberMixin, LeagueScopedMixin, View):
             self._queue_confirmation(team, email)
         messages.info(request, FOLLOW_NEUTRAL)
         return redirect(back)
+
+    def _account_follow(self, team, request):
+        """A signed-in person follows (or stops following) with their account address.
+
+        Signing in proved the address, so the click is the consent: no confirmation mail.
+        Returns the archived answer when an archive landed first, else None.
+        """
+        email = (request.user.email or "").strip().lower()
+        if not email:
+            messages.error(request, "Your account has no email address.")
+            return
+        stop = request.POST.get("action") == "stop"
+        with transaction.atomic():
+            try:
+                lock_tournament(self.tournament.pk)
+            except TournamentArchived as exc:
+                return archived_response(request, exc.tournament)
+            follow = TeamFollow.objects.filter(team=team, email__iexact=email).first()
+            if stop:
+                if follow is not None and follow.unsubscribed_at is None:
+                    follow.unsubscribed_at = timezone.now()
+                    follow.record("unsubscribed by signed-in account")
+                    follow.save()
+                messages.info(request, f"You no longer get notifications for {team.name}.")
+                return
+            if follow is not None and follow.active:
+                return
+            was_reachable = email in audience(self.tournament)
+            if follow is None:
+                follow = TeamFollow(tournament=self.tournament, team=team, email=email)
+            follow.unsubscribed_at = None
+            follow.confirmed_at = timezone.now()
+            follow.record("confirmed by signed-in account")
+            follow.save()
+            if not was_reachable:
+                optins.forget_pending_for_address(self.tournament.pk, email)
+        messages.success(request, f"You get notifications for {team.name}.")
 
     def _queue_confirmation(self, team, email):
         import secrets

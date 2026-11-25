@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load ui %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -8,61 +9,23 @@
 {% block tournament_heading %}{{ stage.name }} &middot; Ranking{% endblock %}
 
 {% block tournament_actions %}
+  <a class="btn btn-outline-secondary" href="{% url 'soccer:league_standings' slug=tournament.slug abbrev=league.abbrev %}">All standings</a>
   <a class="btn btn-outline-secondary" href="{% url 'rescue:stage_ranking_print' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}" target="_blank" rel="noopener">Print / Export PDF</a>
 {% endblock %}
 
 {% block tournament_content %}
 {% if "league.configure" in caps %}
-<div class="panel">
-  <div class="panel-head"><div class="panel-title">Disclosure</div></div>
-  <form method="post" class="panel-body d-flex gap-3 align-items-end flex-wrap">
-    {% csrf_token %}
-    <label class="d-flex align-items-center gap-1" style="margin-bottom: 0;">
-      {{ config_form.disclose }} Disclose publicly
-    </label>
-    <button type="submit" class="btn btn-primary">Save</button>
-  </form>
-  <p class="muted" style="padding: 0 16px 16px;">
-    How runs count (best N, sum or normalized mean) and the weight of this stage in the
-    league's Overall ranking are set on the <a href="{% url 'rescue:ranking_runs' slug=tournament.slug %}?sport=rescue">Ranking page</a>.
-  </p>
-</div>
+<p class="muted">
+  How runs count (best N, sum or normalized mean), which rounds and the Overall ranking are public
+  and the weight of this stage in the Overall ranking are set on the <a href="{% url 'rescue:ranking_runs' slug=tournament.slug %}?sport=rescue">Ranking page</a>.
+</p>
 {% endif %}
 
 <div class="panel">
   <div class="panel-head">
     <div class="panel-title">Standings <span class="muted">&middot; {{ mode_label }}, best {{ best_n }}</span></div>
-    {% if not disclose %}<span class="pill mute">Not publicly disclosed</span>{% endif %}
+    <span class="pill mute">Internal, never public</span>
   </div>
-  {% if rows %}
-    <div class="table-wrap">
-      <table class="table table-sm">
-        <thead>
-          <tr>
-            <th>Rank</th><th>Team</th><th>Score</th><th>Time</th><th>Games used</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for row in rows %}
-            <tr>
-              <td>{{ row.rank }}</td>
-              <td>{{ row.team.name }}</td>
-              <td>{{ row.final_score|floatformat:2 }}</td>
-              <td>{{ row.total_time_seconds }}s</td>
-              <td>
-                {% for game in row.games %}
-                  {% if game.used %}
-                    <span class="pill mute" title="{{ game.run.round.name|default:'—' }} &middot; {{ game.run.normalization_group|default:'—' }}">{{ game.effective_score|floatformat:1 }}</span>
-                  {% endif %}
-                {% endfor %}
-              </td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  {% else %}
-    <div class="panel-empty">No runs with an assigned team yet.</div>
-  {% endif %}
+  {% include "rescue/_ranking_table.html" %}
 </div>
 {% endblock %}

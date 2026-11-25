@@ -36,7 +36,13 @@ from inspection.models import (
     LeagueInspection,
 )
 from rescue.league_provisioning import provision_rescue_league
-from rescue.models import RescueField, RescueLeagueConfig, RescueRankingConfig, RescueRound
+from rescue.models import (
+    RescueField,
+    RescueLeagueConfig,
+    RescuePublishing,
+    RescueRankingConfig,
+    RescueRound,
+)
 from soccer.models import (
     FieldAvailability,
     FieldHoursDay,
@@ -211,8 +217,14 @@ def _copy_rescue(source, target, leagues, report) -> None:
                     stage=twin,
                     count_mode=ranking.count_mode,
                     best_n=ranking.best_n,
-                    disclose=ranking.disclose,
                 )
+        publishing = RescuePublishing.objects.filter(league=config.league).first()
+        if publishing is not None:
+            RescuePublishing.objects.create(
+                league=copy,
+                score_display=publishing.score_display,
+                rerun_rule=publishing.rerun_rule,
+            )
     for model, what in ((RescueRound, "rescue rounds"), (RescueField, "rescue fields")):
         for row in model.objects.filter(tournament=source):
             values = {"name": row.name}

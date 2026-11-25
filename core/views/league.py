@@ -36,14 +36,15 @@ from core.stage_summary import fixture_summaries
 from core.todo import TodoContext, build_panel, league_todo, next_step, stage_step
 from core.views.ordering import AppendOrderMixin, ReorderMixin
 from rescue.league_provisioning import provision_rescue_league
-from soccer import place_overrides, ranking, standings
+from rescue.publishing import overall_published, published_stages
+from soccer import place_overrides, ranking, run_state, standings
 from soccer.format_suggestions import format_minutes, suggest_formats
 from soccer.models import (
     STAGE_TYPE_SINGLE_ELIM,
     Match,
     ScheduleTemplate,
 )
-from soccer.overall_results import final_ranking_context
+from soccer.overall_results import final_ranking_context, final_ranking_published
 from soccer.published import published_view
 from soccer.scoring import counted_note_context
 from soccer.services.advance import advance_state
@@ -159,6 +160,10 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
+        # Visitors and people below the committee first see the league's schedule and its
+        # published results; this league's committee, hosts and admins keep the workspace.
+        # Judged by capabilities in THIS league: another sport's committee gets the public view.
+        ctx["public_view"] = Cap.LEAGUE_CONFIGURE not in self.staff.caps(self.league)
         # EXISTS annotation gates the per-stage Unfreeze button without N+1 queries.
         stages = list(
             self.league.stages.select_related("soccer_config")
@@ -210,8 +215,13 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             ctx.update(self._format_suggestions_context())
         self._add_todo(ctx, todo_ctx, todo_items)
 
-        # Standings panel for the latest stage that has matches.
-        featured = next((s for s in reversed(stages) if s.fixture_summary), None)
+        # The standings panel: for visitors and people below the committee the stage being
+        # played (else the last completed one), published only; for staff the latest stage
+        # that has matches.
+        if ctx["public_view"]:
+            featured = self._public_featured(stages, ctx)
+        else:
+            featured = next((s for s in reversed(stages) if s.fixture_summary), None)
         if featured is not None:
             ctx["featured_stage"] = featured
             if featured.stage_type == STAGE_TYPE_SINGLE_ELIM:
@@ -284,6 +294,39 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
         else:
             ctx["upcoming_total"] = len(public_queue)
         return ctx
+
+    def _public_featured(self, stages, ctx):
+        """The soccer stage whose table the public league page shows: the last stage once the
+        final ranking is published and that stage is fully reported, else the stage being
+        played when it has a reported match, else the last one that has (standings are never
+        gated by visibility, ``core.visibility``); a rescue league only says whether it has
+        published rounds or an Overall ranking, for the link to its full standings."""
+        if self.league.league_type == League.Type.RESCUE:
+            ctx["rescue_published"] = overall_published(self.league) or bool(
+                published_stages([self.league])[self.league.pk]
+            )
+            return None
+        # A stage added after the final ranking was published is not the final ranking: as on
+        # the full standings page, the last stage must be played out (every Swiss round too).
+        last = stages[-1] if stages else None
+        if (
+            last is not None
+            and last.fixture_summary is not None
+            and last.fixture_summary.is_complete
+            and final_ranking_published(self.league)
+        ):
+            ctx["final_ranking_shown"] = True
+            return last
+        reported_ids = set(
+            Match.objects.filter(
+                stage__league=self.league, is_bye=False, status__in=Match.REPORTED_STATUSES
+            ).values_list("stage_id", flat=True)
+        )
+        shown = [s for s in stages if s.pk in reported_ids]
+        current = run_state.current_stage_for_league(self.league)
+        if current is not None and current.pk in reported_ids:
+            return next(s for s in shown if s.pk == current.pk)
+        return shown[-1] if shown else None
 
     def _format_suggestions_context(self) -> dict:
         inputs = format_suggestion_inputs(self.league)

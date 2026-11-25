@@ -294,10 +294,7 @@ def test_standings_and_results_are_public_whatever_the_visibility(world, client)
 
     row = world.match(1, home_team=world.mine, away_team=world.rival)
     report_match(row, 2, 1)
-    page = reverse(
-        "soccer:stage_standings",
-        kwargs={"slug": world.t.slug, "abbrev": "SO", "pk": world.stage.pk},
-    )
+    page = reverse("soccer:league_standings", kwargs={"slug": world.t.slug, "abbrev": "SO"})
     assert client.get(page).status_code == 200  # no visibility gate
     row.refresh_from_db()
     assert not row.is_published

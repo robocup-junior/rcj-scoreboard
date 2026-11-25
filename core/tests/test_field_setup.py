@@ -123,7 +123,7 @@ def test_add_access(client_for, tournament):
         method="post",
         data={"add": "fields", "prefix": "T", "count": "1", "table_type": "other"},
         anon=404,
-        viewer=403,
+        viewer=404,
         scorer=403,
         host=302,
     )

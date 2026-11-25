@@ -267,7 +267,7 @@ def test_only_field_managers_may_share_a_field(client_for, league, vis):
     table = _shared_table(league)
     url = _url("field_edit", league, table)
     assert_access(
-        client_for, url, method="post", data=_data(league, vis), anon=404, viewer=403, scorer=403
+        client_for, url, method="post", data=_data(league, vis), anon=404, viewer=404, scorer=403
     )
     assert list(table.leagues.all()) == [league]
     assert client_for("region_admin").post(url, _data(league, vis)).status_code == 302

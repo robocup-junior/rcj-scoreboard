@@ -65,9 +65,11 @@ def test_referee_matches_page_visibility(client):
     public = TournamentFactory(is_public=True)
     ref = RefereeFactory(tournament=public)
     assign(ref, at(5, 1))
-    response = client.get(
-        reverse("tournament:referee_matches", kwargs={"slug": public.slug, "pk": ref.pk})
-    )
+    url = reverse("tournament:referee_matches", kwargs={"slug": public.slug, "pk": ref.pk})
+    # Not a public page (core.mixins.PUBLIC_PAGES): the public gets a 404, a linked referee opens it.
+    assert client.get(url).status_code == 404
+    client.force_login(RefereeFactory(tournament=public, user=UserFactory()).user)
+    response = client.get(url)
     assert response.status_code == 200
     assert ref.last_name.encode() in response.content
 
@@ -141,15 +143,15 @@ def test_my_matches_sidebar_link_only_for_referees(client, public_tournament):
     assert b"My matches" in client.get(dashboard).content
 
 
-def test_home_upcoming_hidden_without_assignments(client):
+def test_home_next_match_hidden_without_assignments(client):
     user = UserFactory()
     client.force_login(user)
-    assert b"Your upcoming matches" not in client.get(HOME).content
+    assert b"Your next match" not in client.get(HOME).content
     RefereeFactory(user=user)
-    assert b"Your upcoming matches" not in client.get(HOME).content
+    assert b"Your next match" not in client.get(HOME).content
 
 
-def test_home_upcoming_lists_all_tournaments_soonest_first(client):
+def test_home_shows_the_soonest_match_of_all_tournaments_and_the_count(client):
     user = UserFactory()
     ref_a = RefereeFactory(user=user)
     ref_b = RefereeFactory(user=user)
@@ -158,11 +160,10 @@ def test_home_upcoming_lists_all_tournaments_soonest_first(client):
     assign(ref_b, at(1, 1, hour=9), field=field)
     client.force_login(user)
     html = client.get(HOME).content.decode()
-    assert "Your upcoming matches" in html
-    assert ref_a.tournament.name in html
-    assert ref_b.tournament.name in html
-    assert field.short_name in html
-    assert html.index("2027-01-01 09:00") < html.index("2027-02-01 09:00")
+    assert "Your next match" in html
+    assert f"2027-01-01 09:00 · {field.short_name}" in html
+    assert "2027-02-01 09:00" not in html
+    assert "2 upcoming matches" in html
 
 
 def test_my_matches_shows_the_leagues_round_schedule(client, public_tournament):

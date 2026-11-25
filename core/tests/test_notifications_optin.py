@@ -118,7 +118,7 @@ def test_a_crafted_post_for_another_address_is_refused(world, client):
 def test_someone_with_no_role_here_is_refused(world, client):
     tournament, _, _ = world
     client.force_login(UserFactory())
-    assert client.post(my_url(tournament), {"action": "on"}).status_code == 403
+    assert client.post(my_url(tournament), {"action": "on"}).status_code == 404
 
 
 def test_my_teams_shows_the_toggle_only_when_notifications_are_on(world, client):
@@ -456,6 +456,8 @@ def test_audience_sources_and_role_checks_open_the_toggle_to_other_accounts(worl
     from core.notifications import audience as aud_mod
 
     tournament = world[0]
+    tournament.is_public = True  # the account has no link of its own here
+    tournament.save(update_fields=["is_public"])
     user = UserFactory(email="staff@example.test")
     settings_on(tournament)
     calls = []

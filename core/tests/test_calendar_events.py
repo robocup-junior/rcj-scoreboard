@@ -499,12 +499,8 @@ def test_a_host_never_gets_the_league_confirmation(host_client, tournament, resc
 @pytest.mark.parametrize("role", ["scorer", "viewer", "soccer.scorekeeper"])
 def test_result_staff_and_outsiders_cannot_write_events(client_for, tournament, role):
     other = client_for(role)
-    assert (
-        other.post(
-            url("team_event_create", tournament), as_add_events(payload(tournament))
-        ).status_code
-        == 403
-    )
+    response = other.post(url("team_event_create", tournament), as_add_events(payload(tournament)))
+    assert response.status_code == (404 if role == "viewer" else 403)
 
 
 # --- the old Event blocks page ------------------------------------------------------------

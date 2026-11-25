@@ -1,0 +1,41 @@
+{% load ui %}{# One soccer stage's standings card (soccer.views.standings._soccer_card as c): the stage's table or ranking. #}
+{% with league=c.league stage=c.stage run_state=c.run_state %}
+{% card title=stage.name flush=True %}
+  {% if c.can_publish_overall and c.final_ready and not tournament.is_archived %}{% card_actions %}
+    {% include "soccer/standings/_publish_final.html" with league=league final_ready=c.final_ready final_published=c.final_published can_publish_overall=c.can_publish_overall unpublished_ranking_change=c.unpublished_ranking_change %}
+  {% endcard_actions %}{% endif %}
+  {% if c.last_updated_at %}{% card_pills %}<span class="muted small">Updated {{ c.last_updated_at|timesince }} ago</span>{% endcard_pills %}{% endif %}
+  {% if not run_state.total %}
+    <div class="panel-empty">
+      No fixtures yet for this stage, so there is nothing to rank.
+      {% if "league.configure" in c.caps %}
+        <a href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Fixtures</a>
+      {% endif %}
+    </div>
+  {% else %}
+    {% if not c.has_results %}
+      <div class="panel-empty">
+        No results recorded yet.
+        {# Single-elim stages rank places once a result exists, and a fully closed stage gets no more results. #}
+        {% if run_state.standings_overall and run_state.blocking_count %}Standings fill in as matches are reported.{% endif %}
+        {% if "schedule.view" in c.caps %}
+          <a href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Progress</a>
+        {% endif %}
+      </div>
+    {% endif %}
+    {% if c.ranking and c.has_results %}
+      <div class="panel-subhead">{% if c.ranking.complete and c.is_final_table %}Final ranking{% else %}Ranking so far{% endif %}</div>
+      {% include "soccer/standings/_ranking_table.html" with ranking=c.ranking can_override=c.can_override override_url=c.override_url csrf_token=csrf_token only %}
+    {% elif c.has_results or c.overall_rows %}
+      {% if c.is_final_table %}<div class="panel-subhead">Final ranking <span class="muted">· this is the last stage, so this table decides the places</span></div>{% endif %}
+      {% for group_num, group_rows in run_state.standings_by_group.items %}
+        <div class="panel-subhead">Group {{ group_num }}</div>
+        {% include "soccer/standings/_table.html" with rows=group_rows cut=None tie_phrase=c.tie_phrase only %}
+        {% if forloop.last %}<div class="panel-subhead">Overall</div>{% endif %}
+      {% endfor %}
+      {% include "soccer/standings/_table.html" with rows=c.overall_rows cut=run_state.cut qual_ids=c.qual_ids qualify_url=c.qualify_url tie_phrase=c.tie_phrase can_override=c.can_override override_url=c.override_url csrf_token=csrf_token only %}
+      {% include "soccer/standings/_cap_note.html" with goal_diff_cap=c.goal_diff_cap cap_example=c.cap_example tie_phrase=c.tie_phrase only %}
+    {% endif %}
+  {% endif %}
+{% endcard %}
+{% endwith %}
