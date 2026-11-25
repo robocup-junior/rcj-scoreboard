@@ -255,7 +255,7 @@ def rewrite(text: str, apps: set[str]) -> str:
             old.split(".", 1)[1]: new for old, new in MOVES.items() if old.startswith(app + ".")
         }
         pattern = re.compile(
-            rf"^(?P<indent>[ \t]*)from {app} import (?P<names>\((?:[^)#]|#[^\n]*)*\)|[^\n(]+)(?P<tail>[ \t]*#[^\n]*)?$",
+            rf"^(?P<indent>[ \t]*)from {app} import (?P<names>\((?:[^)#]|#[^\n]*)*\)|[^\n(]+)(?P<tail>[ \t]*#[^\n]*)?\r?$",
             re.M,
         )
 
