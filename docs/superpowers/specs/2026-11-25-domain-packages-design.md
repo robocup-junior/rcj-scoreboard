@@ -114,19 +114,21 @@ unchanged.
 
 A check in the `lint` job fails when a tracked `.py`, `.html`, `.js` or `.css`
 file is longer than 1,000 lines. Migrations and vendored files are excluded.
-Exceptions are listed in the check with a reason each. Test files count.
+Exceptions are listed in the check (`scripts/check_file_size.py`) with a reason
+each. Test files count.
 
 The 27 files over the limit today are split along the seams they already have
 (for example `core/team_events.py` into busy time, warnings and writes;
 `core/models.py` into a `models/` package that re-exports the same names).
-Files that are hard to split safely start on the exception list and are
-removed from it as they are split.
+Until a file is split it sits on the check's `TO_SPLIT` list with its current
+length, which it may not exceed.
 
 ### Order of work
 
-1. `core` regroup, plus `docs/ARCHITECTURE.md`.
+1. `core` regroup, `docs/ARCHITECTURE.md`, and the size check with today's
+   over-limit files listed so that none grows and no new one appears.
 2. `soccer` regroup.
-3. The size check, and the Python source files over the limit.
+3. The Python source files over the limit.
 4. Test files over the limit.
 5. The JS and CSS files over the limit (`rcj-theme.css`, the two map editors,
    `calendar_app.js`). There is no bundler, so a split means more `<script>`
