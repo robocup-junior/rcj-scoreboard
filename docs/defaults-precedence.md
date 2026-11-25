@@ -7,7 +7,7 @@ for organizers who want to know why a match has the length it has.
 ## The four places, from general to specific
 
 **1. Template.** A new tournament starts from a setup template. The standard one is
-`core/setup_templates/rcj-standard.json` (soccer slot 40 minutes, no grid start, one
+`core/setup/setup_templates/rcj-standard.json` (soccer slot 40 minutes, no grid start, one
 referee per match). `apply_template()` in `core/setup/apply_template.py` copies these values into
 the tournament's stored schedule template once, when the tournament is created. The
 template is not read again after that.

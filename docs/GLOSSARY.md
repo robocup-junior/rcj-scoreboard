@@ -2,7 +2,7 @@
 
 The words of the user interface, the e-mails and the documentation. One word per thing. Before a mockup, a plan or a change introduces a new term, check this list and reuse an entry where one fits. A new term is added here, with the ruling that settled it.
 
-**The "Banned" column is checked by `core/tests/test_glossary_words.py`.** The test reads this file and fails, with file and line, when a banned word or phrase appears in user-facing text: template text and attributes (`templates/**`, not `templates/rescue/**`), strings in `core/**/*.py` and `soccer/**/*.py`, string literals in `static/js/*.js`, and `core/setup_templates/*.json`; and again on the rendered HTML of about 25 pages.
+**The "Banned" column is checked by `core/tests/test_glossary_words.py`.** The test reads this file and fails, with file and line, when a banned word or phrase appears in user-facing text: template text and attributes (`templates/**`, not `templates/rescue/**`), strings in `core/**/*.py` and `soccer/**/*.py`, string literals in `static/js/*.js`, and `core/setup/setup_templates/*.json`; and again on the rendered HTML of about 25 pages.
 
 How to write a Banned cell:
 - Each banned word or phrase is in backticks, separated by commas. Matching ignores case and respects word boundaries.
