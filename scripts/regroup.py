@@ -11,7 +11,8 @@ to old names (for example on a branch rebased over the move) are still rewritten
 Read the diff after a re-run. Where an old module gave its name to a package
 (``core.calendar``, ``core.team_events``, ``core.activity``), a bare reference to
 that name is taken to mean the old module, which is wrong for code written after
-the move that means the package.
+the move that means the package. A reference to a child that exists in the
+package directory is left alone.
 Delete this script once the branches that predate the move have landed.
 """
 
@@ -141,6 +142,24 @@ def path_of(dotted: str) -> Path:
     return base.with_suffix(".py") if base.with_suffix(".py").exists() else base
 
 
+def _tracked(path: Path) -> bool:
+    out = subprocess.run(
+        ["git", "ls-files", "--", str(path)], cwd=ROOT, capture_output=True, text=True, check=True
+    )
+    return bool(out.stdout.strip())
+
+
+def _read(path: Path) -> str:
+    """Read without translating line endings, so a CRLF file stays CRLF."""
+    with path.open(newline="") as f:
+        return f.read()
+
+
+def _write(path: Path, text: str) -> None:
+    with path.open("w", newline="") as f:
+        f.write(text)
+
+
 def tracked_text_files() -> list[Path]:
     out = subprocess.run(
         ["git", "ls-files", "-co", "--exclude-standard"],
@@ -195,9 +214,13 @@ def _dotted_pattern() -> re.Pattern:
     for old in sorted(MOVES, key=len, reverse=True):
         alt = re.escape(old) + r"(?![\w])"
         if old in packages:  # the old name is now a package
-            kids = "|".join(
-                sorted({n.rsplit(".", 1)[1] for n in MOVES.values() if n.startswith(old + ".")})
-            )
+            # Its children: the modules moved into it, and whatever is in the
+            # directory now (modules added to the package after the move).
+            on_disk = {
+                p.stem for p in (ROOT / old.replace(".", "/")).glob("*") if p.stem != "__init__"
+            }
+            moved_in = {n.rsplit(".", 1)[1] for n in MOVES.values() if n.startswith(old + ".")}
+            kids = "|".join(sorted(re.escape(k) for k in on_disk | moved_in if k.isidentifier()))
             alt += rf"(?!\.(?:{kids})\b)(?! import \(?(?:\s|#[^\n]*\n)*(?:{kids})\b)"
         alternatives.append(f"(?P<m{len(alternatives)}>{alt})")
     return re.compile(r"(?<![\w.])(?:" + "|".join(alternatives) + ")")
@@ -211,12 +234,26 @@ PATHS = re.compile(
     + "|".join(re.escape(o) for o in sorted(AS_PATH, key=len, reverse=True))
     + r")(\.py\b)"
 )
+# A package that moved as a directory is also referred to as ``core/name/``.
+DIR_PATHS = re.compile(
+    r"(?<![\w/])("
+    + "|".join(
+        re.escape(o)
+        for o in AS_PATH
+        if (ROOT / AS_PATH[o]).is_dir()
+        and o not in AS_PATH.values()
+        and not (ROOT / (AS_PATH[o] + ".py")).exists()
+        and "/".join(AS_PATH[o].split("/")[:-1]) != o
+    )
+    + r")(/)"
+)
 
 
 def rewrite(text: str, apps: set[str]) -> str:
     # 1. Dotted names (imports, strings, docstrings) and file paths, in one pass each.
     text = DOTTED.sub(lambda m: MOVES[OLDS[int(m.lastgroup[1:])]], text)
     text = PATHS.sub(lambda m: AS_PATH[m[1]] + m[2], text)
+    text = DIR_PATHS.sub(lambda m: AS_PATH[m[1]] + m[2], text)
 
     # 2. ``from core import a, b as c`` -> one import per moved module. This runs
     #    second so that the lines it writes are not rewritten again by step 1.
@@ -278,10 +315,10 @@ def main() -> int:
     for rel in tracked_text_files():
         if rel.suffix == ".py" and rel.parts[0] in apps and "migrations" not in rel.parts:
             p = ROOT / rel
-            text = p.read_text()
+            text = _read(p)
             new = absolutize(rel, text)
             if new != text:
-                p.write_text(new)
+                _write(p, new)
 
     # A module that becomes a package of the same name (core/calendar.py ->
     # core/calendar/rows.py) has to step aside before the directory is made.
@@ -292,6 +329,8 @@ def main() -> int:
             src.is_dir() and old in {n.rsplit(".", 1)[0] for n in MOVES.values()}
         ):
             continue
+        if src.is_dir() and not _tracked(src):
+            continue  # already moved; only a stale __pycache__ is left behind
         tmp = src.with_name(src.name + ".moving")
         subprocess.run(["git", "mv", str(src), str(tmp)], cwd=ROOT, check=True)
         pending.append((tmp, src.is_dir() or tmp.is_dir(), new))
@@ -311,12 +350,12 @@ def main() -> int:
     for rel in tracked_text_files():
         p = ROOT / rel
         try:
-            text = p.read_text()
+            text = _read(p)
         except UnicodeDecodeError:
             continue
         new = rewrite(text, apps)
         if new != text:
-            p.write_text(new)
+            _write(p, new)
             changed += 1
     print(f"moved {len(pending)} modules, rewrote references in {changed} files")
     return 0
