@@ -54,7 +54,6 @@ MOVES = {
     "core.mail_texts": "core.mail.texts",
     "core.mail_views": "core.mail.views",
     "core.html_text": "core.mail.html_text",
-    "core.richtext": "core.mail.richtext",
     # notifications (existing package): reminders and the models join it
     "core.notification_models": "core.notifications.models",
     "core.reminders": "core.notifications.reminders",

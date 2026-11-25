@@ -370,7 +370,7 @@ class Document(models.Model):
     ranking_weight = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
     #: What the host calls the item ("Poster", "Safety form"). Unique within a league.
     name = models.CharField(max_length=120, blank=True, default="")
-    #: What the team reads on its form (sanitized rich text, ``core.mail.richtext``).
+    #: What the team reads on its form (sanitized rich text, ``core.richtext``).
     description = models.TextField(blank=True, default="")
     #: Cabinet files the description links to (rebuilt on every save of the item).
     linked_files = models.ManyToManyField(
@@ -936,7 +936,7 @@ class ReviewQuestion(models.Model):
     """One scale rubric question (default 1-6, host-configurable bounds)
     within a :class:`ReviewBlock`. ``description`` is the rubric
     text a reviewer reads before voting -- host-authored, sanitized like
-    Mail compose bodies (``core.mail.richtext.sanitize_host_html``), NOT the
+    Mail compose bodies (``core.richtext.sanitize_host_html``), NOT the
     team-authored ``sanitize_answer_html`` used for submission answers
     (different trust level, see that module's docstring)."""
 

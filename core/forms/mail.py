@@ -8,8 +8,8 @@ from django.urls import reverse
 from core import audience as aud
 from core.forms.audience import AudienceField
 from core.mail.models import MailTemplate
-from core.mail.richtext import sanitize_host_html
 from core.models import Team
+from core.richtext import sanitize_host_html
 from core.web.widgets import PickList, team_league_group
 
 

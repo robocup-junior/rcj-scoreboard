@@ -19,7 +19,7 @@ from django.core.validators import URLValidator
 from django.utils import timezone
 from django.utils.html import strip_tags
 
-from core.mail.richtext import sanitize_answer_html
+from core.richtext import sanitize_answer_html
 from documents.blocks import choice_options
 from documents.forms import DocumentFileUploadForm
 from documents.models import (

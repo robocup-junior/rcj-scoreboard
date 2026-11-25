@@ -12,7 +12,7 @@ from pathlib import Path
 from django.core.exceptions import ValidationError
 from django.db import transaction
 
-from core.mail.richtext import sanitize_host_html
+from core.richtext import sanitize_host_html
 from documents.models import DocumentType
 from documents.rubric import validate_review_blocks_payload
 

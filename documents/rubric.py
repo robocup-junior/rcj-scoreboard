@@ -6,7 +6,7 @@ from decimal import Decimal
 
 from django.db import transaction
 
-from core.mail.richtext import sanitize_host_html
+from core.richtext import sanitize_host_html
 from documents.blocks import builder_can_load
 from documents.coverage import sync_coverage
 from documents.models import ReviewBlock, ReviewQuestion

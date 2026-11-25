@@ -52,10 +52,10 @@ from core.forms.mail import MailComposeForm, MailTemplateForm
 from core.ids import parse_pk
 from core.mail.html_text import html_to_text
 from core.mail.models import TEST_MODE_REASON
-from core.mail.richtext import sanitize_host_html
 from core.mail.texts import ensure_mail_texts, render_preview
 from core.mixins import CapabilityRequiredMixin, NotGrantableDenied
 from core.models import League, Mailing, MailTemplate, OutboundEmail, Team
+from core.richtext import sanitize_host_html
 from core.roles import Cap
 
 logger = logging.getLogger(__name__)

@@ -63,8 +63,8 @@ def render_preview(tournament, subject, html_body, plain_body="", team=None) -> 
     """The subject, HTML and plain text as one team would receive them (``team``: the
     tournament's sample team; fixed example values when it has no teams yet). The portal link
     and the reviewer's open reviews are shown as placeholders."""
-    from core.mail.richtext import sanitize_host_html
     from core.mail.views import _build_variables, html_to_text, render_template
+    from core.richtext import sanitize_host_html
 
     team = team or sample_team(tournament)
     if team is not None:
