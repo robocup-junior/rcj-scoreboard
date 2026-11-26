@@ -166,7 +166,8 @@ def place_groups(
                 found = (start, room, span)
                 break
             tally[cause] += 1
-            culprit[who] += 1
+            if who is not None:
+                culprit[who] += 1
         if found is None:
             failed.append(
                 Failed(group, _reason(group, tally, culprit, busy, len(starts[group.length])))

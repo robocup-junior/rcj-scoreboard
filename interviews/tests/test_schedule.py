@@ -103,6 +103,15 @@ def test_one_interviewer_cannot_sit_in_two_groups_at_once():
             sch.Busy(users={5: [(at(8), at(11))]}, user_names={5: "Ada"}),
             "interviewer Ada is busy",
         ),
+        (  # the room is taken most of the hour; the interviewer is what blocks the rest
+            {7: [(at(9), at(10))]},
+            sch.Busy(
+                rooms={7: [(at(9), at(9, 40))]},
+                users={5: [(at(9, 40), at(11))]},
+                user_names={5: "Ada"},
+            ),
+            "interviewer Ada is busy",
+        ),
     ],
 )
 def test_what_blocked_a_group_is_named(windows, busy, expected):
