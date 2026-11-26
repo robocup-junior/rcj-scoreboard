@@ -11,6 +11,9 @@ The URL resolver is walked, so a new route cannot ship without a decision:
   own rule, team-link and key views in ``TOKEN``, root-mounted routes in ``GLOBAL``;
 * any other route fails ``test_every_route_is_classified``, naming the route.
 
+The lists live in ``access_matrix_declarations.py``; the route walk, the callers and the
+expected outcomes in ``access_matrix_helpers.py``.
+
 POSTs send an empty body, and every request runs in a rolled-back savepoint, so a permitted delete
 leaves the world intact for the next request. Only allow-vs-deny is checked: allowed means "not a
 403, a 404 or a bounce to the login page"; a denial is the exact status the caller should see
@@ -154,7 +157,7 @@ def test_classifier_rejects_changed_capability_scope(monkeypatch):
 
 
 def test_roles_cover_the_registry():
-    """The matrix tries every staff role; a role added to core/roles.py must be added here."""
+    """The matrix tries every staff role; a role added to core/roles.py must be added to CALLERS."""
     assert {c for c in CALLERS if c in ROLES} == set(ROLES)
 
 

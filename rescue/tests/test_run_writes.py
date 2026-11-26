@@ -1,7 +1,7 @@
 """Real row-lock ordering of Rescue run writes (judge POSTs and the edit form).
 
 SQLite ignores ``select_for_update``, so these only run on PostgreSQL (CI).
-The single-connection stale/locked behaviour is covered in ``test_views.py``
+The single-connection stale/locked behaviour is covered in ``test_views_runs.py``
 and the ``test_judging_*`` modules.
 """
 
