@@ -187,6 +187,7 @@ def test_add_interview_opens_an_unsaved_form_and_cancel_leaves_nothing(
     organizer_client.get(html.unescape(cancel))
 
     assert 'value="Lab"' in page and cancel.endswith(f"#league-{league.pk}")
+    assert re.search(rf'href="[^"]*league={league.pk}[^"]*tab=rubric"', page)  # Rubric tab keeps it
     assert not Interview.objects.exists()  # Add then Cancel: the league has no new interview
 
     response = organizer_client.post(add, _settings(name="Lab"))

@@ -73,7 +73,10 @@ class EditorMixin:
         rubric = rubric or PostedRubric({})
         seed = self.saved_rubric(obj)
         tab = editor_tab(self.request.GET.get("tab"), form=form, rubric_errors=rubric.errors)
-        here = self.request.path
+        # The page's own query (the add page's league, template and name) stays on both tabs.
+        query = self.request.GET.copy()
+        query.pop("tab", None)
+        here = self.request.path + (f"?{query.urlencode()}&" if query else "?")
         return {
             "base_template": self.base_template,
             "obj": obj,
@@ -81,7 +84,7 @@ class EditorMixin:
             "form": form,
             "tab": tab,
             "editor_tabs": tab_list(
-                tab, [("general", "General", here), ("rubric", "Rubric", here + "?tab=rubric")]
+                tab, [("general", "General", here[:-1]), ("rubric", "Rubric", here + "tab=rubric")]
             ),
             "next_url": safe_next_url(self.request),
             "cancel_url": self.return_url(),
