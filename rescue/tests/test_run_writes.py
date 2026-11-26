@@ -18,7 +18,7 @@ from rescue import run_writes
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_SIMULATION
 from rescue.models import RescueRun
 from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
-from rescue.tests.test_views import _member, _rescue_league, _run_stage, _staff
+from rescue.tests.views_helpers import _member, _rescue_league, _run_stage, _staff
 from rescue.views import runs as rescue_run_views
 
 pytestmark = [

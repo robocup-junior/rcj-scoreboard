@@ -17,7 +17,7 @@ from rescue.constants import RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE
 from rescue.forms import cognitive_ring_status, normalize_maze_map_definition
 from rescue.models import RescueMap, RescueRun
 from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory, RescueRunFactory
-from rescue.tests.test_views import (
+from rescue.tests.views_helpers import (
     _map_editor_url,
     _map_export_url,
     _map_import_url,
