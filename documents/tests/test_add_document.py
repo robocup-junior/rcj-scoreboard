@@ -14,7 +14,7 @@ from documents.tests.factories import (
     seed_item,
     tournament_type,
 )
-from documents.types import add_document
+from documents.types import add_document, default_blocks
 from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
@@ -129,6 +129,33 @@ def test_an_empty_document_needs_a_name(client, tournament, league, hub_url):
         assert response.status_code == 302
         assert response["Location"] == f"{hub_url}#league-{league.pk}"
     assert not Document.objects.filter(league=league).exists()
+
+
+def test_a_save_with_errors_stores_nothing(client, tournament, league):
+    login_host(client, tournament)
+    template = tournament_type(tournament, "tdp")
+    url = add_url(league, type=template.pk)
+    response = client.post(url, {**editor_data(client.get(url)), "name": ""})
+    assert response.status_code == 400 and "name" in response.context["form"].errors
+    assert not Document.objects.filter(league=league).exists()
+
+
+def test_a_new_hand_in_mode_gets_its_own_questions_on_the_first_save(client, tournament, league):
+    login_host(client, tournament)
+    url = add_url(league, type="", name="Poster")
+    client.post(url, {**editor_data(client.get(url)), "hand_in": "file"})
+    document = Document.objects.get(league=league)
+    assert document.hand_in == "file" and document.blocks == default_blocks("file", "Poster")
+
+
+@pytest.mark.parametrize("raw", ["abc", "other-tournament"])
+def test_a_template_of_another_tournament_or_garbage_is_a_404(client, tournament, league, raw):
+    from core.tests.factories import TournamentFactory
+
+    login_host(client, tournament)
+    if raw == "other-tournament":
+        raw = tournament_type(TournamentFactory(), "tdp").pk
+    assert client.get(add_url(league, type=raw)).status_code == 404
 
 
 def test_add_document_offers_everyone_and_own_sport_templates_only(tournament):
