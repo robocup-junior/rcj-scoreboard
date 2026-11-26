@@ -112,12 +112,6 @@ def answer_file_url(tournament, team, config, question_id) -> str:
     return f"{base}?question_id={question_id}"
 
 
-def _schedule_url(team):
-    return reverse(
-        "portal:schedule", kwargs={"slug": team.league.tournament.slug, "team_pk": team.pk}
-    )
-
-
 def document_rows(team):
     """One row per document that is on for ``team``: the config, the draft's ``status_of``, the
     deadline and where it leads. Nothing is created: a document never opened has no Submission
@@ -288,12 +282,15 @@ class TeamPortalMixin:
 
 
 class TeamPortalHomeView(TeamPortalMixin, View):
-    """Overview: what the team still has to do, what is coming up, and new files."""
+    """Overview: what the team still has to do, what is coming up, new files, and how to stay up
+    to date (the visitor's own schedule emails and the team's calendar link)."""
 
     portal_tab = "overview"
     template_name = "portal/overview.html"
 
     def get(self, request, *args, **kwargs):
+        from core.ical.views import is_host, team_calendar
+        from core.notifications.optin import own_toggle
         from core.team_schedule import team_schedule
 
         rows = document_rows(self.team)
@@ -313,6 +310,15 @@ class TeamPortalHomeView(TeamPortalMixin, View):
                 handed_in_count=len(handed_in),
                 events=team_schedule(self.team, include_results=True)["upcoming"][:OVERVIEW_EVENTS],
                 new_file_count=sum(f.is_new for f in files_for_visitor(self.team, request.user)),
+                # Staff viewing as the team must not switch their own emails by accident.
+                notify=None if self.viewing_as_staff else own_toggle(request.user, self.tournament),
+                # The team's own calendar link: shown here, made from here.
+                calendar=team_calendar(request, self.team),
+                calendar_action_url=reverse(
+                    "portal:calendar",
+                    kwargs={"slug": self.tournament.slug, "team_pk": self.team.pk},
+                ),
+                calendar_is_host=is_host(request.user, self.tournament),
             ),
         )
 
@@ -330,28 +336,18 @@ class TeamPortalDocumentsView(TeamPortalMixin, View):
 
 
 class TeamPortalScheduleView(TeamPortalMixin, View):
-    """Schedule: the team's runs and matches, and its calendar link."""
+    """Schedule: the team's runs and matches."""
 
     portal_tab = "schedule"
     template_name = "portal/schedule.html"
 
     def get(self, request, *args, **kwargs):
-        from core.ical.views import is_host, team_calendar
         from core.team_schedule import team_schedule
 
         return render(
             request,
             self.template_name,
-            self.portal_context(
-                schedule=team_schedule(self.team, include_results=True),
-                # The team's own calendar link: shown here, made from here.
-                calendar=team_calendar(request, self.team),
-                calendar_action_url=reverse(
-                    "portal:calendar",
-                    kwargs={"slug": self.tournament.slug, "team_pk": self.team.pk},
-                ),
-                calendar_is_host=is_host(request.user, self.tournament),
-            ),
+            self.portal_context(schedule=team_schedule(self.team, include_results=True)),
         )
 
 
@@ -380,9 +376,9 @@ class AutosaveSettingView(TeamPortalMixin, View):
 
 
 class TeamPortalCalendarView(TeamPortalMixin, View):
-    """POST ``action`` = create / rotate / revoke the team's own calendar link, from its portal,
-     as My teams does it: a team's feed is public-facing, so only a host replaces or turns it off
-    . Under the tournament lock, so an archived tournament refuses it."""
+    """POST ``action`` = create / rotate / revoke the team's own calendar link, from its portal
+    Overview: a team's feed is public-facing, so only a host replaces or turns it off. Under the
+    tournament lock, so an archived tournament refuses it."""
 
     http_method_names = ["post"]
 
@@ -398,7 +394,7 @@ class TeamPortalCalendarView(TeamPortalMixin, View):
                 "Only the organizers can replace or turn off a team's calendar link, because "
                 "other people may be subscribed to it. Ask them if it has leaked.",
             )
-            return redirect(_schedule_url(self.team))
+            return redirect(portal_url(self.team))
         message = links.apply_action(
             action, self.tournament, "team", team=self.team, actor=request.user
         )
@@ -406,4 +402,4 @@ class TeamPortalCalendarView(TeamPortalMixin, View):
             messages.error(request, "Choose what to do with the calendar link.")
         else:
             messages.success(request, message)
-        return redirect(_schedule_url(self.team))
+        return redirect(portal_url(self.team))

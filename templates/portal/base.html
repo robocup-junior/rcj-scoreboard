@@ -21,7 +21,7 @@
       <h1>{{ team.name }}</h1>
       <p>{{ team.league.name }}</p>
     </div>
-    {% if not view_as_team %}<a class="btn btn-outline-secondary" href="{% url 'core:my_teams' %}">Switch team</a>{% endif %}
+    {% if not view_as_team %}<a class="btn btn-outline-secondary" href="{% url 'core:home' %}">← Your teams</a>{% endif %}
   </header>
   {% page_tabs tabs label="Team portal" %}
   {% block portal_content %}{% endblock %}

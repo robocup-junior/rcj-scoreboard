@@ -8,10 +8,8 @@ from datetime import timedelta
 from functools import cached_property
 
 from django.contrib import messages
-from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
-from django.db import transaction
 from django.db.models import Q
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect
@@ -22,7 +20,6 @@ from django.views.generic import TemplateView
 from django_ratelimit.core import is_ratelimited
 from django_ratelimit.decorators import ratelimit
 
-from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.ical import links
 from core.ical.export import ExportRequest, build_calendar, etag_for, uid_host
@@ -31,14 +28,12 @@ from core.ical_models import CalendarExportLink
 from core.mixins import (
     CapabilityRequiredMixin,
     LoginRequiredVisibleMixin,
-    archived_response,
     role_denied_message,
 )
 from core.models_people import Person
 from core.ratelimit import client_ip
 from core.roles import Cap
 from core.scopes import staff_snapshot
-from core.team_contacts import linked_teams
 
 #: Scopes the feed builder serves. Team and referee feeds are enabled with their own pages.
 SERVED_SCOPES = frozenset({"event", "league", "team", "referee"})
@@ -307,47 +302,6 @@ def team_calendar(request, team):
 
 def referee_calendar(request, referee):
     return _personal_link(request, referee.tournament, "referee", referee=referee)
-
-
-class MyTeamCalendarView(LoginRequiredMixin, View):
-    """POST ``action`` = create / rotate / revoke the calendar link of one of the caller's
-    teams (a linked contact). Runs under the tournament lock: an archived tournament answers
-    423. Someone who is not a contact is sent back with a message, never told whether the
-    team exists."""
-
-    http_method_names = ["post"]
-
-    def post(self, request, team_pk):
-        team = linked_teams(request.user).filter(pk=team_pk).first()
-        if team is None:
-            messages.error(request, "That team is not linked to your account.")
-            return redirect("core:my_teams")
-        action = request.POST.get("action")
-        if action in ("rotate", "revoke") and not is_host(request.user, team.league.tournament):
-            # D-V3-8: a team's feed is public-facing; only a host replaces or turns it off.
-            messages.error(
-                request,
-                "Only the organizers can replace or turn off a team's calendar link, because "
-                "other people may be subscribed to it. Ask them if it has leaked.",
-            )
-            return redirect("core:my_teams")
-        with transaction.atomic():
-            try:
-                lock_tournament(team.league.tournament_id)
-            except TournamentArchived as exc:
-                return archived_response(request, exc.tournament)
-            message = links.apply_action(
-                request.POST.get("action"),
-                team.league.tournament,
-                "team",
-                team=team,
-                actor=request.user,
-            )
-        if message is None:
-            messages.error(request, "Choose what to do with the calendar link.")
-        else:
-            messages.success(request, message)
-        return redirect("core:my_teams")
 
 
 class MyMatchesCalendarView(TournamentLockedPostMixin, LoginRequiredVisibleMixin, View):

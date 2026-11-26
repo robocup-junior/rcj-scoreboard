@@ -5,19 +5,60 @@ from datetime import datetime
 from django.conf import settings
 from django.urls import reverse
 
-from core.models import TournamentMembership
+from core.models import OrganizerRequest, TournamentMembership
 from core.people import held_permissions
 from core.roles import REVIEWER_ROLE_KEYS
-from core.scopes import can_create_tournaments
+from core.scopes import TEAM_CONTACT_ROLE, can_create_tournaments
 from core.team_contacts import linked_teams
 
 
+def member_portal_url(user) -> str | None:
+    """The team portal when the user's only link is one ``member`` contact row and they hold no
+    other role or link (``own_tournament_roles``: host, reviewer, staff, referee, volunteer,
+    pending volunteer or organizer request; nor admin) and the tournament is not archived or past; else None. A removed row lands on Home."""
+    from core.models import TeamContact, tournament_tz
+    from core.scopes import own_tournament_roles
+    from documents.portal import portal_url
+
+    if not user.is_authenticated or not user.is_active or not user.email:
+        return None
+    rows = list(
+        TeamContact.objects.filter(email__iexact=user.email).select_related(
+            "team__league__tournament"
+        )[:2]
+    )
+    if (
+        len(rows) != 1
+        or rows[0].kind != TeamContact.Kind.MEMBER
+        or any(
+            label != TEAM_CONTACT_ROLE
+            for labels in own_tournament_roles(user).values()
+            for label in labels
+        )
+        or can_create_tournaments(user)
+        or user.organizer_requests.filter(status=OrganizerRequest.Status.PENDING).exists()
+    ):
+        return None
+    team = rows[0].team
+    tournament = team.league.tournament
+    if (
+        tournament.is_archived
+        or tournament_status(tournament, datetime.now(tournament_tz(tournament)).date())[0]
+        == "past"
+    ):
+        return None
+    return portal_url(team, tournament)
+
+
 def post_login_url(user) -> str:
-    """My reviews when the user's only role is document reviewer in exactly one tournament (a
-    reviewer who is also a host, staff, team contact, referee or admin keeps the home page, which
-    lists everything); else ``settings.LOGIN_REDIRECT_URL``."""
+    """The team portal for a member of exactly one team with no other role
+    (``member_portal_url``); My reviews when the user's only role is document reviewer in
+    exactly one tournament (a reviewer who is also a host, staff, team contact, referee or admin
+    keeps the home page, which lists everything); else ``settings.LOGIN_REDIRECT_URL``."""
     from documents.models import Reviewer
 
+    if url := member_portal_url(user):
+        return url
     tournaments = {
         slug
         for slug in Reviewer.objects.filter(user=user).values_list(
@@ -132,3 +173,33 @@ def tournament_cards(user) -> dict:
         mine = tournament.pk in roles or not tournament.is_public
         (yours if mine else others).append(card)
     return {"yours": _group(yours), "others": _group(others)}
+
+
+def team_cards(user) -> dict:
+    """The home page's "Your teams": one card per ``linked_teams`` team, grouped like
+    ``tournament_cards`` (``{"shown", "more_past", "count"}``). Each card is ``{"team",
+    "tournament", "league", "status", "days", "next_item", "url"}``; ``next_item`` is the team's
+    first upcoming schedule entry or None, ``url`` its portal."""
+    from core.models import tournament_tz
+    from core.team_schedule import team_schedule
+    from documents.portal import portal_url
+
+    teams = linked_teams(user).order_by("league__tournament__start_date", "league__order", "name")
+    cards = []
+    for team in teams:
+        tournament = team.league.tournament
+        status, days = tournament_status(tournament, datetime.now(tournament_tz(tournament)).date())
+        upcoming = [] if status == "past" else team_schedule(team)["upcoming"]
+        cards.append(
+            {
+                "team": team,
+                "tournament": tournament,
+                "league": team.league,
+                "status": status,
+                "days": days,
+                "next_item": upcoming[0] if upcoming else None,
+                "url": portal_url(team, tournament),
+            }
+        )
+    # ``_group``'s sorts are stable, so teams of one tournament keep league order and name.
+    return _group(cards)

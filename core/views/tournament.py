@@ -28,7 +28,7 @@ from core.forms.tournament import (
     TournamentCreateForm,
     TournamentUpdateForm,
 )
-from core.landing import review_todo_lines, tournament_cards, tournament_status
+from core.landing import review_todo_lines, team_cards, tournament_cards, tournament_status
 from core.mixins import (
     CapabilityRequiredMixin,
     PublicOrMemberMixin,
@@ -80,7 +80,7 @@ class HomeView(TemplateView):
             ctx["requests_to_review"] = reviewable_requests(user).count()
         else:
             ctx["has_organizer_requests"] = user.organizer_requests.exists()
-        ctx["has_my_teams"] = linked_teams(user).exists()
+        ctx["team_cards"] = team_cards(user)
         ctx["review_todo"] = review_todo_lines(user)
         # A request someone has not decided yet stays visible here (W-24).
         ctx["pending_requests"] = list(
@@ -222,7 +222,7 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             tasks["upcoming_count"] = len(upcoming)
         if self.staff.reviewed:
             tasks["review_count"], _changed = todo_count(user, tournament)
-        tasks["my_teams"] = list(
+        tasks["teams"] = list(
             linked_teams(user).filter(league__tournament=tournament).order_by("name")
         )
         tasks["pending_request"] = user.person_records.filter(
