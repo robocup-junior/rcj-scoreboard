@@ -287,9 +287,9 @@ def test_long_names_wrap_inside_their_cell(host_client, tournament, league):
 
 
 def test_preview_styles_keep_long_text_inside_the_table():
-    from django.conf import settings
+    from core.tests.theme_css import theme_css
 
-    css = (settings.BASE_DIR / "static/css/rcj-theme.css").read_text()
+    css = theme_css()
     rules = css.split(".referee-import-table .ri-wrap {", 1)[1].split("}", 1)[0]
     assert "overflow-wrap: break-word" in rules  # "anywhere" would squeeze short names
     assert "max-width" in rules
