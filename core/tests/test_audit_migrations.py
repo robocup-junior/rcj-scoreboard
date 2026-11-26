@@ -69,9 +69,6 @@ EXEMPT_DATA_MIGRATIONS = {
     "core/migrations/0074_system_mail_template_drop_surveys.py": (
         "rewords the site-wide system template (tournament=None): no tournament to log against"
     ),
-    "core/migrations/0083_people.py": (
-        "its RunPython only refuses a database whose old people tables hold rows; writes nothing"
-    ),
     "soccer/migrations/0041_slot_length.py": (
         "upstream in collected/2026-11, so never edited: it rewrites the stored slot lengths "
         "(template, league and match durations plus the break), every effective gap unchanged; "

@@ -7,6 +7,18 @@ import django.db.models.functions.text
 import django_countries.fields
 from django.conf import settings
 from django.db import migrations, models
+from django.db.models import Count
+
+from core.migration_audit import summary
+
+#: What each tournament loses, as (label, app, model); counted for its Activity entry.
+_COUNTED = (
+    ("people", "core", "Volunteer"),
+    ("volunteer requests", "core", "VolunteerRequest"),
+    ("staff grants", "core", "StaffGrant"),
+    ("referees", "soccer", "Referee"),
+)
+
 
 def drop_old_people(apps, schema_editor):
     """The people schema starts fresh (Ruling AS), so delete the rows it does not carry over.
@@ -17,6 +29,11 @@ def drop_old_people(apps, schema_editor):
     feeds) cascades with it.
     """
     db = schema_editor.connection.alias
+    lost: dict[int, dict[str, int]] = {}
+    for label, app, model in _COUNTED:
+        rows = apps.get_model(app, model).objects.using(db).values("tournament_id")
+        for row in rows.annotate(n=Count("pk")):
+            lost.setdefault(row["tournament_id"], {})[label] = row["n"]
     apps.get_model("soccer", "MatchReferee").objects.using(db).all().delete()
     apps.get_model("soccer", "Referee").objects.using(db).all().delete()
     for name in (
@@ -27,6 +44,37 @@ def drop_old_people(apps, schema_editor):
         "VolunteerRole",
     ):
         apps.get_model("core", name).objects.using(db).all().delete()
+    # Reviewer rows mirrored old reviewer grants; a role mirrors them now (``sync_reviewer_rows``).
+    apps.get_model("documents", "Reviewer").objects.using(db).all().delete()
+    if schema_editor.connection.vendor == "postgresql":
+        # Postgres defers foreign-key checks to commit and refuses to ALTER a table with checks
+        # still pending, which the RemoveConstraint operations below do: run them now.
+        schema_editor.execute("SET CONSTRAINTS ALL IMMEDIATE")
+        schema_editor.execute("SET CONSTRAINTS ALL DEFERRED")
+    for tournament_id, counts in lost.items():
+        summary(
+            apps,
+            tournament_id=tournament_id,
+            changes={label: [str(n), "0"] for label, n in counts.items()},
+            note="People, roles and referees start fresh: the old records were removed.",
+            migration="core.0083_people",
+        )
+
+
+def continue_volunteer_ids(apps, schema_editor):
+    """Number new people after the old volunteers, so an id that a saved audience or mailing
+    rule still names (``v:<id>``) never selects a new person. Only Postgres runs prod."""
+    if schema_editor.connection.vendor != "postgresql":
+        return
+    with schema_editor.connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT pg_get_serial_sequence('core_volunteer', 'id'), "
+            "pg_get_serial_sequence('core_person', 'id')"
+        )
+        old, new = cursor.fetchone()
+        cursor.execute(f"SELECT last_value, is_called FROM {old}")
+        last_value, is_called = cursor.fetchone()
+        cursor.execute("SELECT setval(%s, %s, %s)", [new, last_value, is_called])
 
 
 class Migration(migrations.Migration):
@@ -37,6 +85,8 @@ class Migration(migrations.Migration):
         ("inspection", "0001_initial"),
         ("rescue", "0022_run_version"),
         ("soccer", "0069_drop_inspection_models"),
+        ("auditlog", "0017_add_actor_email"),
+        ("contenttypes", "0002_remove_content_type_name"),
     ]
 
     operations = [
@@ -215,6 +265,7 @@ class Migration(migrations.Migration):
                 "ordering": ["last_name", "first_name", "id"],
             },
         ),
+        migrations.RunPython(continue_volunteer_ids, migrations.RunPython.noop),
         migrations.CreateModel(
             name="Role",
             fields=[

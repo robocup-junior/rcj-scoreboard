@@ -1,6 +1,7 @@
 """core 0083_people starts the people tables fresh: it deletes the old people rows instead of
 copying them, including old referees and their match assignments, so soccer 0070 can then give
-every referee row its NOT NULL ``person``."""
+every referee row its NOT NULL ``person``. core 0084 gives the tournaments it kept their
+built-in roles."""
 
 import pytest
 from django.db import connection
@@ -13,7 +14,7 @@ BEFORE = [
     ("rescue", "0022_run_version"),
     ("soccer", "0069_drop_inspection_models"),
 ]
-PEOPLE = [("core", "0083_people"), ("soccer", "0070_people")]
+PEOPLE = [("core", "0084_builtin_roles_for_existing_tournaments"), ("soccer", "0070_people")]
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -55,6 +56,22 @@ def test_old_people_rows_are_deleted_and_the_migration_goes_through(old_apps):
     match = old_apps.get_model("soccer", "Match").objects.create(stage=stage, number=1, sequence=1)
     # MatchReferee protects its referee, so it has to go first.
     old_apps.get_model("soccer", "MatchReferee").objects.create(match=match, referee=referee)
+    # Deleting rows other tables point at leaves deferred checks that Postgres must run before
+    # the migration alters these tables.
+    role = old_apps.get_model("core", "VolunteerRole").objects.create(
+        tournament=tournament, name="Runner"
+    )
+    for n in range(3):
+        old_apps.get_model("core", "Volunteer").objects.create(
+            tournament=tournament, first_name="Vol", last_name=str(n)
+        )
+    volunteer = old_apps.get_model("core", "Volunteer").objects.last()
+    old_apps.get_model("core", "VolunteerAssignment").objects.create(volunteer=volunteer, role=role)
+    request = old_apps.get_model("core", "VolunteerRequest").objects.create(
+        tournament=tournament, user=user, first_name="Ada", last_name="Lovelace"
+    )
+    request.leagues.add(league)
+    old_apps.get_model("documents", "Reviewer").objects.create(user=user, league=league)
 
     new_apps = _migrate(PEOPLE)
 
@@ -63,5 +80,21 @@ def test_old_people_rows_are_deleted_and_the_migration_goes_through(old_apps):
     assert new_apps.get_model("soccer", "MatchReferee").objects.count() == 0
     assert new_apps.get_model("soccer", "Match").objects.filter(pk=match.pk).exists()
     assert new_apps.get_model("core", "Tournament").objects.filter(pk=tournament.pk).exists()
+    assert new_apps.get_model("documents", "Reviewer").objects.count() == 0
     with connection.cursor() as cursor:
         assert "core_staffgrant" not in connection.introspection.table_names(cursor)
+
+    roles = new_apps.get_model("core", "Role").objects.filter(tournament_id=tournament.pk)
+    assert roles.filter(is_referee=True, league=None).count() == 1
+    assert roles.filter(permission="soccer.committee").exists()
+    kept = new_apps.get_model("core", "Tournament").objects.get(pk=tournament.pk)
+    assert kept.default_roles.exists()
+    assert not kept.default_roles.filter(is_referee=True).exists()
+    assert not kept.default_roles.filter(permission="soccer.committee").exists()
+
+    if connection.vendor == "postgresql":
+        # A saved audience naming an old volunteer id must not reach a new person.
+        person = new_apps.get_model("core", "Person").objects.create(
+            tournament_id=tournament.pk, first_name="New", last_name="Person"
+        )
+        assert person.pk > volunteer.pk
