@@ -10,7 +10,7 @@ from django.db import IntegrityError, transaction
 from django.urls import reverse
 from django.utils import timezone
 
-from core.forms.tournament import ScheduleTemplateForm
+from core.forms.schedule_template import ScheduleTemplateForm
 from soccer.models import MatchReferee, RefereePlanSettings, SoccerStageConfig
 from soccer.schedule.timing import referee_staffing_for
 from soccer.tests.factories import (

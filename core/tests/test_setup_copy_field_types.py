@@ -3,7 +3,7 @@
 import pytest
 
 from core.fields import types as field_types
-from core.forms.tournament import LeagueForm
+from core.forms.league import LeagueForm
 from core.models import FieldType
 from core.setup.copy_tournament import copy_setup
 from core.tests.factories import FieldFactory, LeagueFactory, TournamentFactory

@@ -19,7 +19,7 @@ from django.views.generic.edit import CreateView, UpdateView
 from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.calendar.hours import TournamentHours, tournament_days
-from core.forms.tournament import LeagueForm
+from core.forms.league import LeagueForm
 from core.league_catalog import BY_KEY, CATALOG, CatalogLeague, catalog_entry_by_name
 from core.mixins import (
     CapabilityRequiredMixin,

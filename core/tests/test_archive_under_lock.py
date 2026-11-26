@@ -16,7 +16,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.archive import ARCHIVED_MESSAGE, TournamentArchived, lock_tournament
-from core.forms.tournament import blank_if_none
+from core.forms.stage import blank_if_none
 from core.models import Field, League, Stage, StageEntry, Tournament, Volunteer
 from core.referees.csv_import import COLUMNS
 from core.tests.factories import (

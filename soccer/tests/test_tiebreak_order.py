@@ -6,7 +6,7 @@ import pytest
 from django.core.exceptions import ValidationError
 from django.http import QueryDict
 
-from core.forms.tournament import LeagueForm, TiebreakOrderField
+from core.forms.league import LeagueForm, TiebreakOrderField
 from core.models import StageEntry, validate_tiebreak_order
 from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory
 from soccer.models import Match

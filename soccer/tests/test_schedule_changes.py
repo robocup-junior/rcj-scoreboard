@@ -9,7 +9,7 @@ from auditlog.models import LogEntry
 from django.core.exceptions import ValidationError
 from django.urls import reverse
 
-from core.forms.tournament import LeagueForm
+from core.forms.league import LeagueForm
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,

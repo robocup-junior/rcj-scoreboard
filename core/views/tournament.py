@@ -14,11 +14,8 @@ from django.views.generic.edit import FormView, UpdateView
 
 from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
-from core.forms.tournament import (
-    ScheduleTemplateForm,
-    TournamentCreateForm,
-    TournamentUpdateForm,
-)
+from core.forms.schedule_template import ScheduleTemplateForm
+from core.forms.tournament import TournamentCreateForm, TournamentUpdateForm
 from core.mixins import (
     CapabilityRequiredMixin,
     PublicOrMemberMixin,
