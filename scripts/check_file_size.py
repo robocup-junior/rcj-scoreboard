@@ -22,17 +22,6 @@ EXCEPTIONS: dict[str, str] = {}
 
 # path -> its length when the check was added; it may shrink, not grow
 TO_SPLIT = {
-    "core/tests/test_access_matrix.py": 1843,
-    "core/tests/test_archive_lock.py": 1051,
-    "core/tests/test_autoplace_views.py": 1052,
-    "core/tests/test_referee_import_parser.py": 1224,
-    "core/tests/test_referee_import_views.py": 1231,
-    "core/tests/test_volunteer_views.py": 1139,
-    "rescue/tests/test_views.py": 1402,
-    "soccer/tests/test_autoplace.py": 1298,
-    "soccer/tests/test_calendar_moves.py": 1025,
-    "soccer/tests/test_match_results_entry.py": 1013,
-    "soccer/tests/test_schedule_changes.py": 1325,
     "static/css/rcj-theme.css": 3007,
     "static/js/calendar_app.js": 1453,
     "static/js/rescue_map_editor.js": 1784,
