@@ -64,6 +64,7 @@
   }
 
   let seq = 0;
+  const unchecked = new Set(); // slots moved since the last check that came back
   async function check() {
     if (input) input.value = JSON.stringify(slots);
     if (!form) return;
@@ -78,9 +79,16 @@
     } catch (e) { /* offline, or an answer that is not JSON: said below */ }
     if (mine !== seq) return; // a newer drag is being checked
     if (!r || !r.ok || !Array.isArray(j.items)) {
-      say((j && j.error) || 'The checks could not be run. Schedule checks again before it saves.');
+      // Schedule saves past warnings, so a moved slot must not keep its old "no warnings".
+      const reason = 'Not checked at its new time. Move it again or Preview again.';
+      unchecked.forEach((n) => Object.assign(slots[n], { level: 'amber', reasons: [reason] }));
+      cal.setProposed(proposed());
+      if (input) input.value = JSON.stringify(slots);
+      fill();
+      say((j && j.error) || 'The checks could not be run. Move the interview again or Preview again.');
       return;
     }
+    unchecked.clear();
     j.items.forEach((it, n) => Object.assign(slots[n], { level: it.level, reasons: it.reasons, when: it.when, where: it.where }));
     cal.setProposed(proposed());
     if (input) input.value = JSON.stringify(slots);
@@ -93,6 +101,7 @@
     for (const p of e.detail.items) {
       const s = slots[-p.id - 1];
       if (!s) continue;
+      unchecked.add(-p.id - 1);
       s.start = p.day + 'T' + hhmm(p.start);
       s.end = p.day + 'T' + hhmm(Math.min(p.end, 1439)); // an item ends on its own day ("24:00" is no time)
       if ((p.tables || []).length) s.room = p.tables[0];
