@@ -17,6 +17,7 @@ from core.models import Field, League, Stage
 from core.roles import Cap
 from core.saved_filters import sport_key
 from inspection.sports import view_prefixes
+from inspection.status import inspected_leagues
 from soccer.modules import MODULES_LIST
 
 # The Cabinet's team folders: one filter per sport (``sport_key``).
@@ -164,7 +165,8 @@ def _inspection(sport: str) -> Tool:
         query=f"?sport={sport}",
         more_prefixes=partial(view_prefixes, sport),
         league_query=_in_sport(sport),
-        available=lambda league: hasattr(league, "inspection_setup"),
+        # The hub's own test: a setup with no active point is not offered there.
+        available=lambda league: bool(inspected_leagues([league])),
         league_cap=Cap.INSPECTION_RECORD,  # inspectors open the hub on their league
     )
 

@@ -269,13 +269,16 @@ class RescueStageCreateView(
         with transaction.atomic():
             lock_tournament(self.tournament.pk)  # re-checks the archive (#213)
             League.objects.select_for_update().filter(pk=league.pk).get()
-            if league.stages.filter(name=form.cleaned_data["name"]).exists():
-                # A double click or a second pick of the menu: one stage per name.
+            same = league.stages.filter(name=form.cleaned_data["name"]).first()
+            if same is not None and same.stage_type != form.instance.stage_type:
                 form.add_error("name", "This league already has a stage with this name.")
                 return self.form_invalid(form)
-            current_max = league.stages.aggregate(m=Max("order"))["m"] or 0
-            form.instance.order = current_max + 1
-            self.object = form.save()
+            if same is not None:
+                self.object = same  # a double click: open the stage the first click made
+            else:
+                current_max = league.stages.aggregate(m=Max("order"))["m"] or 0
+                form.instance.order = current_max + 1
+                self.object = form.save()
         return redirect(
             "rescue:stage",
             slug=self.tournament.slug,

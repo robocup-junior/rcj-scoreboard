@@ -110,6 +110,13 @@ def test_inspection_and_documents_squares_wait_for_their_setup(soccer):
     assert {"Inspection", "Documents"} <= set(_squares(client.get(_detail(b))))
 
 
+def test_an_inspection_setup_without_an_active_point_has_no_square(soccer):
+    tournament, _a, _b = soccer
+    league = LeagueFactory(tournament=tournament, abbrev="CCQ")
+    LeagueInspectionFactory(league=league, mode=None)  # set up, but the hub offers no point
+    assert "Inspection" not in _squares(_client("host", tournament).get(_detail(league)))
+
+
 def test_each_league_square_lands_on_its_page_filtered_to_the_league(soccer):
     tournament, a, b = soccer
     LeagueInspectionFactory(league=b)
@@ -157,6 +164,37 @@ def test_delete_sits_on_the_sport_overview_for_league_managers(soccer, kind, sho
     assert delete not in client.get(_detail(a)).content.decode()
 
 
+def _delete_link(page, url_name, **kwargs) -> str:
+    path = re.escape(reverse(f"tournament:{url_name}", kwargs=kwargs))
+    return html.unescape(re.search(rf'href="({path}[^"]*)">Delete<', page).group(1))
+
+
+def test_delete_from_an_overview_returns_to_it(soccer):
+    tournament, a, _b = soccer
+    client = _client("host", tournament)
+    team = TeamFactory(league=a)
+    teams = reverse("tournament:team_list_all", kwargs={"slug": tournament.slug})
+    teams += f"?league={a.pk}"
+    delete = _delete_link(
+        client.get(teams).content.decode(),
+        "team_delete",
+        slug=tournament.slug,
+        abbrev="AAQ",
+        pk=team.pk,
+    )
+    assert client.post(delete).url == teams
+    assert not a.teams.exists()
+
+    overview = _sport(tournament)
+    delete = _delete_link(
+        client.get(overview).content.decode(), "league_delete", slug=tournament.slug, abbrev="BBQ"
+    )
+    cancel = re.search(r'href="([^"]+)">Cancel<', client.get(delete).content.decode()).group(1)
+    assert html.unescape(cancel) == overview
+    assert client.post(delete, {"confirm_abbrev": "BBQ"}).url == overview
+    assert not tournament.leagues.filter(abbrev="BBQ").exists()
+
+
 def test_league_edit_cancel_returns_to_the_league_overview(soccer):
     tournament, a, _b = soccer
     client = _client("host", tournament)
@@ -165,6 +203,19 @@ def test_league_edit_cancel_returns_to_the_league_overview(soccer):
     form = client.get(edit).content.decode()
     cancel = re.search(r'href="([^"]+)">Cancel<', form).group(1)
     assert html.unescape(cancel) == _detail(a)
+
+
+@pytest.mark.parametrize(("abbrev", "lands"), [("AAQ", "next"), ("AZQ", "new league page")])
+def test_league_edit_save_returns_to_next_unless_the_code_changed(soccer, abbrev, lands):
+    tournament, a, _b = soccer
+    client = _client("host", tournament)
+    sport = _sport(tournament)
+    edit = reverse("tournament:league_edit", kwargs={"slug": tournament.slug, "abbrev": "AAQ"})
+    data = {"name": "Alpha", "abbrev": abbrev, "league_type": "soccer"}
+    scoring = {"points_win": 3, "points_draw": 1, "points_loss": 0, "bye_home_goals": 10}
+    response = client.post(f"{edit}?next={sport}", {**data, **scoring})
+    a.refresh_from_db()
+    assert response.url == (sport if lands == "next" else _detail(a))
 
 
 def _rescue_tournament():
@@ -235,21 +286,28 @@ def test_picking_technical_challenge_creates_and_opens_it():
     )
 
 
-def test_inspectors_see_the_inspection_square(soccer):
+def test_inspectors_see_the_inspection_square_and_it_opens(soccer):
     tournament, a, _b = soccer
     client = _client("soccer.inspector", tournament)
-    assert "Inspection" in _squares(client.get(_detail(a)))
+    squares = _squares(client.get(_detail(a)))
+    assert set(squares) == {"Inspection"}
+    assert client.get(squares["Inspection"]).status_code == 200
 
 
-def test_a_second_technical_challenge_is_refused_and_no_longer_offered():
+def test_a_double_click_on_technical_challenge_opens_the_one_stage():
     tournament, league = _rescue_tournament()
     client = _client("host", tournament)
     url = reverse("rescue:stage_create", kwargs={"slug": tournament.slug, "abbrev": "RLQ"})
     data = {"stage_type": "technical_challenge", "name": "Technical Challenge"}
-    client.post(url, data)
-    client.post(url, data)  # a double click
+    first = client.post(url, data)
+    second = client.post(url, data)  # a double click
     assert league.stages.count() == 1
+    assert second.url == first.url
     assert 'value="technical_challenge"' not in client.get(_detail(league)).content.decode()
+    # The same name on another stage type is still refused.
+    other = client.post(url, {"stage_type": "line", "name": "Technical Challenge"})
+    assert other.status_code == 400
+    assert league.stages.count() == 1
 
 
 def test_a_sport_without_leagues_has_no_teams_square():

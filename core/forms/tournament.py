@@ -641,7 +641,7 @@ class LeagueForm(forms.ModelForm):
         if sport and not self.instance.pk:
             field = self.fields["league_type"]
             field.choices = [(key, label) for key, label in field.choices if key == sport]
-            field.initial = sport
+            self.initial["league_type"] = sport  # the model default (soccer) would win otherwise
             field.help_text = "Cannot be changed after the league is created."
         value = getattr(getattr(self.instance, "schedule_overrides", None), "match_duration", None)
         self.initial.setdefault("match_duration_minutes", self._override_minutes(value))

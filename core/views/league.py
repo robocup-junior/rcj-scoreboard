@@ -414,7 +414,7 @@ class LeagueUpdateView(
         return f"Edit {self.object.abbrev}"
 
 
-class LeagueDeleteView(CapabilityRequiredMixin, LeagueScopedMixin, ConfirmDeleteView):
+class LeagueDeleteView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin, ConfirmDeleteView):
     required_caps = Cap.TOURNAMENT_LEAGUES_MANAGE
     confirm_field = "confirm_abbrev"
     submit_label = "Delete league"
@@ -449,10 +449,13 @@ class LeagueDeleteView(CapabilityRequiredMixin, LeagueScopedMixin, ConfirmDelete
         return None
 
     def get_success_url(self):
-        return reverse("tournament:league_list", kwargs={"slug": self.tournament.slug})
+        # ``next``: opened from a sport overview, the user goes back there.
+        return self.get_next_url() or reverse(
+            "tournament:league_list", kwargs={"slug": self.tournament.slug}
+        )
 
     def get_cancel_url(self):
-        return self.url("tournament:league_detail")
+        return self.get_next_url() or self.url("tournament:league_detail")
 
 
 class LeagueReorderView(
