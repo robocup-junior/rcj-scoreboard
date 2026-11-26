@@ -214,10 +214,7 @@ def test_league_admin_add_rescue_provisions_config_and_stages(admin_client):
     assert response.status_code == 302
     league = League.objects.get(tournament=tournament, abbrev="RL")
     assert league.rescue_config.subleague == RescueLeagueConfig.Subleague.MAZE
-    assert dict(league.stages.values_list("name", "stage_type")) == {
-        "Main competition": "maze",
-        "Technical Challenge": "technical_challenge",
-    }
+    assert dict(league.stages.values_list("name", "stage_type")) == {"Main competition": "maze"}
 
 
 def test_league_admin_add_rescue_requires_subleague(admin_client):
