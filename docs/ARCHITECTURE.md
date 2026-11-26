@@ -66,7 +66,7 @@ The same rule as in `core`.
 | `referees/` | Assigning referees to matches, conflicts of interest, experience, past events, linking a referee to a login. |
 | `results/` | Actual and counted scores, standings, a stage's final ranking, the award ranking, place overrides, the Ranking page. |
 | `publish/` | Publishing matches, the snapshot of a published match, the publish to-do. |
-| `stages/` | A league's stage plan and series, what a stage takes from the one before, the stage fixtures page, run state, withdrawals. |
+| `stages/` | A league's stage plan and series, what a stage takes from the one before, the stage fixtures page, run state, format suggestions, withdrawals. |
 | `calendar/` | Matches on the event calendar, dragging them there, and iCal export. |
 | `fixtures/` | Generating fixtures: round robin, Swiss, single elimination. |
 | `refplan/` | The referee planner and its solver. |
@@ -78,8 +78,10 @@ The same rule as in `core`.
 At the top level: `importance.py` (how important a match is, read by the
 schedule and the referee planner), `match_numbers.py`, `permissions.py`
 (match-scoped access), `todo.py` and `inspection_gate.py` (what `core` and
-`inspection` ask soccer for), `modules.py` and `module_forms.py`
-(communication modules), and the URL modules.
+`inspection` ask soccer for), `league_provisioning.py` (what a new league
+gets from its catalog row), `activity_context.py` (the context soccer's audit
+entries are written with), `forms.py` (match forms), `modules.py` and
+`module_forms.py` (communication modules), and the URL modules.
 
 ## Conventions
 
