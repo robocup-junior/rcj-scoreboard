@@ -250,26 +250,24 @@ def _groups(interviews, scheduled, assigned) -> tuple[list[Group], list, list, d
     """The groups of the chosen interviews, the teams left out with their reason, the teams
     left alone because ``scheduled`` holds them, and ``{team id: Team}`` of the ones grouped."""
     pools: dict[tuple, list] = defaultdict(list)
-    seen_in_league: Counter = Counter()
+    mixing_in_league: Counter = Counter()
     unplaced, kept, teams_by_id = [], [], {}
     for interview in interviews:
-        nth = seen_in_league[interview.league_id]
-        seen_in_league[interview.league_id] += 1
         teams = list(interview.league.teams.order_by("name", "pk"))
         if not teams:
             unplaced.append((interview.name, "no teams in league"))
         # An interview is its own pool unless it mixes; two mixing interviews of one league never
         # share a pool, so a team is never in a group twice.
-        key = (
-            (
+        if interview.mix_leagues:
+            spec = (
                 interview.league.league_type,
                 interview.duration_minutes,
                 interview.teams_per_interview,
-                nth,
             )
-            if interview.mix_leagues
-            else ("own", interview.pk)
-        )
+            key = (*spec, mixing_in_league[(interview.league_id, spec)])
+            mixing_in_league[(interview.league_id, spec)] += 1
+        else:
+            key = ("own", interview.pk)
         for team in teams:
             if (interview.pk, team.pk) in scheduled:
                 kept.append((team.name, scheduled[(interview.pk, team.pk)]))

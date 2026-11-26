@@ -233,6 +233,23 @@ def test_interviews_that_mix_leagues_share_groups(world):
 
 
 @pytest.mark.django_db
+def test_mixing_interviews_share_groups_when_a_league_has_another_interview(world):
+    w = world
+    other = LeagueFactory(tournament=w["tournament"], abbrev="OT", name="Other")
+    TeamFactory(league=other, name="Other 1")
+    poster = InterviewFactory(league=w["league"], name="Poster", duration_minutes=15)
+    for interview in (w["interview"], InterviewFactory(league=other, duration_minutes=15)):
+        interview.mix_leagues, interview.teams_per_interview = True, 2
+        interview.save()
+    w["teams"][3].delete()
+
+    plan = run(w, save=False, interviews=[poster, w["interview"], other.interviews.get()])
+
+    mixed = [[t.name for t in s.teams] for s in plan.slots if poster not in s.interviews]
+    assert mixed == [["Team 1", "Team 2"], ["Team 3", "Other 1"]]
+
+
+@pytest.mark.django_db
 def test_rescheduling_one_mixing_interview_keeps_the_teams_of_the_other(world):
     w = world
     other = LeagueFactory(tournament=w["tournament"], abbrev="OT", name="Other")
