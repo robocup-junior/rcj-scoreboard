@@ -18,7 +18,8 @@ scheduled ("send later") sending: without a background worker nothing
 could drain it.
 
 Models physically live here (not ``core/models/``) alongside their
-views (``core/mail/views.py``), matching the file-layout convention the
+view modules (``core/mail/views.py``, ``compose_views.py``,
+``template_views.py``), matching the file-layout convention the
 ``rescue`` app slices established (model + views co-located, then bottom-imported
 into the app's ``models.py`` purely so Django's migration autodetector
 sees them — see the import block at the bottom of ``core/models/__init__.py``).

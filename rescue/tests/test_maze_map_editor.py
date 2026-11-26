@@ -3,7 +3,7 @@
 Reuses the URL/fixture helpers from ``test_views`` rather than duplicating
 them -- the Maze editor shares every route with the Line editor and only
 diverges in form class, template, and JSON contract (see
-``RescueMapEditorView`` dispatch in ``rescue/views.py``).
+``RescueMapEditorView`` dispatch in ``rescue/views/maps.py``).
 """
 
 import io
