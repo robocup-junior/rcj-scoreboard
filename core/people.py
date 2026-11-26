@@ -28,6 +28,7 @@ from core.roles import ROLES
 
 REFEREE = "referee"
 JUDGE = "rescue.judge"
+INTERVIEWER = "interviewer"
 STAFF_LABEL = "Staff"
 #: A run needs one judge (built in, not stored).
 RUN_NEEDS = ({"role": JUDGE, "label": "Judge", "count": 1},)
@@ -53,6 +54,9 @@ def role_key(label: str) -> str:
     that role's label (with or without its sport), else the slug of the label."""
     text = " ".join((label or "").split())
     lowered = text.lower()
+    # The calendar's generic Interviewer seat predates the sport-specific scoring roles.
+    if lowered == INTERVIEWER:
+        return INTERVIEWER
     for key, role in ROLES.items():
         if lowered in (role.label.lower(), role.display_label.lower()):
             return key

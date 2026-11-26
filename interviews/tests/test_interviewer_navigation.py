@@ -15,9 +15,11 @@ def test_an_interviewer_finds_my_interviews(interviewer_client, interviewer, int
         InterviewAssignment.objects.create(interview=interview, team=team, interviewer=interviewer)
     my = reverse("interviews:my_interviews", kwargs={"slug": tournament.slug})
 
-    page = interviewer_client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
-
-    assert f'href="{my}"' in page.content.decode()
+    dashboard = interviewer_client.get(
+        reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+    ).content.decode()
+    _, _, tasks = dashboard.partition("data-my-tasks")
+    assert f'href="{my}"' in tasks.partition("</ul>")[0]
     home = interviewer_client.get("/").content.decode()
     assert "You have 2 teams to interview" in home
 

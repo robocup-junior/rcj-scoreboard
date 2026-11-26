@@ -121,7 +121,7 @@
   </div>
 {% endif %}
 
-{% if public_view and request.user.is_authenticated %}{% if nav_my_matches_url or nav_my_reviews_url or nav_my_inspections_url or "results.enter" in nav_soccer_caps or my_tasks.my_teams or my_tasks.pending_request or "schedule.view" in nav_caps or "mail.send" in nav_caps %}
+{% if public_view and request.user.is_authenticated %}{% if nav_my_matches_url or nav_my_reviews_url or nav_my_inspections_url or nav_my_interviews_url or "results.enter" in nav_soccer_caps or my_tasks.my_teams or my_tasks.pending_request or "schedule.view" in nav_caps or "mail.send" in nav_caps %}
 <div class="panel dash-tasks" aria-labelledby="tasks-title" data-my-tasks>
   <div class="panel-head"><div class="panel-title" id="tasks-title">Your tasks here</div></div>
   <ul class="dash-task-list">
@@ -141,6 +141,9 @@
     {% endif %}
     {% if nav_my_inspections_url %}
       <li><span class="dash-task-icon" aria-hidden="true">▢</span><a href="{{ nav_my_inspections_url }}">My inspections</a></li>
+    {% endif %}
+    {% if nav_my_interviews_url %}
+      <li><span class="dash-task-icon" aria-hidden="true">✎</span><a href="{{ nav_my_interviews_url }}">My interviews</a></li>
     {% endif %}
     {% if "results.enter" in nav_soccer_caps %}
       <li><span class="dash-task-icon" aria-hidden="true">✎</span><a href="{% url 'soccer:results_entry' slug=tournament.slug %}">Enter results</a></li>
