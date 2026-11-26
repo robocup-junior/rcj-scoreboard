@@ -604,7 +604,7 @@ class TestDecide:
             method="post",
             data={"decision": "decline"},
             anon=404,
-            viewer=403,
+            viewer=404,
             referee=403,  # a referee decides only holding a role of the sport (Ruling AW)
             scorer=302,  # the results desk holds the Soccer committee, which decides soccer
             host=302,
@@ -994,7 +994,8 @@ class TestWhoMayDecide:
     def test_a_volunteer_of_another_tournament_may_not(self, tournament, pending):
         other = TournamentFactory()
         client = self._as(other, volunteer=True)
-        assert client.post(_decide_url(pending), {"decision": "approve"}).status_code == 403
+        # Linked only to another tournament: this private one is a 404 to them.
+        assert client.post(_decide_url(pending), {"decision": "approve"}).status_code == 404
 
     def test_nobody_decides_their_own_request(self, tournament, pending):
         RefereeFactory(tournament=tournament, person=pending)  # referees decide (Q11)
