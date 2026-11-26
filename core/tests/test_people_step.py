@@ -223,7 +223,7 @@ def test_a_referee_cannot_approve_when_the_option_is_off(tournament, pending):
 
 
 def test_a_referee_of_another_tournament_cannot_approve(tournament, pending):
-    assert _approve(_client(_referee_user(TournamentFactory())), pending).status_code == 403
+    assert _approve(_client(_referee_user(TournamentFactory())), pending).status_code == 404
 
 
 def test_a_referee_sees_the_request_on_the_dashboard_only_while_on(tournament, pending):

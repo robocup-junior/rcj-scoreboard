@@ -1,0 +1,24 @@
+{% load ui %}{# One rescue stage's published round scores on the league's full standings page (rescue.publishing.RoundTable as c). #}
+{% card title=c.stage.name flush=True %}
+  <div class="panel-subhead">Scores <span class="muted">&middot; {% if c.normalized %}normalized per group, 0 to 1{% else %}points{% endif %}</span></div>
+  <div class="table-wrap">
+    <table class="table table-sm">
+      <thead><tr>
+        <th scope="col">Team</th>
+        {% for round in c.rounds %}<th scope="col" class="text-end">{{ round.name }}</th>{% endfor %}
+      </tr></thead>
+      <tbody>
+        {% for team, scores in c.rows %}
+          <tr>
+            <th scope="row">{{ team.name }}</th>
+            {% for score in scores %}
+              <td class="text-end">{% if score is None %}&mdash;{% elif c.normalized %}{{ score|floatformat:2 }}{% else %}{{ score|floatformat:"-1" }}{% endif %}</td>
+            {% endfor %}
+          </tr>
+        {% empty %}
+          <tr><td colspan="{{ c.rounds|length|add:1 }}" class="muted">No runs in the published rounds yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endcard %}

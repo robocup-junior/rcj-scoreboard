@@ -96,6 +96,7 @@ WRITERS: dict[str, str] = {
     "rescue.RescueLeagueConfig": "tournament:league_create",  # provisioning of a Rescue league
     "rescue.RescueTechnicalChallengeScore": "rescue:stage_technical_challenge",
     "rescue.RunPerson": "rescue:stage_run",  # the run page's Judge picker
+    "rescue.RescuePublishedRound": "rescue:ranking_runs",
 }
 
 #: DBONLY.md (a), "Intended or bookkeeping (listed, not a problem)": no screen is wanted.

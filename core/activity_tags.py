@@ -324,6 +324,8 @@ TAGS: dict[str, Tags] = {
         teams=("run__team_id",),
         fields=("run__field_id",),
     ),
+    "rescue.RescuePublishing": Tags(SETUP, leagues=("league_id",)),
+    "rescue.RescuePublishedRound": Tags(SETUP, leagues=("stage__league_id",)),
     "soccer.AwardScore": Tags(SETUP, leagues=("team__league_id",), teams=("team_id",)),
     "documents.Document": Tags(SETUP, leagues=("league_id",)),
     "documents.Submission": Tags(SETUP, leagues=("team__league_id",), teams=("team_id",)),

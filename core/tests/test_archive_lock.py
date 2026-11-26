@@ -38,6 +38,7 @@ from core.tests.factories import TeamFactory
 from core.tests.test_access_matrix import (
     CALLERS,
     GLOBAL_ROUTES,
+    PUBLIC,
     TOURNAMENT_ROUTES,
     Outcome,
     _gate_outcome,
@@ -114,6 +115,7 @@ READ_ONLY = frozenset(
         "rescue:landing",
         "rescue:league",
         "rescue:stage",
+        "rescue:stage_ranking",
         "rescue:stage_ranking_print",
         "rescue:stage_map_export",
         "rescue:stage_maps_pdf",
@@ -305,7 +307,6 @@ LOCKED = frozenset(
         "rescue:stage_run_inspection_confirm",
         "rescue:stage_run_judge_simulation",
         "rescue:stage_technical_challenge",
-        "rescue:stage_ranking",
         "soccer:ranking_overall",
         "soccer:ranking_matches",
         "soccer:ranking_documents",
@@ -1020,13 +1021,19 @@ _PUBLIC_WRITES = sorted(
 @pytest.mark.parametrize("name", _PUBLIC_WRITES)
 @pytest.mark.parametrize("public", [True, False], ids=["public", "private"])
 def test_a_public_write_keeps_its_403_when_archived(name, public, settings, tmp_path):
-    """A visitor (or member) without the role gets the page's 403, archived or not; the
-    authorised writer gets 423 only when archived."""
+    """A visitor (or a member) without the role gets the page's 403, archived or not; the
+    authorised writer gets 423 only when archived. Pages closed to the public answer a visitor
+    with a 404 before any of this, so a member without the role is the one refused there."""
     settings.MEDIA_ROOT = tmp_path
     world = build_world(public)
     route = next(r for r in TOURNAMENT_ROUTES if r.name == name)
     url = url_for(route, route_kwargs(route, world, route.sports[0]))
-    visitor = new_client("anon" if public else "viewer", world)
+    # A member without the role, of the route's own sport where it has one: another sport's
+    # staff are the public on league pages (404), so they could not reach the page's own 403.
+    member = {"soccer": "soccer.inspector", "onstage": "onstage.judge"}.get(
+        route.sports[0], "rescue.judge"
+    )
+    visitor = new_client("anon" if public and name in PUBLIC else member, world)
     writer = new_client("host", world)
 
     for archived in (False, True):

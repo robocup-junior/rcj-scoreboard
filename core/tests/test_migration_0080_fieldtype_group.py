@@ -9,7 +9,7 @@ from django.db.migrations.executor import MigrationExecutor
 
 DAY = datetime.date(2030, 3, 14)
 START = datetime.datetime(2030, 3, 14, 10, tzinfo=datetime.UTC)
-BEFORE = [("core", "0079_drop_classic_calendar_filters"), ("rescue", "0021_run_version")]
+BEFORE = [("core", "0079_drop_classic_calendar_filters"), ("rescue", "0022_run_version")]
 AFTER = [("core", "0080_fieldtype_group")]
 
 

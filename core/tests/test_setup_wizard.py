@@ -47,10 +47,10 @@ def _two_leagues(tournament):
 
 
 def test_access(client_for, tournament):
-    assert_access(client_for, _url("setup", tournament), anon=404, viewer=403, scorer=403, host=302)
+    assert_access(client_for, _url("setup", tournament), anon=404, viewer=404, scorer=403, host=302)
     for name in ("setup_leagues", "setup_days", "setup_venue", "setup_plans", "setup_people"):
         assert_access(
-            client_for, _url(name, tournament), anon=404, viewer=403, scorer=403, host=302
+            client_for, _url(name, tournament), anon=404, viewer=404, scorer=403, host=302
         )
     assert_access(
         client_for,
@@ -58,7 +58,7 @@ def test_access(client_for, tournament):
         method="post",
         data={"action": "open"},
         anon=404,
-        viewer=403,
+        viewer=404,
         scorer=403,
     )
 

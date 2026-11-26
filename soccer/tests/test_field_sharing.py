@@ -227,7 +227,7 @@ def test_only_field_managers_may_share_a_field(client_for, tournament, league, v
         method="post",
         data=_data(table, league, vis),
         anon=404,
-        viewer=403,
+        viewer=404,
         scorer=302,
     )
     assert list(table.leagues.all()) == [league]

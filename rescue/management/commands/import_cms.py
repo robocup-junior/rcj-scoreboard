@@ -391,8 +391,9 @@ def _import_stages(leagues_by_code, created_codes, stats, *, strict):
 
 
 def _import_ranking_configs(competition_doc, stages_by_code, stats):
-    """competition.leagues[].{num,mode,disclose} -> RescueRankingConfig,
-    one row per Stage (OneToOne, so update_or_create is always safe)."""
+    """competition.leagues[].{num,mode} -> RescueRankingConfig (the CMS ``disclose`` key is
+    ignored: nothing is public until the committee publishes), one row per Stage (OneToOne,
+    so update_or_create is always safe)."""
     for entry in competition_doc.get("leagues", []):
         code = entry.get("league")
         stage_obj = stages_by_code.get(code)
@@ -415,11 +416,7 @@ def _import_ranking_configs(competition_doc, stages_by_code, stats):
             best_n = 20
         _config, created = RescueRankingConfig.objects.update_or_create(
             stage=stage_obj,
-            defaults={
-                "count_mode": count_mode,
-                "best_n": best_n,
-                "disclose": bool(entry.get("disclose", False)),
-            },
+            defaults={"count_mode": count_mode, "best_n": best_n},
         )
         _record_upsert(stats, "ranking_config", created)
 

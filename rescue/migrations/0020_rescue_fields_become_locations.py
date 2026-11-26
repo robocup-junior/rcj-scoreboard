@@ -62,7 +62,7 @@ def forward(apps, schema_editor):
             tournament_id=tournament_id,
             changes={"rescue fields": ["", ", ".join(names)]},
             note="Rescue fields became locations in the one location list; runs follow them.",
-            migration="rescue.0019_rescue_fields_become_locations",
+            migration="rescue.0020_rescue_fields_become_locations",
         )
     _flush_constraints(schema_editor)
 
@@ -104,7 +104,7 @@ def backward(apps, schema_editor):
             tournament_id=tournament_id,
             changes=changes,
             note="Rescue locations went back to the rescue field list; runs follow them.",
-            migration="rescue.0019_rescue_fields_become_locations",
+            migration="rescue.0020_rescue_fields_become_locations",
         )
     _flush_constraints(schema_editor)
 
@@ -112,7 +112,7 @@ def backward(apps, schema_editor):
 class Migration(migrations.Migration):
     dependencies = [
         ("core", "0075_field_group"),
-        ("rescue", "0018_ranking_run_counting"),
+        ("rescue", "0019_round_publishing"),
     ]
 
     operations = [

@@ -162,7 +162,7 @@ class Migration(migrations.Migration):
     dependencies = [
         ("core", "0076_field_leagues_in_group"),
         # Rescue fields are locations first, so a place naming one maps to it.
-        ("rescue", "0019_rescue_fields_become_locations"),
+        ("rescue", "0020_rescue_fields_become_locations"),
     ]
 
     operations = [

@@ -19,7 +19,12 @@ from core.tests.factories import (
     make_event_block,
 )
 from inspection.tests.factories import LeagueInspectionFactory
-from rescue.models import RescueLeagueConfig, RescueRankingConfig, RescueRound
+from rescue.models import (
+    RescueLeagueConfig,
+    RescuePublishing,
+    RescueRankingConfig,
+    RescueRound,
+)
 from rescue.tests.factories import RescueFieldFactory, RescueRoundFactory
 from soccer.models import (
     FieldAvailability,
@@ -257,7 +262,8 @@ def test_a_rescue_league_is_provisioned_and_keeps_its_ranking_settings():
 
     provision_rescue_league(league, "line")
     main = league.stages.get(name="Main competition")
-    RescueRankingConfig.objects.create(stage=main, count_mode="mean", best_n=7, disclose=True)
+    RescueRankingConfig.objects.create(stage=main, count_mode="mean", best_n=7)
+    RescuePublishing.objects.create(league=league, score_display="normalized", rerun_rule="last")
     target = TournamentFactory(start_date=D(2026, 8, 10), end_date=D(2026, 8, 11))
     copy_setup(src, target)
     copy = target.leagues.get()
@@ -267,8 +273,9 @@ def test_a_rescue_league_is_provisioned_and_keeps_its_ranking_settings():
         "Technical Challenge",
     ]
     ranking = copy.stages.get(name="Main competition").rescue_ranking_config
-    assert (ranking.best_n, ranking.disclose) == (7, True)
-    assert ranking.count_mode == "mean"
+    assert (ranking.best_n, ranking.count_mode) == (7, "mean")
+    publishing = RescuePublishing.objects.get(league=copy)
+    assert (publishing.score_display, publishing.rerun_rule) == ("normalized", "last")
 
 
 def test_the_ranking_settings_of_every_league_are_copied_with_their_stage_weights():

@@ -4,7 +4,7 @@
 {% block tournament_heading %}
   <span class="lg-code">{{ league.abbrev }}</span>
   {{ league.name }}
-  <span class="pill mute">order {{ league.order }}</span>
+  {% if "league.configure" in caps %}<span class="pill mute">order {{ league.order }}</span>{% endif %}
 {% endblock %}
 
 {% block tournament_actions %}
@@ -18,13 +18,25 @@
 {% endblock %}
 
 {% block tournament_content %}
+{% if public_view %}
+<div class="panel" id="league-schedule" aria-labelledby="league-schedule-title">
+  <div class="panel-head"><div class="panel-title" id="league-schedule-title">Schedule</div></div>
+  <div class="panel-body">
+    {% if not upcoming_matches %}<p class="muted mb-1">The schedule for this league will appear here.</p>{% endif %}
+    {% if league.league_type == "soccer" %}<a href="{% url 'soccer:schedule' slug=tournament.slug %}?league={{ league.abbrev|urlencode }}">Full schedule →</a>{% endif %}
+  </div>
+</div>
+{% include "league/_standings_panel.html" %}
+{% endif %}
 <div class="meta-row">
-  {% if league.league_type == "soccer" %}
-    <a class="btn"
-       href="{% url 'soccer:league_standings' slug=tournament.slug abbrev=league.abbrev %}">Standings</a>
+  {% if not public_view %}
+    {% if league.league_type == "soccer" %}
+      <a class="btn"
+         href="{% url 'soccer:league_standings' slug=tournament.slug abbrev=league.abbrev %}">Standings</a>
+    {% endif %}
+    <a class="btn" href="{% url 'tournament:team_list' slug=tournament.slug abbrev=league.abbrev %}">Teams</a>
+    {% if "schedule.view" in caps %}{% if league.league_type == "soccer" or league.league_type == "rescue" %}<a class="btn" href="{% url 'tournament:locations' slug=tournament.slug %}?sport={{ league.league_type }}">Fields &amp; rooms</a>{% endif %}{% endif %}
   {% endif %}
-  <a class="btn" href="{% url 'tournament:team_list' slug=tournament.slug abbrev=league.abbrev %}">Teams</a>
-  {% if "schedule.view" in caps %}{% if league.league_type == "soccer" or league.league_type == "rescue" %}<a class="btn" href="{% url 'tournament:locations' slug=tournament.slug %}?sport={{ league.league_type }}">Fields &amp; rooms</a>{% endif %}{% endif %}
   {% if can_cabinet %}
     <a class="btn" href="{% url 'cabinet:league' slug=tournament.slug abbrev=league.abbrev %}">Cabinet</a>
   {% endif %}
@@ -86,10 +98,12 @@
           {% if "league.configure" in caps %}<th style="width:26px"></th>{% endif %}
           <th style="width:48px">#</th>
           <th>Name</th>
-          <th>Type</th>
+          {% if not public_view %}<th>Type</th>{% endif %}
           <th>Status</th>
+          {% if not public_view %}
           <th>Fixtures</th>
           <th style="text-align:right">Actions</th>
+          {% endif %}
         </tr>
       </thead>
       <tbody id="stage-list"
@@ -102,7 +116,10 @@
             {% endif %}
             <td class="mono hide-sm" data-label="#" style="color:var(--mute)">{{ forloop.counter }}</td>
             <td class="stack-title" style="color:var(--ink);font-weight:500">
-              {% if stage.league_app == "rescue" %}
+              {% if public_view %}
+                {# The public view lists stages only: their pages are not public (user decision 2026-11-19). #}
+                {{ stage.name }}
+              {% elif stage.league_app == "rescue" %}
                 <a href="{% url 'rescue:stage' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ stage.name }}</a>
               {% elif "schedule.view" in caps %}
                 <a href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ stage.name }}</a>
@@ -110,9 +127,11 @@
                 <a href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ stage.name }}</a>
               {% endif %}
             </td>
+            {% if not public_view %}
             <td data-label="Type">
               <span class="pill mute">{% if stage.stage_type == "single_elim" %}Knockout{% if stage.soccer_config.knockout_format != "bracket" %} · {{ stage.soccer_config.get_knockout_format_display }}{% endif %}{% else %}{{ stage.get_stage_type_display|default:stage.stage_type }}{% endif %}</span>
             </td>
+            {% endif %}
             <td data-label="Status" style="white-space:nowrap">
               {# Derived from fixture_summary: stage.status is never advanced by any view. #}
               {% if not stage.fixture_summary %}
@@ -129,6 +148,7 @@
                 <span class="pill mute" title="Every match in this stage was cancelled">No results</span>
               {% endif %}
             </td>
+            {% if not public_view %}
             <td data-label="Fixtures">
               {% if stage.fixture_summary %}
                 {% with summary=stage.fixture_summary %}
@@ -224,6 +244,7 @@
               </details>
               {% endif %}
             </td>
+            {% endif %}
           </tr>
         {% endfor %}
       </tbody>
@@ -334,37 +355,7 @@
   </div>
 {% endif %}
 
-{% if featured_stage and featured_ranking %}
-  <div class="panel">
-    <div class="panel-head">
-      <div class="panel-title">
-        {% if featured_ranking.complete and final_visible %}Final ranking{% else %}Ranking so far{% endif %} <span class="muted">· {{ featured_stage.name }}</span>
-      </div>
-      <span class="d-inline-flex gap-2 align-items-center">
-        {% include "soccer/standings/_publish_final.html" %}
-        <a class="btn btn-sm"
-           href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=featured_stage.pk %}">
-          Full ranking
-        </a>
-      </span>
-    </div>
-    {% include "soccer/standings/_ranking_table.html" with ranking=featured_ranking only %}
-  </div>
-{% elif featured_stage and featured_stage.stage_type != "single_elim" %}
-  <div class="panel">
-    <div class="panel-head">
-      <div class="panel-title">
-        Standings <span class="muted">· {{ featured_stage.name }}</span>
-      </div>
-      <a class="btn btn-sm"
-         href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=featured_stage.pk %}">
-        Full standings
-      </a>
-    </div>
-    {% include "soccer/standings/_table.html" with rows=featured_standings_rows cut=None tie_phrase=tie_phrase %}
-    {% include "soccer/standings/_cap_note.html" %}
-  </div>
-{% endif %}
+{% if not public_view %}{% include "league/_standings_panel.html" %}{% endif %}
 {% endblock %}
 
 {% block page_actions %}

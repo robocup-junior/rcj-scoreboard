@@ -162,7 +162,7 @@ def test_rescue_fields_become_locations_before_places_map_to_them():
         back.get_model("auditlog", "LogEntry")
         .objects.filter(
             object_pk=str(tournament.pk),
-            additional_data__migration="rescue.0019_rescue_fields_become_locations",
+            additional_data__migration="rescue.0020_rescue_fields_become_locations",
         )
         .latest("pk")
     )

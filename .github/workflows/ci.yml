@@ -101,6 +101,8 @@ jobs:
           || github.event.pull_request.head.repo.full_name != github.repository)
     runs-on: [self-hosted, linux, x64, portainer, docker]
     strategy:
+      # One red shard must not hide the others' failures.
+      fail-fast: false
       matrix:
         shard: [1, 2, 3]
     steps:

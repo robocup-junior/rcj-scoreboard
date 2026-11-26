@@ -132,7 +132,7 @@ def test_join_settings_access(client_for, tournament):
         _url("join_settings", tournament),
         method="post",
         anon=404,
-        viewer=403,
+        viewer=404,
         scorer=403,
         host=302,
     )
@@ -227,7 +227,7 @@ def test_a_series_that_does_not_fit_shows_the_problem_and_saves_nothing(host_cli
 
 def test_stage_series_access(client_for, tournament):
     assert_access(
-        client_for, _url("stage_series", tournament), anon=404, viewer=403, scorer=403, host=200
+        client_for, _url("stage_series", tournament), anon=404, viewer=404, scorer=403, host=200
     )
 
 

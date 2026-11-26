@@ -171,13 +171,14 @@ def test_detail_for_host_shows_notes_and_points_hours_to_the_referee_calendar(
     assert b'name="next"' not in response.content.split(b"</header>", 1)[1]
 
 
-def test_detail_for_anon_hides_notes_and_shows_eligibility(client, tour, referee):
+def test_detail_for_a_linked_low_role_hides_notes_and_shows_eligibility(client_for, tour, referee):
     RefereeLeagueEligibilityFactory(
         referee=referee, league=LeagueFactory(tournament=tour, abbrev="IR")
     )
     referee.notes = "SECRET-internal-note"
     referee.save()
-    response = client.get(_url("referee_detail", tour, pk=referee.pk))
+    # Not a public page (core.mixins.PUBLIC_PAGES): a linked referee is the lowest caller.
+    response = client_for("referee").get(_url("referee_detail", tour, pk=referee.pk))
     assert response.status_code == 200
     assert b"<code>IR</code>" in response.content
     assert b"SECRET-internal-note" not in response.content
@@ -209,7 +210,8 @@ def rated(tour):
     )
 
 
-@pytest.mark.parametrize("who, sees", [("anon", False), ("viewer", False), ("host", True)])
+# The referee pages are for linked people only (core.mixins.PUBLIC_PAGES): a referee is the low role.
+@pytest.mark.parametrize("who, sees", [("referee", False), ("host", True)])
 def test_experience_is_staff_only_on_list_and_detail(client_for, tour, rated, who, sees):
     client = client_for(who)
     listing = client.get(_url("referee_list", tour))
@@ -225,7 +227,7 @@ def test_experience_is_staff_only_on_list_and_detail(client_for, tour, rated, wh
 def test_list_order_does_not_reveal_experience_to_non_managers(client_for, tour):
     RefereeFactory(tournament=tour, experience_level="4.0", last_name="Zzz")
     RefereeFactory(tournament=tour, experience_level=None, last_name="Aaa")
-    html = client_for("anon").get(_url("referee_list", tour)).content
+    html = client_for("referee").get(_url("referee_list", tour)).content
     assert html.index(b"Aaa") < html.index(b"Zzz")
 
 
@@ -252,9 +254,7 @@ def test_delete_refused_while_assigned_to_a_match(host_client, tour, referee, as
     assert b"cannot be deleted" in response.content.lower()
 
 
-@pytest.mark.parametrize(
-    "role, sees", [("anon", False), ("viewer", False), ("scorer", False), ("host", True)]
-)
+@pytest.mark.parametrize("role, sees", [("referee", False), ("scorer", False), ("host", True)])
 def test_availability_is_hidden_from_the_public(client_for, tour, referee, window, role, sees):
     client = client_for(role)
     detail = client.get(_url("referee_detail", tour, pk=referee.pk)).content.decode()
@@ -327,7 +327,7 @@ def test_the_one_page_saves_on_post(host_client, tour, referee):
     assert referee.first_name == "Renamed"
 
 
-@pytest.mark.parametrize("who", ["anon", "viewer", "scorer"])
+@pytest.mark.parametrize("who", ["referee", "scorer"])
 def test_without_the_capability_the_page_is_read_only(client_for, tour, referee, who):
     client = client_for(who)
     page = client.get(_url("referee_detail", tour, pk=referee.pk)).content.decode()

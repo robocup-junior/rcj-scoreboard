@@ -27,7 +27,14 @@ from core.models import (
 from core.nav_sections import SHARED_NAMESPACES, SHARED_VIEWS, resolve_section
 from core.roles import Cap
 from core.saved_filters import preferences
-from core.scopes import is_linked_referee, staff_snapshot, tournaments_visible_to
+from core.scopes import (
+    has_link_beyond_roles,
+    is_below_committee,
+    is_linked_referee,
+    staff_snapshot,
+    tournaments_visible_to,
+    user_is_committee_anywhere,
+)
 from core.sports import STAGES_PREFETCH, page_sport, sport_tree
 from inspection.nav import sports_holding
 
@@ -53,6 +60,10 @@ _EMPTY_NAV = {
     # A staff seat here (admin, host, a role grant or a reviewer row): only they see the admin
     # sidebar (VA-01). Applicants, team contacts and the public see their own pages only.
     "nav_is_staff": False,
+    # Below the committee here: the sidebar shows the Dashboard and the own-role entries only.
+    "nav_low_role": False,
+    # Home without the sidebar, for people below the committee everywhere.
+    "nav_hide_sidebar": False,
     # Volunteer requests waiting for a decision, for the Volunteer Accounts entry (VA-02).
     "nav_request_count": 0,
     "nav_draft_count": 0,
@@ -184,6 +195,15 @@ def _tournament_context(user, slug, is_region_admin, request, match):
     )
     for league in leagues:
         league.nav_caps = snapshot.caps(league)
+    # The public in a league (``PublicOrMemberMixin.public_in_league``); the link lookup runs
+    # once, and only when some league is of a sport the caller holds no role in.
+    beyond_roles = None
+    for league in leagues:
+        league.nav_public = False
+        if not snapshot.has_role_in_sport(league.league_type):
+            if beyond_roles is None:
+                beyond_roles = has_link_beyond_roles(user, leagues[0].tournament_id)
+            league.nav_public = not beyond_roles
 
     # Rows are deleted when emptied, but check the value so a stray empty row never badges.
     filtered_lists = {key for key, value in preferences(request, slug).items() if value}
@@ -214,6 +234,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
         "nav_caps": snapshot.caps(),
         "nav_is_host": snapshot.everything,
         "nav_is_staff": snapshot.has_role,
+        "nav_low_role": is_below_committee(snapshot),
         "nav_request_count": (
             VolunteerRequest.objects.filter(
                 tournament__slug=slug, status=VolunteerRequest.Status.PENDING
@@ -257,6 +278,8 @@ def nav(request):
     if user is not None and user.is_authenticated:
         is_region_admin = RegionAdmin.objects.filter(user=user).exists()
         ctx.update(_account_context(user, is_region_admin))
+        if getattr(match, "view_name", None) == "core:home":
+            ctx["nav_hide_sidebar"] = not user_is_committee_anywhere(user)
     if staff_shell and user is not None and user.is_authenticated:
         tournament_ctx, league, section = _tournament_context(
             user, slug, is_region_admin, request, match
@@ -271,7 +294,9 @@ def nav(request):
     if section is not None:
         ctx["nav_section_key"] = section.key
     if staff_shell:
-        ctx["nav_crumbs"] = crumbs.trail(match, section, request.path, league)
+        ctx["nav_crumbs"] = crumbs.trail(
+            match, section, request.path, league, user, staff=ctx["nav_is_staff"]
+        )
         ctx["nav_show_results_desk"] = (
             Cap.RESULTS_ENTER in ctx["nav_soccer_caps"]
             and page_sport(league, ctx["nav_section_key"]) != League.Type.RESCUE

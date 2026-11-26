@@ -208,8 +208,9 @@ def test_a_scorer_sees_the_page_without_generate(client_for, public_tournament, 
     assert reverse("tournament:stage_generate_fixtures_confirm", kwargs=_kw(rr)) not in body
 
 
-def test_the_public_keeps_the_plain_page(client_for, public_tournament, rr):
-    body = client_for("anon").get(page_url(rr)).content.decode()
+def test_a_low_role_keeps_the_plain_page(client_for, public_tournament, rr):
+    # The public gets a 404 here (core.mixins.PUBLIC_PAGES); a linked referee is the low role.
+    body = client_for("referee").get(page_url(rr)).content.decode()
     assert 'id="fx-app"' not in body and "Team A" in body
 
 

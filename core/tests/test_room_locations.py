@@ -130,7 +130,7 @@ class TestMigrationPlacesToRooms:
         nowhere = event("D", "")
 
         # The rescue app stays at its latest migration: its run model must match the table.
-        new_apps = _migrate([*AFTER, ("rescue", "0021_run_version")])
+        new_apps = _migrate([*AFTER, ("rescue", "0022_run_version")])
 
         Field_ = new_apps.get_model("core", "Field")
         TeamEvent_ = new_apps.get_model("core", "TeamEvent")

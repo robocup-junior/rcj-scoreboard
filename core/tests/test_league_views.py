@@ -4,6 +4,9 @@ import datetime
 import re
 
 import pytest
+from django.db import connection
+from django.test import Client
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -63,21 +66,24 @@ def _create_url(tournament):
 # --- list ------------------------------------------------------------------
 
 
-def test_list_of_a_private_tournament_needs_login(client_for, league):
-    assert_access(client_for, _list_url(league.tournament), anon=404, viewer=200, scorer=200)
+def test_list_of_a_private_tournament_is_hidden_from_strangers(client_for, league):
+    assert_access(client_for, _list_url(league.tournament), anon=404, viewer=404, scorer=200)
 
 
-@pytest.mark.parametrize(("role", "chrome"), [("anon", False), ("scorer", False), ("host", True)])
+# The league list is for linked people only (core.mixins.PUBLIC_PAGES): a referee is the low role.
+@pytest.mark.parametrize(
+    ("role", "chrome"), [("referee", False), ("scorer", False), ("host", True)]
+)
 def test_list_shows_leagues_and_host_chrome(client_for, public_tournament, league, role, chrome):
     body = client_for(role).get(_list_url(public_tournament)).content
     assert b"Infrared" in body
     assert (b"New league" in body) is chrome
 
 
-def test_list_orders_leagues_by_order_field(client, public_tournament):
+def test_list_orders_leagues_by_order_field(host_client, public_tournament):
     for abbrev, name, order in [("Z", "Zed", 3), ("A", "Alpha", 1), ("M", "Mid", 2)]:
         LeagueFactory(tournament=public_tournament, abbrev=abbrev, name=name, order=order)
-    body = client.get(_list_url(public_tournament)).content.decode()
+    body = host_client.get(_list_url(public_tournament)).content.decode()
     assert body.index("Alpha") < body.index("Mid") < body.index("Zed")
 
 
@@ -246,10 +252,10 @@ def test_detail_lowercase_abbrev_resolves(client, public_tournament, league):
     assert b"Infrared" in response.content
 
 
-def test_detail_lists_stages_in_order_with_links(client, public_tournament, league):
+def test_detail_lists_stages_in_order_with_links(host_client, public_tournament, league):
     groups = StageFactory(league=league, name="Groups", order=1)
     StageFactory(league=league, name="Finals", order=2)
-    body = client.get(_league_url("league_detail", league)).content.decode()
+    body = host_client.get(_league_url("league_detail", league)).content.decode()
     assert body.index("Groups") < body.index("Finals")
     assert ">Fixtures</a>" in body
     assert "Teams &amp; fixtures" not in body
@@ -258,12 +264,11 @@ def test_detail_lists_stages_in_order_with_links(client, public_tournament, leag
         kwargs={"slug": public_tournament.slug, "abbrev": "IR", "pk": groups.pk},
     )
     assert entries_url in body
-    assert _league_url("team_list", league) in body
 
 
 @pytest.mark.parametrize("with_fixtures", [False, True])
 def test_detail_teams_and_fixtures_link_becomes_all_matches_once_fixtures_exist(
-    client, fixture_league, with_fixtures
+    host_client, fixture_league, with_fixtures
 ):
     stage = StageFactory(league=fixture_league, stage_type=STAGE_TYPE_ROUND_ROBIN)
     SoccerStageConfigFactory(stage=stage, rr_legs=1)
@@ -271,19 +276,18 @@ def test_detail_teams_and_fixtures_link_becomes_all_matches_once_fixtures_exist(
         for _ in range(2):
             StageEntryFactory(stage=stage)
         generate_round_robin(stage)
-    body = client.get(_league_url("league_detail", fixture_league)).content.decode()
     entries_url = reverse(
         "tournament:entry_list",
         kwargs={"slug": fixture_league.tournament.slug, "abbrev": "IR", "pk": stage.pk},
     )
-    assert body.count(entries_url) == 1
-    if with_fixtures:
-        # W-31: visitors get a labelled link in the row, not one hidden under "More".
-        assert "All matches" in body
-        assert "<summary>More</summary>" not in body
-    else:
-        # The link is a top-level row action, and visitors get no empty "More" menu.
-        assert "<summary>More</summary>" not in body
+    # The public card lists the stage's name and status only (user decision 2026-11-19).
+    public = Client().get(_league_url("league_detail", fixture_league)).content.decode()
+    assert entries_url not in public
+    assert "<summary>More</summary>" not in public
+    # W-31: the fixtures link is a labelled top-level row action, not one hidden under "More".
+    body = host_client.get(_league_url("league_detail", fixture_league)).content.decode()
+    label = "All matches" if with_fixtures else "Fixtures"
+    assert f'href="{entries_url}">{label}</a>' in body
 
 
 def test_detail_rescue_stage_has_no_empty_more_menu(host_client, tournament):
@@ -470,33 +474,37 @@ def _stage_with_fixtures(league, stage_type, teams, **config):
         (STAGE_TYPE_ROUND_ROBIN, 5, {"rr_legs": 1}, 10, 5),
     ],
 )
-def test_fixture_summary_counts(client, fixture_league, stage_type, teams, config, matches, rounds):
+def test_fixture_summary_counts(
+    host_client, fixture_league, stage_type, teams, config, matches, rounds
+):
     _stage_with_fixtures(fixture_league, stage_type, teams, **config)
-    body = client.get(_league_url("league_detail", fixture_league)).content.decode()
+    body = host_client.get(_league_url("league_detail", fixture_league)).content.decode()
     assert f"{matches} matches" in body
     assert re.search(rf"\b{rounds} rounds?\b", body)
 
 
-def test_single_elim_round_count_folds_the_third_place_match_into_the_final(client, fixture_league):
+def test_single_elim_round_count_folds_the_third_place_match_into_the_final(
+    host_client, fixture_league
+):
     stage = _stage_with_fixtures(
         fixture_league, STAGE_TYPE_SINGLE_ELIM, 4, se_bracket_size=4, third_place_match=True
     )
     assert stage.matches.filter(code__endswith=":3RD").exists()
-    body = client.get(_league_url("league_detail", fixture_league)).content.decode()
+    body = host_client.get(_league_url("league_detail", fixture_league)).content.decode()
     # SF1, SF2, F and 3RD: two rounds, not three.
     assert "4 matches · 2 rounds" in body
 
 
-def test_swiss_fixture_summary_counts_every_planned_round(client, fixture_league):
+def test_swiss_fixture_summary_counts_every_planned_round(host_client, fixture_league):
     _stage_with_fixtures(fixture_league, STAGE_TYPE_SWISS, 4, swiss_rounds=3)
-    body = client.get(_league_url("league_detail", fixture_league)).content.decode()
+    body = host_client.get(_league_url("league_detail", fixture_league)).content.decode()
     assert "2 of 6 matches · round 1 of 3" in body
     assert "● 0/6 done" in body
 
 
-def test_swiss_planned_matches_leave_out_byes(client, fixture_league):
+def test_swiss_planned_matches_leave_out_byes(host_client, fixture_league):
     _stage_with_fixtures(fixture_league, STAGE_TYPE_SWISS, 5, swiss_rounds=3)
-    body = client.get(_league_url("league_detail", fixture_league)).content.decode()
+    body = host_client.get(_league_url("league_detail", fixture_league)).content.decode()
     assert "2 of 6 matches · round 1 of 3" in body
 
 
@@ -507,25 +515,34 @@ def test_fixture_summary_absent_without_matches(client, public_tournament, stage
     assert not re.search(r"\d+ rounds?", body)
 
 
-def test_rr_round_count_ignores_later_config_edits(client, fixture_league):
+def test_rr_round_count_ignores_later_config_edits(host_client, fixture_league):
     stage = _stage_with_fixtures(fixture_league, STAGE_TYPE_ROUND_ROBIN, 4, rr_legs=1)
     with unlogged_writes("test data: a config edit after generation"):
         SoccerStageConfig.objects.filter(stage=stage).update(rr_legs=2)
-    body = client.get(_league_url("league_detail", fixture_league)).content
+    body = host_client.get(_league_url("league_detail", fixture_league)).content
     assert b"6 matches" in body
     assert b"3 rounds" in body
     assert b"6 rounds" not in body
 
 
-def test_detail_query_count_does_not_grow_per_stage(
-    client, fixture_league, django_assert_max_num_queries
-):
-    for _ in range(3):
+def test_detail_query_count_does_not_grow_per_stage(host_client, fixture_league):
+    # The fixture summary sits on the full card: a host's (the public card has no Fixtures).
+    url = _league_url("league_detail", fixture_league)
+
+    def add_stages():
         _stage_with_fixtures(fixture_league, STAGE_TYPE_ROUND_ROBIN, 4, rr_legs=1)
         _stage_with_fixtures(fixture_league, STAGE_TYPE_SINGLE_ELIM, 4, se_bracket_size=4)
         _stage_with_fixtures(fixture_league, STAGE_TYPE_SWISS, 4, swiss_rounds=3)
-    with django_assert_max_num_queries(30):
-        response = client.get(_league_url("league_detail", fixture_league))
+
+    add_stages()
+    host_client.get(url)  # warm the per-session caches
+    with CaptureQueriesContext(connection) as three:
+        host_client.get(url)
+    add_stages()
+    add_stages()
+    with CaptureQueriesContext(connection) as nine:
+        response = host_client.get(url)
+    assert len(nine) == len(three), (len(three), len(nine))
     for phrase in (b"6 matches", b"3 matches", b"2 of 6 matches"):
         assert phrase in response.content
 
@@ -783,11 +800,8 @@ def test_next_swiss_round_is_hidden_from_non_hosts(client_for, swiss_after_round
     assert _next_round_link(stage) not in response.content.decode()
 
 
-@pytest.mark.parametrize(
-    ("role", "url_name"),
-    [("host", "soccer:stage_progress"), ("anon", "soccer:stage_standings")],
-)
-def test_stage_name_links_to_the_stage(client_for, public_tournament, stage, role, url_name):
+def test_stage_name_links_to_the_stage(client_for, public_tournament, stage):
+    role, url_name = "host", "soccer:stage_progress"
     url = reverse(
         url_name,
         kwargs={"slug": public_tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
@@ -820,7 +834,7 @@ def test_featured_knockout_without_results_has_no_ranking_panel(host_client, fix
     ],
 )
 def test_detail_type_pill_names_a_non_bracket_knockout(
-    client, fixture_league, knockout_format, size, teams, pill
+    host_client, fixture_league, knockout_format, size, teams, pill
 ):
     _stage_with_fixtures(
         fixture_league,
@@ -830,7 +844,7 @@ def test_detail_type_pill_names_a_non_bracket_knockout(
         knockout_format=knockout_format,
         third_place_match=size == 4,
     )
-    body = client.get(_league_url("league_detail", fixture_league)).content.decode()
+    body = host_client.get(_league_url("league_detail", fixture_league)).content.decode()
     assert (pill in body) if pill else ("Knockout ·" not in body)
 
 

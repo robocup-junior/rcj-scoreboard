@@ -92,10 +92,13 @@ def test_host_only_endpoints(client_for, public_tournament, entry, name, method,
 
 
 def test_list_visibility(client_for, entry):
-    assert_access(client_for, _url("entry_list", entry.stage), anon=404, viewer=200, scorer=200)
+    assert_access(client_for, _url("entry_list", entry.stage), anon=404, viewer=404, scorer=200)
 
 
-@pytest.mark.parametrize(("role", "chrome"), [("anon", False), ("scorer", False), ("host", True)])
+# Not a public page (core.mixins.PUBLIC_PAGES): a linked referee is the low role.
+@pytest.mark.parametrize(
+    ("role", "chrome"), [("referee", False), ("scorer", False), ("host", True)]
+)
 def test_list_shows_entries_and_host_chrome(client_for, public_tournament, entry, role, chrome):
     body = client_for(role).get(_url("entry_list", entry.stage)).content
     assert b"Entered" in body
@@ -132,8 +135,8 @@ def test_stage_actions_are_offered_only_on_soccer_stages(client, tournament, app
             assert _url("stage_generate_fixtures_confirm", stage) not in body
 
 
-def test_list_empty_state_uses_team_wording(client, public_tournament, stage):
-    body = client.get(_url("entry_list", stage)).content
+def test_list_empty_state_uses_team_wording(client_for, public_tournament, stage):
+    body = client_for("referee").get(_url("entry_list", stage)).content
     assert b"Fixtures \xe2\x80\x94 " in body
     assert b"Teams &amp; fixtures" not in body
     assert b"No teams yet." in body
@@ -683,7 +686,7 @@ def test_list_fixtures_hide_host_links_from_the_public(client_for, swiss_stage, 
         Match.objects.filter(stage=swiss_stage).values_list("pk", flat=True),
         "publish",
     )
-    body = client_for("anon").get(_url("entry_list", swiss_stage)).content.decode()
+    body = client_for("referee").get(_url("entry_list", swiss_stage)).content.decode()
     assert "Fixtures · 2 matches" in body
     assert "Not scheduled yet" in body
     assert _url("stage_autoplace_confirm", swiss_stage) not in body
@@ -704,12 +707,12 @@ def test_list_fixtures_leak_no_internal_match_to_the_public(
         second.save()
     publishing.set_visibility(public_tournament, [first.pk], "publish")
     kept_name = second.home_team.name
-    for client in (client_for("anon"), client_for("viewer")):
-        body = client.get(_url("entry_list", swiss_stage)).content.decode()
-        assert "Fixtures · 1 match" in body
-        assert second.code not in body.split('id="fixtures"')[1]
-        assert "SECRET1" not in body
-        assert "Opponent to be decided" in body
+    # The public gets a 404 here (core.mixins.PUBLIC_PAGES); a linked referee sees its panel.
+    body = client_for("referee").get(_url("entry_list", swiss_stage)).content.decode()
+    assert "Fixtures · 1 match" in body
+    assert second.code not in body.split('id="fixtures"')[1]
+    assert "SECRET1" not in body
+    assert "Opponent to be decided" in body
     # The host still sees both, with the working values.
     host = client_for("host").get(_url("entry_list", swiss_stage)).content.decode()
     assert second.code in host and kept_name in host

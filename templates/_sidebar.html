@@ -14,11 +14,9 @@
 {% if tournament %}
   <div class="side-sep"></div>
   <div class="side-section">{{ tournament.name }}</div>
-  {% if nav_is_staff %}
   <a class="side-item{% if nav_section_key == 'dashboard' %} active{% endif %}" href="{% url 'tournament:dashboard' slug=tournament.slug %}">
     <span class="icon">◈</span><span>Dashboard</span>
   </a>
-  {% endif %}
   {% if "tournament.settings" in nav_caps and not tournament.is_archived %}
     {% wizard_pending tournament as wizard_open %}
     <form method="post" action="{% url 'tournament:setup_move' slug=tournament.slug %}" class="side-form">
@@ -34,7 +32,7 @@
       <span class="icon">▤</span><span>Calendar</span>
     </a>
   {% endif %}
-  {% if nav_is_staff %}
+  {% if nav_is_staff and not nav_low_role %}
   {# A page inside a league is marked in the tree below instead (nav_in_sport_tree). #}
   <a class="side-item{% if nav_section_key == 'leagues' and not nav_in_sport_tree %} active{% endif %}" href="{% url 'tournament:league_list' slug=tournament.slug %}">
     <span class="icon">◎</span><span>Leagues</span><span class="count">{{ nav_tournament_leagues|length }}</span>
@@ -104,8 +102,18 @@
       <span class="icon">▢</span><span>My inspections</span>
     </a>
   {% endif %}
+  {% if nav_low_role and "results.enter" in nav_soccer_caps %}
+    <a class="side-item{% if view_name == 'soccer:results_entry' %} active{% endif %}" href="{% url 'soccer:results_entry' slug=tournament.slug %}">
+      <span class="icon">✎</span><span>Enter results</span>
+    </a>
+  {% endif %}
+  {% if nav_low_role and "inspection.record" in nav_soccer_caps %}
+    <a class="side-item{% if nav_section_key == 'modules' %} active{% endif %}" href="{% url 'soccer:modules' slug=tournament.slug %}">
+      <span class="icon">📡</span><span>Modules</span>
+    </a>
+  {% endif %}
 
-  {% if nav_sports and nav_is_staff %}
+  {% if nav_sports and nav_is_staff and not nav_low_role %}
     <div class="side-sep"></div>
     <div class="side-section">Leagues</div>
     {# One group per sport: its overview, its shared tools, then its leagues and their stages. #}

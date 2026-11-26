@@ -18,7 +18,7 @@ from core.archive_views import TournamentLockedPostMixin
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.team import TeamContactFormSet, TeamForm
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
-from core.models import League, ReminderRule, Team
+from core.models import League, ReminderRule, Team, TeamFollow
 from core.notifications.audience import follows_on
 from core.regions import REGIONS
 from core.roles import Cap
@@ -526,9 +526,20 @@ class TeamScheduleView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         team = get_object_or_404(Team, pk=self.kwargs["team_pk"], league=self.league)
+        follow_enabled = not self.tournament.is_archived and follows_on(self.tournament)
+        user = self.request.user
+        following = (
+            follow_enabled
+            and user.is_authenticated
+            and bool(user.email)
+            and any(
+                f.active for f in TeamFollow.objects.filter(team=team, email__iexact=user.email)
+            )
+        )
         ctx.update(
             team=team,
             schedule=team_schedule(team, public=True),
-            follow_enabled=not self.tournament.is_archived and follows_on(self.tournament),
+            follow_enabled=follow_enabled,
+            following=following,
         )
         return ctx

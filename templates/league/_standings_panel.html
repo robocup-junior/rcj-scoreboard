@@ -1,0 +1,48 @@
+{# The league page's standings panel. Staff link the stage's own table from the head; the public view (public_view) links the league's full standings there. #}
+{% if featured_stage and featured_ranking %}
+  <div class="panel" id="league-standings">
+    <div class="panel-head">
+      <div class="panel-title">
+        {% if final_ready and final_visible %}Final ranking{% else %}Ranking so far{% endif %} <span class="muted">· {{ featured_stage.name }}</span>
+      </div>
+      <span class="d-inline-flex gap-2 align-items-center">
+        {% include "soccer/standings/_publish_final.html" %}
+        {% if public_view %}
+          <a class="btn btn-sm" href="{% url 'soccer:league_standings' slug=tournament.slug abbrev=league.abbrev %}">Full standings</a>
+        {% else %}
+          <a class="btn btn-sm"
+             href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=featured_stage.pk %}">
+            Full ranking
+          </a>
+        {% endif %}
+      </span>
+    </div>
+    {% include "soccer/standings/_ranking_table.html" with ranking=featured_ranking only %}
+  </div>
+{% elif featured_stage and featured_stage.stage_type != "single_elim" %}
+  <div class="panel" id="league-standings">
+    <div class="panel-head">
+      <div class="panel-title">
+        {% if final_ranking_shown %}Final ranking{% else %}Standings{% endif %} <span class="muted">· {{ featured_stage.name }}</span>
+      </div>
+      {% if public_view %}
+        <a class="btn btn-sm" href="{% url 'soccer:league_standings' slug=tournament.slug abbrev=league.abbrev %}">Full standings</a>
+      {% else %}
+        <a class="btn btn-sm"
+           href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=featured_stage.pk %}">
+          Full standings
+        </a>
+      {% endif %}
+    </div>
+    {% include "soccer/standings/_table.html" with rows=featured_standings_rows cut=None tie_phrase=tie_phrase %}
+    {% include "soccer/standings/_cap_note.html" %}
+  </div>
+{% elif rescue_published %}
+  <div class="panel" id="league-standings">
+    <div class="panel-head">
+      <div class="panel-title">Standings</div>
+      <a class="btn btn-sm" href="{% url 'soccer:league_standings' slug=tournament.slug abbrev=league.abbrev %}">Full standings</a>
+    </div>
+    <p class="panel-empty">Published round scores and ranking are on the full standings page.</p>
+  </div>
+{% endif %}

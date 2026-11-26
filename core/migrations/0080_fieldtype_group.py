@@ -152,7 +152,7 @@ def backward(apps, schema_editor):
 class Migration(migrations.Migration):
     dependencies = [
         ("core", "0079_drop_classic_calendar_filters"),
-        ("rescue", "0021_run_version"),
+        ("rescue", "0022_run_version"),
         ("auditlog", "0017_add_actor_email"),
         ("contenttypes", "0002_remove_content_type_name"),
     ]

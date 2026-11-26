@@ -273,11 +273,9 @@ def _public_texts(w, kind, obj):
     if kind == "event":
         return [e.name for e in public_events(w["t"])]
     if kind == "standings":
+        # The public reads standings on the league's full standings page (no stage page).
         page = client.get(
-            reverse(
-                "soccer:stage_standings",
-                kwargs={"slug": slug, "abbrev": abbrev, "pk": w["stage"].pk},
-            )
+            reverse("soccer:league_standings", kwargs={"slug": slug, "abbrev": abbrev})
         )
         return ["Mine"] if page.status_code == 200 and "Mine" in page.content.decode() else []
     return None  # event blocks: no public page lists them

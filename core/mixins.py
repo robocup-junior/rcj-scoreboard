@@ -20,7 +20,9 @@ from core.models import League, RegionAdmin, Stage, Tournament
 from core.roles import ROLES, Cap
 from core.scopes import (
     StaffSnapshot,
+    has_link_beyond_roles,
     is_linked_referee,
+    is_linked_to,
     staff_snapshot,
     tournaments_visible_to,
 )
@@ -76,6 +78,12 @@ class TournamentScopedMixin:
             is_linked_referee(user, self.tournament.slug)
             or self.tournament.volunteers.filter(user=user).exists()
         )
+
+    @cached_property
+    def public_caller(self) -> bool:
+        """No role or link here (``core.scopes.is_linked_to``): the caller is the public, who
+        opens only ``PUBLIC_PAGES``."""
+        return not is_linked_to(self.request.user, self.tournament.slug)
 
     def url_kwargs(self) -> dict:
         return {"slug": self.tournament.slug}
@@ -198,8 +206,27 @@ def refusing_late_archive(request, dispatch, *args, **kwargs):
         return archived_response(request, exc.tournament)
 
 
+# The tournament pages the public opens (visitors, and accounts with no role or link there):
+# URL names of ``PublicOrMemberMixin`` views. Every other such page is for linked people only.
+PUBLIC_PAGES = frozenset(
+    {
+        "tournament:dashboard",
+        "tournament:league_detail",
+        "tournament:team_schedule",  # Find your team
+        "tournament:team_follow",  # the team schedule's Follow form
+        "soccer:landing",
+        "rescue:landing",
+        "soccer:schedule",
+        "soccer:league_standings",
+        "soccer:next_matches",
+        "soccer:league_next_matches",
+    }
+)
+
+
 class PublicOrMemberMixin(TournamentScopedMixin):
-    """Anyone who can see the tournament.
+    """Anyone linked to the tournament (``core.scopes.is_linked_to``); the public too on the
+    pages of ``PUBLIC_PAGES``. Any other page answers the public with a 404.
 
     A view that also handles an unsafe method gates it by overriding
     ``check_write_permission`` (raise ``PermissionDenied``/``Http404``). It runs before the
@@ -207,11 +234,25 @@ class PublicOrMemberMixin(TournamentScopedMixin):
     normal 403/404 and only an authorised writer gets the 423.
     """
 
+    @cached_property
+    def public_in_league(self) -> bool:
+        """On a league page: a person whose only rights are in another sport's staff roles
+        (a rescue committee member on a soccer league) is the public there, as on the league
+        page. Referees, volunteers and team contacts stay linked."""
+        if not isinstance(self, LeagueScopedMixin):
+            return False
+        return not self.staff.has_role_in_sport(self.league.league_type) and not (
+            has_link_beyond_roles(self.request.user, self.tournament.pk)
+        )
+
     def check_write_permission(self) -> None:
         """Hook: refuse an unsafe method for a caller who may only read. Default: allow."""
 
     def dispatch(self, request, *args, **kwargs):
         self.ensure_visible(request)
+        page = getattr(request.resolver_match, "view_name", None)
+        if page not in PUBLIC_PAGES and (self.public_caller or self.public_in_league):
+            raise Http404
         method = request.method.lower()
         if (
             request.method not in _SAFE_METHODS

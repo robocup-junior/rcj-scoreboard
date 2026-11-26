@@ -7,7 +7,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("rescue", "0019_rescue_fields_become_locations"),
+        ("rescue", "0020_rescue_fields_become_locations"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

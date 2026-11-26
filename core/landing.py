@@ -1,5 +1,7 @@
 """Where a user lands after signing in with no page asked for."""
 
+from datetime import datetime
+
 from django.conf import settings
 from django.urls import reverse
 
@@ -53,3 +55,77 @@ def review_todo_lines(user) -> list[dict]:
             url = reverse("documents:my_reviews", kwargs={"slug": tournament.slug})
             lines.append({"tournament": tournament, "count": count, "changed": changed, "url": url})
     return lines
+
+
+PAST_SHOWN = 6
+
+
+def tournament_status(tournament, today) -> tuple[str, int]:
+    """``("live" | "upcoming" | "past", days until start)`` on the tournament's own calendar."""
+    if tournament.start_date <= today <= tournament.end_date:
+        return "live", 0
+    if tournament.start_date > today:
+        return "upcoming", (tournament.start_date - today).days
+    return "past", 0
+
+
+def _group(cards: list[dict]) -> dict:
+    """Live now, then Upcoming soonest first, then Past newest first; the first
+    ``PAST_SHOWN`` past cards stay in view, the rest go behind the disclosure."""
+    live = [c for c in cards if c["status"] == "live"]
+    upcoming = sorted((c for c in cards if c["status"] == "upcoming"), key=lambda c: c["days"])
+    past = sorted(
+        (c for c in cards if c["status"] == "past"),
+        key=lambda c: c["tournament"].end_date,
+        reverse=True,
+    )
+    return {
+        "shown": live + upcoming + past[:PAST_SHOWN],
+        "more_past": past[PAST_SHOWN:],
+        "count": len(cards),
+    }
+
+
+def tournament_cards(user) -> dict:
+    """The home page's card groups ``{"yours", "others"}``: each ``{"shown", "more_past",
+    "count"}`` of cards ``{"tournament", "status", "days", "sports", "teams", "roles"}``.
+
+    "Yours" holds the tournaments the caller is linked to, plus the private ones they see as
+    an admin; "others" the rest of the visible (public) ones.
+    """
+    from django.db.models import Count
+
+    from core.models import League, tournament_tz
+    from core.scopes import own_tournament_roles, tournaments_visible_to
+
+    roles = own_tournament_roles(user)
+    tournaments = list(
+        tournaments_visible_to(user).annotate(team_count=Count("leagues__teams", distinct=True))
+    )
+    sports: dict[int, dict[str, int]] = {}
+    for row in (
+        League.objects.filter(tournament__in=[t.pk for t in tournaments])
+        .values("tournament_id", "league_type")
+        .annotate(n=Count("pk"))
+    ):
+        sports.setdefault(row["tournament_id"], {})[row["league_type"]] = row["n"]
+    order = [value for value, _label in League.Type.ordered_choices()]
+    yours, others = [], []
+    for tournament in tournaments:
+        status, days = tournament_status(tournament, datetime.now(tournament_tz(tournament)).date())
+        counts = sports.get(tournament.pk, {})
+        card = {
+            "tournament": tournament,
+            "status": status,
+            "days": days,
+            "sports": [
+                {"key": key, "label": League.Type(key).label, "leagues": counts[key]}
+                for key in order
+                if key in counts
+            ],
+            "teams": tournament.team_count,
+            "roles": roles.get(tournament.pk, []),
+        }
+        mine = tournament.pk in roles or not tournament.is_public
+        (yours if mine else others).append(card)
+    return {"yours": _group(yours), "others": _group(others)}

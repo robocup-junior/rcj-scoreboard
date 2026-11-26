@@ -267,7 +267,7 @@ def test_only_a_host_saves_reminders(client_for, tournament):
         _url("notification_reminders", tournament),
         method="post",
         anon=404,
-        viewer=403,
+        viewer=404,
         scorer=403,
     )
 
