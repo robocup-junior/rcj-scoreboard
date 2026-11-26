@@ -78,6 +78,8 @@ UNLOGGED_LINKS = {
     "core.TeamEvent.staff_users": "through core.TeamEventUser, whose rows are audited",
     "core.User.groups": "Django groups are unused: access comes from memberships and grants",
     "core.User.user_permissions": "Django permissions are unused, as for groups",
+    "interviews.Interview.calendar_items": "which drafts Schedule made, to replace them; the "
+    "calendar items themselves are audited",
 }
 _APPS = {"core", "soccer", "rescue", "documents", "inspection", "interviews"}
 
