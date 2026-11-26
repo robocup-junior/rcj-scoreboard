@@ -260,8 +260,13 @@ def test_an_assigned_interviewer_who_lost_the_role_is_tagged(
     from tests.helpers import give_permission, permission_assignments
 
     team = TeamFactory(league=interview.league)
-    kept, lapsed = interviewer_user(tournament), interviewer_user(tournament)
-    for user in (kept, lapsed):
+    kept, lapsed, committee = (
+        interviewer_user(tournament),
+        interviewer_user(tournament),
+        UserFactory(),
+    )
+    give_permission(committee, tournament, "soccer.committee")  # may score, assigned by hand
+    for user in (kept, lapsed, committee):
         InterviewAssignment.objects.create(interview=interview, team=team, interviewer=user)
     permission_assignments(tournament, lapsed).delete()
 
