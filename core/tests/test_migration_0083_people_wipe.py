@@ -85,6 +85,13 @@ def test_old_people_rows_are_deleted_and_the_migration_goes_through(old_apps):
         auto_approve=True,
     )
     JoinLink.objects.create(
+        tournament=tournament,
+        label="Scorers",
+        code="scorer01",
+        role_keys=["soccer.scorekeeper"],
+        auto_approve=True,
+    )
+    JoinLink.objects.create(
         tournament=tournament, label="Open", code="open0001", role_keys=[], auto_approve=True
     )
 
@@ -118,6 +125,8 @@ def test_old_people_rows_are_deleted_and_the_migration_goes_through(old_apps):
         ("soccer.inspector", False),
     ]
     assert not links.get(label="Open").roles.exists()
+    # soccer.scorekeeper is gone, but the link enlisted referees and approved at once.
+    assert [r.is_referee for r in links.get(label="Scorers").roles.all()] == [True]
 
     if connection.vendor == "postgresql":
         # A saved audience naming an old volunteer id must not reach a new person.
