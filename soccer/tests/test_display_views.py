@@ -42,7 +42,8 @@ def test_private_tournament_leaks_nothing_to_anonymous(client, tournament, stage
     at(60, stage=stage, home_team=home, away_team=away)
     for url in (display_url(tournament), league_display_url(stage.league)):
         response = client.get(url)
-        assert response.status_code == 404
+        assert response.status_code == 302
+        assert response["Location"] == f"/accounts/login/?next={url}"
         assert b"Secret" not in response.content
         assert tournament.name.encode() not in response.content
 
@@ -56,7 +57,10 @@ def test_private_tournament_visible_to_members(host_client, scorer_client, tourn
 
 
 def test_unknown_tournament_or_foreign_league_404s(client, public_tournament):
-    assert client.get(reverse("soccer:next_matches", kwargs={"slug": "nope"})).status_code == 404
+    gone = reverse("soccer:next_matches", kwargs={"slug": "nope"})
+    response = client.get(gone)
+    assert response.status_code == 302
+    assert response["Location"] == f"/accounts/login/?next={gone}"
     other = LeagueFactory()
     foreign = reverse(
         "soccer:league_next_matches",

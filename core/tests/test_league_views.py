@@ -66,7 +66,7 @@ def _create_url(tournament):
 
 
 def test_list_of_a_private_tournament_is_hidden_from_strangers(client_for, league):
-    assert_access(client_for, _list_url(league.tournament), anon=404, viewer=404, scorer=200)
+    assert_access(client_for, _list_url(league.tournament), anon="login", viewer=404, scorer=200)
 
 
 # The league list is for linked people only (core.mixins.PUBLIC_PAGES): a referee is the low role.
@@ -240,7 +240,7 @@ def test_delete_rejects_http_delete(host_client, league):
 
 def test_detail_visibility(client_for, league):
     url = _league_url("league_detail", league)
-    assert_access(client_for, url, anon=404, scorer=200)
+    assert_access(client_for, url, anon="login", scorer=200)
     assert (
         client_for("referee").get(_league_url("league_detail", league, "NOPE")).status_code == 404
     )

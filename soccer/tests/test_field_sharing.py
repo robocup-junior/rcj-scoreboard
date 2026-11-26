@@ -226,7 +226,7 @@ def test_only_field_managers_may_share_a_field(client_for, tournament, league, v
         url,
         method="post",
         data=_data(table, league, vis),
-        anon=404,
+        anon="login",
         viewer=404,
         scorer=302,
     )

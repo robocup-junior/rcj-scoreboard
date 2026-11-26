@@ -1,4 +1,5 @@
-"""A private tournament shows only to the people linked to it; to anyone else it is a 404."""
+"""A private tournament shows only to the people linked to it; to anyone else signed in it is a
+404, and a signed-out caller is sent to sign in."""
 
 import pytest
 from django.urls import reverse
@@ -71,9 +72,11 @@ def _internal_urls(world):
     ]
 
 
-def test_anonymous_gets_not_found_everywhere(client, world):
+def test_anonymous_is_sent_to_sign_in_everywhere(client, world):
     for url in [*_read_urls(world), *_internal_urls(world)]:
-        assert client.get(url).status_code == 404, url
+        response = client.get(url)
+        assert response.status_code == 302, url
+        assert response["Location"] == f"/accounts/login/?next={url}", url
 
 
 def test_signed_in_account_without_a_link_gets_not_found_and_no_home_entry(

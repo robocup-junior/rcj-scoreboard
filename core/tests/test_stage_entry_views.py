@@ -92,7 +92,7 @@ def test_host_only_endpoints(client_for, public_tournament, entry, name, method,
 
 
 def test_list_visibility(client_for, entry):
-    assert_access(client_for, _url("entry_list", entry.stage), anon=404, viewer=404, scorer=200)
+    assert_access(client_for, _url("entry_list", entry.stage), anon="login", viewer=404, scorer=200)
 
 
 # Not a public page (core.mixins.PUBLIC_PAGES): a linked referee is the low role.
@@ -140,13 +140,15 @@ def test_list_empty_state_uses_team_wording(client_for, public_tournament, stage
     assert b"No teams yet." in body
 
 
-def test_stage_of_another_league_404s(client, public_tournament, league):
+def test_stage_of_another_league_signs_in_anonymous(client, public_tournament, league):
     foreign = StageFactory(league=LeagueFactory(tournament=public_tournament, abbrev="VIS"))
     url = reverse(
         "tournament:entry_list",
         kwargs={"slug": public_tournament.slug, "abbrev": league.abbrev, "pk": foreign.pk},
     )
-    assert client.get(url).status_code == 404
+    response = client.get(url)
+    assert response.status_code == 302
+    assert response["Location"].startswith("/accounts/login/?next=")
 
 
 @pytest.mark.parametrize(

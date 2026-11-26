@@ -246,7 +246,8 @@
       q.forEach((v, k) => url.searchParams.append(k, v));
       url.searchParams.set('next', location.pathname + '?' + q.toString());
       const r = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
-      // A sign-in redirect answers HTML: that is a failure too.
+      if (r.status === 401) { rcj.api.signIn(await r.json()); return null; }
+      // Any other HTML answer (a proxy's page) is a failure too.
       if (r.ok && (r.headers.get('Content-Type') || '').includes('json')) { fresh = await r.json(); ok = true; }
     } catch (e) { /* keep what we have */ }
     if (mine !== reloads) return null;
