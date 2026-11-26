@@ -13,7 +13,7 @@ from django.urls import reverse
 
 from core.models import League, Team
 from core.people import held_permissions
-from core.roles import Cap, interviewer_role
+from core.roles import INTERVIEWER_ROLE_KEYS, Cap
 from core.todo import PHASE_SETUP, TodoContext, TodoItem
 from interviews.models import Interview, InterviewAssignment, InterviewBlock
 
@@ -41,7 +41,7 @@ def load(ctx: TodoContext) -> dict[int, list[LeagueInterview]]:
     holders: dict[str, set[int]] = {}
     for role, user_id in held_permissions(
         person__tournament=ctx.tournament,
-        role__permission__in=[interviewer_role(sport) for sport in League.Type.values],
+        role__permission__in=INTERVIEWER_ROLE_KEYS,
     ).values_list("role__permission", "person__user_id"):
         holders.setdefault(role.split(".")[0], set()).add(user_id)
     team_leagues = dict(
