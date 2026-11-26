@@ -27,15 +27,16 @@ pytestmark = pytest.mark.django_db
         ("soccer:stage_progress", "leagues"),
         ("soccer:stage_standings", "leagues"),
         ("soccer:match_edit", "results"),
+        ("soccer:match_schedule", "soccer"),
         ("rescue:landing", "rescue"),
         ("rescue:people", "rescue"),
         ("soccer:landing", "soccer"),
         ("soccer:people", "soccer"),
         ("soccer:ranking_overall", "soccer"),
         ("rescue:ranking_overall", "rescue"),
-        ("tournament:field_detail", "fields"),
-        ("tournament:field_list_all", "fields"),
-        ("tournament:field_edit_all", "fields"),
+        ("tournament:locations", "fields"),
+        ("tournament:locations_add", "fields"),
+        ("tournament:field_types", "fields"),
         ("inspection:team", "inspection"),
         ("soccer:results_entry", "results"),
         ("tournament:team_event_edit", "calendar"),
@@ -45,7 +46,7 @@ pytestmark = pytest.mark.django_db
         ("tournament:my_matches", "my_matches"),
         # Look-alike prefixes: referee availability vs field availability.
         ("tournament:calendar_referees", "calendar"),
-        ("tournament:field_detail", "fields"),
+        ("tournament:field_type_delete", "fields"),
         # The People area: every page under /people/ is one section.
         ("tournament:role_delete", "people"),
         ("tournament:people_import", "people"),
@@ -155,7 +156,7 @@ def test_the_results_desk_button_stays_off_rescue_pages(host_client, tournament,
 
 @pytest.mark.parametrize(
     ("view_name", "label"),
-    [("tournament:mail_compose", "Messages"), ("rescue:fields", "Rescue")],
+    [("tournament:mail_compose", "Messages"), ("tournament:locations", "Fields &amp; rooms")],
 )
 def test_the_section_label_appears_once_in_the_crumbs(host_client, tournament, view_name, label):
     """The base template emits the section crumb; pages must not repeat it."""

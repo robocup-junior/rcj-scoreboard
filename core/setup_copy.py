@@ -38,7 +38,6 @@ from inspection.models import (
 )
 from rescue.league_provisioning import provision_rescue_league
 from rescue.models import (
-    RescueField,
     RescueLeagueConfig,
     RescuePublishing,
     RescueRankingConfig,
@@ -143,7 +142,7 @@ def _copy_field_types(source, target, report) -> None:
         FieldType.objects.update_or_create(
             tournament=target,
             code=row.code,
-            defaults={"name": row.name, "order": row.order},
+            defaults={"name": row.name, "group": row.group, "order": row.order},
         )
         report.add("field types")
 
@@ -227,13 +226,9 @@ def _copy_rescue(source, target, leagues, report) -> None:
                 score_display=publishing.score_display,
                 rerun_rule=publishing.rerun_rule,
             )
-    for model, what in ((RescueRound, "rescue rounds"), (RescueField, "rescue fields")):
-        for row in model.objects.filter(tournament=source):
-            values = {"name": row.name}
-            if model is RescueRound:
-                values["slot_minutes"] = row.slot_minutes
-            model.objects.create(tournament=target, **values)
-            report.add(what)
+    for row in RescueRound.objects.filter(tournament=source):
+        RescueRound.objects.create(tournament=target, name=row.name, slot_minutes=row.slot_minutes)
+        report.add("rescue rounds")
     _copy_ranking_settings(source, target, leagues)
 
 
@@ -275,7 +270,11 @@ def _copy_tables(source, target, leagues, shift, report) -> dict:
         copy = Field.objects.create(tournament=target, **values)
         tables[table.pk] = copy
         copy.leagues.set([leagues[lg.pk] for lg in table.leagues.all() if lg.pk in leagues])
-        report.add("tables")
+        report.add(
+            {Field.Group.RESCUE: "rescue fields", Field.Group.ROOM: "rooms"}.get(
+                table.group, "fields"
+            )
+        )
         for window in table.availability.all():
             date = shift(window.date)
             if date is None:
@@ -291,7 +290,7 @@ def _copy_tables(source, target, leagues, shift, report) -> dict:
             if date is not None:
                 FieldHoursDay.objects.get_or_create(field=copy, date=date)
     if dropped:
-        report.dropped.append(f"{dropped} table window(s) on days the new tournament does not have")
+        report.dropped.append(f"{dropped} field window(s) on days the new tournament does not have")
     return tables
 
 

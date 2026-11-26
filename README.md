@@ -18,8 +18,12 @@ referees, inspectors, reviewers) who run the event day-to-day:
 - **Fixture generation** — Round Robin (incl. 1–2-team groups with
   phantom byes), Swiss (round-at-a-time, hard no-rematch invariant),
   and Single Elimination (bye materialisation, optional third place).
-- **Scheduling** — field/referee availability, greedy auto-place with
-  conflict validation, schedule templates.
+- **Scheduling** — one calendar for every sport with locations (fields,
+  rooms, set up on the per-sport Fields & rooms page), people on every
+  item (referees, judges, interviewers), moving matches, runs and
+  calendar items by drag and drop (also in the small calendar on each
+  match, run and calendar item page), field/referee availability,
+  greedy auto-place with conflict validation, schedule templates.
 - **Results entry** — per-match form and a fast results-entry grid for
   paper scoresheets, with optimistic locking, reopen flow, and a JSON
   endpoint for the (planned) Android referee app.

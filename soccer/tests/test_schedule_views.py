@@ -49,10 +49,6 @@ def auckland(public_tournament):
     return public_tournament
 
 
-def test_url_pattern(tournament):
-    assert schedule_url(tournament) == f"/t/{tournament.slug}/schedule/"
-
-
 def test_public_to_everyone(client_for, public_tournament):
     url = schedule_url(public_tournament)
     assert_access(client_for, url, anon=200, viewer=200, scorer=200, host=200)
@@ -425,13 +421,15 @@ def test_unpublished_move_does_not_leak_into_rows_or_filters(
 
 def test_unpublished_referee_swap_does_not_leak(client_for, auckland, stage):
     match = MatchFactory(stage=stage, code="REFSWAP", scheduled_start=local(12, 9))
-    alpha = RefereeFactory(tournament=auckland, first_name="Alpha", last_name="Old")
+    alpha = RefereeFactory(tournament=auckland, person__first_name="Alpha", person__last_name="Old")
     MatchRefereeFactory(match=match, referee=alpha)
     publishing.set_visibility(auckland, [match.pk], publishing.PUBLISH)
     match.match_referees.all().delete()
     MatchRefereeFactory(
         match=match,
-        referee=RefereeFactory(tournament=auckland, first_name="Bravo", last_name="New"),
+        referee=RefereeFactory(
+            tournament=auckland, person__first_name="Bravo", person__last_name="New"
+        ),
     )
 
     public = get_html(client_for("anon"), schedule_url(auckland))

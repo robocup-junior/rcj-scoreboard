@@ -10,7 +10,8 @@
 //   all    ticks every row of the group that the search leaves shown (heading tick = filter "all SE teams")
 //   value  the heading checkbox is itself a value (it carries a name); rows below a ticked
 //          heading are greyed "via <heading>" and keep whatever they stored
-// Options: data-pl-no-clear (hide Clear), data-noun ("selected" by default).
+// Options: data-pl-no-clear (hide Clear), data-noun ("selected" by default), data-noun-one (the
+// same for one: "team selected"; default data-noun).
 //
 // Events (bubbling from the container):
 //   picklist:change  detail {root, name, values, count}   once after any tick, group tick, Clear, set()
@@ -27,6 +28,7 @@
     if (root.picklist) return root.picklist;
     var mode = root.getAttribute("data-group") || "all";
     var noun = root.getAttribute("data-noun") || "selected";
+    var nounOne = root.getAttribute("data-noun-one") || noun;
     var rows = Array.prototype.slice.call(root.querySelectorAll("[data-pl-row]")).filter(boxOf);
     var groups = Array.prototype.slice.call(root.querySelectorAll("[data-pl-group]"));
     if (!rows.length) return null;
@@ -134,7 +136,7 @@
       }
       var total = rows.filter(function (r) { return boxOf(r).checked; }).length;
       var hiddenTicked = rows.filter(function (r) { return r.hidden && boxOf(r).checked; }).length;
-      count.textContent = total + " " + noun + (hiddenTicked ? " · " + hiddenTicked + " hidden by the search" : "");
+      count.textContent = total + " " + (total === 1 ? nounOne : noun) + (hiddenTicked ? " · " + hiddenTicked + " hidden by the search" : "");
       if (clear) clear.disabled = values().length === 0 && total === 0;
     }
 

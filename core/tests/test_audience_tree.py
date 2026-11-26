@@ -43,7 +43,7 @@ def event_data(tournament, **extra):
         "kind": "briefing",
         "starts_at": at(tournament, 10),
         "ends_at": at(tournament, 11),
-        "place": "Hall",
+        "new_room": "Hall",
         **extra,
     }
 
@@ -243,7 +243,7 @@ def form(tournament, host=True, **data):
         "can_global": host,
     }
     day = tournament.start_date.isoformat()
-    item = {"start": f"{day}T10:00", "end": f"{day}T11:00", "tables": [], "place": "Hall"}
+    item = {"start": f"{day}T10:00", "end": f"{day}T11:00", "tables": []}
     base = {"name": "Briefing", "kind": "briefing", "items_json": json.dumps([item]), **data}
     return EditEventForm(base, **kwargs)
 

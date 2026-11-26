@@ -20,8 +20,8 @@
 </p>
 {% endif %}
 {% if referee.person.user %}<p class="text-muted">Sign-in account: <code>{{ referee.person.user.email }}</code></p>{% endif %}
-<p class="mt-4">Hours: on the referee calendar &rarr;
-  <a class="btn btn-sm btn-outline-primary" href="{% url 'tournament:calendar_referees' slug=tournament.slug %}?referee={{ referee.pk }}">Show on the referee calendar</a></p>
+<p class="mt-4">Hours: in the calendar's People view &rarr;
+  <a class="btn btn-sm btn-outline-primary" href="{% url 'tournament:calendar' slug=tournament.slug %}?by=people&amp;referee={{ referee.pk }}">Show in the People view</a></p>
 
 <h3 class="h5 mt-4 mb-2" id="conflicts">Conflicts of interest</h3>
 <p class="text-muted">Automatic scheduling never picks this referee for these teams' matches, and assigning them by hand asks for a confirmation.</p>

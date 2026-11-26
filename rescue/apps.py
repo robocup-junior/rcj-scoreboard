@@ -7,7 +7,8 @@ class RescueConfig(AppConfig):
     def ready(self):
         from inspection.sports import register
         from rescue import (
-            calendar,  # noqa: F401  (registers the rescue calendar provider)
+            calendar_feed,  # noqa: F401  (registers the runs provider)
+            calendar_moves,  # noqa: F401  (registers the runs' calendar mover)
             inspection_gate,
         )
 

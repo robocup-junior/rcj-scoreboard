@@ -137,11 +137,12 @@ class TestJoinLinksPage:
     def test_access_is_checked_before_the_notice(self, client, tournament, link):
         _slot_manager(tournament)
         client.force_login(UserFactory())
-        assert client.get(_url("join_links", tournament)).status_code == 403
+        # A private tournament is a 404 to someone not linked to it.
+        assert client.get(_url("join_links", tournament)).status_code == 404
         response = client.post(
             _url("join_link_action", tournament, pk=link.pk), {"action": "delete"}
         )
-        assert response.status_code == 403
+        assert response.status_code == 404
         assert tournament.join_links.filter(pk=link.pk).exists()
 
 

@@ -37,6 +37,10 @@ PRE_STACK = frozenset(
 
 #: Stack data migrations that write no summary entry, each with its reason.
 EXEMPT_DATA_MIGRATIONS = {
+    "core/migrations/0079_drop_classic_calendar_filters.py": (
+        "drops personal filter preferences only the removed classic calendar read; nothing a "
+        "host or the public sees changes"
+    ),
     # Re-encodings: the same host decision, stored another way (audit B7-B10 and kin).
     "core/migrations/0031_region_slugs_in_code.py": "re-encodes each region FK as its slug",
     "core/migrations/0045_eventblock_leagues.py": "re-encodes a league FK as a many-to-many",
@@ -65,7 +69,7 @@ EXEMPT_DATA_MIGRATIONS = {
     "core/migrations/0074_system_mail_template_drop_surveys.py": (
         "rewords the site-wide system template (tournament=None): no tournament to log against"
     ),
-    "core/migrations/0075_people.py": (
+    "core/migrations/0083_people.py": (
         "its RunPython only refuses a database whose old people tables hold rows; writes nothing"
     ),
     "soccer/migrations/0041_slot_length.py": (

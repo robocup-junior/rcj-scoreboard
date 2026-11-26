@@ -115,7 +115,7 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
         except ValueError:
             start = None
         pitch = Field.objects.filter(
-            pk=request.POST.get("field") or 0, tournament=self.tournament
+            pk=request.POST.get("field") or 0, tournament=self.tournament, group=Field.Group.SOCCER
         ).first()
         if version is None or start is None or start.tzinfo is None or pitch is None:
             return self.render_page(errors=["Reload this page before trying again."], status=400)

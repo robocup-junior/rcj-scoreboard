@@ -3,29 +3,37 @@
 {% block title %}Schedule {{ match.code }} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 {% block topbar_crumbs %}<a href="{% url 'tournament:dashboard' slug=tournament.slug %}">{{ tournament.slug }}</a><span class="sep">/</span><a href="{{ return_url }}">{{ match.stage.league.abbrev }} schedule</a><span class="sep">/</span><span class="cur">{{ match.code }}</span>{% endblock %}
 {% block tournament_heading %}Schedule match{% endblock %}
-{% block tournament_actions %}{% if match.is_reschedulable %}<a class="btn" href="{{ calendar_pick_url }}">Choose on the calendar</a> {% endif %}<a class="btn" href="{{ return_url }}">{% if next_url %}Back{% else %}Back to stage schedule{% endif %}</a>{% endblock %}
 {% block tournament_content %}
 <link rel="stylesheet" href="{% static 'css/soccer-scheduling.css' %}">
+{# The match page: one column of cards. "Time & field" holds the time, field and referees and the small calendar (calendar/_mini.html, following the Time and Field inputs; a drag there fills them); the saved schedule and automatic scheduling below; one action row at the bottom left. #}
 <div class="soccer-scheduling soccer-match-editor">
   <header class="soccer-match-identity"><div><span class="soccer-fixture-code">{{ match.code }} <span>{{ match.stage.league.name }} / {{ match.stage.name }}</span></span><h2>{{ match.home_label }} <span class="soccer-vs">vs</span> {{ match.away_label }}</h2></div><span class="soccer-status" data-status="{{ match.status }}">{{ match.status_label }}</span></header>
   {% include "soccer/_warning_confirm.html" with part="banner" errors=schedule_errors stale=schedule_stale needs_confirm=schedule_needs_confirm level=schedule_level verb_phrase="schedule it" change_phrase="Change the time" stale_title="This match has changed" refused_title="The schedule could not be updated" stale_help="Your edits are kept below. Review the current schedule, then reload before applying changes." refused_help="Change the time, field or referees to remove the conflicts, then try again." kept="Your edits are kept below." %}
   {% if match.is_reschedulable %}
   {% if match.is_played %}<div class="soccer-error-summary" role="note" data-played-note data-level="red"><h2>Match already played</h2><p>{% warning_sentence "played_match" %} Saving a change to its time, field or referees asks for a stronger confirmation.</p></div>{% endif %}
-  <div class="soccer-edit-layout">
-    <section class="soccer-edit-main">
-      <div class="soccer-section-heading"><h2>Time &amp; field</h2><p>Choose the new slot, then save when the schedule is clear.</p></div>
-      <form method="post" data-schedule-form action="{% url 'soccer:match_schedule' slug=tournament.slug number=match.number %}">
-        {% url 'soccer:match_schedule' slug=tournament.slug number=match.number as schedule_url %}
-        {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
-        {% if resolved_placement %}{% include "soccer/_schedule_form.html" with schedule_needs_confirm=False %}{% else %}{% include "soccer/_schedule_form.html" %}{% endif %}
-      </form>
-      {% include "soccer/_table_hours.html" %}
-    </section>
-    <aside class="soccer-edit-aside" aria-label="Current schedule and automatic scheduling">
-      <section class="soccer-current"><h2>Currently saved</h2><dl><div><dt>Time</dt><dd>{% if match.scheduled_start %}{% timezone tournament.timezone %}{{ match.scheduled_start|date:"D j M" }}<strong>{{ match.scheduled_start|date:"H:i" }}<span> to {{ saved_end|date:"H:i" }}</span></strong>{% endtimezone %}{% else %}Not set{% endif %}</dd></div><div><dt>Field</dt><dd>{{ match.field.name|default:"Not set" }}</dd></div><div><dt>Referees</dt><dd>{% for assignment in match.match_referees.all %}{{ assignment.referee.person.full_name }}{% if not forloop.last %}<br>{% endif %}{% empty %}None assigned{% endfor %}</dd></div></dl><p class="soccer-help">All times in {{ tournament.timezone }}.</p></section>
+  <div class="item-page">
+    <div class="item-main">
+      <section class="panel item-card" aria-labelledby="card-time">
+        <div class="panel-head"><h2 class="panel-title" id="card-time">Time &amp; field</h2></div>
+        <div class="panel-body">
+          <p class="soccer-help mt-0 mb-3">Choose the new slot here or drag the match in the small calendar, then save when the schedule is clear.</p>
+          <form method="post" id="match-schedule-form" data-schedule-form action="{% url 'soccer:match_schedule' slug=tournament.slug number=match.number %}">
+            {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+            {% include "soccer/_schedule_form.html" %}
+          </form>
+          <div hidden data-mini-bind data-start="#{{ form.scheduled_start.id_for_label }}" data-location="#{{ form.field.id_for_label }}" data-length="#{{ form.slot_minutes.id_for_label }}" data-name="{{ match.code }}" data-default-length="{{ slot_length }}"></div>
+          <div class="soccer-match-mini">{% include "calendar/_mini.html" %}</div>
+          {% include "soccer/_table_hours.html" %}
+        </div>
+      </section>
+      <section class="panel item-card" aria-labelledby="card-saved">
+        <div class="panel-head"><h2 class="panel-title" id="card-saved">Currently saved</h2></div>
+        <div class="panel-body"><div class="soccer-current"><dl><div><dt>Time</dt><dd>{% if match.scheduled_start %}{% timezone tournament.timezone %}{{ match.scheduled_start|date:"D j M" }}<strong>{{ match.scheduled_start|date:"H:i" }}<span> to {{ saved_end|date:"H:i" }}</span></strong>{% endtimezone %}{% else %}Not set{% endif %}</dd></div><div><dt>Field</dt><dd>{{ match.field.name|default:"Not set" }}</dd></div><div><dt>Referees</dt><dd>{% for assignment in match.match_referees.all %}{{ assignment.referee.person.full_name }}{% if not forloop.last %}<br>{% endif %}{% empty %}None assigned{% endfor %}</dd></div></dl><p class="soccer-help">All times in {{ tournament.timezone }}.</p></div></div>
+      </section>
       {% if can_manage_referees and not match.is_played %}
-      <section class="soccer-auto-place">
-        <h2>Find a slot for me</h2>
+      <section class="panel item-card" aria-labelledby="card-auto">
+        <div class="panel-head"><h2 class="panel-title" id="card-auto">Find a slot for me</h2></div>
+        <div class="panel-body soccer-auto-place">
         <p>Automatically choose a time, field and referees for this match. Other matches keep their slots.</p>
         <form method="post">
           {% csrf_token %}
@@ -40,9 +48,16 @@
           <button class="btn" type="submit"{% if schedule_stale %} disabled{% endif %}>Resolve automatically</button>
           {% endif %}
         </form>
+        </div>
       </section>
       {% endif %}
-    </aside>
+    </div>
+    <div class="item-actions soccer-editor-actions">
+      <button class="btn btn-primary" type="submit" form="match-schedule-form"{% if schedule_stale %} disabled{% endif %}>Save</button>
+      {% if schedule_needs_confirm and not resolved_placement %}{% include "soccer/_warning_confirm.html" with part="buttons" level=schedule_level kinds=schedule_confirm_kinds verb="Schedule it" form_id="match-schedule-form" %}{% endif %}
+      <button class="btn" type="submit" form="match-schedule-form" name="action" value="preview" data-preview-button>Check conflicts</button>
+      <a class="btn btn-outline-secondary" href="{{ return_url }}">Cancel</a>
+    </div>
   </div>
   {% else %}<div class="soccer-empty"><h2>This match is {{ match.get_status_display|lower }}</h2><p>Only matches that are scheduled or played can be rescheduled. You can still review the stage timetable.</p><a class="btn" href="{{ return_url }}">Back to stage schedule</a></div>{% endif %}
 </div>

@@ -543,7 +543,7 @@ PAGES = [
     "tournament:mail_outgoing",
     "tournament:mail_drafts",
     "tournament:mail_compose",
-    "tournament:field_list_all",
+    "tournament:locations",
     "tournament:people",
     "tournament:referee_list",
     "tournament:event_categories",

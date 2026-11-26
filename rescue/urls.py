@@ -7,6 +7,7 @@ Mounted under ``/t/<slug:slug>/`` beside ``core.tournament_urls`` and
 from django.urls import path
 
 from core.models import League
+from core.views.locations import OldFieldsPageView
 from core.views.people import RescuePeopleListView
 from core.views.sport import SportOverviewView
 from rescue import (
@@ -14,6 +15,7 @@ from rescue import (
     judging_maze,
     judging_simulation,
     ranking_page,
+    run_page,
     technical_challenge,
     views,
 )
@@ -38,12 +40,8 @@ urlpatterns = [
         views.RescueRoundDeleteView.as_view(),
         name="round_delete",
     ),
-    path("rescue/fields/", views.RescueFieldListView.as_view(), name="fields"),
-    path(
-        "rescue/fields/<int:pk>/delete/",
-        views.RescueFieldDeleteView.as_view(),
-        name="field_delete",
-    ),
+    # The old rescue Fields page: the Fields & rooms page showing the rescue fields.
+    path("rescue/fields/", OldFieldsPageView.as_view(sport="rescue"), name="fields_old"),
     path(
         "leagues/<str:abbrev>/rescue/",
         views.RescueLeagueLandingView.as_view(),
@@ -103,6 +101,11 @@ urlpatterns = [
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/ranking/",
         views.RescueRankingView.as_view(),
         name="stage_ranking",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/rescue/runs/<int:run_pk>/",
+        run_page.RescueRunView.as_view(),
+        name="stage_run",
     ),
     path(
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/ranking/print/",

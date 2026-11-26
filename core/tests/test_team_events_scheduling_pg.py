@@ -32,7 +32,7 @@ def _save_event(tournament, team):
                 "kind": "interview",
                 "starts_at": at(tournament, 9),
                 "ends_at": at(tournament, 9, 25),
-                "place": "Room B",
+                "new_room": "Room B",
                 "fields": [],
                 "leagues": [],
                 "teams": [team],

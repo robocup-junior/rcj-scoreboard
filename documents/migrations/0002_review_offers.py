@@ -8,7 +8,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0075_people'),
+        ('core', '0083_people'),
         ('documents', '0001_initial'),
     ]
 

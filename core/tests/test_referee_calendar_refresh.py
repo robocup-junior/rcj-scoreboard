@@ -1,10 +1,10 @@
-"""The referee calendar refreshes its own filtered data after paint and before Undo."""
+"""Show by People refreshes its own filtered data after paint and before Undo: the page sends
+its query (Show by and the People filters) with every refresh."""
 
 import datetime as dt
 import json
 import re
 from types import SimpleNamespace
-from urllib.parse import parse_qs, urlsplit
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -49,9 +49,10 @@ def world(client):
         jonas=jonas,
         start=start,
         client=client,
-        url=reverse("tournament:calendar_referees", kwargs={"slug": tournament.slug}),
+        url=reverse("tournament:calendar", kwargs={"slug": tournament.slug}),
         paint=reverse("tournament:calendar_referees_paint", kwargs={"slug": tournament.slug}),
         params={
+            "by": "people",
             "league": [league.pk, other.pk],
             "experience": "very",
             "q": "Anna",
@@ -71,12 +72,13 @@ def embedded(response):
     return json.loads(match.group(1))
 
 
-def assert_filters(world, data, mode):
-    query = parse_qs(urlsplit(data["urls"]["data"]).query)
-    assert query["mode"] == [mode]
-    for key, value in world.params.items():
-        expected = [str(item) for item in value] if isinstance(value, list) else [value]
-        assert query[key] == expected
+def refresh(world, data, mode):
+    """What the page fetches after a write: its data URL with the page's query."""
+    response = world.client.get(
+        data["urls"]["data"], {**world.params, "mode": mode}, HTTP_ACCEPT="application/json"
+    )
+    assert response.status_code == 200
+    return response.json()
 
 
 def test_referee_paint_refresh_keeps_referee_data_and_undo_target(world):
@@ -97,14 +99,11 @@ def test_referee_paint_refresh_keeps_referee_data_and_undo_target(world):
         HTTP_ACCEPT="application/json",
     )
     assert painted.status_code == 200 and painted.json()["ok"]
-    refreshed = world.client.get(data["urls"]["data"], HTTP_ACCEPT="application/json")
-    assert refreshed.status_code == 200
-    fresh = refreshed.json()
-    assert fresh.get("personMode") is True
+    fresh = refresh(world, data, "per")
+    assert fresh["by"] == "people"
     assert fresh["mode"] == "per" and fresh["urls"]["paint"] == world.paint
     assert [column["name"] for column in fresh["tables"]] == ["Anna Berg"]
     assert fresh["tables"][0]["windows"][day] == [[480, 600], [660, 780]]
-    assert_filters(world, fresh, "per")
     assert "list_html" in fresh
     undo = painted.json()["undo"]
     restored = world.client.post(
@@ -113,20 +112,17 @@ def test_referee_paint_refresh_keeps_referee_data_and_undo_target(world):
         HTTP_ACCEPT="application/json",
     )
     assert restored.status_code == 200 and restored.json()["ok"]
-    after = world.client.get(fresh["urls"]["data"], HTTP_ACCEPT="application/json").json()
-    assert after["personMode"] and after["urls"]["paint"] == world.paint
+    after = refresh(world, fresh, "per")
+    assert after["by"] == "people" and after["urls"]["paint"] == world.paint
     assert after["tables"][0]["windows"][day] == [[480, 780]]
 
 
 def test_referee_count_refresh_keeps_mode_filters_and_paint_endpoint(world):
     data = embedded(world.client.get(world.url, {**world.params, "mode": "count"}))
-    assert data["personMode"] and data["mode"] == "count"
-    response = world.client.get(data["urls"]["data"], HTTP_ACCEPT="application/json")
-    assert response.status_code == 200
-    fresh = response.json()
-    assert fresh.get("personMode") is True
+    assert data["by"] == "people" and data["mode"] == "count"
+    fresh = refresh(world, data, "count")
+    assert fresh["by"] == "people"
     assert fresh["mode"] == "count" and fresh["urls"]["paint"] == world.paint
     assert [column["name"] for column in fresh["tables"]] == ["Available"]
     assert not fresh["canPaint"] and fresh["matches"] == []
     assert any(event["name"] == "1" for event in fresh["events"])
-    assert_filters(world, fresh, "count")

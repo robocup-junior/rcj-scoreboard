@@ -384,28 +384,6 @@ def test_catigoal_referee_sync_logs_create_and_role_change():
         assert entry.actor == actor
 
 
-def test_field_delete_logs_the_cleared_match_field(host_client, tournament, stage, host):
-    field = open_field(tournament)
-    field.leagues.add(stage.league)
-    match = scheduled_match(stage, field=field)
-    other = MatchFactory(stage=stage)  # not on the field: untouched
-    before = snapshot()
-
-    response = host_client.post(
-        reverse(
-            "tournament:field_delete",
-            kwargs={"slug": tournament.slug, "abbrev": stage.league.abbrev, "pk": field.pk},
-        )
-    )
-
-    assert response.status_code == 302
-    (entry,) = new_entries(before, Match, LogEntry.Action.UPDATE)
-    assert entry.object_pk == str(match.pk) != str(other.pk)
-    assert entry.changes_dict == {"field": [str(field.pk), "None"]}
-    assert entry.additional_data["tournament_id"] == tournament.pk
-    assert entry.actor == host
-
-
 def test_m2m_add_logs_the_new_referee_rows(stage, league):
     match = scheduled_match(stage)
     referee = eligible_referee(league)

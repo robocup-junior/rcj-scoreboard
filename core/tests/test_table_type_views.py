@@ -11,59 +11,30 @@ pytestmark = pytest.mark.django_db
 
 
 def _fields_url(league):
-    return reverse(
-        "tournament:field_list", kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev}
-    )
+    return reverse("tournament:locations", kwargs={"slug": league.tournament.slug})
 
 
 def test_field_list_is_in_number_order_and_shows_the_type(host_client, league):
     for name, kind in [("Table 10", "2v2"), ("Table 2", "1v1"), ("Table 1", "other")]:
         FieldFactory(tournament=league.tournament, name=name, table_type=kind)
     page = host_client.get(_fields_url(league))
-    assert [f.name for f in page.context["fields"]] == ["Table 1", "Table 2", "Table 10"]
-    html = page.content.decode()
-    assert '<span class="badge text-bg-secondary">1v1</span>' in html
-    assert '<span class="badge text-bg-secondary">2v2</span>' in html
+    columns = [(t["name"], t["typeLine"]) for t in page.context["data"]["tables"]]
+    assert columns == [("Table 1", ""), ("Table 2", "1v1"), ("Table 10", "2v2")]
 
 
 def test_field_detail_shows_the_type(host_client, league):
     field = FieldFactory(tournament=league.tournament, table_type="2v2")
-    url = reverse(
-        "tournament:field_detail",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": field.pk},
-    )
-    import re
-
-    html = host_client.get(url).content.decode()
-    # The field page is the edit form: the field's own type is the ticked radio.
-    assert re.search(r'<input[^>]*name="table_type"[^>]*value="2v2"[^>]*checked', html) or (
-        re.search(r'<input[^>]*value="2v2"[^>]*name="table_type"[^>]*checked', html)
-    )
+    locations = host_client.get(_fields_url(league)).context["panel_data"]["locations"]
+    assert next(loc for loc in locations if loc["id"] == field.pk)["type"] == "2v2"
 
 
 def test_create_stores_the_table_type(host_client, league):
-    url = reverse(
-        "tournament:field_create",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
-    )
     response = host_client.post(
-        url,
-        {"name": "Table 5", "short_name": "T5", "table_type": "1v1", "scope": "any"},
+        reverse("tournament:locations_add", kwargs={"slug": league.tournament.slug}),
+        {"group": "soccer", "table_type": "1v1", "prefix": "Table", "count": "1"},
     )
     assert response.status_code == 302
-    assert league.tournament.fields.get(name="Table 5").table_type == "1v1"
-    page = host_client.get(url)
-    assert b'name="table_type"' in page.content
-    assert b"data-create" in page.content
-
-
-def test_edit_form_does_not_carry_the_create_marker(host_client, league):
-    field = FieldFactory(tournament=league.tournament)
-    url = reverse(
-        "tournament:field_edit",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": field.pk},
-    )
-    assert b"data-create" not in host_client.get(url).content
+    assert league.tournament.fields.get(name="Table 1").table_type == "1v1"
 
 
 def _soccer(**overrides):

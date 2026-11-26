@@ -9,6 +9,7 @@ from auditlog.models import LogEntry
 from django.urls import reverse
 from django.utils import timezone
 
+from core.locations import room
 from core.models import TeamEvent
 from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory
 from soccer.tests.factories import RefereeFactory
@@ -43,7 +44,7 @@ def payload(tournament, **extra):
             "kind": "interview",
             "starts_at": local(tournament, 10),
             "ends_at": local(tournament, 10, 15),
-            "place": "Room B",
+            "new_room": "Room B",
             "field": "",
             "staff": "",
             "status": "scheduled",
@@ -57,9 +58,11 @@ def event(tournament, *, teams=(), leagues=(), **fields):
         "name": "Interview",
         "starts_at": stamp(tournament, 10),
         "ends_at": stamp(tournament, 10, 15),
-        "place": "Room B",
     }
+    where = fields.pop("room", "Room B")
     row = TeamEvent.objects.create(tournament=tournament, **{**defaults, **fields})
+    if where:
+        row.fields.set([room(tournament, where)])
     row.teams.set(teams)
     row.leagues.set(leagues)
     return row
@@ -90,7 +93,7 @@ def test_host_creates_edits_cancels_reinstates_and_deletes(host_client, tourname
     )
     assert response.status_code == 302
     created = TeamEvent.objects.get()
-    assert created.is_draft and created.place == "Room B"
+    assert created.is_draft and created.place_label == "Room B"
     assert list(created.leagues.all()) == [league] and list(created.teams.all()) == [team]
 
     edit = url("team_event_edit", tournament, pk=created.pk)
@@ -193,7 +196,7 @@ def test_a_table_event_holds_its_table(host_client, tournament, team):
     table = FieldFactory(tournament=tournament)
     host_client.post(
         url("team_event_create", tournament),
-        as_add_events(payload(tournament, teams=[team.pk], tables=[table.pk], place="")),
+        as_add_events(payload(tournament, teams=[team.pk], tables=[table.pk], new_room="")),
     )
     saved = TeamEvent.objects.get()
     assert list(saved.fields.all()) == [table] and saved.place_label == table.name
@@ -252,11 +255,15 @@ def test_the_calendar_query_count_is_flat(
         event(tournament, teams=teams, name=f"E{index}")
     page = url("calendar", tournament) + "?view=list"
     host_client.get(page)  # warm caches
-    with django_assert_max_num_queries(60):
+    # 60 before the room column of the items; +3 for the people on every item (the seat rows of
+    # the items and the referees each match needs); +2 for the matches and runs on the items'
+    # locations or with their people (core.busy), all constant in the number of items. The
+    # user's preferences (sidebar filter dots, the grid's size) are read once a request.
+    with django_assert_max_num_queries(65):
         host_client.get(page)
     for index in range(20):
         event(tournament, teams=teams, name=f"F{index}")
-    with django_assert_max_num_queries(60):
+    with django_assert_max_num_queries(65):
         host_client.get(page)
 
 
@@ -269,7 +276,7 @@ def test_the_old_publish_page_hands_the_drafts_to_the_calendars_popup(
     second = TeamFactory(league=league)
     ready1 = event(tournament, teams=[team], name="Ready 1")
     ready2 = event(tournament, teams=[second], name="Ready 2")
-    nobody = event(tournament, name="Nobody", place="")
+    nobody = event(tournament, name="Nobody", room="")
     page = url("team_event_publish", tournament)
     keys = publish_keys(host_client.get(page))
     assert keys == [f"event:{e.pk}" for e in (ready1, ready2, nobody)]

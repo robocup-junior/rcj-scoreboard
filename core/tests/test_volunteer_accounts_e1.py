@@ -40,14 +40,14 @@ def public_t(tournament):
 @pytest.mark.parametrize("role", ["viewer", "referee", "soccer.inspector", "anon"])
 def test_below_committee_see_no_admin_sidebar(client_for, public_t, role):
     body = _sidebar(_dash(client_for(role), public_t))
-    for entry in (">Leagues<", ">Teams<", ">Fields<", ">People<"):
+    for entry in (">Leagues<", ">Teams<", ">Fields &amp; rooms<", ">People<"):
         assert entry not in body, (role, entry)
 
 
 @pytest.mark.parametrize("role", ["host", "soccer.committee"])
 def test_committee_and_host_see_the_sidebar(client_for, public_t, role):
     body = _sidebar(_dash(client_for(role), public_t))
-    assert ">Teams<" in body and ">Fields<" in body
+    assert ">Teams<" in body and ">Fields &amp; rooms<" in body
 
 
 _HEAD_ACTIONS = r'<div class="main-head-actions">(.*?)</div>'
@@ -55,17 +55,17 @@ _HEAD_ACTIONS = r'<div class="main-head-actions">(.*?)</div>'
 
 @pytest.mark.parametrize("role", ["anon", "viewer", "referee", "soccer.inspector"])
 def test_below_committee_dashboard_has_no_fields_link(client_for, public_t, role):
-    """The hero keeps Full schedule; Fields is a committee page-head button."""
+    """The hero keeps Full schedule; Fields & rooms is a committee page-head button."""
     body = _dash(client_for(role), public_t)
     assert "Full schedule" in body
-    assert reverse("tournament:field_list_all", kwargs={"slug": public_t.slug}) not in body
+    assert reverse("tournament:locations", kwargs={"slug": public_t.slug}) not in body
 
 
 @pytest.mark.parametrize("role", ["host", "soccer.committee"])
 def test_committee_dashboard_links_the_fields(client_for, public_t, role):
     block = re.search(_HEAD_ACTIONS, _dash(client_for(role), public_t), re.S)
-    fields_url = reverse("tournament:field_list_all", kwargs={"slug": public_t.slug})
-    assert f'href="{fields_url}">Fields' in block.group(1)
+    fields_url = reverse("tournament:locations", kwargs={"slug": public_t.slug})
+    assert f'href="{fields_url}">Fields &amp; rooms</a>' in block.group(1)
 
 
 def test_sidebar_team_count_includes_every_league(client_for, public_t):

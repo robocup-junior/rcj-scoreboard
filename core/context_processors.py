@@ -23,11 +23,11 @@ from core.models import (
     Team,
     Tournament,
     TournamentMembership,
-    UserPreference,
 )
-from core.nav_sections import SHARED_NAMESPACES, resolve_section
+from core.nav_sections import SHARED_NAMESPACES, SHARED_VIEWS, resolve_section
 from core.people import role_names
 from core.roles import Cap
+from core.saved_filters import preferences
 from core.scopes import (
     has_link_beyond_roles,
     is_below_committee,
@@ -85,10 +85,14 @@ _EMPTY_NAV = {
 
 
 def _shared_page_sport(request, match, league) -> str | None:
-    """The sport of a documents, Cabinet or inspection page: its ``?sport=``, else the sport of
-    the league its URL names (``league``, already found; a team folder: the team's league); None
-    for a page about the whole tournament."""
-    if match is None or match.namespace not in SHARED_NAMESPACES:
+    """The sport of a documents, Cabinet, inspection or Fields & rooms page: its ``?sport=``, else
+    the sport of the league its URL names (``league``, already found; a team folder: the team's
+    league); None for a page about the whole tournament."""
+    # A resolver match may carry no view name (a namespace-only match): no shared view then.
+    view_name = getattr(match, "view_name", None)
+    if match is None or (
+        match.namespace not in SHARED_NAMESPACES and view_name not in SHARED_VIEWS
+    ):
         return None
     sport = request.GET.get("sport") or match.kwargs.get("sport")
     if sport in League.Type.values:
@@ -252,13 +256,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
             league.nav_public = not beyond_roles
 
     # Rows are deleted when emptied, but check the value so a stray empty row never badges.
-    filtered_lists = {
-        key
-        for key, value in UserPreference.objects.filter(
-            user=user, tournament__slug=slug
-        ).values_list("key", "value")
-        if value
-    }
+    filtered_lists = {key for key, value in preferences(request, slug).items() if value}
     is_referee = is_linked_referee(user, slug)
     if snapshot.everything:
         # A host's snapshot skips reviewer rows, but a host may hold one.

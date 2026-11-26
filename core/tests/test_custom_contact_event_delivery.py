@@ -7,6 +7,7 @@ import pytest
 from django.urls import reverse
 
 from core import audience, contact_kinds
+from core.locations import room
 from core.models import NotificationSettings, OutboundEmail, ReminderRule, TeamEvent
 from core.notifications import outbox
 from core.notifications.optin import record_optin
@@ -48,7 +49,6 @@ def test_private_provider_and_real_planner_match_selected_contact_count(selected
         tournament=tournament,
         name="Private interview",
         kind="interview",
-        place="Private room",
         starts_at=at(14),
         ends_at=at(14, 15),
         public=False,
@@ -56,6 +56,7 @@ def test_private_provider_and_real_planner_match_selected_contact_count(selected
             ["s:teams:soccer", *(f"c:soccer:{kind}" for kind in selected)], tournament
         ),
     )
+    event.fields.set([room(tournament, "Private room")])
     event.teams.set([team])
     publish_events(tournament, [event])
     assert affected_recipients(tournament, [event])["addresses"] == len(selected)
@@ -102,7 +103,6 @@ def test_per_team_add_events_form_keeps_custom_coach_audience(
             "start": f"{day}T10:{n * 15:02d}",
             "end": f"{day}T10:{n * 15 + 10:02d}",
             "tables": [],
-            "place": "Interview room",
             "team": team.pk,
         }
         for n, team in enumerate(teams)
@@ -111,9 +111,11 @@ def test_per_team_add_events_form_keeps_custom_coach_audience(
         reverse("tournament:team_event_create", kwargs={"slug": tournament.slug}),
         {
             "name": "Coaches only",
-            "kind": "interview",
+            "categories": ["interview"],
             "when": "per_team",
+            "slot_teams": [team.pk for team in teams],
             "length": 10,
+            "new_room": "Interview room",
             "audience": ["s:teams:soccer", *(["c:soccer:coach"] if coach_only else [])],
             "items_json": json.dumps(items),
         },

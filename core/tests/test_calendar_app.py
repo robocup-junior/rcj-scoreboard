@@ -5,11 +5,9 @@ import json
 import re
 
 import pytest
-from django.conf import settings
 from django.urls import reverse
 from django.utils import timezone
 
-from core.calendar_filters import event_state, match_state, parse
 from core.models import TeamEvent
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
 from soccer.tests.factories import MatchFactory
@@ -31,6 +29,14 @@ def data_of(response):
     return json.loads(raw.group(1))
 
 
+def league_pick(html):
+    """``(ticked league ids, "Hide the other leagues" ticked)`` of the page's Leagues pick list."""
+    tags = re.findall(r'<input[^>]*name="leagues"[^>]*>', html)
+    picked = {int(re.search(r'value="(\d+)"', t).group(1)) for t in tags if " checked" in t}
+    others = re.search(r"<input[^>]*data-league-others[^>]*>", html).group(0)
+    return picked, " checked" in others
+
+
 def event(tournament, *, teams=(), leagues=(), disciplines="", hour=14, **fields):
     table = fields.pop("field", None)
     row = TeamEvent.objects.create(
@@ -41,7 +47,6 @@ def event(tournament, *, teams=(), leagues=(), disciplines="", hour=14, **fields
             "kind": "briefing",
             "starts_at": at(tournament, hour),
             "ends_at": at(tournament, hour, 30),
-            "place": "Hall",
             "published_at": timezone.now(),
             **fields,
         },
@@ -119,10 +124,6 @@ def test_every_event_day_is_in_the_data_for_a_long_tournament(host_client, w):
     w.t.save()
     data = data_of(host_client.get(page(w.t)))
     assert len(data["days"]) == 6
-    html = host_client.get(page(w.t)).content.decode()
-    assert (
-        html.count("data-day-btn=") == 7 and "Whole tournament" in html
-    )  # six days and the whole event
 
 
 def test_grid_lines_follow_each_leagues_slot_length(host_client, w):
@@ -142,15 +143,16 @@ def test_grid_lines_follow_each_leagues_slot_length(host_client, w):
 def test_disciplines_are_listed_rescue_onstage_soccer(host_client, w):
     LeagueFactory(tournament=w.t, abbrev="ONS", league_type="onstage")
     html = host_client.get(page(w.t)).content.decode()
-    chips = re.findall(r'data-chip="d:(\w+)"', html)
-    assert chips == ["rescue", "onstage", "soccer"]
-    assert [d["key"] for d in data_of(host_client.get(page(w.t)))["disciplines"]] == chips
+    disciplines = data_of(host_client.get(page(w.t)))["disciplines"]
+    assert [d["key"] for d in disciplines] == ["rescue", "onstage", "soccer"]
+    # The Leagues pick list groups the leagues by discipline, in the same order.
+    box = html.split('id="cal2-leagues"')[1]
+    headings = re.findall(r'class="pl-title">([^<]+)</label>', box)
+    assert headings[: len(disciplines)] == [d["label"] for d in disciplines]
 
 
 def test_test_tables_and_blocked_ranges_are_in_the_data(host_client, w):
-    held = event(
-        w.t, name="Cabling", kind="blocked", grid_after="restart", field=w.f2, place="", hour=10
-    )
+    held = event(w.t, name="Cabling", kind="blocked", grid_after="restart", field=w.f2, hour=10)
     data = data_of(host_client.get(page(w.t)))
     table = next(t for t in data["tables"] if t["id"] == w.f2.pk)
     assert table["test"] is False and table["windows"]  # test flag arrives with step 5
@@ -196,13 +198,35 @@ def test_an_archived_tournament_shows_the_calendar_without_edit_rights(host_clie
     assert all(not m["edit"] for m in data["matches"])
 
 
-def test_the_data_endpoint_is_the_same_dataset(host_client, w):
-    r = host_client.get(reverse("tournament:calendar_data", kwargs={"slug": w.t.slug}))
+@pytest.mark.parametrize(
+    "query",
+    [
+        {},
+        {"by": "team", "team": "{alpha}"},
+        {"by": "people", "mode": "count"},
+        {"hide": "l:{ir}", "grey": "d:rescue", "view": "list"},
+        {"day": "tour", "detail": "blocks"},
+    ],
+    ids=["plain", "team", "people", "filters", "whole-tournament"],
+)
+def test_the_data_endpoint_is_the_page_load_with_the_same_query(host_client, w, query):
+    """Filters and Show by change in place through the data endpoint: with the page's query it
+    answers what the page opened with that query has (dataset, list, Show by bar)."""
+    query = {k: v.format(alpha=w.alpha.pk, ir=w.ir.pk) for k, v in query.items()}
+    url = reverse("tournament:calendar_data", kwargs={"slug": w.t.slug})
+    r = host_client.get(url, query)
     assert r.status_code == 200
     data = r.json()
     markup = data.pop("list_html")
-    assert data == data_of(host_client.get(page(w.t)))
-    assert f'data-item="match:{w.m1.pk}"' in markup
+    bar = data.pop("by_html")
+    loaded = host_client.get(page(w.t, **query))
+    html = loaded.content.decode()
+    assert data == data_of(loaded)
+    # The page's list rows (and their filter states) are the endpoint's.
+    rows = re.findall(r'data-item="([^"]+)" data-state="(\w+)"', html)
+    assert rows and rows == re.findall(r'data-item="([^"]+)" data-state="(\w+)"', markup)
+    assert ("data-people-form" in bar) == (query.get("by") == "people")
+    assert ("data-people-form" in html) == (query.get("by") == "people")
 
 
 # --- the filters ----------------------------------------------------------------------------
@@ -212,11 +236,9 @@ def test_chip_states_come_from_the_query_and_hide_list_rows(host_client, w):
     html = host_client.get(
         page(w.t, view="list", hide=f"l:{w.ir.pk}", grey="d:rescue")
     ).content.decode()
-    assert re.search(rf'data-chip="l:{w.ir.pk}"[^>]*data-state="hide"', html)
-    assert (
-        re.search(r'data-chip="d:rescue"[^>]*data-state="grey"', html)
-        or 'data-chip="d:rescue"' not in html
-    )
+    # The Leagues pick list: only the leagues still shown are ticked; one is hidden, so the
+    # others are hidden ("Hide the other leagues").
+    assert league_pick(html) == ({w.vis.pk}, True)
     row = html.split(f'data-item="match:{w.m1.pk}"')[1].split(">")[0]
     assert "hidden" in row
     other = html.split(f'data-item="match:{w.m2.pk}"')[1].split(">")[0]
@@ -247,50 +269,41 @@ def test_the_team_filter_keeps_the_teams_matches_and_the_events_tied_to_it(host_
     assert re.search(rf'data-item="match:{w.m2.pk}" data-state="hide"', hidden)
 
 
-def test_filter_rules_in_python_match_the_documented_semantics(w):
-    leagues = {1: {"id": 1, "discipline": "soccer"}, 2: {"id": 2, "discipline": "rescue"}}
-    teams = {10: {"league": 1}, 20: {"league": 2}}
-    state = parse(
-        type(
-            "Q",
-            (),
-            {
-                "getlist": lambda s, k: {"hide": ["d:rescue"], "grey": ["l:1"], "team": []}.get(
-                    k, []
-                ),
-                "get": lambda s, k, d=None: d,
-            },
-        )()
-    )
-    soccer = {"league": 1, "homeTeam": 10, "awayTeam": None}
-    maze = {"league": 2, "homeTeam": 20, "awayTeam": None}
-    assert (
-        match_state(state, soccer, leagues) == "grey"
-        and match_state(state, maze, leagues) == "hide"
-    )
-    both = {
-        "scope": {
-            "kind": "discipline",
-            "disciplines": ["soccer", "rescue"],
-            "leagues": [],
-            "teams": [],
-        }
+@pytest.mark.parametrize(
+    "grey, expected",
+    [
+        # Grey one league: the other soccer league and an event its teams share stay shown.
+        ("l:{ir}", {"m1": "grey", "m2": "show", "both": "show", "rescue": "hide", "lunch": "show"}),
+        # Grey all of soccer: an event is the best of its teams' states, so soccer+rescue is grey.
+        (
+            "d:soccer",
+            {"m1": "grey", "m2": "grey", "both": "grey", "rescue": "hide", "lunch": "show"},
+        ),
+    ],
+)
+def test_hide_and_grey_chips_set_the_state_of_each_list_row(host_client, w, grey, expected):
+    rows = {
+        "m1": f"match:{w.m1.pk}",
+        "m2": f"match:{w.m2.pk}",
+        "both": f"event:{event(w.t, name='Both', disciplines='soccer,rescue', hour=10).pk}",
+        "rescue": f"event:{event(w.t, name='Maze', disciplines='rescue', hour=11).pk}",
+        "lunch": f"event:{event(w.t, name='Lunch', kind='lunch', hour=12).pk}",
     }
-    assert event_state(state, both, leagues, teams) == "grey"  # the best of its teams' states
-    rescue = {
-        "scope": {"kind": "discipline", "disciplines": ["rescue"], "leagues": [], "teams": []}
+    html = host_client.get(
+        page(w.t, view="list", hide="d:rescue", grey=grey.format(ir=w.ir.pk))
+    ).content.decode()
+    shown = {
+        name: re.search(rf'data-item="{item}" data-state="(\w+)"', html).group(1)
+        for name, item in rows.items()
     }
-    assert event_state(state, rescue, leagues, teams) == "hide"
-    everyone = {"scope": {"kind": "competition", "disciplines": [], "leagues": [], "teams": []}}
-    assert event_state(state, everyone, leagues, teams) == "show"
+    assert shown == expected
 
 
 def test_an_old_league_link_hides_the_other_leagues(host_client, w):
     html = host_client.get(
         page(w.t, view="day", date=w.t.start_date.isoformat(), league=w.ir.pk)
     ).content.decode()
-    assert re.search(rf'data-chip="l:{w.vis.pk}"[^>]*data-state="hide"', html)
-    assert re.search(rf'data-chip="l:{w.ir.pk}"[^>]*data-state="show"', html)
+    assert league_pick(html) == ({w.ir.pk}, True)
     assert f'data-day="{w.t.start_date.isoformat()}"' in html
 
 
@@ -306,19 +319,12 @@ def test_the_list_is_chronological_per_day_with_a_checkbox_per_row(host_client, 
     assert first_event < order.index(f"match:{w.m1.pk}") < order.index(f"match:{w.m2.pk}")
     assert html.count("data-row-select") >= 3  # events and matches can be selected
     assert "Select all" in html and "Select area" in html
-    assert "Clear selection" not in html  # Select all toggles to Unselect all instead
-    assert "Hours&hellip;" in html and "Playing times" not in html and "Field hours" not in html
+    assert "Clear selection" not in html  # Unselect all sits in the selection bar
+    assert "Open &amp; closed times&hellip;" in html and "Hours&hellip;" not in html
     assert "Hold Ctrl or Cmd and click to select or unselect calendar items." in html
     assert html.index("Select all") < html.index(
         "Publish drafts"
     )  # publish sits in the selection bar
-
-
-def test_the_calendar_script_toggles_select_all_and_tints_open_windows():
-    js = (settings.BASE_DIR / "static/js/calendar_app.js").read_text()
-    css = (settings.BASE_DIR / "static/css/calendar_app.css").read_text()
-    assert "'Unselect all'" in js
-    assert "cal2-open" in js and ".cal2-open" in css
 
 
 def test_the_list_hides_the_checkbox_where_the_caller_cannot_edit(client_for, w):
@@ -326,26 +332,12 @@ def test_the_list_hides_the_checkbox_where_the_caller_cannot_edit(client_for, w)
     assert f"match:{w.m1.pk}" not in html
 
 
-def test_the_calendar_list_toggle_is_a_plain_view_switch(host_client, w):
-    html = host_client.get(page(w.t)).content.decode()
-    assert 'data-view-btn="calendar"' in html and 'data-view-btn="list"' in html
-    assert 'data-level-btn="blocks"' in html and 'data-level-btn="every"' in html
-
-
 # --- the old URLs ---------------------------------------------------------------------------
 
 
-def test_the_classic_renderer_stays_for_picking(host_client, w):
-    html = host_client.get(
-        page(w.t, classic=1, view="day", date=w.t.start_date.isoformat())
-    ).content.decode()
-    assert "cal-page" in html and "cal-app" not in html
-    pick = host_client.get(
-        page(w.t, view="day", date=w.t.start_date.isoformat(), pick=w.m1.code)
-    ).content.decode()
-    assert "cal-page" in pick
+def test_the_old_paint_link_opens_the_app(host_client, w):
     gone = host_client.get(page(w.t, paint=f"field:{w.f1.pk}")).content.decode()
-    assert "cal-app" in gone and "cal-paintform" not in gone  # the old ?paint= link opens the app
+    assert "cal-app" in gone and "cal-paintform" not in gone
 
 
 def test_old_view_links_still_work(host_client, w):
@@ -451,7 +443,7 @@ def test_the_calendar_data_tells_the_page_which_tables_can_be_painted(host_clien
 def test_q6_viewers_see_published_events_only_and_editors_see_drafts(
     client_for, schedule_viewer_for, host_client, w
 ):
-    event(w.t, name="Staff briefing", hour=15, place="Secret room", published_at=None)
+    event(w.t, name="Staff briefing", hour=15, published_at=None)
     event(w.t, name="Teams briefing", published_at=timezone.now(), hour=16)
     for role in ("host", "soccer.committee"):
         client = host_client if role == "host" else client_for(role)
@@ -472,7 +464,6 @@ def test_q6_viewers_see_published_events_only_and_editors_see_drafts(
     }
     assert "Staff briefing" not in refreshed
     assert "Staff briefing" not in viewer.get(page(w.t, view="list")).content.decode()
-    assert "Staff briefing" not in viewer.get(page(w.t, classic=1)).content.decode()
 
 
 def test_q6_internal_matches_are_for_schedule_editors_in_the_calendar(
@@ -490,7 +481,6 @@ def test_q6_internal_matches_are_for_schedule_editors_in_the_calendar(
     refreshed = viewer.get(reverse("tournament:calendar_data", kwargs={"slug": w.t.slug})).json()
     assert w.m1.code not in {m["code"] for m in refreshed["matches"]}
     assert w.m1.code not in viewer.get(page(w.t, view="list")).content.decode()
-    assert w.m1.code not in viewer.get(page(w.t, classic=1)).content.decode()
     # The unplaced tray does not count an internal match either.
     w.m2.visibility = "internal"
     w.m2.scheduled_start = None
@@ -540,46 +530,63 @@ def test_a_table_serving_no_league_is_under_every_leagues_band(host_client, w):
     assert set(row["tables"]) == {w.f1.pk, w.f2.pk}
 
 
-# --- Hours mode without a dialog (P-C5) --------------------------------------------------------
+# --- round 2: the page's toolbar, the grid's size, the hours tint ---------------------------
 
 
-def test_hours_mode_has_a_toolbar_and_no_dialog(host_client, w):
+def test_categories_and_links_are_on_the_calendar_once_not_in_the_page_header(host_client, w):
     html = host_client.get(page(w.t)).content.decode()
-    assert 'data-hours-mode="available"' in html and 'data-hours-mode="unavailable"' in html
-    assert "data-hours-every" in html and "data-hours-zoom" in html
-    assert "you can always override" in html  # the Hours note under the toolbar
-    assert 'id="cal2-paint"' not in html and "On these days" not in html
+    for name in ("event_categories", "ical_links"):
+        href = reverse(f"tournament:{name}", kwargs={"slug": w.t.slug})
+        assert html.count(f'href="{href}"') == 1  # one button, no second one in the header
 
 
-# --- the slice and the Full calendar toggle (P-C6) ---------------------------------------------
+def test_the_grid_size_is_kept_for_the_user(host_client, w):
+    url = reverse("tournament:calendar_grid_size", kwargs={"slug": w.t.slug})
+
+    def grid():
+        html = host_client.get(page(w.t)).content.decode()
+        return html.split("data-calendar-host")[1].split(">")[0]
+
+    assert "style=" not in grid()
+    r = host_client.post(url, {"w": 900, "h": 520}, content_type="application/json")
+    assert r.status_code == 200
+    assert 'style="width:900px;height:520px;"' in grid()
+    # Back to the default size: nothing is kept.
+    host_client.post(url, {"w": None, "h": None}, content_type="application/json")
+    assert "style=" not in grid()
+    # Not a number of pixels (JSON's Infinity / NaN): refused, nothing kept.
+    for raw in ('{"w": Infinity}', '{"h": NaN}'):
+        assert host_client.post(url, raw, content_type="application/json").status_code == 400
+    assert "style=" not in grid()
 
 
-def test_the_page_has_no_toggle_and_the_default_slice_changes_nothing(host_client, w):
-    html = host_client.get(page(w.t)).content.decode()
-    assert "data-slice-btn" not in html and "data-slice-tables" not in html
-    assert "data-slice-hide" not in html
+def test_the_fields_and_rooms_grid_keeps_its_own_size(host_client, w):
+    url = reverse("tournament:calendar_grid_size", kwargs={"slug": w.t.slug})
+
+    def grid(name):
+        html = host_client.get(reverse(f"tournament:{name}", kwargs={"slug": w.t.slug})).content
+        return html.decode().split("data-calendar-host")[1].split(">")[0]
+
+    r = host_client.post(url + "?page=venue", {"h": 400}, content_type="application/json")
+    assert r.status_code == 200
+    assert 'style="height:400px;"' in grid("locations")
+    assert "style=" not in grid("calendar")  # the calendar keeps its own size
+    bad = host_client.post(url + "?page=nope", {"h": 400}, content_type="application/json")
+    assert bad.status_code == 400
 
 
-def test_a_slice_lists_its_tables_as_data_flags():
-    from core.calendar_component import Slice
+def test_every_location_column_is_tinted_with_its_effective_hours(host_client, w):
+    """A room and a rescue field with no hours of their own show the tournament's hours (the
+    rescue field through its league's default), as the soccer fields show theirs."""
+    from core.models import Field
+    from core.tests.factories import FieldFactory
 
-    one = Slice(tables=(7,), events_lane=False, paint=True, toggle=True)
-    assert one.tables_csv == "7" and Slice().tables_csv == "" and Slice().tables is None
-
-
-# --- selection polish (P-C10) ------------------------------------------------------------------
-
-CTRL_NOTE = "Hold Ctrl or Cmd and click to select or unselect calendar items"
-
-
-def test_the_ctrl_click_note_and_the_select_buttons_are_on_every_calendar_view(host_client, w):
-    for query in ({}, {"view": "list"}, {"view": "day", "date": w.t.start_date.isoformat()}):
-        html = host_client.get(page(w.t, **query)).content.decode()
-        assert CTRL_NOTE in html and "data-select-all" in html and "data-sel-count" in html
-        assert "double click opens it" in html
-
-
-def test_the_days_are_tabs_and_whole_event_not_a_drop_down(host_client, w):
-    html = host_client.get(page(w.t)).content.decode()
-    assert "data-day-select" not in html and "data-day-btn" in html
-    assert 'data-day-btn="tour"' in html and "Whole tournament" in html and "Both days" not in html
+    w.t.day_starts_at, w.t.day_ends_at = datetime.time(8), datetime.time(18)
+    w.t.save(update_fields=["day_starts_at", "day_ends_at"])
+    room = FieldFactory(tournament=w.t, name="Interview room", group=Field.Group.ROOM)
+    line = FieldFactory(tournament=w.t, name="Line A", group=Field.Group.RESCUE)
+    tables = {t["id"]: t for t in data_of(host_client.get(page(w.t)))["tables"]}
+    day = w.t.start_date.isoformat()
+    for field in (room, line):
+        assert tables[field.pk]["windows"][day] == [[480, 1080]], field.name
+    assert tables[w.f1.pk]["windows"][day] == [[540, 720]]  # its own hours

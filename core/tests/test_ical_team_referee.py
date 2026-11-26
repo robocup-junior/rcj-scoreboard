@@ -461,6 +461,7 @@ def test_team_feed_follows_the_scope_and_keeps_the_old_block_uid(world):
 
 
 def _team_event(world, name, published=True, *, teams=(), leagues=(), referees=(), **extra):
+    from core.locations import room
     from core.models import TeamEvent
 
     start = dt.datetime.combine(world["t"].start_date, dt.time(15), tzinfo=LONDON)
@@ -471,10 +472,10 @@ def _team_event(world, name, published=True, *, teams=(), leagues=(), referees=(
         ends_at=extra.pop("ends_at", start + dt.timedelta(minutes=25)),
         published_at=timezone.now() if published else None,
         public=extra.pop("public", False),
-        place=extra.pop("place", "Room B"),
         staff=extra.pop("staff", ""),
         **extra,
     )
+    event.fields.set([room(world["t"], "Room B")])
     event.teams.set(teams)
     event.leagues.set(leagues)
     event.staff_referees.set(referees)

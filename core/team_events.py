@@ -23,12 +23,13 @@ from dataclasses import dataclass, field
 
 from auditlog.models import LogEntry
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Q, prefetch_related_objects
 from django.utils import timezone
 
 from core import audience as audience_module
 from core.archive import lock_tournament
 from core.audit import log_change
+from core.busy import holds
 from core.models import Field, Team, TeamContact, Tournament
 from core.team_event_models import VENUE_KINDS, TeamEvent
 
@@ -37,9 +38,6 @@ audience_team_ids_in = audience_module.team_ids_in
 
 Span = tuple[datetime.datetime, datetime.datetime]
 
-#: A Rescue run stores only its start; it lasts its round's slot length (``RescueRound.
-#: slot_minutes``). A run with no round counts as this long.
-RESCUE_RUN_WINDOW = datetime.timedelta(minutes=12)
 #: The longest a round's slot can be (the model's cap), for the pre-filter on run starts.
 _LONGEST_RUN = datetime.timedelta(minutes=480)
 #: The longest soccer slot the pre-filter allows for; the exact end is checked afterwards.
@@ -473,6 +471,27 @@ def events_overlapping(
     return [event for event in events if members[event.pk] & wanted]
 
 
+def seats_overlapping(tournament, user_ids: Iterable[int], start, end) -> list[tuple[str, int]]:
+    """``[(item name, user id), ...]``: each scheduled item during ``[start, end)`` that keeps
+    one of ``user_ids`` busy: seated on it (as an account or as the referee row of that account)
+    or reached by its audience ("every soccer referee"), as ``staff_event_spans`` keeps a referee
+    off matches. One pair per person and item, so two people on one item are both named."""
+    wanted = set(user_ids)
+    if not wanted:
+        return []
+    events = list(
+        _blocking(tournament, start, end).prefetch_related(
+            "teams", "leagues", "staff_referees", "staff_users"
+        )
+    )
+    directory = audience_module.Directory(tournament)
+    return [
+        (event.name, user_id)
+        for event in events
+        for user_id in sorted(audience_module.user_ids(event, directory) & wanted)
+    ]
+
+
 # --- Warnings --------------------------------------------------------------------------
 
 
@@ -489,13 +508,8 @@ def _clash(a_start, a_end, b_start, b_end) -> bool:
 
 
 def run_end(run) -> datetime.datetime:
-    """When a Rescue run ends: its start plus its round's slot length."""
-    window = (
-        datetime.timedelta(minutes=run.round.slot_minutes)
-        if run.round_id is not None
-        else RESCUE_RUN_WINDOW
-    )
-    return run.start_time + window
+    """When a Rescue run ends: its start plus ``RescueRun.length``."""
+    return run.start_time + run.length
 
 
 @dataclass(frozen=True)
@@ -599,7 +613,7 @@ def overlap_warnings(
     field_names = dict(Field.objects.filter(pk__in=field_ids).values_list("pk", "name"))
 
     games = []
-    if watched_teams or field_ids or staff_referee_ids:
+    if watched_teams:
         games = list(
             Match.objects.filter(
                 stage__league__tournament=tournament,
@@ -607,12 +621,7 @@ def overlap_warnings(
                 scheduled_start__lt=hi,
                 is_bye=False,
             )
-            .filter(
-                Q(home_team_id__in=watched_teams)
-                | Q(away_team_id__in=watched_teams)
-                | Q(field_id__in=field_ids)
-                | Q(match_referees__referee_id__in=staff_referee_ids)
-            )
+            .filter(Q(home_team_id__in=watched_teams) | Q(away_team_id__in=watched_teams))
             .distinct()
             .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
             .select_related(
@@ -629,19 +638,20 @@ def overlap_warnings(
                 start_time__lt=hi,
             )
             .exclude(status=RescueRun.Status.CANCELLED)
-            .select_related("round")
+            .select_related("round", "map")
         )
         if watched_teams
         else []
     )
-    assigned: dict[int, set[int]] = defaultdict(set)
-    if staff_referee_ids and games:
-        from soccer.models import MatchReferee
-
-        for match_id, referee_id in MatchReferee.objects.filter(
-            match_id__in=[m.pk for m in games], referee_id__in=staff_referee_ids
-        ).values_list("match_id", "referee_id"):
-            assigned[match_id].add(referee_id)
+    # Matches and runs on the probes' locations or with their people on them (core.busy).
+    held = holds(
+        tournament,
+        lo,
+        hi,
+        location_ids=field_ids,
+        user_ids={p.user_id for p in people.values() if p.user_id is not None},
+        referee_ids=staff_referee_ids,
+    )
     events = list(
         _blocking(tournament, lo, hi).prefetch_related(
             "teams", "leagues", "staff_referees", "staff_users", "fields"
@@ -653,6 +663,18 @@ def overlap_warnings(
     for probe in probes:
         out = result[probe.key]
         crew = _probe_people(probe, people)
+        for hold in held:
+            if not hold.clashes(probe.starts_at, probe.ends_at):
+                continue
+            label = f"{hold.label} at {_span_label(hold.start, hold.end, tz)}"
+            if hold.location_id is not None and hold.location_id in probe.field_ids:
+                out.append(
+                    EventWarning(FIELD_GAME, f"{field_names[hold.location_id]} is used by {label}")
+                )
+            for person in crew:
+                if person.referee_id in hold.referee_ids or person.user_id in hold.user_ids:
+                    doing = "referees" if hold.kind == "match" else "is on"
+                    out.append(EventWarning(STAFF_REFEREEING, f"{person.name} {doing} {label}"))
         for match in games:
             start = match.scheduled_start
             end = start + effective_match_duration(match)
@@ -682,14 +704,8 @@ def overlap_warnings(
                 probe.team_ids & {match.home_team_id, match.away_team_id}, key=names.get
             ):
                 out.append(EventWarning(TEAM_GAME, f"{names[team_id]} plays {label}"))
-            if match.field_id is not None and match.field_id in probe.field_ids:
-                out.append(
-                    EventWarning(FIELD_GAME, f"{field_names[match.field_id]} is used by {label}")
-                )
             for person in crew:
-                if person.referee_id in assigned.get(match.pk, ()):
-                    out.append(EventWarning(STAFF_REFEREEING, f"{person.name} referees {label}"))
-                elif {match.home_team_id, match.away_team_id} & own_teams.get(person.key, set()):
+                if {match.home_team_id, match.away_team_id} & own_teams.get(person.key, set()):
                     out.append(EventWarning(STAFF_GAME, f"{person.name}'s team plays {label}"))
         for run in runs:
             for person in crew:
@@ -970,7 +986,6 @@ _PLAIN = (
     "categories",
     "starts_at",
     "ends_at",
-    "place",
     "staff",
     "public",
     "status",
@@ -1004,7 +1019,9 @@ def save_team_event(
     """
     with transaction.atomic():
         lock_tournament(tournament.pk)
-        data = with_audience(tournament, data)
+        data = with_audience(tournament, {**data})
+        if location := _new_room(tournament, data):
+            data["fields"] = [*(f for f in data.get("fields", ()) if f != location), location]
         if event is not None:
             event = TeamEvent.objects.get(pk=event.pk, tournament=tournament)
         if errors := _check(tournament, data, event=event):
@@ -1018,6 +1035,16 @@ def save_team_event(
         if warnings and not confirm:
             raise TeamEventNeedsConfirmation(warnings)
         return _write_event(tournament, data, event, warnings)
+
+
+def _new_room(tournament, data: dict):
+    """Take ``new_room`` (a typed room name) out of ``data``: the location of that name, made a
+    room when there is none yet (``core.locations.room``), or ``None``. Called under the lock,
+    so a write that ends in a warning or an error leaves no room behind."""
+    from core.locations import room
+
+    name = (data.pop("new_room", "") or "").strip()
+    return room(tournament, name) if name else None
 
 
 def _write_event(tournament, data, event, warnings) -> TeamEvent:
@@ -1086,7 +1113,7 @@ def probe_items(tournament, form_data: dict, items: list[dict], exclude_pk=None)
     events, tables, people) with the transition time, plus the Avoid and Try to avoid periods.
 
     ``form_data`` is the shared form (name, kind, scope lists ...); an item is
-    ``{"start", "end", "tables": [Field], "place", "team": Team | None}``."""
+    ``{"start", "end", "tables": [Field], "team": Team | None}``."""
     transition = transition_of(tournament)
     form_data = with_audience(tournament, form_data)
     probes, band_items, scopes = [], [], {}
@@ -1138,7 +1165,15 @@ def save_team_events(
         raise TeamEventError(["There is nothing to add."])
     with transaction.atomic():
         lock_tournament(tournament.pk)
-        form_data = with_audience(tournament, form_data)
+        form_data = with_audience(tournament, {**form_data})
+        if location := _new_room(tournament, form_data):
+            items = [
+                {
+                    **item,
+                    "tables": [*(t for t in item.get("tables", []) if t != location), location],
+                }
+                for item in items
+            ]
         datas = []
         for item in items:
             data = {
@@ -1147,8 +1182,6 @@ def save_team_events(
                 "ends_at": item["end"],
                 "fields": list(item.get("tables", form_data.get("fields", []))),
             }
-            if item.get("place") is not None:
-                data["place"] = item["place"]
             if item.get("name"):
                 data["name"] = item["name"]
             elif item.get("team") is not None:
@@ -1203,10 +1236,44 @@ def _mirror_audience(event) -> None:
         event.save(update_fields=["audience"])
 
 
+_SEATS = {"staff_users": "user", "staff_referees": "referee"}
+
+
 def _set_links(event, data, *, creating):
+    roles = data.get("staff_roles")
     for name in _LINKS:
-        if name in data:
-            getattr(event, name).set(data[name])
+        if name not in data:
+            continue
+        manager = getattr(event, name)
+        if roles is None or name not in _SEATS:
+            manager.set(data[name])
+            continue
+        # A new seat row is created with its role, so its CREATE entry says it.
+        wanted = {obj.pk: obj for obj in data[name]}
+        have = set(manager.values_list("pk", flat=True))
+        if gone := have - set(wanted):
+            manager.remove(*gone)
+        by_role = defaultdict(list)
+        for pk, obj in wanted.items():
+            if pk not in have:
+                by_role[roles.get(f"{_SEATS[name]}:{pk}", "")].append(obj)
+        for role, objs in by_role.items():
+            manager.add(*objs, through_defaults={"role": role})
+    if roles is not None:
+        _set_roles(event, roles)
+
+
+def _set_roles(event, roles: dict) -> None:
+    """Each linked person's role on the item (``{"user:<id>": role}``; anyone else is a named
+    person without a seat, role ""). A changed role is its own audited row update."""
+    for name, kind in (("staff_users", "user"), ("staff_referees", "referee")):
+        through = getattr(TeamEvent, name).through
+        column = "user_id" if kind == "user" else "referee_id"
+        for row in through.objects.filter(teamevent=event):
+            role = roles.get(f"{kind}:{getattr(row, column)}", "")
+            if row.role != role:
+                row.role = role
+                row.save(update_fields=["role"])
 
 
 def set_cancelled(tournament, event: TeamEvent, *, cancelled: bool) -> TeamEvent:
@@ -1222,7 +1289,7 @@ def set_cancelled(tournament, event: TeamEvent, *, cancelled: bool) -> TeamEvent
 def change_lines(event: TeamEvent, tz) -> list[str]:
     """What differs between the working values and the published snapshot, in words ("moved
     08:15 -> 08:30"): the status line of the edit screen."""
-    snap = event.published_snapshot
+    snap = event.without_seats(event.published_snapshot)
     if snap is None:
         return []
     from django.utils.dateparse import parse_datetime
@@ -1242,10 +1309,8 @@ def change_lines(event: TeamEvent, tz) -> list[str]:
         lines.append(f"moved {old:{fmt}} -> {new:{fmt}}")
     if snap.get("end") != now["end"]:
         lines.append(f"now ends {local(now['end']):%H:%M}")
-    if snap.get("place") != now["place"]:
-        lines.append(f"place {snap.get('place') or 'none'} -> {now['place'] or 'none'}")
     if snap.get("tables") != now["tables"]:
-        lines.append("fields changed")
+        lines.append("location changed")
     if snap.get("status") != now["status"]:
         lines.append("cancelled" if now["status"] == TeamEvent.Status.CANCELLED else "reinstated")
     if snap.get("public") != now["public"]:
@@ -1291,7 +1356,6 @@ def restore_from_snapshot(event: TeamEvent, snapshot: dict) -> None:
         "categories": snapshot.get("categories", event.categories),
         "starts_at": parse_datetime(snapshot["start"]),
         "ends_at": parse_datetime(snapshot["end"]),
-        "place": snapshot.get("place", ""),
         "fields": list(Field.objects.filter(tournament=tournament, pk__in=table_ids)),
         "staff": event.staff,
         "public": snapshot.get("public", event.public),
@@ -1301,13 +1365,23 @@ def restore_from_snapshot(event: TeamEvent, snapshot: dict) -> None:
         "custom_start": event.custom_start,
         "audience": audience,
     }
+    # Seats are staff information, never published: discarding keeps who is seated.
+    from core import people
+
+    seats = {
+        **{f"user:{r.user_id}": r.role for r in event.teameventuser_set.all() if r.role},
+        **{f"referee:{r.referee_id}": r.role for r in event.teameventreferee_set.all() if r.role},
+    }
+    if seats:
+        data["audience"] = people.with_people(audience, list(seats))
+        data["staff_roles"] = seats
     save_team_event(tournament, data, event=event, confirm=True)
 
 
 def discard_texts(event: TeamEvent, tz) -> tuple[str, str]:
     """``(replaces, by)`` for the discard confirmation: each differing value as it is now and as
     people see it."""
-    snap = event.published_snapshot
+    snap = event.without_seats(event.published_snapshot)
     if snap is None:
         return "", ""
     from django.utils.dateparse import parse_datetime
@@ -1324,7 +1398,7 @@ def discard_texts(event: TeamEvent, tz) -> tuple[str, str]:
         return f"{parse_datetime(raw).astimezone(tz):%a %H:%M}"
 
     def tables(ids):
-        return ", ".join(table_names.get(i, str(i)) for i in ids) or "no field"
+        return ", ".join(table_names.get(i, str(i)) for i in ids) or "no location"
 
     def people(audience_json):
         if not audience_json:
@@ -1337,8 +1411,7 @@ def discard_texts(event: TeamEvent, tz) -> tuple[str, str]:
         ("categories", "category", lambda v: ", ".join(v or ())),
         ("start", "start", when),
         ("end", "end", when),
-        ("place", "place", lambda v: v or "none"),
-        ("tables", "tables", tables),
+        ("tables", "location", tables),
         ("status", "status", lambda v: v),
         ("public", "public", lambda v: "yes" if v else "no"),
     ]
@@ -1348,6 +1421,10 @@ def discard_texts(event: TeamEvent, tz) -> tuple[str, str]:
             replaces.append(f"{label} {fmt(now[key])}")
             by.append(f"{label} {fmt(snap.get(key))}")
     old = snap.get("audience") or audience_module.seen(event, directory)
+    if seated := event.seat_keys():  # a legacy snapshot's seen audience has today's seats
+        from core.people import without_people
+
+        old = without_people(old, seated)
     if old != now["audience"]:
         replaces.append(f"who it is for: {people(now['audience'])}")
         by.append(f"who it is for: {people(old)}")
@@ -1396,7 +1473,7 @@ def publish_events(
             for row in rows:
                 if not event_can_publish(row):
                     errors.append(f"{row.name}: a cancelled draft cannot be published.")
-                if not row.is_venue and not row.place and not row.field_ids:
+                if not row.is_venue and not row.field_ids:
                     errors.append(f"{row.name}: no location or field yet.")
         if errors:
             raise TeamEventError(errors)
@@ -1472,7 +1549,6 @@ def create_series(
     start,
     slot_minutes: int,
     gap_minutes: int = 0,
-    place: str = "",
     field=None,
     staff: str = "",
     staff_referees=(),
@@ -1513,7 +1589,6 @@ def create_series(
                 kind=kind,
                 starts_at=slot_start,
                 ends_at=slot_end,
-                place=place,
                 staff=staff,
                 series=series,
             )
@@ -1600,6 +1675,8 @@ def published_view(events) -> list[TeamEvent]:
 
     events = list(events)
     todo = [e for e in events if e.published_snapshot is not None]
+    # The live seats laid over each view (``audience.with_seats``): read once for all.
+    prefetch_related_objects(todo, "teameventuser_set", "teameventreferee_set")
     table_ids = {t for e in todo for t in e.published_snapshot.get("tables", ())}
     tables = Field.objects.in_bulk(table_ids) if table_ids else {}
     links = {
@@ -1632,11 +1709,10 @@ def published_view(events) -> list[TeamEvent]:
         view.categories = list(snap.get("categories", event.categories))
         view.starts_at = parse_datetime(snap["start"]) if snap.get("start") else event.starts_at
         view.ends_at = parse_datetime(snap["end"]) if snap.get("end") else event.ends_at
-        view.place = snap.get("place", event.place)
         view.status = snap.get("status", event.status)
         view.public = bool(snap.get("public", event.public))
         if snap.get("audience"):
-            view.audience = snap["audience"]
+            view.audience = audience_module.with_seats(event, snap["audience"])
         else:
             if event.tournament_id not in directories:
                 directories[event.tournament_id] = audience_module.Directory(event.tournament)
@@ -1759,13 +1835,22 @@ def public_events(tournament):
 # --- The CatiGoal import ---------------------------------------------------------------
 
 
-def import_fingerprint(name, starts_at, ends_at, place) -> str:
-    """What an import last wrote into an event; a different value now means a hand edit."""
+def import_fingerprint(name, starts_at, ends_at, where) -> str:
+    """What an import last wrote into an event; a different value now means a hand edit.
+    ``where`` is ``loc:<ids>`` of its locations (``fpv`` 2), or the place text (older imports)."""
     import hashlib
 
     utc = datetime.UTC
-    text = f"{name}|{starts_at.astimezone(utc).isoformat()}|{ends_at.astimezone(utc).isoformat()}|{place}"
+    text = f"{name}|{starts_at.astimezone(utc).isoformat()}|{ends_at.astimezone(utc).isoformat()}|{where}"
     return hashlib.sha1(text.encode(), usedforsecurity=False).hexdigest()[:16]
+
+
+def _where(locations) -> str:
+    return "loc:" + ",".join(str(pk) for pk in sorted(f.pk for f in locations))
+
+
+def _same_place(a: str, b: str) -> bool:
+    return " ".join(a.split()).lower() == " ".join(b.split()).lower()
 
 
 def write_imported_event(
@@ -1775,10 +1860,19 @@ def write_imported_event(
     ``conflict`` (hand-edited since the last import, left alone) or ``unchanged``.
 
     The caller holds the tournament lock (the import's own transaction). New events are
-    internal drafts (kind interview); an update touches only name, time and place, never the audience or visibility,
-    so teams a host attached stay.
+    internal drafts (kind interview); an update touches only name, time and location, never the
+    audience or visibility, so teams a host attached stay. ``place`` names a location: an
+    existing one of that name, else a new room (``core.locations.room``), made only when the
+    entry is created or updated.
     """
-    fingerprint = import_fingerprint(name, starts_at, ends_at, place)
+    from core.locations import room
+
+    wanted = " ".join(place.split())
+    found = (
+        Field.objects.filter(tournament=tournament, name__iexact=wanted).order_by("pk").first()
+        if wanted
+        else None
+    )
     existing = next(
         (
             e
@@ -1787,41 +1881,61 @@ def write_imported_event(
         ),
         None,
     )
-    new_ref = {"catigoal": {**ref, "number": number, "fp": fingerprint}}
+
+    def written(locations):
+        fp = import_fingerprint(name, starts_at, ends_at, _where(locations))
+        return {"catigoal": {**ref, "number": number, "fp": fp, "fpv": 2}}
+
+    locations = [found] if found else []
     if existing is None:
+        locations = [room(tournament, wanted)] if wanted else []
         event = TeamEvent.objects.create(
             tournament=tournament,
             name=name,
             starts_at=starts_at,
             ends_at=ends_at,
-            place=place,
-            external_ref=new_ref,
+            external_ref=written(locations),
             # An imported entry that names no league and no team would otherwise be read as
             # an event for the whole competition: it stays a note until a host sets its scope.
             scheduling="" if (leagues or teams) else "info",
         )
+        event.fields.set(locations)
         event.leagues.set(leagues)
         event.teams.set(teams)
         return "created"
     old = existing.external_ref["catigoal"]
-    current = import_fingerprint(
-        existing.name, existing.starts_at, existing.ends_at, existing.place
-    )
-    if old.get("fp") != current:
+    held = list(existing.fields.all())
+    if old.get("fpv") == 2:
+        untouched = old.get("fp") == import_fingerprint(
+            existing.name, existing.starts_at, existing.ends_at, _where(held)
+        )
+    else:
+        # Older imports hashed the place text; the migration made it a location whose name may
+        # differ in case or spaces only, which is no hand edit.
+        label = existing.place_label
+        texts = {label, *([place] if _same_place(place, label) else [])}
+        untouched = old.get("fp") in {
+            import_fingerprint(existing.name, existing.starts_at, existing.ends_at, t)
+            for t in texts
+        }
+    if not untouched:
         return "conflict"
-    if old.get("fp") == fingerprint:
-        if old.get("last_published") != ref.get("last_published"):
-            existing.external_ref = new_ref
+    same = (
+        (existing.name, existing.starts_at, existing.ends_at) == (name, starts_at, ends_at)
+        and (bool(found) or not wanted)
+        and [f.pk for f in held] == [f.pk for f in locations]
+    )
+    if same:
+        if old.get("last_published") != ref.get("last_published") or old.get("fpv") != 2:
+            existing.external_ref = written(held)
             existing.save(update_fields=["external_ref", "updated_at"])
         return "unchanged"
-    existing.name, existing.starts_at, existing.ends_at, existing.place = (
-        name,
-        starts_at,
-        ends_at,
-        place,
-    )
-    existing.external_ref = new_ref
+    if wanted and not found:
+        locations = [room(tournament, wanted)]
+    existing.name, existing.starts_at, existing.ends_at = name, starts_at, ends_at
+    existing.external_ref = written(locations)
     existing.save()
+    existing.fields.set(locations)
     return "updated"
 
 

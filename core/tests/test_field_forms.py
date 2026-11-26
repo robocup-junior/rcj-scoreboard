@@ -1,7 +1,7 @@
 import pytest
 
 from core.forms.field import FieldForm
-from core.models import Field, League
+from core.models import Field
 from core.tests.factories import FieldFactory, LeagueFactory
 
 pytestmark = pytest.mark.django_db
@@ -176,24 +176,26 @@ def test_other_table_type_from_a_league_page_ticks_only_that_league():
     assert form["leagues"].initial == [league.pk]
 
 
-@pytest.mark.parametrize("league_type", ["soccer", "rescue", "onstage"])
-def test_opening_sport_comes_from_the_tournaments_leagues(league_type):
+@pytest.mark.parametrize(
+    ("league_type", "group"), [("soccer", "soccer"), ("rescue", "rescue"), ("onstage", "other")]
+)
+def test_a_league_page_form_makes_a_location_of_the_leagues_kind(league_type, group):
     league = LeagueFactory(league_type=league_type)
-    form = FieldForm(tournament=league.tournament)
-    assert form.fields["leagues"].widget.first_group == League.Type(league_type).label
+    LeagueFactory(
+        tournament=league.tournament,
+        abbrev="ZZ",
+        league_type="soccer" if league_type != "soccer" else "rescue",
+    )
+    form = FieldForm(tournament=league.tournament, league=league)
+    assert form.instance.group == group
+    assert list(form.fields["leagues"].queryset) == [league]
 
 
-def test_opening_sport_is_the_first_league_the_caller_may_use():
-    soccer = LeagueFactory(league_type="soccer", abbrev="SIR", order=1)
-    rescue = LeagueFactory(tournament=soccer.tournament, league_type="rescue", abbrev="RL", order=2)
-    form = FieldForm(tournament=soccer.tournament, writable_leagues=[rescue])
-    assert form.fields["leagues"].widget.first_group == "Rescue"
-
-
-def test_any_league_fallback_counts_every_league_not_just_the_offered_ones():
+def test_any_league_fallback_counts_every_league_of_the_group_not_just_the_offered_ones():
     soccer = LeagueFactory(league_type="soccer", abbrev="SIR")
-    rescue = LeagueFactory(tournament=soccer.tournament, league_type="rescue", abbrev="RL")
-    field = FieldFactory(tournament=soccer.tournament)  # no leagues: any league
+    other = LeagueFactory(tournament=soccer.tournament, league_type="soccer", abbrev="SLW")
+    LeagueFactory(tournament=soccer.tournament, league_type="rescue", abbrev="RL")
+    field = FieldFactory(tournament=soccer.tournament)  # no leagues: any soccer league
     form = FieldForm(
         data={
             "name": field.name,
@@ -206,4 +208,4 @@ def test_any_league_fallback_counts_every_league_not_just_the_offered_ones():
         writable_leagues=[soccer],
     )
     assert form.is_valid(), form.errors
-    assert form.removed_leagues() == [rescue]
+    assert form.removed_leagues() == [other]

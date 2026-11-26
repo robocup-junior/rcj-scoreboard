@@ -5,7 +5,7 @@
 {% if not public_view %}
   <a class="btn" href="{% url 'soccer:schedule' slug=tournament.slug %}">Schedule</a>
   {% if "schedule.view" in caps %}<a class="btn" href="{% url 'tournament:calendar' slug=tournament.slug %}">Calendar</a>{% endif %}
-  {% if nav_is_staff %}<a class="btn" href="{% url 'tournament:field_list_all' slug=tournament.slug %}">Fields</a>{% endif %}
+  {% if "schedule.view" in caps %}<a class="btn" href="{% url 'tournament:locations' slug=tournament.slug %}">Fields &amp; rooms</a>{% endif %}
   {% if "tournament.settings" in caps %}
     <a class="btn" href="{% url 'tournament:edit' slug=tournament.slug %}">Edit</a>
     <form method="post" action="{% url 'tournament:setup_move' slug=tournament.slug %}" class="d-inline">

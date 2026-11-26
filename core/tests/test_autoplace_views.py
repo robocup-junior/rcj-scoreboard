@@ -175,10 +175,8 @@ class TestConfirmPage:
         committee = UserFactory()
         give_permission(committee, tournament, "soccer.committee")
         edit_url = reverse("tournament:edit", kwargs={"slug": tournament.slug})
-        fields_url = reverse(
-            "tournament:field_list",
-            kwargs={"slug": tournament.slug, "abbrev": frozen_stage.league.abbrev},
-        )
+        fields_url = reverse("tournament:locations", kwargs={"slug": tournament.slug})
+        fields_url += "?sport=soccer"
 
         host_body = host_client.get(_url(frozen_stage)).content.decode()
         client.force_login(committee)
@@ -187,7 +185,8 @@ class TestConfirmPage:
 
         assert response.status_code == 200
         assert edit_url in host_body and fields_url in host_body
-        assert edit_url not in body and fields_url not in body
+        # The fix link is a hint for the committee (its sidebar still links Fields & rooms).
+        assert edit_url not in body and f'href="{fields_url}">Add field hours' not in body
         assert "Ask an organizer to edit tournament settings." in body
         assert "Ask an organizer to add field hours." in body
         # The committee manages referees itself, so that fix stays a link.
@@ -259,8 +258,8 @@ _GENERATE = ("tournament:stage_generate_fixtures_confirm", ("slug", "abbrev", "p
         (
             "Field hours present",
             _drop_fields,
-            ("tournament:field_list", ("slug", "abbrev")),
-            True,
+            ("tournament:locations", ("slug",)),
+            False,
         ),
     ],
 )

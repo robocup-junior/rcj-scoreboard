@@ -6,6 +6,7 @@ import json
 import pytest
 from django.urls import reverse
 
+from core.locations import room
 from core.models import ReminderRule, TeamEvent
 from core.team_events import public_events, publish_events
 from core.tests.factories import TeamFactory
@@ -23,9 +24,9 @@ def event(tournament, league):
         kind="interview",
         starts_at=start,
         ends_at=start + datetime.timedelta(minutes=30),
-        place="Room B",
         public=True,
     )
+    row.fields.set([room(tournament, "Room B")])
     row.teams.set([TeamFactory(league=league)])
     ReminderRule.objects.create(
         tournament=tournament,

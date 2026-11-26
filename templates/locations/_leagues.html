@@ -1,0 +1,21 @@
+{% load picklist_tags %}
+{% comment %}
+  "Leagues that play here" for one sport's fields (the edit card and the Add fields page): the
+  calendar's compact Leagues drop-down. Context: sport ("soccer" / "rescue"), choices, id, and
+  reset (the soccer edit card's "Reset to the type's leagues"). static/js/locations_leagues.js
+  names the picks on the button.
+{% endcomment %}
+<fieldset class="mb-3" data-loc-leagues="{{ sport }}">
+  <legend class="form-label mb-1">Leagues that play here</legend>
+  <div class="d-flex flex-wrap align-items-center gap-2">
+    <details class="cal2-drop loc-leagues-drop" data-drop data-loc-leagues-drop data-sport="{{ sport }}">
+      <summary>Leagues: every {{ sport }} league</summary>
+      <div class="cal2-dropbox cal2-teambox">
+        {% picklist "leagues" choices group="all" noun="leagues picked" id=id rows=8 %}
+        <p class="form-text">None picked: every {{ sport }} league may play here.</p>
+      </div>
+    </details>
+    {% if reset %}<button type="button" class="btn btn-sm btn-outline-secondary" data-loc-reset>Reset to the type's leagues</button>{% endif %}
+  </div>
+  {% if note %}<p class="form-text mb-0">{{ note }}</p>{% endif %}
+</fieldset>

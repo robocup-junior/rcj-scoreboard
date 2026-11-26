@@ -75,14 +75,8 @@ STEPS: tuple[Step, ...] = (
         "tables",
         "Fields",
         "The playing places.",
-        pages=(
-            "field_list_all",
-            "field_names_all",
-            "field_create_all",
-            "field_edit_all",
-            "field_delete_all",
-        ),
-        side="Fields",
+        pages=("locations",),
+        side="Fields & rooms",
     ),
     Step(
         "teams",

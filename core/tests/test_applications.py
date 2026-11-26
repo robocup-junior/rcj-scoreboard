@@ -963,7 +963,7 @@ class TestWhoMayDecide:
         tournament.volunteers_may_decide_requests = False
         tournament.save(update_fields=["volunteers_may_decide_requests"])
         response = self._as(tournament, role).post(_decide_url(pending), {"decision": "approve"})
-        assert response.status_code == (302 if allowed else 403)
+        assert response.status_code == (302 if allowed else 404 if role == "viewer" else 403)
         pending.refresh_from_db()
         assert (pending.status == "approved") is allowed
 

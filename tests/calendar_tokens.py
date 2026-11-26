@@ -11,7 +11,9 @@ def displayed_tokens(user, tournament):
     from core.mixins import staff_snapshot
 
     data = build_calendar_data(tournament, staff_snapshot(user, tournament))
-    tokens = {f"match:{m['id']}": m["token"] for m in data["matches"] + data.get("unplaced", [])}
+    tokens = {
+        f"{m['kind']}:{m['id']}": m["token"] for m in data["matches"] + data.get("unplaced", [])
+    }
     tokens.update({f"event:{e['id']}": e["token"] for e in data["events"]})
     return tokens
 

@@ -646,21 +646,26 @@ def validate_tiebreak_order(value):
         raise ValidationError("Each tiebreak criterion can be listed only once.")
 
 
-#: The types a tournament starts with (``FieldType`` rows, LF-01) and the built-in catch-all.
-#: ``League.table_type`` and ``Field.table_type`` hold a type's ``code``: the seeded 1v1 and 2v2,
-#: a type the organizers added, or ``"other"`` (no row; "Other" is always there).
-TABLE_TYPE_CHOICES = [("1v1", "1v1"), ("2v2", "2v2"), ("other", "Other")]
+#: ``League.table_type`` and ``Field.table_type`` hold a field type's ``code``: a seeded type
+#: (``core.field_types.SEED``), a type the organizers added, or ``"other"`` (soccer only; no
+#: row, "Other" is always there). Rooms and other locations have no type (``""``).
 OTHER_TABLE_TYPE = "other"
 
 
 class FieldType(models.Model):
-    """A kind of field a tournament plays on (LF-01): seeded 1v1 and 2v2, editable under Fields.
+    """A kind of field a tournament plays on (LF-01): seeded Soccer 1v1, Soccer 2v2 (soccer
+    fields) and Line, Maze (rescue fields), editable under Fields.
 
     Fields and leagues point to a type by its ``code`` (stable when the type is renamed). The
     standard league list in ``core.league_catalog`` stays in the code and names types by code
-    (TP-10); a league has at most one type and a field has one type (TP-11)."""
+    (TP-10); a league has at most one type and a field has one type of its own group (TP-11)."""
+
+    class Group(models.TextChoices):
+        SOCCER = "soccer", "Soccer"
+        RESCUE = "rescue", "Rescue"
 
     tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="field_types")
+    group = models.CharField(max_length=10, choices=Group.choices, default=Group.SOCCER)
     code = models.SlugField(max_length=20)
     name = models.CharField(max_length=60)
     order = models.PositiveSmallIntegerField(default=0)
@@ -744,6 +749,7 @@ class League(models.Model):
     table_type = models.CharField(
         max_length=20,
         blank=True,
+        verbose_name="field type",
         help_text=(
             "The kind of field this league plays on. New fields of that type start with this "
             "league ticked."
@@ -1113,23 +1119,31 @@ def _leagues_error(leagues, tournament_id, verb) -> str:
 
 
 class Field(models.Model):
-    """A pitch. Empty ``leagues`` means the field may host any league."""
+    """A location: a soccer pitch, a rescue field, a room or another place.
+
+    Empty ``leagues`` means the location may host any league of its group. Field types, the
+    feature field and the digit naming rule only concern soccer fields.
+    """
+
+    class Group(models.TextChoices):
+        SOCCER = "soccer", "Soccer fields"
+        RESCUE = "rescue", "Rescue fields"
+        ROOM = "room", "Rooms"
+        OTHER = "other", "Other locations"
 
     tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="fields")
-    name = models.CharField(
-        max_length=120,
-        validators=[RegexValidator(r"\d", "Field name must contain a number.")],
-        help_text="Must contain a number, e.g. 'Field 1'.",
-    )
-    short_name = models.CharField(
-        max_length=20,
-        validators=[RegexValidator(r"\d", "Field short name must contain a number.")],
-        help_text="Must contain a number, e.g. 'F1'.",
-    )
+    group = models.CharField(max_length=10, choices=Group.choices, default=Group.SOCCER)
+    name = models.CharField(max_length=120)
+    short_name = models.CharField(max_length=20)
     table_type = models.CharField(
         max_length=20,
+        blank=True,
         default=OTHER_TABLE_TYPE,
-        help_text="The code of one of the tournament's field types; Other for anything else.",
+        verbose_name="field type",
+        help_text=(
+            "The code of one of the tournament's field types of the field's group (Other for "
+            "any other soccer field); empty for rooms and other locations."
+        ),
     )
 
     leagues = models.ManyToManyField(
@@ -1167,6 +1181,24 @@ class Field(models.Model):
     def __str__(self):
         return self.name
 
+    def save(self, *args, **kwargs):
+        # A field's type follows its group: none for shared spaces, Other for an untyped soccer
+        # field, and for a rescue field one of the rescue types (the first one when it names
+        # none or a soccer code).
+        if self.group not in self.TYPED_GROUPS:
+            self.table_type = ""
+        elif self.group == self.Group.SOCCER:
+            self.table_type = self.table_type or OTHER_TABLE_TYPE
+        else:
+            rescue = list(
+                FieldType.objects.filter(
+                    tournament_id=self.tournament_id, group=FieldType.Group.RESCUE
+                ).values_list("code", flat=True)
+            )
+            if self.table_type not in rescue:
+                self.table_type = rescue[0] if rescue else "line"
+        super().save(*args, **kwargs)
+
     def get_table_type_display(self) -> str:
         """The name of the field's type (a renamed or added type shows its own name). The map is
         read once per field instance; lists call ``core.field_types.attach_labels`` first."""
@@ -1174,9 +1206,31 @@ class Field(models.Model):
 
         return label_for(self)
 
+    #: The location group each league type plays in.
+    LEAGUE_GROUPS = {
+        League.Type.SOCCER: Group.SOCCER,
+        League.Type.RESCUE: Group.RESCUE,
+        League.Type.ONSTAGE: Group.OTHER,
+    }
+    #: Groups of shared venue spaces: a calendar item may use them whatever its league, so every
+    #: caller sees them on the calendar.
+    SHARED_GROUPS = frozenset({Group.ROOM, Group.OTHER})
+    #: Groups whose locations carry a field type; rooms and other locations have none.
+    TYPED_GROUPS = frozenset({Group.SOCCER, Group.RESCUE})
+
+    @classmethod
+    def group_for(cls, league) -> str:
+        """The group of the locations ``league`` plays in."""
+        return cls.LEAGUE_GROUPS[league.league_type]
+
+    @property
+    def rename_page(self) -> str:
+        """Where a host renames this location (named by the importers' clash messages)."""
+        return "the Fields & rooms page"
+
     @classmethod
     def usable_by(cls, league) -> models.QuerySet[Field]:
-        """Fields of ``league``'s tournament it may use: listing it, or listing no league.
+        """Locations of ``league``'s own group it may use: listing it, or listing no league.
 
         The one rule for the league's Fields page, the scheduler and auto-place.
         A field matches at most one ``leagues`` join row, so rows never repeat.
@@ -1184,11 +1238,44 @@ class Field(models.Model):
         return cls.objects.filter(
             models.Q(leagues=league) | models.Q(leagues__isnull=True),
             tournament_id=league.tournament_id,
+            group=cls.group_for(league),
         )
 
+    @classmethod
+    def for_items(cls, tournament) -> models.QuerySet[Field]:
+        """Every location of ``tournament`` a calendar item may use: by group (in ``Group``
+        order), then by name."""
+        rank = models.Case(
+            *(models.When(group=g, then=i) for i, g in enumerate(cls.Group.values)),
+            output_field=models.IntegerField(),
+        )
+        return cls.objects.filter(tournament=tournament).order_by(rank, "name", "pk")
+
+    @classmethod
+    def free_short_name(cls, tournament_id, name: str) -> str:
+        """``name`` cut to the short-name length, numbered when another location already has it."""
+        limit = cls._meta.get_field("short_name").max_length
+        taken = set(
+            cls.objects.filter(tournament_id=tournament_id).values_list("short_name", flat=True)
+        )
+        short, n = name[:limit], 1
+        while short in taken:
+            n += 1
+            suffix = f" {n}"
+            short = name[: limit - len(suffix)] + suffix
+        return short
+
     def clean(self):
-        # Catches links written past the m2m_changed guard (raw SQL, old data).
         super().clean()
+        if self.group == self.Group.SOCCER:
+            errors = {
+                attr: f"Field {label} must contain a number."
+                for attr, label in (("name", "name"), ("short_name", "short name"))
+                if getattr(self, attr) and not re.search(r"\d", getattr(self, attr))
+            }
+            if errors:
+                raise ValidationError(errors)
+        # Catches links written past the m2m_changed guard (raw SQL, old data).
         if self.tournament_id is None or self.pk is None:
             return
         error = _leagues_error(self.leagues.all(), self.tournament_id, "linked")
@@ -1504,7 +1591,12 @@ from core.notification_models import (  # noqa: E402, F401
     TeamFollow,
 )
 from core.shorturl import ShortLink  # noqa: E402
-from core.team_event_models import EventCategory, TeamEvent  # noqa: E402
+from core.team_event_models import (  # noqa: E402
+    EventCategory,
+    TeamEvent,
+    TeamEventReferee,
+    TeamEventUser,
+)
 
 audit_register(NotificationSettings, tournament="tournament")
 # A short link sits above any tournament, so its entries are site-scoped (user OK 2026-11-07,
@@ -1533,7 +1625,7 @@ audit_register(NotificationOptIn, tournament="tournament", exclude_fields=["mana
 audit_register(
     TeamEvent,
     tournament="tournament",
-    m2m_fields={"leagues", "teams", "staff_referees", "staff_users", "fields"},
+    m2m_fields={"leagues", "teams", "fields"},
 )
 # The token is a bearer secret and a poll is not a change: neither reaches the log. Creating,
 # rotating (``rotated_at``) and revoking are logged.
@@ -1541,6 +1633,10 @@ audit_register(
     CalendarExportLink, tournament="tournament", exclude_fields=["token", "last_used_at"]
 )
 audit_register(EventCategory, tournament="tournament")
+# The people of a calendar item: each seat row is the record (created, role changed, removed),
+# as ``soccer.MatchReferee`` is a match's referee; the links are not logged on the item.
+audit_register(TeamEventReferee, tournament="teamevent__tournament")
+audit_register(TeamEventUser, tournament="teamevent__tournament")
 audit_register(FieldType, tournament="tournament")
 audit_register(Role, tournament="tournament")
 audit_register(VolunteerEvent, tournament="tournament")

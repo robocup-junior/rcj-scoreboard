@@ -21,7 +21,7 @@ REGION_ADVICE = "ask a site admin to make your account a region admin"
 def test_403_names_account_role_and_way_back(client, tournament, league):
     scorer = make_caller("scorer", tournament)
     client.force_login(scorer)
-    url = reverse("tournament:field_create", kwargs={"slug": tournament.slug, "abbrev": "IR"})
+    url = reverse("tournament:field_types", kwargs={"slug": tournament.slug})
     response = client.get(url)
     assert response.status_code == 403
     body = response.content.decode()
@@ -91,7 +91,7 @@ def test_403_for_assigned_referee_of_private_tournament_links_back_to_it(client,
 
 def test_403_for_a_missing_role_suggests_asking_for_one(client, tournament, league):
     client.force_login(make_caller("scorer", tournament))
-    url = reverse("tournament:field_create", kwargs={"slug": tournament.slug, "abbrev": "IR"})
+    url = reverse("tournament:field_types", kwargs={"slug": tournament.slug})
     assert TOURNAMENT_ADVICE in client.get(url).content.decode()
 
 

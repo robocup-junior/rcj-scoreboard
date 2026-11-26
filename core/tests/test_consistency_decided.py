@@ -54,7 +54,7 @@ def test_an_event_keeps_several_categories(host_client, tournament):
             "kind": "briefing",
             "starts_at": start,
             "ends_at": start + datetime.timedelta(minutes=30),
-            "place": "Hall",
+            "new_room": "Hall",
             "audience": aud.from_values([f"l:teams:{league.pk}", "s:referees:soccer"], tournament),
         },
         confirm=True,
@@ -65,7 +65,6 @@ def test_an_event_keeps_several_categories(host_client, tournament):
     data = {
         "name": "Opening",
         "categories": ["briefing", "ceremony"],
-        "place": "Hall",
         "audience": aud.to_values(TeamEvent.objects.get(pk=event.pk).audience),
         "public_present": "1",
         "scheduling": "",
