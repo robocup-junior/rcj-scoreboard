@@ -94,7 +94,7 @@
       const s = slots[-p.id - 1];
       if (!s) continue;
       s.start = p.day + 'T' + hhmm(p.start);
-      s.end = p.day + 'T' + hhmm(p.end);
+      s.end = p.day + 'T' + hhmm(Math.min(p.end, 1439)); // an item ends on its own day ("24:00" is no time)
       if ((p.tables || []).length) s.room = p.tables[0];
     }
     check();

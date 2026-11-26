@@ -226,6 +226,17 @@ def interview_slots(leagues) -> list[tuple]:
     return [(lg, i) for lg in leagues for i in by_league.get(lg.pk) or [None]]
 
 
+def _picked_names(raw: str, names: list[str]) -> list[str] | None:
+    """The names in ``raw``, the comma list the pick list sends. Names are taken whole, longest
+    first, so a name with a comma ("Talk, part 2") does not also pick its pieces."""
+    rest, picked = f",{raw},", set()
+    for name in sorted(names, key=len, reverse=True):
+        if f",{name}," in rest:
+            picked.add(name)
+            rest = rest.replace(f",{name},", ",", 1)
+    return [n for n in names if n in picked] or None
+
+
 class LeagueFilterMixin:
     """The saved League filter of a tab (one per sport): ``filtered_leagues()`` are the
     leagues it keeps, ``filter_context`` the bar. With ``interview_filter`` it also has the
@@ -250,8 +261,7 @@ class LeagueFilterMixin:
             key=sport_key(self.list_key, self.sport),
             fields={
                 "league": leagues_cleaner(self.tournament, within={lg.pk for lg in leagues}),
-                # The comma list of names: matched whole, so a name with a comma works too.
-                "interview": lambda raw: [n for n in names if f",{n}," in f",{raw},"] or None,
+                "interview": lambda raw: _picked_names(raw, names),
             },
             multi=frozenset({"league", "interview"}),
             carry=("sport",),

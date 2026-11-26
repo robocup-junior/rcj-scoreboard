@@ -216,6 +216,7 @@ def _two_interviews(league):
 def test_interview_filter_keeps_the_chosen_interviews(organizer_client, tournament, league, tab):
     poster, lab = _two_interviews(league)
     comma = Interview.objects.create(league=league, name="Talk, part 2")
+    Interview.objects.create(league=league, name="Talk")  # a piece of the comma name
     url = _url(tab, tournament)
 
     page = organizer_client.get(url, {"interview": "Lab talk"}).content.decode()
@@ -227,7 +228,7 @@ def test_interview_filter_keeps_the_chosen_interviews(organizer_client, tourname
     page = organizer_client.get(url, {"interview": ["Lab talk", "Talk, part 2"]}).content.decode()
 
     shown = set(re.findall(r'id="interview-(\d+)"', page))
-    assert shown == {str(lab.pk), str(comma.pk)}
+    assert shown == {str(lab.pk), str(comma.pk)}  # not "Talk"
 
 
 def test_templates_tab_has_no_interview_filter(organizer_client, tournament, league):

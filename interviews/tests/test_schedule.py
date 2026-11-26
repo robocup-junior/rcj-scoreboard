@@ -7,6 +7,7 @@ import re
 
 import pytest
 from django.urls import reverse
+from django.utils import timezone
 
 from core import audience as audience_module
 from core.models import Field, TeamEvent, tournament_tz
@@ -413,10 +414,53 @@ def test_the_tab_warns_what_replacing_replaces(organizer_client, world):
     kept = organizer_client.get(url, query).content.decode()
     replacing = organizer_client.get(url, {**query, "replace": "on"}).content.decode()
 
-    assert "4 interviews are already on the calendar (3 drafts, 1 published)" in kept
+    assert "4 teams already have an interview on the calendar (3 in a draft, 1 published)" in kept
     assert "will be deleted" not in kept and "Replace and schedule" not in kept
     assert "Schedule replaces 4 calendar items already on the calendar." in replacing
     assert "published, will be cancelled" in replacing
     assert replacing.count("draft, will be deleted") == 3
     assert 'data-confirm-label="Replace and schedule"' in replacing
     assert TeamEvent.objects.filter(status=TeamEvent.Status.SCHEDULED).count() == 4
+
+    # Checking a move with Replace ticked clears nothing either.
+    items = json.loads(_posted_items(replacing))
+    probe = organizer_client.post(
+        url, {**query, "replace": "on", "items": json.dumps(items), "probe": "1"}
+    )
+    assert probe.status_code == 200 and len(probe.json()["items"]) == 4
+    assert TeamEvent.objects.filter(status=TeamEvent.Status.SCHEDULED).count() == 4
+    assert TeamEvent.objects.filter(published_at__isnull=False).count() == 1
+
+
+@pytest.mark.django_db
+def test_unreadable_slots_send_the_host_back_to_the_preview(organizer_client, world):
+    w = world
+    url = reverse("interviews:schedule", kwargs={"slug": w["tournament"].slug})
+    query = {
+        "interviews": [w["interview"].pk],
+        "rooms": [w["room"].pk],
+        "days": [w["tournament"].start_date.isoformat()],
+        "start": "09:00",
+        "end": "12:00",
+    }
+
+    sport = w["league"].league_type
+    for items in ("[1]", '[{"interviews": "1", "teams": [1], "room": 1}]', "not json"):
+        response = organizer_client.post(f"{url}?sport={sport}", {**query, "items": items})
+        assert response.status_code == 302
+        assert "preview=1" in response.url and f"sport={sport}" in response.url
+    assert not TeamEvent.objects.exists()
+
+
+@pytest.mark.django_db
+def test_an_archived_tournament_offers_no_preview(organizer_client, world):
+    w = world
+    w["tournament"].is_archived, w["tournament"].archived_at = True, timezone.now()
+    w["tournament"].save()
+    url = reverse("interviews:schedule", kwargs={"slug": w["tournament"].slug})
+
+    page = organizer_client.get(url, {"interviews": [w["interview"].pk], "preview": "1"})
+
+    assert page.status_code == 200
+    assert "The tournament is archived" in page.content.decode()
+    assert 'name="preview"' not in page.content.decode()

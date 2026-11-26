@@ -25,7 +25,8 @@
       </div>
     </div>
     <div class="d-flex flex-wrap gap-2 mt-3">
-      <button type="submit" name="preview" value="1" class="btn btn-primary">Preview</button>
+      {% if tournament.is_archived %}<span class="muted">The tournament is archived: nothing can be scheduled.</span>
+      {% else %}<button type="submit" name="preview" value="1" class="btn btn-primary">Preview</button>{% endif %}
     </div>
   </form>
 {% endcard %}

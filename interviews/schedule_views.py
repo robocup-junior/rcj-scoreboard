@@ -97,23 +97,24 @@ def _also_text(plan) -> str:
 
 
 def _kept_text(kept) -> str:
-    """The teams left alone because they already have an interview on the calendar."""
+    """The teams left alone because they already have an interview on the calendar (one entry
+    per interview and team: a group of several teams is one calendar item)."""
     published = sum(1 for _, p in kept if p)
     drafts = len(kept) - published
     states = ", ".join(
         part
         for part in (
-            f"{drafts} draft{'s' if drafts != 1 else ''}" if drafts else "",
+            f"{drafts} in a draft" if drafts else "",
             f"{published} published" if published else "",
         )
         if part
     )
     many = len(kept) != 1
     return (
-        f"{len(kept)} interview{'s are' if many else ' is'} already on the calendar ({states}) "
-        f"and {'stay as they are' if many else 'stays as it is'}: "
-        f"{', '.join(dict.fromkeys(name for name, _ in kept))}. Tick “Replace already scheduled "
-        f"interviews” to plan {'them' if many else 'it'} again."
+        f"{len(kept)} team{'s' if many else ''} already {'have' if many else 'has'} an interview "
+        f"on the calendar ({states}) and {'are' if many else 'is'} left as "
+        f"{'they are' if many else 'it is'}: {', '.join(dict.fromkeys(n for n, _ in kept))}. "
+        f"Tick “Replace already scheduled interviews” to plan {'them' if many else 'it'} again."
     )
 
 
@@ -152,7 +153,8 @@ class ScheduleView(TournamentLockedPostMixin, InterviewsTabMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        previewing = "preview" in self.request.GET
+        # Preview writes and rolls back under the tournament lock, which an archive refuses.
+        previewing = "preview" in self.request.GET and not self.tournament.is_archived
         form = self.form(self.request.GET if previewing else None)
         ctx.update(form=form, schedule_url=self.url("interviews:schedule"))
         if not (previewing and form.is_valid()):
