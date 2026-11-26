@@ -1,4 +1,4 @@
-"""The migrations that made one location list (#553): core 0075/0076 (groups), rescue 0019
+"""The migrations that made one location list (#553): core 0075/0076 (groups), rescue 0020
 (rescue fields become locations) and core 0077 (places become locations) run in that order."""
 
 import datetime

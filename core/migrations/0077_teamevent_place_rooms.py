@@ -6,7 +6,7 @@ and published snapshots, and deletes every room, made here or later: before this
 are no rooms, and a room left behind would be a field any league may use. A room still in use by
 a match or rescue run is kept (as a field) and named in the audit. A place that matched an
 existing location is not written back: the item keeps holding that location, except a rescue
-location without leagues, which the reverse of rescue 0019 deletes, so that item loses the place."""
+location without leagues, which the reverse of rescue 0020 deletes, so that item loses the place."""
 
 from collections import defaultdict
 
