@@ -121,7 +121,7 @@ def _days(tournament):
 def scope_teams(tournament, params: Params) -> list[Team]:
     rows = _team_rows([tournament.pk])
     if params.audience is not None:
-        from core.audience import team_ids_in
+        from core.audience_readers import team_ids_in
 
         ids = team_ids_in(params.audience, rows, tournament.pk)
     else:

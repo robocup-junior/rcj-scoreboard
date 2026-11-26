@@ -4,7 +4,7 @@ import datetime as dt
 
 import pytest
 
-from core import audience
+from core import audience, audience_readers
 from core.models import StaffGrant
 from core.setup.copy_tournament import CopyReport, _copy_blocks, _shift, copy_setup
 from core.team_events.service import save_team_event
@@ -49,7 +49,7 @@ def test_league_contact_kind_survives_without_named_people():
     team = TeamFactory(league=target.leagues.get())
     team.contacts.create(kind="member", email="member@example.test")
     team.contacts.create(kind="mentor", email="mentor@example.test")
-    reached = audience.resolve(target, audience.effective(copied))
+    reached = audience.resolve(target, audience_readers.effective(copied))
     assert reached.teams == {team.pk}
     assert reached.contacts["mentor"] == {(team.pk, "mentor@example.test")}
     assert not reached.contacts["member"] and not reached.users

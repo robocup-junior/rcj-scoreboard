@@ -23,6 +23,7 @@ from django.views import View
 from django.views.generic import TemplateView
 
 from core import audience as audience_module
+from core import audience_readers
 from core.archive import TournamentArchived, lock_tournament
 from core.concurrency import Stale, check_token, token_for
 from core.forms.team_event import AddEventsForm, EditEventForm
@@ -249,7 +250,7 @@ class TeamEventCreateView(_ScreenMixin, _EventAccessMixin, TemplateView):
                 one = {
                     **data,
                     "teams": [item["team"]],
-                    "audience": audience_module.for_team(
+                    "audience": audience_readers.for_team(
                         data["audience"], item["team"].pk, item["team"].league.league_type
                     ),
                 }
@@ -378,7 +379,7 @@ class TeamEventUpdateView(_EventObjectMixin, _ScreenMixin, _EventAccessMixin, Te
             "categories": list(event.categories or [event.kind]),
             "place": event.place,
             "tables": list(event.fields.all()),
-            "audience": audience_module.effective(event),
+            "audience": audience_readers.effective(event),
             "scheduling": event.scheduling,
             "grid_after": event.grid_after,
             "custom_start": event.custom_start,

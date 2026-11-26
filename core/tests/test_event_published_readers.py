@@ -3,6 +3,7 @@
 import pytest
 
 from core import audience as aud
+from core import audience_readers
 from core.team_events.service import (
     events_for_staff,
     events_for_team,
@@ -28,7 +29,7 @@ def change(event, **values):
         "place": event.place,
         "public": event.public,
         "status": event.status,
-        "audience": aud.effective(event),
+        "audience": audience_readers.effective(event),
     }
     save_team_event(event.tournament, {**data, **values}, event=event, confirm=True)
     event.refresh_from_db()
@@ -60,7 +61,7 @@ def test_team_retargeting_keeps_the_published_audience_and_displayed_scope(tourn
     assert [row.pk for row in events_for_team(old, public=False)] == [event.pk]
     assert events_for_team(new, public=False) == []
     (view,) = published_view([event])
-    assert aud.resolve(tournament, aud.effective(view)).teams == {old.pk}
+    assert aud.resolve(tournament, audience_readers.effective(view)).teams == {old.pk}
     assert [team.pk for team in view.teams.all()] == [old.pk]
     assert [team.pk for team in event.teams.all()] == [new.pk]
 

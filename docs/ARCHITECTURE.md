@@ -51,7 +51,9 @@ At the top level:
   the permission predicates, `mixins` the view gates.
 - `archive.py`, `concurrency.py`: the tournament row lock and conflict
   detection that every write goes through.
-- `audience.py`: who an event or a mail is for.
+- `audience.py`: who an event or a mail is for; `audience_choices.py` (the
+  pick-list choices and preview) and `audience_readers.py` (readers over an
+  event's audience) build on it.
 - `sports.py`, `league_catalog.py`, `regions.py`: the fixed tables of sports,
   standard leagues and RCJ regions.
 - `urls.py`, `tournament_urls.py`, `auth_urls.py`: URL routes.

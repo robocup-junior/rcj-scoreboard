@@ -7,7 +7,7 @@ import zoneinfo
 from django import forms
 from django.urls import reverse
 
-from core import audience as audience_module
+from core import audience_readers
 from core.forms.audience import AudienceField
 from core.forms.datetime import TournamentDateTimeField
 from core.models import Field, StaffGrant, TournamentMembership, User, Volunteer
@@ -89,7 +89,7 @@ def _check_scope_for(form, cleaned):
     if form.can_global or a is None or "audience" in form.errors:
         return
     leagues = list(form.tournament.leagues.all())
-    named = audience_module.league_ids_in(a, leagues)
+    named = audience_readers.league_ids_in(a, leagues)
     if named is None or not (named or any(sec.get("teams") for sec in a.get("sections", ()))):
         form.add_error(
             "audience",

@@ -27,13 +27,14 @@ from django.db.models import Q
 from django.utils import timezone
 
 from core import audience as audience_module
+from core import audience_readers
 from core.activity.audit import log_change
 from core.archive import lock_tournament
 from core.models import Field, Team, TeamContact, Tournament
 from core.team_events.models import VENUE_KINDS, TeamEvent
 
-audience_of = audience_module.effective
-audience_team_ids_in = audience_module.team_ids_in
+audience_of = audience_readers.effective
+audience_team_ids_in = audience_readers.team_ids_in
 
 Span = tuple[datetime.datetime, datetime.datetime]
 
@@ -202,7 +203,7 @@ def event_league_ids(event: TeamEvent, *, leagues=None, team_league_ids=None) ->
             return {lg.pk for lg in leagues}
         ids |= {lg.pk for lg in leagues if lg.league_type in set(event.discipline_list)}
     else:
-        ids = audience_module.league_ids_in(event.audience, leagues)
+        ids = audience_readers.league_ids_in(event.audience, leagues)
         if ids is None:
             return {lg.pk for lg in leagues}
     if team_league_ids is None:
@@ -221,7 +222,7 @@ def scope_league_ids(event: TeamEvent, leagues) -> frozenset[int] | None:
         ids = {lg.pk for lg in event.leagues.all()}
         return frozenset(ids | {lg.pk for lg in leagues if lg.league_type in wanted})
     a = event.audience
-    ids = audience_module.league_ids_in(a, leagues)
+    ids = audience_readers.league_ids_in(a, leagues)
     if ids is None:
         return None
     if not ids and not any(sec.get("teams") for sec in a.get("sections", ())):
@@ -327,7 +328,7 @@ def scope_league_ids_of_data(tournament, data: dict) -> set[int]:
     leagues = list(tournament.leagues.all())
     a = data.get("audience")
     if a is not None:
-        ids = audience_module.league_ids_in(a, leagues)
+        ids = audience_readers.league_ids_in(a, leagues)
         if ids is None:
             return {lg.pk for lg in leagues}
         team_ids = {t for sec in a.get("sections", ()) for t in sec.get("teams", ())}
@@ -411,7 +412,7 @@ def staff_event_spans(
     directory = audience_module.Directory(tournament)
     spans: dict[int, list] = defaultdict(list)
     for event in events:
-        for referee_id in audience_module.referee_ids(event, directory):
+        for referee_id in audience_readers.referee_ids(event, directory):
             if wanted is None or referee_id in wanted:
                 spans[referee_id].append((event.starts_at, event.ends_at, event.name))
     for referee_spans in spans.values():
@@ -730,8 +731,8 @@ def overlap_warnings(
                 out.append(EventWarning(TEAM_EVENT, f"{names[team_id]} is also in {label}"))
             for shared in sorted(probe.field_ids & event.field_ids, key=field_names.get):
                 out.append(EventWarning(FIELD_EVENT, f"{field_names[shared]} is held by {label}"))
-            referee_ids = audience_module.referee_ids(event, directory)
-            user_ids = audience_module.user_ids(event, directory)
+            referee_ids = audience_readers.referee_ids(event, directory)
+            user_ids = audience_readers.user_ids(event, directory)
             for person in crew:
                 if person.referee_id in referee_ids or (
                     person.user_id is not None and person.user_id in user_ids
@@ -766,8 +767,8 @@ def conflict_count(tournament, events: list[TeamEvent]) -> dict[int, int]:
             team_ids=frozenset(members[event.pk] if event.warns else ()),
             field_ids=event.field_ids,
             exclude_pk=event.pk,
-            staff_referee_ids=frozenset(audience_module.referee_ids(event, directory)),
-            staff_user_ids=frozenset(audience_module.user_ids(event, directory)),
+            staff_referee_ids=frozenset(audience_readers.referee_ids(event, directory)),
+            staff_user_ids=frozenset(audience_readers.user_ids(event, directory)),
         )
         for event in events
         if not event.is_cancelled and not event.is_info and not event.is_venue
@@ -804,7 +805,7 @@ def with_audience(tournament, data: dict) -> dict:
     from soccer.models import Referee
 
     d = audience_module.Directory(tournament)
-    cols = audience_module.scope_columns(a, d)
+    cols = audience_readers.scope_columns(a, d)
     out = dict(data)
     out["_directory"] = d
     out["disciplines"] = cols["disciplines"]
@@ -879,7 +880,7 @@ def _lunch_clash(tournament, data, event) -> list[str]:
     day = data["starts_at"].astimezone(tz).date()
     leagues = list(tournament.leagues.all())
     if data.get("audience") is not None:
-        found = audience_module.league_ids_in(data["audience"], leagues, teams_only=True)
+        found = audience_readers.league_ids_in(data["audience"], leagues, teams_only=True)
         wanted_all = found is None
         chosen = set(found or ())
     else:
@@ -939,9 +940,9 @@ def _probe(tournament, data, *, key=None, exclude_pk=None) -> Probe:
     if a is not None:
         if counts:
             d = _directory_of(tournament, data)
-            ids = audience_module.team_ids_in(a, _team_rows([tournament.pk]), tournament.pk)
-            referees = audience_module.referee_ids(a, d, tournament)
-            users = audience_module.user_ids(a, d, tournament)
+            ids = audience_readers.team_ids_in(a, _team_rows([tournament.pk]), tournament.pk)
+            referees = audience_readers.referee_ids(a, d, tournament)
+            users = audience_readers.user_ids(a, d, tournament)
     else:
         if counts:
             ids = scope_team_ids(
@@ -1102,7 +1103,7 @@ def probe_items(tournament, form_data: dict, items: list[dict], exclude_pk=None)
             data["teams"] = [item["team"]]
             data["leagues"], data["disciplines"] = [], []
             if data.get("audience") is not None:
-                data["audience"] = audience_module.for_team(
+                data["audience"] = audience_readers.for_team(
                     data["audience"], item["team"].pk, item["team"].league.league_type
                 )
         probe = _probe(tournament, data, key=i, exclude_pk=exclude_pk)
@@ -1160,7 +1161,7 @@ def save_team_events(
                 data["teams"] = [item["team"]]
                 data["leagues"], data["disciplines"] = [], []
                 if data.get("audience") is not None:
-                    data["audience"] = audience_module.for_team(
+                    data["audience"] = audience_readers.for_team(
                         data["audience"], item["team"].pk, item["team"].league.league_type
                     )
             if errors := _check(tournament, data):
@@ -1282,7 +1283,7 @@ def restore_from_snapshot(event: TeamEvent, snapshot: dict) -> None:
     from django.utils.dateparse import parse_datetime
 
     tournament = event.tournament
-    audience = snapshot.get("audience") or audience_module.seen(
+    audience = snapshot.get("audience") or audience_readers.seen(
         event, audience_module.Directory(tournament)
     )
     table_ids = snapshot.get("tables", ())
@@ -1348,7 +1349,7 @@ def discard_texts(event: TeamEvent, tz) -> tuple[str, str]:
         if key in snap and snap.get(key) != now[key]:
             replaces.append(f"{label} {fmt(now[key])}")
             by.append(f"{label} {fmt(snap.get(key))}")
-    old = snap.get("audience") or audience_module.seen(event, directory)
+    old = snap.get("audience") or audience_readers.seen(event, directory)
     if old != now["audience"]:
         replaces.append(f"who it is for: {people(now['audience'])}")
         by.append(f"who it is for: {people(old)}")
@@ -1641,7 +1642,7 @@ def published_view(events) -> list[TeamEvent]:
         else:
             if event.tournament_id not in directories:
                 directories[event.tournament_id] = audience_module.Directory(event.tournament)
-            view.audience = audience_module.seen(event, directories[event.tournament_id])
+            view.audience = audience_readers.seen(event, directories[event.tournament_id])
         view.disciplines = ",".join(
             (snap.get("scope") or {}).get("disciplines", event.discipline_list)
         )
@@ -1680,7 +1681,7 @@ def events_for_team(team, *, public: bool, include_venue: bool = False):
         event
         for event in found
         if team.pk
-        in audience_module.resolve(tournament, audience_module.effective(event), directory).teams
+        in audience_module.resolve(tournament, audience_readers.effective(event), directory).teams
         and (include_venue or not event.is_venue)
         and (not public or (event.public and not event.is_cancelled))
     ]
@@ -1740,8 +1741,8 @@ def events_for_staff(tournament, *, referee_ids=(), user=None, include_draft: bo
         for event in rows
         if not event.is_venue
         and (
-            wanted & audience_module.referee_ids(event, directory)
-            or (user_id is not None and user_id in audience_module.user_ids(event, directory))
+            wanted & audience_readers.referee_ids(event, directory)
+            or (user_id is not None and user_id in audience_readers.user_ids(event, directory))
         )
     ]
     return mine
