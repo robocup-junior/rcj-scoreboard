@@ -162,7 +162,8 @@ team contacts (mentor, member); `TeamContact` gets `slot_manager_person_id` so t
 match them and the conflict-of-interest rule can see a mentor who also referees. *(Call.)*
 
 `Volunteer`, `VolunteerAssignment`, `VolunteerRequest`, `VolunteerRole` and `StaffGrant` are
-removed after the data migration (clean cutover, no compatibility layer).
+removed without copying their rows (clean cutover, no compatibility layer; see "Left to the
+builder").
 
 ### Tournament setting
 
@@ -252,9 +253,10 @@ fields, and Person data is deleted with the tournament's other personal data.
 ## Left to the builder
 
 - Model and field names beyond the ones above; whether `soccer.Referee` keeps its name.
-- The data migration order: merge `Volunteer`, `Referee` and `VolunteerRequest` into Person by
-  `(tournament, user)`, then e-mail, then normalised name; map `StaffGrant` to roles carrying the
-  same permission set; turn custom `VolunteerRole` labels into roles without permissions.
+- The data migration: decided at build time (Ruling AS), the people tables start fresh instead
+  of merging `Volunteer`, `Referee` and `VolunteerRequest` into Person. Core 0083 deletes the
+  old rows and core 0084 gives every tournament the built-in roles, keeping its default-role
+  exclusions and join-link roles; `docs/deploy.md` lists what organizers set up again.
 - How "Update now" runs (in the request with a timeout, like the CatiGoal refresh, plus a
   management command for cron).
 - Splitting the work into PRs and the order of the cutover.
