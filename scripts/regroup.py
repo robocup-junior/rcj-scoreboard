@@ -268,7 +268,10 @@ def rewrite(text: str, apps: set[str]) -> str:
             # (name, trailing comment) pairs; a comment such as a ``noqa`` stays
             # with its name, or ruff would delete a side-effect import as unused.
             raw = m["names"]
-            if raw.startswith("("):
+            if not raw.startswith("("):
+                # One line: a comment with a bracket in it lands in ``tail``.
+                raw += m["tail"] or ""
+            else:
                 # A comment after the closing bracket applies to every name.
                 tail = (m["tail"] or "").strip()
                 raw = "\n".join(
@@ -319,8 +322,8 @@ def main() -> int:
             if new != text:
                 _write(p, new)
 
-    # A module that becomes a package of the same name (core/calendar.py ->
-    # core/calendar/rows.py) has to step aside before the directory is made.
+    # A module that becomes a package of the same name (core/team_events.py ->
+    # core/team_events/service.py) has to step aside before the directory is made.
     pending = []
     for old, new in MOVES.items():
         src = path_of(old)
@@ -332,7 +335,7 @@ def main() -> int:
             continue  # already moved; only a stale __pycache__ is left behind
         tmp = src.with_name(src.name + ".moving")
         subprocess.run(["git", "mv", str(src), str(tmp)], cwd=ROOT, check=True)
-        pending.append((tmp, src.is_dir() or tmp.is_dir(), new))
+        pending.append((tmp, tmp.is_dir(), new))
     for tmp, is_dir, new in pending:
         dst = ROOT / new.replace(".", "/")
         if not is_dir:
