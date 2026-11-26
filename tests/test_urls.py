@@ -149,6 +149,8 @@ EXPECTED_GATES = {
         "documents:tournament_types",
         "documents:tournament_type_edit",
         "documents:tournament_type_update",
+        "documents:add",
+        "documents:add_files",
         "documents:settings",
         "documents:files",
         "documents:delete",
