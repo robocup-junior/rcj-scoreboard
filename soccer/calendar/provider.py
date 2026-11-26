@@ -24,14 +24,10 @@ from soccer.models import Match
 from soccer.publish.snapshot import only_what_the_caller_may_see
 from soccer.schedule import problems as schedule_problems
 from soccer.schedule import warnings as registry
-from soccer.schedule.changes import (
-    TEST_TABLE_WARNING,
-    blocked_overlaps,
-    placement_conflicts,
-    rest_shortfalls,
-)
+from soccer.schedule.changes import TEST_TABLE_WARNING
 from soccer.schedule.occupancy import _build_preload, _day_blocks, _grid_for
 from soccer.schedule.report import PlannedPlacement
+from soccer.schedule.slot_checks import blocked_overlaps, placement_conflicts, rest_shortfalls
 from soccer.schedule.timing import effective_match_duration
 
 NO_TABLE = "field:none"
