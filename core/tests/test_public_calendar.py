@@ -14,7 +14,6 @@ from core.publish_state import set_published
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TeamFactory
 from documents.tests.factories import team_contact
 from soccer import publishing
-from soccer.models import Match
 from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db
@@ -104,7 +103,9 @@ def test_an_unpublished_change_never_reaches_the_public(world):
     world.opening.name = "Secret new name"
     world.opening.save()
     publishing.set_visibility(world.t, [world.final.pk], publishing.PUBLISH)
-    Match.objects.filter(pk=world.final.pk).update(home_team=world.tigers, away_team=world.lions)
+    world.final.refresh_from_db()
+    world.final.home_team, world.final.away_team = world.tigers, world.lions
+    world.final.save()
     data = public(world)
     assert "Secret new name" not in str(data) and "Opening" in names(data)
     (final,) = [m for m in data["matches"] if m["id"] == world.final.pk]
@@ -140,7 +141,9 @@ def test_a_team_sees_its_own_items_and_the_cancelled_one(world):
     client = Client()
     client.force_login(team_contact(world.lions))
     data = portal(world, world.lions, client).json()
-    assert names(data) == sorted(["Opening", "Lions interview", "Called off", world.final.code])
+    # Published items for the whole tournament reach the team even when they are not public.
+    expected = ["Opening", "Teams only", "Lions interview", "Called off", world.final.code]
+    assert names(data) == sorted(expected)
     (called_off,) = [e for e in data["events"] if e["name"] == "Called off"]
     assert called_off["cancelled"] is True
     assert portal(world, world.tigers, client).status_code == 404
