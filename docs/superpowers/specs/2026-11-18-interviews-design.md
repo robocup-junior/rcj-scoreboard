@@ -58,8 +58,8 @@ Status: approved approach B (2026-11-18). The user asked for no design review be
   - `rubric` (JSON in the `sync_review_blocks` payload shape)
   - the setting defaults listed under `Interview`
   - It mirrors `documents.DocumentType`.
-- **`Interview`**: one per league, unique on league *(my call: a second interview per league is rare, and one keeps the ranking simple)*.
-  - `league` (1:1); `template` (FK, `SET_NULL`); `name`; `description`
+- **`Interview`**: several per league since Round 2 (a `ForeignKey`, names unique per league in any case); Round 1 had one per league.
+  - `league` (FK); `template` (FK, `SET_NULL`); `name`; `description`
   - `interviewers_per_team` (1–10, default 2)
   - `duration_minutes` (default 15)
   - `teams_per_interview` (1–4, default 1)
