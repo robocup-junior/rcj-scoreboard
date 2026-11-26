@@ -17,6 +17,7 @@ from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.dateformat import format as date_format
 from django.utils.http import content_disposition_header
 from django.views.generic import TemplateView, View
 from django.views.generic.edit import CreateView
@@ -760,13 +761,29 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
                 "generator_form": kwargs.get("generator_form")
                 or RescueScheduleGeneratorForm(stage=stage),
                 "csv_form": kwargs.get("csv_form") or RescueCsvImportForm(),
-                "preview": self.request.session.get(self._session_key(stage)),
+                "preview": self._preview_rows(stage),
                 "round_names": _tournament_names(RescueRound, stage),
                 "map_names": list(stage.rescue_maps.values_list("name", flat=True)),
                 "field_names": _tournament_names(Field, stage, group=Field.Group.RESCUE),
             }
         )
         return ctx
+
+    def _preview_rows(self, stage):
+        """The stashed preview with each start shown in the tournament's timezone."""
+        rows = self.request.session.get(self._session_key(stage))
+        if not rows:
+            return rows
+        tz = tournament_tz(self.tournament)
+        return [
+            {
+                **r,
+                "start_display": date_format(
+                    datetime.fromisoformat(r["start_time"]).astimezone(tz), "D j M H:i"
+                ),
+            }
+            for r in rows
+        ]
 
     def post(self, request, *args, **kwargs):
         stage = _require_run_stage(_require_rescue_stage(self.stage))

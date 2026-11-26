@@ -4,6 +4,7 @@ interview result (``interviews.scoring``) and how many of its interviewers have 
 from collections import Counter
 
 from documents.ranking_page import RankingPageMixin
+from documents.scoring import document_max_points
 from interviews.models import Interview, InterviewAssignment
 from interviews.ranking import HUNDRED
 from interviews.scoring import compute_interview_scores, counting_scores_qs
@@ -50,4 +51,5 @@ class InterviewsTabMixin(RankingPageMixin):
                     ),
                 }
             )
-        return {"league": league, "interview": interview, "rows": rows}
+        no_rubric = not document_max_points(interview)
+        return {"league": league, "interview": interview, "rows": rows, "no_rubric": no_rubric}

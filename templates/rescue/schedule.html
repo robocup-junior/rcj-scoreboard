@@ -16,6 +16,10 @@
     </div>
   </div>
 
+  <div class="panel-body pb-0 muted">
+    {% if not round_names %}No rounds yet. <a href="{% url 'rescue:rounds' slug=tournament.slug %}">Add rounds</a>.{% endif %}
+    {% if has_maps and not map_names %}No maps yet. <a href="{% url 'rescue:stage_maps' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Create maps</a>.{% endif %}
+  </div>
   {% if tab == "csv" %}
     <div class="panel-body">
       {% include "_error_summary.html" with form=csv_form %}
@@ -123,7 +127,7 @@
               <td>{{ row.team }}</td>
               <td>{{ row.map }}</td>
               <td>{{ row.field }}</td>
-              <td>{{ row.start_time }}</td>
+              <td>{{ row.start_display }}</td>
               <td>{{ row.normalization_group }}</td>
             </tr>
           {% endfor %}

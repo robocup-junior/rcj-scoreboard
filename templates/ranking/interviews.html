@@ -9,7 +9,9 @@
 {% card title=interview.name subtitle=card.league.abbrev id="rank-interviews-"|add:pk collapsible=True remember=True %}
   {% card_pills %}{% if not interview.counts_toward_ranking %}<span class="pill">not in the ranking</span>{% endif %}{% endcard_pills %}
   {% if forloop.first %}<p class="card-intro">Each team's interview result: the interviewers' submitted scores averaged per question, as points and as 0 to 100. Open a team to read the scores and comments.</p>{% endif %}
-  {% if card.rows %}
+  {% if card.no_rubric %}
+    <p class="mb-0 muted">No rubric yet: this interview gives no points.</p>
+  {% elif card.rows %}
   <div class="table-responsive">
     <table class="table table-sm" data-sortable id="rank-interviews-{{ pk }}" aria-label="{{ interview.name }}, {{ card.league.abbrev }}">
       <thead><tr>

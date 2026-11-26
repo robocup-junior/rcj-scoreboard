@@ -1445,3 +1445,47 @@ def test_generator_keeps_runs_off_test_fields(client):
     assert runs.exists()
     assert not runs.filter(field=fields[1]).exists()
     assert client.post(url, data).status_code == 400
+
+
+def test_generator_preview_shows_start_in_tournament_time_and_plain_round_names(client):
+    tournament = TournamentFactory(is_public=False, timezone="Europe/Berlin")
+    stage = _run_stage(tournament)
+    teams, rounds, fields, maps = _seed_schedule_inputs(
+        tournament, stage, n_teams=2, n_rounds=1, n_fields=1, n_maps=1
+    )
+    client.force_login(_staff(tournament, "rescue.committee"))
+    url = _schedule_url(tournament, stage.league, stage)
+    form = {
+        "action": "generate",
+        "teams": [t.pk for t in teams],
+        "rounds": [r.pk for r in rounds],
+        "fields_": [f.pk for f in fields],
+        "maps": [m.pk for m in maps],
+        "days": 1,
+        "slot_minutes": 12,
+        "small_break_multiplier": 3,
+        "lunch_minutes": 90,
+        "start_time": "2026-07-17T09:00",
+        "schedule_mode": "scrambled",
+    }
+    client.post(url, form)
+
+    html = client.get(url).content.decode()
+
+    assert "<td>Fri 17 Jul 09:00</td>" in html
+    assert "2026-07-17T09:00:00" not in html
+    assert ">R0</option>" in html and f"{tournament}: R0" not in html
+    assert "No rounds yet" not in html and "No maps yet" not in html
+
+
+def test_schedule_page_links_to_rounds_and_maps_when_there_are_none(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    client.force_login(_staff(tournament, "rescue.committee"))
+
+    for tab in ("generator", "csv"):
+        html = client.get(_schedule_url(tournament, stage.league, stage) + f"?tab={tab}").content
+        html = html.decode()
+        assert "No rounds yet." in html and "No maps yet." in html
+        assert reverse("rescue:rounds", kwargs={"slug": tournament.slug}) in html
+        assert _maps_url(tournament, stage.league, stage) in html

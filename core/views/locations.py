@@ -34,7 +34,7 @@ from core import field_types
 from core.archive_views import TournamentLockedPostMixin
 from core.calendar_component import app_page_context
 from core.calendar_page import build_calendar_data, venue_only
-from core.field_setup import DEFAULT_PREFIX, MAX_BULK, NamesError, add_fields
+from core.field_setup import DEFAULT_PREFIX, MAX_BULK, NamesError, add_fields, derive_short_name
 from core.forms.field import ANY_LEAGUE, LISTED_LEAGUES, FieldForm
 from core.hours import TournamentHours
 from core.mixins import CapabilityRequiredMixin
@@ -321,9 +321,14 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
     def _save(self, request, location):
         post = request.POST
         leagues = post.getlist("leagues")
+        name = " ".join(post.get("name", "").split())
+        short = post.get("short_name", "") or location.short_name
+        # The form posts the old short name back: one derived from the old name follows a rename.
+        if short == location.short_name == derive_short_name(location.name) and name:
+            short = derive_short_name(name) or short
         data = {
-            "name": " ".join(post.get("name", "").split()),
-            "short_name": post.get("short_name", "") or location.short_name,
+            "name": name,
+            "short_name": short,
             "table_type": post.get("table_type", ""),
             # As on the add page: a test field is a soccer or rescue field, a feature field a
             # soccer one; the flags are dropped for any other location.

@@ -50,6 +50,11 @@ class AssignmentsView(
                 ):
                     assigned.setdefault(row.team_id, []).append(row)
                 by_hand = list(eligible_interviewers(interview, by_hand=True))
+                interviewers = list(eligible_interviewers(interview))
+                holders = {user.pk for user in interviewers}
+                for rows in assigned.values():
+                    for row in rows:
+                        row.lapsed = row.interviewer_id not in holders
                 card.update(
                     rows=[
                         {
@@ -60,7 +65,7 @@ class AssignmentsView(
                         }
                         for team in teams
                     ],
-                    interviewers=list(eligible_interviewers(interview)),
+                    interviewers=interviewers,
                     by_hand=by_hand,
                     form=AssignForm(
                         league=league, interviewers=by_hand, auto_id=f"a{interview.pk}-%s"

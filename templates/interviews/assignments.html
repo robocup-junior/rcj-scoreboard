@@ -36,6 +36,7 @@
               {% for a in row.assignments %}
                 <div class="d-flex flex-wrap gap-2 align-items-center">
                   <span>{{ a.interviewer.get_full_name|default:a.interviewer.email }}</span>
+                  {% if a.lapsed %}<span class="pill warn" title="They no longer hold the Interviewer role for this sport">no Interviewer role</span>{% endif %}
                   {% if a.conflict_confirmed %}<span class="pill warn" title="An organizer assigned them despite a conflict of interest">conflict confirmed</span>{% endif %}
                   {% if not tournament.is_archived %}
                   <form method="post" class="d-inline" data-confirm="Remove {{ a.interviewer.get_full_name|default:a.interviewer.email }} from {{ row.team.name }}? A score they gave stays stored but no longer counts." data-confirm-label="Remove">{% csrf_token %}

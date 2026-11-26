@@ -490,14 +490,23 @@ class StageApplySuggestionView(
                 )
                 return redirect(_league_url(self))
             stages = create_suggested_stages(self.league, suggestion)
-        messages.success(request, _applied_message(stages[0], suggestion))
+            entries = StageEntry.objects.bulk_create(
+                StageEntry(stage=stages[0], team=team) for team in self.league.teams.all()
+            )
+            log_bulk(
+                entries,
+                action=LogEntry.Action.CREATE,
+                actor=request.user,
+                changes_for=created_changes,
+            )
+        messages.success(request, _applied_message(stages[0], suggestion, len(entries)))
         return redirect(_league_url(self))
 
 
-def _applied_message(first, suggestion) -> str:
+def _applied_message(first, suggestion, teams: int) -> str:
     names = " → ".join(spec.name for spec in suggestion.stages)
-    next_step = f"Next: add the teams to {first.name}"
+    entered = f"Entered {teams} team{'s' if teams != 1 else ''} in {first.name}"
     groups = suggestion.stages[0].group_sizes
     if groups:
-        next_step += f" and give each one a group number from 1 to {len(groups)}"
-    return f"Created {names}. {next_step}, then generate its fixtures."
+        entered += f"; give each one a group number from 1 to {len(groups)}"
+    return f"Created {names}. {entered}, then generate its fixtures."

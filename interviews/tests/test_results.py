@@ -51,3 +51,18 @@ def test_a_team_value_is_the_mean_over_the_counting_interviews(interview, tourna
     second.counts_toward_ranking = False
     second.save()
     assert interview_values(interview.league) == {team.pk: Decimal("100.00")}
+
+
+def test_an_interview_without_a_rubric_shows_one_line_instead_of_a_table(
+    organizer_client, tournament, league
+):
+    from interviews.tests.factories import InterviewFactory
+
+    TeamFactory(league=league)
+    InterviewFactory(league=league, rubric=[])
+
+    url = reverse("soccer:ranking_interviews", kwargs={"slug": tournament.slug})
+    page = organizer_client.get(url).content.decode()
+
+    assert "No rubric yet: this interview gives no points." in page
+    assert "no score" not in page
