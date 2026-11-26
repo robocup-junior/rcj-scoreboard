@@ -19,30 +19,31 @@ from soccer.fixtures.common import actor_context
 from soccer.models import Match, MatchReferee, Referee
 from soccer.models.referee import conflict_of_interest_label
 from soccer.schedule import warnings as registry
-from soccer.schedule.autoplace import (
+from soccer.schedule.autoplace import _attempt_match, _lock_tournament_rows, _validate_inputs
+from soccer.schedule.dependencies import (
     _RESULT_ORDERED_STAGE_TYPES,
-    PlannedPlacement,
-    Unplaced,
-    _attempt_match,
+    _dependency_floor,
+    _stage_team_ends,
+    _unscheduled_source_matches,
+    _waits_for,
+)
+from soccer.schedule.grid import is_five_minute_mark
+from soccer.schedule.occupancy import (
     _build_preload,
     _day_blocks,
-    _dependency_floor,
     _grid_for,
-    _lock_tournament_rows,
     _overlaps,
     _placement_windows,
     _ref_eligible_for_slot,
-    _stage_team_ends,
-    _unscheduled_source_matches,
-    _validate_inputs,
-    _waits_for,
-    effective_match_duration,
     field_slot_blockers,
+)
+from soccer.schedule.report import PlannedPlacement, Unplaced
+from soccer.schedule.timing import (
+    effective_match_duration,
     referees_per_match_for,
     rest_gap,
     short_notice_gap,
 )
-from soccer.schedule.grid import is_five_minute_mark
 from soccer.schedule.warnings import (
     BEFORE_FEEDERS,
     BLOCKED_PERIOD,
@@ -360,7 +361,7 @@ def slot_changes(placement) -> bool:
 
 def soft_blocked_overlaps(placement, state) -> list:
     """The soft blocks ("avoid this time" entries) that overlap the proposed slot."""
-    from soccer.schedule.autoplace import soft_overlaps
+    from soccer.schedule.occupancy import soft_overlaps
 
     return soft_overlaps(placement.match, placement.start, state)
 
@@ -439,7 +440,7 @@ def team_event_overlaps(placement, state, tz, *, teams_and_table=True, referees=
                     f"{e_end.astimezone(tz):%H:%M})"
                 )
         # A band across the table (P-C4): a lunch window of the match's league. A warning.
-        from soccer.schedule.autoplace import lunch_overlaps
+        from soccer.schedule.occupancy import lunch_overlaps
 
         found += [
             f"Lunch ({s.astimezone(tz):%H:%M}-{e.astimezone(tz):%H:%M})"

@@ -18,15 +18,11 @@ from core.roles import Cap
 from soccer.models import Match
 from soccer.schedule import problems as schedule_problems
 from soccer.schedule import warnings as registry
-from soccer.schedule.autoplace import (
-    _build_preload,
-    _pick_referees,
-    _ref_eligible_for_slot,
-    effective_match_duration,
-    referees_per_match_for,
-)
+from soccer.schedule.autoplace import _pick_referees
 from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
+from soccer.schedule.occupancy import _build_preload, _ref_eligible_for_slot
 from soccer.schedule.rest_resolution import rest_clashes
+from soccer.schedule.timing import effective_match_duration, referees_per_match_for
 from soccer.services.match_writes import parse_version
 from soccer.views.schedule import schedule_url
 

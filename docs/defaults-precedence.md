@@ -44,13 +44,13 @@ Use these functions, not the fields, when you need an effective value.
 
 | Question | Function | Order it checks |
 |---|---|---|
-| How long does this match reserve on its field? | `effective_match_duration(match)` in `soccer/schedule/autoplace.py` | `Match.duration`, then `LeagueScheduleOverrides.match_duration`, then `ScheduleTemplate.default_match_duration` |
-| What is the league's grid step? | `league_slot(league)` in `soccer/schedule/autoplace.py` | League override, then tournament. A per-match value never changes it. |
-| Slot plus live clock for one match | `effective_match_timing(match)` in `soccer/schedule/autoplace.py` | Slot from `effective_match_duration`. If two periods plus half-time do not fit in a short slot, the period is shortened. |
-| Gap a team gets between two matches | `rest_gap(league)` in `soccer/schedule/autoplace.py` | `rest_free_slots` times `league_slot`. |
-| Where the first slot of a day starts | `league_grid_anchor(league, window_starts)` in `soccer/schedule/autoplace.py`, which calls `resolve_anchor` in `soccer/schedule/grid.py` | League `grid_anchor`, then tournament `grid_anchor`, then the earliest field opening that day. |
-| Minimum referees per match | `referees_per_match_for(stage)` in `soccer/schedule/autoplace.py` | Stage `referees_per_match`, then tournament. Returns the value and where it came from. |
-| Minimum and maximum referees for the planner | `referee_staffing_for(stage)` in `soccer/schedule/autoplace.py` | Minimum as above. Maximum: stage, then tournament, then minimum plus one. Never above 5. |
+| How long does this match reserve on its field? | `effective_match_duration(match)` in `soccer/schedule/timing.py` | `Match.duration`, then `LeagueScheduleOverrides.match_duration`, then `ScheduleTemplate.default_match_duration` |
+| What is the league's grid step? | `league_slot(league)` in `soccer/schedule/timing.py` | League override, then tournament. A per-match value never changes it. |
+| Slot plus live clock for one match | `effective_match_timing(match)` in `soccer/schedule/timing.py` | Slot from `effective_match_duration`. If two periods plus half-time do not fit in a short slot, the period is shortened. |
+| Gap a team gets between two matches | `rest_gap(league)` in `soccer/schedule/timing.py` | `rest_free_slots` times `league_slot`. |
+| Where the first slot of a day starts | `league_grid_anchor(league, window_starts)` in `soccer/schedule/timing.py`, which calls `resolve_anchor` in `soccer/schedule/grid.py` | League `grid_anchor`, then tournament `grid_anchor`, then the earliest field opening that day. |
+| Minimum referees per match | `referees_per_match_for(stage)` in `soccer/schedule/timing.py` | Stage `referees_per_match`, then tournament. Returns the value and where it came from. |
+| Minimum and maximum referees for the planner | `referee_staffing_for(stage)` in `soccer/schedule/timing.py` | Minimum as above. Maximum: stage, then tournament, then minimum plus one. Never above 5. |
 
 The league page (`core/views/league.py`, around line 76) repeats the slot chain for its
 display. Keep that in step with `effective_match_duration` if you change either.

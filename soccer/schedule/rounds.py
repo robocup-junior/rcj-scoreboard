@@ -12,7 +12,7 @@ from datetime import datetime
 
 from soccer.models import Match
 from soccer.publish.snapshot import published_view
-from soccer.schedule.autoplace import effective_match_duration
+from soccer.schedule.timing import effective_match_duration
 from soccer.stages.sections import sections
 
 

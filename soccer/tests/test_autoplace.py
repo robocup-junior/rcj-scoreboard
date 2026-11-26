@@ -22,8 +22,8 @@ from soccer.fixtures.single_elim import plan_single_elim
 from soccer.models import Match, MatchReferee, ScheduleTemplate, SoccerStageConfig
 from soccer.referees.assignments import assign_referee
 from soccer.schedule import autoplace as scheduling
-from soccer.schedule.autoplace import UnplacedReason
 from soccer.schedule.changes import ScheduleChangeError, resolve_match
+from soccer.schedule.report import UnplacedReason
 from soccer.tests.factories import MatchRefereeFactory
 from soccer.tests.scheduling_helpers import (
     MIN25,

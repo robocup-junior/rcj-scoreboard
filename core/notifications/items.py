@@ -95,7 +95,7 @@ def _soccer_match_end(match):
     """The published end time, including the league or tournament default."""
     if match.scheduled_start is None:
         return None
-    from soccer.schedule.autoplace import effective_match_duration
+    from soccer.schedule.timing import effective_match_duration
 
     return _iso(match.scheduled_start + effective_match_duration(match))
 

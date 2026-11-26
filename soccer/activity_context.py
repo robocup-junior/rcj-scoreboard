@@ -13,7 +13,7 @@ from django.utils import timezone
 
 from soccer.inspection_gate import KIND
 from soccer.models import Match
-from soccer.schedule.autoplace import effective_match_duration
+from soccer.schedule.timing import effective_match_duration
 
 
 def match_in_progress(team_id: int | None, now=None) -> Match | None:

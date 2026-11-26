@@ -308,7 +308,7 @@ class RefereeTeamConflict(models.Model):
 class MatchReferee(models.Model):
     """``clean()`` also runs from ``save()`` and the M2M ``pre_add`` signal.
 
-    ``soccer.schedule.autoplace._ref_eligible_for_slot`` mirrors its rules.
+    ``soccer.schedule.occupancy._ref_eligible_for_slot`` mirrors its rules.
     """
 
     class Role(models.TextChoices):
@@ -382,7 +382,7 @@ class MatchReferee(models.Model):
                 f"match tournament={match_tournament_id})."
             )
         if not has_covering_availability(referee, match):
-            from soccer.schedule.autoplace import effective_match_duration
+            from soccer.schedule.timing import effective_match_duration
 
             end = match.scheduled_start + effective_match_duration(match)
             return "referee", (
@@ -399,7 +399,7 @@ class MatchReferee(models.Model):
 
 def has_covering_availability(referee, match) -> bool:
     """True if one availability window spans the whole (scheduled) match."""
-    from soccer.schedule.autoplace import effective_match_duration
+    from soccer.schedule.timing import effective_match_duration
 
     end = match.scheduled_start + effective_match_duration(match)
     return referee.availability.filter(

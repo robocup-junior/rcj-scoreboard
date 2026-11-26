@@ -1,11 +1,13 @@
-"""Unit tests for the auto-placement building blocks in ``soccer.schedule.autoplace``."""
+"""Unit tests for the auto-placement building blocks in ``soccer.schedule.timing`` and
+``soccer.schedule.occupancy``."""
 
 import datetime
 
 import pytest
 
 from core.tests.factories import StageFactory
-from soccer.schedule import autoplace as scheduling
+from soccer.schedule.occupancy import _build_preload, _earliest_valid_start, _ref_eligible_for_slot
+from soccer.schedule.timing import MatchTiming, effective_match_timing
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeTeamConflictFactory
 from soccer.tests.scheduling_helpers import MIN25, eligible_referee, scheduled_match
 from tests.audit_guard import unlogged_writes
@@ -30,9 +32,9 @@ def test_effective_match_timing(override_seconds, expected_seconds):
     match = MatchFactory(
         duration=None if override_seconds is None else datetime.timedelta(seconds=override_seconds)
     )
-    timing = scheduling.effective_match_timing(match)
+    timing = effective_match_timing(match)
     slot, period, half_time = (datetime.timedelta(seconds=x) for x in expected_seconds)
-    assert timing == scheduling.MatchTiming(slot, period, half_time)
+    assert timing == MatchTiming(slot, period, half_time)
     if slot >= datetime.timedelta(seconds=2):
         assert timing.play_duration + timing.half_time_duration <= timing.slot_duration
 
@@ -56,7 +58,7 @@ def test_effective_match_timing(override_seconds, expected_seconds):
 def test_earliest_valid_start(window, field_busy, team_busy, expected):
     window_start, window_end = window or (_dt(9), _dt(12))
     for busy in (field_busy, list(reversed(field_busy))):
-        got = scheduling._earliest_valid_start(
+        got = _earliest_valid_start(
             window_start=window_start,
             window_end=window_end,
             duration=MIN25,
@@ -116,6 +118,6 @@ def test_ref_eligible_for_slot(stage, breakage, eligible):
     if breakage:
         breakage(ref, match)
     ref.refresh_from_db()
-    state = scheduling._build_preload(stage)
-    got = scheduling._ref_eligible_for_slot(ref, match, match.scheduled_start, MIN25, state)
+    state = _build_preload(stage)
+    got = _ref_eligible_for_slot(ref, match, match.scheduled_start, MIN25, state)
     assert got is eligible

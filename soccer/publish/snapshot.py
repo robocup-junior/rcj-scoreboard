@@ -100,7 +100,7 @@ def snapshot_from(values) -> dict:
 
 def snapshot_of(match) -> dict:
     """The working values the public and teams would see if the match were published now."""
-    from soccer.schedule.autoplace import effective_match_duration
+    from soccer.schedule.timing import effective_match_duration
 
     values = {name: getattr(match, name) for name in SNAPSHOT_COLUMNS}
     return snapshot_from(

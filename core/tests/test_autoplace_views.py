@@ -30,7 +30,7 @@ from soccer.models import (
     SoccerStageConfig,
 )
 from soccer.schedule import warnings as registry
-from soccer.schedule.autoplace import UnplacedReason
+from soccer.schedule.report import UnplacedReason
 from soccer.tests.factories import (
     FieldAvailabilityFactory,
     MatchFactory,

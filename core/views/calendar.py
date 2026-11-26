@@ -541,7 +541,7 @@ class _PaintWriter(View):
         import zoneinfo
 
         from soccer.models import Match
-        from soccer.schedule.autoplace import effective_match_duration
+        from soccer.schedule.timing import effective_match_duration
 
         tz = zoneinfo.ZoneInfo(self.tournament.timezone)
         hours = TournamentHours(self.tournament, [field])

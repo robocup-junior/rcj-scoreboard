@@ -47,7 +47,7 @@ from soccer.models import (
 )
 from soccer.models.referee import check_window_in_tournament, format_window
 from soccer.referees.assignments import scheduled_assignments_against
-from soccer.schedule.autoplace import effective_match_duration
+from soccer.schedule.timing import effective_match_duration
 
 COLUMNS = (
     "first_name",

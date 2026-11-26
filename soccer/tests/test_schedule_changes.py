@@ -20,11 +20,7 @@ from soccer.fixtures.single_elim import plan_single_elim
 from soccer.models import LeagueScheduleOverrides, Match, MatchReferee, SoccerStageConfig
 from soccer.referees.assignments import assign_referee
 from soccer.schedule import warnings as registry
-from soccer.schedule.autoplace import (
-    autoplace_stage,
-    effective_match_duration,
-    effective_match_timing,
-)
+from soccer.schedule.autoplace import autoplace_stage
 from soccer.schedule.changes import (
     ScheduleChange,
     ScheduleChangeError,
@@ -33,6 +29,7 @@ from soccer.schedule.changes import (
 )
 from soccer.schedule.forms import MatchScheduleForm
 from soccer.schedule.problems import TEAM_REST
+from soccer.schedule.timing import effective_match_duration, effective_match_timing
 from soccer.tests.factories import MatchRefereeFactory, RefereeTeamConflictFactory
 from soccer.tests.scheduling_helpers import (
     at,

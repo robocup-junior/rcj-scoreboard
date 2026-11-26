@@ -10,7 +10,9 @@ from core.tests.factories import StageFactory, TeamFactory, UserFactory, make_ev
 from soccer.models import Match
 from soccer.schedule import autoplace as scheduling
 from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
+from soccer.schedule.occupancy import _build_preload
 from soccer.schedule.problems import BLOCKED_PERIOD, TEAM_REST
+from soccer.schedule.report import UnplacedReason
 from soccer.schedule.rest_resolution import rest_clashes
 from soccer.tests.scheduling_helpers import (
     at,
@@ -107,7 +109,7 @@ def test_knockout_final_can_offer_short_rest_without_preceding_its_feeders(
         assert report.placed_count == 0
         [unplaced] = report.unplaced
         assert unplaced.match == final
-        assert unplaced.reason is scheduling.UnplacedReason.TEAM_REST
+        assert unplaced.reason is UnplacedReason.TEAM_REST
         [clash] = rest_clashes(stage)
         assert clash.match == final
         assert clash.options
@@ -151,9 +153,9 @@ def test_unknown_feeder_keeps_rest_before_its_saved_final(
         assert report.placed[0].start == at(tournament, 9)
     elif final_minute == 0:
         assert report.placed == [] and clashes == []
-        assert [u.reason for u in report.unplaced] == [scheduling.UnplacedReason.NO_VALID_SLOT]
+        assert [u.reason for u in report.unplaced] == [UnplacedReason.NO_VALID_SLOT]
     else:
-        assert [u.reason for u in report.unplaced] == [scheduling.UnplacedReason.TEAM_REST]
+        assert [u.reason for u in report.unplaced] == [UnplacedReason.TEAM_REST]
         [clash] = clashes
         assert clash.match == feeder and clash.options
         assert all(o.start + feeder.duration <= final.scheduled_start for o in clash.options)
@@ -205,9 +207,9 @@ def test_unknown_feeder_rest_offer_reserves_the_untimed_path_to_the_final(
         assert [p.start for p in report.placed] == [at(tournament, 9), at(tournament, 9, 50)]
     elif window_start == datetime.time(10, 15):
         assert report.placed == [] and clashes == []
-        assert report.unplaced[0].reason is scheduling.UnplacedReason.NO_VALID_SLOT
+        assert report.unplaced[0].reason is UnplacedReason.NO_VALID_SLOT
     else:
-        assert report.unplaced[0].reason is scheduling.UnplacedReason.TEAM_REST
+        assert report.unplaced[0].reason is UnplacedReason.TEAM_REST
         [clash] = clashes
         assert clash.match == quarterfinal and clash.options
         assert all(
@@ -224,9 +226,7 @@ def test_unknown_feeder_rest_offer_reserves_the_untimed_path_to_the_final(
         semifinal.refresh_from_db()
         assert semifinal.scheduled_start is None  # this choice did not approve a future placement
         [remaining] = scheduling.predict_autoplace(stage).unplaced
-        assert (
-            remaining.match == semifinal and remaining.reason is scheduling.UnplacedReason.TEAM_REST
-        )
+        assert remaining.match == semifinal and remaining.reason is UnplacedReason.TEAM_REST
     final.refresh_from_db()
     assert (final.scheduled_start, final.field_id, final.version) == saved
 
@@ -259,7 +259,7 @@ def test_spread_evenly_ranks_the_team_with_fewest_back_to_back_first(tournament,
     )
     # busy and calm meet: free fields leave only slots next to one of their matches.
     match = pending_match(stage, sequence=9, home_team=busy, away_team=calm)
-    state = scheduling._build_preload(stage)
+    state = _build_preload(stage)
     from soccer.schedule.rest_resolution import _options_for, _standing_lookup
 
     options = _options_for(

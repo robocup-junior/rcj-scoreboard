@@ -25,7 +25,7 @@ from soccer.api.reconcile import parse_actual_modules, side_team, try_reconcile_
 from soccer.inspection_gate import KIND
 from soccer.models import Match, MatchCapabilityToken, Module, ResultSubmission
 from soccer.results.scoring import result_warnings
-from soccer.schedule.autoplace import effective_match_timing
+from soccer.schedule.timing import effective_match_timing
 from soccer.services.match_writes import (
     SCHEDULED_WITH_TEAMS,
     commit_match_result_cas,
