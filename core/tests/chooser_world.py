@@ -5,8 +5,8 @@ that makes every chooser show up with entity names in it.
 neither ``test_access_matrix.py`` nor ``test_reachability.py`` is edited.
 
 Added here: four more teams with distinctive names (so a chooser that lists teams is recognised
-by its texts), a second referee and field, a volunteer with a login and a staff grant (the
-"Approved volunteers" panel needs a peer row), and a second volunteer role.
+by its texts), a second referee and field, a volunteer with a login and a role with permissions
+(the "Approved volunteers" panel needs a peer row), and a second volunteer role.
 """
 
 from __future__ import annotations
@@ -14,13 +14,13 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from core.models import Field, StaffGrant, Team, Volunteer
+from core.models import Field, Person, Team
 from core.tests.factories import (
     FieldFactory,
+    PersonFactory,
+    RoleFactory,
     TeamFactory,
     UserFactory,
-    VolunteerFactory,
-    VolunteerRoleFactory,
 )
 from core.tests.test_access_matrix import (  # noqa: F401  (re-exported for the test)
     CALLERS,
@@ -32,6 +32,7 @@ from core.tests.test_access_matrix import (  # noqa: F401  (re-exported for the 
 from rescue.tests.factories import RescueFieldFactory
 from soccer.models import Referee
 from soccer.tests.factories import RefereeFactory
+from tests.helpers import give_permission
 
 SOCCER, RESCUE = "soccer", "rescue"
 
@@ -56,9 +57,11 @@ def chooser_world(public: bool = True) -> ChooserWorld:
     ]
     # More than ten teams, so that team keys are two digits (the rule reads keys from 10 up).
     teams += [TeamFactory(league=so, name=f"Zq Team {n}") for n in range(25, 33)]
-    RefereeFactory(tournament=world.tournament, first_name="Zqref", last_name="Twentyone")
+    RefereeFactory(
+        tournament=world.tournament, person__first_name="Zqref", person__last_name="Twentyone"
+    )
     FieldFactory(tournament=world.tournament, name="Zq Field 22").leagues.add(so, rl)
-    VolunteerRoleFactory(tournament=world.tournament, name="Zq Role 23")
+    RoleFactory(tournament=world.tournament, name="Zq Role 23")
     arena = RescueFieldFactory(tournament=world.tournament, name="Zq Arena 33")
     for run in world.run.values():  # the run overview lists the arenas its runs use
         run.field = arena
@@ -66,21 +69,21 @@ def chooser_world(public: bool = True) -> ChooserWorld:
     # A second approved volunteer with a login: the dashboard's "Approved volunteers" panel
     # lists every holder of a staff role.
     user = UserFactory(email="zq.peer24@example.test")
-    VolunteerFactory(
+    PersonFactory(
         tournament=world.tournament,
         user=user,
         first_name="Zqvol",
         last_name="Twentyfour",
         email=user.email,
     )
-    StaffGrant.objects.create(user=user, tournament=world.tournament, role="soccer.scorekeeper")
+    give_permission(user, world.tournament, "soccer.committee")
 
     tid = world.tournament
     models = {
         "Team": Team.objects.filter(league__tournament=tid),
         "League": tid.leagues.all(),
         "Referee": Referee.objects.filter(tournament=tid),
-        "Volunteer": Volunteer.objects.filter(tournament=tid),
+        "Person": Person.objects.filter(tournament=tid),
     }
     models["Field"] = Field.objects.filter(tournament=tid)
     cw = ChooserWorld(base=world, teams=teams)
@@ -97,7 +100,8 @@ def chooser_world(public: bool = True) -> ChooserWorld:
                 rf"^(?:{re.escape(league.abbrev)}\s*[\u00b7\u2014\u2013-]\s*)?{re.escape(league.name)}$"
             )
         )
-    for obj in (*models["Referee"], *models["Volunteer"]):
+    # A referee's name is its person's, and every person is listed here.
+    for obj in models["Person"]:
         cw.names.update({obj.first_name, obj.last_name})
     for obj in models["Field"]:
         cw.names.add(obj.name)

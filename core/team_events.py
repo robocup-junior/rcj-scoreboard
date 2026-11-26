@@ -537,22 +537,17 @@ def staff_people(tournament, referee_ids: Iterable[int], user_ids: Iterable[int]
         return {}
     referees = list(
         Referee.objects.filter(
-            Q(pk__in=referee_ids) | Q(user_id__in=user_ids), tournament=tournament
-        ).select_related("user")
+            Q(pk__in=referee_ids) | Q(person__user_id__in=user_ids), tournament=tournament
+        ).select_related("person__user")
     )
     found = {}
     for ref in referees:
-        email = ((ref.user.email if ref.user_id else ref.login_email) or "").strip().lower()
-        person = Person(
-            f"r{ref.pk}",
-            f"{ref.first_name} {ref.last_name}".strip(),
-            ref.pk,
-            email,
-            ref.user_id,
-        )
+        user_id = ref.person.user_id
+        email = ((ref.person.user.email if user_id else ref.person.email) or "").strip().lower()
+        person = Person(f"r{ref.pk}", ref.person.full_name.strip(), ref.pk, email, user_id)
         found[("r", ref.pk)] = person
-        if ref.user_id:
-            found[("u", ref.user_id)] = person
+        if user_id:
+            found[("u", user_id)] = person
     for user in User.objects.filter(pk__in=user_ids):
         if ("u", user.pk) not in found:
             label = user.get_full_name() or user.email
@@ -831,7 +826,11 @@ def with_audience(tournament, data: dict) -> dict:
         else []
     )
     out["staff_referees"] = (
-        list(Referee.objects.filter(pk__in=cols["referee_ids"], tournament=tournament))
+        list(
+            Referee.objects.filter(
+                pk__in=cols["referee_ids"], tournament=tournament
+            ).select_related("person")
+        )
         if cols["referee_ids"]
         else []
     )

@@ -480,8 +480,8 @@ def _run_seat_spans(tournament) -> dict[int, list]:
     from rescue.models import RescueRun, RunPerson
 
     referees = _grouped(
-        Referee.objects.filter(tournament=tournament, user__isnull=False).values_list(
-            "user_id", "pk"
+        Referee.objects.filter(tournament=tournament, person__user__isnull=False).values_list(
+            "person__user_id", "pk"
         )
     )
     if not referees:
@@ -624,7 +624,9 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
             if tid is not None
         ),
         ref_occupancy=_grouped((mr.referee_id, _span(mr.match)) for mr in assignments),
-        active_referees=list(Referee.objects.filter(tournament=tournament, active=True)),
+        active_referees=list(
+            Referee.objects.filter(tournament=tournament, active=True).select_related("person")
+        ),
         ref_eligible_league_ids=_grouped(eligibilities.values_list("referee_id", "league_id")),
         ref_availability=_grouped(
             (ref_id, (starts, ends))
@@ -800,8 +802,8 @@ def _pick_referees(match, start, state: SchedulingState, n_referees_per_match, *
             # Equal counts: the more experienced referee for a match that matters, the less
             # experienced one for the others, so the experienced are free for the big ones.
             -(r.experience_level or 0) if important else (r.experience_level or 0),
-            r.last_name,
-            r.first_name,
+            r.person.last_name,
+            r.person.first_name,
             r.id,
         )
     )
@@ -1212,7 +1214,7 @@ def _fill(stage, n_referees_per_match, mode, persist, round_index=None) -> Autop
             "home_team",
             "away_team",
         )
-        .prefetch_related("match_referees__referee")
+        .prefetch_related("match_referees__referee__person")
         .order_by("sequence", "id")
     )
     report = AutoplaceReport(placed_count=0, unplaced=[])

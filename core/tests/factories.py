@@ -57,16 +57,6 @@ class OrganizerRequestFactory(factory.django.DjangoModelFactory):
     timezone = "Europe/Berlin"
 
 
-class VolunteerRequestFactory(factory.django.DjangoModelFactory):
-    class Meta:
-        model = "core.VolunteerRequest"
-
-    tournament = factory.SubFactory(TournamentFactory)
-    user = factory.SubFactory(UserFactory)
-    first_name = "Ada"
-    last_name = factory.Sequence(lambda n: f"Volunteer{n}")
-
-
 class LeagueFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = "core.League"
@@ -126,12 +116,13 @@ class StageRoundFactory(factory.django.DjangoModelFactory):
     paired_at = factory.LazyFunction(timezone.now)
 
 
-class VolunteerRoleFactory(factory.django.DjangoModelFactory):
+class RoleFactory(factory.django.DjangoModelFactory):
     class Meta:
-        model = "core.VolunteerRole"
+        model = "core.Role"
 
     tournament = factory.SubFactory(TournamentFactory)
     league = None
+    sport = factory.LazyAttribute(lambda o: o.league.league_type if o.league else "")
     name = factory.Sequence(lambda n: f"Role {n}")
     position = factory.Sequence(lambda n: n)
 
@@ -145,18 +136,9 @@ class VolunteerEventFactory(factory.django.DjangoModelFactory):
     year = 2019
 
 
-class StaffGrantFactory(factory.django.DjangoModelFactory):
+class PersonFactory(factory.django.DjangoModelFactory):
     class Meta:
-        model = "core.StaffGrant"
-
-    user = factory.SubFactory(UserFactory)
-    tournament = factory.SubFactory(TournamentFactory)
-    role = "rescue.judge"
-
-
-class VolunteerFactory(factory.django.DjangoModelFactory):
-    class Meta:
-        model = "core.Volunteer"
+        model = "core.Person"
         skip_postgeneration_save = True  # ``staff_roles`` saves what it changes
 
     tournament = factory.SubFactory(TournamentFactory)
@@ -171,22 +153,51 @@ class VolunteerFactory(factory.django.DjangoModelFactory):
     @factory.post_generation
     def staff_roles(self, create, roles, **kwargs):
         """``staff_roles=["rescue.judge"]``: link a login account (``user``, else one on the
-        volunteer's email) that holds those staff roles here."""
+        volunteer's email) and assign the roles carrying those permissions here (a reviewer
+        role also gets its reviewer rows, as the app does)."""
         if not create or not roles:
             return
+        from core.models_people import RoleAssignment
+        from core.people import permission_role
+        from documents.models import sync_reviewer_rows
+
         if self.user_id is None:
             self.user = UserFactory(email=self.email)
             self.save(update_fields=["user"])
-        for role in roles:
-            StaffGrantFactory(user=self.user, tournament=self.tournament, role=role)
+        for key in roles:
+            role = permission_role(self.tournament, key)
+            RoleAssignment.objects.create(person=self, role=role)
+            sync_reviewer_rows(self, role)
 
 
-class VolunteerAssignmentFactory(factory.django.DjangoModelFactory):
+def make_applicant(*, leagues=(), referee=True, **fields):
+    """A waiting volunteer application: ``PersonFactory(status="applied")`` with an account (its
+    e-mail), offering to referee ``leagues`` (``Referee`` wishes in that order; one without a
+    league when none) unless ``referee=False``. A decided one (another ``status``) was decided
+    when it was sent unless ``decided_at`` says otherwise."""
+    user = fields.pop("user", None) or UserFactory()
+    fields = {
+        "user": user,
+        "email": user.email,
+        "first_name": "Ada",
+        "status": "applied",
+        "applied_at": timezone.now(),
+        **fields,
+    }
+    if fields["status"] != "applied":
+        fields.setdefault("decided_at", fields["applied_at"])
+    person = PersonFactory(**fields)
+    person.set_referee_wishes(leagues, offer=referee)
+    person.save(update_fields=["preferred_roles"])
+    return person
+
+
+class RoleAssignmentFactory(factory.django.DjangoModelFactory):
     class Meta:
-        model = "core.VolunteerAssignment"
+        model = "core.RoleAssignment"
 
-    volunteer = factory.SubFactory(VolunteerFactory)
-    role = factory.LazyAttribute(lambda o: VolunteerRoleFactory(tournament=o.volunteer.tournament))
+    person = factory.SubFactory(PersonFactory)
+    role = factory.LazyAttribute(lambda o: RoleFactory(tournament=o.person.tournament))
 
 
 class MailTemplateFactory(factory.django.DjangoModelFactory):
@@ -287,9 +298,11 @@ def add_member(tournament, role):
 
 
 def add_staff(tournament, role):
-    """A new user with a StaffGrant of ``role``."""
+    """A new user given the permission set ``role``."""
+    from tests.helpers import give_permission
+
     user = UserFactory()
-    StaffGrantFactory(user=user, tournament=tournament, role=role)
+    give_permission(user, tournament, role)
     return user
 
 

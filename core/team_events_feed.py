@@ -65,21 +65,21 @@ def segments(ctx: FeedContext, start, end) -> list[dict]:
 
 
 def _seated(tournament, events) -> dict[int, list]:
-    """``{event id: [(role, Person)]}`` from the prefetched seat rows (the live rows, also for a
+    """``{event id: [(role, SeatPerson)]}`` from the prefetched seat rows (the live rows, also for a
     published view: who runs it is staff information, never in the snapshot)."""
     rows = {e.pk: list(e.teameventuser_set.all()) for e in events}
     names = people.user_names(tournament, {r.user_id for rs in rows.values() for r in rs})
     out = {}
     for event in events:
         out[event.pk] = [
-            (r.role, people.Person(f"user:{r.user_id}", names.get(r.user_id, "")))
+            (r.role, people.SeatPerson(f"user:{r.user_id}", names.get(r.user_id, "")))
             for r in rows[event.pk]
         ] + [
             (
                 r.role,
-                people.Person(
+                people.SeatPerson(
                     f"referee:{r.referee_id}",
-                    f"{r.referee.first_name} {r.referee.last_name}".strip(),
+                    r.referee.person.full_name,
                 ),
             )
             for r in event.teameventreferee_set.all()
@@ -100,7 +100,7 @@ class TeamEventsFeed:
                 "staff_referees",
                 "staff_users",
                 "teameventuser_set",
-                "teameventreferee_set__referee",
+                "teameventreferee_set__referee__person",
             )
         )
         if not can_see_drafts(staff, editable=mine):

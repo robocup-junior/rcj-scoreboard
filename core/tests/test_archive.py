@@ -55,7 +55,7 @@ def _archive(tournament):
 def test_lock_runs_after_the_role_check(client_for, tournament, match):
     _archive(tournament)
     url = reverse("tournament:team_create", kwargs={"slug": tournament.slug, "abbrev": "IR"})
-    assert_access(client_for, url, method="post", anon=404, viewer=404, scorer=403, host=423)
+    assert_access(client_for, url, method="post", anon=404, viewer=404, referee=403, host=423)
 
 
 def test_unsupported_method_is_still_405(client_for, tournament, stage):
@@ -125,8 +125,10 @@ class TestArchiveAction:
 
     def test_host_only(self, client_for, tournament):
         url = self._url(tournament)
-        assert_access(client_for, url, anon=404, viewer=404, scorer=403, host=200, region_admin=200)
-        assert_access(client_for, url, method="post", data={"archive": "1"}, scorer=403)
+        assert_access(
+            client_for, url, anon=404, viewer=404, referee=403, host=200, region_admin=200
+        )
+        assert_access(client_for, url, method="post", data={"archive": "1"}, referee=403)
         tournament.refresh_from_db()
         assert tournament.is_archived is False
 
@@ -148,7 +150,8 @@ class TestArchiveAction:
         tournament.refresh_from_db()
         assert (tournament.is_archived, tournament.archived_at) == (False, None)
 
-        entries = LogEntry.objects.get_for_object(tournament).filter(action=LogEntry.Action.UPDATE)
+        # The toggles; the tournament's starting role list was logged when it was made.
+        entries = _toggle_entries(tournament)
         toggles = [e.changes_dict["is_archived"] for e in entries.order_by("timestamp", "pk")]
         assert toggles == [["False", "True"], ["True", "False"]]
         assert {e.actor for e in entries} == {host}
@@ -182,7 +185,7 @@ class TestBanner:
         body = host_client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
         assert b'id="archived-banner"' not in body.content
 
-    @pytest.mark.parametrize(("role", "shown"), [("host", True), ("scorer", False)])
+    @pytest.mark.parametrize(("role", "shown"), [("host", True), ("referee", False)])
     def test_dashboard_links_the_archive_action(self, client_for, tournament, role, shown):
         body = client_for(role).get(
             reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
@@ -190,7 +193,7 @@ class TestBanner:
         archive_url = reverse("tournament:archive", kwargs={"slug": tournament.slug})
         assert (archive_url.encode() in body.content) is shown
 
-    @pytest.mark.parametrize(("role", "shown"), [("host", True), ("scorer", False)])
+    @pytest.mark.parametrize(("role", "shown"), [("host", True), ("referee", False)])
     def test_unarchive_link_in_banner_for_hosts_only(
         self, client_for, tournament, league, role, shown
     ):
@@ -212,7 +215,11 @@ def _logged_time(value):
 
 
 def _toggle_entries(tournament):
-    return LogEntry.objects.get_for_object(tournament).filter(action=LogEntry.Action.UPDATE)
+    """The tournament's field updates that toggle the archive (a new tournament's default role
+    list is logged as an update of its own)."""
+    return LogEntry.objects.get_for_object(tournament).filter(
+        action=LogEntry.Action.UPDATE, changes__has_key="is_archived"
+    )
 
 
 class TestArchiveAuditLog:
@@ -295,6 +302,7 @@ class TestArchiveAuditLog:
         entries = activity.tournament_entries(tournament).filter(
             content_type=ContentType.objects.get_for_model(Tournament),
             action=LogEntry.Action.UPDATE,
+            changes__has_key="is_archived",
         )
         assert [e.changes_dict["is_archived"] for e in entries.order_by("timestamp", "pk")] == [
             ["False", "True"],

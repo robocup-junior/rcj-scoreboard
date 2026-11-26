@@ -1,0 +1,20 @@
+{% comment %}
+  Volunteer form URL, copy button and QR code; expects ``volunteer_link``
+  (core.views.volunteer_form.volunteer_link). The page loads js/join_link.js for the copy button.
+{% endcomment %}
+<div class="join-link">
+  <div class="join-qr">{{ volunteer_link.qr_svg }}</div>
+  <div class="join-link-body">
+    {% if can_request_to_volunteer != False %}<div class="mb-3">
+      <a class="btn btn-primary" href="{{ volunteer_link.url }}">Request to volunteer</a>
+    </div>{% endif %}
+    <label class="form-label" for="volunteer-url">Volunteer link</label>
+    <div class="join-url-row">
+      <input id="volunteer-url" class="form-control mono" type="text" readonly
+             value="{{ volunteer_link.url }}">
+      {# Shown by join_link.js once the clipboard API is available. #}
+      <button type="button" class="btn btn-sm" data-copy-target="volunteer-url" hidden>Copy</button>
+    </div>
+    <div class="form-text">Print the QR code or share the link with people who might help.</div>
+  </div>
+</div>

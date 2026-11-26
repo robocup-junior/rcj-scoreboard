@@ -185,15 +185,23 @@ between text in a `.kb-hint` row.
 Filter chip (on/off). Dashed border off, solid-on when active
 (`.chip.on`). Used on toolbars.
 
+### `.info-tip`
+An "i" button that opens a short explanation in a popover, for help too long to sit under a
+field: `<details class="info-tip"><summary aria-label="About …" title="About …">i</summary>
+<div class="info-tip-body">…</div></details>`. Put it in a card's `{% card_actions %}`.
+
 ### `.side-item` / `.side-section` / `.side-sep`
 Sidebar primitives. Already baked into `_sidebar.html` — extend that
 partial rather than reaching for these directly.
+The People and Messages groups fold like the sport groups below
+(`.side-fold`, a `.side-toggle` beside the parent link, `data-nav-node`,
+`data-nav-current`); folded People shows the applications badge on its row.
 
 ### Sports: sidebar tree and overview page
 `core/sports.py` holds one entry per sport: its overview URL and the tools
 every league of the sport shares (Rescue: Rounds, Fields, Inspection, Interviews,
-Ranking, Documents, Cabinet, Volunteers; Soccer: Enter results, Schedule, Referees,
-Modules, Ranking, Inspection, Interviews, Documents, Cabinet, Volunteers), each gated
+Ranking, Documents, Cabinet, People; Soccer: Enter results, Schedule, Referees,
+Modules, Ranking, Inspection, Interviews, Documents, Cabinet, People), each gated
 on one `Cap`. Inspection, Interviews, Documents and Cabinet are one page for every
 sport, opened with `?sport=`. Two consumers read it, so a new
 sport-wide page is one `Tool(...)` line, not template edits:
@@ -212,10 +220,10 @@ sport-wide page is one `Tool(...)` line, not template edits:
   `soccer:landing`. Tool cards (`.card-link-grid`), then one `.sport-league`
   row per league with its stage pills.
 
-A sport's Volunteers page is the volunteer list fixed to that league type
-(`VolunteerListView(sport=…)`), open to organizers and to holders of
+A sport's People tool is the People list fixed to that league type
+(`RescuePeopleListView`, `SoccerPeopleListView`), open to organizers and to holders of
 `volunteers.manage` in that sport (its committee). It shows and saves only that
-sport's and the general roles; the volunteer keeps the rest.
+sport's and the general roles; the person keeps the rest.
 
 **Topbar trail** (`core/crumbs.py`, `templates/_crumbs.html`): built the same way,
 so it always matches the sidebar: `Home / <tournament> / <Sport> / <tool> /
@@ -367,13 +375,17 @@ Every filtered list and every table behaves the same way:
   `core/saved_filters.py`): saved per user as soon as it is used, restored on the next visit
   with a "Showing your saved filter" note, removable chips and a "Clear filters" link. A list
   that exists per sport (`?sport=`) keeps one saved filter per sport (`sport_key`).
+- **A list's own actions sit in its filter bar**, after the count (`bar_actions=` a template name,
+  e.g. `people/_list_actions.html`: Add person, Import CSV), not as buttons at the top right.
 - **No Filter or Apply buttons.** Controls apply on change: selects, checkboxes and dates at
   once, text 300 ms after typing (Enter at once), a pick list on tick. A `<noscript>` button is
   the only fallback. A bar opts in with `live=1` (`data-auto-submit="live"`).
 - **In place, no page reload.** `static/js/tab_swap.js` catches every filter form submit and
   every `data-filter-swap` link (chips, Clear filters), swaps the page region in and replaces
   the URL. Focus, caret and an open pick list stay. Filter JS ends in `form.requestSubmit()`,
-  never `form.submit()`.
+  never `form.submit()`. A layout switch (the Table/Grid links on Everyone) marks its links
+  `data-view-swap`: they fetch the same page in the other layout and swap only the
+  `[data-swap-part]` element around the list, pushing the URL.
 - **The team-access table** (`documents/teams.html`) is the exception: it filters client-side with `static/js/team_access_filter.js`, because its rows are live forms a swapped page would lose. The count reads "x of y teams".
 - **Multi-select** is `_league_filter.html` (leagues) or the pick list (`core.widgets.PickList`,
   `static/js/picklist.js`) inside a `data-auto-submit` form.
@@ -423,6 +435,15 @@ explicitly); submit buttons sit below the fields:
   <a class="btn" href="…">Cancel</a>
 </div>
 ```
+
+A ranked choice (the volunteer form's role wishes) is `core.widgets.RankedPicker` with
+`RankedChoiceField`: two lists, `.ranker` (available, then picked in order of preference),
+driven by `static/js/ranked_picker.js`; without the script it is one rank input per choice.
+
+A button next to an input is the input's height. One rule in `rcj-theme.css` does it for
+every inline row (a flex `form`/`div` holding a `.form-control`/`.form-select`, directly or
+in its label wrapper): its `.btn` children get the input's height and sit on its baseline.
+Don't size such buttons by hand; the filter bar (`.fbar-row`) sizes its own smaller controls.
 
 ---
 

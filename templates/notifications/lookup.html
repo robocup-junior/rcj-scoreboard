@@ -11,7 +11,7 @@
   <div class="panel mb-3"><div class="panel-body">
     <p class="mb-1"><strong>Roles:</strong>
       {% for t in teams %}contact of {{ t.name }}{% if not forloop.last %}, {% endif %}{% endfor %}
-      {% for r in referees %}referee {{ r.first_name }} {{ r.last_name }}{% endfor %}
+      {% for r in referees %}referee {{ r.person.full_name }}{% endfor %}
       {% for f in follows %}follower of {{ f.team.name }}{% if not forloop.last %}, {% endif %}{% endfor %}
       {% if not teams and not referees and not follows %}none found{% endif %}</p>
     <p class="mb-1"><strong>Consent:</strong>

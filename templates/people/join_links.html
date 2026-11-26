@@ -1,0 +1,7 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block tournament_content %}
+{% include "_back_link.html" %}
+<h2 class="h4 mb-3">Join links</h2>
+{% include "staff/_join_panel.html" with join_panel=join_panel %}
+{% endblock %}

@@ -176,11 +176,11 @@ FULL_PASS = {
 
 def staff_client(client, tournament, role):
     """``client`` logged in as a new user holding ``role`` in ``tournament``."""
-    from core.models import StaffGrant
     from core.tests.factories import UserFactory
+    from tests.helpers import give_permission
 
     user = UserFactory()
-    StaffGrant.objects.create(user=user, tournament=tournament, role=role)
+    give_permission(user, tournament, role)
     client.force_login(user)
     return client
 

@@ -32,11 +32,11 @@ class RescueFeed:
                 stage__league__in=[lg for lg in request.leagues if lg.league_type == "rescue"]
             ).exclude(stage__status=Stage.Status.DRAFT)
             word = "Rescue run"
-        elif request.scope == "referee" and request.referee and request.referee.user_id:
+        elif request.scope == "referee" and request.referee and request.referee.person.user_id:
             runs = (
                 RescueRun.objects.filter(
                     stage__league__tournament=request.tournament,
-                    people__user_id=request.referee.user_id,
+                    people__user_id=request.referee.person.user_id,
                 )
                 .exclude(stage__status=Stage.Status.DRAFT)
                 .distinct()

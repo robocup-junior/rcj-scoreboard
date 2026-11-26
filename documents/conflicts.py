@@ -61,7 +61,7 @@ def conflict_reasons(user, league, teams=None) -> dict[int, list[str]]:
             flag(team_id, RULES["contacts"])
     referees = []
     if rules & {"recorded", "organization", "region"}:
-        referees = list(Referee.objects.filter(tournament=league.tournament, user=user))
+        referees = list(Referee.objects.filter(tournament=league.tournament, person__user=user))
     if "recorded" in rules and referees:
         for team_id in RefereeTeamConflict.objects.filter(
             referee__in=referees, team_id__in=ids

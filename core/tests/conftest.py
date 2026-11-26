@@ -2,8 +2,8 @@ import pytest
 
 from core.tests.factories import (
     LeagueFactory,
+    RoleFactory,
     VolunteerEventFactory,
-    VolunteerRoleFactory,
 )
 
 
@@ -17,7 +17,7 @@ def vocabulary(tournament):
     return {
         "rescue": rescue,
         "soccer": soccer,
-        "maze": VolunteerRoleFactory(tournament=tournament, league=rescue, name="Maze Judge"),
-        "timekeeper": VolunteerRoleFactory(tournament=tournament, league=soccer, name="Timekeeper"),
+        "maze": RoleFactory(tournament=tournament, league=rescue, name="Maze Judge"),
+        "timekeeper": RoleFactory(tournament=tournament, league=soccer, name="Timekeeper"),
         "event": VolunteerEventFactory(tournament=tournament, name="RoboCup Bordeaux", year=2023),
     }

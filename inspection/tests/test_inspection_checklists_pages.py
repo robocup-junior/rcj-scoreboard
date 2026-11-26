@@ -191,9 +191,9 @@ def test_deleting_an_unused_checklist_is_logged_and_keeps_its_versions(
     )
 
 
-def test_deleting_without_permission_is_refused(scorer_client, tournament, league):
+def test_deleting_without_permission_is_refused(client_for, tournament, league):
     old = seed_checklist(tournament, "infrared", "Guarded")
-    response = scorer_client.post(
+    response = client_for("referee").post(
         u("inspection_checklists", tournament), {"action": "delete", "checklist": old.pk}
     )
     old.refresh_from_db()

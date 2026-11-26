@@ -8,7 +8,6 @@ from django.utils import timezone
 from core.landing import post_login_url
 from core.models import TournamentMembership
 from core.tests.factories import (
-    StaffGrantFactory,
     TeamFactory,
     TournamentFactory,
     UserFactory,
@@ -26,6 +25,7 @@ from documents.tests.factories import (
     SubmissionFactory,
 )
 from soccer.tests.factories import RefereeFactory
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -47,7 +47,7 @@ def test_only_reviewer_lands_on_my_reviews():
 
 def test_a_reviewer_staff_grant_alone_still_counts():
     user, tournament, _ = _reviewer()
-    StaffGrantFactory(user=user, tournament=tournament, role="rescue.reviewer")
+    give_permission(user, tournament, "rescue.reviewer")
     assert post_login_url(user) == _my_reviews(tournament)
 
 
@@ -61,11 +61,11 @@ def test_any_other_role_keeps_the_default(extra):
     if extra == "host":
         TournamentMembership.objects.create(user=user, tournament=tournament, role="host")
     elif extra == "grant":
-        StaffGrantFactory(user=user, tournament=tournament, role="rescue.judge")
+        give_permission(user, tournament, "rescue.judge")
     elif extra == "contact":
         TeamFactory(league=league).contacts.create(email=user.email, kind="mentor")
     elif extra == "referee":
-        RefereeFactory(tournament=tournament, user=user)
+        RefereeFactory(tournament=tournament, person__user=user)
     elif extra == "two":
         ReviewerFactory(user=user, league=make_rescue_league(TournamentFactory(), abbrev="RSC"))
     elif extra == "admin":

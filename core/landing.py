@@ -5,7 +5,8 @@ from datetime import datetime
 from django.conf import settings
 from django.urls import reverse
 
-from core.models import StaffGrant, TournamentMembership
+from core.models import TournamentMembership
+from core.people import held_permissions
 from core.roles import REVIEWER_ROLE_KEYS, Sport, interviewer_role
 from core.scopes import can_create_tournaments
 from core.team_contacts import linked_teams
@@ -25,8 +26,8 @@ def post_login_url(user) -> str:
         Reviewer.objects.filter(user=user).values_list("league__tournament__slug", flat=True)
     )
     interviewing = set(
-        StaffGrant.objects.filter(user=user, role__in=INTERVIEWER_ROLE_KEYS).values_list(
-            "tournament__slug", flat=True
+        held_permissions(person__user=user, role__permission__in=INTERVIEWER_ROLE_KEYS).values_list(
+            "person__tournament__slug", flat=True
         )
     )
     tournaments = reviewing | interviewing
@@ -35,11 +36,11 @@ def post_login_url(user) -> str:
         or (reviewing and interviewing)
         or can_create_tournaments(user)
         or TournamentMembership.objects.filter(user=user).exists()
-        or StaffGrant.objects.filter(user=user)
-        .exclude(role__in=REVIEWER_ROLE_KEYS | INTERVIEWER_ROLE_KEYS)
+        or held_permissions(person__user=user)
+        .exclude(role__permission__in=REVIEWER_ROLE_KEYS | INTERVIEWER_ROLE_KEYS)
         .exists()
         or linked_teams(user).exists()
-        or user.referee_records.exists()
+        or user.person_records.filter(referee__isnull=False).exists()
     ):
         return settings.LOGIN_REDIRECT_URL
     page = "documents:my_reviews" if reviewing else "interviews:my_interviews"

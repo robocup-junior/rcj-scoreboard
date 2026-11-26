@@ -202,8 +202,10 @@ def test_generate_is_disabled_with_a_reason_when_it_cannot_run(host_client, stag
     assert not r.context["fx"].can_generate
 
 
-def test_a_scorer_sees_the_page_without_generate(client_for, public_tournament, rr):
-    body = client_for("scorer").get(page_url(rr)).content.decode()
+def test_a_schedule_viewer_sees_the_page_without_generate(
+    schedule_viewer_for, public_tournament, rr
+):
+    body = schedule_viewer_for(public_tournament).get(page_url(rr)).content.decode()
     assert 'id="fx-app"' in body and "fx-generate" not in body
     assert reverse("tournament:stage_generate_fixtures_confirm", kwargs=_kw(rr)) not in body
 

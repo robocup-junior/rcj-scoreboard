@@ -67,8 +67,9 @@ class RefereePaintView(CapabilityRequiredMixin, View):
         tz = zoneinfo.ZoneInfo(self.tournament.timezone)
         referees = list(
             Referee.objects.filter(tournament=self.tournament, pk__in=data["fields"])
+            .select_related("person")
             .prefetch_related("availability")
-            .order_by("last_name", "first_name")
+            .order_by("person__last_name", "person__first_name")
         )
         if len(referees) != len(set(data["fields"])):
             raise Http404

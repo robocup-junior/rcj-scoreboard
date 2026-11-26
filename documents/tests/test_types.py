@@ -11,6 +11,7 @@ from documents.models import Document, DocumentType
 from documents.scoring import document_max_points
 from documents.tests.factories import ensure_site_library, login_host
 from documents.types import add_document, copy_to_tournament, update_from_template
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -170,11 +171,10 @@ def test_copying_twice_creates_no_duplicate(tournament):
 
 
 def test_a_rescue_committee_does_not_see_or_touch_soccer_types(client, tournament):
-    from core.models import StaffGrant
 
     LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
     user = UserFactory()
-    StaffGrant.objects.create(user=user, tournament=tournament, role="rescue.committee")
+    give_permission(user, tournament, "rescue.committee")
     client.force_login(user)
     (soccer_copy,) = copy_to_tournament([_site(POSTER)], tournament)
     url = reverse("documents:tournament_types", kwargs={"slug": tournament.slug})
@@ -192,11 +192,10 @@ def test_a_rescue_committee_does_not_see_or_touch_soccer_types(client, tournamen
 
 
 def test_a_committee_cannot_file_a_type_under_another_sport(client, tournament):
-    from core.models import StaffGrant
 
     LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
     user = UserFactory()
-    StaffGrant.objects.create(user=user, tournament=tournament, role="rescue.committee")
+    give_permission(user, tournament, "rescue.committee")
     client.force_login(user)
     mine = DocumentType.objects.create(tournament=tournament, name="Rescue form", audience="rescue")
     edit = reverse(
@@ -322,12 +321,11 @@ def test_an_invalid_template_rubric_saves_nothing(client, tournament):
 
 
 def test_committee_cannot_edit_other_sport_template(client, tournament):
-    from core.models import StaffGrant
 
     LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
     LeagueFactory(tournament=tournament, abbrev="SOC", league_type="soccer")
     user = UserFactory()
-    StaffGrant.objects.create(user=user, tournament=tournament, role="rescue.committee")
+    give_permission(user, tournament, "rescue.committee")
     client.force_login(user)
     soccer = DocumentType.objects.create(
         tournament=tournament, name="Soccer form", audience="soccer"

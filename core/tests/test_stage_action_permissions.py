@@ -55,7 +55,7 @@ def test_get_is_host_only_and_anonymous_404s_on_private(client_for, stage, name)
         host=200,
         region_admin=200,
         superuser=200,
-        scorer=403,
+        referee=403,
         viewer=404,
         anon=404,
     )
@@ -63,7 +63,7 @@ def test_get_is_host_only_and_anonymous_404s_on_private(client_for, stage, name)
 
 @pytest.mark.parametrize("name", GET_URLS)
 def test_get_on_public_tournament(client_for, public_tournament, stage, name):
-    assert_access(client_for, _url(name, stage), host=200, scorer=403, viewer=403, anon="login")
+    assert_access(client_for, _url(name, stage), host=200, referee=403, viewer=403, anon="login")
 
 
 @pytest.mark.parametrize("name", REDIRECT_URLS)
@@ -74,7 +74,7 @@ def test_redirect_is_host_only_and_anonymous_404s_on_private(client_for, stage, 
         host=302,
         region_admin=302,
         superuser=302,
-        scorer=403,
+        referee=403,
         viewer=404,
         anon=404,
     )
@@ -82,13 +82,13 @@ def test_redirect_is_host_only_and_anonymous_404s_on_private(client_for, stage, 
 
 @pytest.mark.parametrize("name", POST_URLS)
 def test_post_denied_to_non_hosts(client_for, stage, name):
-    assert_access(client_for, _url(name, stage), method="post", scorer=403, viewer=404, anon=404)
+    assert_access(client_for, _url(name, stage), method="post", referee=403, viewer=404, anon=404)
 
 
 @pytest.mark.parametrize("name", POST_URLS)
 def test_post_on_public_tournament(client_for, public_tournament, stage, name):
     url = _url(name, stage)
-    assert_access(client_for, url, method="post", scorer=403, viewer=403, anon="login")
+    assert_access(client_for, url, method="post", referee=403, viewer=403, anon="login")
 
 
 @pytest.mark.parametrize("name", POST_ONLY_URLS)

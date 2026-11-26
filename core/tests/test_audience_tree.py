@@ -326,7 +326,7 @@ def test_a_referee_who_becomes_eligible_later_is_busy_and_notified(tournament, w
     saved = save_team_event(tournament, event_data(tournament, audience=audience), confirm=True)
     saved.published_at = timezone.now()
     saved.save(update_fields=["published_at"])
-    late = RefereeFactory(tournament=tournament, login_email="late@a.test")
+    late = RefereeFactory(tournament=tournament, person__email="late@a.test")
     optins.record_optin(tournament, "late@a.test", source="host")
     assert late.pk not in aud.referee_ids(TeamEvent.objects.get(pk=saved.pk), directory(tournament))
     RefereeLeagueEligibilityFactory(referee=late, league=world["se"])

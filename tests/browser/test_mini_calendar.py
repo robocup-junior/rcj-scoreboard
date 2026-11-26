@@ -345,7 +345,9 @@ def test_the_match_page_lists_picked_referees_first(host_page, smoke):
     from soccer.tests.factories import RefereeFactory
 
     for name in ("Ann", "Ben", "Cid"):
-        RefereeFactory(tournament=smoke.tournament, first_name=name, last_name="Ref")
+        RefereeFactory(
+            tournament=smoke.tournament, person__first_name=name, person__last_name="Ref"
+        )
     match = smoke.matches[0]
     page = host_page
     page.goto(

@@ -92,7 +92,7 @@ def test_inputs_read_the_schedule_template(league):
 # --- panel ---------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(("role", "shown"), [("anon", False), ("scorer", False), ("host", True)])
+@pytest.mark.parametrize(("role", "shown"), [("anon", False), ("referee", False), ("host", True)])
 def test_panel_is_host_only(client_for, public_tournament, league, role, shown):
     _teams(league, 6)
     body = client_for(role).get(_detail_url(league)).content
@@ -155,7 +155,7 @@ def test_apply_access(client_for, public_tournament, league):
         data={"key": "rr1"},
         anon="login",
         viewer=403,
-        scorer=403,
+        referee=403,
     )
     assert not league.stages.exists()
 

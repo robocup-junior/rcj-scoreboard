@@ -134,13 +134,13 @@ def _interviews(sport: str) -> Tool:
     )
 
 
-def _volunteers(sport: str) -> Tool:
+def _people(sport: str) -> Tool:
     return Tool(
-        "Volunteers",
+        "People",
         "🙋",
-        f"Volunteers whose league is {League.Type(sport).label}, and their roles.",
-        f"{sport}:volunteers",
-        (f"{sport}:volunteers",),
+        f"People whose league is {League.Type(sport).label}, and their roles.",
+        f"{sport}:people",
+        (f"{sport}:people",),
         Cap.VOLUNTEERS_MANAGE,
     )
 
@@ -193,7 +193,7 @@ SPORTS: tuple[Sport, ...] = (
             _interviews(League.Type.RESCUE),
             _ranking(League.Type.RESCUE),
             *_document_tools(League.Type.RESCUE),
-            _volunteers(League.Type.RESCUE),
+            _people(League.Type.RESCUE),
         ),
     ),
     Sport(League.Type.ONSTAGE, "◇", None, frozenset(), _document_tools(League.Type.ONSTAGE)),
@@ -240,7 +240,7 @@ SPORTS: tuple[Sport, ...] = (
             _inspection(League.Type.SOCCER),
             _interviews(League.Type.SOCCER),
             *_document_tools(League.Type.SOCCER),
-            _volunteers(League.Type.SOCCER),
+            _people(League.Type.SOCCER),
         ),
     ),
 )

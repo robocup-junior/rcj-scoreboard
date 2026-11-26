@@ -48,15 +48,15 @@ from core.tests.factories import (
     LeagueFactory,
     MailTemplateFactory,
     OutboundEmailFactory,
+    PersonFactory,
+    RoleFactory,
     ShortLinkFactory,
     StageEntryFactory,
     StageFactory,
     TeamFactory,
     TournamentFactory,
     VolunteerEventFactory,
-    VolunteerFactory,
-    VolunteerRequestFactory,
-    VolunteerRoleFactory,
+    make_applicant,
 )
 from documents.models import SubmissionImage
 from documents.tests.factories import (
@@ -326,6 +326,8 @@ CAPABILITIES = {
     "tournament:team_reminders": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:join_link_create": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:join_link_action": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:join_link_new": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:join_link_edit": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:todo_dismiss": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
     "tournament:todo_restore": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
     "tournament:catigoal_refresh": CapabilityRule(Cap.TOURNAMENT_CATIGOAL_REFRESH, None),
@@ -363,7 +365,7 @@ CAPABILITIES = {
     "tournament:field_types": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:field_type_delete": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:stage_series": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
-    "tournament:join_settings": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:join_link_settings": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:join_warning_done": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     # The Fields & rooms page: who sees the schedule opens it; each save checks the location.
     "tournament:locations": CapabilityRule(Cap.SCHEDULE_VIEW, None),
@@ -392,7 +394,17 @@ CAPABILITIES = {
     "tournament:referee_conflict_reason": CapabilityRule(
         Cap.TOURNAMENT_REFEREE_CONFLICT_REASONS, SOCCER
     ),
-    "tournament:staff_roles": CapabilityRule(Cap.STAFF_GRANT, None),
+    "tournament:applications": CapabilityRule(Cap.STAFF_GRANT, None),
+    "tournament:applications_approved": CapabilityRule(Cap.STAFF_GRANT, None),
+    "tournament:applications_declined": CapabilityRule(Cap.STAFF_GRANT, None),
+    "tournament:join_links": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    # Everyone: a sport's committee sees and adds its own sport's people; adding and removing
+    # organizers is the POST.
+    "tournament:people": CapabilityRule(
+        Cap.VOLUNTEERS_MANAGE, None, post=Cap.TOURNAMENT_HOSTS_MANAGE
+    ),
+    "tournament:person_create": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
+    "tournament:people_inline_assign": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
     "tournament:activity": CapabilityRule(Cap.TOURNAMENT_ACTIVITY_VIEW, None),
     "tournament:activity_csv": CapabilityRule(Cap.TOURNAMENT_ACTIVITY_VIEW, None),
     "tournament:mail_compose": CapabilityRule(Cap.MAIL_SEND, None),
@@ -410,23 +422,21 @@ CAPABILITIES = {
     "tournament:mail_template_edit": CapabilityRule(Cap.MAIL_TEMPLATES_MANAGE, None),
     "tournament:mail_template_delete": CapabilityRule(Cap.MAIL_TEMPLATES_MANAGE, None),
     **{
-        f"tournament:volunteer_{name}": CapabilityRule(Cap.TOURNAMENT_VOLUNTEERS_MANAGE, None)
+        f"tournament:{name}": CapabilityRule(Cap.TOURNAMENT_VOLUNTEERS_MANAGE, None)
         for name in (
-            "list",
-            "create",
-            "edit",
-            "delete",
-            "import",
-            "import_confirm",
-            "import_template",
-            "setup",
-            "inline_assign",
+            "person_edit",
+            "person_delete",
+            "people_import",
+            "people_import_confirm",
+            "people_import_template",
+            "roles",
             "role_create",
             "role_edit",
             "role_delete",
-            "event_create",
-            "event_edit",
-            "event_delete",
+            "past_event_create",
+            "past_event_edit",
+            "past_event_delete",
+            "applications_settings",
         )
     },
     "soccer:results_entry": CapabilityRule(Cap.RESULTS_ENTER, SOCCER),
@@ -479,8 +489,8 @@ CAPABILITIES = {
     ),
     "soccer:module_edit": CapabilityRule(Cap.SOCCER_MODULES_MANAGE, SOCCER),
     "soccer:module_delete": CapabilityRule(Cap.SOCCER_MODULES_MANAGE, SOCCER),
-    "soccer:volunteers": CapabilityRule(Cap.VOLUNTEERS_MANAGE, SOCCER),
-    "rescue:volunteers": CapabilityRule(Cap.VOLUNTEERS_MANAGE, RESCUE),
+    "soccer:people": CapabilityRule(Cap.VOLUNTEERS_MANAGE, SOCCER),
+    "rescue:people": CapabilityRule(Cap.VOLUNTEERS_MANAGE, RESCUE),
     "rescue:rounds": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:round_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "cabinet:browse": CapabilityRule(Cap.TEAM_RESOURCES, None),
@@ -836,30 +846,31 @@ EXCEPTIONS: dict[str, Rule] = {
         "the caller is a referee of this tournament (404 for everyone else, organizers too)",
         denied=Outcome.NOT_FOUND,
     ),
-    "tournament:volunteer_request_decide": Rule(
+    "tournament:application_decide": Rule(
         lambda c, w: (
-            c.referee_linked
+            (
+                w.tournament.volunteers_may_decide_requests
+                and any(ROLES[key].sport == SOCCER for key in c.roles)
+            )
+            or Cap.TOURNAMENT_SETTINGS in c.caps(SOCCER)
+            or Cap.VOLUNTEERS_MANAGE in c.caps(SOCCER)
+        ),
+        "organizers, the soccer committee (the world's request offers to referee, so it is a "
+        "soccer application) or a volunteer holding a soccer role (Ruling AW); other volunteers "
+        "are tested in test_applications.py",
+    ),
+    "tournament:people_peer_roles": Rule(
+        lambda c, w: (
+            (w.tournament.volunteers_may_decide_requests and any(ROLES[k].sport for k in c.roles))
             or any(
                 {Cap.TOURNAMENT_SETTINGS, Cap.VOLUNTEERS_MANAGE} & c.caps(sport)
                 for sport in (SOCCER, RESCUE, ONSTAGE)
             )
         ),
-        "organizers, a committee (the world's request names no league), or a referee of the "
-        "tournament (Q11, referees_may_decide_requests is on by default); other volunteers are "
-        "tested in test_volunteer_request_views.py",
+        "organizers, a committee, or a volunteer holding a role of a sport (Ruling AW); other "
+        "volunteers and the take-back rule are tested in test_volunteer_peers.py",
     ),
-    "tournament:volunteer_peer_roles": Rule(
-        lambda c, w: (
-            c.referee_linked
-            or any(
-                {Cap.TOURNAMENT_SETTINGS, Cap.VOLUNTEERS_MANAGE} & c.caps(sport)
-                for sport in (SOCCER, RESCUE, ONSTAGE)
-            )
-        ),
-        "organizers, a committee, or a referee of the tournament (referees_may_decide_requests is on "
-        "by default); other volunteers and the take-back rule are tested in test_volunteer_peers.py",
-    ),
-    "tournament:volunteer_request": Rule(
+    "tournament:volunteer_form": Rule(
         lambda c, w: (w.tournament.is_public and not w.tournament.is_archived) or c.referee_linked,
         "the tournament is public and not archived, or the caller already is its referee "
         '(else a 404 "closed" page for all signed in)',
@@ -999,7 +1010,8 @@ CALLERS = {
         Caller("inactive_superuser", anonymous=True),
         Caller("viewer"),
         Caller("foreign_admin", any_region_admin=True),
-        Caller("scorer", roles=("rescue.judge", "soccer.scorekeeper")),
+        # The results desk: judge + committee (no referee role).
+        Caller("scorer", roles=("rescue.judge", "soccer.committee")),
         *(
             Caller(
                 key,
@@ -1185,10 +1197,10 @@ def build_world(public: bool) -> World:
         room=FieldFactory(tournament=tournament, group="room", name="Room 1", short_name="R1"),
         rescue_round=RescueRoundFactory(tournament=tournament),
         shortlink=ShortLinkFactory(),
-        volunteer=VolunteerFactory(tournament=tournament),
-        volunteer_role=VolunteerRoleFactory(tournament=tournament),
+        volunteer=PersonFactory(tournament=tournament),
+        volunteer_role=RoleFactory(tournament=tournament),
         volunteer_event=VolunteerEventFactory(tournament=tournament),
-        volunteer_request=VolunteerRequestFactory(tournament=tournament),
+        volunteer_request=make_applicant(tournament=tournament),
         export_link={
             SOCCER: get_or_create_link(tournament, "league", league=so)[0],
             RESCUE: get_or_create_link(tournament, "league", league=rl)[0],
@@ -1232,14 +1244,15 @@ _PK_KINDS = [
     ("/inspection/checklists/<int:pk>/", "inspection_checklist"),
     ("/calendar/links/<int:pk>/", "export_link"),
     ("/team-events/<int:pk>/", "team_event"),
-    ("/referees/requests/<int:pk>/", "volunteer_request"),
+    ("/people/applications/<int:pk>/", "volunteer_request"),
     ("/referees/join-links/<int:pk>/", "join_link"),
+    ("/people/join-links/<int:pk>/", "join_link"),
     ("/event-categories/<int:pk>/", "event_category"),
     ("/field-types/<int:pk>/", "field_type"),
     ("/contact-kinds/<int:pk>/", "contact_kind"),
-    ("/volunteers/setup/roles/<int:pk>/", "volunteer_role"),
-    ("/volunteers/setup/events/<int:pk>/", "volunteer_event"),
-    ("/volunteers/<int:pk>/", "volunteer"),
+    ("/people/roles/<int:pk>/", "volunteer_role"),
+    ("/people/past-tournaments/<int:pk>/", "volunteer_event"),
+    ("/people/<int:pk>/", "volunteer"),
     ("/stages/<int:pk>/", "stage"),
     ("/teams/<int:pk>/", "team"),
     ("/fields/locations/<int:pk>/", "field"),

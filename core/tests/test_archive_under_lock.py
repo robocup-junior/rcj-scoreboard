@@ -18,16 +18,16 @@ from django.utils import timezone
 from core.archive import ARCHIVED_MESSAGE, TournamentArchived, lock_tournament
 from core.csv_import_volunteer import COLUMN_ORDER as VOLUNTEER_COLUMNS
 from core.forms.tournament import blank_if_none
-from core.models import Field, League, Stage, StageEntry, Tournament, Volunteer
+from core.models import Field, League, Person, Stage, StageEntry, Tournament
 from core.referee_import import COLUMNS
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
+    PersonFactory,
     StageEntryFactory,
     StageFactory,
     TeamFactory,
     UserFactory,
-    VolunteerFactory,
 )
 from core.tests.volunteer_import_helpers import post_confirm
 from rescue import views as rescue_views
@@ -419,11 +419,13 @@ def _tournament_url(name, tournament, **kwargs):
 def test_referee_edit_refuses_an_archive_after_dispatch(
     host_client, tournament, archive_after_dispatch
 ):
-    referee = RefereeFactory(tournament=tournament, first_name="Ada", last_name="Lovelace")
+    referee = RefereeFactory(
+        tournament=tournament, person__first_name="Ada", person__last_name="Lovelace"
+    )
     url = _tournament_url("referee_edit", tournament, pk=referee.pk)
     data = {"first_name": "Renamed", "last_name": "Lovelace", "active": "on"}
     _assert_locked_page(host_client.post(url, data))
-    assert Referee.objects.get(pk=referee.pk).first_name == "Ada"
+    assert Referee.objects.get(pk=referee.pk).person.first_name == "Ada"
 
 
 def test_conflict_add_and_remove_refuse_an_archive_after_dispatch(
@@ -803,13 +805,13 @@ def _delete_target(name, league):
     if name == "referee_delete":
         referee = RefereeFactory(tournament=tournament)
         return referee, _tournament_url(name, tournament, pk=referee.pk), {}
-    volunteer = VolunteerFactory(tournament=tournament)
+    volunteer = PersonFactory(tournament=tournament)
     return volunteer, _tournament_url(name, tournament, pk=volunteer.pk), {}
 
 
 @both
 @pytest.mark.parametrize(
-    "name", ["stage_delete", "league_delete", "team_delete", "referee_delete", "volunteer_delete"]
+    "name", ["stage_delete", "league_delete", "team_delete", "referee_delete", "person_delete"]
 )
 def test_deletes_recheck_the_archive_under_the_lock(
     host_client, league, dispatch_sees_live, name, archived
@@ -857,16 +859,16 @@ def test_volunteer_import_confirm_rechecks_the_archive_under_the_lock(
     header = ",".join(VOLUNTEER_COLUMNS)
     row = ",".join(names.get(column, "") for column in VOLUNTEER_COLUMNS)
     csv_file = SimpleUploadedFile("volunteers.csv", f"{header}\n{row}\n".encode())
-    upload = _tournament_url("volunteer_import", tournament)
+    upload = _tournament_url("people_import", tournament)
     assert host_client.post(upload, {"csv_file": csv_file}).status_code == 200
     _settle(tournament, archived)
     response = post_confirm(host_client, tournament)
     if archived:
         _assert_locked_page(response)
-        assert not Volunteer.objects.exists()
+        assert not Person.objects.exists()
     else:
         assert response.status_code == 302
-        assert Volunteer.objects.filter(last_name="Late").exists()
+        assert Person.objects.filter(last_name="Late").exists()
 
 
 # Rescue writers that lock a run, map, league or profile row take the tournament lock first.

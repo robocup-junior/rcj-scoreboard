@@ -1,4 +1,4 @@
-"""P-V1: one default join link per discipline on the Volunteer Accounts page."""
+"""P-V1: one default join link per discipline on the Join links page."""
 
 import pytest
 from django.urls import reverse
@@ -11,6 +11,7 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
 )
+from tests.helpers import link_keys
 
 pytestmark = pytest.mark.django_db
 
@@ -33,7 +34,7 @@ def host(client, tournament):
 
 
 def _page(tournament):
-    return reverse("tournament:staff_roles", kwargs={"slug": tournament.slug})
+    return reverse("tournament:join_links", kwargs={"slug": tournament.slug})
 
 
 def test_first_visit_creates_one_link_per_discipline_with_a_league(client, tournament, host):
@@ -42,12 +43,16 @@ def test_first_visit_creates_one_link_per_discipline_with_a_league(client, tourn
     assert set(links) == {"Soccer volunteers", "Rescue volunteers"}
     soccer = links["Soccer volunteers"]
     assert soccer.active and soccer.auto_approve and soccer.approves_at_once
-    assert soccer.role_keys and all(k.startswith("soccer.") for k in soccer.role_keys)
-    assert "soccer.committee" not in soccer.role_keys
+    keys = link_keys(soccer)
+    assert keys and all(k.startswith("soccer.") for k in keys)
+    assert "soccer.committee" not in keys
+    # The referee role is given by hand only: anyone the auto-approve link reaches is no referee.
+    assert not soccer.roles.filter(is_referee=True).exists()
     assert (
         "Soccer volunteers" in html
         and "join-qr" in html
-        and "Edit label, roles and approval" in html
+        and reverse("tournament:join_link_edit", kwargs={"slug": tournament.slug, "pk": soccer.pk})
+        in html
     )
 
 
@@ -66,7 +71,7 @@ def test_an_onstage_league_gets_a_link_with_the_onstage_roles(client, tournament
     LeagueFactory(tournament=tournament, league_type="onstage", abbrev="OS")
     html = client.get(_page(tournament)).content.decode()
     link = tournament.join_links.get(label=discipline_label("onstage"))
-    assert link.role_keys == ["onstage.judge", "onstage.reviewer"] and link.auto_approve
+    assert link_keys(link) == ["onstage.judge", "onstage.reviewer"] and link.auto_approve
     assert link.approves_at_once
     assert "No roles: whoever joins gets nothing to do" not in html
 
@@ -80,7 +85,7 @@ def test_every_setting_of_a_default_link_is_editable(client, tournament, host):
     )
     assert response.status_code == 302
     link.refresh_from_db()
-    assert (link.label, link.role_keys, link.auto_approve) == ("Referees only", [], False)
+    assert (link.label, link_keys(link), link.auto_approve) == ("Referees only", [], False)
     # The renamed link is not recreated under its old label by hand; the old label is now free.
     assert ensure_default_join_links(tournament)[0].label == "Soccer volunteers"
 
@@ -93,4 +98,4 @@ def test_a_no_roles_link_sends_a_request_even_with_auto_approve(client, tourname
         reverse("core:join_code", args=[link.code]),
         {"first_name": "A", "last_name": "B", "leagues": [tournament.leagues.first().pk]},
     )
-    assert tournament.volunteer_requests.filter(user=joiner, status="pending").exists()
+    assert tournament.people.filter(user=joiner, status="applied").exists()

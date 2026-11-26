@@ -122,9 +122,11 @@ def test_painting_away_a_match_slot_warns_but_allows(host_client, tournament, st
     assert any("sit outside the Hours of their field" in m for m in messages)
 
 
-def test_only_someone_who_may_change_fields_can_paint(client_for, tournament, table):
+def test_only_someone_who_may_change_fields_can_paint(
+    client_for, schedule_viewer_for, tournament, table
+):
     assert (
-        client_for("soccer.scorekeeper")
+        schedule_viewer_for(tournament)
         .post(paint_url(tournament), payload(tournament, table))
         .status_code
         == 403
@@ -211,8 +213,10 @@ def test_every_day_is_said_so_in_the_message(host_client, tournament, league):
     assert ajax(host_client, tournament, [a], dates=days).json()["message"].endswith("every day")
 
 
-def test_a_table_the_caller_may_not_change_stops_the_whole_drag(client_for, tournament, league):
+def test_a_table_the_caller_may_not_change_stops_the_whole_drag(
+    schedule_viewer_for, tournament, league
+):
     a = open_field(tournament, name="Table 3", start=T(9), end=T(17))
-    r = ajax(client_for("soccer.scorekeeper"), tournament, [a])
+    r = ajax(schedule_viewer_for(tournament), tournament, [a])
     assert r.status_code == 403
     assert (T(12), T(13)) not in windows(a, tournament.start_date)

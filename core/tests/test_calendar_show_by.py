@@ -36,7 +36,7 @@ def world(tournament, league, stage):
         home_team=alpha,
         away_team=other,
     )
-    rita = eligible_referee(league, first_name="Rita", last_name="Ref")
+    rita = eligible_referee(league, person__first_name="Rita", person__last_name="Ref")
     MatchRefereeFactory(match=match, referee=rita)
 
     run_stage = _run_stage(tournament)
@@ -116,12 +116,12 @@ def test_by_people_naming_a_referee_shows_only_that_referee(host_client, tournam
 
 def test_a_referee_who_also_judges_has_one_column_with_both(host_client, tournament, world):
     rita = world["rita"]
-    rita.user = UserFactory(first_name="Rita", last_name="Ref")
-    rita.save()
-    RunPerson.objects.create(run=world["run"], user=rita.user, role="rescue.judge")
+    rita.person.user = UserFactory(first_name="Rita", last_name="Ref")
+    rita.person.save()
+    RunPerson.objects.create(run=world["run"], user=rita.person.user, role="rescue.judge")
     data = host_client.get(_url("calendar_data", tournament) + "?by=people").json()
     columns = _columns(data)
-    assert f"user:{rita.user_id}" not in columns
+    assert f"user:{rita.person.user_id}" not in columns
     assert columns[f"referee:{rita.pk}"] == {
         f"match:{world['match'].pk}",
         f"run:{world['run'].pk}",

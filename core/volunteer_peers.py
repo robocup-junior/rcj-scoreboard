@@ -3,42 +3,46 @@
 Under "Waiting for approval", a volunteer who may decide requests also sees every approved
 volunteer of the tournament (everyone holding a staff role) with tick boxes for **only the roles
 the viewer holds themselves**. A role may be given to anyone; it may be taken back only by the
-volunteer who granted it, or by its holder for themselves. Hosts have the full grid on Volunteer
-Accounts instead, and this panel is not shown to them.
+volunteer who granted it, or by its holder for themselves. Hosts have the full grid on People
+instead, and this panel is not shown to them.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
+from core.applications import peer_roles
 from core.default_roles import assignable_keys
-from core.models import StaffGrant
+from core.people import held_permissions, role_names
 from core.roles import ROLES, Cap, Sport
-from core.scopes import is_linked_referee
+
+
+@dataclass(frozen=True)
+class PeerColumn:
+    """One role column of the panel: the permission key and the name the role has here."""
+
+    key: str
+    label: str
 
 
 def may_manage_peers(user, tournament, staff) -> bool:
-    """Committees, and (as the host allows) other volunteers and referees: the same people who
-    may decide a volunteer request (``core.volunteer_requests.decider_kind``)."""
+    """Committees, and (as the host allows) other volunteers holding a role of a sport: the same
+    people who may decide a volunteer application (``core.applications.decider_kind``)."""
     if not user.is_authenticated:
         return False
     if Cap.TOURNAMENT_SETTINGS in staff.caps():
         return True
     if any(Cap.VOLUNTEERS_MANAGE in staff.caps(None, sport) for sport in Sport):
         return True
-    if (
-        tournament.volunteers_may_decide_requests
-        and tournament.volunteers.filter(user=user).exists()
-    ):
-        return True
-    # The shared, remembered referee check: the dashboard and its sidebar ask it once.
-    return bool(
-        tournament.referees_may_decide_requests and is_linked_referee(user, tournament.slug)
-    )
+    return peer_roles(user, tournament).exists()
 
 
-def viewer_columns(user, tournament) -> list:
-    """The roles the viewer may give: the ones they hold (committee roles stay with hosts)."""
+def viewer_columns(user, tournament) -> list[PeerColumn]:
+    """The roles the viewer may give: the ones they hold (committee roles stay with hosts),
+    each by the name it has in the tournament (``core.people.role_names``)."""
     allowed = assignable_keys(user, tournament)
-    return [role for key, role in ROLES.items() if key in allowed]
+    names = role_names(tournament)
+    return [PeerColumn(key, names[key]) for key in ROLES if key in allowed]
 
 
 def can_take_back(actor, person, grant) -> bool:
@@ -54,14 +58,16 @@ def peer_rows(user, tournament) -> list[dict]:
     columns = viewer_columns(user, tournament)
     held: dict[int, dict] = {}
     for grant in (
-        StaffGrant.objects.filter(tournament=tournament)
-        .select_related("user", "granted_by")
-        .order_by("user__email", "role")
+        held_permissions(person__tournament=tournament, person__user__isnull=False)
+        .select_related("person__user", "role", "granted_by")
+        .order_by("person__user__email", "role__permission")
     ):
-        if grant.role not in ROLES:
+        key = grant.role.permission
+        if key not in ROLES:
             continue
-        entry = held.setdefault(grant.user_id, {"user": grant.user, "grants": {}})
-        entry["grants"][grant.role] = grant
+        holder = grant.person.user
+        entry = held.setdefault(holder.pk, {"user": holder, "grants": {}})
+        entry["grants"][key] = grant
     rows = []
     for entry in held.values():
         cells = []

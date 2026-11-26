@@ -520,7 +520,7 @@ def test_a_host_never_gets_the_league_confirmation(host_client, tournament, resc
     assert response.status_code == 302
 
 
-@pytest.mark.parametrize("role", ["scorer", "viewer", "soccer.scorekeeper"])
+@pytest.mark.parametrize("role", ["referee", "viewer"])
 def test_result_staff_and_outsiders_cannot_write_events(client_for, tournament, role):
     other = client_for(role)
     response = other.post(url("team_event_create", tournament), as_add_events(payload(tournament)))

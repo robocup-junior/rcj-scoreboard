@@ -1,4 +1,4 @@
-"""W3-E1: the admin sidebar is staff only; requests are decided on Volunteer Accounts, with a
+"""W3-E1: the admin sidebar is staff only; requests are decided under People, with a
 count in the sidebar; no Request to volunteer for someone with permissions; join links of other
 kinds of league make no referee; role ticks carry the kind of league; Rescue, OnStage, Soccer."""
 
@@ -8,8 +8,9 @@ import pytest
 from django.urls import reverse
 
 from core.join_links import ensure_default_join_links
-from core.models import JoinLink, VolunteerRequest
-from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
+from core.models import JoinLink
+from core.models_people import Person
+from core.tests.factories import LeagueFactory, TeamFactory, UserFactory, make_applicant
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
@@ -36,10 +37,10 @@ def public_t(tournament):
     return tournament
 
 
-@pytest.mark.parametrize("role", ["viewer", "referee", "soccer.scorekeeper", "anon"])
+@pytest.mark.parametrize("role", ["viewer", "referee", "soccer.inspector", "anon"])
 def test_below_committee_see_no_admin_sidebar(client_for, public_t, role):
     body = _sidebar(_dash(client_for(role), public_t))
-    for entry in (">Leagues<", ">Teams<", ">Fields &amp; rooms<", "Volunteer Accounts"):
+    for entry in (">Leagues<", ">Teams<", ">Fields &amp; rooms<", ">People<"):
         assert entry not in body, (role, entry)
 
 
@@ -52,7 +53,7 @@ def test_committee_and_host_see_the_sidebar(client_for, public_t, role):
 _HEAD_ACTIONS = r'<div class="main-head-actions">(.*?)</div>'
 
 
-@pytest.mark.parametrize("role", ["anon", "viewer", "referee", "soccer.scorekeeper"])
+@pytest.mark.parametrize("role", ["anon", "viewer", "referee", "soccer.inspector"])
 def test_below_committee_dashboard_has_no_fields_link(client_for, public_t, role):
     """The hero keeps Full schedule; Fields & rooms is a committee page-head button."""
     body = _dash(client_for(role), public_t)
@@ -78,32 +79,28 @@ def test_sidebar_team_count_includes_every_league(client_for, public_t):
     assert response.context["nav_tournament_team_count"] == 5
 
 
-def test_requests_are_decided_on_volunteer_accounts_with_a_count(client_for, public_t):
+def test_requests_are_decided_under_people_with_a_count(client_for, public_t):
     asker = UserFactory()
-    VolunteerRequest.objects.create(
-        tournament=public_t, user=asker, first_name="Mia", last_name="Kowalski"
-    )
+    make_applicant(tournament=public_t, user=asker, first_name="Mia", last_name="Kowalski")
     host = client_for("host")
-    accounts = host.get(reverse("tournament:staff_roles", kwargs={"slug": public_t.slug}))
+    accounts = host.get(reverse("tournament:applications", kwargs={"slug": public_t.slug}))
     body = accounts.content.decode()
     assert "Waiting for approval" in body and "Mia Kowalski" in body
     assert 'title="Waiting for approval (1)"' in body
     referees = host.get(reverse("tournament:referee_list", kwargs={"slug": public_t.slug}))
     assert "Mia Kowalski" not in referees.content.decode()
     assert "awaiting your review" not in _dash(host, public_t)
-    req = VolunteerRequest.objects.get()
-    decide = reverse(
-        "tournament:volunteer_request_decide", kwargs={"slug": public_t.slug, "pk": req.pk}
-    )
-    response = host.post(decide, {"action": "deny"})
+    req = Person.objects.get()
+    decide = reverse("tournament:application_decide", kwargs={"slug": public_t.slug, "pk": req.pk})
+    response = host.post(decide, {"decision": "decline"})
     assert response.status_code == 302
-    assert response.url == reverse("tournament:staff_roles", kwargs={"slug": public_t.slug})
+    assert response.url == reverse("tournament:applications", kwargs={"slug": public_t.slug})
     req.refresh_from_db()
-    assert req.status == "denied"
+    assert req.status == "declined"
     assert (
         'title="Waiting for approval (1)"'
         not in host.get(
-            reverse("tournament:staff_roles", kwargs={"slug": public_t.slug})
+            reverse("tournament:applications", kwargs={"slug": public_t.slug})
         ).content.decode()
     )
 
@@ -132,21 +129,22 @@ def test_only_soccer_links_enlist_referees(client_for, public_t, client):
         {"first_name": "Rex", "last_name": "Rescue"},
     )
     assert response.status_code == 302
-    assert not public_t.referees.filter(user=user).exists()
+    assert not public_t.referees.filter(person__user=user).exists()
 
 
-def test_role_ticks_carry_the_kind_of_league():
-    from core.default_roles import tick_label
-    from core.roles import ROLES
+def test_role_ticks_carry_the_name_each_role_has_here(public_t):
+    from core.default_roles import role_ticks
+    from core.people import permission_role
 
-    labels = {tick_label(r) for r in ROLES.values()}
-    assert {
-        "Soccer scorekeeper",
-        "Soccer committee",
-        "Rescue judge",
-        "Rescue document reviewer",
-    } <= labels
-    assert not any(lab.startswith("Scorekeeper") for lab in labels)
+    inspector_role = permission_role(public_t, "soccer.inspector")
+    inspector_role.name = "Score desk"
+    inspector_role.save(update_fields=["name"])
+    labels = {tick.key: tick.label for tick in role_ticks(public_t, None, allowed=frozenset())}
+    assert labels["soccer.inspector"] == "Score desk"
+    # Not renamed: the stored name, the sport in front (VA-06).
+    assert labels["soccer.committee"] == "Soccer committee"
+    assert labels["rescue.judge"] == "Rescue judge"
+    assert labels["rescue.reviewer"] == "Rescue: Document reviewer"
 
 
 def test_kinds_of_league_run_rescue_onstage_soccer(public_t):
@@ -171,9 +169,9 @@ def test_glossary_term_is_waiting_for_approval():
 def test_a_volunteer_can_be_saved_with_several_kinds_of_league_and_a_warning(
     host_client, tournament
 ):
-    from core.models_volunteer import Volunteer
+    from core.models_people import Person
 
-    url = reverse("tournament:volunteer_create", kwargs={"slug": tournament.slug})
+    url = reverse("tournament:person_create", kwargs={"slug": tournament.slug})
     response = host_client.post(
         url,
         {
@@ -185,7 +183,7 @@ def test_a_volunteer_can_be_saved_with_several_kinds_of_league_and_a_warning(
         },
         follow=True,
     )
-    volunteer = Volunteer.objects.get(email="ada@example.org")
+    volunteer = Person.objects.get(email="ada@example.org")
     assert volunteer.discipline_list == ["rescue", "soccer", "onstage"]
     assert volunteer.league_type == "rescue"
     texts = [str(m) for m in response.context["messages"]]
@@ -196,34 +194,37 @@ def test_the_grid_save_keeps_every_kind_when_the_primary_kind_is_unchanged(host_
     """F's inline grid posts one kind per row. Unchanged, it must not collapse the list. (A change
     of the primary kind in the grid still replaces the list with that one kind: W3-E6 stores the
     kinds as one list and fixes that save.)"""
-    from core.models_volunteer import Volunteer
-    from core.tests.factories import VolunteerFactory
+    from core.models_people import Person
+    from core.tests.factories import PersonFactory
 
-    volunteer = VolunteerFactory(tournament=tournament, league_type="rescue")
+    volunteer = PersonFactory(tournament=tournament, league_type="rescue")
     volunteer.set_disciplines(["rescue", "soccer"])
     volunteer.save(update_fields=["league_type", "disciplines"])
-    url = reverse("tournament:volunteer_inline_assign", kwargs={"slug": tournament.slug})
+    url = reverse("tournament:people_inline_assign", kwargs={"slug": tournament.slug})
     host_client.post(url, {"row": [volunteer.pk], f"row_type_{volunteer.pk}": "rescue"})
-    assert Volunteer.objects.get(pk=volunteer.pk).discipline_list == ["rescue", "soccer"]
+    assert Person.objects.get(pk=volunteer.pk).discipline_list == ["rescue", "soccer"]
 
 
 # --- VA-03: the request page for someone who already holds a role -----------------------------
 
 
-@pytest.mark.parametrize("role", ["host", "soccer.committee", "soccer.scorekeeper", "rescue.judge"])
+@pytest.mark.parametrize("role", ["host", "soccer.committee", "soccer.inspector", "rescue.judge"])
 def test_a_caller_with_a_role_is_sent_back_from_the_request_page(client_for, public_t, role):
     client = client_for(role)
     dashboard = reverse("tournament:dashboard", kwargs={"slug": public_t.slug})
-    url = reverse("tournament:volunteer_request", kwargs={"slug": public_t.slug})
+    url = reverse("tournament:volunteer_form", kwargs={"slug": public_t.slug})
     got = client.get(url)
     assert got.status_code == 302 and got["Location"] == dashboard
-    # The form posts the same way: no request row appears.
+    # The form posts the same way: no application appears. A permission holder already is an
+    # approved person (Ruling P); that row stays exactly as it was.
+    people = list(Person.objects.filter(tournament=public_t).values())
     assert client.post(url, {"first_name": "A", "last_name": "B"}).status_code == 302
-    assert not VolunteerRequest.objects.filter(tournament=public_t).exists()
+    assert list(Person.objects.filter(tournament=public_t).values()) == people
+    assert not Person.objects.filter(tournament=public_t, status=Person.Status.APPLIED).exists()
 
 
 def test_a_caller_without_a_role_still_sees_the_request_form(client_for, public_t):
     got = client_for("viewer").get(
-        reverse("tournament:volunteer_request", kwargs={"slug": public_t.slug})
+        reverse("tournament:volunteer_form", kwargs={"slug": public_t.slug})
     )
     assert got.status_code == 200

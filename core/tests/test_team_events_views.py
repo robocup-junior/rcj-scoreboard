@@ -434,7 +434,7 @@ def test_a_committee_publish_only_touches_its_own_drafts(
 def test_anonymous_and_scorer_are_kept_out(client_for, tournament, team):
     row = event(tournament, teams=[team])
     assert client_for("anon").get(url("team_event_list", tournament)).status_code == 404  # private
-    scorer = client_for("scorer")
+    scorer = client_for("referee")
     assert (
         scorer.post(
             url("team_event_create", tournament), as_add_events(payload(tournament))
@@ -482,11 +482,11 @@ def test_writes_leave_no_unlogged_row(host_client, tournament, league, team):
 
 def test_a_volunteers_account_can_be_chosen_to_run_an_event(tournament):
     from core.forms.team_event import staff_users_for
-    from core.models import Volunteer
+    from core.models import Person
     from core.tests.factories import UserFactory
 
     user = UserFactory()
-    Volunteer.objects.create(tournament=tournament, user=user, first_name="V", last_name="Olunteer")
+    Person.objects.create(tournament=tournament, user=user, first_name="V", last_name="Olunteer")
     assert user in staff_users_for(tournament)
 
 

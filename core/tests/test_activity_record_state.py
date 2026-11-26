@@ -15,15 +15,15 @@ from django.utils import dateformat
 
 from core.activity import UNKNOWN, record_states
 from core.audit import LINKS_EXACT, created_changes, log_change
-from core.models import League, Volunteer, VolunteerAssignment
+from core.models import League, Person, RoleAssignment
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
+    PersonFactory,
+    RoleAssignmentFactory,
+    RoleFactory,
     UserFactory,
-    VolunteerAssignmentFactory,
     VolunteerEventFactory,
-    VolunteerFactory,
-    VolunteerRoleFactory,
 )
 from soccer.models import Match, MatchReferee
 from soccer.services.match_writes import commit_match_result_cas, completion_payload
@@ -119,13 +119,13 @@ def test_match_lifecycle_before_and_after(lifecycle):
 
 
 def test_delete_shows_only_before(tournament):
-    referee = RefereeFactory(tournament=tournament, first_name="Ada")
+    referee = RefereeFactory(tournament=tournament, experience_level=3)
     referee.delete()
     deleted = LogEntry.objects.get(action=DELETE, content_type__model="referee")
 
     before, after, _, _ = states(deleted)
     assert after is None
-    assert before["first name"] == "Ada"
+    assert before["experience level"] == "3"
 
 
 def _strip_record(entry):
@@ -179,17 +179,17 @@ def test_unknown_when_nothing_else_is_logged_and_the_row_is_gone(stage):
 
 
 def test_masked_fields_stay_masked(tournament):
-    referee = RefereeFactory(tournament=tournament, notes="lives at 1 Secret Road")
-    referee.first_name = "Renamed"
-    referee.save()
-    entry = LogEntry.objects.get_for_object(referee).get(action=UPDATE)
+    person = RefereeFactory(tournament=tournament, person__notes="lives at 1 Secret Road").person
+    person.first_name = "Renamed"
+    person.save()
+    entry = LogEntry.objects.get_for_object(person).get(action=UPDATE)
 
     assert "Secret" not in json.dumps(entry.additional_data)
     before, after, _, _ = states(entry)
     assert before["notes"] == after["notes"] == "[redacted]"
     # A reconstructed record reads the current row through the same mask.
     _strip_record(entry)
-    LogEntry.objects.get_for_object(referee).filter(action=CREATE).delete()
+    LogEntry.objects.get_for_object(person).filter(action=CREATE).delete()
     before, after, _, rebuilt = states(entry)
     assert rebuilt == (True, True)
     assert after["notes"] == "[redacted]"
@@ -269,17 +269,15 @@ def test_query_count_does_not_grow_with_the_rows(host_client, tournament, stage)
 
 def _league_role_assignments(tournament, count):
     for _ in range(count):
-        role = VolunteerRoleFactory(
-            tournament=tournament, league=LeagueFactory(tournament=tournament)
-        )
-        VolunteerAssignmentFactory(volunteer__tournament=tournament, role=role)
+        role = RoleFactory(tournament=tournament, league=LeagueFactory(tournament=tournament))
+        RoleAssignmentFactory(person__tournament=tournament, role=role)
 
 
 def test_query_count_does_not_grow_with_nullable_foreign_keys(host_client, tournament):
     # A volunteer role's name reads its league, a nullable foreign key that a bare
     # select_related() leaves out.
     url = reverse("tournament:activity", kwargs={"slug": tournament.slug})
-    assignments_only = {"what": ContentType.objects.get_for_model(VolunteerAssignment).pk}
+    assignments_only = {"what": ContentType.objects.get_for_model(RoleAssignment).pk}
     _league_role_assignments(tournament, 2)
     host_client.get(url, assignments_only)  # warm the per-process caches
     with CaptureQueriesContext(connection) as few:
@@ -297,25 +295,24 @@ def test_query_count_does_not_grow_with_nullable_foreign_keys(host_client, tourn
 def test_masked_choices_read_as_redacted_on_the_page_and_in_the_csv(host_client, tournament):
     # gender and country have choices; a masked value is none of them, and must still read
     # as set ("[redacted]"), never as blank, while a cleared one reads as blank.
-    volunteer = VolunteerFactory(
-        tournament=tournament, notes="Secret allergy", external_id="EXT-9917"
-    )
+    volunteer = PersonFactory(tournament=tournament, notes="Secret allergy", external_id="EXT-9917")
     volunteer.gender, volunteer.country = "male", "DE"
     volunteer.save()
-    volunteer.gender = ""
+    volunteer.gender, volunteer.country = "", ""
     volunteer.save()
     url = reverse("tournament:activity", kwargs={"slug": tournament.slug})
-    volunteers_only = {"what": ContentType.objects.get_for_model(Volunteer).pk}
+    volunteers_only = {"what": ContentType.objects.get_for_model(Person).pk}
 
     response = host_client.get(url, volunteers_only)
     cleared, changed, _created = response.context["rows"]  # newest first
     assert ("gender", "[redacted]", "[redacted]") in changed["changes"]
     assert ("country", "[redacted]", "[redacted]") in changed["changes"]
     assert ("gender", "[redacted]", "—") in cleared["changes"]
+    assert ("country", "[redacted]", "—") in cleared["changes"]
     before = {label: value for label, value, _ in changed["before"].rows}
     after = {label: value for label, value, _ in cleared["after"].rows}
     assert before["gender"] == before["country"] == "[redacted]"
-    assert after["gender"] == "—" and after["country"] == "[redacted]"
+    assert after["gender"] == after["country"] == "—"
     html = response.content.decode()
     for secret in ("Secret", "Female", "Male", "Slovakia", "Germany", "EXT-9917"):
         assert secret not in html
@@ -327,7 +324,7 @@ def test_masked_choices_read_as_redacted_on_the_page_and_in_the_csv(host_client,
         ).streaming_content
     ).decode()
     assert "gender: [redacted] → [redacted]" in body
-    assert "country: [redacted]" in body
+    assert "country: [redacted] → [redacted]" in body
     for secret in ("Secret", "Female", "Male", "Slovakia", "Germany", "EXT-9917"):
         assert secret not in body
     assert "external id: [redacted]" in body
@@ -362,7 +359,7 @@ def test_many_to_many_fields_show_their_full_membership(tournament):
 
 def test_many_to_many_membership_of_an_older_entry_and_a_volunteer(tournament):
     role = VolunteerEventFactory(tournament=tournament)
-    volunteer = VolunteerFactory(tournament=tournament)
+    volunteer = PersonFactory(tournament=tournament)
     volunteer.experience.add(role)
     volunteer.first_name = "Renamed"
     volunteer.save()

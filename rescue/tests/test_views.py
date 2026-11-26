@@ -12,7 +12,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
 from core.mixins import role_denied_message
-from core.models import Field, League, StaffGrant, Stage, TournamentMembership
+from core.models import Field, League, Stage, TournamentMembership
 from core.tests.factories import (
     LeagueFactory,
     StageFactory,
@@ -31,6 +31,7 @@ from rescue.tests.factories import (
     RescueRunFactory,
 )
 from rescue.views import _SESSION_PREVIEW_KEY
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -140,7 +141,7 @@ def _member(tournament, role):
 
 def _staff(tournament, role):
     user = UserFactory()
-    StaffGrant.objects.create(user=user, tournament=tournament, role=role)
+    give_permission(user, tournament, role)
     return user
 
 

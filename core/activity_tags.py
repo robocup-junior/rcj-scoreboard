@@ -182,13 +182,6 @@ TAGS: dict[str, Tags] = {
         on_update=frozenset({"leagues__id"}),
         links={"leagues": "league_ids"},
     ),
-    # Preferred leagues are set by a link entry after the insert, as for a field's leagues.
-    "core.VolunteerRequest": Tags(
-        SETUP,
-        leagues=("leagues__id", "can_leagues__id"),
-        on_update=frozenset({"leagues__id", "can_leagues__id"}),
-        links={"leagues": "league_ids", "can_leagues": "league_ids"},
-    ),
     "core.JoinLink": _none(ACCESS, "a join link is tournament-wide"),
     "core.NotificationOptIn": _none(SETUP, "consent is keyed by address, not by team"),
     "core.OutboundEmail": Tags(SETUP, teams=("team_id",)),
@@ -222,14 +215,11 @@ TAGS: dict[str, Tags] = {
         SETUP, leagues=("teamevent__leagues__id",), referees=("referee_id",)
     ),
     "core.TeamEventUser": Tags(SETUP, leagues=("teamevent__leagues__id",)),
-    "core.StaffGrant": _none(ACCESS, "a role over the whole tournament"),
     "core.TournamentMembership": _none(ACCESS, "an organizer of the whole tournament"),
-    "core.Volunteer": _none(SETUP, "volunteers are tournament-wide"),
-    "core.VolunteerRole": Tags(
-        SETUP, leagues=("league_id",)
-    ),  # league is null for a tournament-wide role
+    "core.Person": _none(SETUP, "people are tournament-wide"),
+    "core.Role": Tags(SETUP, leagues=("league_id",)),  # league is null for a tournament-wide role
     "core.VolunteerEvent": _none(SETUP, "volunteer setup"),
-    "core.VolunteerAssignment": _none(SETUP, "volunteer setup"),
+    "core.RoleAssignment": _none(ACCESS, "a role a person holds; its role may carry permissions"),
     "core.TodoDismissal": _none(SETUP, "the to-do list is shared by the whole tournament"),
     "soccer.Match": Tags(
         GAMEPLAY,
@@ -338,6 +328,7 @@ TAGS: dict[str, Tags] = {
     ),
     "documents.ReviewBlock": Tags(SETUP, leagues=("document__league_id",)),
     "documents.ReviewQuestion": Tags(SETUP, leagues=("review_block__document__league_id",)),
+    "documents.ReviewOffer": Tags(SETUP, leagues=("document__league_id",)),
     "documents.ReviewAssignment": Tags(
         ACCESS, leagues=("review_block__document__league_id",), teams=("team_id",)
     ),
@@ -532,7 +523,7 @@ _EVENT_RULES: dict[str, Callable[[int, Mapping, Mapping], str | None]] = {
     "soccer.MatchCapabilityToken": _token_event,
     "core.Tournament": _tournament_event,
     "core.TournamentMembership": _on_create_delete("host_added", "host_removed"),
-    "core.StaffGrant": _on_create_delete("role_granted", "role_revoked"),
+    "core.RoleAssignment": _on_create_delete("role_granted", "role_revoked"),
 }
 
 

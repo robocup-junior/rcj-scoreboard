@@ -7,13 +7,14 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import StaffGrant, TournamentMembership
+from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.models import RankingSettings
 from documents.ranking import settings_of
 from documents.tests.test_scoring import _scored_document
 from soccer import award_ranking as ar
 from soccer.models import AwardScore
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -39,7 +40,7 @@ def _login(client, league, role):
     if role == "host":
         TournamentMembership.objects.create(user=person, tournament=league.tournament, role="host")
     else:
-        StaffGrant.objects.create(user=person, tournament=league.tournament, role=role)
+        give_permission(person, league.tournament, role)
     client.force_login(person)
     return person
 
@@ -52,9 +53,7 @@ def test_the_committee_and_the_host_open_every_tab(client, league, name, role):
 
 
 @pytest.mark.parametrize("name", TABS)
-@pytest.mark.parametrize(
-    "role", ["soccer.reviewer", "soccer.inspector", "soccer.scorekeeper", "rescue.committee"]
-)
+@pytest.mark.parametrize("role", ["soccer.reviewer", "soccer.inspector", "rescue.committee"])
 def test_reviewers_inspectors_and_others_get_403(client, league, name, role):
     _login(client, league, role)
     assert client.get(_url(league, name)).status_code == 403

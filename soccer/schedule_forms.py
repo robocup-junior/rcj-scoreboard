@@ -81,7 +81,7 @@ class MatchScheduleForm(forms.Form):
                 for f in fields
             ),
         ]
-        self.fields["referees"].queryset = tournament.referees.all()
+        self.fields["referees"].queryset = tournament.referees.select_related("person")
         self.fields["referees"].disabled = not can_manage_referees
         self.initial.update(
             version=match.version,

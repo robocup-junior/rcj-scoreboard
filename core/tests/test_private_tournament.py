@@ -3,17 +3,17 @@
 import pytest
 from django.urls import reverse
 
-from core.models import League, StaffGrant, TeamContact
+from core.models import League, TeamContact
 from core.tests.factories import (
     LeagueFactory,
+    PersonFactory,
     StageFactory,
     TeamFactory,
     UserFactory,
-    VolunteerFactory,
-    VolunteerRequestFactory,
 )
 from documents.tests.factories import ReviewerFactory
 from soccer.tests.factories import RefereeFactory
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -65,7 +65,7 @@ def _internal_urls(world):
     return [
         reverse("rescue:rounds", kwargs=scope),
         reverse("tournament:edit", kwargs=scope),
-        reverse("tournament:staff_roles", kwargs=scope),
+        reverse("tournament:people", kwargs=scope),
         reverse("tournament:activity", kwargs=scope),
         reverse("tournament:referee_import", kwargs=scope),
     ]
@@ -101,20 +101,16 @@ def test_public_tournament_shows_its_keep_list_to_every_signed_in_account(
 
 
 LINKS = {
-    "committee": lambda w, user: StaffGrant.objects.create(
-        user=user, tournament=w["soccer"].tournament, role="soccer.committee"
-    ),
-    "judge": lambda w, user: StaffGrant.objects.create(
-        user=user, tournament=w["soccer"].tournament, role="rescue.judge"
-    ),
+    "committee": lambda w, user: give_permission(user, w["soccer"].tournament, "soccer.committee"),
+    "judge": lambda w, user: give_permission(user, w["soccer"].tournament, "rescue.judge"),
     "reviewer": lambda w, user: ReviewerFactory(user=user, league=w["rescue"]),
-    "referee": lambda w, user: RefereeFactory(tournament=w["soccer"].tournament, user=user),
+    "referee": lambda w, user: RefereeFactory(tournament=w["soccer"].tournament, person__user=user),
     "team contact": lambda w, user: TeamContact.objects.create(
         team=w["team"], email=user.email, kind="mentor"
     ),
-    "volunteer": lambda w, user: VolunteerFactory(tournament=w["soccer"].tournament, user=user),
-    "pending request": lambda w, user: VolunteerRequestFactory(
-        tournament=w["soccer"].tournament, user=user
+    "volunteer": lambda w, user: PersonFactory(tournament=w["soccer"].tournament, user=user),
+    "pending request": lambda w, user: PersonFactory(
+        tournament=w["soccer"].tournament, user=user, status="applied"
     ),
 }
 
@@ -132,7 +128,7 @@ def test_linked_person_sees_the_private_tournament(client, world, tournament, li
 
 def test_judge_is_refused_the_internal_pages_of_a_private_tournament(client, world, tournament):
     judge = UserFactory()
-    StaffGrant.objects.create(user=judge, tournament=tournament, role="rescue.judge")
+    give_permission(judge, tournament, "rescue.judge")
     client.force_login(judge)
 
     for url in _internal_urls(world):

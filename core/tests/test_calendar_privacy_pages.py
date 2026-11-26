@@ -39,7 +39,10 @@ def seated(host_client, tournament):
     team = TeamFactory(league=league, name="Wolves")
     ida = _volunteer(tournament, "Ida", "Asker", "Interviewer")
     rita = RefereeFactory(
-        tournament=tournament, first_name="Rita", last_name="Refson", user=UserFactory()
+        tournament=tournament,
+        person__first_name="Rita",
+        person__last_name="Refson",
+        person__user=UserFactory(),
     )
     seats = [("interviewer", f"user:{ida.user_id}"), ("referee", f"referee:{rita.pk}")]
     assert _add(host_client, tournament, seats, key="interview").status_code == 302
@@ -112,7 +115,7 @@ def test_the_calendar_with_its_names_is_not_open_to_the_public(seated, name):
 
 def test_a_judge_feed_carries_a_run_only_once_its_stage_is_published(seated):
     jude = RunPerson.objects.get(run=seated.run).user
-    referee = RefereeFactory(tournament=seated.t, user=jude)
+    referee = RefereeFactory(tournament=seated.t, person__user=jude)
     link = links.get_or_create_link(seated.t, "referee", referee=referee)[0]
     stage = seated.run.stage
     stage.status = Stage.Status.DRAFT

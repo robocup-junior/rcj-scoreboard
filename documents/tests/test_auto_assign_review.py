@@ -9,15 +9,15 @@ from core.models import TeamContact
 from core.roles import REVIEWER_ROLES
 from core.tests.factories import (
     LeagueFactory,
+    PersonFactory,
+    RoleAssignmentFactory,
+    RoleFactory,
     TeamFactory,
     TournamentFactory,
-    VolunteerAssignmentFactory,
-    VolunteerFactory,
-    VolunteerRoleFactory,
     add_staff,
 )
 from documents.auto_assign import apply_proposal, build_proposal, eligible_reviewers
-from documents.models import ReviewAssignment, sync_reviewer_rows
+from documents.models import ReviewAssignment, ReviewOffer
 from documents.tests.factories import (
     DocumentFactory,
     ReviewAssignmentFactory,
@@ -41,22 +41,21 @@ def _wish(role_name, league, rank=1):
     return {"rank": rank, "role_name": role_name, "league": league}
 
 
-def _volunteer(tournament, sport, *, time=3, wishes=(), role_league=None, grant=True, **extra):
+def _volunteer(tournament, sport, *, wishes=(), role_league=None, grant=True, **extra):
     """A volunteer with a login, the sport's Document reviewer role (a ``Reviewer`` row in each
-    of its leagues), a review time, wishes and optionally a volunteer role of ``role_league``."""
-    volunteer = VolunteerFactory(
+    of its leagues), wishes and optionally a volunteer role of ``role_league``."""
+    volunteer = PersonFactory(
         tournament=tournament,
-        review_time=time,
         preferred_roles=list(wishes),
         staff_roles=[REVIEWER_ROLES[sport]] if grant else [],
         **extra,
     )
     if role_league is not None:
-        VolunteerAssignmentFactory(
-            volunteer=volunteer,
-            role=VolunteerRoleFactory(tournament=tournament, league=role_league),
+        RoleAssignmentFactory(
+            person=volunteer,
+            role=RoleFactory(tournament=tournament, league=role_league),
         )
-    sync_reviewer_rows(tournament)
+
     return volunteer
 
 
@@ -93,6 +92,28 @@ def test_rescue_reviewers_need_a_document_reviewer_wish_for_the_league():
     assert not {not_a_reviewer_wish.pk, general.pk, nothing.pk} & (_names(line) | _names(maze))
 
 
+def test_rescue_reviewers_wishing_the_sports_reviewer_role_review_every_rescue_league():
+    tournament = TournamentFactory()
+    line = _league(tournament, "rescue", "Rescue Line", "RL")
+    maze = _league(tournament, "rescue", "Rescue Maze", "RM")
+    sport_wish = _volunteer(tournament, "rescue", wishes=[_wish("Rescue: Document reviewer", None)])
+
+    assert sport_wish.pk in _names(line) and sport_wish.pk in _names(maze)
+
+
+@pytest.mark.parametrize("sport", ["rescue", "soccer"])
+def test_a_number_for_a_document_of_the_league_makes_a_reviewer_eligible(sport):
+    tournament = TournamentFactory()
+    league = _league(tournament, sport)
+    other = _league(tournament, sport)
+    offered = _volunteer(tournament, sport)
+    document = ReviewBlockFactory(league=league).document
+    ReviewOffer.objects.create(person=offered, document=document, count=4)
+
+    assert offered.pk in _names(league)
+    assert offered.pk not in _names(other)
+
+
 def test_rescue_ignores_a_league_volunteer_role():
     tournament = TournamentFactory()
     line = _league(tournament, "rescue", "Rescue Line", "RL")
@@ -110,9 +131,7 @@ def test_soccer_and_onstage_reviewers_need_a_role_of_the_league_not_a_wish(sport
     elsewhere = _volunteer(tournament, sport, role_league=other)
     wish_only = _volunteer(tournament, sport, wishes=[_wish("Document reviewer", league.name)])
     general_role = _volunteer(tournament, sport)
-    VolunteerAssignmentFactory(
-        volunteer=general_role, role=VolunteerRoleFactory(tournament=tournament, league=None)
-    )
+    RoleAssignmentFactory(person=general_role, role=RoleFactory(tournament=tournament, league=None))
 
     assert _names(league) == {holder.pk}
     assert _names(other) == {elsewhere.pk}
@@ -120,18 +139,26 @@ def test_soccer_and_onstage_reviewers_need_a_role_of_the_league_not_a_wish(sport
     assert general_role.pk not in _names(league) | _names(other)
 
 
-def test_a_volunteer_needs_a_login_the_reviewer_role_and_a_review_time():
+def test_an_offer_for_an_off_or_rubricless_document_does_not_count():
+    tournament = TournamentFactory()
+    league = _league(tournament, "soccer")
+    off = DocumentFactory(league=league, name="Off", requirement="off")
+    ReviewBlockFactory(document=off)
+    bare = DocumentFactory(league=league, name="Bare")
+    person = _volunteer(tournament, "soccer")
+    for document in (off, bare):
+        ReviewOffer.objects.create(person=person, document=document, count=9)
+
+    assert person.pk not in _names(league)
+
+
+def test_a_volunteer_needs_a_login_and_the_reviewer_role():
     tournament = TournamentFactory()
     league = _league(tournament, "soccer")
     ok = _volunteer(tournament, "soccer", role_league=league)
-    no_time = _volunteer(tournament, "soccer", role_league=league)
-    no_time.review_time = None
-    no_time.save()
     _volunteer(tournament, "soccer", role_league=league, grant=False)  # no reviewer role
-    no_login = VolunteerFactory(tournament=tournament, review_time=4)
-    VolunteerAssignmentFactory(
-        volunteer=no_login, role=VolunteerRoleFactory(tournament=tournament, league=league)
-    )
+    no_login = PersonFactory(tournament=tournament)
+    RoleAssignmentFactory(person=no_login, role=RoleFactory(tournament=tournament, league=league))
     _volunteer(tournament, "onstage", role_league=league)  # the onstage grant has no soccer row
     other_tournament = _volunteer(TournamentFactory(), "soccer")
 
@@ -144,14 +171,17 @@ def test_a_volunteer_needs_a_login_the_reviewer_role_and_a_review_time():
 # ---------------------------------------------------------------------------
 
 
-def _soccer_world(reviewers=4, teams=3, sections=2):
+def _soccer_world(reviewers=4, teams=3, sections=2, count=10):
+    """A soccer document with ``sections`` rubric sections, ``teams`` teams and ``reviewers``
+    eligible reviewers who each can review ``count`` of it (None: no number)."""
     tournament = TournamentFactory(is_public=False)
     league = _league(tournament, "soccer")
     document = DocumentFactory(league=league, name="TDP")
     blocks = [ReviewBlockFactory(document=document) for _ in range(sections)]
-    volunteers = [
-        _volunteer(tournament, "soccer", time=3, role_league=league) for _ in range(reviewers)
-    ]
+    volunteers = [_volunteer(tournament, "soccer", role_league=league) for _ in range(reviewers)]
+    if count is not None:
+        for volunteer in volunteers:
+            ReviewOffer.objects.create(person=volunteer, document=document, count=count)
     team_rows = [TeamFactory(league=league, name=f"Team {i}") for i in range(teams)]
     return tournament, league, document, blocks, volunteers, team_rows
 
@@ -192,6 +222,43 @@ def test_without_eligible_reviewers_every_team_is_short():
     assert "No eligible reviewer" in proposal.short[0].reason
 
 
+def test_nobody_gets_more_teams_than_their_number():
+    _t, _unused, document, _blocks, volunteers, _teams = _soccer_world(reviewers=4, teams=6)
+    capped = ReviewOffer.objects.get(person=volunteers[0])
+    capped.count = 1
+    capped.save()
+
+    proposal = build_proposal(document)
+
+    per_user = {}
+    for _team, reviewer in proposal.pairs:
+        per_user[reviewer.user_id] = per_user.get(reviewer.user_id, 0) + 1
+    assert per_user[volunteers[0].user_id] == 1
+    assert len(proposal.pairs) == 18 and proposal.short == []
+    (row,) = [r for r in proposal.reviewers if r.volunteer == volunteers[0]]
+    assert row.offered == 1 and row.total == 1
+
+
+def test_a_reviewer_without_a_number_for_the_document_gets_none_and_the_reason_says_so():
+    _t, _unused, document, _blocks, volunteers, teams = _soccer_world(reviewers=4, teams=2)
+    ReviewOffer.objects.filter(person=volunteers[0]).delete()
+    other = DocumentFactory(league=document.league, name="Poster")
+    ReviewOffer.objects.create(person=volunteers[1], document=other, count=50)
+    ReviewOffer.objects.filter(person=volunteers[1], document=document).delete()
+
+    proposal = build_proposal(document)
+
+    users = {reviewer.user_id for _team, reviewer in proposal.pairs}
+    assert volunteers[0].user_id not in users and volunteers[1].user_id not in users
+    rows = {row.volunteer.pk: row for row in proposal.reviewers}
+    assert rows[volunteers[0].pk].offered is None and rows[volunteers[0].pk].teams == []
+    assert {short.team for short in proposal.short} == set(teams)
+    assert all(
+        "2 reviewer(s) entered no amount for this document" in short.reason
+        for short in proposal.short
+    )
+
+
 def test_existing_assignments_count_including_all_team_ones():
     _t, _unused, document, blocks, volunteers, teams = _soccer_world(reviewers=4, teams=2)
     from documents.models import Reviewer
@@ -221,9 +288,9 @@ def _url(tournament):
 
 def test_the_preview_shows_the_proposal_and_saves_nothing(client):
     tournament, _unused, document, _blocks, volunteers, teams = _soccer_world(reviewers=2)
-    volunteers[0].review_time = 5
     volunteers[0].preferred_roles = [_wish("Document reviewer", None)]
     volunteers[0].save()
+    ReviewOffer.objects.filter(person=volunteers[1]).delete()
     login_host(client, tournament)
 
     page = client.post(_url(tournament), {"action": "auto_preview", "document": document.pk})
@@ -232,7 +299,8 @@ def test_the_preview_shows_the_proposal_and_saves_nothing(client):
     html = page.content.decode()
     assert volunteers[0].full_name in html and "1. Document reviewer" in html
     assert "stay below 3 reviewers" in html and teams[0].name in html
-    assert len(page.context["proposal"].pairs) == 6
+    assert "no amount entered" in html and "entered no amount for this document" in html
+    assert len(page.context["proposal"].pairs) == 3
     assert not ReviewAssignment.objects.exists()
 
 

@@ -82,7 +82,9 @@ def _notification_history(client, world, email, *, sent, ordinary=""):
         scheduled_start=world.clock.now.replace(hour=14),
     )
     if ordinary == "referee":
-        ref = RefereeFactory(tournament=world.tournament, user=None, login_email=email, active=True)
+        ref = RefereeFactory(
+            tournament=world.tournament, person__user=None, person__email=email, active=True
+        )
         MatchRefereeFactory(match=match, referee=ref)
     plan_tournament(world.tournament, world.clock.now)
     world.clock.now += dt.timedelta(hours=1)
