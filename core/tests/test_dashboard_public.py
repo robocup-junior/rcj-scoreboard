@@ -1,0 +1,71 @@
+"""The tournament page for visitors and people below the committee, and their sidebar."""
+
+import pytest
+from django.urls import reverse
+
+from core.tests.factories import LeagueFactory, TeamFactory
+from core.tests.test_sidebar import sidebar_html
+
+pytestmark = pytest.mark.django_db
+
+
+def _url(tournament):
+    return reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+
+
+def test_visitor_sees_the_hero_and_no_staff_panels(client, public_tournament):
+    public_tournament.description = "Two days of robots.\nBring a lunch."
+    public_tournament.save()
+    html = client.get(_url(public_tournament)).content.decode()
+    assert "Two days of robots.<br>Bring a lunch." in html
+    assert "Properties" not in html
+    assert "data-visibility-strip" not in html
+    assert reverse("tournament:edit", kwargs={"slug": public_tournament.slug}) not in html
+    assert 'class="main-head-actions"' not in html
+
+
+def test_picking_a_team_in_the_finder_opens_its_schedule(client, public_tournament):
+    team = TeamFactory(league=LeagueFactory(tournament=public_tournament, abbrev="SC"))
+    response = client.get(_url(public_tournament))
+    assert f'<option value="{team.pk}">{team.name} · {team.league.name}</option>' in (
+        response.content.decode()
+    )
+    response = client.get(_url(public_tournament), {"team": team.pk})
+    assert response.url == reverse(
+        "tournament:team_schedule",
+        kwargs={"slug": public_tournament.slug, "abbrev": "SC", "team_pk": team.pk},
+    )
+
+
+def _entries(html):
+    return {
+        name: f"<span>{name}</span>" in html
+        for name in ("Dashboard", "My matches", "Leagues", "Teams", "Fields")
+    }
+
+
+def test_referee_sidebar_has_only_their_entries(client_for, public_tournament):
+    side = sidebar_html(client_for("referee"), _url(public_tournament))
+    assert _entries(side) == {
+        "Dashboard": True,
+        "My matches": True,
+        "Leagues": False,
+        "Teams": False,
+        "Fields": False,
+    }
+
+
+def test_committee_sidebar_keeps_the_tournament_pages(client_for, public_tournament):
+    side = sidebar_html(client_for("soccer.committee"), _url(public_tournament))
+    assert _entries(side) | {"My matches": False} == {
+        "Dashboard": True,
+        "My matches": False,
+        "Leagues": True,
+        "Teams": True,
+        "Fields": True,
+    }
+
+
+def test_home_has_no_sidebar_below_the_committee(client_for):
+    assert '<aside class="sidebar"' not in client_for("referee").get("/").content.decode()
+    assert '<aside class="sidebar"' in client_for("host").get("/").content.decode()

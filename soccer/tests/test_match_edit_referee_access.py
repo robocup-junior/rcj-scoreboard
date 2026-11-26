@@ -141,9 +141,9 @@ def test_private_match_is_404_for_anonymous(client, private_match):
     assert client.get(_edit_url(private_match)).status_code == 404
 
 
-def test_signed_in_plain_user_is_denied_on_a_private_match(client, private_match):
+def test_signed_in_plain_user_gets_404_on_a_private_match(client, private_match):
     client.force_login(_make_user("plain", private_match))
-    assert client.get(_edit_url(private_match)).status_code == 403
+    assert client.get(_edit_url(private_match)).status_code == 404
 
 
 def test_unassigned_referee_sees_the_private_tournament_but_not_the_match(client, private_match):

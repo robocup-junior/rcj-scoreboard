@@ -55,7 +55,7 @@ def _archive(tournament):
 def test_lock_runs_after_the_role_check(client_for, tournament, match):
     _archive(tournament)
     url = reverse("tournament:team_create", kwargs={"slug": tournament.slug, "abbrev": "IR"})
-    assert_access(client_for, url, method="post", anon=404, viewer=403, referee=403, host=423)
+    assert_access(client_for, url, method="post", anon=404, viewer=404, referee=403, host=423)
 
 
 def test_unsupported_method_is_still_405(client_for, tournament, stage):
@@ -126,7 +126,7 @@ class TestArchiveAction:
     def test_host_only(self, client_for, tournament):
         url = self._url(tournament)
         assert_access(
-            client_for, url, anon=404, viewer=403, referee=403, host=200, region_admin=200
+            client_for, url, anon=404, viewer=404, referee=403, host=200, region_admin=200
         )
         assert_access(client_for, url, method="post", data={"archive": "1"}, referee=403)
         tournament.refresh_from_db()

@@ -20,7 +20,7 @@ pytestmark = pytest.mark.django_db
 
 @pytest.fixture
 def tournament(db):
-    """Public, so the anonymous and plain-viewer cases can see the lists."""
+    """Public, so the anonymous case can filter the public schedule."""
     return TournamentFactory(is_public=True)
 
 
@@ -147,7 +147,8 @@ def test_team_regions_are_not_offered_or_filterable_without_the_affiliation_righ
     """Regions are staff-only data: neither the choices nor the filter reveal them."""
     TeamFactory(league=league, name="Alpha", regions=["slovakia"])
     TeamFactory(league=league, name="Beta", regions=["germany"])
-    for role in ("anon", "viewer"):
+    # The team lists are not public (core.mixins.PUBLIC_PAGES): a linked referee is the low role.
+    for role in ("referee",):
         response = client_for(role).get(teams_url(tournament), {"region": "germany"})
         assert team_names(response) == ["Alpha", "Beta"]
         assert response.context["region_choices"] == []
@@ -216,7 +217,7 @@ def test_inspection_filter_only_for_inspectors_on_inspected_soccer_league(
     assert inspector_teams == ["Failed"]
     # not_ok = failed + missing is covered by the parametrized test; hidden cases below.
     # A scorer (what an EDITOR became) holds no inspection.record, so no filter either.
-    for role in ("anon", "viewer", "referee"):
+    for role in ("referee",):
         shown, names = control_shown(role, league=league.pk)
         assert shown is False
         assert len(names) == 4  # the inspection value is ignored, not applied
@@ -303,11 +304,16 @@ def test_import_button_kept(client_for, tournament):
     assert "Import CSV" in html
 
 
-def test_anonymous_filter_is_not_saved(client_for, tournament, referees):
+def test_anonymous_filter_is_not_saved(client_for, tournament, league):
+    # The lists are closed to the public (core.mixins.PUBLIC_PAGES): the public schedule filters.
     client = client_for("anon")
-    url = referees_url(tournament)
-    assert referee_names(client.get(url, {"status": "inactive"})) == ["Bob"]
-    assert referee_names(client.get(url)) == ["Ann", "Bob", "Cid"]
+    url = reverse("soccer:schedule", kwargs={"slug": tournament.slug})
+    assert client.get(url, {"league": league.abbrev}).context["filters"] == {
+        "league": [league.abbrev]
+    }
+    state = client.get(url).context["state"]
+    assert state.values == {}
+    assert not state.restored
 
 
 def test_sidebar_dot(client_for, tournament, league, referees):
@@ -339,7 +345,7 @@ def test_count_label(client_for, tournament, league, referees):
 def test_team_count_label(client_for, tournament, league):
     TeamFactory(league=league, name="One")
     TeamFactory(league=league, name="Two")
-    client = client_for("viewer")
+    client = client_for("referee")
     assert client.get(teams_url(tournament)).context["count_label"] == "2 teams"
     assert client.get(teams_url(tournament), {"q": "one"}).context["count_label"] == "1 of 2 teams"
 

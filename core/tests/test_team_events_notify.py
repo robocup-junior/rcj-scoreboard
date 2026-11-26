@@ -405,7 +405,7 @@ def test_the_account_may_toggle_its_own_emails_and_a_stranger_may_not(world, cli
     assert client.post(url, {"action": "on"}).status_code == 302
     assert optins.has_active_optin(world.tournament, user.email)
     client.force_login(stranger)
-    assert client.post(url, {"action": "on"}).status_code == 403
+    assert client.post(url, {"action": "on"}).status_code == 404
 
 
 def test_a_host_records_an_accounts_consent_and_it_welcomes_at_once(client, world):

@@ -37,40 +37,35 @@ def public_t(tournament):
     return tournament
 
 
-@pytest.mark.parametrize("role", ["viewer", "referee", "anon"])
-def test_non_staff_see_no_admin_sidebar(client_for, public_t, role):
+@pytest.mark.parametrize("role", ["viewer", "referee", "soccer.inspector", "anon"])
+def test_below_committee_see_no_admin_sidebar(client_for, public_t, role):
     body = _sidebar(_dash(client_for(role), public_t))
-    for entry in (">Dashboard<", ">Leagues<", ">Teams<", ">Fields<", ">People<"):
+    for entry in (">Leagues<", ">Teams<", ">Fields<", ">People<"):
         assert entry not in body, (role, entry)
 
 
-@pytest.mark.parametrize("role", ["host", "soccer.committee", "soccer.inspector"])
-def test_staff_see_the_sidebar(client_for, public_t, role):
+@pytest.mark.parametrize("role", ["host", "soccer.committee"])
+def test_committee_and_host_see_the_sidebar(client_for, public_t, role):
     body = _sidebar(_dash(client_for(role), public_t))
     assert ">Teams<" in body and ">Fields<" in body
 
 
-@pytest.mark.parametrize(
-    "role,visible",
-    [
-        ("anon", True),
-        ("viewer", False),
-        ("referee", False),
-        ("host", True),
-        ("soccer.committee", True),
-        ("soccer.inspector", True),
-    ],
-)
-def test_dashboard_fields_button_for_visitors_and_staff_only(client_for, public_t, role, visible):
-    caller = client_for(role)
-    body = _dash(caller, public_t)
-    header = re.search(r'<div class="main-head-actions">(.*?)</div>', body, re.S)
-    assert header is not None
+_HEAD_ACTIONS = r'<div class="main-head-actions">(.*?)</div>'
+
+
+@pytest.mark.parametrize("role", ["anon", "viewer", "referee", "soccer.inspector"])
+def test_below_committee_dashboard_has_no_fields_link(client_for, public_t, role):
+    """The hero keeps Full schedule; Fields is a committee page-head button."""
+    body = _dash(client_for(role), public_t)
+    assert "Full schedule" in body
+    assert reverse("tournament:field_list_all", kwargs={"slug": public_t.slug}) not in body
+
+
+@pytest.mark.parametrize("role", ["host", "soccer.committee"])
+def test_committee_dashboard_links_the_fields(client_for, public_t, role):
+    block = re.search(_HEAD_ACTIONS, _dash(client_for(role), public_t), re.S)
     fields_url = reverse("tournament:field_list_all", kwargs={"slug": public_t.slug})
-    assert (f'href="{fields_url}">Fields</a>' in header.group(1)) is visible
-    if role == "anon":
-        assert _sidebar(body) == ""
-        assert caller.get(fields_url).status_code == 200
+    assert f'href="{fields_url}">Fields' in block.group(1)
 
 
 def test_sidebar_team_count_includes_every_league(client_for, public_t):

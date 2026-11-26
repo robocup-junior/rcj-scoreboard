@@ -56,19 +56,19 @@ def test_list_shows_every_field_of_the_tournament_in_number_order(
     assert "Any league" in html
 
 
-def test_reads_follow_the_tournaments_visibility(client_for, client, public_tournament, league):
+def test_reads_are_for_linked_people_not_the_public(client_for, public_tournament, league):
     field = FieldFactory(tournament=public_tournament, name="Table 1")
     for url in (
         _url("field_list_all", public_tournament),
         _url("field_detail_all", public_tournament, field),
     ):
-        assert client.get(url).status_code == 200
+        assert_access(client_for, url, anon=404, viewer=404, referee=200)
 
 
-def test_reads_of_a_private_tournament_need_login(client_for, tournament, league):
+def test_reads_of_a_private_tournament_are_hidden_from_strangers(client_for, tournament, league):
     field = FieldFactory(tournament=tournament)
     for url in (_url("field_list_all", tournament), _url("field_detail_all", tournament, field)):
-        assert_access(client_for, url, anon=404, viewer=200, scorer=200, host=200)
+        assert_access(client_for, url, anon=404, viewer=404, scorer=200, host=200)
 
 
 @pytest.mark.parametrize(
@@ -83,7 +83,7 @@ def test_writes_are_host_only(client_for, tournament, league, name, with_field, 
     url = _url(
         name, tournament, window.field if with_field else None, window if with_window else None
     )
-    assert_access(client_for, url, anon=404, viewer=403, scorer=403, host=200, region_admin=200)
+    assert_access(client_for, url, anon=404, viewer=404, scorer=403, host=200, region_admin=200)
     assert_access(client_for, url, method="post", scorer=403)
 
 

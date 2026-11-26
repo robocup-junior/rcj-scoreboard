@@ -3,7 +3,7 @@
 Ports the algorithm in the *current* CMS source
 (``rcj-rescue-cms-1/routes/api/ranking.js``): adjustment applied on read,
 per-normalization-group max-score normalization, best-N selection with a
-(score, time) tiebreak, and disclose-gated visibility.
+(score, time) tiebreak, and staff-only visibility.
 """
 
 from decimal import Decimal
@@ -11,8 +11,6 @@ from decimal import Decimal
 import pytest
 from django.core.exceptions import ValidationError
 
-from core.mixins import role_denied_message
-from core.models import TournamentMembership
 from core.tests.factories import (
     StageFactory,
     TeamFactory,
@@ -22,7 +20,7 @@ from rescue.constants import RESCUE_APP_LABEL
 from rescue.models import RescueRankingConfig, RescueRun
 from rescue.ranking import compute_ranking, effective_score
 from rescue.tests.factories import RescueRunFactory
-from rescue.tests.test_views import _member, _run_stage, _staff
+from rescue.tests.test_views import _run_stage, _staff
 
 pytestmark = pytest.mark.django_db
 
@@ -237,61 +235,6 @@ def test_ranking_view_renders_standings_for_member(client):
     assert b"Alpha" in resp.content
 
 
-def test_ranking_view_hides_undisclosed_ranking_from_anonymous_on_public_tournament(client):
-    tournament = TournamentFactory(is_public=True)
-    stage = _run_stage(tournament)
-    RescueRankingConfig.objects.create(stage=stage, disclose=False)
-
-    resp = client.get(_stage_ranking_url(tournament, stage.league, stage))
-    assert resp.status_code == 404
-
-
-def test_ranking_view_shows_disclosed_ranking_to_anonymous(client):
-    tournament = TournamentFactory(is_public=True)
-    stage = _run_stage(tournament)
-    RescueRankingConfig.objects.create(stage=stage, disclose=True)
-    team = TeamFactory(league=stage.league, name="PublicTeam")
-    _played_run(stage=stage, team=team, score=10)
-
-    resp = client.get(_stage_ranking_url(tournament, stage.league, stage))
-    assert resp.status_code == 200
-    assert b"PublicTeam" in resp.content
-
-
-def test_ranking_view_undisclosed_still_visible_to_committee(client):
-    tournament = TournamentFactory(is_public=True)
-    stage = _run_stage(tournament)
-    RescueRankingConfig.objects.create(stage=stage, disclose=False)
-    client.force_login(_staff(tournament, "rescue.committee"))
-
-    resp = client.get(_stage_ranking_url(tournament, stage.league, stage))
-    assert resp.status_code == 200
-
-
-def test_ranking_view_host_can_save_settings(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-
-    resp = client.post(_stage_ranking_url(tournament, stage.league, stage), {"disclose": "on"})
-    assert resp.status_code in (302, 303)
-    assert RescueRankingConfig.objects.get(stage=stage).disclose is True
-
-
-def test_ranking_view_non_host_cannot_save_settings(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
-    client.force_login(_staff(tournament, "rescue.judge"))
-
-    resp = client.post(
-        _stage_ranking_url(tournament, stage.league, stage),
-        {"disclose": "on"},
-    )
-    assert resp.status_code == 403
-    assert role_denied_message("Rescue committee and hosts", tournament) in resp.content.decode()
-    assert not RescueRankingConfig.objects.filter(stage=stage).exists()
-
-
 # ---------------------------------------------------------------------------
 # RescueRankingPrintView
 # ---------------------------------------------------------------------------
@@ -306,30 +249,7 @@ def _stage_ranking_print_url(tournament, league, stage):
     )
 
 
-def test_ranking_print_view_shows_disclosed_ranking_to_anonymous(client):
-    tournament = TournamentFactory(is_public=True)
-    stage = _run_stage(tournament)
-    RescueRankingConfig.objects.create(stage=stage, disclose=True)
-    team = TeamFactory(league=stage.league, name="PublicTeam")
-    _played_run(stage=stage, team=team, score=10)
-
-    resp = client.get(_stage_ranking_print_url(tournament, stage.league, stage))
-    assert resp.status_code == 200
-    assert b"PublicTeam" in resp.content
-    # standalone document: no app shell/sidebar chrome leaking in.
-    assert b"app-sidebar" not in resp.content
-
-
-def test_ranking_print_view_hides_undisclosed_ranking_from_anonymous(client):
-    tournament = TournamentFactory(is_public=True)
-    stage = _run_stage(tournament)
-    RescueRankingConfig.objects.create(stage=stage, disclose=False)
-
-    resp = client.get(_stage_ranking_print_url(tournament, stage.league, stage))
-    assert resp.status_code == 404
-
-
-def test_ranking_print_view_undisclosed_still_visible_to_committee(client):
+def test_ranking_print_view_renders_for_committee(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
     team = TeamFactory(league=stage.league, name="MemberTeam")

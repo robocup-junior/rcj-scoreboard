@@ -3,12 +3,13 @@
 from dataclasses import dataclass
 
 from django.contrib.auth.models import AnonymousUser
-from django.db.models import Q, QuerySet
+from django.db.models import F, Q, QuerySet
 
 from core.models import (
     League,
     OrganizerRequest,
     RegionAdmin,
+    TeamContact,
     Tournament,
     TournamentMembership,
     User,
@@ -18,10 +19,13 @@ from core.people import held_permissions
 from core.regions import RCJ_REGIONS
 from core.roles import (
     REVIEWER_CAPS,
+    REVIEWER_ROLE_KEYS,
     REVIEWER_ROLES,
     ROLES,
     Cap,
 )
+
+_COMMITTEE_KEYS = frozenset(key for key, role in ROLES.items() if role.committee)
 
 
 def _resolve_principal(user_or_token) -> User | None:
@@ -38,15 +42,148 @@ def _admin_regions(user):
     return RegionAdmin.objects.filter(user=user).values("region")
 
 
-def tournaments_visible_to(user_or_token) -> QuerySet[Tournament]:
-    """Anonymous callers see public tournaments; any signed-in account sees them all.
+def _own_sources(user: User) -> list[tuple[QuerySet, str | None]]:
+    """The caller's links to tournaments: ``(rows with "tid", pill label)``. A ``None``
+    label means the row's ``permission`` names it (roles that give a permission)."""
+    from documents.models import Reviewer
+    from soccer.models import Referee
 
-    A private tournament is "login required": a signed-in account without a role sees what a
-    visitor sees in a public one. Internal pages stay behind capabilities (``staff_snapshot``).
+    approved = Person.objects.filter(user=user, status=Person.Status.APPROVED)
+    sources = [
+        (
+            TournamentMembership.objects.filter(
+                user=user, role=TournamentMembership.Role.HOST
+            ).values(tid=F("tournament")),
+            "Host",
+        ),
+        (
+            held_permissions(person__user=user).values(
+                permission=F("role__permission"), tid=F("person__tournament")
+            ),
+            None,
+        ),
+        (Reviewer.objects.filter(user=user).values(tid=F("league__tournament")), "Reviewer"),
+        (
+            Referee.objects.filter(person__user=user, person__status=Person.Status.APPROVED).values(
+                tid=F("tournament")
+            ),
+            "Referee",
+        ),
+        # An approved person whose roles give no permission and who is no referee.
+        (
+            approved.exclude(assignments__role__permission__gt="")
+            .filter(referee__isnull=True)
+            .values(tid=F("tournament")),
+            "Volunteer",
+        ),
+        (
+            Person.objects.filter(user=user, status=Person.Status.APPLIED).values(
+                tid=F("tournament")
+            ),
+            "Request pending",
+        ),
+    ]
+    if user.email:
+        contacts = TeamContact.objects.filter(email__iexact=user.email)
+        sources.append((contacts.values(tid=F("team__league__tournament")), "Team contact"))
+    return sources
+
+
+def _own_q(user: User) -> Q:
+    own = Q()
+    for rows, _label in _own_sources(user):
+        own |= Q(pk__in=rows.values("tid"))
+    return own
+
+
+def is_linked_to(user_or_token, slug: str) -> bool:
+    """The caller would see tournament ``slug`` were it private: a link (host, a role with a
+    permission (committee included), reviewer, referee, volunteer, team contact or a pending
+    volunteer application; admin rights alone are no link), an admin of its region or a site admin. Everyone
+    else is the public there."""
+    user = _resolve_principal(user_or_token)
+    if user is None:
+        return False
+    if user.is_superuser:
+        return True
+    return Tournament.objects.filter(
+        Q(region__in=_admin_regions(user)) | _own_q(user), slug=slug
+    ).exists()
+
+
+def has_link_beyond_roles(user_or_token, tournament_pk: int) -> bool:
+    """A link that is no staff seat: referee, volunteer (or pending request) or team contact.
+
+    Host, permission-role and reviewer rows are left out: they are rights in a sport, which
+    :meth:`StaffSnapshot.has_role_in_sport` answers per league. One query.
     """
-    if _resolve_principal(user_or_token) is None:
+    user = _resolve_principal(user_or_token)
+    if user is None:
+        return False
+    other = Q()
+    for rows, label in _own_sources(user):
+        if label not in (None, "Host", "Reviewer"):
+            other |= Q(pk__in=rows.values("tid"))
+    return Tournament.objects.filter(other, pk=tournament_pk).exists()
+
+
+def _grant_label(role_key: str) -> str:
+    role = ROLES.get(role_key)
+    if role is None:
+        return role_key
+    if role_key in REVIEWER_ROLE_KEYS:
+        return "Reviewer"
+    return role.label if role.committee else role.display_label
+
+
+def own_tournament_roles(user_or_token) -> dict[int, list[str]]:
+    """``{tournament_id: [pill labels]}`` of the tournaments the caller is linked to
+    (:func:`is_linked_to`), e.g. ``["Host"]``,
+    ``["Soccer committee", "Referee"]``."""
+    user = _resolve_principal(user_or_token)
+    if user is None:
+        return {}
+    roles: dict[int, list[str]] = {}
+    for rows, label in _own_sources(user):
+        for row in rows:
+            labels = roles.setdefault(row["tid"], [])
+            text = label or _grant_label(row["permission"])
+            if text not in labels:
+                labels.append(text)
+    return roles
+
+
+def tournaments_visible_to(user_or_token) -> QuerySet[Tournament]:
+    """Public tournaments, plus the caller's own (linked, :func:`is_linked_to`), their
+    regions' (region admins) or every one (site admins).
+
+    A private tournament the caller has no link to answers 404, as for a visitor.
+    Internal pages stay behind capabilities (``staff_snapshot``).
+    """
+    user = _resolve_principal(user_or_token)
+    if user is None:
         return Tournament.objects.filter(is_public=True)
-    return Tournament.objects.all()
+    if user.is_superuser:
+        return Tournament.objects.all()
+    return Tournament.objects.filter(
+        Q(is_public=True) | Q(region__in=_admin_regions(user)) | _own_q(user)
+    )
+
+
+def user_is_committee_anywhere(user_or_token) -> bool:
+    """Committee or above in some tournament: site admin, region admin, host or a
+    committee grant. Everyone else gets the low-role view."""
+    user = _resolve_principal(user_or_token)
+    if user is None:
+        return False
+    return (
+        user.is_superuser
+        or RegionAdmin.objects.filter(user=user).exists()
+        or TournamentMembership.objects.filter(
+            user=user, role=TournamentMembership.Role.HOST
+        ).exists()
+        or held_permissions(person__user=user, role__permission__in=_COMMITTEE_KEYS).exists()
+    )
 
 
 def tournaments_editable_by(user_or_token) -> QuerySet[Tournament]:
@@ -132,6 +269,16 @@ class StaffSnapshot:
             caps |= REVIEWER_CAPS
         return frozenset(caps)
 
+    def has_role_in_sport(self, sport: str) -> bool:
+        """Admin or host, or a role grant or reviewer row of ``sport``."""
+        return (
+            self.everything
+            or sport in self.reviewed_sports
+            or any(
+                (role := ROLES.get(key)) is not None and role.sport == sport for key in self.grants
+            )
+        )
+
     @property
     def has_role(self) -> bool:
         """Any staff seat here: admin, host, a role grant or a reviewer row (not referees)."""
@@ -148,6 +295,11 @@ class StaffSnapshot:
 
 _NOBODY = StaffSnapshot()
 _EVERYTHING = StaffSnapshot(everything=True)
+
+
+def is_below_committee(snapshot: StaffSnapshot) -> bool:
+    """Neither host nor admin here (``everything``) nor on a committee: the low-role view."""
+    return not snapshot.everything and not (snapshot.grants & _COMMITTEE_KEYS)
 
 
 def staff_snapshot(

@@ -91,6 +91,7 @@ WRITERS: dict[str, str] = {
     "soccer.LeagueScheduleOverrides": "tournament:league_edit",
     "rescue.RescueLeagueConfig": "tournament:league_create",  # provisioning of a Rescue league
     "rescue.RescueTechnicalChallengeScore": "rescue:stage_technical_challenge",
+    "rescue.RescuePublishedRound": "rescue:ranking_runs",
 }
 
 #: DBONLY.md (a), "Intended or bookkeeping (listed, not a problem)": no screen is wanted.

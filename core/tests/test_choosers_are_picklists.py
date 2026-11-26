@@ -82,8 +82,9 @@ ALLOWED_SINGLE: dict[str, str] = {
     # D-1: "a match is on one table" (MV-1 a, the Match schedule table row; page12 frag-A:116).
     "form:MatchScheduleForm.field": f"{_D} D-1: the match schedule's Table select; a match is on one table",
     "route:soccer:match_schedule.field": f"{_D} D-1: the match schedule's Table select",
-    # MV-1 a: stays single. (The Dashboard's team-schedule select is C-21 below: it stays single
-    # but has to be the single-choice pick list.)
+    # MV-1 a: stays single.
+    "tpl:templates/tournament/dashboard.html:team": "public team finder (user OK 2026-11-18): the plain "
+    "select under team_finder.js, kept so the finder works without JavaScript",
 }
 
 ALLOWED_TEXT: dict[str, str] = {
@@ -153,6 +154,7 @@ ALLOWED_JS: dict[str, str] = {
     "entry); conversion pending: PickList only supports multiple choices, a team vote is single-choice (user OK 2026-11-13; to do: #539)",
     "js:team_access_filter.js": "a team-name search over a table of per-team forms (rows with "
     "unsaved edits); its league filter is the pick list",
+    "js:team_finder.js": "public team finder (user OK 2026-11-18)",
 }
 
 _NOT_ENTITY_ENUM = f"{_D} a short list of options, not a team, league, discipline, volunteer, referee, field or region"
@@ -198,7 +200,6 @@ NOT_ENTITY: dict[str, str] = {
             "setup/stage_series.html:{{ prefix }}size": "size of a stage",
             "soccer/_match_referees.html:role": "Main / Assistant / Reserve; W3-A16 removes it (FLD-6 b)",
             "soccer/_publish_split.html:verb": "what to do with the ticked matches",
-            "soccer/standings/host.html:stage": "a stage, not an entity of the list",
             "soccer/standings/_qualify_override.html:qualifies": "yes / no / automatic",
             "stage/autoplace_confirm.html:round": "a round of a stage",
             "team_events/categories.html:new_scheduling": "how a category is scheduled",
@@ -364,13 +365,6 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         "Dashboard to-do: plain league filter select",
         _P + "tournament/dashboard.html:Filter the to-do list by league",
         "route:tournament:dashboard.select",
-    ),
-    "C-21": _gap(
-        "CALF-6, MV-1, FE-07",
-        "CK-CHOOSERS-10",
-        "W3-B5",
-        "Dashboard: Find your team's schedule is a plain select (stays single, as a pick list)",
-        _P + "tournament/dashboard.html:team",
     ),
     "C-22": _gap(
         "CALF-6, FE-07",

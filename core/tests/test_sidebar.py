@@ -165,12 +165,13 @@ def test_nav_query_count(public_tournament, django_assert_num_queries):
     user = UserFactory()
     nav_for(user, dashboard(public_tournament))
     # visible tournaments, region admin, membership, leagues, stages, filtered lists, referee,
-    # staff grants, reviewer rows (a league to review in: soccer reviewers exist since #402).
+    # staff grants, reviewer rows (a league to review in: soccer reviewers exist since #402),
+    # links beyond a staff role (once, for a caller who is the public in some league's sport).
     # The team count is the sum of the leagues' own counts (no query of its own, W3-E1); the
     # pending-requests badge adds its one query only for a staff.grant holder, not here.
     # A fresh user object: the referee lookup is remembered per request (shared with the view).
     user = type(user).objects.get(pk=user.pk)
-    with django_assert_num_queries(9):
+    with django_assert_num_queries(10):
         ctx = nav_for(user, dashboard(public_tournament))
         for league in ctx["nav_tournament_leagues"]:
             list(league.nav_stages)
@@ -183,7 +184,7 @@ def test_anonymous_shell_has_no_sidebar_or_drawer(client):
 
 
 def test_authenticated_shell_has_drawer_hooks(client):
-    client.force_login(UserFactory())
+    client.force_login(UserFactory(is_superuser=True))
     html = client.get(HOME).content.decode()
     for marker in (
         'class="nav-toggle"',

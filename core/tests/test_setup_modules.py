@@ -77,7 +77,7 @@ def test_a_duplicate_mac_is_refused(host_client, started):
 def test_access(client_for, tournament):
     LeagueFactory(tournament=tournament, league_type="soccer")
     assert client_for("anon").get(_url(tournament)).status_code in (302, 404)
-    assert client_for("viewer").get(_url(tournament)).status_code == 403
+    assert client_for("viewer").get(_url(tournament)).status_code == 404
     assert client_for("host").get(_url(tournament)).status_code == 200
     assert (
         client_for("referee")

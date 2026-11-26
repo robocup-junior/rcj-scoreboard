@@ -10,6 +10,13 @@ this table and the code disagree.
 - **Published** is what teams see (team portal, My teams), what notifications and calendar
   feeds carry, and what the public schedule and public pages list. Whether *anonymous* visitors
   reach any of it is the tournament's own **"public" switch** (`Tournament.is_public`).
+- **The public** (visitors, and accounts with no role or link in the tournament) opens only the
+  public pages of a public tournament: dashboard, sport overviews, league page, standings (a
+  rescue league's standings show only the rounds and the Overall ranking its committee
+  published, never a stage ranking), the full schedule, a team's schedule, the display, the volunteer
+  request and join pages (`core.mixins.PUBLIC_PAGES`). Every other page (stage pages, All
+  matches, team, field and referee pages, ...) answers them 404; people with a role or link
+  keep the pages their role needs (decided 2026-11-19).
 - **Per match.** `Match.visibility` and `Match.hide_placeholders`. Publishing or unpublishing a
   round or a stage is a bulk action over its matches (`soccer.publishing`); nothing is stored
   per round or stage. `Match.published_at` is the change marker (set on publish and republish,
@@ -17,9 +24,10 @@ this table and the code disagree.
 - **Publishing with unpublished changes (2026-11-04).** Publishing stores a *snapshot* of what
   teams and the public see: start time, duration, table, the two teams or placeholders,
   `hide_placeholders`, whether the match is cancelled and the referee assignments
-  (`Match.published_snapshot`, `soccer.published`). Results and comments are not in it. Only
-  the referees' own notices read the assigned referees from it: assigning or removing a referee
-  on a published match is an unpublished change, and the referee is told when it is published.
+  (`Match.published_snapshot`, `soccer.published`). Results and comments are not in it. The
+  referees' own notices and the full schedule (for people who cannot edit it) read the assigned
+  referees from it: assigning or removing a referee on a published match is an unpublished
+  change, and the referee is told when it is published.
   The referees' pages and feed show their live assignments of published matches. A match is in
   one of three states: *internal* (never published, or unpublished: the snapshot is removed),
   *published* (the snapshot equals the working values) and *published, with unpublished changes*

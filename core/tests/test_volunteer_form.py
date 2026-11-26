@@ -534,11 +534,13 @@ class TestTournamentPage:
         url = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
         return client.get(url).content.decode()
 
-    @pytest.mark.parametrize("role", ["anon", "viewer", "referee"])
-    def test_everyone_sees_it_on_a_public_tournament(self, client_for, public_tournament, role):
+    @pytest.mark.parametrize("role", ["anon", "viewer"])
+    def test_everyone_without_a_role_sees_it_on_a_public_tournament(
+        self, client_for, public_tournament, role
+    ):
         html = self._html(client_for(role), public_tournament)
         link = f"http://testserver{_url(public_tournament)}"
-        assert 'id="volunteer-title">Volunteer<' in html
+        assert 'id="volunteer-title">Help at this tournament<' in html
         assert f'value="{link}"' in html
         assert f'href="{link}"' in html
         assert 'class="join-qr-svg"' in html
@@ -546,13 +548,14 @@ class TestTournamentPage:
         assert html.count("js/join_link.js") == 1
 
     def test_it_comes_after_the_leagues(self, client_for, public_tournament):
-        """Signed-out spectators have no sidebar; the leagues panel is their way to standings."""
+        """Signed-out spectators have no sidebar; the league cards are their way to standings."""
         league = LeagueFactory(tournament=public_tournament, abbrev="IR")
         html = self._html(client_for("anon"), public_tournament)
         league_url = reverse(
-            "tournament:league_detail", kwargs={"slug": public_tournament.slug, "abbrev": "IR"}
+            "soccer:league_standings", kwargs={"slug": public_tournament.slug, "abbrev": "IR"}
         )
         assert league.name in html
+        # The league card opens its full standings.
         assert html.index(f'href="{league_url}"') < html.index('id="volunteer-title"')
 
     @pytest.mark.parametrize("state", ["private", "setting_off", "archived"])
@@ -564,27 +567,18 @@ class TestTournamentPage:
         else:
             public_tournament.is_archived = True
         public_tournament.save()
-        html = self._html(client_for("host"), public_tournament)
+        html = self._html(client_for("anon"), public_tournament)
         assert 'id="volunteer-title"' not in html
         assert _url(public_tournament) not in html
         assert 'class="join-qr-svg"' not in html
         assert "js/join_link.js" not in html
 
-    def test_loads_the_copy_script_once_beside_the_join_link(self, client_for, public_tournament):
+    def test_hidden_from_people_with_a_role(self, client_for, public_tournament):
         JoinLink.create_for(public_tournament)
         html = self._html(client_for("referee"), public_tournament)
-        assert "Invite people" in html and 'id="volunteer-title">Volunteer<' in html
-        assert html.count('class="join-qr-svg"') == 2
+        assert "Invite people" in html and 'id="volunteer-title"' not in html
+        assert html.count('class="join-qr-svg"') == 1
         assert html.count("js/join_link.js") == 1
-
-    def test_each_qr_code_says_which_link_it_is(self, client_for, public_tournament):
-        """Both codes on one page need distinct accessible names for screen readers."""
-        JoinLink.create_for(public_tournament)
-        html = self._html(client_for("referee"), public_tournament)
-        assert re.findall(r"<title>([^<]*)</title>", html.split("</head>", 1)[1]) == [
-            "QR code for the join link Referees",
-            "QR code for the volunteer form link",
-        ]
 
 
 class TestAcceptingMakesAVolunteer:

@@ -24,6 +24,7 @@ Three explicit lists, all keyed by route name, are the only ways a route escapes
 
 from __future__ import annotations
 
+import datetime
 import re
 from collections import deque
 from urllib.parse import urlsplit
@@ -161,25 +162,95 @@ UNLINKED_FOR_SPORT: dict[tuple[str, str], str] = {
 }
 
 
+# Callers below the committee with a staff role: the Dashboard's "Your tasks here" panel.
+_BELOW_COMMITTEE_STAFF = tuple(
+    f"{caller}-{world}"
+    for caller in (
+        "rescue.judge",
+        "rescue.inspector",
+        "rescue.reviewer",
+        "soccer.inspector",
+        "soccer.reviewer",
+        "onstage.judge",
+        "onstage.reviewer",
+        "reviewer_row",
+    )
+    for world in ("public", "private")
+)
+# Everyone who gets the public league page (visitors and people below the committee).
+_PUBLIC_LEAGUE_CALLERS = (
+    "anon-public",
+    "inactive_host-public",
+    "inactive_superuser-public",
+    "foreign_admin-public",
+    "viewer-public",
+    "referee-public",
+    "referee-private",
+    "assigned_referee-public",
+    "assigned_referee-private",
+    *_BELOW_COMMITTEE_STAFF,
+)
+# The public (no role or link here) gets a 404 on every page but core.mixins.PUBLIC_PAGES, so
+# the closed pages below need an exemption only for linked people who get the public view.
+_LINKED_PUBLIC_VIEW = (
+    "referee-public",
+    "referee-private",
+    "assigned_referee-public",
+    "assigned_referee-private",
+    *_BELOW_COMMITTEE_STAFF,
+)
+_TEAMS_FIELDS_REMOVED = (
+    _LINKED_PUBLIC_VIEW,
+    "Teams and Fields buttons removed from the public league/dashboard view "
+    "(user decision 2026-11-19)",
+)
+_TASKS_LINE_REMOVED = (
+    _BELOW_COMMITTEE_STAFF,
+    "Leagues · Teams · Referees line removed from the public league/dashboard view "
+    "(user decision 2026-11-19)",
+)
+_STAGE_PAGES_UNLINKED = (
+    _LINKED_PUBLIC_VIEW,
+    "without a stage page of their own (schedule.view: Progress) the sport overview's stage "
+    "pills link the league's full standings (user decision 2026-11-19)",
+)
+
 # route name -> (the test ids it is exempt for, the decision). Unlike ``UNLINKED`` this hides the
 # route for the named callers only, so a staff gap on the same route still fails.
 UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
     "tournament:league_list": (
-        (
-            "anon-public",
-            "inactive_host-public",
-            "inactive_superuser-public",
-            "viewer-private",
-            "viewer-public",
-            "referee-private",
-            "referee-public",
-            "foreign_admin-private",
-            "foreign_admin-public",
-            "assigned_referee-private",
-            "assigned_referee-public",
-        ),
+        _LINKED_PUBLIC_VIEW,
         "GAP-league_list c (user, 2026-11-07): for visitors and non-staff, the Dashboard's "
-        "Leagues panel is the list; no link is added",
+        "Leagues panel is the list; no link is added. Leagues · Teams · Referees line removed "
+        "from the public league/dashboard view (user decision 2026-11-19)",
+    ),
+    "tournament:team_list": _TEAMS_FIELDS_REMOVED,
+    "tournament:team_schedule": (
+        _PUBLIC_LEAGUE_CALLERS,
+        "Teams and Fields buttons removed from the public league/dashboard view "
+        "(user decision 2026-11-19)",
+    ),
+    "tournament:field_list": _TEAMS_FIELDS_REMOVED,
+    "tournament:field_detail": _TEAMS_FIELDS_REMOVED,
+    "tournament:field_list_all": _TEAMS_FIELDS_REMOVED,
+    "tournament:team_list_all": _TASKS_LINE_REMOVED,
+    "tournament:referee_detail": _TASKS_LINE_REMOVED,
+    "tournament:referee_matches": _TASKS_LINE_REMOVED,
+    "tournament:field_detail_all": (
+        _LINKED_PUBLIC_VIEW,
+        "fields are reached per league (user decision 2026-11-19)",
+    ),
+    "rescue:league": (
+        _LINKED_PUBLIC_VIEW,
+        "the dashboard's Results link of a Rescue league opens its ranking; the Rescue league "
+        "page link removed from the public view (user decision 2026-11-19)",
+    ),
+    "rescue:stage": _STAGE_PAGES_UNLINKED,
+    "rescue:stage_ranking": _STAGE_PAGES_UNLINKED,
+    "soccer:stage_standings": _STAGE_PAGES_UNLINKED,
+    "tournament:referee_list": (
+        _LINKED_PUBLIC_VIEW,
+        "Referees card removed from the public sport overview (user decision 2026-11-19)",
     ),
     "documents:hub": (
         ("onstage.committee-private", "onstage.committee-public"),
@@ -233,39 +304,10 @@ UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
 KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
     "rescue:league": (
         (
-            "anon-public",
-            "assigned_referee-private",
-            "assigned_referee-public",
-            "foreign_admin-private",
-            "foreign_admin-public",
-            "inactive_host-public",
-            "inactive_superuser-public",
-            "referee-private",
-            "referee-public",
-            "rescue.judge-private",
-            "rescue.judge-public",
-            "rescue.reviewer-private",
-            "rescue.reviewer-public",
-            "reviewer_row-private",
-            "reviewer_row-public",
-            "scorer-private",
-            "scorer-public",
             "soccer.committee-private",
             "soccer.committee-public",
-            "rescue.inspector-private",
-            "rescue.inspector-public",
-            "soccer.inspector-private",
-            "soccer.inspector-public",
-            "soccer.reviewer-private",
-            "soccer.reviewer-public",
-            "viewer-private",
-            "viewer-public",
             "onstage.committee-private",
             "onstage.committee-public",
-            "onstage.judge-private",
-            "onstage.judge-public",
-            "onstage.reviewer-private",
-            "onstage.reviewer-public",
         ),
         "GAP-rescue_league",
         "",
@@ -410,15 +452,10 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
     ),
     "tournament:entry_list": (
         (
-            "anon-public",
             "assigned_referee-private",
             "assigned_referee-public",
-            "foreign_admin-private",
-            "foreign_admin-public",
             "host-private",
             "host-public",
-            "inactive_host-public",
-            "inactive_superuser-public",
             "referee-private",
             "referee-public",
             "region_admin-private",
@@ -433,8 +470,6 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "reviewer_row-public",
             "scorer-private",
             "scorer-public",
-            "soccer.committee-private",
-            "soccer.committee-public",
             "rescue.inspector-private",
             "rescue.inspector-public",
             "soccer.inspector-private",
@@ -443,8 +478,6 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "soccer.reviewer-public",
             "superuser-private",
             "superuser-public",
-            "viewer-private",
-            "viewer-public",
             "onstage.committee-private",
             "onstage.committee-public",
             "onstage.judge-private",
@@ -492,54 +525,25 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
     ),
     "tournament:referee_detail": (
         (
-            "anon-public",
-            "inactive_host-public",
-            "inactive_superuser-public",
-            "viewer-private",
-            "viewer-public",
             "referee-private",
             "referee-public",
-            "foreign_admin-private",
-            "foreign_admin-public",
             "assigned_referee-private",
             "assigned_referee-public",
         ),
         "GAP-referee_detail",
         "W3-E9",
-        "a visitor or participant may open a referee's page; the Referees entry is staff only now (VA-01) and the names are not links for them; W3-E9 makes referee pages sign-in only (GAP-referee_detail b)",
+        "a referee may open another referee's page; the Referees entry is staff only now (VA-01) and the names are not links for them (the public gets a 404, user decision 2026-11-19)",
     ),
     "tournament:referee_matches": (
         (
-            "anon-public",
-            "inactive_host-public",
-            "inactive_superuser-public",
-            "viewer-private",
-            "viewer-public",
             "referee-private",
             "referee-public",
-            "foreign_admin-private",
-            "foreign_admin-public",
             "assigned_referee-private",
             "assigned_referee-public",
         ),
         "GAP-referee_detail",
         "W3-E9",
-        "a signed-out visitor may open a referee's schedule; it is linked from the referee's page, which they cannot reach",
-    ),
-    "tournament:field_detail_all": (
-        (
-            "viewer-private",
-            "viewer-public",
-            "referee-private",
-            "referee-public",
-            "foreign_admin-private",
-            "foreign_admin-public",
-            "assigned_referee-private",
-            "assigned_referee-public",
-        ),
-        "GAP-field_detail_all",
-        "",
-        "signed-in participants may open a field's page but have no Fields entry (GAP-field_detail_all, open)",
+        "a referee may open another referee's schedule; it is linked from the referee's page, which they cannot reach",
     ),
     "tournament:setup_modules": (
         (
@@ -575,21 +579,14 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
     ),
     "tournament:team_list_all": (
         (
-            "anon-public",
-            "inactive_host-public",
-            "inactive_superuser-public",
-            "viewer-private",
-            "viewer-public",
             "referee-private",
             "referee-public",
-            "foreign_admin-private",
-            "foreign_admin-public",
             "assigned_referee-private",
             "assigned_referee-public",
         ),
         "GAP-team_list_all",
         "W3-E7",
-        "visitors and non-staff may open the Teams page; the Teams entry is staff only now (VA-01); GAP-team_list_all a puts a Teams button on the Dashboard (W3-E7)",
+        "referees may open the Teams page; the Teams entry is staff only now (VA-01) (the public gets a 404, user decision 2026-11-19)",
     ),
 }
 
@@ -659,8 +656,13 @@ def reach_world(public: bool):
     )
     SoccerStageConfigFactory(stage=bracket)
 
+    # Sent two days ago, so it is listed only behind "Show messages from before today" and the
+    # crawl reaches it the same way whatever the time of day (it used to fail past midnight).
     OutboundEmailFactory(
-        tournament=world.tournament, team=world.team[SOCCER], status="sent", sent_at=timezone.now()
+        tournament=world.tournament,
+        team=world.team[SOCCER],
+        status="sent",
+        sent_at=timezone.now() - datetime.timedelta(days=2),
     )
     return world
 
@@ -702,11 +704,17 @@ def _crawl(client, world, sports_by_abbrev):
         if not response.get("Content-Type", "").startswith("text/html"):
             continue
         for href in _LINK.findall(response.content.decode()):
+            # Outgoing messages lists only today's sent mail until "Show messages from
+            # before today" (a query-only ``?earlier=1`` link on the same page) is clicked.
+            # Following it keeps the seeded mail reachable when the crawl runs past midnight.
+            if href.startswith("?") and "earlier=1" in href:
+                href = urlsplit(path).path + href
             parts = urlsplit(href)
             target = parts.path
             # The sport tools of the sidebar open a page through ``?sport=``: that is a
             # different screen (the Cabinet's "All <sport> teams" card), so it is followed.
-            fetch = f"{target}?{parts.query}" if "sport=" in parts.query else target
+            keep_query = "sport=" in parts.query or "earlier=1" in parts.query
+            fetch = f"{target}?{parts.query}" if keep_query else target
             # "Home" is in everyone's sidebar; the tournament pages it lists (an assigned
             # referee's own matches) are two clicks from the dashboard.
             if target == HOME:

@@ -239,6 +239,10 @@ EXPECTED_GATES = {
         "soccer:stage_progress",
         "tournament:stage_continue_checks",
     },
+    "CapabilityRequiredMixin(RANKING_VIEW)": {
+        "rescue:stage_ranking",
+        "rescue:stage_ranking_print",
+    },
     "CapabilityRequiredMixin(INSPECTION_RECORD; capability_league=_TeamMixin)": {
         "inspection:photo_delete",
         "inspection:photo_image",
@@ -439,8 +443,6 @@ EXPECTED_GATES = {
         "soccer:landing",
         "rescue:league",
         "rescue:stage",
-        "rescue:stage_ranking",
-        "rescue:stage_ranking_print",
         "soccer:league_next_matches",
         "soccer:league_standings",
         "soccer:next_matches",

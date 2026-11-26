@@ -10,13 +10,14 @@
     {# Bootstrap for utility classes only; vendored (see static/vendor/README.md). #}
     <link rel="stylesheet" href="{% static 'vendor/bootstrap/bootstrap.min.css' %}">
     <link rel="stylesheet" href="{% static 'css/rcj-theme.css' %}">
+    <link rel="stylesheet" href="{% static 'css/public.css' %}">
   </head>
   <body>
-    <div class="app{% block app_class %}{% if not request.user.is_authenticated %} nosidebar{% endif %}{% endblock %}">
+    <div class="app{% block app_class %}{% if not request.user.is_authenticated or nav_hide_sidebar %} nosidebar{% endif %}{% endblock %}">
 
       <header class="topbar">
         {% block nav_toggle %}
-        {% if request.user.is_authenticated %}
+        {% if request.user.is_authenticated and not nav_hide_sidebar %}
           <button type="button" class="nav-toggle"
                   aria-label="Open navigation menu"
                   aria-controls="app-sidebar" aria-expanded="false">
@@ -98,7 +99,7 @@
       </header>
 
       {% block sidebar %}
-      {% if request.user.is_authenticated %}
+      {% if request.user.is_authenticated and not nav_hide_sidebar %}
         <aside class="sidebar" id="app-sidebar" tabindex="-1" aria-label="Primary navigation">
           {% include "_sidebar.html" %}
         </aside>

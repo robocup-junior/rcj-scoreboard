@@ -83,7 +83,7 @@ def test_the_service_numbers_on_from_the_highest_in_use(started):
 
 def test_names_editor_access(client_for, tournament):
     url = _url("field_names_all", tournament)
-    assert_access(client_for, url, method="post", anon=404, viewer=403, scorer=403, host=302)
+    assert_access(client_for, url, method="post", anon=404, viewer=404, scorer=403, host=302)
     assert client_for("host").get(url).status_code == 302
 
 
@@ -178,7 +178,7 @@ def test_join_settings_access(client_for, tournament):
         _url("join_link_settings", tournament),
         method="post",
         anon=404,
-        viewer=403,
+        viewer=404,
         scorer=403,
         host=302,
     )
@@ -273,7 +273,7 @@ def test_a_series_that_does_not_fit_shows_the_problem_and_saves_nothing(host_cli
 
 def test_stage_series_access(client_for, tournament):
     assert_access(
-        client_for, _url("stage_series", tournament), anon=404, viewer=403, scorer=403, host=200
+        client_for, _url("stage_series", tournament), anon=404, viewer=404, scorer=403, host=200
     )
 
 

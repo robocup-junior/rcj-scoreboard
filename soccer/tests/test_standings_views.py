@@ -13,7 +13,6 @@ from core.tests.factories import (
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
-from soccer.views.standings import _selectable_stages
 
 pytestmark = pytest.mark.django_db
 
@@ -53,10 +52,20 @@ def leaf_url(league):
     )
 
 
+@pytest.fixture
+def linked(client_for):
+    """The stage page is closed to the public: a referee is linked here with no league caps."""
+    return client_for("referee")
+
+
 def body(client, stage):
     response = client.get(stage_url(stage))
     assert response.status_code == 200
     return response.content.decode()
+
+
+def test_the_public_gets_a_404_on_the_stage_page(client, public_tournament, stage):
+    assert client.get(stage_url(stage)).status_code == 404
 
 
 def test_unknown_tournament_or_foreign_stage_404s(client, public_tournament, stage):
@@ -82,29 +91,28 @@ def test_rescue_stage_404s_under_its_own_league(client_for, public_tournament, w
     assert client_for(who).get(stage_url(stage)).status_code == 404
 
 
-def test_leaf_redirects_to_live_stage(client, public_tournament, league):
-    done = StageFactory(league=league, order=0)
-    live = StageFactory(league=league, order=1)
-    completed(done, *entered_teams(done, "A", "B"), 1, 0)
+def test_full_page_shows_every_stage_table(client, public_tournament, league):
+    done = StageFactory(league=league, order=0, name="Groups")
+    live = StageFactory(league=league, order=1, name="Knockout")
+    completed(done, *entered_teams(done, "Alfa", "Bravo"), 1, 0)
+    completed(live, *entered_teams(live, "Cee", "Dee"), 1, 0)
     MatchFactory(stage=live)
-    response = client.get(leaf_url(league))
-    assert response.status_code == 302
-    assert response.url == stage_url(live)
+    html = client.get(leaf_url(league)).content.decode()
+    assert html.index("Alfa") < html.index("Cee")
 
 
-def test_leaf_renders_empty_state_without_reviewable_stage(client, public_tournament, stage):
+def test_full_page_says_when_nothing_is_published(client, public_tournament, stage):
     response = client.get(leaf_url(stage.league))
     assert response.status_code == 200
-    assert b"No active stage" in response.content
-    assert b"Nothing to show yet" in response.content
+    assert b"Nothing published yet" in response.content
 
 
-def test_ranked_rows_with_last_updated_header(client, public_tournament, stage):
+def test_ranked_rows_with_last_updated_header(linked, public_tournament, stage):
     alpha, bravo, charlie = entered_teams(stage, "Alpha", "Bravo", "Charlie")
     completed(stage, alpha, bravo, 2, 0)
     completed(stage, alpha, charlie, 2, 0)
     completed(stage, bravo, charlie, 1, 1)
-    html = body(client, stage)
+    html = body(linked, stage)
     assert 0 < html.index("Alpha") < html.index("Bravo")
     assert html.index("Alpha") < html.index("Charlie")
     assert "Updated" in html and "ago" in html
@@ -112,25 +120,25 @@ def test_ranked_rows_with_last_updated_header(client, public_tournament, stage):
     assert "data-cut=" not in html
 
 
-def test_counted_goals_note_shows_once_with_the_cap_example(client, public_tournament, stage):
+def test_counted_goals_note_shows_once_with_the_cap_example(linked, public_tournament, stage):
     alpha, bravo = entered_teams(stage, "Alpha", "Bravo")
     completed(stage, alpha, bravo, 15, 3)
     stage.league.goal_diff_cap = 10
     stage.league.save()
-    html = body(client, stage)
+    html = body(linked, stage)
     assert html.count('id="st-cap-note"') == 1
     assert "(for example 15:3 counts as 13:3)" in html
     assert 'style="margin:0' not in html  # the padding lives in the stylesheet
 
 
-def test_stage_without_matches_explains_no_fixtures(client, public_tournament, stage):
-    html = body(client, stage)
+def test_stage_without_matches_explains_no_fixtures(linked, public_tournament, stage):
+    html = body(linked, stage)
     assert "No fixtures yet" in html
     assert "No standings to show" not in html
     assert "Updated" not in html
 
 
-def test_cut_line_marks_qualifiers(client, public_tournament, league, stage):
+def test_cut_line_marks_qualifiers(linked, public_tournament, league, stage):
     target = StageFactory(league=league, stage_type="single_elim")
     SoccerStageConfigFactory(stage=target, se_bracket_size=2)
     target.soccer_config.seed_source_stage = stage
@@ -139,70 +147,50 @@ def test_cut_line_marks_qualifiers(client, public_tournament, league, stage):
     for i, home in enumerate(teams):
         for away in teams[i + 1 :]:
             completed(stage, home, away, 4 - i, 0)
-    html = body(client, stage)
+    html = body(linked, stage)
     assert html.count('data-qualifies="true"') == 2
     assert html.count('data-qualifies="false"') == 2
     assert html.count('data-cut="true"') == 1
 
 
-def test_fallback_tie_break_badge(client, public_tournament, stage):
+def test_fallback_tie_break_badge(linked, public_tournament, stage):
     completed(stage, *entered_teams(stage, "Alpha", "Bravo"), 1, 1)
-    assert "listed by start no." in body(client, stage)
-    assert "Teams are ordered by points, goal difference, then head-to-head" in body(client, stage)
+    assert "listed by start no." in body(linked, stage)
+    assert "Teams are ordered by points, goal difference, then head-to-head" in body(linked, stage)
 
 
 def test_the_last_stage_table_is_labelled_final_ranking_once_complete(
-    client, public_tournament, stage
+    linked, public_tournament, stage
 ):
     """W-32: with no finals stage the table is the final ranking, and the page says so."""
     completed(stage, *entered_teams(stage, "Alpha", "Bravo"), 2, 0)
     # Published by hand (D-V4-14): the public reads live standings until then.
-    assert "Final ranking" not in body(client, stage)
+    assert "Final ranking" not in body(linked, stage)
     stage.league.final_ranking_published_at = timezone.now()
     stage.league.save(update_fields=["final_ranking_published_at"])
-    assert "Final ranking" in body(client, stage)
+    assert "Final ranking" in body(linked, stage)
 
 
-def test_multi_group_stage_renders_each_group_and_overall(client, public_tournament, stage):
+def test_multi_group_stage_renders_each_group_and_overall(linked, public_tournament, stage):
     group1 = entered_teams(stage, "G1_0", "G1_1", group=1)
     group2 = entered_teams(stage, "G2_0", "G2_1", group=2)
     completed(stage, *group1, 2, 0, group=1)
     completed(stage, *group2, 1, 1, group=2)
-    html = body(client, stage)
+    html = body(linked, stage)
     assert html.index("Group 1") < html.index("Group 2") < html.index("Overall")
     for team in group1 + group2:
         assert team.name in html
 
 
-def test_selectable_stages_rule(league):
-    """Standings are public: a stage is selectable once it has a match, whatever its
-    visibility; the page's own stage is always kept."""
-    empty = StageFactory(league=league, order=1)
-    internal = StageFactory(league=league, order=2)
-    published = StageFactory(league=league, order=3)
-    MatchFactory(stage=internal, visibility="internal")
-    MatchFactory(stage=published)
-    assert _selectable_stages(league) == [internal, published]
-    assert _selectable_stages(league, empty) == [empty, internal, published]
-
-
-def test_selector_lists_stages_and_marks_current(client, public_tournament, league):
+def test_stage_page_shows_only_its_own_table(linked, public_tournament, league):
     seeding = StageFactory(league=league, order=0, name="Seeding")
-    StageFactory(league=league, order=1, name="Playoffs")
-    html = body(client, seeding)
-    assert f'data-href="{stage_url(seeding)}"' in html
-    assert "selected" in html
-    assert "Playoffs" not in html
+    playoffs = StageFactory(league=league, order=1, name="Playoffs")
+    completed(seeding, *entered_teams(seeding, "Alpha", "Beta"), 1, 0)
+    completed(playoffs, *entered_teams(playoffs, "Gamma", "Delta"), 2, 0)
 
-
-def test_league_detail_links_to_standings(client, public_tournament, stage):
-    league = stage.league
-    detail = reverse(
-        "tournament:league_detail", kwargs={"slug": public_tournament.slug, "abbrev": league.abbrev}
-    )
-    html = client.get(detail).content.decode()
-    assert leaf_url(league) in html
-    assert stage_url(stage) in html
+    html = body(linked, seeding)
+    assert "Alpha" in html and "Gamma" not in html
+    assert f'href="{stage_url(playoffs)}"' not in html
 
 
 def stage_action_url(name, stage, namespace="tournament"):
@@ -214,8 +202,8 @@ def stage_action_url(name, stage, namespace="tournament"):
 
 
 class TestEmptyStandingsExplanation:
-    def test_visitor_sees_neutral_text_before_fixtures(self, client, public_tournament, stage):
-        html = body(client, stage)
+    def test_visitor_sees_neutral_text_before_fixtures(self, linked, public_tournament, stage):
+        html = body(linked, stage)
         assert "No fixtures yet" in html
         assert stage_action_url("entry_list", stage) not in html
         assert stage_action_url("stage_progress", stage, "soccer") not in html
@@ -233,49 +221,49 @@ class TestEmptyStandingsExplanation:
         alpha, bravo = entered_teams(stage, "Alpha", "Bravo")
         MatchFactory(stage=stage, home_team=alpha, away_team=bravo)
         progress = stage_action_url("stage_progress", stage, "soccer")
-        visitor = body(client_for("anon"), stage)
+        visitor = body(client_for("referee"), stage)
         assert "No results recorded yet" in visitor
         assert progress not in visitor
         # The zero-row table still lists the entered teams.
         assert "Alpha" in visitor and "Bravo" in visitor
         assert progress in body(client_for("scorer"), stage)
 
-    def test_no_explanation_once_a_result_is_in(self, client, public_tournament, stage):
+    def test_no_explanation_once_a_result_is_in(self, linked, public_tournament, stage):
         completed(stage, *entered_teams(stage, "Alpha", "Bravo"), 1, 0)
-        html = body(client, stage)
+        html = body(linked, stage)
         assert "No results recorded yet" not in html
         assert "No fixtures yet" not in html
 
-    def test_teams_without_fixtures_show_no_ranked_table(self, client, public_tournament, stage):
+    def test_teams_without_fixtures_show_no_ranked_table(self, linked, public_tournament, stage):
         entered_teams(stage, "Alpha", "Bravo")
-        html = body(client, stage)
+        html = body(linked, stage)
         assert "No fixtures yet" in html
         assert "Alpha" not in html
         assert 'class="table standings"' not in html
 
-    def test_single_elim_does_not_promise_a_table(self, client, public_tournament, stage):
+    def test_single_elim_does_not_promise_a_table(self, linked, public_tournament, stage):
         stage.stage_type = "single_elim"
         stage.save()
         alpha, bravo = entered_teams(stage, "Alpha", "Bravo")
         MatchFactory(stage=stage, home_team=alpha, away_team=bravo)
-        html = body(client, stage)
+        html = body(linked, stage)
         assert "No results recorded yet" in html
         assert "Standings fill in" not in html
 
-    def test_all_cancelled_does_not_promise_a_table(self, client, public_tournament, stage):
+    def test_all_cancelled_does_not_promise_a_table(self, linked, public_tournament, stage):
         alpha, bravo = entered_teams(stage, "Alpha", "Bravo")
         MatchFactory(stage=stage, home_team=alpha, away_team=bravo, status=Match.Status.CANCELLED)
-        html = body(client, stage)
+        html = body(linked, stage)
         assert "No results recorded yet" in html
         assert "Standings fill in" not in html
 
 
-def test_standings_headers_explain_their_abbreviations(client, public_tournament):
+def test_standings_headers_explain_their_abbreviations(linked, public_tournament):
     stage = StageFactory(league=LeagueFactory(tournament=public_tournament))
     SoccerStageConfigFactory(stage=stage)
     a, b = entered_teams(stage, "Alpha", "Beta")
     completed(stage, a, b, 2, 1)
-    body = client.get(stage_url(stage)).content.decode()
+    body = linked.get(stage_url(stage)).content.decode()
     for abbr, title in [
         ("P", "Played"),
         ("GF", "Goals for"),
@@ -302,18 +290,41 @@ def _played_final(public_tournament, *, finish=True):
     return stage
 
 
-def test_finished_knockout_shows_its_final_ranking(client, public_tournament):
+def test_finished_knockout_shows_its_final_ranking(linked, public_tournament):
     stage = _played_final(public_tournament)
     stage.league.final_ranking_published_at = timezone.now()
     stage.league.save(update_fields=["final_ranking_published_at"])
-    html = body(client, stage)
+    html = body(linked, stage)
     assert "Final ranking" in html and "Ranking so far" not in html
     assert "No standings to show" not in html
     assert html.index("Alpha") < html.index("Beta")
     assert "Won the final" in html and "Lost the final" in html
 
 
-def test_knockout_without_results_keeps_the_empty_state(client, public_tournament):
-    html = body(client, _played_final(public_tournament, finish=False))
+def test_a_knockout_followed_by_another_stage_is_not_the_final_ranking(
+    client, linked, public_tournament
+):
+    stage = _played_final(public_tournament)
+    league = stage.league
+    league.final_ranking_published_at = timezone.now()
+    league.save(update_fields=["final_ranking_published_at"])
+    StageFactory(league=league, name="Extra stage", order=stage.order + 1)
+
+    html = body(linked, stage)
+    assert "Ranking so far" in html and "Final ranking" not in html
+    full = reverse(
+        "soccer:league_standings", kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev}
+    )
+    assert "Final ranking" not in client.get(full).content.decode()
+    page = reverse(
+        "tournament:league_detail",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
+    )
+    panel = client.get(page).content.decode().split('id="league-standings"')[1]
+    assert "Ranking so far" in panel and "Final ranking" not in panel
+
+
+def test_knockout_without_results_keeps_the_empty_state(linked, public_tournament):
+    html = body(linked, _played_final(public_tournament, finish=False))
     assert "No results recorded yet" in html
     assert "Final ranking" not in html and "Ranking so far" not in html

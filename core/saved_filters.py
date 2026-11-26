@@ -169,9 +169,11 @@ def sport_key(base: str, sport: str | None = None) -> str:
     return f"{base}:{sport}" if sport else base
 
 
-def count_label(shown: int, total: int, noun: str, *, filtered: bool, plural: str = "") -> str:
-    """ "30 referees" unfiltered, "12 of 30 referees" when a filter is active. ``plural`` for a
-    noun that does not just take an s ("person", "people")."""
+def count_label(
+    shown: int, total: int, noun: str, *, filtered: bool, plural: str | None = None
+) -> str:
+    """ "30 referees" unfiltered, "12 of 30 referees" when a filter is active; ``plural``
+    overrides the default ``noun + "s"`` ("matches")."""
     unit = noun if total == 1 else plural or f"{noun}s"
     return f"{shown} of {total} {unit}" if filtered else f"{total} {unit}"
 
