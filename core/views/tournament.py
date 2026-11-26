@@ -27,7 +27,12 @@ from core.forms.tournament import (
     TournamentCreateForm,
     TournamentUpdateForm,
 )
-from core.landing import interview_todo_lines, review_todo_lines, tournament_cards, tournament_status
+from core.landing import (
+    interview_todo_lines,
+    review_todo_lines,
+    tournament_cards,
+    tournament_status,
+)
 from core.mixins import (
     CapabilityRequiredMixin,
     PublicOrMemberMixin,
