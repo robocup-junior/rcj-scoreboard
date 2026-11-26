@@ -35,7 +35,7 @@ def test_new_target_run_uses_the_copied_round_length_on_the_team_schedule(minute
     RescueRoundFactory(tournament=source, name="Run round", slot_minutes=minutes)
     copy_setup(source, target)
     league = _rescue_league(target)
-    stage = _run_stage(league=league)
+    stage = _run_stage(league=league, status="open")
     team = TeamFactory(league=league)
     start = dt.datetime.combine(target.start_date, dt.time(10), dt.UTC)
     run = RescueRunFactory(

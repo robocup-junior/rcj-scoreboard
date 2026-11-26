@@ -153,6 +153,32 @@ def test_a_signed_run_s_score_never_reaches_the_calendar(world):
         assert run["result"] == "" and "987" not in str(data)
 
 
+def test_a_draft_stage_s_run_is_in_neither_coming_up_nor_the_calendar_until_published(world):
+    from rescue.tests.factories import RescueRunFactory
+
+    stage = StageFactory(league=world.ir, league_app="rescue", stage_type="line", status="draft")
+    start = datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=1)
+    world.t.start_date = world.t.end_date = start.astimezone(
+        zoneinfo.ZoneInfo(world.t.timezone)
+    ).date()
+    world.t.save()
+    RescueRunFactory(stage=stage, team=world.bears, start_time=start)
+    client = Client()
+    client.force_login(team_contact(world.bears))
+    home = reverse("portal:home", kwargs={"slug": world.t.slug, "team_pk": world.bears.pk})
+
+    def shown():
+        runs = [
+            m for m in portal(world, world.bears, client).json()["matches"] if m["kind"] == "run"
+        ]
+        return len(runs), "Rescue run" in client.get(home).content.decode()
+
+    assert shown() == (0, False)
+    stage.status = "open"
+    stage.save()
+    assert shown() == (1, True)
+
+
 def test_a_team_sees_its_own_items_and_the_cancelled_one(world):
     world.called_off.teams.set([world.lions])
     set_published([world.called_off], "publish")

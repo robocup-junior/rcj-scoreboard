@@ -91,12 +91,15 @@ def _published_matches(rows) -> list:
     )
 
 
+def published_runs(rows):
+    """The runs teams and the public may see: Rescue still gates them by the stage's draft
+    status (core.visibility). The team calendar and the team's Coming up both read this."""
+    return rows.exclude(stage__status=Stage.Status.DRAFT)
+
+
 def _runs(rows):
-    # Rescue still gates its runs by the stage's draft status (core.visibility).
-    return (
-        rows.filter(start_time__isnull=False)
-        .exclude(stage__status=Stage.Status.DRAFT)
-        .select_related("stage__league", "team", "round")
+    return published_runs(rows.filter(start_time__isnull=False)).select_related(
+        "stage__league", "team", "round"
     )
 
 

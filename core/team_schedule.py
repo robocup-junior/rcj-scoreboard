@@ -7,7 +7,7 @@ from datetime import datetime
 from django.db.models import Q
 from django.utils import timezone
 
-from core.models import Stage, StageEntry, StageRound
+from core.models import StageEntry, StageRound
 from core.visibility import Visibility
 from rescue.models import RescueRun
 from soccer.models import Match
@@ -96,15 +96,14 @@ def team_schedule(team, *, include_results=False, public=False):
         )
     rows.extend(_event_rows(team, public=public))
     rows.extend(_planned_rounds(team, public=public, include_results=include_results))
-    runs = RescueRun.objects.filter(team=team, stage__league=team.league).select_related(
-        "field", "round", "map", "stage"
-    )
+    from core.public_calendar import published_runs
+
+    # Teams and the public alike never see the runs of a draft stage (one rule, one place).
+    runs = published_runs(
+        RescueRun.objects.filter(team=team, stage__league=team.league)
+    ).select_related("field", "round", "map", "stage")
     if public:
-        # Rescue keeps ``Stage.status`` for now (V6, decided 2026-11-03): its runs are still
-        # gated by the stage's draft status. Soccer no longer reads it.
-        runs = runs.exclude(stage__status=Stage.Status.DRAFT).exclude(
-            status=RescueRun.Status.CANCELLED
-        )
+        runs = runs.exclude(status=RescueRun.Status.CANCELLED)
     for run in runs:
         finished = run.status in (
             RescueRun.Status.SCORED,

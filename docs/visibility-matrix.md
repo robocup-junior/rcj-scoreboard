@@ -86,5 +86,5 @@ Columns, and the reader each one runs:
   the league page (`core.public_calendar.public_data`: published matches, runs of stages that are
   not drafts, published public calendar items that are not cancelled; no people).
 
-Rescue runs are not in the table: Rescue keeps reading `Stage.status` for now (V6) and its
-behaviour is unchanged.
+Rescue runs are not in the table: Rescue keeps reading `Stage.status` for now (V6). Teams and
+the public never see the runs of a draft stage (`core.public_calendar.published_runs`).
