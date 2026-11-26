@@ -459,11 +459,6 @@ ROOT = {
     "core:notify_manage": R_PRIVACY,
     "core:notify_confirm": R_PRIVACY,
     "core:notify_follow": R_PRIVACY,
-    "core:my_teams": R_NONE,  # lists the caller's teams; writes nothing
-    "core:my_team_calendar": (
-        "locks the team's tournament row and answers 423 when archived "
-        "(core/tests/test_ical_team_referee.py)"
-    ),
     "core:join": R_NONE,  # the code entry form; writes nothing
     "core:join_code": R_JOIN,
     "core:organizer_request_create": R_NONE,  # a request, not a tournament row

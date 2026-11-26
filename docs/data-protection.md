@@ -83,7 +83,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   team form needs a second tick ("the contact, or their guardian for a minor, agreed"), and
   the record keeps the source, who recorded it, a note and the time. Each such address gets
   one welcome mail with a one-click opt-out when notifications are switched on. People can
-  also opt in or out themselves (My teams, My matches) and through the link in every mail.
+  also opt in or out themselves (team portal, My matches) and through the link in every mail.
   The opt-in is keyed by address and survives a contact re-import. Its secret manage token is
   never written to the audit log; opt-outs through the link are logged without an actor and
   marked `via: manage_link`. Withdrawing consent works on archived tournaments; switching it
@@ -114,7 +114,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - *Links are bearer secrets.* Anyone with a link sees those times. The token is random,
     unique, revocable and rotatable at once, never put in a mail, never written to the audit
     log or to the application logs. The time a link was last used is stored (at most once an
-    hour). Team links are created by the team's own contacts from My teams; organizers can list
+    hour). Team links are created by the team's own contacts from the team portal; organizers can list
     them to hand out, never referee links.
   - *Imported calendars* read only the title, start and end, place, category and recurrence of
     each entry. Descriptions, attendees, organisers, attachments and links are dropped on

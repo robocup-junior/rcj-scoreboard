@@ -428,7 +428,8 @@ def test_team_ical_and_portal_read_the_snapshot(world):
     TeamContact.objects.create(team=world.mine, email="mum@example.org", kind="mentor")
     client = Client()
     client.force_login(user)
-    html = client.get(reverse("core:my_teams")).content.decode()
+    schedule = reverse("portal:schedule", kwargs={"slug": world.t.slug, "team_pk": world.mine.pk})
+    html = client.get(schedule).content.decode()
     assert "Table 3" in html and "Table 5" not in html
 
     publishing.publish_changes(world.t)
@@ -436,7 +437,7 @@ def test_team_ical_and_portal_read_the_snapshot(world):
     for token in (link.token, league_link.token):
         (event,) = [e for e in events(token) if "Soccer" in str(e["SUMMARY"])]
         assert event["DTSTART"].dt == at(18)
-    assert "Table 5" in client.get(reverse("core:my_teams")).content.decode()
+    assert "Table 5" in client.get(schedule).content.decode()
 
 
 def test_a_referee_assignment_follows_the_snapshot_for_notifications(world):

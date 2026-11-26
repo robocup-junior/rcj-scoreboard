@@ -29,7 +29,7 @@
 
 <div class="page home-page">
   {% if request.user.is_authenticated %}
-    {% if review_todo or interview_todo or next_match or pending_requests or requests_to_review or has_my_teams %}
+    {% if review_todo or interview_todo or next_match or pending_requests or requests_to_review %}
       <section class="home-tasks" aria-labelledby="home-tasks">
         <h2 class="home-section-title" id="home-tasks">Your tasks</h2>
         <ul class="home-task-list">
@@ -72,18 +72,14 @@
               <a href="{% url 'core:organizer_request_list' %}">{{ requests_to_review }} tournament request{{ requests_to_review|pluralize }} awaiting your review</a>
             </li>
           {% endif %}
-          {% if has_my_teams %}
-            <li>
-              <span class="home-task-icon" aria-hidden="true">★</span>
-              <a href="{% url 'core:my_teams' %}">My teams</a>
-              <span class="muted">schedules, documents and contacts of your teams</span>
-            </li>
-          {% endif %}
         </ul>
       </section>
     {% endif %}
   {% endif %}
 
+  {% if team_cards.count %}
+    {% include "_tournament_group.html" with group=team_cards title="Your teams" gid="teams" card_template="_team_card.html" past_label="Show past teams" %}
+  {% endif %}
   {% if cards.yours.count %}
     {% include "_tournament_group.html" with group=cards.yours title="Your tournaments" gid="yours" %}
   {% endif %}

@@ -5,19 +5,13 @@ from django.urls import path
 from core import mail_views, shorturl
 from core.ical import views as ical_views
 from core.notifications import views as notification_views
-from core.views import catigoal_import, join, my_teams, organizer_request, sport, tournament
+from core.views import catigoal_import, join, organizer_request, sport, tournament
 
 app_name = "core"
 
 urlpatterns = [
-    path("my-teams/", my_teams.MyTeamsView.as_view(), name="my_teams"),
     # Bearer-token iCal feed (#411): the 43-character token is the whole credential.
     path("ical/<str:token>.ics", ical_views.feed, name="ical_feed"),
-    path(
-        "my-teams/<int:team_pk>/calendar/",
-        ical_views.MyTeamCalendarView.as_view(),
-        name="my_team_calendar",
-    ),
     path("", tournament.HomeView.as_view(), name="home"),
     path("join/", join.JoinCodeEntryView.as_view(), name="join"),
     path("join/<str:code>/", join.JoinView.as_view(), name="join_code"),
