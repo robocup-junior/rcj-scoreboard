@@ -7,11 +7,11 @@ from auditlog.models import LogEntry
 
 from core.models import TeamEvent
 from core.tests.factories import StageFactory, TeamFactory, UserFactory, make_event_block
-from soccer import scheduling
 from soccer.models import Match
-from soccer.rest_resolution import rest_clashes
-from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, change_schedule
-from soccer.schedule_problems import BLOCKED_PERIOD, TEAM_REST
+from soccer.schedule import autoplace as scheduling
+from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
+from soccer.schedule.problems import BLOCKED_PERIOD, TEAM_REST
+from soccer.schedule.rest_resolution import rest_clashes
 from soccer.tests.scheduling_helpers import (
     at,
     eligible_referee,
@@ -260,7 +260,7 @@ def test_spread_evenly_ranks_the_team_with_fewest_back_to_back_first(tournament,
     # busy and calm meet: free fields leave only slots next to one of their matches.
     match = pending_match(stage, sequence=9, home_team=busy, away_team=calm)
     state = scheduling._build_preload(stage)
-    from soccer.rest_resolution import _options_for, _standing_lookup
+    from soccer.schedule.rest_resolution import _options_for, _standing_lookup
 
     options = _options_for(
         match, state, tournament.schedule_template, _standing_lookup(stage), 1, None
@@ -362,7 +362,7 @@ def test_nothing_is_placed_without_the_confirmation(client, host, tournament, le
 def test_short_notice_on_an_offered_rest_option_can_be_confirmed(
     client, host, tournament, league, monkeypatch
 ):
-    from soccer import schedule_changes
+    from soccer.schedule import changes as schedule_changes
 
     stage, _, second = _clash(tournament, league)
     option = rest_clashes(stage)[0].options[0]
@@ -488,8 +488,8 @@ def test_v1_10_the_placement_keeps_referees_and_does_not_pin_the_ones_it_adds(
 def test_v1_10_a_referee_already_on_the_match_is_kept_and_stays_pinned(
     client, host, tournament, league
 ):
-    from soccer.assignments import assign_referee
     from soccer.models import MatchReferee
+    from soccer.referees.assignments import assign_referee
 
     stage, _a, second = _clash(tournament, league)
     chosen = eligible_referee(league, last_name="Chosen")
@@ -535,8 +535,8 @@ def test_v1_22_the_page_renders_without_a_schedule_template(client, host, tourna
 def test_v1_10_a_kept_referee_unavailable_at_the_new_slot_does_not_block_it(
     client, host, tournament, league
 ):
-    from soccer.assignments import assign_referee
     from soccer.models import MatchReferee
+    from soccer.referees.assignments import assign_referee
 
     stage, _a, second = _clash(tournament, league)
     away = eligible_referee(league, last_name="Early", ends_at=at(tournament, 9, 10))

@@ -5,7 +5,7 @@ import datetime
 import pytest
 
 from core.tests.factories import make_event_block
-from soccer import ripple
+from soccer.schedule import ripple
 from soccer.tests.scheduling_helpers import at
 from soccer.tests.test_calendar_moves import api, post, shift_body
 from soccer.tests.test_ripple import _select, _url

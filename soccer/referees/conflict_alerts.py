@@ -1,6 +1,6 @@
 """Referee conflicts of interest that stand after a change (D-V1-14).
 
-A conflict is *derived* (see :mod:`soccer.conflicts`): a team moved into a match, an
+A conflict is *derived* (see :mod:`soccer.referees.conflicts`): a team moved into a match, an
 organization or region edit, a switched-on rule. Hosts who knowingly assign a conflicted
 referee confirm it (``assign_referee(confirm_conflict=True)``), and that is not a new
 conflict; a referee who added themselves by opening the match in the app (D-W-3) is flagged
@@ -21,9 +21,9 @@ from django.contrib.contenttypes.models import ContentType
 
 from core.models import PendingToast, StaffGrant, TournamentMembership
 from core.roles import ROLES, Cap, Sport
-from soccer.assignments import CONFLICT_OVERRIDE_EVENT, conflicted_assignments
 from soccer.models import Match, MatchReferee
 from soccer.models.referee import conflict_of_interest_label
+from soccer.referees.assignments import CONFLICT_OVERRIDE_EVENT, conflicted_assignments
 
 
 @dataclass(frozen=True)

@@ -568,7 +568,7 @@ def overlap_warnings(
     """
     from rescue.models import RescueRun
     from soccer.models import Match
-    from soccer.scheduling import effective_match_duration
+    from soccer.schedule.autoplace import effective_match_duration
 
     result: dict[object, list[EventWarning]] = {probe.key: [] for probe in probes}
     if not probes:

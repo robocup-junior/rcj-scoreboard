@@ -19,9 +19,9 @@ from dataclasses import dataclass
 from itertools import pairwise
 
 from core.models import Team
-from soccer import standings
 from soccer.models import Match
-from soccer.scheduling import (
+from soccer.results import standings
+from soccer.schedule.autoplace import (
     UnplacedReason,
     _build_preload,
     _dependency_ceiling,

@@ -3,7 +3,7 @@
 A match has *working* values (the columns staff edit) and, once published, a *published
 snapshot*: the fields teams and the public see. Staff can rearrange a published match and save
 it without telling anyone; teams, the public pages, the calendar feeds and the notifications
-read the snapshot until the host publishes the changes (``soccer.publishing``).
+read the snapshot until the host publishes the changes (``soccer.publish.matches``).
 
 In the snapshot: start, the duration override and effective duration, field, both teams or
 placeholders, ``hide_placeholders``, whether the match is cancelled and the referee assignments
@@ -100,7 +100,7 @@ def snapshot_from(values) -> dict:
 
 def snapshot_of(match) -> dict:
     """The working values the public and teams would see if the match were published now."""
-    from soccer.scheduling import effective_match_duration
+    from soccer.schedule.autoplace import effective_match_duration
 
     values = {name: getattr(match, name) for name in SNAPSHOT_COLUMNS}
     return snapshot_from(

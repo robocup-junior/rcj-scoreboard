@@ -40,8 +40,8 @@ from soccer.models import (
     RefereeTeamConflict,
     SoccerStageConfig,
 )
-from soccer.publishing import publish_quietly
-from soccer.scheduling import autoplace_stage
+from soccer.publish.matches import publish_quietly
+from soccer.schedule.autoplace import autoplace_stage
 
 DEFAULT_SLUG = "demo-open-2027"
 DEMO_MARKER = {"seed_demo": True}

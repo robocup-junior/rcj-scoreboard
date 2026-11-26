@@ -7,8 +7,8 @@ from django.urls import reverse
 
 from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
-from soccer import award_ranking as ar
 from soccer.models import AwardScore
+from soccer.results import award_ranking as ar
 
 pytestmark = pytest.mark.django_db
 

@@ -1,11 +1,11 @@
-"""Unit tests for the auto-placement building blocks in ``soccer.scheduling``."""
+"""Unit tests for the auto-placement building blocks in ``soccer.schedule.autoplace``."""
 
 import datetime
 
 import pytest
 
 from core.tests.factories import StageFactory
-from soccer import scheduling
+from soccer.schedule import autoplace as scheduling
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeTeamConflictFactory
 from soccer.tests.scheduling_helpers import MIN25, eligible_referee, scheduled_match
 from tests.audit_guard import unlogged_writes

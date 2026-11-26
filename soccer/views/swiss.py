@@ -19,7 +19,6 @@ from core.web.actions import (
     manage_teams_fix,
     match_count,
 )
-from soccer import standings
 from soccer.fixtures import (
     DELETED_ROW_COUNT_ATTR,
     NEEDS_SLOT_COUNT_ATTR,
@@ -36,6 +35,7 @@ from soccer.fixtures.edits import FixtureEdits
 from soccer.fixtures.proposal import require_fingerprint
 from soccer.fixtures.swiss import _rank_roster
 from soccer.models import STAGE_TYPE_SWISS, max_rounds_for
+from soccer.results import standings
 from soccer.views.fixture_preview import (
     PreviewData,
     build_preview,

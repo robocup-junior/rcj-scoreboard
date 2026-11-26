@@ -15,18 +15,18 @@ from django.views import View
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.models import Field
 from core.roles import Cap
-from soccer import schedule_problems
-from soccer import warnings as registry
 from soccer.models import Match
-from soccer.rest_resolution import rest_clashes
-from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, change_schedule
-from soccer.scheduling import (
+from soccer.schedule import problems as schedule_problems
+from soccer.schedule import warnings as registry
+from soccer.schedule.autoplace import (
     _build_preload,
     _pick_referees,
     _ref_eligible_for_slot,
     effective_match_duration,
     referees_per_match_for,
 )
+from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
+from soccer.schedule.rest_resolution import rest_clashes
 from soccer.services.match_writes import parse_version
 from soccer.views.schedule import schedule_url
 

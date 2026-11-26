@@ -1,8 +1,8 @@
 import pytest
 from django.utils import timezone
 
-from soccer import schedule_problems as problems
 from soccer.models import Match
+from soccer.schedule import problems
 from soccer.tests.scheduling_helpers import at, open_field, scheduled_match, slot_25
 
 pytestmark = pytest.mark.django_db

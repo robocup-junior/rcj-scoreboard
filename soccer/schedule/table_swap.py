@@ -28,7 +28,7 @@ from core.calendar.availability import AVAILABLE, UNAVAILABLE, diff, paint
 from core.calendar.hours import TournamentHours, tournament_days
 from soccer.fixtures.common import actor_context
 from soccer.models import FieldAvailability, FieldHoursDay, Match
-from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, change_schedule
+from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
 
 #: How X's playing times from the cut-over on are treated.
 AVAILABILITY_MOVE = "move"  # Y gains them, X loses them (X is out for good)

@@ -11,9 +11,9 @@ from django.utils import timezone
 
 from core.models import TeamEvent
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
-from soccer import warnings as registry
 from soccer.models import Match
-from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, swap_match_slots
+from soccer.schedule import warnings as registry
+from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, swap_match_slots
 from soccer.tests.factories import MatchFactory
 from soccer.tests.scheduling_helpers import at, open_field, slot_25
 from tests.calendar_tokens import with_tokens
@@ -416,7 +416,7 @@ def test_swap_match_slots_service_swaps_and_refuses_unplaced(w):
 def test_v3_10_a_save_that_does_not_move_the_match_does_not_ask_about_its_event_again(
     w, tournament
 ):
-    from soccer.schedule_changes import change_schedule
+    from soccer.schedule.changes import change_schedule
 
     TeamEvent.objects.create(
         tournament=tournament,
@@ -592,7 +592,7 @@ def test_q5_one_assignment_is_named_in_the_singular_and_none_asks_nothing(host_c
 
 
 def test_q5_a_stale_count_under_the_lock_changes_nothing(w, host):
-    from soccer.calendar_moves import unplace_match
+    from soccer.calendar.moves import unplace_match
     from soccer.models import MatchReferee
     from soccer.tests.factories import MatchRefereeFactory
 
@@ -894,14 +894,14 @@ def test_a_selection_drag_is_for_one_stage_in_steps_of_five_and_needs_edit_right
 
 
 def _publish(w, *matches):
-    from soccer import publishing
+    from soccer.publish import matches as publishing
 
     publishing.set_visibility(w.t, [m.pk for m in matches], publishing.PUBLISH)
 
 
 def test_moving_published_matches_asks_for_the_tick_and_only_marks_them_changed(host_client, w):
     from core.models import OutboundEmail
-    from soccer.published import CHANGED
+    from soccer.publish.snapshot import CHANGED
 
     _publish(w, w.o, w.x)
     url = api("calendar_shift", w.t)
@@ -1010,7 +1010,7 @@ def test_a_race_under_the_lock_answers_in_the_one_stale_shape_with_the_state(
 ):
     """RA-S1: the service's own stale refusal (a change between the check and the lock) used to
     answer {error, errors, stale} without ``state``; it must be the same answer as check_token's."""
-    from soccer import calendar_moves
+    from soccer.calendar import moves as calendar_moves
 
     def raced(*args, **kwargs):
         raise ScheduleChangeError(

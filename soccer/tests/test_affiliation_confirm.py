@@ -217,7 +217,7 @@ def test_v1_14_a_rescue_team_edit_takes_no_tournament_lock(host_client, monkeypa
 
 
 def test_v1_19_the_import_preview_only_reads_the_assignments_of_the_rows_in_the_file(assigned):
-    from soccer.assignments import affiliation_conflicts_if
+    from soccer.referees.assignments import affiliation_conflicts_if
 
     match, _referee = assigned
     team = match.home_team

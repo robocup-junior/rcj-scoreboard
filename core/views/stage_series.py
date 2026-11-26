@@ -1,7 +1,7 @@
 """``stage-series/``: the stages of every soccer league as a series (setup wizard step "Stages").
 
 The page is the wizard's Stages step and also an ordinary page any host can open. It makes no
-stage of its own kind: ``soccer.stage_series`` calls the stage, intake and fixture services the
+stage of its own kind: ``soccer.stages.series`` calls the stage, intake and fixture services the
 stage pages use. Saving creates the new stages and edits the existing ones; it never makes a
 second copy of a stage that is already there.
 """
@@ -17,8 +17,8 @@ from core.archive import TournamentArchived, lock_tournament
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import League
 from core.roles import Cap
-from soccer import stage_series as series
 from soccer.models import Match
+from soccer.stages import series
 
 
 class StageSeriesView(CapabilityRequiredMixin, TemplateView):

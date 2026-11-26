@@ -337,7 +337,7 @@ def _agenda(grid, by_lane):
 
 def _slots_by_day(ctx, slots):
     """Week view: the offered slots as a list per day, each with its place link."""
-    from soccer.calendar import place_url
+    from soccer.calendar.provider import place_url
 
     days = []
     for day in ctx.dates:
@@ -541,7 +541,7 @@ class _PaintWriter(View):
         import zoneinfo
 
         from soccer.models import Match
-        from soccer.scheduling import effective_match_duration
+        from soccer.schedule.autoplace import effective_match_duration
 
         tz = zoneinfo.ZoneInfo(self.tournament.timezone)
         hours = TournamentHours(self.tournament, [field])

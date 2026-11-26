@@ -8,14 +8,14 @@ from django.urls import reverse
 
 from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory
 from soccer.models import Match
-from soccer.scoring import (
+from soccer.results.scoring import (
     at_cap,
     counted_goals,
     result_text,
     result_warnings,
     unconfirmed,
 )
-from soccer.standings import compute
+from soccer.results.standings import compute
 from soccer.tests.factories import MatchFactory, report_match
 
 pytestmark = pytest.mark.django_db

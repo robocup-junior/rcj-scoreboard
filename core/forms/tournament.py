@@ -894,7 +894,7 @@ class StageForm(forms.ModelForm):
             Stage.objects.filter(soccer_config__seed_source_stage=self.instance).order_by("order")
         )
         config = getattr(self.instance, "soccer_config", None)
-        from soccer.intake import cut_for
+        from soccer.stages.intake import cut_for
 
         self.cut = cut_for(self.instance) if config is not None else None
 
@@ -1027,7 +1027,7 @@ class StageForm(forms.ModelForm):
         """``(first, last)`` this stage takes from its source, derived from the knockout size
         and the "left out" tick; ``None`` for a stage that keeps what it has (not a knockout,
         not ticked, or without a source)."""
-        from soccer.intake import derive_places, earlier_cut
+        from soccer.stages.intake import derive_places, earlier_cut
 
         cleaned = self.cleaned_data
         source = self._effective_source(cleaned)

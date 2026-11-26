@@ -49,11 +49,11 @@ from core.web.saved_filters import (
     leagues_cleaner,
     resolve_filters,
 )
-from soccer.assignments import UnassignNeedsConfirmation
-from soccer.conflict_alerts import notify_new_conflicts, referee_notices
-from soccer.conflicts import KIND_NOTE, conflict_map
 from soccer.models import Referee, RefereePlanSettings
-from soccer.past_events import counts_for
+from soccer.referees.assignments import UnassignNeedsConfirmation
+from soccer.referees.conflict_alerts import notify_new_conflicts, referee_notices
+from soccer.referees.conflicts import KIND_NOTE, conflict_map
+from soccer.referees.past_events import counts_for
 
 
 def _full_name(referee) -> str:
@@ -265,7 +265,7 @@ class _ScheduleMixin:
 
     def league_rounds(self, assignments):
         """The overall round schedule of the leagues this referee works in (D-W-20)."""
-        from soccer.round_schedule import league_round_schedules
+        from soccer.schedule.rounds import league_round_schedules
 
         leagues = {a.match.stage.league_id: a.match.stage.league for a in assignments}
         ordered = sorted(leagues.values(), key=lambda lg: (lg.order, lg.abbrev))

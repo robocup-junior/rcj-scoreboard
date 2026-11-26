@@ -13,10 +13,10 @@ from dataclasses import dataclass, field
 from itertools import groupby
 
 from core.models import Stage, Team
-from soccer import standings
 from soccer.fixtures.resolve import winner_loser
 from soccer.fixtures.single_elim import round_bucket
 from soccer.models import KNOCKOUT_SINGLE_ROUND, STAGE_TYPE_SINGLE_ELIM, Match
+from soccer.results import standings
 
 # Where a team's prior rank came from; a lower tier outranks a higher one.
 _FROM_SOURCE, _FROM_SEED, _UNKNOWN = 0, 1, 2

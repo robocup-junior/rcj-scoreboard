@@ -5,9 +5,9 @@ import datetime
 import pytest
 
 from core.teams.schedule import team_schedule
-from soccer import scheduling
 from soccer.fixtures import generate_swiss_round
 from soccer.models import STAGE_TYPE_SWISS
+from soccer.schedule import autoplace as scheduling
 from soccer.tests.factories import make_soccer_stage
 from soccer.tests.scheduling_helpers import open_field, slot_25
 
@@ -16,7 +16,7 @@ pytestmark = pytest.mark.django_db
 
 def publish_stage(stage):
     from soccer.models import Match
-    from soccer.publishing import publish_quietly
+    from soccer.publish.matches import publish_quietly
 
     publish_quietly(Match.objects.filter(stage=stage))
 

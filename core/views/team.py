@@ -32,12 +32,12 @@ from core.web.saved_filters import (
     resolve_filters,
 )
 from inspection.service import team_inspection_statuses
-from soccer.assignments import (
+from soccer.models import Match
+from soccer.referees.assignments import (
     AffiliationNeedsConfirmation,
     conflicted_assignments,
     settle_affiliation_conflicts,
 )
-from soccer.models import Match
 
 
 class TeamListView(PublicOrMemberMixin, LeagueScopedMixin, ListView):

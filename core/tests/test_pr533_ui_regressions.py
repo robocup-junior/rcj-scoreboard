@@ -94,7 +94,7 @@ def test_plain_publish_refuses_stale_event(host_client, world):
 
 
 def test_match_deep_link_fallback_publishes_only_that_match(host_client, world):
-    from soccer.published import INTERNAL
+    from soccer.publish.snapshot import INTERNAL
     from soccer.tests.factories import MatchFactory, StageFactory
 
     stage = StageFactory(league=world.league)

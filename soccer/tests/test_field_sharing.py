@@ -9,9 +9,9 @@ from django.urls import reverse
 
 from core.models import Field, Tournament
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory
-from soccer import scheduling
 from soccer.models import Match
-from soccer.schedule_forms import MatchScheduleForm
+from soccer.schedule import autoplace as scheduling
+from soccer.schedule.forms import MatchScheduleForm
 from soccer.tests.factories import FieldAvailabilityFactory
 from soccer.tests.scheduling_helpers import at, eligible_referee, pending_match, scheduled_match
 from tests.audit_guard import unlogged_writes

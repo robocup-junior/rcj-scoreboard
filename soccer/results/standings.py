@@ -7,7 +7,7 @@ from itertools import groupby
 
 from core.models import Stage, StageEntry, Team
 from soccer.models import Match
-from soccer.scoring import counted_goals
+from soccer.results.scoring import counted_goals
 
 
 @dataclass(slots=True)
@@ -288,6 +288,6 @@ def _group_consecutive(rows, key):
 
 def _num_qualifiers(stage):
     """The cut line on this stage's standings, from what the stages it feeds take."""
-    from soccer.intake import cut_for
+    from soccer.stages.intake import cut_for
 
     return cut_for(stage)

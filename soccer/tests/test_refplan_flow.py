@@ -13,13 +13,13 @@ from core.archive import TournamentArchived
 from core.models import TeamEvent
 from core.tests.factories import make_event_block
 from core.tests.test_archive_under_lock_pg import race
-from soccer.assignments import assign_referee
 from soccer.models import Match, MatchReferee, RefereePlanDraft
+from soccer.referees.assignments import assign_referee
 from soccer.refplan import solve
 from soccer.refplan.apply import MovesNeedConfirmation, apply_draft
 from soccer.refplan.snapshot import build_snapshot, default_plan_day
 from soccer.refplan.solve import PlanBusy, PlanTooBig, one_solve_at_a_time, run_plan
-from soccer.scheduling import autoplace_stage
+from soccer.schedule.autoplace import autoplace_stage
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,

@@ -27,12 +27,8 @@ from core.team_events.service import (
     team_event_spans,
     venue_events,
 )
-from soccer import warnings as registry
-from soccer.breaks import assess, keeps_lunch
-from soccer.conflicts import conflicts_for_tournament
 from soccer.fixtures.common import actor_context
 from soccer.fixtures.single_elim import RUNNERUP_PREFIX, WINNER_PREFIX
-from soccer.grid import Block, Grid, resolve_anchor
 from soccer.importance import ImportanceContext, match_importance
 from soccer.models import (
     SOCCER_LEAGUE_APP,
@@ -48,6 +44,10 @@ from soccer.models import (
     ScheduleTemplate,
     SoccerStageConfig,
 )
+from soccer.referees.conflicts import conflicts_for_tournament
+from soccer.schedule import warnings as registry
+from soccer.schedule.breaks import assess, keeps_lunch
+from soccer.schedule.grid import Block, Grid, resolve_anchor
 
 logger = logging.getLogger(__name__)
 
@@ -1134,7 +1134,7 @@ def in_scope_match(round_index) -> Q:
 
 def _fill(stage, n_referees_per_match, mode, persist, round_index=None) -> AutoplaceReport:
     """``round_index``: only the matches of that round of the stage (W-4); None means the stage."""
-    from soccer.schedule_changes import short_notice
+    from soccer.schedule.changes import short_notice
 
     in_scope = Q(stage_round__index=round_index) if round_index is not None else Q()
     if persist and mode == "reset":

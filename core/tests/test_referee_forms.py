@@ -136,7 +136,7 @@ def test_changing_the_email_before_login_links_the_new_address(tour, client):
 
 
 def test_login_does_not_link_a_second_referee_of_the_same_tournament(tour):
-    from soccer.referee_link import link_referees
+    from soccer.referees.account_link import link_referees
 
     user = UserFactory(email="ref@example.com")
     first = RefereeFactory(tournament=tour, user=user)

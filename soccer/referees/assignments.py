@@ -15,8 +15,6 @@ from django.db.models import F, Q
 
 from core.activity.audit import audit_context, created_changes, log_bulk, updated_changes
 from core.archive import TournamentArchived, lock_tournament
-from soccer import warnings as registry
-from soccer.conflicts import conflict_map
 from soccer.models import (
     Match,
     MatchReferee,
@@ -26,6 +24,8 @@ from soccer.models import (
     SoccerStageConfig,
 )
 from soccer.models.referee import conflict_of_interest_label, has_covering_availability
+from soccer.referees.conflicts import conflict_map
+from soccer.schedule import warnings as registry
 
 # ``additional_data["event"]`` of the audit entries written for a conflict.
 CONFLICT_OVERRIDE_EVENT = "referee_assigned"
@@ -220,7 +220,7 @@ def conflict_labels(match, referee_ids) -> dict[int, str]:
     """Referee id -> :func:`conflict_label` for every conflicted referee.
 
     Covers the rules the tournament has switched on: a recorded conflict, the same
-    organization and the same region (see :mod:`soccer.conflicts`).
+    organization and the same region (see :mod:`soccer.referees.conflicts`).
     """
     team_ids = {match.home_team_id, match.away_team_id} - {None}
     if not team_ids or not referee_ids:

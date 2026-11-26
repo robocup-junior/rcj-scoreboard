@@ -16,8 +16,8 @@ from core.tests.factories import (
     VolunteerFactory,
 )
 from soccer.models import Match, Referee
-from soccer.past_events import counts_for, fill_if_blank
-from soccer.referee_link import link_referees
+from soccer.referees.account_link import link_referees
+from soccer.referees.past_events import counts_for, fill_if_blank
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,

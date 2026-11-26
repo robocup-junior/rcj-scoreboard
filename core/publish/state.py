@@ -14,7 +14,7 @@ so it counts as ``published``.
 An item class provides ``published_at``, ``published_snapshot`` (JSON or null) and
 ``publish_snapshot()`` (the working values as a snapshot dict) and, optionally,
 ``SNAPSHOT_LABELS`` (snapshot key -> words for the "what changed" text). Matches call
-``state_from`` with their own snapshot (``soccer.published`` becomes an adapter, lane P2).
+``state_from`` with their own snapshot (``soccer.publish.snapshot`` becomes an adapter, lane P2).
 """
 
 from __future__ import annotations

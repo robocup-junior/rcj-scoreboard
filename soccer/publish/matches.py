@@ -13,7 +13,7 @@ Rules, all in this module:
 * One ``UPDATE`` per action under the tournament lock; ``Match.version`` is not bumped
   (visibility is not result data, a bump would make live scoring see false conflicts). One
   audit entry per match is written with ``log_bulk``.
-* Publishing stores the published snapshot (``soccer.published``): what teams, the public, the
+* Publishing stores the published snapshot (``soccer.publish.snapshot``): what teams, the public, the
   feeds and the notifications read. Saving a published match changes the working values only;
   "Publish changes" (``publish_changes``, per stage, round or tournament) copies them over. The
   planner compares each person's last known state with the snapshot, so change notices go out
@@ -37,8 +37,8 @@ from core.activity.audit import log_bulk
 from core.archive import lock_tournament
 from core.visibility import Visibility
 from soccer.models import Match
-from soccer.published import CHANGED, snapshot_of
-from soccer.stage_sections import sections
+from soccer.publish.snapshot import CHANGED, snapshot_of
+from soccer.stages.sections import sections
 
 PUBLISH = "publish"
 UNPUBLISH = "unpublish"

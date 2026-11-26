@@ -11,8 +11,8 @@ from core.models import Stage, StageEntry, StageRound
 from core.visibility import Visibility
 from rescue.models import RescueRun
 from soccer.models import Match
-from soccer.published import published_view
-from soccer.scoring import match_counted_goals
+from soccer.publish.snapshot import published_view
+from soccer.results.scoring import match_counted_goals
 
 
 @dataclass(frozen=True)
@@ -141,7 +141,7 @@ def _match_end(match):
         return None
     from django.core.exceptions import ObjectDoesNotExist
 
-    from soccer.scheduling import effective_match_duration
+    from soccer.schedule.autoplace import effective_match_duration
 
     try:
         return match.scheduled_start + effective_match_duration(match)
@@ -189,7 +189,7 @@ def _planned_rounds(team, *, public, include_results):
     "Round 3 · between 10:00 and 11:30, opponent and table to be decided". Without times
     the round is listed as not yet scheduled.
     """
-    from soccer.scheduling import effective_match_duration
+    from soccer.schedule.autoplace import effective_match_duration
 
     rounds = StageRound.objects.filter(
         stage__league=team.league,

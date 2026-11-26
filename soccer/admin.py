@@ -4,7 +4,6 @@ from django.db import models
 
 from core.admin import FrozenOneToOneMixin
 from core.models import TournamentMembership
-from soccer.assignments import scheduled_assignments_against
 from soccer.models import (
     AwardScore,
     FieldAvailability,
@@ -19,6 +18,7 @@ from soccer.models import (
     ScheduleTemplate,
     SoccerStageConfig,
 )
+from soccer.referees.assignments import scheduled_assignments_against
 
 
 class HostOnlyFieldMixin:

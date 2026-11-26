@@ -10,7 +10,7 @@ from core.models import JoinLink, StaffGrant, Volunteer
 from core.roles import ROLES
 from core.tests.factories import TournamentFactory, UserFactory, VolunteerRequestFactory
 from core.volunteers.default_roles import assignable_keys, chosen_role_keys, role_ticks
-from soccer.referee_link import link_referees
+from soccer.referees.account_link import link_referees
 from soccer.tests.factories import RefereeFactory
 
 pytestmark = pytest.mark.django_db

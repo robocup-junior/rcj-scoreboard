@@ -304,7 +304,7 @@ def _conflict_setup(host_client, tournament, stage, *, played=False):
 
 
 def test_conflict_import_lists_and_unassigns_upcoming_match(host_client, tournament, stage):
-    from soccer.assignments import CONFLICT_UNASSIGN_EVENT
+    from soccer.referees.assignments import CONFLICT_UNASSIGN_EVENT
 
     mia, match, row = _conflict_setup(host_client, tournament, stage)
     response = _upload(host_client, tournament, row)
@@ -538,7 +538,7 @@ def test_resubmitting_a_confirmed_import_is_not_an_error(host_client, tournament
 
 
 def test_preexisting_assignment_problem_does_not_block_confirm(host_client, tournament, stage):
-    from soccer.assignments import assign_referee
+    from soccer.referees.assignments import assign_referee
 
     mia = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
     start = datetime.datetime.combine(
@@ -734,8 +734,8 @@ def test_failure_while_writing_commits_no_row(host_client, tournament, league, m
     """All or nothing at confirm too: a write that fails half way rolls back the rest."""
     from django.db import IntegrityError
 
-    from soccer import assignments as assignments_module
     from soccer.models import RefereeTeamConflict
+    from soccer.referees import assignments as assignments_module
 
     TeamFactory(league=league, name="Robonauts")
     calls = []

@@ -8,10 +8,11 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from core.models import TIEBREAK_CRITERIA, League, Stage, StageEntry
-from soccer import ranking, standings
-from soccer.intake import places, second_cut_for
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, Match, SoccerStageConfig
+from soccer.results import stage_ranking as ranking
+from soccer.results import standings
 from soccer.services.auto_seed import _detect_cut_tie, seed_candidates, target_capacity
+from soccer.stages.intake import places, second_cut_for
 
 
 class IneligibilityReason(enum.StrEnum):

@@ -143,7 +143,7 @@ def _busy(tournament, team_ids, table_ids):
     """Spans that keep teams and tables busy: games, Rescue runs and events."""
     from rescue.models import RescueRun
     from soccer.models import Match
-    from soccer.scheduling import effective_match_duration
+    from soccer.schedule.autoplace import effective_match_duration
 
     teams = {t: [] for t in team_ids}
     tables = {t: [] for t in table_ids}

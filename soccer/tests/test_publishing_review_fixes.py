@@ -6,9 +6,9 @@ import pytest
 from django.urls import reverse
 
 from core.notifications.items import soccer_referee_items, soccer_team_items
-from soccer import publishing
 from soccer.models import Match
-from soccer.published import PUBLISHED
+from soccer.publish import matches as publishing
+from soccer.publish.snapshot import PUBLISHED
 from soccer.tests import test_publish_changes as base
 from tests.audit_guard import unlogged_writes
 from tests.calendar_tokens import with_tokens
@@ -113,7 +113,7 @@ def test_v8_7_the_referee_feed_reads_the_published_version_in_a_batch(world):
     from django.db import connection
     from django.test.utils import CaptureQueriesContext
 
-    from soccer.ical import _referee_items
+    from soccer.calendar.ical import _referee_items
     from soccer.tests.factories import MatchRefereeFactory
 
     ref = _referee(world)
@@ -130,7 +130,7 @@ def test_v8_7_the_referee_feed_reads_the_published_version_in_a_batch(world):
 
 
 def test_v8_9_referee_feed_and_notices_follow_hide_placeholders(world):
-    from soccer.ical import _referee_items
+    from soccer.calendar.ical import _referee_items
     from soccer.tests.factories import MatchRefereeFactory
 
     ref = _referee(world)
@@ -152,7 +152,7 @@ def test_v8_9_referee_feed_and_notices_follow_hide_placeholders(world):
 
 
 def test_v8_10_a_referee_assignment_change_is_an_unpublished_change_notified_on_publish(world):
-    from soccer.published import CHANGED
+    from soccer.publish.snapshot import CHANGED
     from soccer.tests.factories import MatchRefereeFactory
 
     first, second = _referee(world), _referee(world, "second@example.test")

@@ -32,7 +32,7 @@ from sesame.utils import get_query_string, get_user
 from core.ratelimit import client_ip
 from core.web.landing import post_login_url
 from core.web.nav import safe_next_url
-from soccer.referee_link import link_referees
+from soccer.referees.account_link import link_referees
 
 User = get_user_model()
 logger = logging.getLogger(__name__)

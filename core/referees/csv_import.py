@@ -37,7 +37,6 @@ from core.teams.csv_import import (
     contains_nul,
     decode_upload,
 )
-from soccer.assignments import scheduled_assignments_against
 from soccer.models import (
     Match,
     MatchReferee,
@@ -47,7 +46,8 @@ from soccer.models import (
     RefereeTeamConflict,
 )
 from soccer.models.referee import check_window_in_tournament, format_window
-from soccer.scheduling import effective_match_duration
+from soccer.referees.assignments import scheduled_assignments_against
+from soccer.schedule.autoplace import effective_match_duration
 
 COLUMNS = (
     "first_name",
@@ -935,7 +935,7 @@ def _all_problems(referee: Referee, assignments: list[MatchReferee], data: dict)
 
 
 def conflict_unassignments(referee: Referee, data: dict, current: dict) -> list[Match]:
-    """Upcoming matches the new conflicts in ``data`` take the referee off (soccer.assignments
+    """Upcoming matches the new conflicts in ``data`` take the referee off (soccer.referees.assignments
     rule: a conflict with a team of a still-scheduled match unassigns, after a confirmation)."""
     added = set(data["conflict_team_ids"]) - set(current["conflict_team_ids"])
     return scheduled_assignments_against(referee, added)

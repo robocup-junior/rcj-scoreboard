@@ -1,9 +1,8 @@
 """Load the ExistingSnapshot for a CatiGoal slug, keyed on external_ref only."""
 
 from core.models import Field, League, Stage, Team, TeamEvent, Tournament
+from soccer.catigoal.params import ExistingSnapshot
 from soccer.models import Match
-
-from .params import ExistingSnapshot
 
 
 def load_snapshot(slug):

@@ -158,7 +158,9 @@ class TestConfirm:
 
     def test_advancing_does_not_place_matches(self, host_client, advanceable, monkeypatch):
         calls = []
-        monkeypatch.setattr("soccer.scheduling.autoplace_stage", lambda *a, **k: calls.append(1))
+        monkeypatch.setattr(
+            "soccer.schedule.autoplace.autoplace_stage", lambda *a, **k: calls.append(1)
+        )
         target = advanceable()
         report = _report(host_client, _advance(host_client, target))
         assert not calls
@@ -455,7 +457,7 @@ class TestPlannedBracket:
             starts_at=day_start - dt.timedelta(hours=1),
             ends_at=day_start + dt.timedelta(hours=8),
         )
-        from soccer.scheduling import autoplace_stage
+        from soccer.schedule.autoplace import autoplace_stage
 
         autoplace_stage(target)
         before = {m.code: (m.pk, m.scheduled_start, m.field_id) for m in target.matches.all()}

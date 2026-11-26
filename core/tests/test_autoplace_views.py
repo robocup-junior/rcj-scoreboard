@@ -22,7 +22,6 @@ from core.tests.factories import (
     TeamFactory,
     UserFactory,
 )
-from soccer import warnings as registry
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SWISS,
@@ -30,7 +29,8 @@ from soccer.models import (
     Referee,
     SoccerStageConfig,
 )
-from soccer.scheduling import UnplacedReason
+from soccer.schedule import warnings as registry
+from soccer.schedule.autoplace import UnplacedReason
 from soccer.tests.factories import (
     FieldAvailabilityFactory,
     MatchFactory,
@@ -306,7 +306,7 @@ class TestPost:
     def test_short_notice_requires_the_displayed_confirmation(
         self, host_client, ready_stage, monkeypatch, reset
     ):
-        from soccer import schedule_changes
+        from soccer.schedule import changes as schedule_changes
 
         tournament = ready_stage.league.tournament
         template = tournament.schedule_template
@@ -650,8 +650,8 @@ class TestNothingLeftToPlace:
         self, host_client, ready_stage, monkeypatch
     ):
         """A field window removed while the reset waits for its lock must not clear anything."""
-        from soccer import scheduling
         from soccer.models import FieldAvailability
+        from soccer.schedule import autoplace as scheduling
         from soccer.views import autoplace
 
         _place_all(ready_stage)

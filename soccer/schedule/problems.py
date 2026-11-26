@@ -17,15 +17,15 @@ from itertools import combinations
 from core.calendar.hours import TournamentHours, tournament_days
 from core.team_events.models import AVOID, TRY_TO_AVOID
 from core.team_events.service import field_event_spans, labelled_events, team_event_spans
-from soccer import warnings as registry
 from soccer.models import Match
-from soccer.scheduling import (
+from soccer.schedule import warnings as registry
+from soccer.schedule.autoplace import (
     RUNNERUP_PREFIX,
     WINNER_PREFIX,
     effective_match_duration,
     rest_gap,
 )
-from soccer.warnings import (
+from soccer.schedule.warnings import (
     BEFORE_FEEDERS,
     BLOCKED_PERIOD,
     FIELD_EVENT_OVERLAP,

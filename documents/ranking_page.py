@@ -1,7 +1,7 @@
 """What the Ranking pages of the sports share: committee and host only, one league filter saved
 per sport, the tab bar, and settings that save as you change them.
 
-A sport's page (``rescue.ranking_page``, ``soccer.ranking_page``) sets ``sport``, ``tabs`` and
+A sport's page (``rescue.ranking_page``, ``soccer.results.ranking_page``) sets ``sport``, ``tabs`` and
 ``active_tab`` and handles its own POST actions through ``act``. Nothing here is public, and an
 archived tournament is read-only (``core.archive.locks_tournament``).
 """

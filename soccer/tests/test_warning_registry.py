@@ -11,10 +11,9 @@ from django.urls import reverse
 
 from core.scopes import StaffSnapshot
 from core.setup.todo import TodoContext, league_todo
-from soccer import ripple
-from soccer import schedule_problems as problems
-from soccer import warnings as registry
-from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, change_schedule
+from soccer.schedule import problems, ripple
+from soccer.schedule import warnings as registry
+from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, scheduled_match, slot_25
 
 pytestmark = pytest.mark.django_db
@@ -300,8 +299,8 @@ def test_a_confirmed_red_override_is_found_in_the_stored_schedule_scan(stage):
 def test_calendar_and_team_event_editors_use_the_shared_words():
     from pathlib import Path
 
-    from soccer import calendar
-    from soccer import warnings as registry
+    from soccer.calendar import provider as calendar
+    from soccer.schedule import warnings as registry
 
     assert calendar._PROBLEM_TEXT[registry.SOFT_BLOCK] == registry.name(registry.SOFT_BLOCK)
     assert calendar._PROBLEM_TEXT[registry.TEAM_EVENT_OVERLAP] == "Overlaps a calendar item"

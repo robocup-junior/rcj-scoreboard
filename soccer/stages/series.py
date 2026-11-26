@@ -7,7 +7,7 @@ first and the knockouts after, but any order is accepted.
 
 Nothing here is a new kind of stage. The services that already exist do the work:
 
-* a stage and its ``SoccerStageConfig`` are made as ``soccer.stage_plan.create_stage_plan`` makes
+* a stage and its ``SoccerStageConfig`` are made as ``soccer.stages.plan.create_stage_plan`` makes
   them (``seed_source_stage`` is the stage before, ``takes_to_place`` is how many it takes);
 * **a group phase is one round-robin stage whose entries carry a ``group`` number.** The
   round-robin generator already plays a double or single round robin inside each group. The
@@ -38,7 +38,6 @@ from core.setup import wizard
 from soccer.fixtures import generate_fixtures
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.fixtures.single_elim import is_planned_row, plan_single_elim
-from soccer.intake import capacity as intake_capacity
 from soccer.models import (
     SOCCER_LEAGUE_APP,
     STAGE_TYPE_ROUND_ROBIN,
@@ -51,6 +50,7 @@ from soccer.models import (
     parse_knockout_choice,
     plays_third_place,
 )
+from soccer.stages.intake import capacity as intake_capacity
 
 SWISS = "swiss"
 ROUND_ROBIN = "round_robin"

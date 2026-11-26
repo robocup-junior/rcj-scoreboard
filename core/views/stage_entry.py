@@ -50,12 +50,12 @@ from soccer.services.stage_source import (
     source_status,
     stage_reset_diff,
 )
-from soccer.stage_fixtures_page import build_page, continue_checks, next_destination
+from soccer.stages.fixtures_page import build_page, continue_checks, next_destination
+from soccer.stages.withdrawals import open_matches_of
 from soccer.views.fixture_preview import parse_edits
 from soccer.views.fixtures import build_plan
 from soccer.views.progress import rerunnable_count, stage_match_sections, unplaced_count
 from soccer.views.seeding import _deserialize_cut_snapshot, _serialize_cut_snapshot
-from soccer.withdrawals import open_matches_of
 
 TIE_TEMPLATE = "stage_entry/populate_from_source_confirm.html"
 
@@ -114,7 +114,7 @@ class _FixturesPageMixin:
         )
 
     def fixtures_page(self):
-        """The interactive page of a soccer stage (``soccer.stage_fixtures_page``): None for
+        """The interactive page of a soccer stage (``soccer.stages.fixtures_page``): None for
         anyone who may not see the schedule, and for other sports, which keep the plain lists."""
         stage = self.stage
         if stage.league_app != "soccer" or Cap.SCHEDULE_VIEW not in self.staff.caps(self.league):
@@ -165,7 +165,7 @@ class _FixturesPageMixin:
         if ctx["fx"] is not None and not public:
             # The stage schedule page now redirects here (P-C11): its "unpublished changes"
             # banner with the publish link comes along.
-            from soccer import publishing
+            from soccer.publish import matches as publishing
 
             ctx["changes_count"] = publishing.changed_count(self.tournament, stage=self.stage)
         if self.can_edit_inline():

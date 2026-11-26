@@ -6,9 +6,9 @@ from django.utils import timezone
 from core.models import StageEntry
 from core.setup import wizard
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
-from soccer import stage_series as series
 from soccer.models import Match
 from soccer.services import auto_seed
+from soccer.stages import series
 
 pytestmark = pytest.mark.django_db
 

@@ -3,9 +3,9 @@
 import pytest
 
 from core.tests.factories import FieldFactory, StageFactory
-from soccer import scheduling
 from soccer.models import FieldAvailability
-from soccer.schedule_forms import MatchScheduleForm
+from soccer.schedule import autoplace as scheduling
+from soccer.schedule.forms import MatchScheduleForm
 from soccer.tests.factories import FieldAvailabilityFactory
 from soccer.tests.scheduling_helpers import eligible_referee, pending_match
 

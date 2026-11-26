@@ -1,7 +1,7 @@
 """Drag and drop on the tournament calendar: the marks it paints and the writes it makes.
 
-Both use the schedule checks the match form uses (``soccer.schedule_changes`` and
-``soccer.scheduling``), so the calendar never has a second opinion about a slot.
+Both use the schedule checks the match form uses (``soccer.schedule.changes`` and
+``soccer.schedule.autoplace``), so the calendar never has a second opinion about a slot.
 
 **Two levels, nothing refused (decided 2026-11-04, widened 2026-11-05 by Q3).** A slot is *amber* when only a soft
 warning stands in the way (below the minimum rest, a blocked or soft-blocked time, an event for
@@ -26,11 +26,18 @@ from django.db.models import F, prefetch_related_objects
 from django.utils import timezone
 
 from core.activity.audit import log_bulk, updated_changes
-from soccer import schedule_problems as kinds
-from soccer import warnings as registry
 from soccer.fixtures.common import actor_context
 from soccer.models import Match, MatchReferee
-from soccer.schedule_changes import (
+from soccer.schedule import problems as kinds
+from soccer.schedule import warnings as registry
+from soccer.schedule.autoplace import (
+    PlannedPlacement,
+    _build_preload,
+    _day_blocks,
+    _grid_for,
+    effective_match_duration,
+)
+from soccer.schedule.changes import (
     CONFIRMABLE_KINDS,
     ScheduleChange,
     ScheduleChangeError,
@@ -46,13 +53,6 @@ from soccer.schedule_changes import (
     soft_blocked_overlaps,
     swap_match_slots,
     team_event_overlaps,
-)
-from soccer.scheduling import (
-    PlannedPlacement,
-    _build_preload,
-    _day_blocks,
-    _grid_for,
-    effective_match_duration,
 )
 
 #: Hard clashes the stronger confirmation accepts.

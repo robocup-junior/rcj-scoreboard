@@ -6,9 +6,9 @@ from core.models import PendingToast, StaffGrant
 from core.roles import Cap, Sport
 from core.scopes import staff_snapshot
 from core.tests.factories import StaffGrantFactory, TournamentMembershipFactory, UserFactory
-from soccer import assignments
-from soccer.conflict_alerts import notify_new_conflicts, referee_managers
 from soccer.models import RefereeTeamConflict
+from soccer.referees import assignments
+from soccer.referees.conflict_alerts import notify_new_conflicts, referee_managers
 from soccer.tests.scheduling_helpers import eligible_referee, scheduled_match
 
 pytestmark = pytest.mark.django_db

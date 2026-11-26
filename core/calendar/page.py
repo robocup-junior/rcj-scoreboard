@@ -133,7 +133,7 @@ class CalendarData:
     # --- the parts ----------------------------------------------------------------------
 
     def leagues(self):
-        from soccer.scheduling import league_grid_anchor, league_slot
+        from soccer.schedule.autoplace import league_grid_anchor, league_slot
 
         all_leagues = list(
             self.tournament.leagues.select_related("schedule_overrides").order_by("order", "abbrev")
@@ -242,8 +242,8 @@ class CalendarData:
 
     def matches(self):
         from soccer.models import Match
-        from soccer.published import only_what_the_caller_may_see
-        from soccer.scheduling import effective_match_duration
+        from soccer.publish.snapshot import only_what_the_caller_may_see
+        from soccer.schedule.autoplace import effective_match_duration
 
         rows = (
             Match.objects.filter(stage__league__in=self.visible, is_bye=False)
@@ -280,7 +280,7 @@ class CalendarData:
                 "homeTeam": match.home_team_id,
                 "awayTeam": match.away_team_id,
                 "pending": match.is_pairing_pending,
-                # internal / published / changed: the publish state (soccer.published).
+                # internal / published / changed: the publish state (soccer.publish.snapshot).
                 "pub": match.publish_state,
                 "version": match.version,
                 "token": match.version,

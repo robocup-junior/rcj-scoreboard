@@ -42,12 +42,6 @@ from rescue.tests.factories import (
     RescueMapFactory,
     RescueRunFactory,
 )
-from soccer.assignments import (
-    AssignmentError,
-    assign_referee,
-    remove_referee,
-    update_conflicts,
-)
 from soccer.fixtures import FixtureGenerationError, generate_fixtures, generate_single_elim
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
@@ -59,13 +53,19 @@ from soccer.models import (
     Referee,
     RefereeTeamConflict,
 )
-from soccer.schedule_changes import (
+from soccer.referees.assignments import (
+    AssignmentError,
+    assign_referee,
+    remove_referee,
+    update_conflicts,
+)
+from soccer.schedule.autoplace import autoplace_stage
+from soccer.schedule.changes import (
     ScheduleChange,
     ScheduleChangeError,
     change_schedule,
     resolve_match,
 )
-from soccer.scheduling import autoplace_stage
 from soccer.services import AutoSeedError, auto_seed_from_source
 from soccer.services.match_writes import resolve_downstream_placeholders_best_effort
 from soccer.tests.factories import (

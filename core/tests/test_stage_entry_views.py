@@ -18,9 +18,9 @@ from core.tests.factories import (
     UserFactory,
 )
 from core.views import stage_entry as stage_entry_views
-from soccer import publishing
 from soccer.fixtures import generate_round_robin, generate_swiss_round
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match, SoccerStageConfig
+from soccer.publish import matches as publishing
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from tests.audit_guard import unlogged_writes
 from tests.helpers import assert_access

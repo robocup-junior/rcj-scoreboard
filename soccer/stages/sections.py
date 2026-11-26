@@ -1,5 +1,5 @@
 """Grouping a stage's matches into rounds, groups or knockout rounds, for the progress board
-and the publish table (``soccer.publishing.rounds_of``). Not a view: both import it."""
+and the publish table (``soccer.publish.matches.rounds_of``). Not a view: both import it."""
 
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS
 

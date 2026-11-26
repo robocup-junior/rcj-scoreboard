@@ -8,7 +8,7 @@ from django.utils import timezone
 from core.tests.factories import LeagueFactory, StageFactory
 from rescue.models import RescuePublishedRound
 from rescue.tests.factories import RescueRoundFactory
-from soccer import publishing
+from soccer.publish import matches as publishing
 from soccer.tests.factories import MatchFactory, report_match
 
 pytestmark = pytest.mark.django_db

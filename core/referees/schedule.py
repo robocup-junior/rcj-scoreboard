@@ -41,7 +41,7 @@ def published_assignments(assignments) -> list:
     What a referee reads as "my next matches" follows the published version; the staff
     scheduling pages keep the working values. Matches without a snapshot read as they are.
     """
-    from soccer.published import published_view
+    from soccer.publish.snapshot import published_view
 
     assignments = list(assignments)
     views = {v.pk: v for v in published_view([a.match for a in assignments])}

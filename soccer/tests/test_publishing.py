@@ -22,8 +22,8 @@ from core.tests.factories import (
     TeamFactory,
     UserFactory,
 )
-from soccer import publishing
 from soccer.models import Match
+from soccer.publish import matches as publishing
 from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db

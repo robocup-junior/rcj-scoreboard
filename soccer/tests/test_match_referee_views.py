@@ -6,8 +6,8 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.tests.factories import UserFactory
-from soccer import assignments
 from soccer.models import Match, MatchReferee, SoccerStageConfig
+from soccer.referees import assignments
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,

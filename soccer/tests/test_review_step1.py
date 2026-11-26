@@ -188,8 +188,8 @@ class TestFillingAPlannedRowChecksItsTeams:
     def _world(self, league):
         import datetime
 
-        from soccer import scheduling
         from soccer.fixtures import commit_proposal, plan_fixtures
+        from soccer.schedule import autoplace as scheduling
         from soccer.tests.factories import make_soccer_stage
         from soccer.tests.scheduling_helpers import (
             eligible_referee,
@@ -299,7 +299,7 @@ class TestFillingAPlannedRowChecksItsTeams:
 
 def test_v1_18_the_indexed_conflict_map_equals_comparing_every_pair(league):
     from core.tests.factories import TeamFactory
-    from soccer.conflicts import ConflictRules, affiliation_kinds, conflict_map
+    from soccer.referees.conflicts import ConflictRules, affiliation_kinds, conflict_map
     from soccer.tests.factories import RefereeFactory
 
     tournament = league.tournament

@@ -38,7 +38,7 @@ def set_final_ranking_published(league, published: bool) -> bool:
 
     Publishing takes a snapshot of the place overrides, which is what the public sees; publishing
     again while published takes a new one (the "publish the changes" button)."""
-    from soccer import place_overrides
+    from soccer.results import place_overrides
 
     if not published:
         if not final_ranking_published(league):

@@ -14,8 +14,8 @@ from dataclasses import dataclass
 from django.db.models import Q
 from django.utils import timezone
 
-from soccer import warnings as registry
 from soccer.models import Match
+from soccer.schedule import warnings as registry
 
 
 class FillNeedsConfirmation(Exception):
@@ -41,7 +41,7 @@ class FillProblem:
 
 def fill_problems(stage, proposal, now=None) -> list[FillProblem]:
     """The problems of the teams the proposal puts into planned rows that already have a time."""
-    from soccer.scheduling import effective_match_duration, rest_gap, short_notice_gap
+    from soccer.schedule.autoplace import effective_match_duration, rest_gap, short_notice_gap
 
     fills = {m.fills: m for m in proposal.matches if m.fills is not None and not m.is_bye}
     if not fills:

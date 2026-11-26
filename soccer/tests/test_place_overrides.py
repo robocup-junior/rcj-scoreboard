@@ -6,8 +6,8 @@ from django.urls import reverse
 
 from core.models import PlaceOverride, QualifyOverride, TournamentMembership
 from core.tests.factories import StageFactory, TeamFactory, UserFactory
-from soccer import place_overrides
-from soccer.ranking import FinalRanking, PlaceRow
+from soccer.results import place_overrides
+from soccer.results.stage_ranking import FinalRanking, PlaceRow
 from soccer.tests.test_overall_results import _finished_stage, _items, _urls
 
 pytestmark = pytest.mark.django_db
@@ -68,7 +68,7 @@ def test_set_shows_the_mark_the_computed_place_and_reorders(
     assert html.index("Bravo") < html.index("Alpha")
     assert "Reset to computed" in html
     # Points stay computed from the results.
-    from soccer import standings
+    from soccer.results import standings
 
     assert [r.team.name for r in standings.compute(stage)] == ["Alpha", "Bravo"]
     # An earlier (non-final) table is live standings: the public sees the mark at once, not the reason.
@@ -266,7 +266,7 @@ def test_only_schedule_editors_may_override_qualification(client, cut_stage):
 def test_award_gameplay_override_set_show_audit_reset_and_total(
     client, public_tournament, league, host
 ):
-    from soccer import award_ranking as ar
+    from soccer.results import award_ranking as ar
 
     stage = _finished_stage(public_tournament, league)
     client.force_login(host)

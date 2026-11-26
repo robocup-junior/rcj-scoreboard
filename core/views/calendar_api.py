@@ -4,11 +4,11 @@ Every write goes through the services the forms use, which take the tournament l
 tournament answers 423 from the dispatch check, and again from the locked row), with the audit
 log and the per-kind confirmations:
 
-* ``calendar/move/`` moves one match: ``soccer.calendar_moves`` evaluates it with the schedule
+* ``calendar/move/`` moves one match: ``soccer.calendar.moves`` evaluates it with the schedule
   checks and ``change_schedule`` writes it;
 * ``calendar/swap/`` swaps two matches' slots in one ``swap_match_slots`` call (always asks);
 * ``calendar/unplace/`` takes a match off the calendar (``calendar_moves.unplace_match``);
-* ``calendar/shift/`` moves the selected matches of one stage together (``soccer.ripple``);
+* ``calendar/shift/`` moves the selected matches of one stage together (``soccer.schedule.ripple``);
 * ``calendar/event-move/`` moves an event through ``save_team_event``.
 
 Nothing is refused for a soft or hard clash (amber / red): the answer is ``409`` with
@@ -48,10 +48,11 @@ from core.team_events.service import (
     summarise,
     unschedulable_leagues,
 )
-from soccer import calendar_moves, publishing
-from soccer import warnings as registry
+from soccer.calendar import moves as calendar_moves
 from soccer.models import Match
-from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, change_schedule
+from soccer.publish import matches as publishing
+from soccer.schedule import warnings as registry
+from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
 
 PUBLISH_LABELS = {
     publishing.PUBLISH: "Published",
@@ -617,7 +618,7 @@ class CalendarEventMoveView(_Api):
 
 class CalendarShiftView(_Api):
     """Move the selected matches of one stage together by a delta: the drag of a selection
-    (``schedule.edit`` in the league). The ripple service (``soccer.ripple``) says what the shift
+    (``schedule.edit`` in the league). The ripple service (``soccer.schedule.ripple``) says what the shift
     collides with: ``preview`` answers per match for the drag, the first real call asks (the
     pop-up on top of the calendar), the confirmed one writes through ``change_schedule`` with the
     problems the user saw accepted. A red level (a team in two places, a played match) needs the
@@ -626,7 +627,7 @@ class CalendarShiftView(_Api):
     required_caps = Cap.SCHEDULE_EDIT
 
     def post(self, request, *args, **kwargs):
-        from soccer import ripple
+        from soccer.schedule import ripple
 
         body = self.body()
         minutes = body.get("minutes")
@@ -935,7 +936,7 @@ class CalendarMoveColumnView(_Api):
     def post(self, request, *args, **kwargs):
         from core.views.calendar import may_write_field
         from core.visibility import Visibility
-        from soccer.table_swap import TableSwapError, remaining_matches, run_move, run_swap
+        from soccer.schedule.table_swap import TableSwapError, remaining_matches, run_move, run_swap
 
         body = self.body()
         target = self.tournament.fields.filter(pk=_int(body.get("target"))).first()

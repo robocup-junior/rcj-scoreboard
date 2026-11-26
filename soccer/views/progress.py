@@ -7,11 +7,12 @@ from core.models import StageEntry
 from core.roles import Cap
 from core.setup.todo import TodoContext, league_todo, next_step
 from core.teams.reach import attach_reach
-from soccer import publishing, run_state
 from soccer.models import Match
-from soccer.published import published_view
-from soccer.scoring import result_text
-from soccer.stage_sections import sections
+from soccer.publish import matches as publishing
+from soccer.publish.snapshot import published_view
+from soccer.results.scoring import result_text
+from soccer.stages import run_state
+from soccer.stages.sections import sections
 from soccer.views import autoplace
 
 SCORE_SEPARATOR = "\N{EN DASH}"

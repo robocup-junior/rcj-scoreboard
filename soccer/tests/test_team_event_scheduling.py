@@ -9,15 +9,15 @@ from django.test.utils import CaptureQueriesContext
 
 from core.models import TeamEvent
 from core.tests.factories import TeamFactory, make_event_block
-from soccer import schedule_problems
 from soccer.models import Match
-from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, change_schedule
-from soccer.scheduling import (
+from soccer.schedule import problems as schedule_problems
+from soccer.schedule.autoplace import (
     UnplacedReason,
     _build_preload,
     autoplace_stage,
     predict_autoplace,
 )
+from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
 from soccer.tests.scheduling_helpers import (
     at,
     eligible_referee,

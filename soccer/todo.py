@@ -23,7 +23,6 @@ from core.setup.todo import (
 )
 from core.stage_summary import FixtureSummary, fixture_summaries
 from inspection.models import LeagueInspection
-from soccer.conflict_alerts import open_conflicts
 from soccer.models import (
     KNOCKOUT_SINGLE_ROUND,
     STAGE_TYPE_SWISS,
@@ -31,10 +30,11 @@ from soccer.models import (
     RefereeAvailability,
     ScheduleTemplate,
 )
-from soccer.schedule_problems import team_overlaps
+from soccer.publish.todo import publish_changes_item
+from soccer.referees.conflict_alerts import open_conflicts
+from soccer.schedule.problems import team_overlaps
 from soccer.services.advance import advance_state
-from soccer.todo_publish import publish_changes_item
-from soccer.withdrawals import open_matches_of
+from soccer.stages.withdrawals import open_matches_of
 
 
 @dataclass
@@ -80,7 +80,7 @@ def next_rounds_to_publish(stages_by_league) -> dict[int, NextRound]:
     internal match a host could publish and is not completely played yet. Whether times,
     tables or opponents are known does not matter: the host decides (D-W-34)."""
     from soccer.models import Match
-    from soccer.stage_sections import sections
+    from soccer.stages.sections import sections
 
     stages = [s for group in stages_by_league.values() for s in group]
     if not stages:
@@ -143,8 +143,8 @@ def load(ctx: TodoContext) -> SoccerData:
         .values_list("referees_per_match", flat=True)
         .first()
     )
-    from soccer.overall_results import final_ranking_published
-    from soccer.place_overrides import leagues_with_unpublished_change
+    from soccer.results.overall import final_ranking_published
+    from soccer.results.place_overrides import leagues_with_unpublished_change
 
     soccer_stages = {
         league.pk: [s for s in ctx.stages_by_league.get(league.pk, []) if s.league_app == "soccer"]
@@ -561,7 +561,7 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
             done=summary is None or not unpublished,
             ready=summary is not None,
         )
-        # Published matches that were changed since (P-P2): soccer/todo_publish.py.
+        # Published matches that were changed since (P-P2): soccer/publish/todo.py.
         publish_changes_item(add, ctx, league, stage, summary, kw=kw, due=early_due)
         outstanding = summary.outstanding_count if summary else 0
         add(
@@ -690,7 +690,7 @@ def _join_names(names) -> str:
 
 def _shared_places(stage) -> list[tuple[int, list[str]]]:
     """``[(place, [team names])]`` for each place several teams of a finished ranking hold."""
-    from soccer.ranking import stage_ranking
+    from soccer.results.stage_ranking import stage_ranking
 
     by_place: dict[int, list[str]] = {}
     for row in stage_ranking(stage):

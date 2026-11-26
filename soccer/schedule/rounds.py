@@ -11,9 +11,9 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from soccer.models import Match
-from soccer.published import published_view
-from soccer.scheduling import effective_match_duration
-from soccer.stage_sections import sections
+from soccer.publish.snapshot import published_view
+from soccer.schedule.autoplace import effective_match_duration
+from soccer.stages.sections import sections
 
 
 @dataclass

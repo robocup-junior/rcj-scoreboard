@@ -230,7 +230,7 @@ class Tournament(models.Model):
     default_roles_for_self_added = models.BooleanField(default=True)
     # The soccer award ranking's own settings (#402): ``top_points`` (30, 27, 25 for the first
     # places), ``base`` (a later place scores ``base - place``) and the hand overrides. Empty means
-    # the published RCJ defaults (``soccer.award_ranking.scoring_for``).
+    # the published RCJ defaults (``soccer.results.award_ranking.scoring_for``).
     award_scoring = models.JSONField(default=dict, blank=True)
     is_archived = models.BooleanField(default=False)
     archived_at = models.DateTimeField(null=True, blank=True)

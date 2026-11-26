@@ -29,13 +29,13 @@ from core.teams.contacts import (
 )
 from core.teams.csv_import import COLUMNS, parse_teams_csv
 from core.web.crud import FormPageMixin
-from soccer.assignments import (
+from soccer.referees.assignments import (
     ImportNeedsConfirmation,
     affiliation_conflicts_if,
     conflicted_assignments,
     settle_affiliation_conflicts,
 )
-from soccer.conflict_alerts import notify_new_conflicts
+from soccer.referees.conflict_alerts import notify_new_conflicts
 
 logger = logging.getLogger(__name__)
 

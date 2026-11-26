@@ -445,7 +445,7 @@ def _single_round_plan(*, t, bracket_size):
     """One round and nothing else: seed 1 v N, 2 v N-1 ...; never a final or a third place.
 
     Labels ``SF1..2`` (4), ``QF1..4`` (8), ``R16:1..8`` (16). The winners and losers are ranked
-    by ``soccer.ranking`` (winners above losers, each half in the earlier stage's order).
+    by ``soccer.results.stage_ranking`` (winners above losers, each half in the earlier stage's order).
     """
     if bracket_size not in SINGLE_ROUND_SIZES:
         raise ValueError(f"bracket_size must be one of {SINGLE_ROUND_SIZES} (got {bracket_size}).")

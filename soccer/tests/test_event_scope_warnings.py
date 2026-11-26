@@ -13,9 +13,9 @@ from core.team_events.service import (
     save_team_event,
 )
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, make_event_block
-from soccer import schedule_problems
 from soccer.models import Match
-from soccer.scheduling import autoplace_stage
+from soccer.schedule import problems as schedule_problems
+from soccer.schedule.autoplace import autoplace_stage
 from soccer.tests.factories import MatchFactory
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, slot_25
 

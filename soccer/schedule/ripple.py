@@ -19,10 +19,11 @@ from dataclasses import dataclass, field
 
 from django.core import signing
 
-from soccer import schedule_problems as kinds
-from soccer import warnings as registry
 from soccer.models import Match
-from soccer.schedule_changes import (
+from soccer.schedule import problems as kinds
+from soccer.schedule import warnings as registry
+from soccer.schedule.autoplace import _build_preload, effective_match_duration, rest_gap
+from soccer.schedule.changes import (
     ScheduleChange,
     ScheduleChangeError,
     _block_label,
@@ -36,7 +37,6 @@ from soccer.schedule_changes import (
     soft_blocked_overlaps,
     team_event_overlaps,
 )
-from soccer.scheduling import _build_preload, effective_match_duration, rest_gap
 
 TOKEN_SALT = "soccer.ripple"
 TOKEN_MAX_AGE = 60 * 60

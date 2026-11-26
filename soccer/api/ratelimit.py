@@ -7,9 +7,8 @@ legitimate aggregate so a whole field behind one address is not throttled.
 """
 
 from core.ratelimit import client_ip
+from soccer.api.auth import bearer_credentials
 from soccer.models import MatchCapabilityToken
-
-from .auth import bearer_credentials
 
 ADDRESS_RATE = "6000/h"
 

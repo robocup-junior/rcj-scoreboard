@@ -851,7 +851,7 @@ class TeamEventPublishView(_EventAccessMixin, View):
         try:
             from core.publish import notice as publish_notice
             from core.team_events.service import publish_events
-            from soccer import publishing
+            from soccer.publish import matches as publishing
 
             with transaction.atomic():
                 lock_tournament(self.tournament.pk)

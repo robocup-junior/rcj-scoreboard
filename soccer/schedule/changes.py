@@ -15,12 +15,11 @@ from core.activity.audit import created_changes, log_bulk, log_change
 from core.archive import TournamentArchived
 from core.calendar.hours import tournament_days
 from core.models import Field
-from soccer import warnings as registry
 from soccer.fixtures.common import actor_context
-from soccer.grid import is_five_minute_mark
 from soccer.models import Match, MatchReferee, Referee
 from soccer.models.referee import conflict_of_interest_label
-from soccer.scheduling import (
+from soccer.schedule import warnings as registry
+from soccer.schedule.autoplace import (
     _RESULT_ORDERED_STAGE_TYPES,
     PlannedPlacement,
     Unplaced,
@@ -43,7 +42,8 @@ from soccer.scheduling import (
     rest_gap,
     short_notice_gap,
 )
-from soccer.warnings import (
+from soccer.schedule.grid import is_five_minute_mark
+from soccer.schedule.warnings import (
     BEFORE_FEEDERS,
     BLOCKED_PERIOD,
     FIELD_OVERLAP,
@@ -360,7 +360,7 @@ def slot_changes(placement) -> bool:
 
 def soft_blocked_overlaps(placement, state) -> list:
     """The soft blocks ("avoid this time" entries) that overlap the proposed slot."""
-    from soccer.scheduling import soft_overlaps
+    from soccer.schedule.autoplace import soft_overlaps
 
     return soft_overlaps(placement.match, placement.start, state)
 
@@ -439,7 +439,7 @@ def team_event_overlaps(placement, state, tz, *, teams_and_table=True, referees=
                     f"{e_end.astimezone(tz):%H:%M})"
                 )
         # A band across the table (P-C4): a lunch window of the match's league. A warning.
-        from soccer.scheduling import lunch_overlaps
+        from soccer.schedule.autoplace import lunch_overlaps
 
         found += [
             f"Lunch ({s.astimezone(tz):%H:%M}-{e.astimezone(tz):%H:%M})"
@@ -533,7 +533,7 @@ def off_grid_label(placement, state) -> str | None:
 
 def _feeder_warnings(placements, state) -> dict[int, set[str]]:
     """Check feeder order after every proposed move, without changing the audit before-values."""
-    from soccer.schedule_problems import _before_feeders
+    from soccer.schedule.problems import _before_feeders
 
     moved = {p.match.pk for p in placements if slot_changes(p)}
     projected = list(state.fixed_matches)
@@ -1007,7 +1007,7 @@ def swap_match_slots(
     against the other's old slot as free), both get an audit entry, and a stale version on either
     refuses the whole swap. Referees stay with their matches, as in any reschedule. Nothing is
     published: the working values change, the published snapshots do not
-    (``soccer.published``).
+    (``soccer.publish.snapshot``).
 
     Both matches need a start and a field. ``persist=False`` only checks. Returns the placements.
     ``accepted_problems`` (``{(match pk, kind)}``) lets a host accept the hard clashes the

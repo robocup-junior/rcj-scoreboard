@@ -5,7 +5,7 @@ from django.db import IntegrityError, transaction
 
 from core.volunteers.default_roles import HOST_ADDED, grant_default_roles
 from soccer.models import Referee
-from soccer.past_events import fill_if_blank
+from soccer.referees.past_events import fill_if_blank
 
 
 def link_referees(user, request=None) -> int:

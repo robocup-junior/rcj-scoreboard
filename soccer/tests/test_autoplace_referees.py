@@ -18,9 +18,9 @@ from core.tests.factories import (
     TeamFactory,
     TournamentFactory,
 )
-from soccer import scheduling
 from soccer.models import LeagueScheduleOverrides, MatchReferee
-from soccer.scheduling import effective_match_duration
+from soccer.schedule import autoplace as scheduling
+from soccer.schedule.autoplace import effective_match_duration
 from soccer.tests.factories import (
     FieldAvailabilityFactory,
     RefereeAvailabilityFactory,

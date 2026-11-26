@@ -343,7 +343,7 @@ def _shift_problem(referee, match, tz) -> str:
     start, end = match["start"], match["start"] + match["dur"]
     if any(s <= start and end <= e for s, e in day_windows(rows, day, tz)):
         return ""
-    from soccer import warnings
+    from soccer.schedule import warnings
 
     return warnings.sentence(warnings.REFEREE_OVERLAP, referee=rname(referee))
 

@@ -5,8 +5,8 @@ from django.urls import reverse
 
 from core.setup import wizard
 from core.tests.factories import LeagueFactory, TeamFactory
-from soccer import stage_series as series
 from soccer.models import Match
+from soccer.stages import series
 
 pytestmark = pytest.mark.django_db
 

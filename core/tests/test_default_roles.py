@@ -22,7 +22,7 @@ from core.volunteers.default_roles import (
     default_role_keys_for,
     grant_default_roles,
 )
-from soccer.referee_link import link_referees
+from soccer.referees.account_link import link_referees
 from soccer.tests.factories import RefereeFactory
 from tests.audit_guard import unlogged_writes
 

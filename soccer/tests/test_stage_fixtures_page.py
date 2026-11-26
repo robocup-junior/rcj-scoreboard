@@ -9,8 +9,9 @@ import pytest
 from django.urls import reverse
 
 from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory
-from soccer import publishing, stage_fixtures_page
 from soccer.models import Match
+from soccer.publish import matches as publishing
+from soccer.stages import fixtures_page as stage_fixtures_page
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from soccer.tests.scheduling_helpers import at, open_field, slot_25
 from tests.audit_guard import unlogged_writes

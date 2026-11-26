@@ -14,17 +14,18 @@ from core.activity.audit import audit_context, created_changes, log_bulk
 from core.archive import TournamentArchived, lock_tournament
 from core.models import Stage, StageEntry, Team
 from core.setup import wizard
-from soccer import ranking, standings
 from soccer.fixtures.common import actor_context
 from soccer.fixtures.single_elim import is_planned_row
 from soccer.fixtures.swiss import discard_unpaired_rounds
-from soccer.intake import capacity, cut_place, places, take
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
     Match,
     SoccerStageConfig,
 )
+from soccer.results import stage_ranking as ranking
+from soccer.results import standings
+from soccer.stages.intake import capacity, cut_place, places, take
 
 logger = logging.getLogger(__name__)
 
@@ -234,7 +235,7 @@ def candidate_rows(stage_type: str, source: Stage, rows: list[standings.Row]):
 
 
 def capacity_for(stage_type: str, se_bracket_size, config, candidates: list) -> int:
-    """How many teams a stage takes from its source (``soccer.intake.capacity``)."""
+    """How many teams a stage takes from its source (``soccer.stages.intake.capacity``)."""
     return capacity(stage_type, se_bracket_size, config, candidates)
 
 
@@ -332,7 +333,7 @@ def selection_plan(target: Stage, source: Stage | None = None) -> SelectionPlan:
         top = rows[first - 1 :]  # no last place: every team that still plays qualifies
     # An organizer's qualified / not qualified mark on the computed cut is followed here; Advance
     # still lets the host tick anyone.
-    from soccer.place_overrides import qualify_forced
+    from soccer.results.place_overrides import qualify_forced
 
     forced = qualify_forced(source)
     if forced:
@@ -638,7 +639,7 @@ def _replace_target_entries(target, top_rows):
             f"Refusing to seed: source contains team(s) from a different "
             f"league than target ({names}). Inspect source StageEntry rows."
         )
-    from soccer.stage_series import snake_groups
+    from soccer.stages.series import snake_groups
 
     info = wizard.series_meta(target.league.tournament).get(str(target.pk), {})
     teams = [row.team for row in top_rows]

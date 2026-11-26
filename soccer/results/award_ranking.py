@@ -19,7 +19,7 @@ from documents.models import Document
 from documents.ranking import documents_part, settings_of
 from documents.scoring import compute_document_scores, counting_documents
 from soccer.models import SOCCER_LEAGUE_APP, AwardScore
-from soccer.ranking import stage_ranking
+from soccer.results.stage_ranking import stage_ranking
 
 #: Table 1 of the published rubric: 30, 27 and 25 points for the first three places, then
 #: ``28 - place``. Editable per tournament (``Tournament.award_scoring``).
@@ -91,7 +91,7 @@ def gameplay_places(league: League) -> dict[int, int]:
     """``{team_id: place}`` of the league's gameplay, from its last stage.
 
     The one seam to the league's final ranking (#373, shared places from #432): the final
-    ranking of the last finished stage (``soccer.ranking.stage_ranking``). Teams without a
+    ranking of the last finished stage (``soccer.results.stage_ranking.stage_ranking``). Teams without a
     place (nothing finished yet) are left out and score no gameplay points."""
     # Completion is derived from the results (no stored status): every round generated and
     # every non-bye match closed (``core.stage_summary``).

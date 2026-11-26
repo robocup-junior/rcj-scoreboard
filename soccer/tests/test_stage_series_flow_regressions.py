@@ -5,9 +5,9 @@ import pytest
 from core.models import StageEntry
 from core.setup import wizard
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
-from soccer import stage_series as series
 from soccer.fixtures import generate_fixtures
 from soccer.services import advance, auto_seed, stage_source
+from soccer.stages import series
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
 
 pytestmark = pytest.mark.django_db

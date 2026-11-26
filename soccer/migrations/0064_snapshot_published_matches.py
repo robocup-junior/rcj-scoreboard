@@ -6,7 +6,7 @@ changes to a default no longer move existing matches (decision P-2, 2026-11-04).
 
 Then every match that is published now gets a snapshot of its current values, so nothing reads as
 "changed" after the migration. The snapshot is written inline (a migration must not depend on
-app code that may change): keep it in step with ``soccer.published.snapshot_of`` as it is
+app code that may change): keep it in step with ``soccer.publish.snapshot.snapshot_of`` as it is
 here. Forward-only; the reverse is a no-op (the column is dropped by 0063's reverse).
 """
 

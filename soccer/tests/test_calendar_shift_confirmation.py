@@ -3,7 +3,7 @@
 import pytest
 from django.core import signing
 
-from soccer import ripple
+from soccer.schedule import ripple
 from soccer.tests.scheduling_helpers import at, open_field, scheduled_match
 from soccer.tests.test_calendar_moves import api, post, shift_body
 from soccer.tests.test_calendar_moves import w as w

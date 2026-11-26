@@ -334,7 +334,7 @@ def test_a_kept_shift_shows_the_existing_availability_warning(host_client, tourn
     )
     assert shift()["problem"] == ""
     assert paint(host_client, tournament, [refs["anna"]], keep="1").status_code == 200
-    from soccer import warnings
+    from soccer.schedule import warnings
 
     assert shift()["problem"] == warnings.sentence(warnings.REFEREE_OVERLAP, referee="Anna Berg")
     assert "cannot take this match at this time" in shift()["problem"]

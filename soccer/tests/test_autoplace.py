@@ -18,12 +18,12 @@ from core.tests.factories import (
     TournamentFactory,
     UserFactory,
 )
-from soccer import scheduling
-from soccer.assignments import assign_referee
 from soccer.fixtures.single_elim import plan_single_elim
 from soccer.models import Match, MatchReferee, ScheduleTemplate, SoccerStageConfig
-from soccer.schedule_changes import ScheduleChangeError, resolve_match
-from soccer.scheduling import UnplacedReason
+from soccer.referees.assignments import assign_referee
+from soccer.schedule import autoplace as scheduling
+from soccer.schedule.autoplace import UnplacedReason
+from soccer.schedule.changes import ScheduleChangeError, resolve_match
 from soccer.tests.factories import MatchRefereeFactory
 from soccer.tests.scheduling_helpers import (
     MIN25,
@@ -1094,7 +1094,7 @@ def test_a_lunch_window_keeps_a_free_slot_for_the_team_and_the_referee(tournamen
         for m in Match.objects.filter(pk__in=[m.pk for m in matches])
     )
     window = (at(tournament, 10), at(tournament, 11))
-    from soccer.breaks import has_lunch
+    from soccer.schedule.breaks import has_lunch
 
     assert has_lunch(spans, window, MIN25)
     assert ref  # the referee works the same matches and keeps the same gap

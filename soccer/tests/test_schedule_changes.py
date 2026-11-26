@@ -16,19 +16,23 @@ from core.tests.factories import (
     StageFactory,
     TournamentFactory,
 )
-from soccer import warnings as registry
-from soccer.assignments import assign_referee
 from soccer.fixtures.single_elim import plan_single_elim
 from soccer.models import LeagueScheduleOverrides, Match, MatchReferee, SoccerStageConfig
-from soccer.schedule_changes import (
+from soccer.referees.assignments import assign_referee
+from soccer.schedule import warnings as registry
+from soccer.schedule.autoplace import (
+    autoplace_stage,
+    effective_match_duration,
+    effective_match_timing,
+)
+from soccer.schedule.changes import (
     ScheduleChange,
     ScheduleChangeError,
     change_schedule,
     resolve_match,
 )
-from soccer.schedule_forms import MatchScheduleForm
-from soccer.schedule_problems import TEAM_REST
-from soccer.scheduling import autoplace_stage, effective_match_duration, effective_match_timing
+from soccer.schedule.forms import MatchScheduleForm
+from soccer.schedule.problems import TEAM_REST
 from soccer.tests.factories import MatchRefereeFactory, RefereeTeamConflictFactory
 from soccer.tests.scheduling_helpers import (
     at,
@@ -503,7 +507,7 @@ def test_resolve_short_notice_shows_its_proposal_and_confirms_only_displayed_kin
     template.referees_per_match = 2 if with_assignments else 0
     template.save()
     monkeypatch.setattr(
-        "soccer.schedule_changes.timezone",
+        "soccer.schedule.changes.timezone",
         SimpleNamespace(now=lambda: at(tournament, 8, 50), is_naive=timezone.is_naive),
     )
     payload = {"action": "resolve", "version": match.version}
@@ -703,7 +707,7 @@ def test_manual_warning_retry_keeps_current_confirmation_level(
         )
     clock = SimpleNamespace(value=at(tournament, 8, 29))
     monkeypatch.setattr(
-        "soccer.schedule_changes.timezone",
+        "soccer.schedule.changes.timezone",
         SimpleNamespace(now=lambda: clock.value, is_naive=timezone.is_naive),
     )
     payload = data(final, field, hour=9)
@@ -985,7 +989,7 @@ def test_field_deleted_after_the_form_is_refused_under_the_lock(stage, host):
 
 def test_q3_field_restricted_to_other_leagues_asks_for_a_red_confirmation(stage, host):
     from core.tests.factories import LeagueFactory
-    from soccer import warnings as registry
+    from soccer.schedule import warnings as registry
 
     match = pending_match(stage)
     field = FieldFactory(tournament=stage.league.tournament)

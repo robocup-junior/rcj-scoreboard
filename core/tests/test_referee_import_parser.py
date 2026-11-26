@@ -688,7 +688,7 @@ def assigned_without_checks(tournament, league, stage):
     """Mia is assigned to IR#1:5 by the Assign button, which skips the availability and
     eligibility checks: she has no windows and no leagues, so the assignment is already
     "invalid" before any import."""
-    from soccer.assignments import assign_referee
+    from soccer.referees.assignments import assign_referee
 
     ref = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
     start = datetime.datetime.combine(

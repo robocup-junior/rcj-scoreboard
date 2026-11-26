@@ -5,11 +5,11 @@ import logging
 from django.db import transaction
 from django.db.models import Q
 
-from soccer.assignments import unassign_conflicted_referees
 from soccer.fixtures.common import actor_context
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.fixtures.single_elim import RUNNERUP_PREFIX, WINNER_PREFIX
 from soccer.models import Match
+from soccer.referees.assignments import unassign_conflicted_referees
 
 logger = logging.getLogger(__name__)
 

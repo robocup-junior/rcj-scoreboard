@@ -3,7 +3,7 @@
 Committee and host only (``league.configure``). Overall is the award total in points (gameplay
 Table 1 points + documents + the hand-entered interview, sportsmanship and community scores, which
 are entered here); Matches is the gameplay place and its Table 1 points, with the Table 1 settings;
-Documents is the shared tab (``documents.ranking_page``). One ranking: ``soccer.award_ranking``.
+Documents is the shared tab (``documents.ranking_page``). One ranking: ``soccer.results.award_ranking``.
 """
 
 from contextlib import nullcontext
@@ -21,8 +21,8 @@ from core.roles import Sport
 from documents.conflicts import conflict_reasons
 from documents.ranking import POINTS_LIMIT, parse_amount, settings_of
 from documents.ranking_page import DocumentsTabMixin, RankingPageMixin
-from soccer.award_ranking import DEFAULT_MAXIMA, award_ranking, maxima_for, scoring_for
 from soccer.models import AwardScore
+from soccer.results.award_ranking import DEFAULT_MAXIMA, award_ranking, maxima_for, scoring_for
 
 TABS = (
     ("overall", "Overall", "soccer:ranking_overall"),

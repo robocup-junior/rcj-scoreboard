@@ -9,8 +9,8 @@ from django.urls import reverse
 from core.calendar import availability
 from core.calendar.hours import TournamentHours, effective_windows, league_window
 from core.tests.factories import FieldFactory, LeagueFactory
-from soccer import scheduling
 from soccer.models import FieldAvailability, FieldHoursDay
+from soccer.schedule import autoplace as scheduling
 from soccer.tests.factories import FieldAvailabilityFactory, FieldHoursDayFactory
 from soccer.tests.scheduling_helpers import at, pending_match, slot_25
 

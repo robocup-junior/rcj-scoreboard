@@ -28,9 +28,9 @@ from core.tests.factories import (
     UserFactory,
     make_event_block,
 )
-from soccer import ical as soccer_ical
-from soccer import publishing
+from soccer.calendar import ical as soccer_ical
 from soccer.models import ScheduleTemplate
+from soccer.publish import matches as publishing
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory, report_match
 from soccer.views.display import upcoming_matches
 from tests.helpers import make_caller

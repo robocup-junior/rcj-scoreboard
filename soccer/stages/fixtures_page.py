@@ -22,11 +22,11 @@ from django.urls import reverse
 from core.models import Stage, StageEntry
 from core.roles import Cap
 from core.web.actions import stage_url
-from soccer import schedule_problems
 from soccer.fixtures.edits import moved_seats
 from soccer.models import Match
-from soccer.published import CHANGED
-from soccer.stage_sections import sections as _sections
+from soccer.publish.snapshot import CHANGED
+from soccer.schedule import problems as schedule_problems
+from soccer.stages.sections import sections as _sections
 
 
 def _internal_matches(stage: Stage, matches: list[Match]) -> list[str]:

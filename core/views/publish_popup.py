@@ -15,7 +15,7 @@ from core.publish import bar as publish_bar
 from core.roles import Cap
 from core.views.calendar_api import _Api, _json
 from soccer.models import Match
-from soccer.published import CHANGED, FIELD_LABELS, changed_fields, snapshot_of
+from soccer.publish.snapshot import CHANGED, FIELD_LABELS, changed_fields, snapshot_of
 
 
 def _what(match, tz) -> str:

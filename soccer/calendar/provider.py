@@ -19,17 +19,11 @@ from django.urls import reverse
 from core.calendar.rows import CalendarContext, CalItem, Lane, register
 from core.numbering import natural_name_key
 from core.roles import Cap
-from soccer import schedule_problems
-from soccer import warnings as registry
 from soccer.models import Match
-from soccer.published import only_what_the_caller_may_see
-from soccer.schedule_changes import (
-    TEST_TABLE_WARNING,
-    blocked_overlaps,
-    placement_conflicts,
-    rest_shortfalls,
-)
-from soccer.scheduling import (
+from soccer.publish.snapshot import only_what_the_caller_may_see
+from soccer.schedule import problems as schedule_problems
+from soccer.schedule import warnings as registry
+from soccer.schedule.autoplace import (
     RUNNERUP_PREFIX,
     WINNER_PREFIX,
     PlannedPlacement,
@@ -37,6 +31,12 @@ from soccer.scheduling import (
     _day_blocks,
     _grid_for,
     effective_match_duration,
+)
+from soccer.schedule.changes import (
+    TEST_TABLE_WARNING,
+    blocked_overlaps,
+    placement_conflicts,
+    rest_shortfalls,
 )
 
 NO_TABLE = "field:none"
