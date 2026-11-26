@@ -6,7 +6,8 @@ from django.db import transaction
 from django.utils import timezone
 
 from core.audit import audit_context
-from core.models import League, StaffGrant, Tournament, User
+from core.models import League, Tournament, User
+from core.people import grant_permission
 from core.roles import interviewer_role
 from interviews.assign import apply_proposal, build_proposal
 from interviews.models import Interview, InterviewQuestion, InterviewScore, InterviewTemplate
@@ -77,9 +78,7 @@ class Command(BaseCommand):
                 user = User(email=email, first_name=first, last_name=f"Demo {sport.title()}")
                 user.set_unusable_password()
                 user.save()
-            StaffGrant.objects.get_or_create(
-                user=user, tournament=tournament, role=interviewer_role(sport)
-            )
+            grant_permission(user, tournament, interviewer_role(sport))
 
     @staticmethod
     def _scores(interview) -> int:

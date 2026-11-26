@@ -204,3 +204,19 @@ Rulings made while the user was away (open to review):
 - **Re-scheduling** deletes the interview's earlier *unpublished* draft items (`Interview.calendar_items`)
   and replaces them; published items are kept, and their teams are left out of the new plan
   ("already has a published interview item").
+- **Interviewer on the people model (after merging main's #559).** `soccer.interviewer` and
+  `rescue.interviewer` are plain sport permission roles of `core.roles.ROLES`, held through a
+  tournament `Role` whose `permission` is the key (`core.people.held_permissions`), like the
+  inspector. Unlike document reviewers they have no per-person rows, so `set_status` and
+  role assignment need no sync hook, and `core/scopes.py` needs no special case: the role links
+  the person to the tournament and is labelled with the role's own display label.
+  `core/migrations/0085_interviewer_roles` gives existing tournaments the two roles (as default
+  roles, like the other non-committee ones); new tournaments get them from `ROLES`.
+- **Taking the role away keeps the history.** Removing the role (or declining the person) keeps
+  their assignments and scores; access ends with the `Cap.INTERVIEW_SCORE` check, the Interviewers
+  tab tags the assignment "no Interviewer role", and Assign and the candidate list offer only
+  current holders.
+- **No review-offer equivalent.** Volunteers' wishes (`review_offers`) have no interview
+  counterpart; interviewers are given the role by an organizer.
+- **Migration.** `interviews/0001_initial` depends on `core/0084_builtin_roles_for_existing_tournaments`
+  and applies on a fresh database.

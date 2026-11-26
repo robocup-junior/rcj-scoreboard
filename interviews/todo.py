@@ -11,7 +11,8 @@ from dataclasses import dataclass
 from django.db.models import Exists, OuterRef
 from django.urls import reverse
 
-from core.models import League, StaffGrant, Team
+from core.models import League, Team
+from core.people import held_permissions
 from core.roles import Cap, interviewer_role
 from core.todo import PHASE_SETUP, TodoContext, TodoItem
 from interviews.models import Interview, InterviewAssignment, InterviewBlock
@@ -38,10 +39,10 @@ def load(ctx: TodoContext) -> dict[int, list[LeagueInterview]]:
     if not interviews:
         return {}
     holders: dict[str, set[int]] = {}
-    for role, user_id in StaffGrant.objects.filter(
-        tournament=ctx.tournament,
-        role__in=[interviewer_role(sport) for sport in League.Type.values],
-    ).values_list("role", "user_id"):
+    for role, user_id in held_permissions(
+        person__tournament=ctx.tournament,
+        role__permission__in=[interviewer_role(sport) for sport in League.Type.values],
+    ).values_list("role__permission", "person__user_id"):
         holders.setdefault(role.split(".")[0], set()).add(user_id)
     team_leagues = dict(
         Team.objects.filter(league_id__in=league_ids).values_list("pk", "league_id")
@@ -95,7 +96,7 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
                 key=f"interviews:{league.league_type}:no_interviewers",
                 league=None,
                 title=f"No interviewers for {league.get_league_type_display().lower()}",
-                hint="Give someone the Interviewer role under Volunteer Accounts.",
+                hint="Give someone the Interviewer role under People.",
                 url=reverse("interviews:hub", kwargs={"slug": slug}) + sport,
                 step="interview_interviewers",
                 **common,

@@ -6,10 +6,11 @@ import json
 import pytest
 from django.urls import reverse
 
-from core.models import PendingToast, StaffGrant
+from core.models import PendingToast
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
 from interviews.models import InterviewAssignment, InterviewQuestion, InterviewScore
 from interviews.tests.factories import interviewer_user
+from tests.helpers import give_permission, permission_assignments
 
 pytestmark = pytest.mark.django_db
 
@@ -110,7 +111,7 @@ def test_a_declared_conflict_takes_the_team_off_the_list(interviewer_client, int
 
 def test_a_submitted_score_is_final(interviewer_client, interview, team, tournament):
     organizer = UserFactory()
-    StaffGrant.objects.create(user=organizer, tournament=tournament, role="soccer.committee")
+    give_permission(organizer, tournament, "soccer.committee")
     for title, points in (("Design", 1), ("Code", 1), ("Teamwork", 0)):
         _save(interviewer_client, interview, team, _q(title), points)
     _submit(interviewer_client, interview, team)
@@ -130,3 +131,15 @@ def test_archived_tournament_refuses_saves(interviewer_client, interview, team, 
 
     assert _save(interviewer_client, interview, team, _q("Design"), 3).status_code == 423
     assert not InterviewScore.objects.exists()
+
+
+def test_a_removed_role_closes_the_score_page_but_keeps_the_assignment(
+    interviewer_client, interviewer, interview, team, tournament
+):
+    assert interviewer_client.get(_url(interview, team)).status_code == 200
+
+    permission_assignments(tournament, interviewer).delete()
+
+    # With no role left they no longer see the tournament at all.
+    assert interviewer_client.get(_url(interview, team)).status_code == 404
+    assert InterviewAssignment.objects.filter(interview=interview, interviewer=interviewer).exists()

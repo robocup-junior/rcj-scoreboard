@@ -12,7 +12,8 @@ from dataclasses import dataclass
 from django.db import transaction
 
 from core.audit import audit_context
-from core.models import StaffGrant, User
+from core.models import User
+from core.people import held_permissions
 from core.roles import interviewer_role
 from documents.auto_assign import Candidate, plan
 from documents.conflicts import conflict_reasons
@@ -38,9 +39,9 @@ def _interviewers(league, *, by_hand=False):
         roles.append(f"{league.league_type}.committee")
     return list(
         User.objects.filter(
-            pk__in=StaffGrant.objects.filter(
-                tournament_id=league.tournament_id, role__in=roles
-            ).values("user_id")
+            pk__in=held_permissions(
+                person__tournament_id=league.tournament_id, role__permission__in=roles
+            ).values("person__user_id")
         ).order_by("first_name", "last_name", "email")
     )
 
@@ -86,8 +87,10 @@ def build_proposal(interview) -> Proposal:
             and (team_pk in allowed_of[user_pk] or confirmed)
         ):
             existing[team_pk].add(user_pk)
+    # No offered amount: an interviewer may take every team of the league.
     candidates = [
-        Candidate(key=user.pk, name=user.get_full_name() or user.email, time=1) for user in eligible
+        Candidate(key=user.pk, name=user.get_full_name() or user.email, cap=len(teams))
+        for user in eligible
     ]
     by_team = {
         team.pk: {user.pk for user, allowed in eligible.items() if team.pk in allowed}

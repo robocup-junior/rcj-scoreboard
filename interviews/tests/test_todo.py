@@ -3,11 +3,11 @@
 import pytest
 from django.urls import reverse
 
-from core.models import StaffGrant
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
 from interviews.models import InterviewAssignment
 from interviews.rubric import sync_interview_rubric
 from interviews.tests.factories import RUBRIC, InterviewFactory, interviewer_user
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -24,7 +24,7 @@ def test_the_todo_asks_for_a_rubric_interviewers_and_assignments_until_done(
     league = LeagueFactory(tournament=tournament, abbrev="SO", league_type="soccer")
     teams = [TeamFactory(league=league) for _ in range(2)]
     interview = InterviewFactory(league=league, rubric=[], interviewers_per_team=1)
-    StaffGrant.objects.create(user=UserFactory(), tournament=tournament, role="soccer.committee")
+    give_permission(UserFactory(), tournament, "soccer.committee")
 
     body = _dashboard(host_client, tournament)
     assert "The SO interview has no rubric" in body

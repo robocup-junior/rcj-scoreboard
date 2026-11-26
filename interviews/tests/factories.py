@@ -34,11 +34,11 @@ class InterviewFactory(factory.django.DjangoModelFactory):
 
 def interviewer_user(tournament, sport="soccer"):
     """A new user holding ``sport``'s interviewer role in ``tournament``."""
-    from core.models import StaffGrant
     from core.tests.factories import UserFactory
+    from tests.helpers import give_permission
 
     user = UserFactory()
-    StaffGrant.objects.create(user=user, tournament=tournament, role=f"{sport}.interviewer")
+    give_permission(user, tournament, f"{sport}.interviewer")
     return user
 
 

@@ -179,13 +179,13 @@ def test_new_interview_creates_an_empty_one_next_to_the_first(
 def test_an_assigned_interviewer_who_lost_the_role_is_tagged(
     organizer_client, tournament, interview
 ):
-    from core.models import StaffGrant
+    from tests.helpers import permission_assignments
 
     team = TeamFactory(league=interview.league)
     kept, lapsed = interviewer_user(tournament), interviewer_user(tournament)
     for user in (kept, lapsed):
         InterviewAssignment.objects.create(interview=interview, team=team, interviewer=user)
-    StaffGrant.objects.filter(user=lapsed).delete()
+    permission_assignments(tournament, lapsed).delete()
 
     page = organizer_client.get(_url("assignments", tournament)).content.decode()
 

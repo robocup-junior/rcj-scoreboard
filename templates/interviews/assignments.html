@@ -15,7 +15,7 @@
   {% else %}
     {% card_pills %}<span class="muted">{{ i.interviewers_per_team }} interviewer{{ i.interviewers_per_team|pluralize }} per team</span>{% endcard_pills %}
     {% if not card.interviewers %}
-      <div class="alert alert-warning">No interviewers for {{ card.league.get_league_type_display }} yet. Give someone the Interviewer role under <a href="{% url 'tournament:staff_roles' slug=tournament.slug %}">Volunteer Accounts</a> first.</div>
+      <div class="alert alert-warning">No interviewers for {{ card.league.get_league_type_display }} yet. Give someone the Interviewer role under <a href="{% url 'tournament:people' slug=tournament.slug %}">People</a> first.</div>
     {% elif not tournament.is_archived %}
       <form method="post" class="d-flex flex-wrap gap-2 align-items-center mb-3">{% csrf_token %}
         <input type="hidden" name="action" value="assign">

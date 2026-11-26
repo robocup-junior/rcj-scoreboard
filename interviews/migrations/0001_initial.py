@@ -11,7 +11,7 @@ class Migration(migrations.Migration):
     initial = True
 
     dependencies = [
-        ('core', '0082_builtin_field_types'),
+        ('core', '0084_builtin_roles_for_existing_tournaments'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
