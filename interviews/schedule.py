@@ -27,6 +27,7 @@ from django.db import transaction
 
 from core import audience as audience_module
 from core.availability import intersect_windows
+from core.busy import holds
 from core.event_plan import _busy
 from core.event_planner import ALIGN_MINUTES, align_up
 from core.hours import TournamentHours
@@ -307,10 +308,14 @@ def _minus(spans: list[Span], taken: list[Span]) -> list[Span]:
 
 
 def _user_spans(tournament, user_ids) -> dict[int, list[Span]]:
-    """When each account is seated on, or reached by, a scheduled calendar item."""
+    """When each account is seated on, or reached by, a scheduled calendar item, and when it
+    referees a match or judges a run."""
     spans: dict[int, list[Span]] = defaultdict(list)
     if not user_ids:
         return spans
+    for hold in holds(tournament, user_ids=user_ids):
+        for user in hold.user_ids & user_ids:
+            spans[user].append((hold.start, hold.end))
     events = _blocking(tournament, None, None).prefetch_related(
         "teams", "leagues", "staff_referees", "staff_users"
     )

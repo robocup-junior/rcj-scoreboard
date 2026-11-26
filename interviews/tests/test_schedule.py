@@ -10,12 +10,12 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core import audience as audience_module
-from core.models import Field, TeamEvent, tournament_tz
+from core.models import Field, Person, TeamEvent, tournament_tz
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TeamFactory
 from interviews import schedule as sch
 from interviews.models import InterviewAssignment
 from interviews.tests.factories import InterviewFactory, interviewer_user
-from soccer.tests.factories import MatchFactory
+from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
 
 UTC = datetime.UTC
 
@@ -206,6 +206,29 @@ def test_slots_go_around_a_teams_match_with_its_buffers(world):
         "Team 4": "09:30",
     }
     assert not TeamEvent.objects.exists()  # a preview writes nothing
+
+
+@pytest.mark.django_db
+def test_an_interviewer_refereeing_a_match_is_not_seated_during_it(world):
+    w = world
+    tz = tournament_tz(w["tournament"])
+    person = Person.objects.get(tournament=w["tournament"], user=w["interviewers"][0])
+    referee = RefereeFactory(tournament=w["tournament"], person=person)
+    other = LeagueFactory(tournament=w["tournament"])
+    match = MatchFactory(
+        stage=StageFactory(league=other),
+        home_team=TeamFactory(league=other),
+        away_team=TeamFactory(league=other),
+        scheduled_start=datetime.datetime.combine(
+            w["tournament"].start_date, datetime.time(9), tzinfo=tz
+        ),
+        duration=minutes(30),
+    )
+    MatchRefereeFactory(match=match, referee=referee)
+
+    plan = run(w, save=False)
+
+    assert min(local(w, s.start) for s in plan.slots) == "09:30"
 
 
 @pytest.mark.django_db
