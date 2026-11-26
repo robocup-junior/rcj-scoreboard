@@ -3,7 +3,7 @@
 The map editor's PNG export (``static/js/rescue_map_editor.js``'s
 ``downloadPng()`` / ``static/js/rescue_maze_map_editor.js``'s
 ``downloadPng()``) only runs in a browser canvas. The stage-wide PDF
-scoresheet export (``rescue.views.RescueStageMapsPdfView``) needs the same
+scoresheet export (``rescue.views.maps.RescueStageMapsPdfView``) needs the same
 rendering server-side with no browser involved, so this module ports both
 canvas algorithms to Pillow, pixel-metric-for-pixel-metric (same cell
 sizes, colors, wall thickness) where practical.

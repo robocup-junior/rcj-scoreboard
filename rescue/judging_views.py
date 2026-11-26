@@ -22,7 +22,7 @@ from inspection.rules import block_message
 from rescue.inspection_gate import KIND
 from rescue.models import RescueRun
 from rescue.run_writes import LOCKED_JUDGE_RUN_STATUSES, JudgeRunLocked, lock_run_for_judging
-from rescue.views import _require_rescue_stage
+from rescue.views.guards import _require_rescue_stage
 
 
 def _map_count(value):
@@ -35,7 +35,7 @@ def _map_count(value):
 class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
     """Shared GET/POST plumbing of the Line, Maze and Simulation judge views.
 
-    Same permission/scoping as :class:`rescue.views.RescueRunEditView`
+    Same permission/scoping as :class:`rescue.views.runs.RescueRunEditView`
     (``Cap.RESULTS_ENTER`` + ``StageScopedMixin``, run looked up
     scoped to the resolved stage) plus the ``LOCKED_JUDGE_RUN_STATUSES``
     guard of :mod:`rescue.run_writes`, checked under a row lock on POST.

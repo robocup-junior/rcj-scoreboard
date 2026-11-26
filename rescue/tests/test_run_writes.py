@@ -15,11 +15,11 @@ from django.urls import reverse
 from core.models import TournamentMembership
 from core.tests.factories import StageFactory, TournamentFactory
 from rescue import run_writes
-from rescue import views as rescue_views
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_SIMULATION
 from rescue.models import RescueRun
 from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
 from rescue.tests.test_views import _member, _rescue_league, _run_stage, _staff
+from rescue.views import runs as rescue_run_views
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),
@@ -50,7 +50,7 @@ def _signal_lock_entered(monkeypatch):
         return real(*args, **kwargs)
 
     monkeypatch.setattr(run_writes, "lock_run", wrapper)
-    monkeypatch.setattr(rescue_views, "lock_run", wrapper)
+    monkeypatch.setattr(rescue_run_views, "lock_run", wrapper)
     return entered
 
 

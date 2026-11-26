@@ -30,7 +30,7 @@ from rescue.tests.factories import (
     RescueRoundFactory,
     RescueRunFactory,
 )
-from rescue.views import _SESSION_PREVIEW_KEY
+from rescue.views.schedule import _SESSION_PREVIEW_KEY
 
 pytestmark = pytest.mark.django_db
 

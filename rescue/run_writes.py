@@ -17,7 +17,7 @@ from rescue.models import RescueRun
 #: happened. RUNNING/READY/PENDING/SCORED stay open, since re-judging (e.g. to
 #: fix a mis-tap) is legitimate right up to sign-off. The judge views
 #: soft-reject (``messages.error`` + redirect) rather than 403, like
-#: ``rescue.views._map_has_locked_runs``.
+#: ``rescue.views.maps._map_has_locked_runs``.
 LOCKED_JUDGE_RUN_STATUSES = (RescueRun.Status.SIGNED, RescueRun.Status.CANCELLED)
 
 
