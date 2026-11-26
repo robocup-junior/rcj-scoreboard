@@ -33,6 +33,7 @@ from rescue.models import RunPerson
 from rescue.tests.factories import RescueRunFactory
 from rescue.tests.test_views import _run_stage
 from soccer.tests.factories import RefereeFactory
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -129,6 +130,21 @@ def test_a_category_needing_two_interviewers_offers_two_seats_of_interviewers(
     event = TeamEvent.objects.get()
     assert list(event.staff_users.all()) == [ida.user]
     assert event.audience["people"] == [ida.user_id]  # it is on her schedule
+
+
+@pytest.mark.parametrize("key", ["soccer.interviewer", "rescue.interviewer"])
+def test_a_sport_interviewer_can_take_the_interviewer_seat(host_client, tournament, key):
+    sam = _volunteer(tournament, "Sam", "Scorer")
+    give_permission(sam.user, tournament, key)
+    _need_interviewers(host_client, tournament, "presentation", 1)
+    html = host_client.get(_url("team_event_create", tournament) + "?kind=presentation")
+    assert _offered(html.content.decode(), "interviewer") == ["Sam Scorer"]
+
+    response = _add(host_client, tournament, [("interviewer", f"user:{sam.user_id}")])
+    assert response.status_code == 302
+    assert _item(host_client, tournament)["people"] == [
+        {"role": "interviewer", "label": "Interviewer", "names": ["Sam Scorer"], "missing": 0}
+    ]
 
 
 def test_someone_without_the_role_cannot_take_the_seat(host_client, tournament):

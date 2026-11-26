@@ -7,12 +7,9 @@ from django.urls import reverse
 
 from core.models import OrganizerRequest, TournamentMembership
 from core.people import held_permissions
-from core.roles import REVIEWER_ROLE_KEYS, Sport, interviewer_role
+from core.roles import INTERVIEWER_ROLE_KEYS, REVIEWER_ROLE_KEYS
 from core.scopes import TEAM_CONTACT_ROLE, can_create_tournaments
 from core.team_contacts import linked_teams
-
-#: The roles that only score interviews (``soccer.interviewer``, ``rescue.interviewer``).
-INTERVIEWER_ROLE_KEYS = frozenset(interviewer_role(s) for s in (Sport.SOCCER, Sport.RESCUE))
 
 
 def member_portal_url(user) -> str | None:

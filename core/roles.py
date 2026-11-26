@@ -271,3 +271,7 @@ def interviewer_role(sport: str) -> str:
     """The sport's interviewer role (soccer and rescue have one): who "Assign" spreads, who the
     "no interviewers" to-do counts, who lands on My interviews."""
     return f"{sport}.interviewer"
+
+
+#: The roles that only score interviews (``soccer.interviewer``, ``rescue.interviewer``).
+INTERVIEWER_ROLE_KEYS = frozenset(interviewer_role(s) for s in (Sport.SOCCER, Sport.RESCUE))

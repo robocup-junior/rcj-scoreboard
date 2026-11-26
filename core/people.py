@@ -42,7 +42,7 @@ from django.utils import timezone
 from django.utils.text import slugify
 
 from core.models_people import Person, Role, RoleAssignment
-from core.roles import REVIEWER_ROLE_KEYS, ROLES, Sport
+from core.roles import INTERVIEWER_ROLE_KEYS, REVIEWER_ROLE_KEYS, ROLES, Sport
 
 logger = logging.getLogger(__name__)
 
@@ -1023,6 +1023,14 @@ def offers(tournament, roles) -> dict[str, list[SeatPerson]]:
             role__permission__in=staff,
         ).values_list("person__user_id", "role__permission"):
             held[user_id].add(role)
+    if INTERVIEWER in out:
+        # The generic Interviewer seat takes the sport interviewers too: Schedule seats them.
+        for user_id in held_permissions(
+            person__tournament=tournament,
+            person__user__isnull=False,
+            role__permission__in=INTERVIEWER_ROLE_KEYS,
+        ).values_list("person__user_id", flat=True):
+            held[user_id].add(INTERVIEWER)
     custom = {role for role in out if role and role != REFEREE and role not in ROLES}
     if custom:
         for user_id, name in RoleAssignment.objects.filter(
