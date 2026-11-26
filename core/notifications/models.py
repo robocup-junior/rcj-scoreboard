@@ -1,6 +1,6 @@
 """Notifications (#184): per-tournament settings, the outbox and send log, the worker heartbeat.
 
-Models live here and are bottom-imported in ``core/models.py``, like ``core.mail.models``.
+Models live here and are bottom-imported in ``core/models/__init__.py``, like ``core.mail.models``.
 
 The outbox and the log of what was sent to whom and why are ``core.OutboundEmail`` rows
 (``core.mail.models``): ``queued`` notification rows wait for ``send_after``. That model is

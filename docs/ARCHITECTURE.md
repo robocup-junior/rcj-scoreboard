@@ -43,9 +43,9 @@ that many domains build on sits at the top level.
 
 At the top level:
 
-- `models.py`: the tournament, league, stage, team and field models. It also
-  imports the models that live in the packages above, so
-  `from core.models import X` works for every `core` model.
+- `models/`: the tournament, league, stage, team and field models, one module
+  per concern. Its `__init__.py` also imports the models that live in the
+  packages above, so `from core.models import X` works for every `core` model.
 - `roles.py`, `scopes.py`, `mixins.py`, `visibility.py`: who may see and do
   what. `roles` is the fixed list of staff roles and capabilities, `scopes`
   the permission predicates, `mixins` the view gates.

@@ -13,12 +13,12 @@ top-level ``superDuperAdmin`` flag (config/pass.js:110-115), i.e. no
 per-tournament role applies; this maps 1:1 to Django's
 ``request.user.is_superuser``.
 
-Model + views are co-located here (not split into ``core/models.py`` +
+Model + views are co-located here (not split into ``core/models/`` +
 a separate views module) per the file-layout convention this codebase's
 per-feature slices use (``core/mail/models.py``/``core/mail/views.py``
 split for a *large* feature; ``rescue/cabinet.py`` etc. combine model +
 views + forms in one file -- short links are the
-latter). Only a bare bottom-import lands in ``core/models.py`` so
+latter). Only a bare bottom-import lands in ``core/models/__init__.py`` so
 Django's migration autodetector sees ``ShortLink``.
 
 **Improvement over the source**: ``click_count`` tracks redirect hits.
