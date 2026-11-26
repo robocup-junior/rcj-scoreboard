@@ -31,9 +31,6 @@ def _columns():
 def old_apps():
     apps = _migrate(BEFORE)
     yield apps
-    # People start fresh (Ruling AS): a later soccer migration refuses old referee rows, so drop
-    # the test's (in the 0037 state, whose model matches the table) before going to the leaf.
-    _migrate(AFTER).get_model("soccer", "Referee").objects.all().delete()
     _migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())
 
 
