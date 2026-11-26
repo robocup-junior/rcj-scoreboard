@@ -1062,7 +1062,7 @@ def any_role(tournament) -> list[tuple[str, str]]:
 
 
 def event_people(tournament, event_ids) -> dict[int, list[tuple[str, SeatPerson]]]:
-    """``{event id: [(role, Person)]}`` of calendar items."""
+    """``{event id: [(role, SeatPerson)]}`` of calendar items."""
     from core.team_event_models import TeamEventReferee, TeamEventUser
 
     out: dict[int, list[tuple[str, SeatPerson]]] = defaultdict(list)
@@ -1095,7 +1095,7 @@ def event_people(tournament, event_ids) -> dict[int, list[tuple[str, SeatPerson]
 
 
 def run_people(tournament, run_ids) -> dict[int, list[tuple[str, SeatPerson]]]:
-    """``{run id: [(role, Person)]}`` of rescue runs."""
+    """``{run id: [(role, SeatPerson)]}`` of rescue runs."""
     from rescue.models import RunPerson
 
     out: dict[int, list[tuple[str, SeatPerson]]] = defaultdict(list)
@@ -1139,7 +1139,7 @@ def _referee_sections(audience):
 
 
 def with_people(audience: dict, people) -> dict:
-    """``audience`` naming every one of ``people`` (``Person`` keys or ``Person``s): whoever
+    """``audience`` naming every one of ``people`` (``SeatPerson`` keys or ``SeatPerson``s): whoever
     runs an item is told about it and has it on their schedule."""
     from core.audience import empty
 

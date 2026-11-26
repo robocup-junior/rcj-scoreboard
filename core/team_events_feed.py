@@ -65,7 +65,7 @@ def segments(ctx: FeedContext, start, end) -> list[dict]:
 
 
 def _seated(tournament, events) -> dict[int, list]:
-    """``{event id: [(role, Person)]}`` from the prefetched seat rows (the live rows, also for a
+    """``{event id: [(role, SeatPerson)]}`` from the prefetched seat rows (the live rows, also for a
     published view: who runs it is staff information, never in the snapshot)."""
     rows = {e.pk: list(e.teameventuser_set.all()) for e in events}
     names = people.user_names(tournament, {r.user_id for rs in rows.values() for r in rs})
