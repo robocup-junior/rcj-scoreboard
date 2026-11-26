@@ -10,9 +10,12 @@ on:
     - cron: "0 2 * * *"
   workflow_dispatch:
 
+# One sweeps run at a time across all branches: the runners share one host's CPUs, and two or
+# three sweeps side by side each ran past the timeout. `queue: max` keeps every waiting run.
 concurrency:
-  group: sweeps-${{ github.ref }}
-  cancel-in-progress: true
+  group: sweeps
+  cancel-in-progress: false
+  queue: max
 
 jobs:
   sweeps:
