@@ -187,6 +187,8 @@ class InterviewAddView(InterviewEditView):
         return self.url("interviews:hub") + f"#league-{self.choice[0].pk}"
 
     def get(self, request, *args, **kwargs):
+        if "league" not in request.GET:  # opened without the hub's chooser
+            return redirect(self.url("interviews:hub"))
         league, template = self.choice
         name = self.chosen_name()
         if template is None and not name:
