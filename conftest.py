@@ -80,8 +80,11 @@ def system_mail_templates(db):
 
     from django.apps import apps
 
+    from tests.audit_guard import unlogged_writes
+
     seed = importlib.import_module("core.migrations.0022_seed_system_mail_templates")
-    seed.seed_system_mail_templates(apps, None)
+    with unlogged_writes("system templates are seeded by migration 0022, which logs no entries"):
+        seed.seed_system_mail_templates(apps, None)
 
 
 @pytest.fixture
