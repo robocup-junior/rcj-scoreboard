@@ -239,3 +239,21 @@ def test_inspectors_see_the_inspection_square(soccer):
     tournament, a, _b = soccer
     client = _client("soccer.inspector", tournament)
     assert "Inspection" in _squares(client.get(_detail(a)))
+
+
+def test_a_second_technical_challenge_is_refused_and_no_longer_offered():
+    tournament, league = _rescue_tournament()
+    client = _client("host", tournament)
+    url = reverse("rescue:stage_create", kwargs={"slug": tournament.slug, "abbrev": "RLQ"})
+    data = {"stage_type": "technical_challenge", "name": "Technical Challenge"}
+    client.post(url, data)
+    client.post(url, data)  # a double click
+    assert league.stages.count() == 1
+    assert 'value="technical_challenge"' not in client.get(_detail(league)).content.decode()
+
+
+def test_a_sport_without_leagues_has_no_teams_square():
+    tournament, _league = _rescue_tournament()
+    client = _client("host", tournament)
+    page = client.get(reverse("soccer:landing", kwargs={"slug": tournament.slug}))
+    assert "Teams" not in _squares(page)

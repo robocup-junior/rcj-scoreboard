@@ -354,7 +354,9 @@ def tool_links(
             tool.filter_key,
         )
         for tool in sport.tools
-        if not tool.league_only and (tool.cap is None or tool.cap in caps)
+        if not tool.league_only
+        and (leagues or not tool.by_league)  # no leagues: no filter, so no Teams square
+        and (tool.cap is None or tool.cap in caps)
     ]
 
 

@@ -213,14 +213,14 @@ def _copy_rescue(source, target, leagues, report) -> None:
         provision_rescue_league(copy, config.subleague)
         # The stages added from the league page (the Technical Challenge) come along too.
         for stage in config.league.stages.filter(stage_type__in=[t for t, _ in ADDABLE_STAGES]):
-            copy.stages.get_or_create(
-                name=stage.name,
-                defaults={
-                    "league_app": stage.league_app,
-                    "stage_type": stage.stage_type,
-                    "order": stage.order,
-                },
-            )
+            if not copy.stages.filter(name=stage.name).exists():
+                Stage.objects.create(
+                    league=copy,
+                    name=stage.name,
+                    league_app=stage.league_app,
+                    stage_type=stage.stage_type,
+                    order=copy.stages.count() + 1,  # after the provisioned Main competition
+                )
         for ranking in RescueRankingConfig.objects.filter(stage__league=config.league):
             twin = copy.stages.filter(name=ranking.stage.name).first()
             if twin is not None and not hasattr(twin, "rescue_ranking_config"):

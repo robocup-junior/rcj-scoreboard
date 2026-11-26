@@ -223,7 +223,8 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
         if last is not None and last.league_app == "soccer" and last.fixture_summary is not None:
             last.can_add_after = last.fixture_summary.is_complete
         ctx["stages"] = stages
-        ctx["rescue_stage_picks"] = ADDABLE_STAGES
+        names = {stage.name for stage in stages}
+        ctx["rescue_stage_picks"] = [pick for pick in ADDABLE_STAGES if pick[1] not in names]
         # Suggested formats are soccer stage plans; Rescue provisions its own stages.
         if (
             Cap.LEAGUE_CONFIGURE in self.staff.caps(self.league)
