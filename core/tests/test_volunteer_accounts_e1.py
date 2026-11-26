@@ -39,7 +39,7 @@ def public_t(tournament):
 @pytest.mark.parametrize("role", ["viewer", "referee", "soccer.scorekeeper", "anon"])
 def test_below_committee_see_no_admin_sidebar(client_for, public_t, role):
     body = _sidebar(_dash(client_for(role), public_t))
-    for entry in (">Leagues<", ">Teams<", ">Fields<", "Volunteer Accounts"):
+    for entry in (">Leagues<", ">Teams<", ">Fields &amp; rooms<", "Volunteer Accounts"):
         assert entry not in body, (role, entry)
 
 
