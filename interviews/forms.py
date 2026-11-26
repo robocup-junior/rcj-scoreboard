@@ -26,10 +26,10 @@ HELP = {
     "teams_per_interview": "1 to 4. With 2 or more, the teams talk to each other; each team "
     "is still scored on its own.",
     "mix_leagues": "One interview may hold teams of several leagues of the same sport.",
-    "buffer_before_minutes": "Free time the team keeps before a match or run. Scheduling uses "
-    "it later.",
+    "buffer_before_minutes": "Free time the team keeps before a match or run. The Schedule tab "
+    "keeps it clear.",
     "buffer_after_minutes": "Free time after the interview before the team's next match or "
-    "run. Scheduling uses it later.",
+    "run. The Schedule tab keeps it clear.",
 }
 
 
