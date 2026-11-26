@@ -171,3 +171,36 @@ Status: approved approach B (2026-11-18). The user asked for no design review be
 - Copy text and page layout, within `docs/DESIGN.md`.
 - The exact JSON shape of the save endpoints. Reuse the documents review contract: `{kind, key, value}`, and `version` is ignored.
 - Seed data details.
+
+## Round 2 (several interviews per league, scheduling)
+
+Rulings made while the user was away (open to review):
+
+- **Several interviews per league.** `Interview.league` is a `ForeignKey` (`related_name="interviews"`);
+  the branch is not on main, so `0001_initial` was regenerated instead of adding a migration.
+- **Interviews page like Documents.** Each league card is collapsible and lists its interviews;
+  "+ New interview" creates an empty interview ("Interview", league defaults) and opens its editor.
+  Templates stay as an optional "From template" choice next to it.
+- **Pages that showed one interview per league** (Interviewers, Status, team page, to-do,
+  my interviews) show one card per interview, titled "name · league".
+- **Ranking with several interviews:** a team's interview value is the mean of its values in the
+  league's interviews that count toward the ranking (each 0..100).
+- **Scheduling is its own tab, "Schedule"** (`interviews:schedule`), because mixing leagues spans
+  interviews of several leagues. The host ticks interviews, rooms, days and a daily time window,
+  presses **Preview**, sees the planned slots on a day grid plus a table of teams that could not be
+  placed with the reason, then **Save as drafts**. Drafts go through the calendar's normal Publish.
+- **Grouping.** Teams of one interview form groups of `teams_per_interview`. Interviews with
+  `mix_leagues` of the same sport, the same length and the same teams per interview share one
+  pool, so a group can hold teams of several leagues.
+- **Constraints.** A slot lies inside a chosen room's open hours (`core.hours.TournamentHours`),
+  the chosen days and time window; every team in it is free of its matches and runs by
+  `buffer_before_minutes` before them and `buffer_after_minutes` after them, and of its other
+  calendar items by the tournament transition time; the room is free; the assigned interviewers
+  of its teams are not seated elsewhere at that time.
+- **Interviewer seats.** Each item seats the interviewers assigned to its teams (role
+  `interviewer`, label "Interviewer"). How many seats the item shows as needed comes from the
+  Interview category's needs on the calendar (`EventCategory.needs`), not from
+  `interviewers_per_team`, which only drives Assign.
+- **Re-scheduling** deletes the interview's earlier *unpublished* draft items (`Interview.calendar_items`)
+  and replaces them; published items are kept, and their teams are left out of the new plan
+  ("already has a published interview item").

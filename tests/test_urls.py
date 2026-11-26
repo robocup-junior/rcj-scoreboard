@@ -81,6 +81,7 @@ EXPECTED_GATES = {
         "interviews:hub",
         "interviews:assignments",
         "interviews:status",
+        "interviews:schedule",
         "interviews:templates",
         "interviews:template_new",
         "interviews:template_edit",

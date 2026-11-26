@@ -1,17 +1,17 @@
 {% extends "ranking/base.html" %}
-{% load ui %}{# The Interviews tab of a Ranking page: per league with an interview, each team's interview result. #}
+{% load ui %}{# The Interviews tab of a Ranking page: per interview, each team's interview result. #}
 
 {% block ranking_title %}Interviews{% endblock %}
 
 {% block ranking_content %}
 {% for card in cards %}
-{% with pk=card.league.pk|stringformat:"s" interview=card.interview %}
-{% card title=card.league.abbrev subtitle=card.league.name id="rank-interviews-"|add:pk collapsible=True remember=True %}
+{% with pk=card.interview.pk|stringformat:"s" interview=card.interview %}
+{% card title=interview.name subtitle=card.league.abbrev id="rank-interviews-"|add:pk collapsible=True remember=True %}
   {% card_pills %}{% if not interview.counts_toward_ranking %}<span class="pill">not in the ranking</span>{% endif %}{% endcard_pills %}
   {% if forloop.first %}<p class="card-intro">Each team's interview result: the interviewers' submitted scores averaged per question, as points and as 0 to 100. Open a team to read the scores and comments.</p>{% endif %}
   {% if card.rows %}
   <div class="table-responsive">
-    <table class="table table-sm" data-sortable id="rank-interviews-{{ card.league.abbrev|slugify }}" aria-label="Interviews of {{ card.league.abbrev }}">
+    <table class="table table-sm" data-sortable id="rank-interviews-{{ pk }}" aria-label="{{ interview.name }}, {{ card.league.abbrev }}">
       <thead><tr>
         <th scope="col" data-sort-type="text">Team</th>
         <th scope="col" class="text-end">Scored</th>

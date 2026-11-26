@@ -1,5 +1,7 @@
 """What interviewers' scores give a team on the Ranking page."""
 
+from decimal import Decimal
+
 import pytest
 from django.urls import reverse
 from django.utils import timezone
@@ -30,3 +32,22 @@ def test_a_team_result_is_the_average_of_submitted_scores_only(
 
     assert "72.73" in page  # (5 + 3 + 8) of 22 points
     assert "no score" in page  # the team with only a draft
+
+
+def test_a_team_value_is_the_mean_over_the_counting_interviews(interview, tournament):
+    from interviews.ranking import interview_counts, interview_values
+    from interviews.tests.factories import InterviewFactory
+
+    team = TeamFactory(league=interview.league)
+    second = InterviewFactory(league=interview.league)
+    ignored = InterviewFactory(league=interview.league, counts_toward_ranking=False)
+    ann = interviewer_user(tournament)
+    score_by_title(interview, team, ann, {"Design": 6, "Code": 6, "Teamwork": 10})  # 22 of 22
+    score_by_title(second, team, ann, {"Design": 0, "Code": 0, "Teamwork": 0})  # 0 of 22
+    score_by_title(ignored, team, ann, {"Design": 6, "Code": 6, "Teamwork": 10})
+
+    assert interview_counts(interview.league)
+    assert interview_values(interview.league) == {team.pk: Decimal("50.00")}
+    second.counts_toward_ranking = False
+    second.save()
+    assert interview_values(interview.league) == {team.pk: Decimal("100.00")}

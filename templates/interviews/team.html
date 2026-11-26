@@ -6,7 +6,7 @@
 {% block tournament_heading %}<span class="lg-code">{{ interview.league.abbrev }}</span> {{ team.name }}{% endblock %}
 
 {% block tournament_content %}
-<p class="muted">{{ interview.name }} &middot; {% if result.scored %}Result {{ result.score|floatformat:"-2" }} of {{ result.max_points|floatformat:"-2" }} points{% else %}No submitted score yet{% endif %} &middot; <a href="{{ status_url }}#league-{{ interview.league.pk }}">Status</a></p>
+<p class="muted">{{ interview.name }} &middot; {% if result.scored %}Result {{ result.score|floatformat:"-2" }} of {{ result.max_points|floatformat:"-2" }} points{% else %}No submitted score yet{% endif %} &middot; <a href="{{ status_url }}#interview-{{ interview.pk }}">Status</a></p>
 {% for e in entries %}
 {% with name=e.interviewer.get_full_name|default:e.interviewer.email %}
 {% card title=name %}

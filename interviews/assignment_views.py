@@ -14,8 +14,8 @@ from core.ids import parse_pk
 from documents.conflicts import conflict_reasons
 from interviews.assign import apply_proposal, build_proposal, eligible_interviewers
 from interviews.forms import AssignForm
-from interviews.hub import InterviewsTabMixin, LeagueFilterMixin
-from interviews.models import Interview, InterviewAssignment
+from interviews.hub import InterviewsTabMixin, LeagueFilterMixin, interview_slots
+from interviews.models import InterviewAssignment
 from interviews.nav import ASSIGNMENTS_LIST
 
 
@@ -33,10 +33,8 @@ class AssignmentsView(
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         leagues, shown, spec, state = self.filtered()
-        interviews = {i.league_id: i for i in Interview.objects.filter(league__in=leagues)}
         cards, total, count = [], 0, 0
-        for league in leagues:
-            interview = interviews.get(league.pk)
+        for league, interview in interview_slots(leagues):
             teams = list(league.teams.order_by("name")) if interview else []
             total += len(teams)
             if league not in shown:
@@ -65,7 +63,7 @@ class AssignmentsView(
                     interviewers=list(eligible_interviewers(interview)),
                     by_hand=by_hand,
                     form=AssignForm(
-                        league=league, interviewers=by_hand, auto_id=f"a{league.pk}-%s"
+                        league=league, interviewers=by_hand, auto_id=f"a{interview.pk}-%s"
                     ),
                 )
             cards.append(card)
@@ -77,7 +75,7 @@ class AssignmentsView(
         return ctx
 
     def back(self, interview):
-        return redirect(self.url("interviews:assignments") + f"#league-{interview.league_id}")
+        return redirect(self.url("interviews:assignments") + f"#interview-{interview.pk}")
 
     def locked_post(self, request, *args, **kwargs):
         handler = {"assign": self._assign, "add": self._add, "remove": self._remove}.get(

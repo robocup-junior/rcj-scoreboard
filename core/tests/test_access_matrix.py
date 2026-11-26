@@ -226,6 +226,7 @@ INTERVIEW_ORGANIZER_ROUTES = (
     "hub",
     "assignments",
     "status",
+    "schedule",
     "templates",
     "template_new",
     "template_edit",

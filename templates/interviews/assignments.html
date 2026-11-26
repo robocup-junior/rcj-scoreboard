@@ -1,6 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load ui %}
-{# The Interviewers tab (interviews.assignment_views.AssignmentsView): per league, the teams and their interviewers, "Assign" (fill every team up to interviewers per team), and adding or removing one by hand. #}
+{# The Interviewers tab (interviews.assignment_views.AssignmentsView): per interview, the teams and their interviewers, "Assign" (fill every team up to interviewers per team), and adding or removing one by hand. #}
 {% block page_title %}Interviewers · Interviews · {% endblock %}
 {% block tournament_heading %}Interviews{% endblock %}
 
@@ -8,8 +8,8 @@
 {% page_tabs tabs label="Interviews" %}
 {% include "_saved_filter_bar.html" with controls="interviews/_filter_controls.html" live=1 %}
 {% for card in cards %}
-{% with pk=card.league.pk|stringformat:"s" i=card.interview %}
-{% card title=card.league.abbrev subtitle=card.league.name id="league-"|add:pk %}
+{% with pk=card.interview.pk|default:card.league.pk|stringformat:"s" i=card.interview %}
+{% card title=card.interview.name|default:card.league.abbrev subtitle=card.interview.league.abbrev|default:card.league.name id=card.interview|yesno:"interview-,league-"|add:pk %}
   {% if not i %}
     <div class="panel-empty">No interview yet. Add one on the <a href="{{ hub_url }}#league-{{ card.league.pk }}">Interviews</a> tab.</div>
   {% else %}
@@ -26,7 +26,7 @@
     {% endif %}
     {% if card.rows %}
     <div class="table-wrap">
-      <table class="table table-sm" aria-label="Interviewers of {{ card.league.abbrev }}">
+      <table class="table table-sm" aria-label="Interviewers of {{ i.name }}, {{ card.league.abbrev }}">
         <thead><tr><th scope="col">Team</th><th scope="col">Interviewers</th></tr></thead>
         <tbody>
         {% for row in card.rows %}

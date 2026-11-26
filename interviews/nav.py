@@ -13,6 +13,7 @@ INTERVIEW_TABS = (
     ("interviews", "Interviews", "interviews:hub"),
     ("assignments", "Interviewers", "interviews:assignments"),
     ("status", "Status", "interviews:status"),
+    ("schedule", "Schedule", "interviews:schedule"),
     ("templates", "Templates", "interviews:templates"),
 )
 INTERVIEW_TAB_VIEWS = frozenset(name for _, _, name in INTERVIEW_TABS)
@@ -22,6 +23,7 @@ INTERVIEW_TAB_VIEWS = frozenset(name for _, _, name in INTERVIEW_TABS)
 ORGANIZER_PREFIXES = (
     "interviews:hub",
     "interviews:status",
+    "interviews:schedule",
     "interviews:assignments",
     "interviews:template",
     "interviews:interview_",

@@ -1,4 +1,4 @@
-"""The Interviews tab of each sport's Ranking page: per league with an interview, each team's
+"""The Interviews tab of each sport's Ranking page: per interview, each team's
 interview result (``interviews.scoring``) and how many of its interviewers have scored."""
 
 from collections import Counter
@@ -16,37 +16,38 @@ class InterviewsTabMixin(RankingPageMixin):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         leagues = self.filtered(ctx)
-        interviews = {i.league_id: i for i in Interview.objects.filter(league__in=leagues)}
         cards = []
         for league in leagues:
-            interview = interviews.get(league.pk)
-            if interview is None:
-                continue
-            expected = Counter(
-                InterviewAssignment.objects.filter(interview=interview).values_list(
-                    "team_id", flat=True
-                )
-            )
-            scored = Counter(counting_scores_qs(interview).values_list("team_id", flat=True))
-            results = compute_interview_scores(interview)
-            rows = []
-            for team in league.teams.order_by("name"):
-                result = results[team.pk]
-                rows.append(
-                    {
-                        "team": team,
-                        "scored": scored[team.pk],
-                        "expected": expected[team.pk],
-                        "score": result["score"] if result["scored"] else None,
-                        "max_points": result["max_points"],
-                        "value": (
-                            result["score"] / result["max_points"] * HUNDRED
-                            if result["scored"] and result["max_points"]
-                            else None
-                        ),
-                    }
-                )
-            cards.append({"league": league, "interview": interview, "rows": rows})
+            for interview in Interview.objects.filter(league=league).order_by("pk"):
+                cards.append(self.card(league, interview))
         ctx["cards"] = cards
-        ctx["without"] = [league for league in leagues if league.pk not in interviews]
+        ctx["without"] = [lg for lg in leagues if not any(c["league"] == lg for c in cards)]
         return ctx
+
+    @staticmethod
+    def card(league, interview) -> dict:
+        expected = Counter(
+            InterviewAssignment.objects.filter(interview=interview).values_list(
+                "team_id", flat=True
+            )
+        )
+        scored = Counter(counting_scores_qs(interview).values_list("team_id", flat=True))
+        results = compute_interview_scores(interview)
+        rows = []
+        for team in league.teams.order_by("name"):
+            result = results[team.pk]
+            rows.append(
+                {
+                    "team": team,
+                    "scored": scored[team.pk],
+                    "expected": expected[team.pk],
+                    "score": result["score"] if result["scored"] else None,
+                    "max_points": result["max_points"],
+                    "value": (
+                        result["score"] / result["max_points"] * HUNDRED
+                        if result["scored"] and result["max_points"]
+                        else None
+                    ),
+                }
+            )
+        return {"league": league, "interview": interview, "rows": rows}

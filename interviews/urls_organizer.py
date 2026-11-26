@@ -2,7 +2,7 @@
 
 from django.urls import path
 
-from interviews import assignment_views, editor_views, hub, team_views
+from interviews import assignment_views, editor_views, hub, schedule_views, team_views
 
 urlpatterns = [
     path("interviews/", hub.HubView.as_view(), name="hub"),
@@ -10,6 +10,7 @@ urlpatterns = [
         "interviews/interviewers/", assignment_views.AssignmentsView.as_view(), name="assignments"
     ),
     path("interviews/status/", hub.StatusView.as_view(), name="status"),
+    path("interviews/schedule/", schedule_views.ScheduleView.as_view(), name="schedule"),
     path("interviews/templates/", editor_views.TemplatesView.as_view(), name="templates"),
     path("interviews/templates/new/", editor_views.TemplateNewView.as_view(), name="template_new"),
     path(

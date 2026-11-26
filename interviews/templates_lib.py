@@ -51,10 +51,25 @@ def update_from_library(template: InterviewTemplate) -> None:
     template.save()
 
 
+def new_interview_name(league) -> str:
+    """ "Interview", or "Interview 2", "Interview 3" ... when the league already has one."""
+    taken = set(Interview.objects.filter(league=league).values_list("name", flat=True))
+    name, n = "Interview", 1
+    while name in taken:
+        n += 1
+        name = f"Interview {n}"
+    return name
+
+
+def add_empty_interview(league) -> Interview:
+    """A new interview of ``league`` with the default settings and no rubric."""
+    return Interview.objects.create(league=league, name=new_interview_name(league))
+
+
 @transaction.atomic
 def add_interview(league, template) -> Interview:
-    """The interview of ``league``: a copy of ``template``'s name, description, settings and
-    rubric. The caller makes sure the league has none yet."""
+    """A new interview of ``league``: a copy of ``template``'s name, description, settings and
+    rubric."""
     interview = Interview.objects.create(
         league=league,
         template=template,

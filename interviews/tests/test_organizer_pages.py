@@ -160,3 +160,17 @@ def test_reopen_makes_a_submitted_score_editable_again(
     assert InterviewScore.objects.get(team=team).submitted_at is None
     page = organizer_client.get(_url("team", tournament, pk=interview.pk, team_pk=team.pk))
     assert "In progress" in page.content.decode()
+
+
+def test_new_interview_creates_an_empty_one_next_to_the_first(
+    organizer_client, tournament, league, interview
+):
+    response = organizer_client.post(_url("interview_add", tournament), {"league": league.pk})
+    organizer_client.post(_url("interview_add", tournament), {"league": league.pk})
+
+    second, third = Interview.objects.filter(league=league).exclude(pk=interview.pk).order_by("pk")
+    assert (second.name, third.name) == ("Interview 2", "Interview 3")
+    assert response.url == _url("interview_edit", tournament, pk=second.pk)
+    assert second.review_blocks.count() == 0
+    hub = organizer_client.get(_url("hub", tournament)).content.decode()
+    assert hub.count("Interview 2") >= 1 and interview.name in hub

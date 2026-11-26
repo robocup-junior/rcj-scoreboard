@@ -1,0 +1,88 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load ui %}
+{# The Schedule tab (interviews.schedule_views.ScheduleView): tick interviews, rooms, days and a time window, preview the planned calendar items (a day grid and a table, plus the teams that could not be placed), then save them as drafts. #}
+{% block page_title %}Schedule · Interviews · {% endblock %}
+{% block tournament_heading %}Interviews{% endblock %}
+
+{% block tournament_content %}
+{% page_tabs tabs label="Interviews" %}
+{% card title="Plan the interviews" %}
+  <p class="muted">Pick what to schedule and where. Each group of teams gets the earliest time when its room is free, its teams have no match, run or other calendar item (with the buffers of its interview), and its interviewers are free. Scheduling again replaces the unpublished drafts of these interviews; published calendar items stay.</p>
+  <form method="get" action="{{ schedule_url }}" aria-label="Plan the interviews">
+    {% if sport %}<input type="hidden" name="sport" value="{{ sport }}">{% endif %}
+    <div class="row g-3">
+      <div class="col-12 col-lg-4"><span class="form-label d-block">{{ form.interviews.label }}</span>{{ form.interviews }}{% if form.interviews.errors %}<div class="invalid-feedback d-block">{{ form.interviews.errors|join:" " }}</div>{% endif %}</div>
+      <div class="col-12 col-lg-4"><span class="form-label d-block">{{ form.rooms.label }}</span>{{ form.rooms }}{% if not form.rooms.field.queryset %}<div class="doc-hint">There are no rooms yet. Add them under Locations first.</div>{% endif %}</div>
+      <div class="col-12 col-lg-4"><span class="form-label d-block">{{ form.days.label }}</span>{{ form.days }}</div>
+      <div class="col-6 col-lg-2"><label class="form-label" for="{{ form.start.id_for_label }}">{{ form.start.label }}</label>{{ form.start }}</div>
+      <div class="col-6 col-lg-2"><label class="form-label" for="{{ form.end.id_for_label }}">{{ form.end.label }}</label>{{ form.end }}{% if form.end.errors %}<div class="invalid-feedback d-block">{{ form.end.errors|join:" " }}</div>{% endif %}</div>
+    </div>
+    <div class="d-flex flex-wrap gap-2 mt-3">
+      <button type="submit" name="preview" value="1" class="btn btn-primary">Preview</button>
+    </div>
+  </form>
+{% endcard %}
+
+{% if plan %}
+{% if also %}<div class="alert alert-info" role="status">{{ also }}</div>{% endif %}
+{% card title="Planned calendar items" count=rows|length flush=True %}
+  {% if rows %}
+    {% for grid in grids %}
+    <h3 class="h6 px-3 pt-3">{{ grid.day }}</h3>
+    <div class="table-wrap">
+      <table class="table table-sm" aria-label="Planned calendar items on {{ grid.day }}">
+        <thead><tr><th scope="col">Start</th>{% for room in form.cleaned_data.rooms %}<th scope="col">{{ room.name }}</th>{% endfor %}</tr></thead>
+        <tbody>
+        {% for row in grid.rows %}
+          <tr>
+            <th scope="row">{{ row.time }}</th>
+            {% for cell in row.cells %}<td>{% if cell %}<strong>{{ cell.teams }}</strong> <span class="muted">{{ cell.time }}</span>{% endif %}</td>{% endfor %}
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endfor %}
+    <h3 class="h6 px-3 pt-3">All planned items</h3>
+    <div class="table-wrap">
+      <table class="table table-sm stack" aria-label="Planned calendar items">
+        <thead><tr><th scope="col">Time</th><th scope="col">Room</th><th scope="col">Teams</th><th scope="col">Interviewers</th><th scope="col">Checks</th></tr></thead>
+        <tbody>
+        {% for row in rows %}
+          <tr>
+            <td data-label="Time">{{ row.day }} {{ row.time }}</td>
+            <td data-label="Room">{{ row.slot.room.name }}</td>
+            <th scope="row" data-label="Teams">{{ row.teams }}</th>
+            <td data-label="Interviewers">{% for u in row.slot.interviewers %}<div>{{ u.get_full_name|default:u.email }}</div>{% empty %}<span class="muted">None assigned</span>{% endfor %}</td>
+            <td data-label="Checks">{% for w in row.slot.warnings %}<div class="doc-hint">{{ w }}</div>{% empty %}<span class="muted">No warnings</span>{% endfor %}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}{% card_empty "Nothing could be placed." %}{% endif %}
+{% endcard %}
+
+{% card title="Could not be placed" count=plan.unplaced|length flush=True %}
+  {% if plan.unplaced %}
+  <div class="table-wrap">
+    <table class="table table-sm stack" aria-label="Teams that could not be placed">
+      <thead><tr><th scope="col">Team</th><th scope="col">Reason</th></tr></thead>
+      <tbody>
+      {% for label, reason in plan.unplaced %}
+        <tr><th scope="row" data-label="Team">{{ label }}</th><td data-label="Reason">{{ reason }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}{% card_empty "Every team was placed." %}{% endif %}
+{% endcard %}
+
+{% if rows and not tournament.is_archived %}
+<form method="post" action="{{ schedule_url }}" class="d-flex flex-wrap gap-2 mt-3">{% csrf_token %}
+  {% for name, value in hidden %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+  <button type="submit" class="btn btn-primary">Save as drafts</button>
+</form>
+{% endif %}
+{% endif %}
+{% endblock %}

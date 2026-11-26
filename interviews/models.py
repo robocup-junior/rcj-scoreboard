@@ -91,9 +91,11 @@ class InterviewTemplate(InterviewSettings):
 
 
 class Interview(InterviewSettings):
-    """A league's interview: its rubric (``review_blocks``) and settings. One per league."""
+    """An interview of a league: its rubric (``review_blocks``) and settings. A league may have
+    several. ``calendar_items``: the drafts or items the Schedule step made for it, replaced
+    when it is scheduled again."""
 
-    league = models.OneToOneField(League, on_delete=models.CASCADE, related_name="interview")
+    league = models.ForeignKey(League, on_delete=models.CASCADE, related_name="interviews")
     template = models.ForeignKey(
         InterviewTemplate,
         null=True,
@@ -102,6 +104,9 @@ class Interview(InterviewSettings):
         related_name="interviews",
     )
     name = models.CharField(max_length=120, default="Interview")
+    calendar_items = models.ManyToManyField(
+        "core.TeamEvent", blank=True, related_name="interview_sources"
+    )
     description = models.TextField(blank=True, default="")
 
     def __str__(self):
