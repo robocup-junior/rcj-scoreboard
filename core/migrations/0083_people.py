@@ -8,44 +8,39 @@ import django_countries.fields
 from django.conf import settings
 from django.db import migrations, models
 
-#: The people tables this migration replaces without copying their rows. ``soccer_referee`` is
-#: checked too: soccer 0070 cannot give an old referee row its NOT NULL ``person``, and by then
-#: this migration has already committed, leaving the database half-migrated.
-OLD_TABLES = (
-    "core_staffgrant",
-    "core_volunteer",
-    "core_volunteerassignment",
-    "core_volunteerrequest",
-    "core_volunteerrole",
-    "soccer_referee",
-)
+def drop_old_people(apps, schema_editor):
+    """The people schema starts fresh (Ruling AS), so delete the rows it does not carry over.
 
-
-def refuse_old_rows(apps, schema_editor):
-    """The people schema starts fresh (Ruling AS): stop before dropping any old row."""
-    connection = schema_editor.connection
-    with connection.cursor() as cursor:
-        existing = set(connection.introspection.table_names(cursor))
-        filled = []
-        for table in OLD_TABLES:
-            if table in existing:
-                cursor.execute(f"SELECT 1 FROM {connection.ops.quote_name(table)} LIMIT 1")
-                if cursor.fetchone():
-                    filled.append(table)
-    if filled:
-        raise RuntimeError(
-            "core 0083_people replaces the people tables without copying them, but these "
-            f"hold rows: {', '.join(filled)}. Migrate an empty database, or empty them first."
-        )
+    Old referees go too: soccer 0070 cannot give an old referee row its NOT NULL ``person``.
+    Their match assignments go first because ``MatchReferee`` protects them; the rest of what
+    hangs off a referee (availability, eligibility, conflicts, team-event duties, calendar
+    feeds) cascades with it.
+    """
+    db = schema_editor.connection.alias
+    apps.get_model("soccer", "MatchReferee").objects.using(db).all().delete()
+    apps.get_model("soccer", "Referee").objects.using(db).all().delete()
+    for name in (
+        "StaffGrant",
+        "VolunteerAssignment",
+        "VolunteerRequest",
+        "Volunteer",
+        "VolunteerRole",
+    ):
+        apps.get_model("core", name).objects.using(db).all().delete()
 
 
 class Migration(migrations.Migration):
     dependencies = [
         ("core", "0082_builtin_field_types"),
+        # Every app whose models point at the old people rows, so deleting them cascades.
+        ("documents", "0001_initial"),
+        ("inspection", "0001_initial"),
+        ("rescue", "0022_run_version"),
+        ("soccer", "0069_drop_inspection_models"),
     ]
 
     operations = [
-        migrations.RunPython(refuse_old_rows, migrations.RunPython.noop),
+        migrations.RunPython(drop_old_people, migrations.RunPython.noop),
         migrations.CreateModel(
             name="Person",
             fields=[
