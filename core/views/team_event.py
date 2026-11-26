@@ -3,7 +3,7 @@
 Who may change an event (C-CAL-1): a host any event; anyone else who may edit the schedule of
 some league any event except one for the whole competition (nothing selected in the scope),
 which is host-only. Saving an event that touches leagues the caller may not schedule asks for
-a confirmation first. The writes are services in ``core.team_events.service``; this module reads,
+a confirmation first. The writes are services in ``core.team_events.writes``; this module reads,
 validates the form and shows the warnings.
 """
 
@@ -30,25 +30,27 @@ from core.forms.team_event import AddEventsForm, EditEventForm
 from core.mixins import CapabilityRequiredMixin, archived_response, role_denied_message
 from core.roles import Cap
 from core.team_events import categories as cats
+from core.team_events.display import scope_q
 from core.team_events.models import TeamEvent
+from core.team_events.overlaps import summarise
 from core.team_events.service import (
     TeamEventError,
     TeamEventNeedsConfirmation,
     can_edit_event,
+    event_league_ids,
+    scope_league_ids_of_data,
+    unschedulable_leagues,
+)
+from core.team_events.writes import (
     change_lines,
     delete_team_event,
     discard_changes,
     discard_texts,
     event_can_publish,
-    event_league_ids,
     save_team_event,
     save_team_events,
-    scope_league_ids_of_data,
-    scope_q,
     set_cancelled,
     still_seen_by,
-    summarise,
-    unschedulable_leagues,
 )
 from core.web.nav import safe_next_url
 
@@ -851,7 +853,7 @@ class TeamEventPublishView(_EventAccessMixin, View):
         match_ids = {int(value) for value in request.POST.getlist("match_ids") if value.isdigit()}
         try:
             from core.publish import notice as publish_notice
-            from core.team_events.service import publish_events
+            from core.team_events.writes import publish_events
             from soccer.publish import matches as publishing
 
             with transaction.atomic():

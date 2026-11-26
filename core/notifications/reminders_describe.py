@@ -91,7 +91,7 @@ def selection(tournament, keys, *, published_only=False) -> list[Sel]:
         pk__in=wanted["event"], tournament=tournament
     ).prefetch_related("leagues", "teams__league")
     if published_only:
-        from core.team_events.service import published_view
+        from core.team_events.display import published_view
 
         events = published_view(events.filter(published_at__isnull=False))
     for event in events:

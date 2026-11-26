@@ -13,13 +13,10 @@ from core import audience_choices, audience_readers
 from core.forms.team_event import EditEventForm
 from core.models import NotificationSettings, TeamEvent
 from core.notifications import optin as optins
+from core.team_events.display import events_for_staff
 from core.team_events.notify import team_event_items
-from core.team_events.service import (
-    audiences,
-    events_for_staff,
-    save_team_event,
-    staff_event_spans,
-)
+from core.team_events.service import audiences, staff_event_spans
+from core.team_events.writes import save_team_event
 from core.tests import test_audience
 from core.tests.factories import (
     LeagueFactory,
@@ -305,7 +302,7 @@ def test_an_event_for_referees_only_is_not_an_event_for_everyone(tournament, wor
     saved = TeamEvent.objects.get(pk=saved.pk)
     assert not saved.is_competition_wide and audiences([saved])[saved.pk] == set()
     # A team's own schedule does not list it; the referees' do.
-    from core.team_events.service import events_for_team
+    from core.team_events.display import events_for_team
 
     assert saved not in events_for_team(world["teams"]["se"][0], public=False, include_venue=True)
     everyone = save_team_event(
@@ -357,7 +354,8 @@ def test_only_the_ticked_contact_kinds_are_told(tournament, world):
 
 
 def test_a_busy_referee_in_a_match_is_warned_for_an_audience_event(tournament, world):
-    from core.team_events.service import _probe, overlap_warnings
+    from core.team_events.overlaps import overlap_warnings
+    from core.team_events.writes import _probe
 
     match = MatchFactory(
         stage__league=world["se"],

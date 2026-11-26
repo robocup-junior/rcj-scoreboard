@@ -33,8 +33,8 @@ from core.notifications.audience import audience, audience_source, role_check
 from core.notifications.items import Item, provider
 from core.notifications.reminders_describe import scope_target
 from core.team_events.categories import attach_labels
+from core.team_events.display import published_view
 from core.team_events.models import VENUE_KINDS, TeamEvent
-from core.team_events.service import published_view
 
 
 def linked_referees(directory, referee_ids) -> set[int]:

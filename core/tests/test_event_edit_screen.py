@@ -12,7 +12,7 @@ from django.utils import timezone
 from core import audience as aud
 from core.models import ReminderRule, TeamEvent
 from core.notifications import reminders
-from core.team_events.service import publish_events, save_team_event
+from core.team_events.writes import publish_events, save_team_event
 from core.tests.factories import LeagueFactory, TeamFactory
 from tests.helpers import as_edit_event, publish_items, publish_keys
 

@@ -11,7 +11,7 @@ scope that overlap it, unless it is "info only". The venue-level kinds (blocked 
 block, lunch window, info note) are about the venue's day rather than about teams: they
 keep their league-wide behaviour in auto-place and never invite or notify anyone.
 
-Hosts and committees write events through ``core.team_events.service``, which takes the tournament
+Hosts and committees write events through ``core.team_events.writes``, which takes the tournament
 lock; the model only holds the rules that hold for every row.
 """
 
@@ -417,7 +417,7 @@ class TeamEvent(models.Model):
 
     def restore_snapshot(self, snapshot: dict) -> None:
         """Put the working values back to ``snapshot`` (``publish_state.discard``)."""
-        from core.team_events.service import restore_from_snapshot
+        from core.team_events.writes import restore_from_snapshot
 
         restore_from_snapshot(self, snapshot)
 

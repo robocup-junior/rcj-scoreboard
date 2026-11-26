@@ -277,7 +277,7 @@ class _ScheduleMixin:
 
     def staff_events(self, referee):
         """Events this referee runs, linked on the event; drafts only on their own page."""
-        from core.team_events.service import events_for_staff
+        from core.team_events.display import events_for_staff
 
         own = getattr(self, "request", None) and self.request.user == referee.user
         return list(

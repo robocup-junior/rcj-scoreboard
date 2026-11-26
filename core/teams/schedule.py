@@ -160,7 +160,7 @@ def _run_end(run):
 
 def _event_rows(team, *, public):
     """Interviews, presentations and the like. Never the staff line or the linked staff."""
-    from core.team_events.service import events_for_team
+    from core.team_events.display import events_for_team
 
     now = timezone.now()
     rows = []

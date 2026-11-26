@@ -37,17 +37,16 @@ from core.publish import notice as publish_notice
 from core.roles import Cap
 from core.team_events import plan as event_plan
 from core.team_events.models import TeamEvent
+from core.team_events.overlaps import summarise
 from core.team_events.service import (
     TeamEventError,
     TeamEventNeedsConfirmation,
     can_edit_event,
     editable_leagues,
-    event_can_publish,
     event_league_ids,
-    publish_events,
-    summarise,
     unschedulable_leagues,
 )
+from core.team_events.writes import event_can_publish, publish_events
 from soccer.calendar import moves as calendar_moves
 from soccer.models import Match
 from soccer.publish import matches as publishing

@@ -7,7 +7,8 @@ from pathlib import Path
 import pytest
 from django.urls import reverse
 
-from core.team_events.service import events_for_team, publish_events, set_cancelled
+from core.team_events.display import events_for_team
+from core.team_events.writes import publish_events, set_cancelled
 from core.tests import test_team_events_notify as base
 from tests.helpers import make_caller, run_node
 

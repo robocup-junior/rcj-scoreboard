@@ -1,5 +1,5 @@
 """Forms for team events (#435). They validate and offer choices; every write is a service
-call in ``core.team_events.service`` (tournament lock, archive re-check, audit)."""
+call in ``core.team_events.writes`` (tournament lock, archive re-check, audit)."""
 
 import json
 import zoneinfo

@@ -8,7 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import TeamEvent
-from core.team_events.service import publish_events
+from core.team_events.writes import publish_events
 from core.teams.schedule import team_schedule
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
 from soccer.tests.factories import RefereeFactory

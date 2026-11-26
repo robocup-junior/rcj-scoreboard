@@ -7,7 +7,7 @@ import pytest
 from core import audience, audience_readers
 from core.models import StaffGrant
 from core.setup.copy_tournament import CopyReport, _copy_blocks, _shift, copy_setup
-from core.team_events.service import save_team_event
+from core.team_events.writes import save_team_event
 from core.tests.factories import (
     LeagueFactory,
     TeamFactory,

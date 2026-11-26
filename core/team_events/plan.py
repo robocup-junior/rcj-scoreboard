@@ -17,11 +17,10 @@ from core.team_events.service import (
     RED_KINDS,
     _team_rows,
     field_event_spans,
-    probe_items,
     scope_team_ids,
     team_event_intervals,
-    transition_of,
 )
+from core.team_events.writes import probe_items, transition_of
 
 FIRST_OPEN_HOUR = DEFAULT_DAY_START
 MODES = ("once", "multiple", "per_team")
@@ -166,7 +165,7 @@ def _busy(tournament, team_ids, table_ids):
     for run in RescueRun.objects.filter(
         stage__league__tournament=tournament, team_id__in=list(team_ids), start_time__isnull=False
     ).exclude(status=RescueRun.Status.CANCELLED):
-        from core.team_events.service import run_end
+        from core.team_events.overlaps import run_end
 
         teams[run.team_id].append((run.start_time, run_end(run)))
     for team_id, spans in team_event_intervals(tournament, team_ids).items():

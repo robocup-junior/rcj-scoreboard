@@ -8,7 +8,7 @@ from django.urls import reverse
 
 from core import audience as aud
 from core.models import TeamEvent
-from core.team_events.service import publish_events, save_team_event
+from core.team_events.writes import publish_events, save_team_event
 from core.tests.factories import (
     LeagueFactory,
     StaffGrantFactory,

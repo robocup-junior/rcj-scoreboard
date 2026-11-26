@@ -4,14 +4,13 @@ import pytest
 
 from core import audience as aud
 from core import audience_readers
-from core.team_events.service import (
+from core.team_events.display import (
     events_for_staff,
     events_for_team,
     public_events,
-    publish_events,
     published_view,
-    save_team_event,
 )
+from core.team_events.writes import publish_events, save_team_event
 from core.tests.factories import TeamFactory
 from core.tests.test_team_events_publish import make
 from soccer.tests.factories import RefereeFactory

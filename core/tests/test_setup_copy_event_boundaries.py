@@ -8,7 +8,9 @@ import pytest
 
 from core import audience, audience_readers
 from core.setup.copy_tournament import copy_setup
-from core.team_events.service import publish_events, published_view, save_team_event, venue_events
+from core.team_events.display import published_view
+from core.team_events.service import venue_events
+from core.team_events.writes import publish_events, save_team_event
 from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory, TournamentFactory
 
 pytestmark = pytest.mark.django_db
