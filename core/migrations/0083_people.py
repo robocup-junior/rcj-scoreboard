@@ -8,6 +8,7 @@ import django_countries.fields
 from django.conf import settings
 from django.db import migrations, models
 from django.db.models import Count
+from django.utils import timezone
 
 from core.migration_audit import summary
 
@@ -45,7 +46,12 @@ def drop_old_people(apps, schema_editor):
     ):
         apps.get_model("core", name).objects.using(db).all().delete()
     # Reviewer rows mirrored old reviewer grants; a role mirrors them now (``sync_reviewer_rows``).
+    # Their review assignments go with them, so no review is covered any more: mark them as
+    # ``documents.coverage.sync_coverage`` would, or a re-granted reviewer's reviews count again.
     apps.get_model("documents", "Reviewer").objects.using(db).all().delete()
+    apps.get_model("documents", "Review").objects.using(db).filter(
+        unassigned_at__isnull=True
+    ).update(unassigned_at=timezone.now())
     if schema_editor.connection.vendor == "postgresql":
         # Postgres defers foreign-key checks to commit and refuses to ALTER a table with checks
         # still pending, which the RemoveConstraint operations below do: run them now.

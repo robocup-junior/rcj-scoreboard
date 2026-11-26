@@ -173,11 +173,12 @@ House style matches `rcj-slot-manager`.
 ## Notes for the people release (migrations core 0083, 0084, soccer 0070)
 
 - **People start fresh:** core `0083` deletes every staff grant, volunteer, volunteer request,
-  volunteer role and assignment, documents reviewer row and soccer referee, and with each
+  volunteer role and assignment, documents reviewer row with its review assignments and confirmed conflicts (submitted
+  reviews stay, marked as no longer covered) and soccer referee, and with each
   referee its match assignments, availability, eligibility, team conflicts, team-event duties
   and referee calendar feeds. Nothing is copied over and the reverse does nothing. After deploy
   organizers set up again, per tournament: people and their roles (or a slot-manager sync),
-  referees and their match assignments, document reviewers. Referee calendar URLs stop
+  referees and their match assignments, document reviewers and their review assignments. Referee calendar URLs stop
   working; referees subscribe to new ones. Each tournament's Activity shows what it lost.
 - **Kept:** core `0084` gives every tournament the built-in roles. The default roles keep the
   host's exclusions, and each join link keeps the roles of its old keys; a link with a soccer

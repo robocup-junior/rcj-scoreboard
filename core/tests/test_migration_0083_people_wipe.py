@@ -69,7 +69,25 @@ def test_old_people_rows_are_deleted_and_the_migration_goes_through(old_apps):
         tournament=tournament, user=user, first_name="Ada", last_name="Lovelace"
     )
     request.leagues.add(league)
-    old_apps.get_model("documents", "Reviewer").objects.create(user=user, league=league)
+    reviewer_row = old_apps.get_model("documents", "Reviewer").objects.create(
+        user=user, league=league
+    )
+    team = old_apps.get_model("core", "Team").objects.create(league=league, name="Bots")
+    document = old_apps.get_model("documents", "Document").objects.create(
+        tournament=tournament, league=league, name="Poster"
+    )
+    block = old_apps.get_model("documents", "ReviewBlock").objects.create(
+        document=document, client_key="b1", title="Poster"
+    )
+    old_apps.get_model("documents", "ReviewAssignment").objects.create(
+        reviewer=reviewer_row, review_block=block, team=team
+    )
+    submission = old_apps.get_model("documents", "Submission").objects.create(
+        document=document, team=team
+    )
+    review = old_apps.get_model("documents", "Review").objects.create(
+        reviewer=user, submission=submission, submitted_at="2026-01-01T10:00Z"
+    )
     # Role settings are tournament setup, not people: they carry over to the new roles.
     tournament.default_roles_excluded = ["soccer.inspector"]
     tournament.save(update_fields=["default_roles_excluded"])
@@ -103,6 +121,9 @@ def test_old_people_rows_are_deleted_and_the_migration_goes_through(old_apps):
     assert new_apps.get_model("soccer", "Match").objects.filter(pk=match.pk).exists()
     assert new_apps.get_model("core", "Tournament").objects.filter(pk=tournament.pk).exists()
     assert new_apps.get_model("documents", "Reviewer").objects.count() == 0
+    # The assignment went with its reviewer, so the review no longer counts until reassigned.
+    kept_review = new_apps.get_model("documents", "Review").objects.get(pk=review.pk)
+    assert kept_review.unassigned_at is not None
     with connection.cursor() as cursor:
         assert "core_staffgrant" not in connection.introspection.table_names(cursor)
 
