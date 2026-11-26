@@ -151,7 +151,8 @@ def _run_item(run, ctx) -> dict:
         "dur": int(run.length.total_seconds() // 60),
         "table": run.field_id,
         "cancelled": run.status == RescueRun.Status.CANCELLED,
-        "result": str(run.score) if run.status == RescueRun.Status.SIGNED else "",
+        # Never the score: Rescue shows it only for rounds the committee published.
+        "result": "",
         **_READ_ONLY,
     }
 

@@ -135,6 +135,24 @@ def test_a_private_tournament_shows_visitors_nothing(world):
     )
 
 
+def test_a_signed_run_s_score_never_reaches_the_calendar(world):
+    from rescue.models import RescueRun
+    from rescue.tests.factories import RescueRunFactory
+
+    stage = StageFactory(league=world.ir, league_app="rescue", stage_type="line", status="open")
+    start = datetime.datetime.combine(
+        world.t.start_date, datetime.time(15), tzinfo=zoneinfo.ZoneInfo(world.t.timezone)
+    )
+    RescueRunFactory(
+        stage=stage, team=world.bears, start_time=start, status=RescueRun.Status.SIGNED, score=987
+    )
+    client = Client()
+    client.force_login(team_contact(world.bears))
+    for data in (public(world), portal(world, world.bears, client).json()):
+        (run,) = [m for m in data["matches"] if m["kind"] == "run"]
+        assert run["result"] == "" and "987" not in str(data)
+
+
 def test_a_team_sees_its_own_items_and_the_cancelled_one(world):
     world.called_off.teams.set([world.lions])
     set_published([world.called_off], "publish")
