@@ -37,8 +37,10 @@ from core.views import (
     todo,
     tournament,
     volunteer,
+    volunteer_import,
     volunteer_peers,
     volunteer_request,
+    volunteer_setup,
 )
 from soccer.views import autoplace, fixtures, swiss
 
@@ -214,13 +216,13 @@ volunteer_patterns = [
     path("new/", volunteer.VolunteerCreateView.as_view(), name="volunteer_create"),
     path("<int:pk>/edit/", volunteer.VolunteerUpdateView.as_view(), name="volunteer_edit"),
     path("<int:pk>/delete/", volunteer.VolunteerDeleteView.as_view(), name="volunteer_delete"),
-    path("import/", volunteer.VolunteerImportUploadView.as_view(), name="volunteer_import"),
+    path("import/", volunteer_import.VolunteerImportUploadView.as_view(), name="volunteer_import"),
     path(
         "import/confirm/",
-        volunteer.VolunteerImportConfirmView.as_view(),
+        volunteer_import.VolunteerImportConfirmView.as_view(),
         name="volunteer_import_confirm",
     ),
-    path("setup/", volunteer.VolunteerSetupView.as_view(), name="volunteer_setup"),
+    path("setup/", volunteer_setup.VolunteerSetupView.as_view(), name="volunteer_setup"),
     path(
         "assign/inline/",
         volunteer.VolunteerInlineAssignView.as_view(),
@@ -228,37 +230,37 @@ volunteer_patterns = [
     ),
     path(
         "import/template.csv",
-        volunteer.VolunteerImportTemplateView.as_view(),
+        volunteer_import.VolunteerImportTemplateView.as_view(),
         name="volunteer_import_template",
     ),
     path(
         "setup/roles/new/",
-        volunteer.VolunteerRoleCreateView.as_view(),
+        volunteer_setup.VolunteerRoleCreateView.as_view(),
         name="volunteer_role_create",
     ),
     path(
         "setup/roles/<int:pk>/edit/",
-        volunteer.VolunteerRoleUpdateView.as_view(),
+        volunteer_setup.VolunteerRoleUpdateView.as_view(),
         name="volunteer_role_edit",
     ),
     path(
         "setup/roles/<int:pk>/delete/",
-        volunteer.VolunteerRoleDeleteView.as_view(),
+        volunteer_setup.VolunteerRoleDeleteView.as_view(),
         name="volunteer_role_delete",
     ),
     path(
         "setup/events/new/",
-        volunteer.VolunteerEventCreateView.as_view(),
+        volunteer_setup.VolunteerEventCreateView.as_view(),
         name="volunteer_event_create",
     ),
     path(
         "setup/events/<int:pk>/edit/",
-        volunteer.VolunteerEventUpdateView.as_view(),
+        volunteer_setup.VolunteerEventUpdateView.as_view(),
         name="volunteer_event_edit",
     ),
     path(
         "setup/events/<int:pk>/delete/",
-        volunteer.VolunteerEventDeleteView.as_view(),
+        volunteer_setup.VolunteerEventDeleteView.as_view(),
         name="volunteer_event_delete",
     ),
 ]

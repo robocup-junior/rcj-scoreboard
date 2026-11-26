@@ -555,7 +555,7 @@ def test_import_rolls_back_everything_when_a_row_dies(host_client, tournament, m
         {"first_name": "Alan", "last_name": "Turing", "email": "alan@example.org"},
     )
 
-    from core.views import volunteer as volunteer_views
+    from core.views import volunteer_import as volunteer_views
 
     original = volunteer_views.VolunteerImportConfirmView.apply_row
 
