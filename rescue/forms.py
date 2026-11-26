@@ -7,7 +7,7 @@ from django.core.exceptions import ValidationError
 
 from core.csv_import import JSON_NUL_ERROR, ParsedImport, contains_nul, decode_upload
 from core.forms.datetime import localize_datetime_fields
-from core.models import Stage, Team
+from core.models import Field, Stage, Team
 from core.widgets import PickList
 from rescue.constants import (
     RESCUE_MAZE_COGNITIVE_COLOR_VALUES,
@@ -25,7 +25,6 @@ from rescue.constants import (
 from rescue.models import (
     MAP_STAGE_TYPES,
     RUN_STAGE_TYPES,
-    RescueField,
     RescueMap,
     RescuePublishing,
     RescueRankingConfig,
@@ -90,17 +89,6 @@ class RescueRoundForm(_TournamentNamedForm):
     def clean_slot_minutes(self):
         value = self.cleaned_data.get("slot_minutes")
         return RescueRound._meta.get_field("slot_minutes").default if value is None else value
-
-
-class RescueFieldForm(_TournamentNamedForm):
-    """Add a tournament-wide field/table (e.g. "F1"). Shared by every Rescue
-    league/stage in the tournament -- see ``rescue.models.RescueField``."""
-
-    noun = "Field"
-
-    class Meta:
-        model = RescueField
-        fields = ["name"]
 
 
 class RescueMapCreateForm(forms.ModelForm):
@@ -636,21 +624,16 @@ class RescueMazeMapImportForm(forms.Form):
 
 
 class RescueRunForm(forms.ModelForm):
-    """Insert or edit a single run. Bulk scheduling should go through the
-    schedule generator (``RescueScheduleGeneratorForm``); this form remains
-    for one-off stragglers and edits from the run overview page."""
-
-    #: Read and shown in the tournament's timezone (see ``__init__``).
-    start_time = forms.DateTimeField(required=False)
+    """A run's result and its round, team and normalization group, from the run overview. Its
+    time, field, map and judge are set on the run page (``rescue.run_page``), which runs the
+    calendar's move check; bulk scheduling goes through the schedule generator
+    (``RescueScheduleGeneratorForm``)."""
 
     class Meta:
         model = RescueRun
         fields = [
             "round",
             "team",
-            "field",
-            "map",
-            "start_time",
             "normalization_group",
             "status",
             "score",
@@ -668,24 +651,12 @@ class RescueRunForm(forms.ModelForm):
         if stage.stage_type not in RUN_STAGE_TYPES:
             raise ValidationError("Runs are only available for Rescue Line/Maze/Simulation stages.")
         tournament = stage.league.tournament
-        localize_datetime_fields(self, tournament, "start_time")
         self.fields["round"].queryset = RescueRound.objects.filter(tournament=tournament).order_by(
             "name"
         )
         self.fields["round"].required = False
         self.fields["team"].queryset = stage.league.teams.order_by("name")
         self.fields["team"].required = False
-        self.fields["field"].queryset = RescueField.objects.filter(tournament=tournament).order_by(
-            "name"
-        )
-        if stage.stage_type in MAP_STAGE_TYPES:
-            self.fields["map"].queryset = stage.rescue_maps.order_by("name")
-            self.fields["map"].required = True
-        else:
-            # Simulation has no map concept at all (source: models/simRun.js
-            # carries no ``map`` field) -- drop the field entirely rather
-            # than show an always-empty, always-irrelevant dropdown.
-            del self.fields["map"]
 
     def clean(self):
         cleaned = super().clean()
@@ -744,7 +715,7 @@ class RescueScheduleGeneratorForm(forms.Form):
 
     teams = forms.ModelMultipleChoiceField(queryset=Team.objects.none(), widget=PickList)
     rounds = forms.ModelMultipleChoiceField(queryset=RescueRound.objects.none())
-    fields_ = forms.ModelMultipleChoiceField(queryset=RescueField.objects.none(), label="Fields")
+    fields_ = forms.ModelMultipleChoiceField(queryset=Field.objects.none(), label="Fields")
     maps = forms.ModelMultipleChoiceField(queryset=RescueMap.objects.none(), required=False)
     days = forms.IntegerField(min_value=1, initial=1)
     slot_minutes = forms.IntegerField(min_value=1, initial=12)
@@ -765,9 +736,10 @@ class RescueScheduleGeneratorForm(forms.Form):
         self.fields["rounds"].queryset = RescueRound.objects.filter(tournament=tournament).order_by(
             "name"
         )
-        self.fields["fields_"].queryset = RescueField.objects.filter(
-            tournament=tournament
-        ).order_by("name")
+        # Like auto-place, the generator never uses a test field.
+        self.fields["fields_"].queryset = (
+            Field.usable_by(stage.league).filter(is_test=False).order_by("name")
+        )
         self.fields["maps"].queryset = stage.rescue_maps.order_by("name")
         # Default ``label_from_instance`` renders ``RescueMap.__str__``
         # ("<stage name> (<league name>): <map name>") -- redundant and

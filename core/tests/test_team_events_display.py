@@ -7,6 +7,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
+from core.locations import room
 from core.models import TeamEvent
 from core.team_events import publish_events
 from core.team_schedule import team_schedule
@@ -26,12 +27,12 @@ def make(tournament, *, teams=(), leagues=(), hour=10, **fields):
         "name": "Interview",
         "starts_at": datetime.datetime.combine(day, datetime.time(hour), tzinfo=tz),
         "ends_at": datetime.datetime.combine(day, datetime.time(hour, 15), tzinfo=tz),
-        "place": "Room B",
         "published_at": timezone.now(),
         "public": True,
         "staff": SECRET,
     }
     row = TeamEvent.objects.create(tournament=tournament, **{**defaults, **fields})
+    row.fields.set([room(tournament, "Room B")])
     row.teams.set(teams)
     row.leagues.set(leagues)
     return row

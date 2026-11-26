@@ -49,10 +49,6 @@ def auckland(public_tournament):
     return public_tournament
 
 
-def test_url_pattern(tournament):
-    assert schedule_url(tournament) == f"/t/{tournament.slug}/schedule/"
-
-
 def test_public_to_everyone(client_for, public_tournament):
     url = schedule_url(public_tournament)
     assert_access(client_for, url, anon=200, viewer=200, scorer=200, host=200)

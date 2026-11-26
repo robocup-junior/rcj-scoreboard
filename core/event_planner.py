@@ -31,7 +31,8 @@ DEFAULT_LENGTH = datetime.timedelta(minutes=60)
 
 @dataclass(frozen=True)
 class Slot:
-    """A placed item. ``team`` and ``resource`` (a table id or a place) only for per-team slots."""
+    """A placed item. ``team`` and ``resource`` (a location id, or ``None`` for no location) only
+    for per-team slots."""
 
     start: datetime.datetime
     end: datetime.datetime
@@ -103,7 +104,7 @@ def place_per_team(
 ) -> list[Slot]:
     """One slot per team, in the order given (league order, then name).
 
-    The cursor starts at ``start``. For each team, on each table or place in ``resources`` the
+    The cursor starts at ``start``. For each team, on each location in ``resources`` the
     first aligned start at or after the cursor where the team is free (``transition`` clear of
     every busy span of its own) and the resource is free of what is ``occupied`` there and of
     the slots already placed; the team takes the earliest, ties going to the resource that

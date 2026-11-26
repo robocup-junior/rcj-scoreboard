@@ -312,7 +312,7 @@ def test_linked_referee_reaches_my_matches_on_a_private_tournament(client, tourn
     assert client.get(reverse("tournament:my_matches", kwargs={"slug": slug})).status_code == 200
     # Seeing the tournament grants no internal data.
     assert client.get(reverse("tournament:staff_roles", kwargs={"slug": slug})).status_code == 403
-    assert client.get(reverse("rescue:fields", kwargs={"slug": slug})).status_code == 403
+    assert client.get(reverse("tournament:locations", kwargs={"slug": slug})).status_code == 403
 
 
 def test_committee_cannot_grant_committee_or_other_sport(client, tournament, rl, so):
@@ -405,7 +405,7 @@ def test_role_holder_reaches_the_leagues_from_the_dashboard_not_the_sidebar(
     main, aside = _page_and_aside(client, tournament)
 
     assert _dashboard_url(tournament) in aside
-    for name in ("tournament:league_list", "tournament:team_list_all", "tournament:field_list_all"):
+    for name in ("tournament:league_list", "tournament:team_list_all", "tournament:locations"):
         assert reverse(name, kwargs={"slug": slug}) not in aside, name
     for league in (rl, so):
         league_page = reverse(
@@ -524,7 +524,7 @@ def test_judge_sees_the_public_rescue_pages_on_dashboard_and_landing(client, tou
     assert league_page in landing_html
     assert "No Rescue leagues yet" not in landing_html
     # Setup pages stay hidden: the judge holds no capability to open them.
-    for name in ("rescue:rounds", "rescue:fields", "cabinet:browse"):
+    for name in ("rescue:rounds", "tournament:locations", "cabinet:browse"):
         assert reverse(name, kwargs={"slug": slug}) not in landing_html, name
 
 

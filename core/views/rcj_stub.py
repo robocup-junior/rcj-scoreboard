@@ -33,7 +33,7 @@ class RcjStubCommandView(View):
         if mode == "confirm" and not body.get("confirm"):
             warnings = [
                 {"kind": "overlap", "level": "amber", "text": "It overlaps Lunch."},
-                {"kind": "table-closed", "level": "red", "text": "The table is closed then."},
+                {"kind": "table-closed", "level": "red", "text": "The field is closed then."},
             ]
             return self._answer(
                 {
@@ -56,8 +56,8 @@ class RcjStubCommandView(View):
         if mode == "error":
             return self._answer(
                 {
-                    "error": "That table does not take the league.",
-                    "errors": ["That table does not take the league."],
+                    "error": "That field does not take the league.",
+                    "errors": ["That field does not take the league."],
                 },
                 400,
             )

@@ -32,7 +32,7 @@ _CABINET = Section("cabinet", "Cabinet", "cabinet:browse")
 _STAFF = Section("staff", "Volunteer Accounts", "tournament:staff_roles")
 _MAIL = Section("mail", "Messages", "tournament:mail_outgoing")
 _ACTIVITY = Section("activity", "Activity", "tournament:activity")
-_FIELDS = Section("fields", "Fields", "tournament:field_list_all")
+_FIELDS = Section("fields", "Fields & rooms", "tournament:locations")
 _INSPECTION = Section("inspection", "Inspection", "inspection:hub")
 _MODULES = Section("modules", "Modules", "soccer:modules")
 _RESULTS = Section("results", "Enter results", "soccer:results_entry")
@@ -58,6 +58,7 @@ _EXACT: dict[str, Section] = {
     "soccer:dashboard_jump_to_match": _RESULTS,
     "soccer:landing": _SOCCER,
     "soccer:schedule": _SOCCER,
+    "soccer:match_schedule": _SOCCER,  # the Schedule tool's page of one match
     "soccer:volunteers": _SOCCER,
 }
 
@@ -90,12 +91,15 @@ _PREFIXES: tuple[tuple[str, Section], ...] = (
 
 
 # Pages every sport shares: they follow the sport (``?sport=`` or the page's league); without one
-# they belong to the tournament-level entry.
+# they belong to the tournament-level entry. ``SHARED_VIEWS`` are single shared pages of another
+# namespace (Fields & rooms: each sport's sidebar group opens it on its own fields).
 SHARED_NAMESPACES = ("documents", "cabinet", "inspection")
+SHARED_VIEWS = ("tournament:locations",)
 _SHARED: tuple[tuple[str, Section], ...] = (
     ("documents:", _DOCUMENTS),
     ("cabinet:", _CABINET),
     ("inspection:", _INSPECTION),
+    ("tournament:locations", _FIELDS),
 )
 _BY_SPORT = {"rescue": _RESCUE, "soccer": _SOCCER}
 

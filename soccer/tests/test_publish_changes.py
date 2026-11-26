@@ -243,7 +243,7 @@ def test_a_save_without_publish_shows_old_values_to_the_public_new_ones_to_staff
         )
     ).content.decode()
     assert "Published, with changes not published" in table and "Publish all" not in table
-    assert "start time, table, home team" in table
+    assert "start time, field, home team" in table
 
 
 def test_a_save_without_publish_sends_no_notification(world):

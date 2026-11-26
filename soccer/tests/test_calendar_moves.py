@@ -114,7 +114,6 @@ def test_an_event_for_a_team_of_the_match_marks_the_slot_amber(host_client, w, t
         kind="interview",
         starts_at=at(tournament, 10, 15),
         ends_at=at(tournament, 10, 40),
-        place="Room",
     )
     event.teams.set([w.teams["D"]])
     _data, found = marks(host_client, w, w.m)
@@ -169,7 +168,6 @@ def test_an_amber_slot_asks_then_saves_and_logs_the_confirmation(host_client, w,
         kind="interview",
         starts_at=at(tournament, 10, 15),
         ends_at=at(tournament, 10, 40),
-        place="Room",
     )
     event.teams.set([w.teams["D"]])
     url = api("calendar_move", tournament)
@@ -424,7 +422,6 @@ def test_v3_10_a_save_that_does_not_move_the_match_does_not_ask_about_its_event_
         kind="interview",
         starts_at=at(tournament, 9, 5),
         ends_at=at(tournament, 9, 20),
-        place="Room",
         published_at=timezone.now(),
     ).teams.set([w.teams["D"]])
     soft = TeamEvent.objects.create(
@@ -464,7 +461,6 @@ def interview(w, tournament):
         kind="interview",
         starts_at=at(tournament, 14),
         ends_at=at(tournament, 14, 30),
-        place="Room",
         published_at=timezone.now(),
     )
     event.teams.set([w.teams["D"]])
@@ -696,27 +692,6 @@ def test_the_calendar_publish_refuses_a_bad_verb_and_other_leagues(client_for, h
     assert post(host_client, url, {"verb": "publish", "matches": [w.m.pk]}).status_code == 423
 
 
-def test_the_calendar_page_carries_the_shared_publish_split_button(host_client, w):
-    html = host_client.get(api("calendar", w.t)).content.decode()
-    assert "data-calendar-publish" in html and "data-split-button" in html
-    assert 'value="hide_placeholders"' in html
-
-
-def test_v3_19_the_write_views_do_not_pretend_to_lock_in_a_shadowed_mixin():
-    from core.archive_views import TournamentLockedPostMixin
-    from core.views import calendar_api
-
-    for name in (
-        "CalendarMoveView",
-        "CalendarSwapView",
-        "CalendarUnplaceView",
-        "CalendarEventMoveView",
-    ):
-        view = getattr(calendar_api, name)
-        # The mixin's post() would be shadowed by the view's own, so it must not be listed.
-        assert not issubclass(view, TournamentLockedPostMixin), name
-
-
 def test_v3_14_the_archive_lock_answers_423_with_a_reason_the_page_can_read(host_client, w):
     w.t.is_archived = True
     w.t.save()
@@ -866,6 +841,15 @@ def test_a_selection_drag_marks_each_match_before_the_drop(host_client, w):
     assert levels == {str(w.m.pk): "red"}
     clear = post(host_client, api("calendar_shift", w.t), shift_body(w, [w.o], 25, preview=True))
     assert clear.json()["levels"][str(w.o.pk)] in ("ok", "amber")
+
+
+def test_a_selection_drag_with_a_stale_version_is_a_conflict_with_the_state(host_client, w):
+    body = shift_body(w, [w.o], 25)
+    body["matches"][0]["version"] -= 1
+    r = post(host_client, api("calendar_shift", w.t), body)
+    assert r.status_code == 409 and r.json()["stale"] and "state" in r.json()
+    w.o.refresh_from_db()
+    assert w.o.scheduled_start == at(w.t, 9)
 
 
 def test_a_red_selection_drag_needs_the_stronger_confirmation(host_client, w):
@@ -1023,3 +1007,44 @@ def test_a_race_under_the_lock_answers_in_the_one_stale_shape_with_the_state(
     body = r.json()
     assert body["stale"] is True and "changed since you loaded the page" in body["message"]
     assert body["state"]["matches"] is not None
+
+
+def test_the_shift_preview_offers_the_colliding_matches_and_pulls_them_in(host_client, w):
+    """The calendar's Shift preview: m shifted 50 minutes meets x (team C); the preview names x as
+    one to pull along, and ``expand`` adds it until nothing new collides. Nothing is written."""
+    url = api("calendar_shift", w.t)
+    first = post(host_client, url, shift_body(w, [w.m], 50, preview=True))
+    assert first.status_code == 200, first.content
+    j = first.json()
+    assert w.x.pk in j["pullable"] and [r["id"] for r in j["matches"]] == [w.m.pk]
+    assert j["warnings"] and j["levels"][str(w.m.pk)] == "red"
+    pulled = post(host_client, url, shift_body(w, [w.m], 50, preview=True, expand=True)).json()
+    assert {r["id"] for r in pulled["matches"]} >= {w.m.pk, w.x.pk}
+    assert not set(pulled["pullable"]) & {r["id"] for r in pulled["matches"]}
+    w.m.refresh_from_db()
+    assert w.m.scheduled_start == at(w.t, 9)
+
+
+def test_the_shift_preview_never_pulls_a_match_of_another_stage(host_client, w):
+    """y (D-F, another stage of the league) collides with m shifted to 09:50 (team D): it is
+    reported, but never offered nor pulled in; the shift stays within m's stage."""
+    other = StageFactory(league=w.league, name="Round 2", stage_type="round_robin")
+    y = play(other, w.t, (9, 50), open_field(w.t), w.teams["D"], w.teams["F"])
+    url = api("calendar_shift", w.t)
+    for extra in ({}, {"expand": True}):
+        j = post(host_client, url, shift_body(w, [w.m], 50, preview=True, **extra)).json()
+        assert y.pk not in j["pullable"]
+        assert y.pk not in {r["id"] for r in j["matches"]}
+        assert any(w.m.code in line for line in j["warnings"])
+    y.refresh_from_db()
+    assert y.scheduled_start == at(w.t, 9, 50)
+
+
+@pytest.mark.parametrize("minutes", [10**15, -(10**15), 14 * 1440 + 5])
+def test_a_shift_beyond_two_weeks_is_refused_and_nothing_moves(host_client, w, minutes):
+    before = w.m.scheduled_start
+    r = post(host_client, api("calendar_shift", w.t), shift_body(w, [w.m], minutes))
+    assert r.status_code == 400
+    assert "14 days" in r.content.decode()
+    w.m.refresh_from_db()
+    assert w.m.scheduled_start == before

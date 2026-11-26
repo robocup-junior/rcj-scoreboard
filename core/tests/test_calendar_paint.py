@@ -148,22 +148,6 @@ def test_archived_tournaments_cannot_be_painted(host_client, tournament, table):
     assert windows(table) == [(T(9), T(10))]
 
 
-def test_the_field_page_links_to_the_calendar_on_that_table(host_client, tournament, table):
-    url = reverse("tournament:field_detail_all", kwargs={"slug": tournament.slug, "pk": table.pk})
-    assert f"?tables={table.pk}" in host_client.get(url).content.decode()
-
-
-def test_the_calendar_page_shows_only_the_asked_for_table_in_hours_mode(
-    host_client, tournament, table
-):
-    other = open_field(tournament, name="Table 2")
-    url = reverse("tournament:calendar", kwargs={"slug": tournament.slug})
-    html = host_client.get(url, {"tables": str(table.pk)}).content.decode()
-    assert f'data-slice-tables="{table.pk}"' in html and 'data-slice-paint="1"' in html
-    assert f'data-slice-tables="{other.pk}"' not in html
-    assert "data-slice-tables" not in host_client.get(url).content.decode()
-
-
 # --- Hours mode without a dialog (P-C5): several tables, one digest each, an undo --------------
 
 

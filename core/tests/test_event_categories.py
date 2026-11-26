@@ -27,7 +27,6 @@ def make_event(tournament, **fields):
         name=fields.pop("name", "E"),
         starts_at=start,
         ends_at=start + datetime.timedelta(minutes=15),
-        place="Room",
         **fields,
     )
 
@@ -163,6 +162,19 @@ def test_categories_view_lists_counts_and_saves(host_client, tournament):
     assert row.default_scheduling == "try" and row.default_public
     new = tournament.event_categories.get(key="jury_walk")
     assert new.who == ["referees"] and not new.default_public
+
+
+def test_categories_page_lists_the_add_row_then_built_in_then_custom(host_client, tournament):
+    cats.add_category(tournament, "Aardvark walk")
+    body = host_client.get(url("event_categories", tournament)).content.decode()
+    keys = re.findall(r'<tr id="category-(\w+)"', body)
+    built_in = {c.key for c in tournament.event_categories.filter(built_in=True)}
+    flags = [key in built_in for key in keys]
+    # Every built-in row comes before every custom row, the new one too.
+    assert flags == sorted(flags, reverse=True) and "aardvark_walk" in keys
+    assert flags[0] and not flags[-1]
+    # The add row is the first row of the table.
+    assert body.index('name="new_label"') < body.index(f'id="category-{keys[0]}"')
 
 
 def test_categories_view_shows_an_error_and_saves_nothing(host_client, tournament):

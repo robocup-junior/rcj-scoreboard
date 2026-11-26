@@ -110,7 +110,7 @@ class ScheduleView(PublicOrMemberMixin, TemplateView):
         leagues = list(
             tournament.leagues.filter(league_type=League.Type.SOCCER).order_by("order", "name")
         )
-        fields = sorted(tournament.fields.all(), key=natural_name_key)
+        fields = sorted(tournament.fields.filter(group="soccer"), key=natural_name_key)
         # Leagues by abbreviation, so the league page's ``?league=SO`` link keeps working.
         spec = FilterSpec(
             key=sport_key("schedule", Sport.SOCCER),

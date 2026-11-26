@@ -1,5 +1,7 @@
 """Committing CatiGoal plans: first import, re-import sync and the refusal rules."""
 
+import re
+
 import pytest
 from django.contrib.auth import get_user_model
 from django.urls import reverse
@@ -578,3 +580,18 @@ class TestFieldLeagues:
         match.refresh_from_db()
         assert match.field.name == self.PITCH
         assert result.warnings == []
+
+
+@pytest.mark.parametrize("group", ["rescue", "room"])
+def test_reimport_stops_when_a_pitch_name_belongs_to_another_location_group(actor, group):
+    _import(actor, "RCJE26")
+    pitch = Field.objects.filter(tournament__slug="rcje26").order_by("pk").first()
+    with unlogged_writes("test data: the pitch becomes another kind of location"):
+        Field.objects.filter(pk=pitch.pk).update(group=group)
+
+    with pytest.raises(ImportConflict, match=re.escape(pitch.name)):
+        _import(actor, "RCJE26")
+
+    pitch.refresh_from_db()
+    assert pitch.group == group
+    assert not Field.objects.filter(tournament__slug="rcje26", name=pitch.name, group="soccer")

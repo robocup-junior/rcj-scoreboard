@@ -48,13 +48,16 @@ class TournamentHours:
     """The hours of the tables of one tournament (or of ``fields``), read once."""
 
     def __init__(self, tournament, fields=None, *, leagues=None):
-        """``fields`` default to the tournament's; pass ``leagues`` (the tournament's, already
-        loaded) and fields that prefetched ``leagues`` to read the hours in two queries."""
+        """``fields`` default to the tournament's soccer fields; pass ``leagues`` (the
+        tournament's, already loaded) and fields that prefetched ``leagues`` to read the hours
+        in two queries."""
         from core.models import Field, League
         from soccer.models import FieldAvailability, FieldHoursDay
 
         self.tournament = tournament
-        self.fields = list(tournament.fields.all() if fields is None else fields)
+        self.fields = list(
+            tournament.fields.filter(group=Field.Group.SOCCER) if fields is None else fields
+        )
         ids = [f.pk for f in self.fields]
         self.leagues = {
             lg.pk: lg
@@ -97,9 +100,14 @@ class TournamentHours:
         }
 
     def league_ids(self, field) -> list[int]:
-        """The leagues that may use ``field`` (``Field.usable_by``, per field)."""
+        """The leagues that may use ``field`` (``Field.usable_by``, per field): its listed ones,
+        else every league playing in its group (none for rooms and other locations)."""
+        from core.models import Field
+
         listed = self._listed.get(field.pk)
-        return sorted(listed) if listed else sorted(self.leagues)
+        if listed:
+            return sorted(listed)
+        return sorted(pk for pk, lg in self.leagues.items() if Field.group_for(lg) == field.group)
 
     def default(self, field, day) -> list[Window]:
         if not self.tournament.start_date <= day <= self.tournament.end_date:

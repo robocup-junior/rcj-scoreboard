@@ -307,7 +307,7 @@ def catigoal_refresh_note_for(tournament, slug) -> str:
     played = imported.exclude(status=Match.Status.SCHEDULED).count()
     own = matches.exclude(external_ref__has_key="catigoal").count()
     return (
-        f"Refresh from CatiGoal ({slug})? Times, tables and teams of {overwritable} "
+        f"Refresh from CatiGoal ({slug})? Times, fields and teams of {overwritable} "
         f"imported match{'es' if overwritable != 1 else ''} that are still scheduled are replaced "
         f"with the current CatiGoal values. {played} played or closed imported "
         f"match{'es' if played != 1 else ''} and {own} match{'es' if own != 1 else ''} added here "

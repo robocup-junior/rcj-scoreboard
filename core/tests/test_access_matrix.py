@@ -337,18 +337,20 @@ CAPABILITIES = {
     "tournament:team_import_confirm": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:team_import_template": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:team_import_example": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
-    "tournament:field_create": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
-    "tournament:field_edit": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
-    "tournament:field_delete": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
-    "tournament:field_create_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:field_types": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:field_type_delete": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
-    "tournament:field_names_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:stage_series": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:join_settings": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:join_warning_done": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
-    "tournament:field_edit_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
-    "tournament:field_delete_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
+    # The Fields & rooms page: who sees the schedule opens it; each save checks the location.
+    "tournament:locations": CapabilityRule(Cap.SCHEDULE_VIEW, None),
+    # Add fields: the same gate; a caller who may add nothing is refused in the view.
+    "tournament:locations_add": CapabilityRule(Cap.SCHEDULE_VIEW, None),
+    # The old Fields pages redirect there, behind the same gate.
+    "tournament:locations_old": CapabilityRule(Cap.SCHEDULE_VIEW, None),
+    "rescue:fields_old": CapabilityRule(Cap.SCHEDULE_VIEW, None),
+    # The calendar grid's size, kept per user (a POST from the calendar page).
+    "tournament:calendar_grid_size": CapabilityRule(Cap.SCHEDULE_VIEW, None),
     "tournament:referee_create": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "soccer:referee_plan": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "soccer:referee_plan_preview": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
@@ -451,7 +453,6 @@ CAPABILITIES = {
     "rescue:volunteers": CapabilityRule(Cap.VOLUNTEERS_MANAGE, RESCUE),
     "rescue:rounds": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:round_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
-    "rescue:fields": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "cabinet:browse": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "cabinet:everyone": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "cabinet:sport": CapabilityRule(Cap.TEAM_RESOURCES, None),
@@ -483,7 +484,6 @@ CAPABILITIES = {
     "rescue:ranking_overall": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:ranking_runs": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:ranking_documents": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
-    "rescue:field_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:stage_create": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_maps": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_map_editor": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
@@ -492,6 +492,7 @@ CAPABILITIES = {
     "rescue:stage_map_import": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_schedule": CapabilityRule(Cap.SCHEDULE_VIEW, "league", post=Cap.SCHEDULE_EDIT),
     "rescue:stage_runs": CapabilityRule(Cap.SCHEDULE_VIEW, "league", post=Cap.SCHEDULE_EDIT),
+    "rescue:stage_run": CapabilityRule(Cap.SCHEDULE_VIEW, "league", post=Cap.SCHEDULE_EDIT),
     "rescue:stage_ranking": CapabilityRule(Cap.RANKING_VIEW, "league"),
     "rescue:stage_ranking_print": CapabilityRule(Cap.RANKING_VIEW, "league"),
     "rescue:stage_run_edit": CapabilityRule(Cap.RESULTS_ENTER, "league"),
@@ -531,10 +532,6 @@ MEMBERS = frozenset(
         "tournament:entry_list",
         "tournament:team_list",
         "tournament:team_list_all",
-        "tournament:field_list",
-        "tournament:field_detail",
-        "tournament:field_list_all",
-        "tournament:field_detail_all",
         "tournament:referee_list",
         "tournament:referee_detail",
         "tournament:referee_matches",
@@ -551,9 +548,6 @@ MEMBERS = frozenset(
 PUBLIC_POST = {
     # The referee page is the edit form for whoever holds referees.manage (DET-1).
     "tournament:referee_detail": (Cap.REFEREES_MANAGE, SOCCER),
-    # One page per field (DET-1): everyone who may see the tournament reads it, a save needs this.
-    "tournament:field_detail": Cap.TOURNAMENT_FIELDS_MANAGE,
-    "tournament:field_detail_all": Cap.TOURNAMENT_FIELDS_MANAGE,
 }
 
 # Views that, once the gate lets a caller in, look up an object named in the POST body and 404
@@ -975,6 +969,7 @@ class World:
     referee_plan_draft: object
     field: object
     field_availability: object
+    rescue_field_availability: object
     robot: object
     module: object
     photo: object
@@ -982,6 +977,7 @@ class World:
     draft: object
     template: object
     rescue_field: object
+    room: object
     rescue_round: object
     shortlink: object
     volunteer: object
@@ -1014,7 +1010,6 @@ def _team_event(tournament, league, team):
         ends_at=datetime.datetime.combine(
             tournament.start_date, datetime.time(9, 15), tzinfo=datetime.UTC
         ),
-        place="Room B",
     )
     event.leagues.add(league)
     event.teams.add(team)
@@ -1040,7 +1035,8 @@ def build_world(public: bool) -> World:
     field = FieldFactory(tournament=tournament)
     so.fields.add(field)
     LeagueInspectionFactory(league=so)
-    rl.fields.add(field)
+    rescue_field = RescueFieldFactory(tournament=tournament)
+    rl.fields.add(rescue_field)
 
     def rescue_stage(stage_type):
         return StageFactory(league=rl, league_app=RESCUE_APP_LABEL, stage_type=stage_type)
@@ -1097,13 +1093,15 @@ def build_world(public: bool) -> World:
         ),
         field=field,
         field_availability=FieldAvailabilityFactory(field=field),
+        rescue_field_availability=FieldAvailabilityFactory(field=rescue_field),
         robot=robot,
         module=ModuleFactory(tournament=tournament, robot=robot),
         photo=PhotoFactory(robot=robot),
         email=OutboundEmailFactory(tournament=tournament, team=so_team),
         draft=Mailing.objects.create(tournament=tournament, subject="Draft", status="draft"),
         template=MailTemplateFactory(tournament=tournament),
-        rescue_field=RescueFieldFactory(tournament=tournament),
+        rescue_field=rescue_field,
+        room=FieldFactory(tournament=tournament, group="room", name="Room 1", short_name="R1"),
         rescue_round=RescueRoundFactory(tournament=tournament),
         shortlink=ShortLinkFactory(),
         volunteer=VolunteerFactory(tournament=tournament),
@@ -1158,7 +1156,7 @@ _PK_KINDS = [
     ("/volunteers/<int:pk>/", "volunteer"),
     ("/stages/<int:pk>/", "stage"),
     ("/teams/<int:pk>/", "team"),
-    ("/rescue/fields/<int:pk>/", "rescue_field"),
+    ("/fields/locations/<int:pk>/", "field"),
     ("/fields/<int:pk>/", "field"),
     ("/referees/<int:pk>/", "referee"),
     ("/rounds/<int:pk>/", "rescue_round"),
@@ -1186,8 +1184,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
         return {
             "stage": world.stage[stage_kind],
             "team": world.team[sport],
-            "rescue_field": world.rescue_field,
-            "field": world.field,
+            "field": world.rescue_field if sport == RESCUE else world.field,
             "referee": world.referee,
             "rescue_round": world.rescue_round,
             "email": world.email,
@@ -1217,7 +1214,9 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
         "sport": sport,
         "abbrev": world.league[sport].abbrev,
         "eid": world.entry[sport].pk,
-        "aid": world.field_availability.pk,
+        "aid": (
+            world.rescue_field_availability if sport == RESCUE else world.field_availability
+        ).pk,
         "code": world.match.code,
         "ref": str(world.match.number),
         "rest": "edit/",

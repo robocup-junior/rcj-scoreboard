@@ -3,7 +3,7 @@
 {% block tournament_actions %}
   {% if "referees.manage" in caps %}
     <a class="btn btn-outline-secondary btn-sm"
-       href="{% url 'tournament:calendar_referees' slug=tournament.slug %}">Referee calendar</a>
+       href="{% url 'tournament:calendar' slug=tournament.slug %}?by=people">Calendar by people</a>
     <a class="btn btn-outline-secondary btn-sm"
        href="{% url 'soccer:referee_plan' slug=tournament.slug %}">Referee plan</a>
     <a class="btn btn-outline-secondary btn-sm"

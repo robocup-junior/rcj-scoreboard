@@ -22,7 +22,7 @@ How to write a Banned cell:
 | match, run, performance | Match (Soccer), run (Rescue), performance (OnStage). Established terms. A volunteer slot that is a match is called a match. | `game`, `games` | RUL-05, T-10, WD-03 |
 | fixtures | A generated set of matches. | - | RUL-06, T-10 |
 | Documents | What a team hands in, and the area around it (hand-in items). Possibly "team documentation". Renaming the Cabinet is a separate change that tags the Rescue people. | `Materials` | RUL-07, T-03, DO-01 |
-| field | The playing surface. | `pitch`, `playing field` | RUL-08, T-04 |
+| field | The playing surface: a soccer field or a rescue field. Never "table" in the UI. What kind it is: **field type** (Soccer 1v1, Soccer 2v2, Line, Maze, or a type the organizers add); rooms and other locations have no type. | `pitch`, `playing field`, `table type`, `table types` | RUL-08, T-04, field type ruling 2026-11-19 |
 | league (no type term) | There is no word for the type of a league (soccer, rescue, ...); describe it ("What does this league play?"). | `league type`, `type of league`, `sport type` | RUL-09, T-05 |
 | volunteers | People helping who are not team members. | `helpers`, `helper` | RUL-10, T-06 |
 | role | What someone does on site (Maze judge, Registration desk). | `job`, `jobs` | RUL-11, T-07 |
@@ -64,6 +64,14 @@ How to write a Banned cell:
 | Public | A tick on a calendar item: also shown on the public calendar and the tournament home page. Independent of the publish state. Matches are always public. | - | VIS-2 |
 | Scheduling (Normal, Try to avoid, Avoid) | One three-state value on every calendar item: the scheduler places matches over "Try to avoid" only with a warning and never over "Avoid"; dropping by hand asks "anyway". | - | AUD-3, E |
 | Message type | What sort of message a row in Outgoing messages is (document link, reminder, schedule change e-mail, composed ...); several per message, as tags. | `Mail kind` | C2 1.7, MISC-2 |
+| location group | The headings that group the calendar's columns: Soccer fields, Rescue fields, Rooms, Other locations. | - | calendar ruling 2026-11-18 |
+| people needed | What a calendar item category says it needs: a role and how many. A missing seat shows as an amber `?` on the card and in the People view. | - | calendar ruling 2026-11-18 |
+| Show by | What the calendar's columns are: Location, People or Team. | - | calendar ruling 2026-11-18 |
+| Unplace | Take the selected matches and runs off the calendar; they wait under Matches without a time. | - | calendar ruling 2026-11-18 |
+| Unselect all | Clear the calendar's selection. | - | calendar ruling 2026-11-18 |
+| field type | What kind a field is: Soccer 1v1, Soccer 2v2, Line, Maze, or a type the organizers add; set per sport. Rooms and other locations have none. | - | calendar round 2, 2026-11-19 |
+| Fields & rooms | The page (and its sidebar entry, per sport) where fields, rooms and other locations are added, renamed and deleted, with their field types, hours and venue-wide calendar items. | - | calendar round 2, 2026-11-19 |
+| small calendar | The window on a match's, run's or calendar item's page that shows where it sits among its neighbours; dragging in it changes its time. | - | calendar round 2, 2026-11-19 |
 
 ## Naming conflicts still open
 - "Cabinet" and "Shared files": the same thing has an organizer-facing and a team-facing name (MAT-6); the rename to Documents is a separate change.

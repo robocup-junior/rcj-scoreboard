@@ -64,7 +64,7 @@ def test_judge_has_no_rescue_pages(client, stage):
 
     urls = [
         reverse("rescue:stage_maps", kwargs=kwargs),
-        reverse("rescue:fields", kwargs={"slug": stage.league.tournament.slug}),
+        reverse("tournament:locations", kwargs={"slug": stage.league.tournament.slug}),
         reverse("rescue:stage_runs", kwargs=kwargs),
         reverse("rescue:stage_schedule", kwargs=kwargs),
         reverse("rescue:stage_run_edit", kwargs=run_kwargs),

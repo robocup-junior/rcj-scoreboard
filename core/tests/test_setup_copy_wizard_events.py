@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from core import breaks_setup
+from core.locations import room
 from core.setup_copy import copy_setup
 from core.team_events import publish_events, save_team_event
 from core.tests.factories import LeagueFactory, TournamentFactory
@@ -41,8 +42,7 @@ def test_real_setup_event_kinds_keep_their_edited_times_and_lengths(line):
         made, errors = breaks_setup.create(source, {line: "10:15"}, {line: "45"}, confirm=True)
         assert not errors and made
     for event in made:
-        event.place = "Main hall"
-        event.save(update_fields=["place"])
+        event.fields.add(room(source, "Main hall"))
     if line != "lunch":
         publish_events(source, made)
     report = copy_setup(source, target)
