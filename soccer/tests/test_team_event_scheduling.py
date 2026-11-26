@@ -36,7 +36,6 @@ def event(tournament, start, end, *, teams=(), leagues=(), field=None, name="Int
         name=name,
         starts_at=at(tournament, *start),
         ends_at=at(tournament, *end),
-        place="" if field else "Room B",
         **kwargs,
     )
     if field:
@@ -270,8 +269,8 @@ def test_an_event_counts_as_busy_when_looking_for_a_lunch_gap(setup):
 
 def test_auto_place_does_not_assign_a_referee_during_an_event_they_run(setup):
     tournament, league, stage, _pitch, _team = setup
-    busy = eligible_referee(league, first_name="Busy", last_name="Judge")
-    free = eligible_referee(league, first_name="Free", last_name="Judge")
+    busy = eligible_referee(league, person__first_name="Busy", person__last_name="Judge")
+    free = eligible_referee(league, person__first_name="Free", person__last_name="Judge")
     row = event(tournament, (9, 0), (9, 25), teams=[TeamFactory(league=league)])
     row.staff_referees.add(busy)
     match = pending_match(stage)
@@ -285,7 +284,7 @@ def test_an_account_running_an_event_counts_as_its_referee_for_auto_place(setup)
 
     tournament, league, stage, _pitch, _team = setup
     user = UserFactory()
-    busy = eligible_referee(league, user=user)
+    busy = eligible_referee(league, person__user=user)
     free = eligible_referee(league)
     row = event(tournament, (9, 0), (9, 25), teams=[TeamFactory(league=league)])
     row.staff_users.add(user)
@@ -314,7 +313,7 @@ def test_a_referee_is_free_again_once_their_event_is_over_or_cancelled(setup):
 
 def test_a_hand_assignment_over_the_referees_own_event_warns_then_confirms(setup, host):
     tournament, league, stage, pitch, _team = setup
-    ref = eligible_referee(league, first_name="Rita", last_name="Ref")
+    ref = eligible_referee(league, person__first_name="Rita", person__last_name="Ref")
     row = event(tournament, (10, 0), (10, 30), teams=[TeamFactory(league=league)], name="Jury")
     row.staff_referees.add(ref)
     match = scheduled_match(stage, field=pitch, start=at(tournament, 9))
@@ -324,3 +323,24 @@ def test_a_hand_assignment_over_the_referees_own_event_warns_then_confirms(setup
     assert error.value.needs_confirm and "Rita runs Jury (10:00-10:30)" in error.value.errors[0]
     change_schedule([change], actor=host, confirmed_kinds={schedule_problems.TEAM_EVENT_OVERLAP})
     assert list(match.match_referees.values_list("referee_id", flat=True)) == [ref.pk]
+
+
+def test_a_hand_assignment_over_a_run_the_referee_judges_warns(setup):
+    """A referee who judges a Rescue run with the same account is busy then, as the run move
+    check already says from the other side (rescue.calendar_moves)."""
+    from core.tests.factories import UserFactory
+    from rescue.models import RunPerson
+    from rescue.tests.factories import RescueRunFactory
+    from rescue.tests.test_views import _run_stage
+
+    tournament, league, stage, pitch, _team = setup
+    ref = eligible_referee(league, person__first_name="Rita", person__last_name="Ref")
+    ref.person.user = UserFactory()
+    ref.person.save()
+    run = RescueRunFactory(stage=_run_stage(tournament), start_time=at(tournament, 10))
+    RunPerson.objects.create(run=run, user=ref.person.user)
+    match = scheduled_match(stage, field=pitch, start=at(tournament, 9))
+    change = ScheduleChange(match, match.version, at(tournament, 10, 5), pitch, referees=[ref])
+    with pytest.raises(ScheduleChangeError) as error:
+        change_schedule([change], persist=False)
+    assert error.value.needs_confirm and f"Rita runs run {run.pk}" in error.value.errors[0]

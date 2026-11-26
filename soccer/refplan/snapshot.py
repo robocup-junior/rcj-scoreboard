@@ -125,7 +125,9 @@ def build_snapshot(tournament, scope: dict, mode: str) -> Snapshot:
     tz = zoneinfo.ZoneInfo(tournament.timezone)
 
     rows = list(
-        MatchReferee.objects.filter(match_id__in=match_ids).select_related("referee").order_by("pk")
+        MatchReferee.objects.filter(match_id__in=match_ids)
+        .select_related("referee__person")
+        .order_by("pk")
     )
     rows_by_match: dict[int, list] = {}
     for row in rows:
@@ -154,7 +156,10 @@ def build_snapshot(tournament, scope: dict, mode: str) -> Snapshot:
     spans = {pm.id: (pm.start, pm.end) for pm in p_matches}
 
     # Referees: active ones, plus anyone whose existing row must stay.
-    referees = {r.pk: r for r in Referee.objects.filter(tournament=tournament, active=True)}
+    referees = {
+        r.pk: r
+        for r in Referee.objects.filter(tournament=tournament, active=True).select_related("person")
+    }
     team_ids = {t for m in matches for t in (m.home_team_id, m.away_team_id) if t}
     conflicts = conflict_map(list(referees), team_ids, tournament_id=tournament.pk)
     eligible: dict[int, set[int]] = {}

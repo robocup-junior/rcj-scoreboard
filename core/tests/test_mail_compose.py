@@ -38,7 +38,7 @@ def world(client):
         TeamContact.objects.create(team=team, email=f"m{team.pk}@x.test", kind="mentor")
     TeamContact.objects.create(team=gap, email="mem@x.test", kind="member")
     SubmissionFactory(team=done, document=poster, submitted_at=timezone.now())
-    ref = RefereeFactory(tournament=t, login_email="ref@x.test")
+    ref = RefereeFactory(tournament=t, person__email="ref@x.test")
     RefereeLeagueEligibility.objects.create(referee=ref, league=se)
     host = UserFactory()
     TournamentMembership.objects.create(user=host, tournament=t, role="host")

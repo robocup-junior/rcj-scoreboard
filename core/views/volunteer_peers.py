@@ -1,6 +1,10 @@
-"""POST of the "Approved volunteers" panel: tick or untick the roles the viewer holds."""
+"""POST of the "Approved volunteers" panel: tick or untick the roles the viewer holds.
+
+The panel has its own gate (the viewer gives roles they hold, takes back what they gave), so it
+gives and takes through ``core.people.service.give_role`` and ``take_role`` directly."""
 
 from django.contrib import messages
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.http import JsonResponse
 from django.shortcuts import redirect
@@ -8,10 +12,15 @@ from django.views.generic import View
 
 from core.archive import TournamentArchived, lock_tournament
 from core.mixins import RoleRequiredMixin, archived_response
-from core.models import StaffGrant, User
-from core.roles import ROLES
-from core.volunteers.builtin_roles import add_grant, notify_grant, remove_grant
-from core.volunteers.peers import can_take_back, may_manage_peers, viewer_columns
+from core.models import User
+from core.people.peers import can_take_back, may_manage_peers, viewer_columns
+from core.people.service import (
+    give_role,
+    held_permissions,
+    notify_grant,
+    permission_role,
+    take_role,
+)
 from core.web.nav import safe_next_url
 
 
@@ -44,6 +53,9 @@ class VolunteerPeerRolesView(_PeerRolesGate, View):
                 return self._apply(request)
         except TournamentArchived as exc:
             return archived_response(request, exc.tournament)
+        except ValidationError as exc:
+            # The referee role stays while its referee has matches to play (take_role).
+            return self._answer(request, " ".join(exc.messages), ok=False, status=400)
 
     def _answer(self, request, message, *, ok=True, status=200):
         if request.headers.get("X-Requested-With") == "fetch":
@@ -56,7 +68,12 @@ class VolunteerPeerRolesView(_PeerRolesGate, View):
         user_id = request.POST.get("user", "")
         person = User.objects.filter(pk=user_id).first() if user_id.isdigit() else None
         grants = (
-            {g.role: g for g in StaffGrant.objects.filter(tournament=tournament, user=person)}
+            {
+                g.role.permission: g
+                for g in held_permissions(
+                    person__tournament=tournament, person__user=person
+                ).select_related("person", "role")
+            }
             if person
             else {}
         )
@@ -86,14 +103,16 @@ class VolunteerPeerRolesView(_PeerRolesGate, View):
                 ok=False,
                 status=400,
             )
-        newly = []
-        for key in sorted(added):
-            _grant, created = add_grant(tournament, person, key, actor)
-            if created:
-                newly.append(key)
+        holder = next(iter(grants.values())).person
+        newly = [
+            key
+            for key in sorted(added)
+            if give_role(holder, permission_role(tournament, key), by=actor)[1]
+        ]
         for key in sorted(removed):
-            remove_grant(tournament, grants[key])
+            take_role(holder, grants[key].role)
         if newly:
-            notify_grant(request, person, tournament, [ROLES[k].label for k in newly])
+            labels = [permission_role(tournament, k).label for k in newly]
+            notify_grant(request, person, tournament, labels)
         message = f"Roles updated for {person.email}." if (added or removed) else ""
         return self._answer(request, message)

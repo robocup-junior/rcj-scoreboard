@@ -26,6 +26,7 @@ from core.affiliation import (
 )
 from core.csv_safe import csv_unsafe
 from core.models import League, Team
+from core.people.service import referee_email_holder
 from core.teams.csv_import import (
     _EXTRA_CELLS_KEY,
     JSON_NUL_ERROR,
@@ -578,10 +579,8 @@ def _validate_and_classify(records, present: set, tournament, tz) -> list[Parsed
     named = [r for r in rows if not ({"first_name", "last_name"} & r.errors.keys())]
     existing_by_name: dict[str, list[Referee]] = defaultdict(list)
     if named:
-        for referee in Referee.objects.filter(tournament=tournament).select_related("user"):
-            existing_by_name[normalize_name(f"{referee.first_name} {referee.last_name}")].append(
-                referee
-            )
+        for referee in Referee.objects.filter(tournament=tournament).select_related("person__user"):
+            existing_by_name[normalize_name(referee.person.full_name)].append(referee)
     existing: dict[int, Referee] = {}
     for row in named:
         matches = existing_by_name.get(_name_key(row.data), [])
@@ -702,10 +701,11 @@ def _fill_from_existing(row: ParsedRow, referee: Referee, state, lookups: _Looku
     if data["login_email"] != current_email:
         row.diff["login_email"] = f"{current_email or 'none'} → {data['login_email'] or 'none'}"
 
-    old_name = f"{referee.first_name} {referee.last_name}".strip()
-    if (data["first_name"], data["last_name"]) != (referee.first_name, referee.last_name):
+    person = referee.person
+    old_name = person.full_name.strip()
+    if (data["first_name"], data["last_name"]) != (person.first_name, person.last_name):
         if full_name(data) == old_name:  # a word moved between first and last name
-            old_name = f"{referee.first_name} / {referee.last_name}"
+            old_name = f"{person.first_name} / {person.last_name}"
             row.diff["name"] = f"{old_name} → {data['first_name']} / {data['last_name']}"
         else:
             row.diff["name"] = f"{old_name} → {full_name(data)}"
@@ -760,7 +760,8 @@ def _fill_from_existing(row: ParsedRow, referee: Referee, state, lookups: _Looku
 
 
 def _check_login_emails(rows, existing: dict, tournament) -> None:
-    """A login email must be unique in the file and in the tournament (the form's rules)."""
+    """A login email must be unique in the file and in the tournament (the form's rules,
+    ``core.people.service.referee_email_holder``)."""
     from django.contrib.auth import get_user_model
 
     given = [r for r in rows if r.action != "error" and r.data.get("login_email")]
@@ -769,23 +770,10 @@ def _check_login_emails(rows, existing: dict, tournament) -> None:
     in_file: dict[str, list[ParsedRow]] = defaultdict(list)
     for row in given:
         in_file[row.data["login_email"]].append(row)
-    holders = {
-        email.lower(): pk
-        for pk, email in Referee.objects.filter(tournament=tournament)
-        .exclude(login_email="")
-        .values_list("pk", "login_email")
-    }
     accounts = {
-        email.lower(): user_pk
-        for user_pk, email in get_user_model()
-        .objects.filter(email__in=list(in_file))
-        .values_list("pk", "email")
+        user.email.lower(): user
+        for user in get_user_model().objects.filter(email__in=list(in_file))
     }
-    seated = dict(
-        Referee.objects.filter(tournament=tournament, user__in=accounts.values()).values_list(
-            "user_id", "pk"
-        )
-    )
     for email, group in in_file.items():
         for row in group:
             others = [r for r in group if r is not row]
@@ -794,17 +782,33 @@ def _check_login_emails(rows, existing: dict, tournament) -> None:
                 row.errors["login_email"] = (
                     f"Also the sign-in email of row(s) {names} in this file."
                 )
-            elif (holder := holders.get(email)) is not None and holder != row.existing_pk:
-                row.errors["login_email"] = "Already the sign-in email of another referee here."
-            elif (seat := seated.get(accounts.get(email))) is not None and seat != row.existing_pk:
-                row.errors["login_email"] = "That account is already linked to another referee."
+            else:
+                own = existing.get(row.existing_pk)
+                kind, _other = referee_email_holder(
+                    tournament,
+                    email,
+                    accounts.get(email),
+                    person_id=own.person_id if own else None,
+                    new=own is None,
+                )
+                if kind in HOLDER_ERRORS:
+                    row.errors["login_email"] = HOLDER_ERRORS[kind]
             if "login_email" in row.errors:
                 row.action = "error"
 
 
+#: Why a row's sign-in email is refused (``core.people.service.referee_email_holder``).
+HOLDER_ERRORS = {
+    "referee_email": "Already the sign-in email of another referee here.",
+    "referee_account": "That account is already linked to another referee.",
+    "person": "Another person here already uses that email or its sign-in account.",
+}
+
+
 def referee_email(referee: Referee) -> str:
-    """The address schedule emails go to: the linked account's, else the login email."""
-    return (referee.user.email if referee.user_id else referee.login_email or "").strip().lower()
+    """The address schedule emails go to: the linked account's, else the person's email."""
+    person = referee.person
+    return (person.user.email if person.user_id else person.email or "").strip().lower()
 
 
 def _check_notify_consent(row: ParsedRow, tournament) -> None:
@@ -913,7 +917,7 @@ def _problems(
 
 
 def _all_problems(referee: Referee, assignments: list[MatchReferee], data: dict) -> list[str]:
-    name = f"{referee.first_name} {referee.last_name}"
+    name = referee.person.full_name
     windows = windows_from_iso(data["windows"])
     league_ids = set(data["league_ids"])
     problems = []

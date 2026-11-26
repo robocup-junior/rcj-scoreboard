@@ -64,7 +64,7 @@ def _world(monkeypatch, role="contact"):
     if role == "contact":
         member = team.contacts.create(email=email, kind="mentor")
     elif role == "referee":
-        member = RefereeFactory(tournament=tournament, login_email=email, active=True)
+        member = RefereeFactory(tournament=tournament, person__email=email, active=True)
         MatchRefereeFactory(match=match, referee=member)
     else:
         member = team

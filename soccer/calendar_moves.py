@@ -333,8 +333,8 @@ def removes_referees_sentence(match, count: int, tz=None) -> str:
     if match.field_id is not None:
         parts.append(f"its field ({match.field.name})")
     names = "; ".join(
-        f"{mr.referee.first_name} {mr.referee.last_name}"
-        for mr in match.match_referees.select_related("referee").all()
+        mr.referee.person.full_name
+        for mr in match.match_referees.select_related("referee__person").all()
     )
     parts.append(
         f"{count} referee assignment{'' if count == 1 else 's'}" + (f" ({names})" if names else "")

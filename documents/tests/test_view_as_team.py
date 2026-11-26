@@ -107,7 +107,6 @@ def test_the_banner_names_the_page_it_leads_back_to(client):
         reverse("tournament:team_list_all", kwargs={"slug": slug}): "Teams",
         reverse("cabinet:team", kwargs={"slug": slug, "team_pk": team.pk}): "Cabinet",
         reverse("documents:hub", kwargs={"slug": slug}): "Documents",
-        reverse("core:my_teams"): "the team list",
     }
     for back, label in cases.items():
         client.get(url, {"next": back})

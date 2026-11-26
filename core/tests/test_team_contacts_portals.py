@@ -339,12 +339,12 @@ def test_mail_sends_once_per_address_and_mentors_only(host_client, tournament, c
     assert len(mail.outbox) == 5
 
 
-def test_my_teams_lists_only_current_contacts_and_own_recent_results(client, user, contact_team):
+def test_home_lists_only_current_contacts_teams(client, user, contact_team):
     other = TeamFactory(league=contact_team.league, name="Other private team")
     second = TeamFactory(league=contact_team.league)
     second.contacts.create(email=user.email)
     client.force_login(user)
-    response = client.get(reverse("core:my_teams"))
+    response = client.get(reverse("core:home"))
     assert response.status_code == 200
     assert (
         contact_team.name.encode() in response.content and second.name.encode() in response.content
@@ -352,7 +352,12 @@ def test_my_teams_lists_only_current_contacts_and_own_recent_results(client, use
     assert other.name.encode() not in response.content
     assert b"Private mentor" not in response.content
     contact_team.contacts.all().delete()
-    assert contact_team.name.encode() not in client.get(reverse("core:my_teams")).content
+    assert contact_team.name.encode() not in client.get(reverse("core:home")).content
+
+
+def test_my_teams_is_gone(client, user, contact_team):
+    client.force_login(user)
+    assert client.get("/my-teams/").status_code == 404
 
 
 def test_public_schedule_is_visibility_safe_and_in_tournament_timezone(client, public_tournament):
@@ -410,7 +415,9 @@ def test_soccer_schedule_orders_upcoming_and_shows_own_results(client, user, pub
         reported_at=timezone.now(),
     )
     client.force_login(user)
-    response = client.get(reverse("core:my_teams"))
+    response = client.get(
+        reverse("portal:schedule", kwargs={"slug": public_tournament.slug, "team_pk": team.pk})
+    )
     assert response.content.index(sooner.away_team.name.encode()) < response.content.index(
         later.away_team.name.encode()
     )

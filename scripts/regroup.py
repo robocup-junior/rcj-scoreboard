@@ -9,7 +9,7 @@ Run from the repo root on a clean tree::
 It is safe to re-run: a module that is already moved is skipped, and references
 to old names (for example on a branch rebased over the move) are still rewritten.
 Read the diff after a re-run. Where an old module gave its name to a package
-(``core.calendar``, ``core.team_events``, ``core.activity``), a bare reference to
+(``core.team_events``, ``core.activity``, ``core.people``), a bare reference to
 that name is taken to mean the old module, which is wrong for code written after
 the move that means the package. A reference to a child that exists in the
 package directory is left alone.
@@ -26,7 +26,9 @@ ROOT = Path(__file__).resolve().parent.parent
 
 MOVES = {
     # calendar: the event calendar page and what it is built from
-    "core.calendar": "core.calendar.rows",
+    "core.calendar_feed": "core.calendar.feed",
+    "core.api_replies": "core.calendar.api_replies",
+    "core.busy": "core.calendar.busy",
     "core.calendar_page": "core.calendar.page",
     "core.calendar_component": "core.calendar.component",
     "core.calendar_filters": "core.calendar.filters",
@@ -37,7 +39,7 @@ MOVES = {
     # team events: breaks, ceremonies and other calendar events
     "core.team_events": "core.team_events.service",
     "core.team_event_models": "core.team_events.models",
-    "core.team_events_calendar": "core.team_events.calendar_provider",
+    "core.team_events_feed": "core.team_events.feed",
     "core.team_events_notify": "core.team_events.notify",
     "core.event_categories": "core.team_events.categories",
     "core.event_plan": "core.team_events.plan",
@@ -79,22 +81,24 @@ MOVES = {
     "core.breaks_setup": "core.setup.breaks",
     "core.league_setup": "core.setup.leagues",
     "core.todo": "core.setup.todo",
-    # volunteers: roles, requests, join links, import
-    "core.models_volunteer": "core.volunteers.models",
-    "core.volunteer_peers": "core.volunteers.peers",
-    "core.volunteer_requests": "core.volunteers.requests",
-    "core.csv_import_volunteer": "core.volunteers.csv_import",
-    "core.builtin_roles": "core.volunteers.builtin_roles",
-    "core.default_roles": "core.volunteers.default_roles",
-    "core.join_links": "core.volunteers.join_links",
+    # people: people, roles, applications, join links, import
+    "core.people": "core.people.service",
+    "core.models_people": "core.people.models",
+    "core.applications": "core.people.applications",
+    "core.people_nav": "core.people.nav",
+    "core.slot_manager": "core.people.slot_manager",
+    "core.volunteer_peers": "core.people.peers",
+    "core.csv_import_volunteer": "core.people.csv_import",
+    "core.default_roles": "core.people.default_roles",
+    "core.join_links": "core.people.join_links",
     # referees
     "core.referee_import": "core.referees.csv_import",
     "core.referee_calendar": "core.referees.calendar",
     "core.schedule": "core.referees.schedule",
-    # fields (tables)
+    # fields (tables) and other locations
     "core.field_types": "core.fields.types",
-    "core.field_routes": "core.fields.routes",
     "core.field_setup": "core.fields.setup",
+    "core.locations": "core.fields.locations",
     # ical (existing package)
     "core.ical_models": "core.ical.models",
     # web: page chrome and helpers shared by views

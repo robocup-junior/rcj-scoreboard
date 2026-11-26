@@ -446,13 +446,15 @@ def test_created_row_summarises_values_and_deleted_row_shows_dash(host_client, t
 
 
 def test_created_referee_summary_skips_tournament(host_client, tournament):
+    from core.tests.factories import PersonFactory
     from soccer.models import Referee
 
+    person = PersonFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
     LogEntry.objects.all().delete()
-    Referee.objects.create(tournament=tournament, first_name="Mia", last_name="Schulz")
+    Referee.objects.create(tournament=tournament, person=person)
 
     (row,) = host_client.get(activity_url(tournament)).context["rows"]
-    assert row["summary"] == [("first name", "Mia"), ("last name", "Schulz"), ("active", "True")]
+    assert row["summary"] == [("person", "Schulz, Mia"), ("active", "True")]
 
 
 def test_update_rows_leave_out_auto_timestamps(host_client, tournament, league, stage):

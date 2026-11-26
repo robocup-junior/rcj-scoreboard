@@ -33,7 +33,7 @@ from core.notifications.audience import audience, audience_source, role_check
 from core.notifications.items import Item, provider
 from core.notifications.reminders_describe import scope_target
 from core.team_events.categories import attach_labels
-from core.team_events.models import VENUE_KINDS, TeamEvent
+from core.team_events.models import SEAT_ROWS, VENUE_KINDS, TeamEvent
 from core.team_events.service import published_view
 
 
@@ -103,7 +103,9 @@ def team_event_items(tournament) -> list[Item]:
     events = list(
         TeamEvent.objects.filter(
             tournament=tournament, published_at__isnull=False
-        ).prefetch_related("teams__league", "leagues", "staff_referees", "staff_users", "fields")
+        ).prefetch_related(
+            "teams__league", "leagues", "staff_referees", "staff_users", "fields", *SEAT_ROWS
+        )
     )
     if not events:
         return []

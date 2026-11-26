@@ -27,11 +27,11 @@ from core.models import (
     Tournament,
     validate_tiebreak_order,
 )
+from core.people.service import permission_role, role_names
 from core.regions import timezone_aliases
 from core.roles import ROLES, SPORTS_ORDERED
 from core.scopes import tournaments_editable_by
 from core.setup import setup_templates
-from core.volunteers.default_roles import configured_keys
 from core.web.widgets import PickList
 from rescue.models import RescueLeagueConfig
 from soccer.models import _SOCCER_TYPE_FIELD as _STAGE_TYPE_CONFIG_FIELD
@@ -102,6 +102,7 @@ _SETTINGS_SECTIONS = (
             "default_roles_for_self_added",
         ),
     ),
+    ("People", ("people_source", "slot_manager_season")),
 )
 _SETTINGS_FIELDS = [
     "name",
@@ -114,11 +115,28 @@ _SETTINGS_FIELDS = [
     "description",
     "is_public",
     "default_roles_for_self_added",
+    "people_source",
+    "slot_manager_season",
 ]
 # The setup options are the choices people make when setting up a tournament; each shows
 # whether it is still at the state it starts in (WZ-06, SW3-1 variant 1). The four volunteer
-# switches are not here: they live only on Volunteer Accounts (FU2-Q1 a).
+# switches are not here: they live only under People (FU2-Q1 a).
 SETUP_OPTION_NAMES = ("is_public", "default_roles_for_self_added")
+
+
+#: The built-in roles a tournament may give by default: never a committee role (the referee
+#: role has no permission set, so it is not among them either); those are only given by hand.
+_DEFAULTABLE = [key for key, role in ROLES.items() if not role.committee]
+
+
+def _default_role_choices(names: dict[str, str]) -> list:
+    """The default-roles pick list: each built-in role that may be a default
+    (:data:`_DEFAULTABLE`) by ``names``, grouped Rescue, OnStage, Soccer (VA-05)."""
+    return [
+        (sport.label, [(key, names[key]) for key in _DEFAULTABLE if ROLES[key].sport == sport])
+        for sport in SPORTS_ORDERED
+        if any(ROLES[key].sport == sport for key in _DEFAULTABLE)
+    ]
 
 
 class TournamentSettingsForm(forms.ModelForm):
@@ -160,29 +178,42 @@ class TournamentSettingsForm(forms.ModelForm):
     default_roles = forms.MultipleChoiceField(
         label="Default roles for people added to this tournament",
         required=False,
-        # Every role starts ticked ("default: all ticked, Host never"); ``data-opt-default`` lets
-        # js/setup_options.js mark each role "default" or "changed".
+        # Every role offered starts ticked; ``data-opt-default`` lets js/setup_options.js mark
+        # each role "default" or "changed".
         widget=PickList(noun="roles selected", option_attrs={"data-opt-default": "1"}),
-        # Rescue, OnStage, Soccer (VA-05).
-        choices=[
-            (
-                sport.label,
-                [(key, role.display_label) for key, role in ROLES.items() if role.sport == sport],
-            )
-            for sport in SPORTS_ORDERED
-            if any(role.sport == sport for role in ROLES.values())
-        ],
+        # A new tournament's roles are named after their sets; an existing one's by their stored
+        # names (__init__).
+        choices=_default_role_choices({k: r.display_label for k, r in ROLES.items()}),
         help_text=(
             "Applies to every person added to this tournament by an organizer or by anyone else who "
-            "may add people: the volunteer manager, its CSV import, Volunteer Accounts, and when a "
+            "may add people: the volunteer manager, its CSV import, the People pages, and when a "
             "referee's sign-in is linked. These roles come pre-ticked; whoever adds a person can "
-            "untick any, and can only give roles they may grant. Organizer is never a default."
+            "untick any, and can only give roles they may grant. Organizer, the committee roles "
+            "and Referee are never a default: they are given by hand."
         ),
     )
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.initial["default_roles"] = configured_keys(self.instance)
+        # Only the roles offered: an older default list may still hold a committee role.
+        self.initial["default_roles"] = (
+            [
+                role.permission
+                for role in self.instance.default_roles.all()
+                if role.permission in _DEFAULTABLE
+            ]
+            if self.instance.pk
+            else list(_DEFAULTABLE)
+        )
+        if self.instance.pk and "default_roles" in self.fields:
+            # Each role by the name it has here (organizers may rename the built-in ones).
+            self.fields["default_roles"].choices = _default_role_choices(role_names(self.instance))
+        if "people_source" in self.fields:
+            # A form that does not send it (an older form, a script) keeps the stored source.
+            self.fields["people_source"].required = False
+
+    def clean_people_source(self):
+        return self.cleaned_data.get("people_source") or self.instance.people_source
 
     @property
     def setup_option_rows(self):
@@ -205,11 +236,20 @@ class TournamentSettingsForm(forms.ModelForm):
         defaults), for the "default" / "changed" markers."""
         return {name: Tournament._meta.get_field(name).default for name in SETUP_OPTION_NAMES}
 
-    def save(self, commit=True):
-        # The checklist shows the roles given by default; the unticked ones are stored.
-        chosen = set(self.cleaned_data["default_roles"])
-        self.instance.default_roles_excluded = [key for key in ROLES if key not in chosen]
-        return super().save(commit=commit)
+    def _save_m2m(self):
+        # ModelForm runs this after the tournament is saved, with ``commit`` or by save_m2m().
+        super()._save_m2m()
+        # The checklist shows the permission roles; a default custom role stays (the referee
+        # role is never a default).
+        tournament, chosen = self.instance, set(self.cleaned_data["default_roles"])
+        kept = [
+            role
+            for role in tournament.default_roles.all()
+            if not role.permission and not role.is_referee
+        ]
+        tournament.default_roles.set(
+            [*kept, *(permission_role(tournament, key) for key in ROLES if key in chosen)]
+        )
 
     @property
     def sections(self):

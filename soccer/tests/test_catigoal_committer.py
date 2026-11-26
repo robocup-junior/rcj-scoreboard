@@ -1,5 +1,7 @@
 """Committing CatiGoal plans: first import, re-import sync and the refusal rules."""
 
+import re
+
 import pytest
 from django.contrib.auth import get_user_model
 from django.urls import reverse
@@ -14,6 +16,7 @@ from core.models import (
     Tournament,
     TournamentMembership,
 )
+from core.people.models import Person, RoleAssignment
 from core.tests.factories import (
     LeagueFactory,
     TeamFactory,
@@ -78,7 +81,7 @@ def _add_stage(abbrev, name, position=None):
 
 def _officials(match):
     return {
-        (mr.referee.first_name, mr.referee.last_name): mr.role
+        (mr.referee.person.first_name, mr.referee.person.last_name): mr.role
         for mr in MatchReferee.objects.filter(match=match)
     }
 
@@ -342,6 +345,30 @@ class TestOfficials:
         assert _officials(_match("rcji25", 1)) == {("Paulo", "Torda"): MatchReferee.Role.MAIN}
         assert _versions() == before
 
+    def test_reimport_does_not_duplicate_referee_people(self, actor):
+        _import(actor, "RCJI25")
+        paulo = Referee.objects.get(person__first_name="Paulo", person__last_name="Torda")
+        paulo.person.first_name = "Paulo "  # stored untrimmed
+        paulo.person.save(update_fields=["first_name"])
+        officials = [
+            {"first_name": " paulo ", "last_name": "TORDA"},
+            {"first_name": "Nora", "last_name": "Newby"},
+        ]
+        _import(actor, "RCJI25", feed("RCJI25", edit_matches=_republish(1, referees=officials)))
+        _import(actor, "RCJI25", feed("RCJI25", edit_matches=_republish(1, referees=officials)))
+        people = Person.objects.filter(tournament__slug="rcji25")
+        names = [(p.first_name.strip().lower(), p.last_name.strip().lower()) for p in people]
+        assert len(names) == len(set(names)) == 32
+        # Two e-mail-less people never collide on the e-mail constraint.
+        assert people.filter(email="").count() == 32
+        assert all(p.status == Person.Status.APPROVED for p in people)
+        assert all(p.referee.active for p in people)
+        main = MatchReferee.objects.get(match=_match("rcji25", 1), role=MatchReferee.Role.MAIN)
+        assert main.referee_id == paulo.pk
+        nora = people.get(first_name="Nora")
+        assert RoleAssignment.objects.filter(person=nora, role__is_referee=True).exists()
+        assert not RefereeAvailability.objects.exists()
+
     def test_bye_never_gets_officials(self, actor):
         bye_numbers = []
 
@@ -578,3 +605,18 @@ class TestFieldLeagues:
         match.refresh_from_db()
         assert match.field.name == self.PITCH
         assert result.warnings == []
+
+
+@pytest.mark.parametrize("group", ["rescue", "room"])
+def test_reimport_stops_when_a_pitch_name_belongs_to_another_location_group(actor, group):
+    _import(actor, "RCJE26")
+    pitch = Field.objects.filter(tournament__slug="rcje26").order_by("pk").first()
+    with unlogged_writes("test data: the pitch becomes another kind of location"):
+        Field.objects.filter(pk=pitch.pk).update(group=group)
+
+    with pytest.raises(ImportConflict, match=re.escape(pitch.name)):
+        _import(actor, "RCJE26")
+
+    pitch.refresh_from_db()
+    assert pitch.group == group
+    assert not Field.objects.filter(tournament__slug="rcje26", name=pitch.name, group="soccer")

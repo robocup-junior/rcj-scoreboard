@@ -31,10 +31,12 @@ from core.models import (
     Team,
     Tournament,
     TournamentMembership,
-    VolunteerRequest,
     tournament_tz,
 )
 from core.notifications.archive import purge_for_archive as purge_notifications_for_archive
+from core.people.applications import decidable_requests
+from core.people.models import Person
+from core.people.peers import may_manage_peers, peer_rows, viewer_columns
 from core.referees.schedule import (
     partition_assignments,
     published_assignments,
@@ -55,16 +57,14 @@ from core.sports import SPORTS_BY_KEY
 from core.teams.contact_retention import archive_tournament, contacts_to_purge
 from core.teams.contacts import linked_teams
 from core.views.join import join_links
-from core.views.volunteer_request import volunteer_link
-from core.volunteers.peers import may_manage_peers, peer_rows, viewer_columns
-from core.volunteers.requests import decidable_requests
+from core.views.volunteer_form import volunteer_link
 from core.web.crud import (
     ConfirmDeleteView,
     FailedSaveStatusMixin,
     FormPageMixin,
     UniqueRaceMixin,
 )
-from core.web.landing import review_todo_lines, tournament_cards, tournament_status
+from core.web.landing import review_todo_lines, team_cards, tournament_cards, tournament_status
 from core.web.nav import NextUrlMixin
 
 
@@ -84,15 +84,17 @@ class HomeView(TemplateView):
             ctx["requests_to_review"] = reviewable_requests(user).count()
         else:
             ctx["has_organizer_requests"] = user.organizer_requests.exists()
-        ctx["has_my_teams"] = linked_teams(user).exists()
+        ctx["team_cards"] = team_cards(user)
         ctx["review_todo"] = review_todo_lines(user)
         # A request someone has not decided yet stays visible here (W-24).
         ctx["pending_requests"] = list(
-            user.volunteer_requests.filter(status=VolunteerRequest.Status.PENDING)
+            user.person_records.filter(status=Person.Status.APPLIED)
             .select_related("tournament")
-            .order_by("-created_at")
+            .order_by("-applied_at")
         )
-        referee_ids = list(user.referee_records.values_list("pk", flat=True))
+        referee_ids = list(
+            user.person_records.filter(referee__isnull=False).values_list("referee", flat=True)
+        )
         if referee_ids:
             upcoming, _unscheduled, _past = partition_assignments(
                 published_assignments(list(referee_assignments_qs(referee_ids)))
@@ -213,7 +215,9 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
 
         user, tournament = self.request.user, self.tournament
         tasks = {}
-        referee_ids = list(tournament.referees.filter(user=user).values_list("pk", flat=True))
+        referee_ids = list(
+            tournament.referees.filter(person__user=user).values_list("pk", flat=True)
+        )
         if referee_ids:
             upcoming, _unscheduled, _past = partition_assignments(
                 published_assignments(list(referee_assignments_qs(referee_ids)))
@@ -222,19 +226,21 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             tasks["upcoming_count"] = len(upcoming)
         if self.staff.reviewed:
             tasks["review_count"], _changed = todo_count(user, tournament)
-        tasks["my_teams"] = list(
+        tasks["teams"] = list(
             linked_teams(user).filter(league__tournament=tournament).order_by("name")
         )
-        tasks["pending_request"] = user.volunteer_requests.filter(
-            tournament=tournament, status=VolunteerRequest.Status.PENDING
+        tasks["pending_request"] = user.person_records.filter(
+            tournament=tournament, status=Person.Status.APPLIED
         ).exists()
         return tasks
 
     def _member_join_links(self):
-        """Any staff member or referee may recruit referees, if the hosts allow it; never public."""
+        """Any staff member or referee may recruit referees, if the hosts allow it; never public.
+        None when the tournament's people come from the slot manager: it serves no join links."""
         tournament, user = self.tournament, self.request.user
         if (
             not tournament.show_join_link_to_members
+            or tournament.uses_slot_manager
             or tournament.is_archived
             or not user.is_authenticated
             or not self.has_staff_role
@@ -311,7 +317,7 @@ def catigoal_refresh_note_for(tournament, slug) -> str:
     played = imported.exclude(status=Match.Status.SCHEDULED).count()
     own = matches.exclude(external_ref__has_key="catigoal").count()
     return (
-        f"Refresh from CatiGoal ({slug})? Times, tables and teams of {overwritable} "
+        f"Refresh from CatiGoal ({slug})? Times, fields and teams of {overwritable} "
         f"imported match{'es' if overwritable != 1 else ''} that are still scheduled are replaced "
         f"with the current CatiGoal values. {played} played or closed imported "
         f"match{'es' if played != 1 else ''} and {own} match{'es' if own != 1 else ''} added here "
@@ -356,6 +362,7 @@ def create_tournament(form: TournamentCreateForm, host) -> Tournament:
     it and race at the UNIQUE constraint.
     """
     with transaction.atomic():
+        # Its built-in roles come with the row (``core.models``); the form stores its ticks.
         tournament = form.save()
         if host is not None:
             TournamentMembership.objects.create(

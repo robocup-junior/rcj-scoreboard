@@ -1,0 +1,1194 @@
+"""What a person may do, and the one path to give and take their roles.
+
+A ``Role`` may carry a ``permission`` (a key of :data:`core.roles.ROLES`). Every approved
+``Person`` holding such a role gets that permission set in the role's sport; applicants and
+declined people get nothing (:func:`held_permissions` is the one filter).
+
+Roles are given and taken by :func:`give_role` and :func:`take_role`, which also keep the
+reviewer rows (``documents.Reviewer``) in step. A person giving roles goes through the gate
+:func:`assignable_roles`: :func:`assign_role` and :func:`unassign_role` for one role,
+:func:`assign_roles` for the volunteer pages. Organizers (hosts, region admins, site admins)
+give every role; a sport committee the non-committee roles of its sport and general roles
+without a permission. Paths that limit roles themselves (default roles, a volunteer handing
+on a role they hold) call :func:`give_role` directly.
+
+The volunteer pages address a role by a token: a permission key for a role carrying a
+permission set, else the role's pk as a string.
+
+Calendar seats (#553): a *need* is ``{"role", "label", "count"}``. A category stores its items'
+needs (``EventCategory.needs``); a match needs the league's referees and a run one judge, which
+are built in and not stored. A seat's *role* is a key: ``referee`` (the tournament's active
+referees), a ``core.roles.ROLES`` key (approved people holding a role with that permission
+set), anything else (the slug of a role without a permission set, held by approved people with
+an account), or ``""`` (a person named on an item without a seat, shown as Staff). A
+``SeatPerson`` is ``"user:<id>"`` or ``"referee:<id>"`` with a display name. Names are staff
+information: callers show them only to people who see the schedule (``Cap.SCHEDULE_VIEW``).
+"""
+
+from __future__ import annotations
+
+import logging
+import smtplib
+from collections import defaultdict
+from dataclasses import dataclass
+
+from django.contrib.auth import get_user_model
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.mail import send_mail
+from django.db import IntegrityError, transaction
+from django.db.models import Exists, OuterRef, Q
+from django.urls import reverse
+from django.utils import timezone
+from django.utils.text import slugify
+
+from core.people.models import Person, Role, RoleAssignment
+from core.roles import REVIEWER_ROLE_KEYS, ROLES, Sport
+
+logger = logging.getLogger(__name__)
+
+#: The name of the soccer role whose holders referee (``Role.is_referee``): a built-in role with
+#: no permission set (a referee edits only the matches they referee, which their referee add-on
+#: gives; results for every match belong to the Soccer committee).
+REFEREE_ROLE = "Referee"
+REFEREE_SUMMARY = (
+    "Referees matches (My matches): enters the result of their own matches, no other permissions."
+)
+
+BUILTIN_GROUP_LABEL = "Built-in roles"
+GENERAL_GROUP_LABEL = "General roles"
+# By label ("Rescue judge") and by the name of the role carrying it ("Rescue: Robot inspector").
+BUILTIN_BY_LABEL = {
+    name.lower(): role for role in ROLES.values() for name in (role.label, role.display_label)
+}
+LINKED_ELSEWHERE = "{email}'s sign-in account is already linked to another volunteer here."
+DEACTIVATED = "{email} is deactivated, so they cannot be given staff roles."
+
+
+# -- what a person may do -----------------------------------------------------------
+
+
+def held_permissions(*q, **where):
+    """Role assignments that give a permission: the role has one and the person is approved.
+
+    ``q`` and ``where`` narrow further (``person__tournament=...``, ``person__user=...``)."""
+    return RoleAssignment.objects.filter(
+        *q, person__status=Person.Status.APPROVED, **where
+    ).exclude(role__permission="")
+
+
+def permission_keys(user, tournament) -> frozenset[str]:
+    """The permission keys ``user`` holds in ``tournament`` through their roles."""
+    return frozenset(
+        held_permissions(person__user=user, person__tournament=tournament).values_list(
+            "role__permission", flat=True
+        )
+    )
+
+
+# -- people -------------------------------------------------------------------------
+
+
+def _sync_reviewer_rows_of(person) -> None:
+    """Bring ``person``'s reviewer rows in line with their status and reviewer roles: an
+    approved person with an account has them, anyone else has none."""
+    from documents.models import sync_reviewer_rows
+
+    revoked = person.status != Person.Status.APPROVED
+    for role in Role.objects.filter(assignments__person=person, permission__in=REVIEWER_ROLE_KEYS):
+        sync_reviewer_rows(person, role, revoked=revoked)
+
+
+def set_status(person, status: str, *, by) -> None:
+    """Approve or decline ``person`` (or send them back to ``applied``), recording who decided
+    and when; their reviewer rows follow. Setting the status they have changes nothing."""
+    if person.status == status:
+        return
+    person.status = status
+    person.decided_by = by
+    person.decided_at = timezone.now()
+    person.save(update_fields=["status", "decided_by", "decided_at"])
+    _sync_reviewer_rows_of(person)
+
+
+def person_for(user, tournament, *, by=None) -> Person:
+    """``user``'s approved Person in ``tournament``: theirs, an unlinked one with their email
+    (linked), else a new one. One that applied or was declined is approved by ``by``."""
+    person = Person.objects.filter(tournament=tournament, user=user).first()
+    email = user.email.strip().lower()
+    if person is None and email:
+        person = Person.objects.filter(
+            tournament=tournament, email__iexact=email, user__isnull=True
+        ).first()
+        if person is not None:
+            set_account(person, user)
+    if person is None:
+        taken = Person.objects.filter(tournament=tournament, email__iexact=email).exists()
+        return Person.objects.create(
+            tournament=tournament,
+            user=user,
+            email="" if taken or not email else email,
+            first_name=user.first_name or email.split("@")[0],
+            last_name=user.last_name,
+            status=Person.Status.APPROVED,
+            decided_by=by,
+            decided_at=timezone.now(),
+        )
+    set_status(person, Person.Status.APPROVED, by=by)
+    return person
+
+
+def link_people(user) -> list[Person]:
+    """Link ``user`` to every unlinked Person with their email (any case), at most one per
+    tournament and none where the account already has a Person. Their reviewer roles get
+    their reviewer rows now that there is an account, and a referee's blank past tournaments
+    are filled in from our records (``soccer.past_events``). Returns the people linked."""
+    from soccer.models import Referee
+    from soccer.past_events import fill_if_blank
+
+    email = (user.email or "").strip()
+    if not email:
+        return []
+    linked = []
+    with_account = Person.objects.filter(user=user).values("tournament_id")
+    pending = Person.objects.filter(email__iexact=email, user__isnull=True).exclude(
+        tournament_id__in=with_account
+    )
+    for person in pending.order_by("pk"):
+        try:
+            with transaction.atomic():
+                set_account(person, user)
+        except IntegrityError:  # a concurrent sign-in linked one first
+            continue
+        linked.append(person)
+    for referee in Referee.objects.filter(person__in=linked):
+        fill_if_blank(referee)  # a blank only; a number a host entered is asked about
+    return linked
+
+
+def set_account(person, user) -> None:
+    """Link ``person`` (saved) to the account ``user``, or unlink it (``None``); the caller
+    checked that no other person here has ``user``. Every change of ``person.user`` goes
+    through here: their reviewer roles' ``Reviewer`` rows (and review assignments) move from the
+    old account to ``user`` (Ruling AL); unlinked, the old account loses them
+    (:func:`review_drop_warning` says what that costs)."""
+    from documents.models import drop_reviewer_rows, move_reviewer_rows
+
+    if person.user_id == getattr(user, "pk", None):
+        return
+    if user is None:
+        drop_reviewer_rows(person)
+    else:
+        move_reviewer_rows(person, user)
+    person.user = user
+    person.save(update_fields=["user"])
+    _sync_reviewer_rows_of(person)
+
+
+def review_drop_warning(person) -> str:
+    """What unlinking ``person``'s sign-in account costs (:func:`set_account` with ``None``):
+    the review assignments of their reviewer roles and the submitted reviews counting through
+    them. ``""`` when their account holds no reviewer rows."""
+    from documents.coverage import counting_reviews_qs, no_longer_count
+    from documents.models import Reviewer, reviewer_league_ids
+
+    if person.user_id is None:
+        return ""
+    league_ids = reviewer_league_ids(person)
+    if not Reviewer.objects.filter(user_id=person.user_id, league_id__in=league_ids).exists():
+        return ""
+    counted = no_longer_count(
+        counting_reviews_qs(
+            reviewer_id=person.user_id, submission__document__league_id__in=league_ids
+        ).count()
+    )
+    return f"This drops {person.full_name}'s document review assignments" + (
+        f"; {counted}." if counted else "."
+    )
+
+
+def referee_email_holder(
+    tournament, email: str, account, *, person_id=None, new: bool = False
+) -> tuple[str, Person | None]:
+    """Who else here holds a referee's sign-in ``email`` or its ``account`` (None: no account
+    yet), besides the referee's own person ``person_id``: ``("", None)`` nobody;
+    ``("join", person)`` a person without a referee whom a ``new`` referee joins (unlinked or on
+    that account); else the refusal, ``("referee_account" | "referee_email" | "person", them)``.
+    """
+    same = Q(email__iexact=email)
+    if account is not None:
+        same |= Q(user=account)
+    others = list(
+        Person.objects.filter(same, tournament=tournament)
+        .exclude(pk=person_id or 0)
+        .select_related("referee")
+        .order_by("pk")
+    )
+    for other in others:
+        if hasattr(other, "referee"):
+            on_account = account is not None and other.user_id == account.pk
+            return ("referee_account" if on_account else "referee_email"), other
+    if not others:
+        return "", None
+    match = others[0]
+    if new and len(others) == 1 and match.user_id in (None, getattr(account, "pk", None)):
+        return "join", match
+    return "person", match
+
+
+def person_without_referee(
+    tournament, first_name: str, last_name: str, *, email_less: bool = False
+) -> Person | None:
+    """The one person here without a referee add-on whose name matches (case, spacing and
+    Unicode form ignored, ``core.affiliation.name_key``): who a new referee joins when their
+    e-mail matched nobody. ``email_less``: only people without an e-mail or account (the new
+    referee brings an e-mail of their own). None when nobody, or more than one, matches."""
+    from core.affiliation import name_key
+
+    key = name_key(f"{first_name} {last_name}")
+    candidates = Person.objects.filter(tournament=tournament, referee__isnull=True)
+    if email_less:
+        candidates = candidates.filter(email="", user__isnull=True)
+    matches = [person for person in candidates if name_key(person.full_name) == key]
+    return matches[0] if len(matches) == 1 else None
+
+
+def account_for_email(email: str):
+    """The login account for ``email`` (any case), created when there is none yet."""
+    email = email.strip().lower()
+    users = get_user_model().objects
+    user = users.filter(email__iexact=email).first()
+    if user is None:
+        try:
+            with transaction.atomic():
+                user = users.create_user(email=email)
+        except IntegrityError:
+            # A concurrent request created the same new account.
+            user = users.get(email__iexact=email)
+    return user
+
+
+def link_account(person):
+    """The person's login account, linked (or created) from their email when first needed."""
+    if person.user_id is not None:
+        return person.user
+    email = (person.email or "").strip().lower()
+    if not email:
+        raise ValidationError(
+            f"{person.full_name} needs an email address first: staff roles are given "
+            "to a sign-in account, which is keyed on it."
+        )
+    user = account_for_email(email)
+    if (
+        Person.objects.filter(tournament_id=person.tournament_id, user=user)
+        .exclude(pk=person.pk)
+        .exists()
+    ):
+        raise ValidationError(LINKED_ELSEWHERE.format(email=email))
+    set_account(person, user)
+    return user
+
+
+# -- the built-in roles -------------------------------------------------------------
+
+
+def permission_role(tournament, key: str) -> Role:
+    """The tournament's role carrying the permission set ``key``, created when there is none
+    (a general role named after the set: ``display_label``, unique across sports)."""
+    role = Role.objects.filter(tournament=tournament, permission=key).first()
+    if role is not None:
+        return role
+    preset = ROLES[key]
+    try:
+        with transaction.atomic():
+            return Role.objects.create(
+                tournament=tournament,
+                name=preset.display_label,
+                sport=preset.sport,
+                permission=key,
+            )
+    except IntegrityError:
+        # A concurrent grant created it, or a role without that permission took the name.
+        role = Role.objects.filter(tournament=tournament, permission=key).first()
+        if role is None:
+            raise ValidationError(
+                f"A role named {preset.display_label!r} already exists here without its "
+                "permissions."
+            ) from None
+        return role
+
+
+def referee_role(tournament) -> Role:
+    """The tournament's built-in referee role (``is_referee``, no league, no permission set),
+    created when missing."""
+    role = Role.objects.filter(tournament=tournament, is_referee=True, league=None).first()
+    if role is None:
+        role = Role.objects.create(
+            tournament=tournament, name=REFEREE_ROLE, sport=Sport.SOCCER, is_referee=True
+        )
+    return role
+
+
+def ensure_builtin_roles(tournament) -> dict[str, Role]:
+    """The tournament's built-in roles, created where missing: the role carrying each permission
+    set (keyed by its key, :func:`permission_role`) and the soccer referee role (keyed
+    :data:`REFEREE_ROLE`, :func:`referee_role`)."""
+    roles = {key: permission_role(tournament, key) for key in ROLES}
+    roles[REFEREE_ROLE] = referee_role(tournament)
+    return roles
+
+
+# -- the referee add-on ---------------------------------------------------------------
+
+
+def ensure_referee(person, *, leagues=None, wanted=None, actor=None, availability=True):
+    """``person``'s referee add-on (``soccer.Referee``), active: created when missing, an
+    inactive one reactivated. A referee helps with soccer: it joins their sports (after any
+    they have), so the soccer pages list them.
+
+    A new referee may referee ``leagues`` (None: every soccer league of the tournament) and
+    wants ``wanted`` of them (None: all, R32); with ``availability`` it gets availability from
+    the leagues' time windows, on the days the person said they can help (every day when they
+    named none). An existing one keeps its leagues and availability. Call it
+    inside the caller's transaction."""
+    from auditlog.models import LogEntry
+
+    from core.activity.audit import created_changes, log_bulk
+    from soccer.models import Referee, RefereeLeagueEligibility
+    from soccer.models.referee import fill_availability_from_time_window
+
+    actor = actor or person.user
+    if Sport.SOCCER not in person.discipline_list:
+        person.set_disciplines([*person.discipline_list, Sport.SOCCER])
+        person.save(update_fields=["league_type", "disciplines"])
+    referee = Referee.objects.filter(person=person).first()
+    if referee is not None:
+        if not referee.active:
+            referee.active = True
+            referee.save(update_fields=["active"])
+        return referee
+    if leagues is None:
+        leagues = person.tournament.leagues.filter(league_type=Sport.SOCCER).order_by("order")
+    leagues = list(leagues)
+    referee = Referee.objects.create(tournament=person.tournament, person=person, active=True)
+    wanted_ids = None if wanted is None else {league.pk for league in wanted}
+    eligibilities = RefereeLeagueEligibility.objects.bulk_create(
+        RefereeLeagueEligibility(
+            referee=referee, league=league, wants=wanted_ids is None or league.pk in wanted_ids
+        )
+        for league in leagues
+    )
+    log_bulk(eligibilities, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes)
+    if availability:
+        fill_availability_from_time_window(
+            referee, leagues, actor=actor, days=set(person.days_available or [])
+        )
+    return referee
+
+
+def referee_by_name(tournament, first_name: str, last_name: str):
+    """The referee here whose person has these names (case, spacing and Unicode form ignored,
+    ``core.affiliation.name_key``; the oldest wins), else a new approved, e-mail-less Person
+    given the referee role. A new referee gets no leagues and no availability: importers and
+    seeds add what they know. For importers that only know names (CatiGoal, seeds)."""
+    from core.affiliation import name_key
+    from soccer.models import Referee
+
+    key = (name_key(first_name), name_key(last_name))
+    for referee in (
+        Referee.objects.filter(tournament=tournament).select_related("person").order_by("pk")
+    ):
+        if (name_key(referee.person.first_name), name_key(referee.person.last_name)) == key:
+            return referee
+    person = Person.objects.create(
+        tournament=tournament,
+        first_name=first_name.strip(),
+        last_name=last_name.strip(),
+        email="",
+        status=Person.Status.APPROVED,
+        league_type=Sport.SOCCER,
+    )
+    referee = ensure_referee(person, leagues=[], availability=False)
+    give_role(person, referee_role(tournament))
+    return referee
+
+
+def _retire_referee(person) -> None:
+    """``person`` holds no referee role any more: their referee add-on, if any, goes inactive
+    (it keeps its matches)."""
+    from soccer.models import Referee
+
+    if RoleAssignment.objects.filter(person=person, role__is_referee=True).exists():
+        return
+    referee = Referee.objects.filter(person=person, active=True).first()
+    if referee is not None:
+        referee.active = False
+        referee.save(update_fields=["active"])
+
+
+def builtin_role_names(tournament, *, exclude=None) -> set[str]:
+    """Lower-cased names a custom role may not take: every built-in role's label and
+    ``display_label``, and the names the tournament's built-in roles carry now (``exclude``:
+    a role's own pk)."""
+    names = set(BUILTIN_BY_LABEL)
+    stored = Role.objects.filter(
+        Q(tournament=tournament) & (~Q(permission="") | Q(is_referee=True))
+    )
+    if exclude is not None:
+        stored = stored.exclude(pk=exclude)
+    names |= {name.lower() for name in stored.values_list("name", flat=True)}
+    return names
+
+
+# -- who may give which role --------------------------------------------------------
+
+
+def _snapshot(user, tournament):
+    from core.scopes import staff_snapshot
+
+    return staff_snapshot(user, tournament)
+
+
+def _committee_sports(snapshot) -> set[str]:
+    return {ROLES[key].sport for key in snapshot.grants if key in ROLES and ROLES[key].committee}
+
+
+def _keys_of(sports) -> list[str]:
+    """The permission keys a committee of ``sports`` gives: its sports' non-committee sets."""
+    return [key for key, preset in ROLES.items() if preset.sport in sports and not preset.committee]
+
+
+def assignable_roles(user, tournament):
+    """The roles ``user`` may give and take in ``tournament``.
+
+    Organizers (hosts, region admins, site admins): every role. A sport committee member: the
+    roles of their committee's sports without a permission or with a non-committee one, and
+    the general roles (no sport) without a permission. Anybody else: none."""
+    roles = Role.objects.filter(tournament=tournament)
+    snapshot = _snapshot(user, tournament)
+    if snapshot.everything:
+        return roles
+    sports = _committee_sports(snapshot)
+    if not sports:
+        return roles.none()
+    return roles.filter(
+        Q(permission__in=_keys_of(sports)) | Q(permission="", sport__in=[*sports, ""])
+    )
+
+
+def grantable_keys(user, tournament) -> frozenset[str]:
+    """The permission keys of the roles ``user`` may give and take (:func:`assignable_roles`)."""
+    snapshot = _snapshot(user, tournament)
+    if snapshot.everything:
+        return frozenset(ROLES)
+    return frozenset(_keys_of(_committee_sports(snapshot)))
+
+
+def may_edit_roles(user, tournament) -> bool:
+    """Whether ``user`` may create, rename and delete the tournament's roles and set what they
+    carry (``permission``, ``is_referee``): organizers only."""
+    return _snapshot(user, tournament).everything
+
+
+def refused_message(labels) -> str:
+    return (
+        f"You cannot give or take away {', '.join(sorted(labels))}: People shows "
+        "the roles you can grant."
+    )
+
+
+# -- giving and taking --------------------------------------------------------------
+
+
+def give_role(person, role: Role, *, by=None) -> tuple[RoleAssignment, bool]:
+    """Assign ``role`` to ``person``, recording ``by``. A role carrying a permission approves
+    the person (a permission holder is an approved Person, :func:`set_status`); a reviewer set
+    also gets its per-league reviewer rows; a newly given referee role makes them a referee
+    (:func:`ensure_referee`, of the role's league if it has one). No gate: callers limit what
+    may be given. Returns ``(assignment, created)``."""
+    from documents.models import sync_reviewer_rows
+
+    assignment, created = RoleAssignment.objects.get_or_create(
+        person=person, role=role, defaults={"granted_by": by}
+    )
+    if role.permission:
+        set_status(person, Person.Status.APPROVED, by=by)
+    if role.permission in REVIEWER_ROLE_KEYS:
+        sync_reviewer_rows(person, role)
+    if created and role.is_referee:
+        ensure_referee(person, leagues=[role.league] if role.league_id else None, actor=by)
+    return assignment, created
+
+
+def check_referee_role_free(person, leaving) -> None:
+    """``ValidationError`` when taking the roles ``leaving`` would leave ``person`` with no
+    referee role while their referee still has matches to play (Ruling AY): the matches
+    must be reassigned first. Played matches do not count."""
+    leaving_pks = {role.pk for role in leaving if role.is_referee}
+    if not leaving_pks:
+        return
+    if (
+        RoleAssignment.objects.filter(person=person, role__is_referee=True)
+        .exclude(role_id__in=leaving_pks)
+        .exists()
+    ):
+        return
+    from soccer.models import Match, MatchReferee
+
+    count = (
+        MatchReferee.objects.filter(referee__person=person, match__status=Match.Status.SCHEDULED)
+        .values("match")
+        .distinct()
+        .count()
+    )
+    if count:
+        raise ValidationError(
+            f"{person.full_name} is still the referee of {count} match(es) to play, so "
+            f"{'the referee role' if len(leaving_pks) == 1 else 'their referee roles'} "
+            "cannot be taken away. Reassign those matches first (the referee's page "
+            "lists them)."
+        )
+
+
+def take_role(person, role: Role) -> bool:
+    """Take ``role`` back from ``person``; a reviewer set also loses its reviewer rows unless
+    another of the person's roles carries it (``documents.models`` does that on delete), and
+    their last referee role leaves their referee add-on inactive. Their last referee role
+    stays while their referee has matches to play (:func:`check_referee_role_free`, a
+    ``ValidationError``). No other gate. Returns whether they held it. The Person stays."""
+    if role.is_referee and RoleAssignment.objects.filter(person=person, role=role).exists():
+        check_referee_role_free(person, [role])
+    return _drop_role(person, role)
+
+
+def _drop_role(person, role: Role) -> bool:
+    deleted, _ = RoleAssignment.objects.filter(person=person, role=role).delete()
+    if deleted and role.is_referee:
+        _retire_referee(person)
+    return bool(deleted)
+
+
+def give_referee_role(referee, *, by) -> list[Role]:
+    """A referee written by the referee form or import holds the tournament's referee role
+    while active and loses it while inactive (Ruling AU): ``[role]`` when it was newly given
+    (for the caller's one mail), else ``[]``."""
+    role = referee_role(referee.tournament)
+    if not referee.active:
+        take_role(referee.person, role)
+        return []
+    return [role] if give_role(referee.person, role, by=by)[1] else []
+
+
+def take_referee_roles(person) -> None:
+    """Take every referee role from ``person`` (their referee add-on is being deleted, which
+    its matches refuse themselves)."""
+    for role in Role.objects.filter(assignments__person=person, is_referee=True):
+        _drop_role(person, role)
+
+
+def _gate(person, role: Role, by) -> None:
+    if not assignable_roles(by, person.tournament).filter(pk=role.pk).exists():
+        raise PermissionDenied(f"You cannot give or take away {role.label}.")
+
+
+def assign_role(person, role: Role, *, by) -> bool:
+    """Give ``person`` the role ``role`` as ``by``, who must be able to
+    (:func:`assignable_roles`, else ``PermissionDenied``). False when they held it already.
+    Callers mail the new roles (:func:`notify_grant`), once per save."""
+    _gate(person, role, by)
+    return give_role(person, role, by=by)[1]
+
+
+def unassign_role(person, role: Role, *, by) -> bool:
+    """Take ``role`` back from ``person`` as ``by``, through the gate of :func:`assign_role`.
+    False when they did not hold it."""
+    _gate(person, role, by)
+    return take_role(person, role)
+
+
+def grant_permission(user, tournament, key: str, *, by=None) -> tuple[RoleAssignment, bool]:
+    """Give ``user`` the permission set ``key`` in ``tournament``, with no gate: their approved
+    Person (:func:`person_for`) holds the role carrying it."""
+    return give_role(person_for(user, tournament, by=by), permission_role(tournament, key), by=by)
+
+
+def notify_grant(
+    request, person, tournament, label: str | list[str], *, automatic: bool = False
+) -> None:
+    """Tell a newly added person what they got and where to sign in.
+
+    Login links only work in the browser that requested them, so this mail points at
+    the sign-in page instead of carrying a link. A mail failure never undoes the grant.
+    ``label`` may be a list of roles: one mail per grant, not per role. ``automatic``
+    leaves out who made them, for grants nobody clicked.
+    """
+    labels = [label] if isinstance(label, str) else list(label)
+    if not labels:
+        return
+    many = len(labels) > 1
+    label = ", ".join(labels[:-1]) + " and " + labels[-1] if many else labels[0]
+    sign_in = request.build_absolute_uri(reverse("accounts:login"))
+    dashboard = request.build_absolute_uri(
+        reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+    )
+    who = "You were made" if automatic else f"{request.user.email} made you"
+    try:
+        send_mail(
+            subject=(
+                f"Your roles at {tournament.name}"
+                if many
+                else f"You are now {label} at {tournament.name}"
+            ),
+            message=(
+                f"{who} {label} at {tournament.name}.\n\n"
+                f"Sign in with this email address at {sign_in}\n"
+                f"then open {dashboard}\n"
+            ),
+            from_email=None,
+            recipient_list=[person.email],
+            fail_silently=False,
+        )
+    except (ValueError, smtplib.SMTPException, OSError) as exc:
+        logger.warning("send_mail failed for role notification: %s", exc)
+
+
+# -- the roles a volunteer page offers ------------------------------------------------
+
+
+@dataclass(frozen=True)
+class RoleOption:
+    """One role a volunteer page can show or assign, built-in or custom."""
+
+    token: str  # a permission key, or a custom role's pk as a string
+    label: str  # "Rescue judge", "RMZ Judge"
+    name: str  # the short column header: the label, or the custom role's bare name
+    league: object = None
+    sport: str = ""  # a custom role's sport ("" for a role of no sport)
+
+    @property
+    def builtin(self) -> bool:
+        return self.token in ROLES
+
+    @property
+    def league_type(self) -> str:
+        """The sport the role belongs to ("" for a role of no sport)."""
+        return ROLES[self.token].sport.value if self.builtin else self.sport
+
+    @property
+    def group_key(self):
+        """Built-in roles share a group; custom ones group by league (None: general)."""
+        if self.builtin:
+            return BUILTIN_GROUP_LABEL
+        return self.league.pk if self.league is not None else None
+
+
+@dataclass(frozen=True)
+class RoleGroup:
+    label: str
+    league: object  # the League, or None for the built-in and general groups
+    options: list
+
+
+def league_label(league) -> str:
+    """``League.__str__`` appends the tournament, which is noise inside one tournament."""
+    return f"{league.abbrev} · {league.name}"
+
+
+def role_names(tournament) -> dict[str, str]:
+    """``{permission key: name}``: what each built-in role is called here, the stored name of the
+    role carrying it (organizers may rename it on the Roles page), else its ``display_label``.
+    ``tournament`` may be its slug (the sidebar knows only that)."""
+    where = (
+        {"tournament__slug": tournament}
+        if isinstance(tournament, str)
+        else {"tournament": tournament}
+    )
+    names = {key: preset.display_label for key, preset in ROLES.items()}
+    names.update(
+        Role.objects.filter(**where, permission__in=list(ROLES)).values_list("permission", "name")
+    )
+    return names
+
+
+def role_options(tournament) -> list[RoleOption]:
+    """The built-in roles (by the name they have here), then the tournament's custom roles in
+    their order."""
+    names = role_names(tournament)
+    return [
+        *(RoleOption(key, names[key], names[key]) for key in ROLES),
+        *(
+            RoleOption(str(r.pk), r.label, r.name, league=r.league, sport=r.sport)
+            for r in tournament.roles.filter(permission="").select_related("league")
+        ),
+    ]
+
+
+def sport_options(tournament, sport: str) -> list[RoleOption]:
+    """The roles of one sport's people: that sport's and the general ones (those without a
+    sport); for the whole tournament (``sport=""``) every role."""
+    options = role_options(tournament)
+    return [option for option in options if option.league_type in ("", sport)] if sport else options
+
+
+def editable_options(tournament, sport: str, *, organizer: bool) -> list[RoleOption]:
+    """The roles a People page of ``sport`` shows and sets: an organizer every one of them, a
+    sport's committee all but the committee roles (:func:`assignable_roles` has the last word)."""
+    options = sport_options(tournament, sport)
+    if organizer:
+        return options
+    return [option for option in options if not (option.builtin and ROLES[option.token].committee)]
+
+
+def group_options(options, leagues) -> list[RoleGroup]:
+    """Options grouped: built-in roles, general roles, then each league that has roles.
+
+    Leagues come in the order ``leagues`` gives them; one without roles has no group.
+    """
+    by_group: dict[object, list[RoleOption]] = {}
+    for option in options:
+        by_group.setdefault(option.group_key, []).append(option)
+    groups = []
+    if BUILTIN_GROUP_LABEL in by_group:
+        groups.append(RoleGroup(BUILTIN_GROUP_LABEL, None, by_group[BUILTIN_GROUP_LABEL]))
+    if None in by_group:
+        groups.append(RoleGroup(GENERAL_GROUP_LABEL, None, by_group[None]))
+    groups += [
+        RoleGroup(league_label(league), league, by_group[league.pk])
+        for league in leagues
+        if league.pk in by_group
+    ]
+    return groups
+
+
+# -- who holds which role, as tokens --------------------------------------------------
+
+
+def held_builtins(people) -> dict[int, set[str]]:
+    """``{person pk: permission keys they hold}`` for ``people``."""
+    people = list(people)
+    held = {person.pk: set() for person in people}
+    for person_id, key in held_permissions(person__in=people).values_list(
+        "person_id", "role__permission"
+    ):
+        held[person_id].add(key)
+    return held
+
+
+def assigned_tokens(people) -> dict[int, set[str]]:
+    """Every role each person holds, as tokens: custom assignments plus permission keys."""
+    people = list(people)
+    tokens = held_builtins(people)
+    for person_id, role_id in RoleAssignment.objects.filter(
+        person__in=people, role__permission=""
+    ).values_list("person_id", "role_id"):
+        tokens[person_id].add(str(role_id))
+    return tokens
+
+
+def holding(queryset, token):
+    """``queryset`` narrowed to people holding the role ``token``."""
+    if token in ROLES:
+        return queryset.filter(
+            Exists(held_permissions(person=OuterRef("pk"), role__permission=token))
+        )
+    return queryset.filter(assignments__role_id=int(token))
+
+
+def without_roles(queryset):
+    """``queryset`` narrowed to people holding no role at all, built-in or custom."""
+    return queryset.filter(assignments__isnull=True)
+
+
+# -- assigning on the volunteer pages -----------------------------------------------
+
+
+def _grant_staff(person, key: str, by) -> bool:
+    """Give ``person`` (and the sign-in account it links) the permission set ``key``; True if
+    it is new. No gate: callers check what ``by`` may give."""
+    user = link_account(person)
+    role = permission_role(person.tournament, key)
+    if RoleAssignment.objects.filter(person=person, role=role).exists():
+        return False
+    if not user.is_active:
+        raise ValidationError(DEACTIVATED.format(email=user.email))
+    return give_role(person, role, by=by)[1]
+
+
+def grant_staff_defaults(person, keys, *, by) -> list[str]:
+    """Give ``person`` each permission set of ``keys``, skipping what cannot be given.
+
+    For default roles (#413), which are a convenience: a missing email, an account
+    linked to another person or a deactivated one yields no grant, never an error.
+    Returns the keys newly granted.
+    """
+    granted = []
+    for key in keys:
+        try:
+            with transaction.atomic():
+                if _grant_staff(person, key, by):
+                    granted.append(key)
+        except ValidationError:
+            break
+    return granted
+
+
+def assign_roles(person, tokens, *, by, shown=None) -> list[str]:
+    """Give ``person`` exactly the roles ``tokens`` and return the permission keys newly given
+    (what to mail).
+
+    Roles without a permission are replaced outright. Permission roles change by what differs
+    from ``shown``, the ones the page displayed (default: what they hold now), so a page
+    rendered before an account was linked never takes roles it could not show. Unknown pks
+    are ignored. A change ``by`` may not make (:func:`assignable_roles`) is a
+    ``ValidationError`` and changes nothing.
+    """
+    tournament = person.tournament
+    tokens = set(tokens)
+    held = assigned_tokens([person])[person.pk]
+    held_keys = held & ROLES.keys()
+    shown = set(held_keys if shown is None else shown) & ROLES.keys()
+    wanted_keys = tokens & ROLES.keys()
+    add_keys = sorted((wanted_keys - shown) - held_keys)
+    drop_keys = sorted((shown - wanted_keys) & held_keys)
+    wanted_pks = {int(t) for t in tokens if t.isdigit()}
+    held_pks = {int(t) for t in held if t.isdigit()}
+    custom = tournament.roles.filter(permission="").in_bulk(wanted_pks ^ held_pks)
+    add_custom = [custom[pk] for pk in sorted(wanted_pks - held_pks) if pk in custom]
+    drop_custom = [custom[pk] for pk in sorted(held_pks - wanted_pks) if pk in custom]
+    drop_roles = [
+        *drop_custom,
+        *Role.objects.filter(assignments__person=person, permission__in=drop_keys),
+    ]
+    changes = [*add_custom, *drop_roles, *(permission_role(tournament, k) for k in add_keys)]
+    if changes:
+        allowed = set(assignable_roles(by, tournament).values_list("pk", flat=True))
+        if refused := [role for role in changes if role.pk not in allowed]:
+            raise ValidationError(refused_message(r.label for r in refused))
+    check_referee_role_free(person, drop_roles)
+    for role in add_custom:
+        give_role(person, role, by=by)
+    newly_granted = [key for key in add_keys if _grant_staff(person, key, by)]
+    for role in drop_roles:
+        take_role(person, role)
+    return newly_granted
+
+
+def merge_into_builtin(role, key: str, *, by) -> list[tuple]:
+    """Replace a custom role by the permission role ``key``: its holders get that role.
+
+    For a custom role that means one of the app's own (an earlier "RL Judge" for Rescue
+    judge). The custom role is deleted. Returns ``(person, newly granted keys)`` pairs for
+    the caller to mail. No gate: only organizers reach it (:func:`may_edit_roles`).
+    """
+    holders = list(Person.objects.filter(assignments__role=role))
+    granted = [(person, [key] if _grant_staff(person, key, by) else []) for person in holders]
+    role.delete()
+    return granted
+
+
+# --- Calendar seats (#553) -----------------------------------------------------------------
+
+REFEREE = "referee"
+JUDGE = "rescue.judge"
+STAFF_LABEL = "Staff"
+#: A run needs one judge (built in, not stored).
+RUN_NEEDS = ({"role": JUDGE, "label": "Judge", "count": 1},)
+MAX_COUNT = 20
+
+
+@dataclass(frozen=True)
+class SeatPerson:
+    key: str
+    name: str
+
+
+def split_key(key: str) -> tuple[str, int] | None:
+    """``("user", 5)`` for ``"user:5"``; ``None`` for anything else."""
+    kind, _, pk = (key or "").partition(":")
+    if kind in ("user", "referee") and pk.isdigit():
+        return kind, int(pk)
+    return None
+
+
+def role_key(label: str) -> str:
+    """The role a need labelled ``label`` asks for: a built-in staff role when the label is
+    that role's label (with or without its sport), else the slug of the label."""
+    text = " ".join((label or "").split())
+    lowered = text.lower()
+    for key, role in ROLES.items():
+        if lowered in (role.label.lower(), role.display_label.lower()):
+            return key
+    return slugify(text).replace("-", "_")[:60]
+
+
+def role_label(role: str, needs=()) -> str:
+    for need in needs:
+        if need["role"] == role:
+            return need["label"]
+    if not role:
+        return STAFF_LABEL
+    if role == REFEREE:
+        return "Referee"
+    if role in ROLES:
+        return ROLES[role].display_label
+    return role.replace("_", " ").capitalize()
+
+
+def clean_needs(rows) -> list[dict]:
+    """Needs from ``(label, count)`` rows as typed on the categories page: an empty row or a
+    count of 0 is no need, a label without a count needs one. Raises ``ValueError`` with the
+    reason."""
+    out, seen = [], set()
+    for label, count in rows:
+        label = " ".join((label or "").split())[:60]
+        count = str(count or "").strip()
+        if not label and not count:
+            continue
+        if not label:
+            raise ValueError("Name the role of each person needed.")
+        count = count or "1"
+        if not count.isdigit() or int(count) > MAX_COUNT:
+            raise ValueError(f"Give how many {label} are needed (0 to {MAX_COUNT}).")
+        if int(count) == 0:
+            continue
+        role = role_key(label)
+        if not role:
+            raise ValueError(f"{label} is not a role name.")
+        if role in seen:
+            raise ValueError(f"{label} is listed twice.")
+        seen.add(role)
+        out.append({"role": role, "label": label, "count": int(count)})
+    return out
+
+
+def needs_of(category) -> list[dict]:
+    """A category's stored needs (none for a missing category)."""
+    return list(getattr(category, "needs", None) or [])
+
+
+def match_needs(count: int) -> list[dict]:
+    return [{"role": REFEREE, "label": "Referee", "count": count}] if count else []
+
+
+# --- Who may fill a seat -------------------------------------------------------------------
+
+
+def user_names(tournament, user_ids) -> dict[int, str]:
+    """``{user id: name}``: the person's name here when there is one, else the account's
+    name, else its email."""
+    from core.models import User
+
+    ids = set(user_ids)
+    if not ids:
+        return {}
+    names = {
+        pk: f"{first} {last}".strip() or email
+        for pk, first, last, email in User.objects.filter(pk__in=ids).values_list(
+            "pk", "first_name", "last_name", "email"
+        )
+    }
+    for pk, first, last in Person.objects.filter(
+        tournament=tournament, user_id__in=ids
+    ).values_list("user_id", "first_name", "last_name"):
+        if f"{first} {last}".strip():
+            names[pk] = f"{first} {last}".strip()
+    return names
+
+
+def _referee_name(first: str, last: str) -> str:
+    return f"{first} {last}".strip()
+
+
+def offers(tournament, roles) -> dict[str, list[SeatPerson]]:
+    """``{role: [SeatPerson]}``: who may fill a seat of each of ``roles``, by name."""
+    from soccer.models import Referee
+
+    out: dict[str, list[SeatPerson]] = {role: [] for role in roles}
+    held: dict[int, set[str]] = defaultdict(set)
+    if REFEREE in out:
+        out[REFEREE] = [
+            SeatPerson(f"referee:{pk}", _referee_name(first, last))
+            for pk, first, last in Referee.objects.filter(
+                tournament=tournament, active=True
+            ).values_list("pk", "person__first_name", "person__last_name")
+        ]
+    staff = [role for role in out if role in ROLES]
+    if staff:
+        for user_id, role in held_permissions(
+            person__tournament=tournament,
+            person__user__isnull=False,
+            role__permission__in=staff,
+        ).values_list("person__user_id", "role__permission"):
+            held[user_id].add(role)
+    custom = {role for role in out if role and role != REFEREE and role not in ROLES}
+    if custom:
+        for user_id, name in RoleAssignment.objects.filter(
+            person__tournament=tournament,
+            person__status=Person.Status.APPROVED,
+            person__user__isnull=False,
+            role__permission="",
+            role__is_referee=False,
+        ).values_list("person__user_id", "role__name"):
+            if role_key(name) in custom:
+                held[user_id].add(role_key(name))
+    names = user_names(tournament, held)
+    for user_id, roles_held in held.items():
+        for role in roles_held:
+            out[role].append(SeatPerson(f"user:{user_id}", names.get(user_id, "")))
+    for people in out.values():
+        people.sort(key=lambda p: (p.name.lower(), p.key))
+    return out
+
+
+def candidates(tournament, role: str) -> list[SeatPerson]:
+    """Who may fill a seat of ``role`` (see the module docstring)."""
+    return offers(tournament, [role])[role]
+
+
+def any_role(tournament) -> list[tuple[str, str]]:
+    """``[(role, label)]`` of every role a person can be added with: referee, the staff roles
+    and the tournament's roles without a permission set."""
+    out = {REFEREE: "Referee"}
+    out.update({key: role.display_label for key, role in ROLES.items()})
+    for name in (
+        Role.objects.filter(tournament=tournament, permission="", is_referee=False)
+        .order_by("name")
+        .values_list("name", flat=True)
+    ):
+        out.setdefault(role_key(name), name)
+    return list(out.items())
+
+
+# --- Who is on an item ---------------------------------------------------------------------
+
+
+def event_people(tournament, event_ids) -> dict[int, list[tuple[str, SeatPerson]]]:
+    """``{event id: [(role, SeatPerson)]}`` of calendar items."""
+    from core.team_events.models import TeamEventReferee, TeamEventUser
+
+    out: dict[int, list[tuple[str, SeatPerson]]] = defaultdict(list)
+    ids = list(event_ids)
+    if not ids:
+        return out
+    rows = list(
+        TeamEventUser.objects.filter(teamevent_id__in=ids)
+        .order_by("pk")
+        .values_list("teamevent_id", "user_id", "role")
+    )
+    names = user_names(tournament, {user_id for _event, user_id, _role in rows})
+    for event_id, user_id, role in rows:
+        out[event_id].append((role, SeatPerson(f"user:{user_id}", names.get(user_id, ""))))
+    for event_id, referee_id, role, first, last in (
+        TeamEventReferee.objects.filter(teamevent_id__in=ids)
+        .order_by("pk")
+        .values_list(
+            "teamevent_id",
+            "referee_id",
+            "role",
+            "referee__person__first_name",
+            "referee__person__last_name",
+        )
+    ):
+        out[event_id].append(
+            (role, SeatPerson(f"referee:{referee_id}", _referee_name(first, last)))
+        )
+    return out
+
+
+def run_people(tournament, run_ids) -> dict[int, list[tuple[str, SeatPerson]]]:
+    """``{run id: [(role, SeatPerson)]}`` of rescue runs."""
+    from rescue.models import RunPerson
+
+    out: dict[int, list[tuple[str, SeatPerson]]] = defaultdict(list)
+    ids = list(run_ids)
+    if not ids:
+        return out
+    rows = list(RunPerson.objects.filter(run_id__in=ids).values_list("run_id", "user_id", "role"))
+    names = user_names(tournament, {user_id for _run, user_id, _role in rows})
+    for run_id, user_id, role in rows:
+        out[run_id].append((role, SeatPerson(f"user:{user_id}", names.get(user_id, ""))))
+    return out
+
+
+def staffing(item_needs, assigned) -> list[dict]:
+    """One row per need (``names`` of who fills it, ``missing`` seats), then one per other
+    role someone holds on the item (nothing missing)."""
+    by_role: dict[str, list[str]] = {}
+    for role, person in assigned:
+        by_role.setdefault(role, []).append(person.name)
+    out = []
+    for need in item_needs:
+        names = by_role.pop(need["role"], [])
+        out.append(
+            {
+                "role": need["role"],
+                "label": need["label"],
+                "names": names,
+                "missing": max(0, need["count"] - len(names)),
+            }
+        )
+    for role, names in by_role.items():
+        out.append({"role": role, "label": role_label(role), "names": names, "missing": 0})
+    return out
+
+
+# --- People in an audience -----------------------------------------------------------------
+
+
+def _referee_sections(audience):
+    return [s for s in audience.get("sections", ()) if s.get("kind") == "referees"]
+
+
+def with_people(audience: dict, people) -> dict:
+    """``audience`` naming every one of ``people`` (``SeatPerson`` keys or ``SeatPerson``s): whoever
+    runs an item is told about it and has it on their schedule."""
+    from core.audience import empty
+
+    a = {**(audience or empty())}
+    a["sections"] = [dict(s) for s in a.get("sections", ())]
+    users = set(a.get("people", ()))
+    referees = set()
+    for person in people:
+        found = split_key(getattr(person, "key", person))
+        if found is None:
+            continue
+        (users if found[0] == "user" else referees).add(found[1])
+    a["people"] = sorted(users)
+    if referees:
+        sections = _referee_sections(a)
+        if sections:
+            section = sections[0]
+        else:
+            section = {
+                "kind": "referees",
+                "discipline": "soccer",
+                "all": False,
+                "leagues": [],
+                "people": [],
+            }
+            a["sections"].append(section)
+        section["people"] = sorted(set(section.get("people", ())) | referees)
+    return a
+
+
+def without_people(audience: dict, keys) -> dict:
+    """``audience`` without the named ``keys`` (the item's seated people, edited in their own
+    rows); a referee section left naming nobody goes."""
+    from core.audience import empty
+
+    a = {**(audience or empty())}
+    users, referees = set(), set()
+    for key in keys:
+        found = split_key(key)
+        if found is not None:
+            (users if found[0] == "user" else referees).add(found[1])
+    a["people"] = [u for u in a.get("people", ()) if u not in users]
+    sections = []
+    for section in a.get("sections", ()):
+        section = dict(section)
+        if section.get("kind") == "referees" and "people" in section:
+            section["people"] = [r for r in section["people"] if r not in referees]
+            if not (section.get("all") or section.get("leagues") or section["people"]):
+                continue
+        sections.append(section)
+    a["sections"] = sections
+    return a

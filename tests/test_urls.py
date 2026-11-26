@@ -5,8 +5,8 @@ from django.urls import URLResolver, get_resolver, reverse
 from core import mixins
 from core.apps import CoreConfig
 from core.shorturl import SiteAdminRequiredMixin
+from core.views.applications import _ApplicationDeciderMixin
 from core.views.volunteer_peers import _PeerRolesGate
-from core.views.volunteer_request import _VolunteerRequestDeciderMixin
 from documents.portal import TeamPortalMixin
 from documents.review import _ReviewerOrHostRequiredMixin, _ReviewerRequiredMixin
 from soccer.apps import SoccerConfig
@@ -37,7 +37,7 @@ GATES = (
     TeamPortalMixin,
     _ReviewerOrHostRequiredMixin,
     _ReviewerRequiredMixin,
-    _VolunteerRequestDeciderMixin,
+    _ApplicationDeciderMixin,
     _PeerRolesGate,
     mixins.CapabilityRequiredMixin,
     mixins.LoginRequiredVisibleMixin,
@@ -55,6 +55,7 @@ EXPECTED_GATES = {
         "tournament:event_category_delete",
     },
     "CapabilityRequiredMixin(GET=SCHEDULE_VIEW, POST=SCHEDULE_EDIT)": {
+        "rescue:stage_run",
         "rescue:stage_runs",
         "rescue:stage_schedule",
         "tournament:team_event_list",
@@ -109,8 +110,6 @@ EXPECTED_GATES = {
         "tournament:team_import_example",
     },
     "CapabilityRequiredMixin(LEAGUE_CONFIGURE; sport=rescue)": {
-        "rescue:field_delete",
-        "rescue:fields",
         "rescue:round_delete",
         "rescue:rounds",
         "rescue:ranking_overall",
@@ -229,11 +228,16 @@ EXPECTED_GATES = {
         "tournament:stage_next_round_confirm",
     },
     "CapabilityRequiredMixin(SCHEDULE_VIEW)": {
+        "tournament:locations",
+        "tournament:locations_add",
+        "tournament:locations_old",
+        "rescue:fields_old",
         "tournament:audience_preview",
         "tournament:calendar_referees",
         "tournament:calendar_move_column",
         "tournament:calendar",
         "tournament:calendar_data",
+        "tournament:calendar_grid_size",
         "tournament:ical_link_create",
         "tournament:ical_links",
         "soccer:stage_progress",
@@ -269,13 +273,24 @@ EXPECTED_GATES = {
         "tournament:setup_modules",
     },
     "CapabilityRequiredMixin(VOLUNTEERS_MANAGE; sport=rescue)": {
-        "rescue:volunteers",
+        "rescue:people",
     },
     "CapabilityRequiredMixin(VOLUNTEERS_MANAGE; sport=soccer)": {
-        "soccer:volunteers",
+        "soccer:people",
+    },
+    # Everyone: a sport's committee sees its own sport (core.views.people._PeopleAccessMixin);
+    # its POST adds and removes organizers.
+    "CapabilityRequiredMixin(GET=VOLUNTEERS_MANAGE, POST=TOURNAMENT_HOSTS_MANAGE)": {
+        "tournament:people",
+    },
+    "CapabilityRequiredMixin(VOLUNTEERS_MANAGE)": {
+        "tournament:person_create",
+        "tournament:people_inline_assign",
     },
     "CapabilityRequiredMixin(STAFF_GRANT)": {
-        "tournament:staff_roles",
+        "tournament:applications",
+        "tournament:applications_approved",
+        "tournament:applications_declined",
     },
     "CapabilityRequiredMixin(MAIL_SEND)": {
         "tournament:notification_log",
@@ -298,36 +313,29 @@ EXPECTED_GATES = {
         "tournament:mail_template_list",
     },
     "CapabilityRequiredMixin(TOURNAMENT_VOLUNTEERS_MANAGE)": {
-        "tournament:volunteer_create",
-        "tournament:volunteer_delete",
-        "tournament:volunteer_edit",
-        "tournament:volunteer_event_create",
-        "tournament:volunteer_event_delete",
-        "tournament:volunteer_event_edit",
-        "tournament:volunteer_import",
-        "tournament:volunteer_import_confirm",
-        "tournament:volunteer_import_template",
-        "tournament:volunteer_inline_assign",
-        "tournament:volunteer_list",
-        "tournament:volunteer_role_create",
-        "tournament:volunteer_role_delete",
-        "tournament:volunteer_role_edit",
-        "tournament:volunteer_setup",
+        "tournament:applications_settings",
+        "tournament:person_delete",
+        "tournament:person_edit",
+        "tournament:past_event_create",
+        "tournament:past_event_delete",
+        "tournament:past_event_edit",
+        "tournament:people_import",
+        "tournament:people_import_confirm",
+        "tournament:people_import_template",
+        "tournament:roles",
+    },
+    "CapabilityRequiredMixin(TOURNAMENT_VOLUNTEERS_MANAGE; has_required_role=_RoleEditGate)": {
+        "tournament:role_create",
+        "tournament:role_delete",
+        "tournament:role_edit",
     },
     "CapabilityRequiredMixin(TOURNAMENT_CATIGOAL_REFRESH)": {
         "tournament:catigoal_refresh",
     },
     "CapabilityRequiredMixin(TOURNAMENT_FIELDS_MANAGE)": {
         "tournament:calendar_paint",
-        "tournament:field_create",
-        "tournament:field_create_all",
         "tournament:field_types",
         "tournament:field_type_delete",
-        "tournament:field_names_all",
-        "tournament:field_delete",
-        "tournament:field_delete_all",
-        "tournament:field_edit",
-        "tournament:field_edit_all",
     },
     "CapabilityRequiredMixin(TOURNAMENT_REFEREE_CONFLICT_REASONS; sport=soccer)": {
         "tournament:referee_conflict_reason",
@@ -346,6 +354,9 @@ EXPECTED_GATES = {
         "rescue:stage_map_save_as",
     },
     "CapabilityRequiredMixin(TOURNAMENT_SETTINGS)": {
+        "tournament:join_links",
+        "tournament:join_link_new",
+        "tournament:join_link_edit",
         "tournament:contact_kinds",
         "tournament:contact_kind_delete",
         "tournament:archive",
@@ -369,7 +380,7 @@ EXPECTED_GATES = {
         "tournament:team_event_people",
         "tournament:setup_move",
         "tournament:stage_series",
-        "tournament:join_settings",
+        "tournament:join_link_settings",
         "tournament:join_warning_done",
         "tournament:setup_breaks_add",
         "tournament:notification_reminders",
@@ -385,15 +396,13 @@ EXPECTED_GATES = {
         "documents:review_ask_reopen",
         "documents:review_conflict",
     },
-    "_VolunteerRequestDeciderMixin": {
-        "tournament:volunteer_request_decide",
+    "_ApplicationDeciderMixin": {
+        "tournament:application_decide",
     },
     "_PeerRolesGate": {
-        "tournament:volunteer_peer_roles",
+        "tournament:people_peer_roles",
     },
     "LoginRequiredMixin": {
-        "core:my_team_calendar",
-        "core:my_teams",
         "core:organizer_request_create",
         "core:organizer_request_list",
         "core:organizer_request_review",
@@ -401,7 +410,7 @@ EXPECTED_GATES = {
     },
     "LoginRequiredVisibleMixin": {
         "tournament:my_matches",
-        "tournament:volunteer_request",
+        "tournament:volunteer_form",
     },
     "LoginRequiredVisibleMixin(has_required_role=MyNotificationsView)": {
         "tournament:my_notifications",
@@ -436,10 +445,6 @@ EXPECTED_GATES = {
         "soccer:stage_standings",
         "tournament:dashboard",
         "tournament:entry_list",
-        "tournament:field_detail",
-        "tournament:field_detail_all",
-        "tournament:field_list",
-        "tournament:field_list_all",
         "tournament:league_detail",
         "tournament:league_list",
         "tournament:referee_detail",

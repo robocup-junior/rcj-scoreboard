@@ -27,16 +27,16 @@ that many domains build on sits at the top level.
 | Package | What it holds |
 |---|---|
 | `activity/` | The audit trail: writing entries (`audit`), tagging them, and the Activity page. |
-| `calendar/` | The event calendar page: its rows, filters, drag and drop, and table hours. |
-| `team_events/` | Calendar events such as breaks and ceremonies: models, writes, categories, planning. |
+| `calendar/` | The calendar page: where its items come from (one provider per kind), filters, drag and drop, the busy check, table hours. |
+| `team_events/` | Calendar items such as breaks and ceremonies: models, writes, categories, planning, their calendar provider. |
 | `teams/` | What belongs to a team: contacts, contact kinds, CSV import, its schedule. |
 | `mail/` | Composed mail: models, recipients, saved texts, views. |
 | `notifications/` | Automatic notices and reminders: rules, planner, outbox, opt-in. |
 | `publish/` | Working and published values, the publish bar and the publish pop-up. |
 | `setup/` | The setup wizard, setup templates, copying a tournament, the to-do list. |
-| `volunteers/` | Volunteers, their roles, requests and join links. |
+| `people/` | People and their roles: the one path to give and take roles, volunteer applications, join links, CSV import. |
 | `referees/` | Referee import, the referee calendar, a referee's schedule. |
-| `fields/` | Field (table) types and creating tables in batches. |
+| `fields/` | Locations: field (table) types, creating tables in batches, rooms by name. |
 | `ical/` | Calendar export links and feeds. |
 | `web/` | Page chrome and view helpers: navigation, crumbs, widgets, CRUD bases. |
 | `forms/`, `views/`, `templatetags/` | Django forms, views and template tags, one module per area. |
@@ -64,7 +64,7 @@ These hold for new code. Some older code does not follow them yet.
   (`from core.mail.recipients import ...`). Not yet, for example:
   `core/forms`, `core/setup/setup_templates`, `documents/library`,
   `inspection/library` and several `soccer` packages.
-- Imports are absolute. Not yet: 13 relative imports in `soccer`.
+- Imports are absolute.
 - A source file is at most 1,000 lines; `scripts/check_file_size.py` checks it
   in CI and lists the files that are still over.
 - Templates are in `templates/<area>/`, static files in `static/`.

@@ -11,6 +11,7 @@ from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
+from core.fields.locations import room
 from core.ical import blocks as ical_blocks
 from core.ical import team as ical_team
 from core.ical import team_events as ical_team_events
@@ -102,7 +103,7 @@ def world(public_tournament):
     stage = StageFactory(league=league, name="Finals")
     mine = TeamFactory(league=league, name="Mine")
     rival = TeamFactory(league=league, name="Rival")
-    referee = RefereeFactory(tournament=public_tournament, user=UserFactory())
+    referee = RefereeFactory(tournament=public_tournament, person__user=UserFactory())
     return {
         "t": public_tournament,
         "league": league,
@@ -138,11 +139,11 @@ def _event(w, *, visibility):
         name="Jury slot",
         starts_at=START,
         ends_at=START + dt.timedelta(minutes=15),
-        place="Room B",
         # Published and ticked Public (lane C2's publish state); internal is a draft.
         published_at=timezone.now() if visibility == "published" else None,
         public=visibility == "published",
     )
+    row.fields.add(room(w["t"], "Room B"))
     row.teams.add(w["mine"])
     row.staff_referees.add(w["referee"])
     return row

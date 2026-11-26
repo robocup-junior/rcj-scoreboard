@@ -1,0 +1,12 @@
+{% load static %}<link rel="stylesheet" href="{% static 'css/calendar_app.css' %}">
+{# The small calendar (core.calendar.component.mini_context): the calendar component in window mode. The item's day (every day of its items, side by side), the hours around them, their location columns and on one day a few neighbours (or the Calendar items lane), the same cards as the Calendar page; the page draws the items itself (static/js/mini_calendar.js) and follows their dragging. No toolbars, nothing else moves here. #}
+<div class="cal2 cal2-mini" id="cal-app" data-csrf="{{ csrf_token }}" data-window="1"{% if mini.hide %} data-hide-item="{{ mini.hide }}"{% endif %}>
+  <p class="cal2-mini-cap" data-mini-caption aria-live="polite"></p>
+  <div class="cal2-host" data-calendar-host></div>
+  <noscript><p class="cal2-note">The small calendar needs JavaScript.</p></noscript>
+  <p class="cal2-muted cal2-mini-note">Drag the dashed item to move it; its time and location follow. All times in <strong>{{ tournament.timezone }}</strong>.</p>
+</div>
+{{ mini.data|json_script:"cal-data" }}
+{{ mini.state|json_script:"cal-state" }}
+<script src="{% static 'js/calendar_app.js' %}" defer></script>
+<script src="{% static 'js/mini_calendar.js' %}" defer></script>

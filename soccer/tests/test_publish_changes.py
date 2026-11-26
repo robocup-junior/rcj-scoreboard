@@ -243,7 +243,7 @@ def test_a_save_without_publish_shows_old_values_to_the_public_new_ones_to_staff
         )
     ).content.decode()
     assert "Published, with changes not published" in table and "Publish all" not in table
-    assert "start time, table, home team" in table
+    assert "start time, field, home team" in table
 
 
 def test_a_save_without_publish_sends_no_notification(world):
@@ -428,7 +428,8 @@ def test_team_ical_and_portal_read_the_snapshot(world):
     TeamContact.objects.create(team=world.mine, email="mum@example.org", kind="mentor")
     client = Client()
     client.force_login(user)
-    html = client.get(reverse("core:my_teams")).content.decode()
+    schedule = reverse("portal:schedule", kwargs={"slug": world.t.slug, "team_pk": world.mine.pk})
+    html = client.get(schedule).content.decode()
     assert "Table 3" in html and "Table 5" not in html
 
     publishing.publish_changes(world.t)
@@ -436,14 +437,14 @@ def test_team_ical_and_portal_read_the_snapshot(world):
     for token in (link.token, league_link.token):
         (event,) = [e for e in events(token) if "Soccer" in str(e["SUMMARY"])]
         assert event["DTSTART"].dt == at(18)
-    assert "Table 5" in client.get(reverse("core:my_teams")).content.decode()
+    assert "Table 5" in client.get(schedule).content.decode()
 
 
 def test_a_referee_assignment_follows_the_snapshot_for_notifications(world):
     from soccer.tests.factories import MatchRefereeFactory, RefereeFactory
 
     m = world.match(1, home_team=world.mine, away_team=world.rival)
-    ref = RefereeFactory(tournament=world.t, login_email="ref@example.test")
+    ref = RefereeFactory(tournament=world.t, person__email="ref@example.test")
     MatchRefereeFactory(match=m, referee=ref)
     publish(world, m)
     resave(m, scheduled_start=at(16))
@@ -582,7 +583,7 @@ def test_a_referees_own_list_reads_the_published_version(world):
 
     m = world.match(1, home_team=world.mine, away_team=world.rival)
     user = UserFactory(email="ref@example.test")
-    ref = RefereeFactory(tournament=world.t, user=user, login_email="ref@example.test")
+    ref = RefereeFactory(tournament=world.t, person__user=user, person__email="ref@example.test")
     MatchRefereeFactory(match=m, referee=ref)
     publish(world, m)
     resave(m, field=world.t5)

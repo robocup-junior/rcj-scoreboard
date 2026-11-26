@@ -74,6 +74,8 @@ UNAUDITED = {
 UNLOGGED_LINKS = {
     "documents.Document.linked_files": "derived from the description, which is audited",
     "soccer.Match.referees": "through soccer.MatchReferee, whose rows are audited",
+    "core.TeamEvent.staff_referees": "through core.TeamEventReferee, whose rows are audited",
+    "core.TeamEvent.staff_users": "through core.TeamEventUser, whose rows are audited",
     "core.User.groups": "Django groups are unused: access comes from memberships and grants",
     "core.User.user_permissions": "Django permissions are unused, as for groups",
 }
@@ -156,10 +158,10 @@ STAMPED = [
     (factories.StageRoundFactory, lambda o: o.stage.league.tournament, None),
     (factories.FieldFactory, lambda o: o.tournament, "name"),
     (factories.TournamentMembershipFactory, lambda o: o.tournament, None),
-    (factories.VolunteerRoleFactory, lambda o: o.tournament, "name"),
+    (factories.RoleFactory, lambda o: o.tournament, "name"),
     (factories.VolunteerEventFactory, lambda o: o.tournament, "name"),
-    (factories.VolunteerFactory, lambda o: o.tournament, "first_name"),
-    (factories.VolunteerAssignmentFactory, lambda o: o.volunteer.tournament, None),
+    (factories.PersonFactory, lambda o: o.tournament, "first_name"),
+    (factories.RoleAssignmentFactory, lambda o: o.person.tournament, None),
     (soccer_factories.MatchFactory, lambda o: o.stage.league.tournament, "comment"),
     (soccer_factories.ScheduleTemplateFactory, lambda o: o.tournament, None),
     (isf.LeagueInspectionFactory, lambda o: o.league.tournament, None),
@@ -168,7 +170,7 @@ STAMPED = [
     (soccer_factories.ModuleFactory, lambda o: o.tournament, None),
     (isf.InspectionFactory, lambda o: o.robot.team.league.tournament, None),
     (isf.PhotoFactory, lambda o: o.robot.team.league.tournament, None),
-    (soccer_factories.RefereeFactory, lambda o: o.tournament, "first_name"),
+    (soccer_factories.RefereeFactory, lambda o: o.tournament, None),
     (soccer_factories.RefereeAvailabilityFactory, lambda o: o.referee.tournament, None),
     (soccer_factories.RefereeLeagueEligibilityFactory, lambda o: o.referee.tournament, None),
     (soccer_factories.RefereeTeamConflictFactory, lambda o: o.referee.tournament, None),
@@ -366,9 +368,9 @@ def test_log_change_merges_extra_data():
 
 def test_update_entries_store_the_rest_of_the_record(tournament):
     referee = soccer_factories.RefereeFactory(
-        tournament=tournament, first_name="Ada", last_name="Lovelace"
+        tournament=tournament, experience_level=3, past_events=None
     )
-    referee.first_name = "Grace"
+    referee.active = False
     referee.save()
     referee.delete()
     created, updated, deleted = LogEntry.objects.filter(content_type__model="referee").order_by(
@@ -378,16 +380,16 @@ def test_update_entries_store_the_rest_of_the_record(tournament):
     assert "unchanged" not in created.additional_data
     assert "unchanged" not in deleted.additional_data
     unchanged = updated.additional_data["unchanged"]
-    assert unchanged["last_name"] == "Lovelace"
-    assert "first_name" not in unchanged  # the entry's own change, not repeated
-    assert unchanged["user"] == "None"  # None is stored, so a missing field means unknown
+    assert unchanged["organizations"] == "[]"
+    assert "active" not in unchanged  # the entry's own change, not repeated
+    assert unchanged["past_events"] == "None"  # None is stored, so a missing field means unknown
 
 
 def test_deferred_fields_stay_out_of_the_stored_record(tournament):
     referee = soccer_factories.RefereeFactory(
-        tournament=tournament, notes="private", experience_level=3
+        tournament=tournament, organizations=["School"], experience_level=3, past_events=4
     )
-    deferred = Referee.objects.defer("notes", "experience_level").get(pk=referee.pk)
+    deferred = Referee.objects.defer("organizations", "experience_level").get(pk=referee.pk)
     deferred.active = False
     deferred.save(update_fields=["active"])
 
@@ -396,8 +398,8 @@ def test_deferred_fields_stay_out_of_the_stored_record(tournament):
         .get(action=LogEntry.Action.UPDATE)
         .additional_data["unchanged"]
     )
-    assert "notes" not in unchanged and "experience_level" not in unchanged  # unknown, not guessed
-    assert unchanged["first_name"] == referee.first_name
+    assert "organizations" not in unchanged and "experience_level" not in unchanged
+    assert unchanged["past_events"] == "4"
 
 
 def test_hand_written_update_stores_the_rest_of_the_record_without_its_changes():
@@ -453,14 +455,16 @@ def _values_under(data, key):
 def test_volunteer_personal_data_stays_masked(tournament):
     # Fixed names and email: the factory sequences count up over the whole test run, so
     # ``Vol27`` or ``volunteer31@`` would hold a "secret" digit pair by chance.
-    volunteer = factories.VolunteerFactory(
+    volunteer = factories.PersonFactory(
         tournament=tournament,
         first_name="Ada",
         last_name="Lovelace",
         email="ada@example.test",
         notes="allergic to peanuts",
         preferences="maze judge",
+        languages="Basque",
     )
+    volunteer.languages = "Welsh"
     volunteer.age = 31
     volunteer.notes = ""
     volunteer.first_name = "Renamed"
@@ -469,28 +473,40 @@ def test_volunteer_personal_data_stays_masked(tournament):
 
     entries = [created.changes, created.additional_data, updated.changes, updated.additional_data]
     text = json.dumps(_without_times(entries))
-    for secret in ("female", "peanuts", "maze"):
+    for secret in ("female", "Basque", "Welsh", "peanuts", "maze"):
         assert secret not in text
     # Short values (an age, a country code) are checked by field, not by searching the text:
     # their digits and letters turn up in ids by chance (``tournament: "277"`` held "27").
     for entry in entries:
-        for field in ("gender", "age", "country", "notes", "preferences"):
+        for field in (
+            "gender",
+            "age",
+            "country",
+            "notes",
+            "preferences",
+            "languages",
+            "application_note",
+        ):
             for value in _values_under(entry, field):
                 assert value in _MASKED_OR_EMPTY, (field, value)
-    # ...and the ages that were really written are among the masked ones, not just absent.
+    # ...and the languages that were really written are among the masked ones, not just absent.
+    assert (created.changes["languages"], updated.changes["languages"]) == (
+        ["None", "[redacted]"],
+        ["[redacted]", "[redacted]"],
+    )
     assert (created.changes["age"], updated.changes["age"]) == (
         ["None", "[redacted]"],
         ["[redacted]", "[redacted]"],
     )
-    assert updated.changes["age"] == ["[redacted]", "[redacted]"]
     assert updated.changes["notes"] == ["[redacted]", ""]  # cleared, still visible as cleared
     assert updated.changes["first_name"][1] == "Renamed"
     assert updated.additional_data["unchanged"]["gender"] == "[redacted]"
+    assert updated.additional_data["unchanged"]["country"] == "[redacted]"
 
 
-def test_volunteer_role_and_assignment_bulk_writes_are_logged(tournament):
+def test_volunteer_role_bulk_write_and_assignments_are_logged(tournament):
     from core.forms.volunteer import VolunteerRoleCreateForm
-    from core.models import VolunteerAssignment
+    from core.people.service import give_role, take_role
 
     league = factories.LeagueFactory(tournament=tournament)
     form = VolunteerRoleCreateForm(
@@ -500,12 +516,11 @@ def test_volunteer_role_and_assignment_bulk_writes_are_logged(tournament):
     (role,) = form.save()
     assert LogEntry.objects.get_for_object(role).filter(action=LogEntry.Action.CREATE).exists()
 
-    volunteer = factories.VolunteerFactory(tournament=tournament)
-    VolunteerAssignment.sync(volunteer, {role.pk})
-    assignment = VolunteerAssignment.objects.get(volunteer=volunteer)
+    volunteer = factories.PersonFactory(tournament=tournament)
+    assignment, _ = give_role(volunteer, role)
     created = LogEntry.objects.get_for_object(assignment).get(action=LogEntry.Action.CREATE)
     assert created.additional_data["tournament_id"] == tournament.pk
-    VolunteerAssignment.sync(volunteer, set())
+    take_role(volunteer, role)
     assert (
         LogEntry.objects.get_for_object(assignment).filter(action=LogEntry.Action.DELETE).exists()
     )

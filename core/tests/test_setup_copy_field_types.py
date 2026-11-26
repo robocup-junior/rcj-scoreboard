@@ -13,7 +13,7 @@ pytestmark = pytest.mark.django_db
 
 def test_copy_preserves_custom_catalog_labels_order_and_removed_seeds():
     source, target = TournamentFactory(), TournamentFactory()
-    source.field_types.get(code="2v2").delete()
+    source.field_types.filter(code__in=["2v2", "line", "maze"]).delete()
     renamed = source.field_types.get(code="1v1")
     renamed.name, renamed.order = "Small arena", 30
     renamed.save()

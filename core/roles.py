@@ -3,13 +3,17 @@
 Roles are fixed in code on purpose (2026-10-13 meeting, #280): views guard on a
 :class:`Cap`, never on a role name, and a host can only hand out roles from this
 list. Every staff role belongs to rescue, soccer or onstage and covers the whole sport
-(:class:`core.models.StaffGrant`).
+(held through a :class:`core.people.models.Role` whose ``permission`` is its key).
 
 Who holds what, outside this list: site admins, region admins of the tournament's
 region and tournament hosts hold every capability in every sport. The old
 tournament-wide EDITOR membership is gone (migration ``core/0026``): former editors
-got a Rescue judge grant (no rights yet, only tournament visibility) and a soccer
-Scorekeeper grant.
+got a Rescue judge grant (no rights yet, only tournament visibility); the soccer
+Scorekeeper grant went to the Soccer committee, which runs the results desk.
+
+Referees are not here: the referee role carries no permission set (``Role.is_referee``). A
+referee edits the results of their own assigned matches through their referee add-on, nothing
+more; results entry for every match and the teams' contact details are the Soccer committee's.
 """
 
 from dataclasses import dataclass
@@ -45,8 +49,8 @@ class Cap(StrEnum):
     RESULTS_CORRECT = "results.correct"  # change signed runs, reopen finished matches
     RANKING_VIEW = "ranking.view"  # the internal Rescue stage rankings
     REFEREES_MANAGE = "referees.manage"  # referee roster, availability, assignments
-    STAFF_GRANT = "staff.grant"  # Users & roles panel: grant non-committee roles
-    VOLUNTEERS_MANAGE = "volunteers.manage"  # the sport's volunteers page and their roles
+    STAFF_GRANT = "staff.grant"  # People: grant non-committee roles
+    VOLUNTEERS_MANAGE = "volunteers.manage"  # the sport's People tool and their roles
 
     # Team documents (soccer TDP, poster, video, journal; Rescue and OnStage documents).
     DOCS_CONFIGURE = "documents.configure"  # material + review setup
@@ -119,10 +123,10 @@ CAP_LABELS: dict[Cap, str] = {
 
 @dataclass(frozen=True)
 class Role:
-    key: str  # stored in StaffGrant.role, e.g. "rescue.judge"
+    key: str  # stored in Role.permission, e.g. "rescue.judge"
     sport: Sport
     label: str
-    summary: str  # one line for the Users & roles panel
+    summary: str  # one line on the People pages
     caps: frozenset[Cap]
     committee: bool = False  # committee roles are granted by hosts only
 
@@ -143,6 +147,8 @@ _RESCUE_ALL = frozenset(Cap) - SOCCER_CAPS - TOURNAMENT_CAPS
 _SOCCER_ALL = frozenset(Cap) - TOURNAMENT_CAPS
 _ONSTAGE_ALL = frozenset(Cap) - SOCCER_CAPS - TOURNAMENT_CAPS
 
+# A new key becomes a role of every tournament created afterwards; existing tournaments need a
+# data migration to get the role (and, if wanted, to make it one of their default roles).
 ROLES: dict[str, Role] = {
     r.key: r
     for r in [
@@ -203,25 +209,10 @@ ROLES: dict[str, Role] = {
             "soccer.committee",
             Sport.SOCCER,
             "Soccer committee",
-            "Runs soccer: leagues, fixtures, referees, inspection, module registry, results; "
-            "grants soccer roles.",
+            "Runs soccer: leagues, fixtures, referees, inspection, module registry; the results "
+            "desk (results for every match, how to reach a team); grants soccer roles.",
             _SOCCER_ALL,
             committee=True,
-        ),
-        Role(
-            "soccer.scorekeeper",
-            Sport.SOCCER,
-            "Scorekeeper",
-            "Results desk: enters and corrects unsigned match results for every match; sees how to "
-            "reach a team (Discord, phone).",
-            frozenset(
-                {
-                    Cap.RESULTS_ENTER,
-                    Cap.SCHEDULE_VIEW,
-                    Cap.TEAMS_AFFILIATION_VIEW,
-                    Cap.TEAMS_REACH_VIEW,
-                }
-            ),
         ),
         Role(
             "soccer.inspector",

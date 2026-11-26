@@ -34,7 +34,7 @@ def export_items(request: ExportRequest) -> list[ExportItem]:
         events = events_for_staff(
             request.tournament,
             referee_ids=[referee.pk],
-            user=referee.user,
+            user=referee.person.user,
             include_draft=False,
         )
         return [_item(e, "Referee") for e in events if not e.is_cancelled]

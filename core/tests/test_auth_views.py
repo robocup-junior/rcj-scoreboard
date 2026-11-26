@@ -322,14 +322,14 @@ def test_sent_page_has_no_ceiling_notice_while_under_the_ceiling(client):
 @pytest.mark.usefixtures("_freeze_ratelimit_window")
 @override_settings(LOGIN_EMAILS_PER_HOUR=1)
 def test_staff_adding_a_person_still_mails_when_the_ceiling_is_spent(host_client, tournament):
-    from core.tests.factories import VolunteerFactory
+    from core.tests.factories import PersonFactory
 
     _post(Client(), "a@example.test")
     _post(Client(), "b@example.test")  # spends the ceiling
     mail.outbox.clear()
-    volunteer = VolunteerFactory(tournament=tournament, email="added@example.test")
+    volunteer = PersonFactory(tournament=tournament, email="added@example.test")
     response = host_client.post(
-        reverse("tournament:volunteer_inline_assign", kwargs={"slug": tournament.slug}),
+        reverse("tournament:people_inline_assign", kwargs={"slug": tournament.slug}),
         {
             "row": [volunteer.pk],
             f"row_roles_{volunteer.pk}": ["rescue.judge"],

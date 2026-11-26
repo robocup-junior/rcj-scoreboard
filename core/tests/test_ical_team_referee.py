@@ -22,6 +22,7 @@ from core.tests.factories import (
     UserFactory,
     make_event_block,
 )
+from documents.portal import portal_url
 from rescue.tests.factories import RescueRunFactory
 from soccer.models import Match, ScheduleTemplate
 from soccer.tests.factories import (
@@ -91,6 +92,16 @@ def contact_client(team, email="mum@example.org"):
     return client, user
 
 
+def calendar_url(team):
+    return reverse(
+        "portal:calendar", kwargs={"slug": team.league.tournament.slug, "team_pk": team.pk}
+    )
+
+
+def overview(client, team):
+    return client.get(portal_url(team)).content.decode()
+
+
 def team_link(world, team=None):
     return links.get_or_create_link(world["t"], "team", team=team or world["mine"])[0]
 
@@ -113,7 +124,9 @@ def test_team_feed_has_only_that_teams_public_rows(world):
 
 
 def test_team_feed_leaks_no_referees_results_contacts_or_notes(world):
-    referee = RefereeFactory(tournament=world["t"], first_name="Zelda", last_name="Refman")
+    referee = RefereeFactory(
+        tournament=world["t"], person__first_name="Zelda", person__last_name="Refman"
+    )
     MatchRefereeFactory(match=world["match"], referee=referee)
     report_match(world["match"], 7, 3)
     TeamContact.objects.create(team=world["mine"], email="secretcontact@example.org", name="Mum")
@@ -184,8 +197,10 @@ def test_team_feed_has_rescue_runs(world):
 
 
 def test_referee_feed_has_own_assignments_without_co_referees(world):
-    me = RefereeFactory(tournament=world["t"], first_name="Me", last_name="Myself")
-    co = RefereeFactory(tournament=world["t"], first_name="Colleague", last_name="Private")
+    me = RefereeFactory(tournament=world["t"], person__first_name="Me", person__last_name="Myself")
+    co = RefereeFactory(
+        tournament=world["t"], person__first_name="Colleague", person__last_name="Private"
+    )
     RefereeAvailabilityFactory(referee=co)
     MatchRefereeFactory(match=world["match"], referee=me)
     MatchRefereeFactory(match=world["match"], referee=co, role="assistant")
@@ -220,13 +235,13 @@ def test_referee_feed_skips_cancelled_and_internal(world):
 
 def test_contact_creates_the_team_link_but_only_a_host_rotates_or_revokes_it(world, host_client):
     client, user = contact_client(world["mine"])
-    url = reverse("core:my_team_calendar", args=[world["mine"].pk])
-    page = client.get(reverse("core:my_teams")).content.decode()
-    assert "Add to your calendar" in page and "Create calendar link" in page
+    url = calendar_url(world["mine"])
+    page = overview(client, world["mine"])
+    assert "Add your schedule to your calendar" in page and "Create calendar link" in page
     assert client.post(url, {"action": "create"}).status_code == 302
     link = CalendarExportLink.objects.get(scope="team")
     assert link.created_by == user and link.team == world["mine"]
-    page = client.get(reverse("core:my_teams")).content.decode()
+    page = overview(client, world["mine"])
     assert (link.token in page and "don&#x27;t post it" in page) or "don't post it" in page
     # D-V3-8: no rotate or revoke control for the contact, and the server says no as well.
     assert "Make a new link" not in page and "Turn off" not in page
@@ -259,48 +274,41 @@ def test_contact_creates_the_team_link_but_only_a_host_rotates_or_revokes_it(wor
 def test_a_second_contact_of_the_team_shares_the_link(world):
     first, _ = contact_client(world["mine"])
     second, _ = contact_client(world["mine"], "dad@example.org")
-    url = reverse("core:my_team_calendar", args=[world["mine"].pk])
+    url = calendar_url(world["mine"])
     first.post(url, {"action": "create"})
     second.post(url, {"action": "create"})
     assert CalendarExportLink.objects.filter(scope="team").count() == 1
-    assert (
-        CalendarExportLink.objects.get().token
-        in second.get(reverse("core:my_teams")).content.decode()
-    )
+    assert CalendarExportLink.objects.get().token in overview(second, world["mine"])
 
 
 def test_a_team_contact_cannot_touch_another_team(world):
     client, _ = contact_client(world["mine"])
-    response = client.post(
-        reverse("core:my_team_calendar", args=[world["other"].pk]), {"action": "create"}
-    )
-    assert response.status_code == 302
+    response = client.post(calendar_url(world["other"]), {"action": "create"})
+    assert response.status_code == 404
     assert not CalendarExportLink.objects.exists()
     foreign = team_link(world, world["other"])
-    assert foreign.token not in client.get(reverse("core:my_teams")).content.decode()
+    assert foreign.token not in overview(client, world["mine"])
 
 
 def test_signed_out_visitor_is_sent_to_login(world):
-    response = Client().post(
-        reverse("core:my_team_calendar", args=[world["mine"].pk]), {"action": "create"}
-    )
+    response = Client().post(calendar_url(world["mine"]), {"action": "create"})
     assert response.status_code == 302 and "/accounts/login/" in response["Location"]
 
 
 def test_removing_the_contact_revokes_page_access_but_not_the_token(world):
     client, _ = contact_client(world["mine"])
-    url = reverse("core:my_team_calendar", args=[world["mine"].pk])
+    url = calendar_url(world["mine"])
     client.post(url, {"action": "create"})
     TeamContact.objects.all().delete()
-    assert client.post(url, {"action": "rotate"}).status_code == 302
+    assert client.post(url, {"action": "rotate"}).status_code == 404
     link = CalendarExportLink.objects.get()
     assert link.rotated_at is None  # no longer a contact: nothing changed
-    assert link.token not in client.get(reverse("core:my_teams")).content.decode()
+    assert client.get(portal_url(world["mine"])).status_code == 404
 
 
 def test_archived_tournament_refuses_team_link_changes(world):
     client, _ = contact_client(world["mine"])
-    url = reverse("core:my_team_calendar", args=[world["mine"].pk])
+    url = calendar_url(world["mine"])
     client.post(url, {"action": "create"})
     link = CalendarExportLink.objects.get()
     world["t"].is_archived = True
@@ -309,13 +317,13 @@ def test_archived_tournament_refuses_team_link_changes(world):
     link.refresh_from_db()
     assert link.rotated_at is None
     assert feed(link)[0].status_code == 200  # still served read-only
-    page = client.get(reverse("core:my_teams")).content.decode()
+    page = overview(client, world["mine"])
     assert "Make a new link" not in page
 
 
 def test_referee_subscribes_from_my_matches(world):
     user = UserFactory()
-    me = RefereeFactory(tournament=world["t"], user=user)
+    me = RefereeFactory(tournament=world["t"], person__user=user)
     MatchRefereeFactory(match=world["match"], referee=me)
     client = Client()
     client.force_login(user)
@@ -334,7 +342,7 @@ def test_referee_subscribes_from_my_matches(world):
 def test_a_non_referee_gets_404_and_other_people_never_see_the_link(world, client_for):
     action = reverse("tournament:my_matches_calendar", kwargs={"slug": world["t"].slug})
     assert client_for("host").post(action, {"action": "create"}).status_code == 404
-    me = RefereeFactory(tournament=world["t"], user=UserFactory())
+    me = RefereeFactory(tournament=world["t"], person__user=UserFactory())
     link = links.get_or_create_link(world["t"], "referee", referee=me)[0]
     host_page = client_for("host").get(
         reverse("tournament:ical_links", kwargs={"slug": world["t"].slug})
@@ -356,7 +364,7 @@ def test_host_sees_team_links_for_printing_committee_does_not(world, client_for)
 
 def test_no_mail_is_sent_and_the_log_has_no_tokens(world):
     client, _ = contact_client(world["mine"])
-    url = reverse("core:my_team_calendar", args=[world["mine"].pk])
+    url = calendar_url(world["mine"])
     client.post(url, {"action": "create"})
     client.post(url, {"action": "rotate"})
     token = CalendarExportLink.objects.get().token
@@ -457,6 +465,7 @@ def test_team_feed_follows_the_scope_and_keeps_the_old_block_uid(world):
 
 
 def _team_event(world, name, published=True, *, teams=(), leagues=(), referees=(), **extra):
+    from core.fields.locations import room
     from core.models import TeamEvent
 
     start = dt.datetime.combine(world["t"].start_date, dt.time(15), tzinfo=LONDON)
@@ -467,10 +476,10 @@ def _team_event(world, name, published=True, *, teams=(), leagues=(), referees=(
         ends_at=extra.pop("ends_at", start + dt.timedelta(minutes=25)),
         published_at=timezone.now() if published else None,
         public=extra.pop("public", False),
-        place=extra.pop("place", "Room B"),
         staff=extra.pop("staff", ""),
         **extra,
     )
+    event.fields.set([room(world["t"], "Room B")])
     event.teams.set(teams)
     event.leagues.set(leagues)
     event.staff_referees.set(referees)
@@ -519,7 +528,7 @@ def test_referee_feed_has_the_events_they_staff(world):
 
 def test_a_personal_link_asks_before_it_is_replaced_or_turned_off(world):
     user = UserFactory()
-    me = RefereeFactory(tournament=world["t"], user=user)
+    me = RefereeFactory(tournament=world["t"], person__user=user)
     MatchRefereeFactory(match=world["match"], referee=me)
     client = Client()
     client.force_login(user)

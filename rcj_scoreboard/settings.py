@@ -88,6 +88,11 @@ TEMPLATES = [
 FORM_RENDERER = "core.web.forms_rendering.RcjFormRenderer"
 
 DATABASES = {"default": env.db("DATABASE_URL", default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}")}
+if DATABASES["default"]["ENGINE"] == "django.db.backends.sqlite3":
+    # A file instead of SQLite's default in-memory test database, so pytest's --reuse-db keeps
+    # the migrated schema between runs instead of replaying every migration each time
+    # (pytest-django adds a _gw<N> suffix per xdist worker). Run with --create-db to rebuild.
+    DATABASES["default"]["TEST"] = {"NAME": str(BASE_DIR / "test_db.sqlite3")}
 
 # Rate-limit counters live here, so the cache must be shared across workers and survive
 # redeploys (the DEBUG=False tripwire below rejects process-local backends). dbcache://<table>
@@ -261,6 +266,10 @@ REFEREE_APP_DEEPLINK_SCHEME = env("REFEREE_APP_DEEPLINK_SCHEME", default="rcjref
 # Absolute site URL without a trailing slash (also read by #184's mails). iCal export UIDs use
 # its host.
 PUBLIC_BASE_URL = env("PUBLIC_BASE_URL", default="").rstrip("/")
+
+# Where volunteers apply for a tournament whose people come from the slot manager. Empty: the
+# pages say so without a link (no slot manager API is called yet).
+SLOT_MANAGER_URL = env("SLOT_MANAGER_URL", default="")
 
 # iCal export (#411).
 ICAL_EXPORT_MAX_EVENTS = env.int("ICAL_EXPORT_MAX_EVENTS", default=5000)

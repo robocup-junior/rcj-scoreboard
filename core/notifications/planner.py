@@ -182,7 +182,7 @@ def _describe_change(state: NotifiedItemState, tz: ZoneInfo) -> str:
         return f"No longer on your schedule: {title} (was {fmt_when(old.get('start'), tz)})."
     when = fmt_when(new.get("start"), tz)
     place = f", {new['field']}" if new.get("field") else ""
-    word = "place" if state.item_key.startswith("event:") else "field"
+    word = "location" if state.item_key.startswith("event:") else "field"
     if old is None:
         return f"New: {title}, {when}{place}."
     if new.get("status") == "cancelled" and old.get("status") != "cancelled":

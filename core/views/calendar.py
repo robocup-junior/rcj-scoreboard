@@ -1,16 +1,14 @@
-"""The overall event calendar (#370): one read-only page for the whole event.
+"""The tournament calendar page (#370, #553) and painting the locations' hours on it.
 
-``view=week`` shows the tournament's days side by side with a compact band per league;
-``view=day`` shows one day with a column per table; ``view=list`` is the same day as an
-agenda, for a phone. What is on the page comes from the calendar providers
-(``core.calendar.rows``); this view only picks the days, applies the filters and the caller's
-visibility, and keeps the view and filters per user (``core.web.saved_filters``).
+The page is the calendar component (``core.calendar.component``) over the data of
+``core.calendar.page``; this view adds Show by (``?by=location|people|team``) and the wizard's
+Breaks panel.
 """
 
 import datetime
 import json
+import math
 import zoneinfo
-from functools import cached_property
 from urllib.parse import urlencode
 
 from auditlog.models import LogEntry
@@ -19,331 +17,174 @@ from django.core.exceptions import PermissionDenied
 from django.http import Http404, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
-from django.utils import timezone
 from django.views import View
 from django.views.generic import TemplateView
 
 from core.activity.audit import created_changes, log_bulk
 from core.archive_views import TournamentLockedPostMixin
 from core.calendar.availability import diff, paint
-from core.calendar.component import Slice, app_page_context
+from core.calendar.component import app_page_context
+from core.calendar.filters import parse
 from core.calendar.hours import TournamentHours, tournament_days
-from core.calendar.rows import CalendarContext, build_calendar
+from core.calendar.page import build_calendar_data, team_view
 from core.forms.calendar import RESTORE, CalendarPaintForm
 from core.mixins import CapabilityRequiredMixin
-from core.models import Field, Stage
-from core.roles import Cap
+from core.models import Field, UserPreference
+from core.referees import calendar as rc
+from core.roles import Cap, Sport
 from core.setup import breaks as breaks_setup
 from core.setup import wizard
 from core.web.nav import safe_next_url
-from core.web.saved_filters import FilterSpec, league_cleaner, resolve_filters
+from core.web.saved_filters import preferences
 
-VIEWS = {"week": "Tournament", "day": "Day", "list": "List"}
+#: Show by: the columns of the calendar.
+SHOW_BY = ("location", "people", "team")
+
+
+def show_by(tournament, staff, get) -> tuple[dict, dict, dict]:
+    """``(data, list data, context)`` of the calendar for ``?by=`` in ``get``. Location is the
+    page's own data; People (``core.referees.calendar``) and Team (``core.calendar.page``) show
+    the same items in other columns, read only, while the list keeps the items once each."""
+    by = get.get("by") if get.get("by") in SHOW_BY else "location"
+    base = build_calendar_data(tournament, staff)
+    extra = {"by": by}
+    if by == "location":
+        return base, base, extra
+    if by == "team":
+        data = team_view(base, parse(get))
+        return _with_base(data, base), base, extra
+    params = rc.params(tournament, get)
+    query = [("by", "people"), ("mode", rc.MODE_PER)]
+    query += [("league", pk) for pk in params["league_ids"]]
+    if params["experience"] != "any":
+        query.append(("experience", params["experience"]))
+    slug = {"slug": tournament.slug}
+    may = Cap.REFEREES_MANAGE in staff.caps(None, Sport.SOCCER) and not tournament.is_archived
+    data = rc.build_data(
+        tournament,
+        staff,
+        base=base,
+        may_paint=may,
+        per_url=reverse("tournament:calendar", kwargs=slug) + "?" + urlencode(query),
+        **params,
+    )
+    data["urls"] = {
+        **data["urls"],
+        "paint": reverse("tournament:calendar_referees_paint", kwargs=slug),
+    }
+    extra.update(
+        params=params,
+        referee_groups=rc.referee_choices(tournament),
+        referee_selected=params["only"] or [],
+        league_choices=list(tournament.leagues.order_by("order", "abbrev")),
+        experience_choices=rc.EXPERIENCE_CHOICES,
+    )
+    # The count view lists its blocks; per person, the list keeps each item once.
+    data = _with_base(data, base)
+    return data, data if params["mode"] == rc.MODE_COUNT else base, extra
+
+
+def _with_base(data: dict, base: dict) -> dict:
+    """The copies' real items, for the page's selection, list, tokens and filters."""
+    return {
+        **data,
+        "base": {"matches": base["matches"] + base["unplaced"], "events": base["events"]},
+    }
 
 
 def may_write_field(staff, field, tournament) -> bool:
     """Whoever may change this table's times: hosts, or the fields capability in every league
-    the table serves (a table with no league serves all of them). The Fields pages' rule."""
+    the table serves (a table with no league serves every league of its group). The Fields
+    pages' rule."""
     if staff.everything:
         return True
     served = {league.pk for league in field.leagues.all()}
-    leagues = [lg for lg in tournament.leagues.all() if not served or lg.pk in served]
+    leagues = [
+        lg
+        for lg in tournament.leagues.all()
+        if (lg.pk in served if served else Field.group_for(lg) == field.group)
+    ]
     return bool(leagues) and all(Cap.TOURNAMENT_FIELDS_MANAGE in staff.caps(lg) for lg in leagues)
 
 
-def view_cleaner(raw: str) -> str | None:
-    return raw if raw in VIEWS else None
-
-
-def stage_cleaner(tournament):
-    def clean(raw: str):
-        if not raw.isdigit():
-            return None
-        return Stage.objects.filter(league__tournament=tournament, pk=int(raw)).first()
-
-    return clean
-
-
-#: Query parameters that keep the page on the classic renderer: placing a picked match from
-#: its slot list. The new calendar does not (until SOFT-1).
-CLASSIC_PARAMS = ("pick", "classic")
-
-
 class CalendarView(CapabilityRequiredMixin, TemplateView):
-    """The tournament calendar (the new page, ``calendar/app.html``): days by tables, events,
-    chip filters, drag and drop, blocks, selection and a list view. Anyone who may see a
-    schedule somewhere; what they see is cut to their leagues. ``?pick=`` (and ``?classic=1``) still
-    render the classic page, which placing a match is built on. Hours are painted in the app."""
+    """The tournament calendar (``calendar/app.html``): days by locations, calendar items, chip
+    filters, drag and drop, blocks, selection and a list view. Anyone who may see a schedule
+    somewhere; what they see is cut to their leagues. Hours are painted in the app."""
 
     required_caps = Cap.SCHEDULE_VIEW
-    template_name = "calendar/page.html"
-
-    @cached_property
-    def classic(self) -> bool:
-        return any(name in self.request.GET for name in CLASSIC_PARAMS)
-
-    def get_template_names(self):
-        return [self.template_name if self.classic else "calendar/app.html"]
-
-    @cached_property
-    def filter_spec(self) -> FilterSpec:
-        return FilterSpec(
-            key="calendar",
-            fields={
-                "view": view_cleaner,
-                "league": league_cleaner(self.tournament),
-                "stage": stage_cleaner(self.tournament),
-            },
-        )
-
-    @cached_property
-    def filter_state(self):
-        return resolve_filters(self.request, self.tournament, self.filter_spec)
-
-    @cached_property
-    def event_days(self) -> list[datetime.date]:
-        first, last = self.tournament.start_date, self.tournament.end_date
-        return [first + datetime.timedelta(days=n) for n in range((last - first).days + 1)]
-
-    @cached_property
-    def day(self) -> datetime.date:
-        """The day of the day view, and the week window's anchor; today if it is an event day."""
-        raw = self.request.GET.get("date", "")
-        try:
-            wanted = datetime.date.fromisoformat(raw)
-        except ValueError:
-            wanted = None
-        if wanted is None:
-            tz = zoneinfo.ZoneInfo(self.tournament.timezone)
-            wanted = timezone.now().astimezone(tz).date()
-        days = self.event_days
-        return wanted if days[0] <= wanted <= days[-1] else days[0]
-
-    @cached_property
-    def view_name(self) -> str:
-        return self.filter_state.values.get("view", "week")
-
-    @cached_property
-    def shown_days(self) -> list[datetime.date]:
-        if self.view_name != "week":
-            return [self.day]
-        return self.event_days
-
-    @cached_property
-    def visible_leagues(self) -> list:
-        return [
-            league
-            for league in self.tournament.leagues.all()
-            if Cap.SCHEDULE_VIEW in self.staff.caps(league)
-        ]
-
-    @cached_property
-    def pick(self):
-        """The soccer match being placed (``?pick=<code>``), if the caller may place it."""
-        code = self.request.GET.get("pick", "")
-        if not code:
-            return None
-        from soccer.models import Match
-
-        match = (
-            Match.objects.filter(stage__league__tournament=self.tournament, code=code, is_bye=False)
-            .select_related(
-                "stage__league__tournament__schedule_template",
-                "stage__league__schedule_overrides",
-                "home_team",
-                "away_team",
-            )
-            .prefetch_related("match_referees__referee")
-            .first()
-        )
-        if (
-            match is None
-            or match.status != Match.Status.SCHEDULED
-            or self.tournament.is_archived
-            or Cap.SCHEDULE_EDIT not in self.staff.caps(match.stage.league)
-        ):
-            return None
-        return match
-
-    def unplaced(self):
-        """Matches without a time that the caller may place: the tray beside the grid."""
-        from soccer.models import Match
-
-        leagues = [lg for lg in self.visible_leagues if Cap.SCHEDULE_EDIT in self.staff.caps(lg)]
-        if not leagues or self.tournament.is_archived:
-            return []
-        qs = Match.objects.filter(
-            stage__league__in=leagues,
-            is_bye=False,
-            scheduled_start__isnull=True,
-            status=Match.Status.SCHEDULED,
-        ).select_related("stage__league", "home_team", "away_team")
-        values = self.filter_state.values
-        if "league" in values:
-            qs = qs.filter(stage__league=values["league"])
-        if "stage" in values:
-            qs = qs.filter(stage=values["stage"])
-        # All of them, on one page, in one query (teams and leagues are joined, not fetched per row).
-        return list(qs.order_by("stage__league__order", "stage__order", "sequence"))
-
-    def query(self, **overrides) -> str:
-        """A link back to this page with some parameters changed (``None`` drops one)."""
-        values = self.filter_state.values
-        params = {
-            "view": self.view_name,
-            "date": self.day.isoformat(),
-            **({"pick": self.pick.code} if self.pick is not None else {}),
-            **({"league": values["league"].pk} if "league" in values else {}),
-            **({"stage": values["stage"].pk} if "stage" in values else {}),
-            **overrides,
-        }
-        return "?" + urlencode({k: v for k, v in params.items() if v is not None})
-
-    def block_add_url(self) -> str | None:
-        """Where a tick on the time ruler starts a new event (day view; anyone who can add one)."""
-        if self.view_name == "week" or self.tournament.is_archived:
-            return None
-        editable = Cap.TOURNAMENT_SETTINGS in self.staff.caps() or any(
-            Cap.SCHEDULE_EDIT in self.staff.caps(league) for league in self.visible_leagues
-        )
-        if not editable:
-            return None
-        params = {"date": self.day.isoformat(), "next": self.request.get_full_path()}
-        return self.url("tournament:team_event_create") + "?" + urlencode(params)
+    template_name = "calendar/app.html"
 
     def get_context_data(self, **kwargs):
-        if not self.classic:
-            return self.app_context(**kwargs)
-        return self.classic_context(**kwargs)
-
-    def table_slice(self):
-        """``?tables=3`` (the field page's link): Hours mode with only those tables shown, and the
-        "Full calendar" switch to get everything back. ``None`` for the plain page."""
-        raw = self.request.GET.get("tables", "")
-        ids = tuple(int(x) for x in raw.split(",") if x.strip().isdigit())
-        if not ids:
-            return None
-        return Slice(tables=ids, events_lane=False, paint=True, toggle=True)
-
-    def app_context(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         in_wizard = wizard.on_step(self.request, self.tournament, "breaks")
+        data, list_data, extra = show_by(self.tournament, self.staff, self.request.GET)
         ctx.update(
             app_page_context(
                 self.tournament,
                 self.staff,
                 self.request.GET,
                 self.request.get_full_path(),
+                data=data,
+                list_data=list_data,
                 compact=in_wizard,
-                slice=self.table_slice(),
-            )
+            ),
+            **extra,
         )
         if in_wizard and Cap.TOURNAMENT_SETTINGS in self.staff.caps(None):
             ctx["breaks_lines"] = breaks_setup.lines(self.tournament)
-        return ctx
-
-    def classic_context(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        values = self.filter_state.values
-        league = values.get("league")
-        stage = values.get("stage")
-        if stage is not None and league is not None and stage.league_id != league.pk:
-            stage = None
-        leagues = [lg for lg in self.visible_leagues if league is None or lg.pk == league.pk]
-        if stage is not None:
-            leagues = [lg for lg in leagues if lg.pk == stage.league_id]
-        calendar_ctx = CalendarContext(
-            tournament=self.tournament,
-            tz=zoneinfo.ZoneInfo(self.tournament.timezone),
-            view="week" if self.view_name == "week" else "day",
-            dates=self.shown_days,
-            staff=self.staff,
-            leagues=leagues,
-            league_filter=league,
-            stage=stage,
-            pick=self.pick,
-            after_place=self.request.path + self.query(pick=None),
-            return_to=self.request.get_full_path(),
-        )
-        grid = build_calendar(calendar_ctx)
-        days = self.event_days
-        step = datetime.timedelta(days=1)
-        prev_day, next_day = self.day - step, self.day + step
-        stages = (
-            Stage.objects.filter(league__in=self.visible_leagues)
-            .select_related("league")
-            .order_by("league__order", "order")
-        )
-        by_lane = {}
-        for placed in grid.placed:
-            if placed.item.kind != "window" and placed.item.lane != "*":
-                by_lane.setdefault(placed.col, []).append(placed)
-        slots = [
-            slot
-            for slot in calendar_ctx.cache.get("soccer_candidates", ())
-            if slot.state != "conflict"
-        ]
-        ctx.update(
-            pick=self.pick,
-            pick_missing=bool(self.request.GET.get("pick")) and self.pick is None,
-            pick_cancel_url=self.query(pick=None),
-            pick_slots=_slots_by_day(calendar_ctx, slots) if self.view_name == "week" else [],
-            pick_conflicts=sum(
-                1
-                for slot in calendar_ctx.cache.get("soccer_candidates", ())
-                if slot.state == "conflict"
-            ),
-            unplaced=[(m, self.query(pick=m.code)) for m in self.unplaced()],
-            grid=grid,
-            view_name=self.view_name,
-            view_links=[(key, label, self.query(view=key)) for key, label in VIEWS.items()],
-            event_day_count=len(days),
-            day_heads=[
-                (head, self.query(view="day", date=head.day.isoformat())) for head in grid.day_heads
-            ],
-            day=self.day,
-            shown_days=self.shown_days,
-            league_filter=league,
-            stage_filter=stage,
-            leagues=self.visible_leagues,
-            stages=stages,
-            can_prev=prev_day >= days[0],
-            can_next=next_day <= days[-1],
-            prev_url=self.query(date=prev_day.isoformat()),
-            next_url=self.query(date=next_day.isoformat()),
-            day_links=[(d, self.query(view="day", date=d.isoformat())) for d in days],
-            filter_state=self.filter_state,
-            agenda=_agenda(grid, by_lane),
-            block_add_url=self.block_add_url(),
-        )
+        ctx["grid_size"] = grid_size(self.request, self.tournament)
         return ctx
 
 
-def _agenda(grid, by_lane):
-    """The list view: for each day, one list in time order (start, then field). Whole-day rows
-    such as lunch sort before the fields that start at the same time."""
-    columns = {c.index + 2: c for c in grid.columns}
-    overlays = [p for p in grid.placed if p.item.lane == "*"]
-    days = []
-    for head in grid.day_heads:
-        cols = range(head.col, head.col + head.span)
-        entries = [(p, None) for p in overlays if head.col <= p.col < head.col + head.span]
-        for col in cols:
-            entries.extend((p, columns[col].lane) for p in by_lane.get(col, ()))
-        entries.sort(key=lambda e: (e[0].row, e[1] is not None, e[0].col))
-        days.append((head.day, entries))
-    return days
+#: The ``UserPreference`` key of the grid's size, per page: the calendar and Fields & rooms.
+GRID_SIZE_KEYS = {"calendar": "calendar:grid", "venue": "locations:grid"}
 
 
-def _slots_by_day(ctx, slots):
-    """Week view: the offered slots as a list per day, each with its place link."""
-    from soccer.calendar import place_url
+def grid_size(request, tournament, page: str = "calendar") -> dict:
+    """The grid's size this user dragged it to on ``page`` (a ``GRID_SIZE_KEYS`` key):
+    ``{"w": px, "h": px}`` (either may be missing), or ``{}``. From the request's one read of
+    the user's preferences (the sidebar shares it)."""
+    if not request.user.is_authenticated:
+        return {}
+    value = preferences(request, tournament.slug).get(GRID_SIZE_KEYS[page])
+    value = value if isinstance(value, dict) else {}
+    return {k: v for k, v in value.items() if k in ("w", "h") and isinstance(v, int)}
 
-    days = []
-    for day in ctx.dates:
-        rows = [(slot, place_url(ctx, ctx.pick, slot)) for slot in slots if slot.day == day]
-        days.append((day, sorted(rows, key=lambda r: (r[0].start, r[0].field.name))))
-    return days
+
+class CalendarGridSizeView(CapabilityRequiredMixin, View):
+    """POST ``{"w": px, "h": px}``: the size the grid was dragged to, kept for this user (a
+    ``null`` side goes back to the default); ``?page=venue`` keeps the Fields & rooms page's
+    own size. Personal, so not audited. An archived tournament refuses it like every POST
+    (423): the size is then just not remembered."""
+
+    required_caps = Cap.SCHEDULE_VIEW
+    http_method_names = ["post"]
+
+    def post(self, request, *args, **kwargs):
+        try:
+            body = json.loads(request.body or b"{}")
+        except ValueError:
+            return JsonResponse({"error": "Not JSON."}, status=400)
+        if not isinstance(body, dict):
+            return JsonResponse({"error": "Not an object."}, status=400)
+        sides = {
+            k: v
+            for k, v in body.items()
+            if k in ("w", "h") and isinstance(v, (int, float)) and not isinstance(v, bool)
+        }
+        if not all(math.isfinite(v) for v in sides.values()):
+            return JsonResponse({"error": "Sizes are numbers of pixels."}, status=400)
+        size = {k: max(200, min(int(v), 20000)) for k, v in sides.items()}
+        key = GRID_SIZE_KEYS.get(request.GET.get("page", "calendar"))
+        if key is None:
+            return JsonResponse({"error": "Unknown page."}, status=400)
+        identity = {"user": request.user, "tournament": self.tournament, "key": key}
+        if size:
+            UserPreference.objects.update_or_create(**identity, defaults={"value": size})
+        else:
+            UserPreference.objects.filter(**identity).delete()
+        return JsonResponse({"ok": True, "size": size})
 
 
 class _PaintWriter(View):
@@ -436,8 +277,9 @@ class _PaintWriter(View):
         if stranded:
             messages.warning(
                 request,
-                f"{stranded} match{'es' if stranded != 1 else ''} now sit outside the Hours "
-                "of their field. They stay where they are; move them or add the time back.",
+                f"{stranded} {'match or run' if stranded == 1 else 'matches or runs'} now sit "
+                "outside the Hours of their field. They stay where they are; move them or add "
+                "the time back.",
             )
         return redirect(back)
 
@@ -533,24 +375,37 @@ class _PaintWriter(View):
         return out
 
     def _stranded(self, field) -> int:
-        return len(self._stranded_matches(field))
+        """Scheduled matches and runs on the location that no longer fit one of its windows."""
+        from core.calendar.busy import holds
 
-    def _stranded_matches(self, field) -> list:
-        """Scheduled matches on the table that no longer fit one of its windows."""
+        windows = self._windows(field)
+        runs = [
+            hold
+            for hold in holds(self.tournament, location_ids=[field.pk])
+            if hold.kind == "run"
+            and not any(ws <= hold.start and hold.end <= we for ws, we in windows)
+        ]
+        return len(self._stranded_matches(field, windows)) + len(runs)
+
+    def _windows(self, field) -> list:
         import datetime as dt
         import zoneinfo
-
-        from soccer.models import Match
-        from soccer.scheduling import effective_match_duration
 
         tz = zoneinfo.ZoneInfo(self.tournament.timezone)
         hours = TournamentHours(self.tournament, [field])
         days = {*tournament_days(self.tournament)} | hours.decided_days(field)
-        windows = [
+        return [
             (dt.datetime.combine(day, a, tzinfo=tz), dt.datetime.combine(day, b, tzinfo=tz))
             for day in days
             for a, b in hours.windows(field, day)
         ]
+
+    def _stranded_matches(self, field, windows=None) -> list:
+        """Scheduled matches on the table that no longer fit one of its windows."""
+        from soccer.models import Match
+        from soccer.scheduling import effective_match_duration
+
+        windows = self._windows(field) if windows is None else windows
         matches = Match.objects.filter(
             field=field, scheduled_start__isnull=False, status=Match.Status.SCHEDULED
         ).select_related(

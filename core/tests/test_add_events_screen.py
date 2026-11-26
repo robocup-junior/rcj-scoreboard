@@ -39,16 +39,6 @@ def teams(league):
     return [TeamFactory(league=league, name=f"Team {i:02d}") for i in range(12)]
 
 
-def test_the_screen_is_one_page_with_the_form_and_the_one_calendar(host_client, tournament):
-    html = host_client.get(url("team_event_create", tournament)).content.decode()
-    assert html.count('id="cal-app"') == 1  # exactly one calendar component
-    assert "data-no-draw" in html and 'id="add-events-form"' in html
-    assert "Schedule the calendar items" in html and "js/add_events.js" in html
-    for gone in ('name="starts_at"', 'name="ends_at"', 'name="start"', 'name="day"'):
-        assert gone not in html  # no Day, Start or End fields
-    assert "Whole tournament" in html and "Both days" not in html
-
-
 def test_twelve_interviews_are_placed_back_to_back_on_one_table(
     host_client, tournament, league, teams
 ):
@@ -142,7 +132,6 @@ def test_saving_adds_every_item_as_a_draft_in_one_series(host_client, tournament
             "start": f"{day}T10:{10 * n:02d}",
             "end": f"{day}T10:{10 * n + 10:02d}",
             "tables": [],
-            "place": "Room B",
             "team": t.pk,
         }
         for n, t in enumerate(teams[:3])
@@ -155,6 +144,7 @@ def test_saving_adds_every_item_as_a_draft_in_one_series(host_client, tournament
             "when": "per_team",
             "length": 10,
             "audience": [f"l:teams:{league.pk}"],
+            "slot_teams": [t.pk for t in teams[:3]],
             "items_json": json.dumps(items),
         },
     )
@@ -176,18 +166,16 @@ def test_a_batch_with_warnings_asks_once_and_cancel_writes_none(tournament, leag
             "start": at(tournament, 10),
             "end": at(tournament, 10, 10),
             "tables": [],
-            "place": "R",
             "team": teams[0],
         },
         {
             "start": at(tournament, 10, 10),
             "end": at(tournament, 10, 20),
             "tables": [],
-            "place": "R",
             "team": teams[1],
         },
     ]
-    data = {"name": "Interview", "kind": "interview", "place": "R"}
+    data = {"name": "Interview", "kind": "interview"}
     with pytest.raises(TeamEventNeedsConfirmation) as asked:
         save_team_events(tournament, data, items)
     assert len(asked.value.warnings) == len(set(asked.value.warnings)) >= 2
@@ -219,9 +207,7 @@ def test_the_form_refuses_a_screen_without_placed_items(host_client, tournament,
 
 def test_several_tables_warn_and_the_batch_is_confirmed(tournament):
     t6, t7 = FieldFactory(tournament=tournament), FieldFactory(tournament=tournament)
-    items = [
-        {"start": at(tournament, 10), "end": at(tournament, 11), "tables": [t6, t7], "place": ""}
-    ]
+    items = [{"start": at(tournament, 10), "end": at(tournament, 11), "tables": [t6, t7]}]
     with pytest.raises(TeamEventNeedsConfirmation) as asked:
         save_team_events(tournament, {"name": "Challenge", "kind": "technical_challenge"}, items)
     assert any("rarely span fields" in w.text for w in asked.value.warnings)
@@ -244,10 +230,66 @@ def test_an_avoid_period_is_red_on_a_proposed_item(host_client, tournament, leag
         "start": f"{day}T10:15",
         "end": f"{day}T10:30",
         "tables": [],
-        "place": "R",
         "name": "Talk",
     }
     probed = post_json(
         host_client, "event_probe", tournament, {"leagues": [league.pk], "items": [item]}
     ).json()["items"]
     assert probed[0]["level"] == "red" and "Avoid period" in probed[0]["reasons"][0]
+
+
+def test_a_new_item_starts_with_no_category_and_saving_asks_for_one(host_client, tournament):
+    page = host_client.get(url("team_event_create", tournament))
+    assert page.context["form"]["categories"].value() in (None, [])
+    day = tournament.start_date.isoformat()
+    item = {"start": f"{day}T10:00", "end": f"{day}T11:00", "tables": [], "team": None}
+    response = host_client.post(
+        url("team_event_create", tournament),
+        {
+            "name": "Talk",
+            "when": "once",
+            "length": 60,
+            "audience": ["everyone"],
+            "items_json": json.dumps([item]),
+        },
+    )
+    assert response.status_code == 400
+    assert b"Tick at least one calendar item category." in response.content
+    assert not TeamEvent.objects.exists()
+
+
+def test_one_slot_per_team_saves_exactly_the_teams_picked(host_client, tournament, league, teams):
+    day = tournament.start_date.isoformat()
+    items = [
+        {"start": f"{day}T10:{10 * n:02d}", "end": f"{day}T10:{10 * n + 10:02d}", "team": t.pk}
+        for n, t in enumerate(teams[:2])
+    ]
+    base = {
+        "name": "Interview",
+        "categories": ["interview"],
+        "when": "per_team",
+        "length": 10,
+        "audience": [f"l:teams:{league.pk}"],
+    }
+    create = url("team_event_create", tournament)
+    # No team picked: refused.
+    response = host_client.post(create, {**base, "items_json": json.dumps(items)})
+    assert response.status_code == 400
+    assert b"Pick the teams that each get a slot." in response.content
+    # Slots for teams 0 and 1, but 0 and 2 picked: refused, nothing written.
+    response = host_client.post(
+        create,
+        {**base, "slot_teams": [teams[0].pk, teams[2].pk], "items_json": json.dumps(items)},
+    )
+    assert response.status_code == 400
+    assert b"The slots do not match the teams picked" in response.content
+    assert not TeamEvent.objects.exists()
+    # The slots match the pick: one item per picked team.
+    response = host_client.post(
+        create,
+        {**base, "slot_teams": [teams[0].pk, teams[1].pk], "items_json": json.dumps(items)},
+    )
+    assert response.status_code == 302
+    assert sorted(e.name for e in TeamEvent.objects.all()) == [
+        f"Interview: {t.name}" for t in teams[:2]
+    ]

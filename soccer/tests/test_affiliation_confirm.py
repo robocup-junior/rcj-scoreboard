@@ -108,8 +108,8 @@ def test_the_switch_off_means_no_question(host_client, assigned, tournament):
 def _referee_post(referee, **extra):
     return {
         "leagues": [referee.tournament.leagues.first().pk],
-        "first_name": referee.first_name,
-        "last_name": referee.last_name,
+        "first_name": referee.person.first_name,
+        "last_name": referee.person.last_name,
         "active": "on",
         "organizations": "Ada School",
         **extra,

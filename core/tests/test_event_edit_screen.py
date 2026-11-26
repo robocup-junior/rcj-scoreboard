@@ -2,6 +2,7 @@
 
 import datetime
 import json
+import re
 import zoneinfo
 
 import pytest
@@ -41,7 +42,7 @@ def briefing(tournament):
             "kind": "briefing",
             "starts_at": start,
             "ends_at": start + datetime.timedelta(minutes=30),
-            "place": "Hall",
+            "new_room": "Hall",
             "audience": audience,
         },
         confirm=True,
@@ -55,7 +56,6 @@ def post(client, tournament, event, **extra):
         "kind": event.kind,
         "starts_at": local(tournament, 8, 15),
         "ends_at": local(tournament, 8, 45),
-        "place": event.place,
         "audience": aud.to_values(event.audience),
         "public_present": "1",
         "scheduling": event.scheduling,
@@ -76,54 +76,29 @@ def test_the_edit_page_is_the_add_events_screen_with_one_item(host_client, tourn
         and items[0]["start"].endswith("T08:15")
         and items[0]["end"].endswith("T08:45")
     )
-    # No When block, no Day / Start / End inputs, one component, the event itself is hidden in it.
+    # No When block and no Day / Start / End form fields (the page's own Day and From-to inputs
+    # write items_json); the small calendar, with the event itself hidden in it.
     assert (
-        "data-when" not in html and 'name="starts_at"' not in html and 'name="length"' not in html
+        "data-when>" not in html and 'name="starts_at"' not in html and 'name="length"' not in html
     )
-    assert "Both days" not in html and "Whole tournament" in html
-    assert html.count('id="cal-app"') == 1 and f'data-hide-event="{briefing.pk}"' in html
+    assert "data-item-day" in html and "data-item-from" in html and "data-item-to" in html
+    assert html.count('id="cal-app"') == 1 and 'data-window="1"' in html
+    assert f'data-hide-item="event:{briefing.pk}"' in html
     assert "data-edit-line" in html and "Calendar</a> &rarr; Referee briefing" in html
+    # One action row (the one-column layout: tests/browser/test_mini_calendar.py).
+    actions = html[html.index('class="item-actions"') :]
+    assert actions.index(">Save</button>") < actions.index("Cancel the calendar item")
+    assert actions.index("Cancel the calendar item") < actions.index(">Delete</a>")
 
 
-def test_the_old_form_template_is_gone():
-    import subprocess
-
-    out = subprocess.run(
-        [
-            "git",
-            "grep",
-            "-n",
-            "team_events/form.html",
-            "--",
-            "core",
-            "templates",
-            "tests",
-            ":!core/tests/test_event_edit_screen.py",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert out.stdout.strip() == ""
-    out = subprocess.run(
-        ["git", "grep", "-ni", "both days", "--", "templates"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert out.stdout.strip() == ""
-
-
-def test_scheduling_is_a_segment_with_info_only_first_and_names_its_category(
+def test_scheduling_is_a_select_with_info_only_first_and_names_its_category(
     host_client, tournament, briefing
 ):
     html = host_client.get(url("team_event_edit", tournament, pk=briefing.pk)).content.decode()
-    segment = html[html.index("data-scheduling-segment") :]  # the categories list has labels too
-    order = [
-        segment.index(f">{word}</label>")
-        for word in ("Info only", "Normal", "Try to avoid", "Avoid")
-    ]
-    assert order == sorted(order)
+    select = re.search(r'<select name="scheduling".*?</select>', html, re.S).group(0)
+    order = [select.index(f">{word}</option>") for word in ("Info only", "Normal", "Try to avoid")]
+    assert order == sorted(order) and select.index(">Avoid</option>") > order[-1]
+    assert '<option value="" selected>Normal</option>' in select
     assert "data-from-scheduling" in html and "data-from-public" in html
     info = json.loads(
         html.split('id="category-info" type="application/json">')[1].split("</script>")[0]
@@ -175,7 +150,7 @@ def test_publish_the_change_opens_the_calendar_popup_with_that_event_preselected
             "kind": "other",
             "starts_at": briefing.starts_at,
             "ends_at": briefing.ends_at,
-            "place": "Room",
+            "new_room": "Room",
             "audience": briefing.audience,
         },
         confirm=True,
@@ -200,7 +175,7 @@ def test_discard_puts_the_published_values_back_with_an_audit_entry(
         name="Renamed",
         starts_at=local(tournament, 9, 0),
         ends_at=local(tournament, 9, 30),
-        place="Elsewhere",
+        new_room="Elsewhere",
     )
     changed = TeamEvent.objects.get(pk=briefing.pk)
     assert changed.name == "Renamed" and changed.publish_state == "changed"
@@ -210,7 +185,7 @@ def test_discard_puts_the_published_values_back_with_an_audit_entry(
     response = host_client.post(url("team_event_discard", tournament, pk=briefing.pk))
     assert response.status_code == 302
     back = TeamEvent.objects.get(pk=briefing.pk)
-    assert back.name == "Referee briefing" and back.place == "Hall"
+    assert back.name == "Referee briefing" and back.place_label == "Hall"
     assert back.starts_at == briefing.starts_at and back.ends_at == briefing.ends_at
     assert back.publish_state == "published"
     assert back.audience == briefing.audience
@@ -234,12 +209,12 @@ def test_the_discard_button_is_a_red_confirmation_naming_each_value(
         tournament,
         TeamEvent.objects.get(pk=briefing.pk),
         name="Renamed",
-        place="Elsewhere",
+        new_room="Elsewhere",
     )
     html = host_client.get(url("team_event_edit", tournament, pk=briefing.pk)).content.decode()
     assert "alert-danger" in html and "Replaces:" in html
-    assert "name “Renamed”" in html and "place Elsewhere" in html
-    assert "name “Referee briefing”" in html and "place Hall" in html
+    assert "name “Renamed”" in html and "location Elsewhere" in html
+    assert "name “Referee briefing”" in html and "location Hall" in html
 
 
 def test_an_edit_saves_through_the_one_write_path_and_drag_marks_ignore_the_event_itself(
@@ -281,7 +256,6 @@ def test_the_custom_grid_restart_is_on_this_screen(host_client, tournament):
             "kind": "blocked",
             "starts_at": start,
             "ends_at": start + datetime.timedelta(minutes=30),
-            "place": "",
             "scheduling": "avoid",
             "grid_after": "restart",
             "audience": aud.from_values([f"l:teams:{league.pk}"], tournament),
@@ -395,7 +369,6 @@ def test_the_edit_page_for_an_event_nobody_may_edit_is_refused(client_for, tourn
         name="All",
         starts_at=tz,
         ends_at=tz + datetime.timedelta(hours=1),
-        place="x",
     )
     assert (
         client_for("soccer.committee")

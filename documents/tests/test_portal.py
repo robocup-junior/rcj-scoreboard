@@ -12,7 +12,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.ical import links
-from core.models import League, StaffGrant
+from core.models import League, NotificationSettings, RoleAssignment
 from core.roles import REVIEWER_ROLES, Sport
 from core.tests.factories import (
     LeagueFactory,
@@ -180,7 +180,7 @@ def test_a_contact_has_no_staff_rights_or_deadline_bypass(client, team):
     resp = client.post(_pages(team)["answer"], body, content_type="application/json")
 
     assert resp.status_code == 409
-    assert not StaffGrant.objects.filter(user=user).exists()
+    assert not RoleAssignment.objects.filter(person__user=user).exists()
     slug = team.league.tournament.slug
     assert client.get(reverse("cabinet:browse", kwargs={"slug": slug})).status_code == 403
 
@@ -191,9 +191,34 @@ def test_portal_schedule_keeps_schedule(client, team):
     html = client.get(_pages(team)["schedule"]).content.decode()
 
     assert "Your schedule" in html and "No runs or matches scheduled yet" in html
-    assert "Add your schedule to your calendar" in html and "Create calendar link" in html
+    assert "Create calendar link" not in html
     html = client.get(portal_url(team)).content.decode()
-    assert "Switch team" in html and reverse("core:my_teams") in html
+    assert "Add your schedule to your calendar" in html and "Create calendar link" in html
+    assert "← Your teams" in html
+
+
+def test_a_contact_switches_reminders_on_and_off_from_the_portal(client, team):
+    NotificationSettings.objects.create(tournament=team.league.tournament, enabled=True)
+    client.force_login(team_contact(team))
+    home = portal_url(team)
+    toggle = reverse("tournament:my_notifications", kwargs={"slug": team.league.tournament.slug})
+    resp = client.post(toggle, {"action": "on", "next": home}, follow=True)
+
+    assert resp.redirect_chain[-1][0] == home and "Schedule emails on" in resp.content.decode()
+    resp = client.post(toggle, {"action": "off", "next": home}, follow=True)
+    assert "Email me reminders" in resp.content.decode()
+
+
+def test_staff_viewing_as_team_see_the_calendar_but_no_reminder_switch(client, team):
+    tournament = team.league.tournament
+    NotificationSettings.objects.create(tournament=tournament, enabled=True)
+    links.apply_action("create", tournament, "team", team=team, actor=None)
+    client.force_login(add_member(tournament, "host"))
+
+    html = client.get(portal_url(team)).content.decode()
+
+    assert "Open in calendar app" in html and "Make a new link" in html
+    assert "Email me reminders" not in html
 
 
 def test_the_portal_lists_documents_and_files(client, team):
@@ -216,7 +241,7 @@ def test_the_team_makes_its_calendar_link_from_its_portal(client, team):
 
     link = links.active_link(team.league.tournament, "team", team=team)
     assert link is not None
-    html = client.get(_pages(team)["schedule"]).content.decode()
+    html = client.get(portal_url(team)).content.decode()
     assert link.token in html and "Open in calendar app" in html
 
 

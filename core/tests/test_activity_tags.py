@@ -36,12 +36,13 @@ from core.activity.tags import (
     classify,
     involvement,
 )
-from core.models import Field, RegionAdmin, StaffGrant, Team
+from core.models import Field, RegionAdmin, Team
 from core.tests import factories
 from soccer.fixtures import generate_fixtures
 from soccer.models import Match, MatchCapabilityToken
 from soccer.tests import factories as soccer_factories
 from soccer.tests.referee_api_helpers import mint_scorer_token
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -269,9 +270,7 @@ def test_archive_hosts_and_roles_are_access_entries(tournament):
     )
     membership = factories.TournamentMembershipFactory(tournament=tournament)
     assert _latest(membership, CREATE).additional_data["event"] == "host_added"
-    grant = StaffGrant.objects.create(
-        user=factories.UserFactory(), tournament=tournament, role="soccer.scorekeeper"
-    )
+    grant = give_permission(factories.UserFactory(), tournament, "soccer.committee")
     assert _latest(grant, CREATE).additional_data["event"] == "role_granted"
 
 
@@ -425,9 +424,9 @@ def test_field_writes_read_their_leagues_in_one_query(league, tag_queries):
 
 
 def test_a_volunteer_role_involves_its_league(league):
-    role = factories.VolunteerRoleFactory(tournament=league.tournament, league=league)
+    role = factories.RoleFactory(tournament=league.tournament, league=league)
     assert _latest(role, CREATE).additional_data["involves"] == {"league_ids": [league.pk]}
-    general = factories.VolunteerRoleFactory(tournament=league.tournament)
+    general = factories.RoleFactory(tournament=league.tournament)
     assert (
         "involves" not in _latest(general, CREATE).additional_data
         or not _latest(general, CREATE).additional_data["involves"]

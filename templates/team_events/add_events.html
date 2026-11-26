@@ -1,122 +1,175 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load static %}
-{% block title %}{% if edit %}Edit Calendar Item{% else %}Add Calendar Items{% endif %} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
-{% block tournament_heading %}{% if edit %}Edit calendar item{% else %}Add calendar items{% endif %}{% endblock %}
+{% block title %}{% if edit %}{{ event.name }}{% else %}Add Calendar Items{% endif %} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+{% block tournament_heading %}{% if edit %}{{ event.name }} <span class="badge item-state item-state-{{ status_line.state }}" data-state-badge>{% if status_line.state == "changed" %}Changed{% else %}{{ status_line.label }}{% endif %}</span>{% else %}Add calendar items{% endif %}{% endblock %}
 
 {% block tournament_content %}
-<a class="btn btn-sm btn-outline-secondary mb-2" href="{{ cancel_url }}">&larr; Back to the calendar</a>
+{# The calendar item page (core.views.team_event): one column of cards (What; When and where, with the small calendar; People; Who it is for; Checks; More), one action row at the bottom left. static/js/add_events.js places and draws the items. #}
 {% if edit %}
   <nav class="small text-muted mb-2" aria-label="Breadcrumb">
     <a href="{% url 'tournament:calendar' slug=tournament.slug %}">Calendar</a> &rarr; {{ event.name }} ({{ event.get_kind_display }}) &rarr; Edit
   </nav>
   {% include "team_events/_publication_status.html" %}
 {% endif %}
-<form method="post" id="add-events-form" novalidate data-plan-url="{{ plan_url }}" data-probe-url="{{ probe_url }}"
+<form method="post" id="add-events-form" class="item-page" novalidate data-plan-url="{{ plan_url }}" data-probe-url="{{ probe_url }}"
       data-prefill-day="{{ prefill.day }}" data-prefill-start="{{ prefill.start }}"{% if edit %} data-edit="1" data-exclude-event="{{ event.pk }}"{% endif %}>
   {% csrf_token %}
-  {% include "_error_summary.html" %}
   {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
   {% if leagues_confirmed %}<input type="hidden" name="confirm_leagues" value="1">{% endif %}
-  {% include "team_events/_warnings.html" %}
   <input type="hidden" name="public_present" value="1">
-  {% if edit %}<input type="hidden" name="reminders_present" value="1">{% else %}{{ form.skip_teams }}{% endif %}
+  {% if edit %}<input type="hidden" name="reminders_present" value="1">{% endif %}
   {{ form.items_json }}
-  <div class="row g-3">
-    <div class="col-12 col-lg-8">
-      {% include "tournament/_form_field.html" with field=form.name %}
-      {% include "tournament/_form_field.html" with field=form.categories %}
-      <fieldset class="mb-3">
-        <legend class="h6">Scheduling</legend>
-        <div class="btn-group" role="group" aria-label="Scheduling" data-scheduling-segment>
-          {% for radio in form.scheduling %}
-            <input type="radio" class="btn-check" name="{{ radio.data.name }}" id="{{ radio.id_for_label }}" value="{{ radio.data.value }}"{% if radio.data.selected %} checked{% endif %}>
-            <label class="btn btn-outline-secondary" for="{{ radio.id_for_label }}">{{ radio.choice_label }}</label>
-          {% endfor %}
-        </div>
-        <div class="form-text" data-from-scheduling></div>
-        <div class="form-text">{{ form.scheduling.help_text }}</div>
-      </fieldset>
-      <div class="row">
-        <div class="col-12 col-md-6">{% include "tournament/_form_field.html" with field=form.tables %}</div>
-        <div class="col-12 col-md-6">{% include "tournament/_form_field.html" with field=form.place %}</div>
+
+  <div class="item-main">
+    <section class="panel item-card" aria-labelledby="card-what">
+      <div class="panel-head"><h2 class="panel-title" id="card-what">What</h2></div>
+      <div class="panel-body">
+        {% include "tournament/_form_field.html" with field=form.name %}
+        <div class="mb-1 form-label" id="cat-label">{{ form.categories.label }}</div>
+        <div class="item-chips" data-cat-chips role="group" aria-labelledby="cat-label"></div>
+        <details class="item-pick" data-cat-pick{% if form.categories.errors %} open{% endif %}>
+          <summary>+ more</summary>
+          {{ form.categories }}
+          <div class="form-text">{{ form.categories.help_text }}</div>
+        </details>
+        {% if form.categories.errors %}<div class="invalid-feedback d-block">{{ form.categories.errors|join:" " }}</div>{% endif %}
       </div>
-      <fieldset class="mb-3">
-        <legend class="h6">Who is it for?</legend>
-        <p class="text-muted small mb-2">Tick any mix of groups. Everyone in the tournament{% if not form.can_global %} is for organizers{% endif %} reaches all of them.</p>
+    </section>
+
+    <section class="panel item-card" aria-labelledby="card-when">
+      <div class="panel-head"><h2 class="panel-title" id="card-when">When and where</h2></div>
+      <div class="panel-body">
+        {% if not edit %}
+        <fieldset class="mb-3" data-when>
+          <legend class="form-label">How often</legend>
+          {{ form.when }}
+          <div class="row mt-2">
+            <div class="col-6 col-md-4" data-when-field="length">{% include "tournament/_form_field.html" with field=form.length %}</div>
+            <div class="col-6 col-md-4" data-when-field="instances">{% include "tournament/_form_field.html" with field=form.instances %}</div>
+          </div>
+          <div class="mt-2" data-slot-teams hidden>
+            <div class="mb-1 form-label" id="slot-teams-label">{{ form.slot_teams.label }}</div>
+            <p class="small mb-1"><strong data-slot-count></strong> {{ form.slot_teams.help_text }}</p>
+            <div role="group" aria-labelledby="slot-teams-label" data-slot-pick>{{ form.slot_teams }}</div>
+            {% if form.slot_teams.errors %}<div class="invalid-feedback d-block">{{ form.slot_teams.errors|join:" " }}</div>{% endif %}
+          </div>
+          <p class="text-muted small mb-1 mt-2">The calendar items are scheduled for you and drawn in the small calendar; drag them there to the time and location you want, and drag the bottom edge to change a length. Every one is added as a draft.</p>
+          <button type="button" class="btn btn-outline-primary btn-sm" data-place>Schedule the calendar items</button>
+          <span class="small text-muted" data-place-status role="status"></span>
+        </fieldset>
+        {% endif %}
+        <div class="mb-3 mt-3" data-when-once>
+          <div class="item-when">
+            <div><label class="form-label" for="item-day">Day</label><input type="date" class="form-control" id="item-day" data-item-day></div>
+            <div><label class="form-label" for="item-from">From</label><input type="time" class="form-control" id="item-from" step="300" data-item-from></div>
+            <div><label class="form-label" for="item-to">To</label><input type="time" class="form-control" id="item-to" step="300" data-item-to></div>
+          </div>
+          <div class="invalid-feedback d-block" data-when-error role="alert" hidden></div>
+          {% if edit %}<p class="form-text mt-1 mb-0" data-edit-line aria-live="polite"></p>{% endif %}
+        </div>
+        <div class="mb-3">{% include "calendar/_mini.html" %}</div>
+        <div class="mb-3">
+          <label class="form-label" for="{{ form.scheduling.id_for_label }}">{{ form.scheduling.label }}</label>
+          {{ form.scheduling }}
+          <div class="form-text" data-from-scheduling></div>
+          <div class="form-text">{{ form.scheduling.help_text }}</div>
+        </div>
+        <div class="mb-1 form-label" id="loc-label">{{ form.tables.label }}</div>
+        <div class="item-chips" data-loc-chips role="group" aria-labelledby="loc-label"></div>
+        <details class="item-pick" data-loc-pick{% if form.tables.errors or form.new_room.errors or form.new_room.value %} open{% endif %}>
+          <summary>+ add location or new room</summary>
+          {{ form.tables }}
+          <div class="form-text mb-2">{{ form.tables.help_text }}</div>
+          {% include "tournament/_form_field.html" with field=form.new_room %}
+        </details>
+        {% if form.tables.errors %}<div class="invalid-feedback d-block">{{ form.tables.errors|join:" " }}</div>{% endif %}
+      </div>
+    </section>
+
+    {% with pv=form.people_view %}
+    <section class="panel item-card" aria-labelledby="card-people" data-people>
+      <div class="panel-head"><h2 class="panel-title" id="card-people">People</h2></div>
+      <div class="panel-body">
+        <p class="text-muted small mb-2">Who runs it. Staff only: teams and the public never see these names.</p>
+        <input type="hidden" name="people_present" value="1">
+        <div data-people-needed>{% for r in pv.needed %}{% include "team_events/_people_role.html" %}{% endfor %}</div>
+        <details class="item-more-roles" data-people-more{% if pv.open_more %} open{% endif %}{% if not pv.more %} hidden{% endif %}>
+          <summary class="small">Other roles</summary>
+          {% for r in pv.more %}{% include "team_events/_people_role.html" %}{% endfor %}
+        </details>
+      </div>
+    </section>
+    {% endwith %}
+
+    <section class="panel item-card" aria-labelledby="card-who">
+      <div class="panel-head"><h2 class="panel-title" id="card-who">Who it is for</h2></div>
+      <div class="panel-body">
+        <div class="item-chips mb-2" data-aud-chips aria-live="polite"></div>
         {% if form.audience.errors %}<div class="text-danger small mb-1" role="alert">{{ form.audience.errors|join:" " }}</div>{% endif %}
-        {{ form.audience }}
-      </fieldset>
-      {% if not edit %}
-      <fieldset class="mb-3" data-when>
-        <legend class="h6">When</legend>
-        {{ form.when }}
-        <div class="row mt-2">
-          <div class="col-6 col-md-3" data-when-field="length">{% include "tournament/_form_field.html" with field=form.length %}</div>
-          <div class="col-6 col-md-3" data-when-field="instances">{% include "tournament/_form_field.html" with field=form.instances %}</div>
-        </div>
-        <div data-slot-teams hidden>
-          <p class="small mb-1"><strong data-slot-count></strong> Untick a team to leave it out.</p>
-          <div data-slot-list class="d-flex flex-wrap gap-2"></div>
-        </div>
-        <p class="text-muted small mb-1">The calendar items are scheduled for you and drawn on the calendar below; drag them to the time and field you want, and drag the bottom edge to change a length. Every one is added as a draft.</p>
-        <button type="button" class="btn btn-outline-primary btn-sm" data-place>Schedule the calendar items</button>
-        <span class="small text-muted" data-place-status role="status"></span>
-      </fieldset>
-      {% endif %}
-    </div>
-    <div class="col-12 col-lg-4">
-      <div class="mb-3">
-        <div class="form-check">
+        <details class="item-pick" data-aud-pick{% if form.audience.errors %} open{% endif %}>
+          <summary>Search or pick to add</summary>
+          <p class="text-muted small mb-2">Tick any mix of groups. Everyone in the tournament{% if not form.can_global %} is for organizers{% endif %} reaches all of them.</p>
+          {{ form.audience }}
+        </details>
+        <div data-aud-live-slot></div>
+        <div class="form-check mt-3">
           {{ form.public }}
           <label class="form-check-label" for="{{ form.public.id_for_label }}">{{ form.public.label }}</label>
         </div>
         <div class="form-text" data-from-public></div>
         <div class="form-text">{{ form.public.help_text }}</div>
       </div>
-      {% include "tournament/_form_field.html" with field=form.grid_after %}
-      {% if edit %}{% include "tournament/_form_field.html" with field=form.custom_start %}{% endif %}
-      {% include "tournament/_form_field.html" with field=form.staff %}
-      {% if edit %}
-      <fieldset class="mb-3" data-reminders>
-        <legend class="h6">Reminders</legend>
-        <p class="small mb-2">Now in effect: {{ reminder_now }}</p>
-        {% include "notifications/_reminder_rows.html" with name="evrem" rows=reminder_rows units=reminder_units label="Reminders" %}
-        {% include "notifications/_reminder_at_rows.html" with name="evrem_at" times=reminder_at label="Reminders" %}
-        <div class="form-text">These become this calendar item's own reminders. Left as they are, the category's apply.</div>
-      </fieldset>
-      {% endif %}
-    </div>
+    </section>
+    <section class="panel item-card item-checks" aria-labelledby="card-checks" data-checks>
+      <div class="panel-head"><h2 class="panel-title" id="card-checks">Checks</h2></div>
+      <div class="panel-body">
+        {% include "_error_summary.html" %}
+        {% include "team_events/_warnings.html" %}
+        <div class="cal2-banner warn" data-proposed-warnings hidden><strong data-proposed-count></strong><ul class="mb-0"></ul></div>
+        <p class="text-danger small mb-2" data-check-error role="alert" hidden></p>
+        <p class="text-muted small mb-0" data-checks-none{% if form.errors or warnings or foreign_leagues or service_errors %} hidden{% endif %}>No warnings.</p>
+      </div>
+    </section>
+    {# Open when it holds something: an error, a staff note, a grid restart, the item's own reminders. #}
+    <details class="panel item-card item-more"{% if form.grid_after.errors or form.custom_start.errors or form.staff.errors or form.staff.value or edit and form.custom_start.value or reminder_own %} open{% endif %}>
+      <summary class="panel-head"><span class="panel-title">More</span> <span class="text-muted small">grid after an Avoid, staff note{% if edit %}, reminders{% endif %}</span></summary>
+      <div class="panel-body">
+        {% include "tournament/_form_field.html" with field=form.grid_after %}
+        {% if edit %}{% include "tournament/_form_field.html" with field=form.custom_start %}{% endif %}
+        {% include "tournament/_form_field.html" with field=form.staff %}
+        {% if edit %}
+        <fieldset class="mb-0" data-reminders>
+          <legend class="form-label">Reminders</legend>
+          <p class="small mb-2">Now in effect: {{ reminder_now }}</p>
+          {% include "notifications/_reminder_rows.html" with name="evrem" rows=reminder_rows units=reminder_units label="Reminders" %}
+          {% include "notifications/_reminder_at_rows.html" with name="evrem_at" times=reminder_at label="Reminders" %}
+          <div class="form-text">These become this calendar item's own reminders. Left as they are, the category's apply.</div>
+        </fieldset>
+        {% endif %}
+      </div>
+    </details>
   </div>
-  {% if edit %}<p class="mt-2 mb-0" data-edit-line aria-live="polite"></p>{% endif %}
-  <div class="d-flex gap-2 mt-3">
+
+  <div class="item-actions"{% if edit %} data-item-box data-name="{{ item_box.name }}" data-token="{{ item_box.token }}" data-lead="{{ item_box.lead }}" data-foreign="{{ item_box.foreign }}" data-cancel-warning="{{ item_box.cancel_warning }}" data-reinstate-warning="{{ item_box.reinstate_warning }}" data-delete-warning="{{ item_box.delete_warning }}"{% endif %}>
     <button type="submit" class="btn btn-primary">{% if edit %}Save{% else %}Add calendar items{% endif %}</button>
     {% if foreign_leagues %}{% include "soccer/_warning_confirm.html" with part="buttons" level="amber" verb="Add" name="confirm_leagues" %}{% endif %}
     {% if warnings %}{% include "soccer/_warning_confirm.html" with part="buttons" level="amber" verb="Add" name="confirm_overlaps" %}{% endif %}
     <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>
+    {% if edit %}
+    <a class="btn btn-outline-secondary" href="{{ status_line.publish_url }}" data-item-publish{% if status_line.state == "published" %} hidden{% endif %}>{% if status_line.state == "changed" %}Publish the change{% else %}Publish{% endif %}</a>
+    {# Without JavaScript: Cancel and Delete lead to the confirmation page, Reinstate posts. #}
+    <a class="btn btn-outline-secondary" href="{{ item_box.cancel_url }}" data-item-cmd="cancel" data-url="{{ item_box.cancel_url }}"{% if item_box.cancelled %} hidden{% endif %}>Cancel the calendar item&hellip;</a>
+    <button type="submit" form="item-reinstate" class="btn btn-outline-secondary" data-item-cmd="reinstate" data-url="{{ item_box.reinstate_url }}"{% if not item_box.cancelled %} hidden{% endif %}>Reinstate the calendar item&hellip;</button>
+    <a class="btn btn-outline-danger" href="{{ item_box.delete_url }}" data-item-cmd="delete" data-url="{{ item_box.delete_url }}" aria-label="Delete the calendar item">Delete</a>
+    {% endif %}
   </div>
 </form>
 {% if edit %}
-<section class="border rounded p-3 mt-4" aria-labelledby="item-box-h" data-item-box
-         data-name="{{ item_box.name }}" data-token="{{ item_box.token }}" data-lead="{{ item_box.lead }}" data-foreign="{{ item_box.foreign }}"
-         data-cancel-warning="{{ item_box.cancel_warning }}" data-reinstate-warning="{{ item_box.reinstate_warning }}"
-         data-delete-warning="{{ item_box.delete_warning }}">
-  <h2 class="h6" id="item-box-h">Cancel or delete this calendar item</h2>
-  <p class="small text-muted">Cancel keeps it on the calendar and the schedules as cancelled. Delete removes it for good.</p>
-  <div class="d-flex flex-wrap gap-2">
-    {# Without JavaScript: Cancel and Delete lead to the confirmation page, Reinstate posts. #}
-    <a class="btn btn-outline-secondary" href="{{ item_box.cancel_url }}" data-item-cmd="cancel" data-url="{{ item_box.cancel_url }}"{% if item_box.cancelled %} hidden{% endif %}>Cancel the calendar item&hellip;</a>
-    <form method="post" action="{{ item_box.reinstate_url }}" class="d-inline" data-item-cmd="reinstate" data-url="{{ item_box.reinstate_url }}"{% if not item_box.cancelled %} hidden{% endif %}>
-      {% csrf_token %}
-      <button type="submit" class="btn btn-outline-secondary">Reinstate the calendar item&hellip;</button>
-    </form>
-    <a class="btn btn-outline-danger" href="{{ item_box.delete_url }}" data-item-cmd="delete" data-url="{{ item_box.delete_url }}">Delete the calendar item&hellip;</a>
-  </div>
-</section>
+<form method="post" action="{{ item_box.reinstate_url }}" id="item-reinstate" hidden>{% csrf_token %}</form>
 <script src="{% static 'js/item_commands.js' %}" defer></script>
+<script src="{% static 'js/reminder_rows.js' %}" defer></script>
 {% endif %}
-<div class="cal2-banner warn mt-3" data-proposed-warnings hidden><strong data-proposed-count></strong><ul class="mb-0"></ul></div>
 {{ category_info|json_script:"category-info" }}
-{% include "calendar/_component.html" %}
 <script src="{% static 'js/event_labels.js' %}" defer></script>
 <script src="{% static 'js/audience_tree.js' %}" defer></script>
 <script src="{% static 'js/add_events.js' %}" defer></script>

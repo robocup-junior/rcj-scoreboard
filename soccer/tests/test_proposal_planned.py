@@ -299,7 +299,7 @@ class TestSwissWithPlannedRoundsThroughTheProposal:
         rows = _rows(stage, 2)
         surplus = rows[-1]
         kept_slots = {m.pk: _kept(m) for m in rows}
-        referee = RefereeFactory(tournament=stage.league.tournament, last_name="Conflicted")
+        referee = RefereeFactory(tournament=stage.league.tournament, person__last_name="Conflicted")
         for team in Team.objects.filter(league=stage.league):
             RefereeTeamConflictFactory(referee=referee, team=team, reason="Private")
         for match in rows:

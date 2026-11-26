@@ -31,7 +31,7 @@ def test_published_cancellation_can_be_published_through_page(host_client, tourn
         {
             "name": "Interview",
             "kind": "interview",
-            "place": "Room B",
+            "new_room": "Room B",
             "starts_at": at(tournament, 10),
             "ends_at": at(tournament, 10, 20),
             "audience": audience.from_values([f"t:{team.pk}"], tournament),

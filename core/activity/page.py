@@ -1016,7 +1016,11 @@ def filter_choices(tournament: Tournament) -> dict:
         "kinds": sorted(((kind.pk, kind.name) for kind in kinds), key=lambda pair: pair[1]),
         "leagues": list(tournament.leagues.order_by("order", "abbrev")),
         "teams": list(teams.items()),
-        "referees": list(tournament.referees.order_by("last_name", "first_name", "pk")),
+        "referees": list(
+            tournament.referees.select_related("person").order_by(
+                "person__last_name", "person__first_name", "pk"
+            )
+        ),
         "fields": list(tournament.fields.order_by("name", "pk")),
         "events": [(e, e.replace("_", " ").capitalize()) for e in EVENTS if e in named],
         "actions": [(name, name.capitalize()) for name in ACTION_EVENTS],

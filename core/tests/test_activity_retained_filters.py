@@ -52,7 +52,7 @@ def make_object(kind, tournament, label):
     if kind == "team":
         return TeamFactory(league__tournament=tournament, name=label)
     if kind == "referee":
-        return RefereeFactory(tournament=tournament, first_name=label)
+        return RefereeFactory(tournament=tournament, person__first_name=label)
     return FieldFactory(tournament=tournament, name=label)
 
 

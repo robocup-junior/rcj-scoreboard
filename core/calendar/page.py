@@ -4,92 +4,34 @@ The page draws the grid in the browser (``static/js/calendar_app.js``) from this
 server renders the list view from the same dict, so the two never disagree about what is on the
 calendar. Nothing here writes; the moves go through ``core.views.calendar_api``.
 
-What the caller sees is cut to their leagues: a match, a run or a league needs
-``Cap.SCHEDULE_VIEW`` in its league, an event shows when it is for the whole competition or for
-a league the caller may see (the rule the old event provider used). Staff text never goes in.
-Times are minutes after local midnight on an ISO day, in the tournament's zone.
-
-``is_test`` on a table arrives with the setup steps (step 5); until then no table is a test
-table (``getattr`` keeps this working before and after).
+The items come from the providers each app registers (``core.calendar.feed``): matches and runs
+in ``matches`` (``kind`` tells them apart), calendar items in ``events``. This module reads the
+tournament's days, leagues and locations and imports no sport app. What the caller sees is cut
+to their leagues: a league, and its matches and runs, need ``Cap.SCHEDULE_VIEW`` in it. Times are
+minutes after local midnight on an ISO day, in the tournament's zone.
 """
 
 from __future__ import annotations
 
 import datetime
-import zoneinfo
 from collections import defaultdict
 
 from django.urls import reverse
 
+from core.calendar import feed as calendar_feed
 from core.calendar.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
+from core.calendar.filters import HIDE
+from core.models import OTHER_TABLE_TYPE, Field
 from core.numbering import natural_name_key
 from core.roles import Cap
-from core.team_events.categories import categories_of
 from core.team_events.models import TeamEvent
-from core.team_events.service import (
-    audiences,
-    calendar_events,
-    can_edit_event,
-    can_see_drafts,
-    conflict_count,
-    editable_leagues,
-    event_can_publish,
-    event_league_ids,
-    published_view,
-    scope_league_ids,
-)
 
-#: Disciplines in the order they are listed everywhere (Rescue, OnStage, Soccer).
+#: Disciplines in the order they are listed everywhere (``TeamEvent.Discipline``).
 DISCIPLINES = [(value, label) for value, label in TeamEvent.Discipline.choices]
-WIDE = ("competition", "discipline", "league")
 DEFAULT_FROM = DEFAULT_DAY_START.hour * 60
 DEFAULT_TO = DEFAULT_DAY_END.hour * 60
 #: Minutes added around the tables' playing times in the grid's range, so it can be dropped on.
 RANGE_MARGIN = 60
-
-
-def _minutes(moment: datetime.datetime) -> int:
-    return moment.hour * 60 + moment.minute
-
-
-def scope_of(event) -> dict:
-    """The event's scope as ids: ``kind`` is competition, discipline, league, team (one team),
-    group (several teams) or mixed."""
-    disciplines = event.discipline_list
-    leagues = [lg.pk for lg in event.leagues.all()]
-    teams = [t.pk for t in event.teams.all()]
-    parts = bool(disciplines) + bool(leagues) + bool(teams)
-    if parts == 0:
-        kind = "competition"
-    elif parts > 1:
-        kind = "mixed"
-    elif disciplines:
-        kind = "discipline"
-    elif leagues:
-        kind = "league"
-    else:
-        kind = "team" if len(teams) == 1 else "group"
-    return {"kind": kind, "disciplines": disciplines, "leagues": leagues, "teams": teams}
-
-
-def group_label(match) -> tuple[str, str]:
-    """``(key, label)`` of the round a match belongs to: a Swiss round, else its whole stage
-    (a knockout, a round robin)."""
-    stage = match.stage
-    abbrev = stage.league.abbrev
-    if match.stage_round_id is not None:
-        return (
-            f"s{stage.pk}-r{match.stage_round_id}",
-            f"{abbrev} {stage.name} R{match.stage_round.index}",
-        )
-    return f"s{stage.pk}", f"{abbrev} {stage.name}"
-
-
-def _side(match, side: str) -> str:
-    team = match.home_team if side == "home" else match.away_team
-    if team is not None:
-        return team.name
-    return getattr(match, f"{side}_placeholder") or "To be decided"
 
 
 def event_days(tournament) -> list[datetime.date]:
@@ -103,38 +45,15 @@ class CalendarData:
     def __init__(self, tournament, staff):
         self.tournament = tournament
         self.staff = staff
-        self.tz = zoneinfo.ZoneInfo(tournament.timezone)
         self.days = event_days(tournament)
         self.slug = tournament.slug
-
-    # --- helpers ------------------------------------------------------------------------
-
-    def local(self, moment):
-        return moment.astimezone(self.tz)
 
     def _url(self, name, **kwargs):
         return reverse(name, kwargs={"slug": self.slug, **kwargs})
 
-    def segments(self, start, end) -> list[dict]:
-        """The pieces of ``start``-``end`` on each shown day."""
-        out = []
-        for day in self.days:
-            day_start = datetime.datetime.combine(day, datetime.time(), tzinfo=self.tz)
-            day_end = day_start + datetime.timedelta(days=1)
-            if end <= day_start or start >= day_end:
-                continue
-            a, b = max(start, day_start), min(end, day_end)
-            end_minutes = 1440 if b >= day_end else _minutes(self.local(b))
-            out.append(
-                {"day": day.isoformat(), "start": _minutes(self.local(a)), "end": end_minutes}
-            )
-        return out
-
     # --- the parts ----------------------------------------------------------------------
 
     def leagues(self):
-        from soccer.scheduling import league_grid_anchor, league_slot
-
         all_leagues = list(
             self.tournament.leagues.select_related("schedule_overrides").order_by("order", "abbrev")
         )
@@ -147,18 +66,19 @@ class CalendarData:
         for index, league in enumerate(all_leagues):
             if league.pk not in self.visible_ids:
                 continue
-            usable = [f for f in self._fields_raw if not f["leagues"] or league.pk in f["leagues"]]
-            anchors = {}
-            for day in self.days:
-                opens = [
-                    start
-                    for f in usable
-                    if not by_id[f["id"]].is_test
-                    for start, _end in hours.placement(by_id[f["id"]], league, day)
+            usable = [
+                by_id[f["id"]]
+                for f in self._fields_raw
+                if f["group"] == Field.group_for(league)
+                and (not f["leagues"] or league.pk in f["leagues"])
+                and not by_id[f["id"]].is_test
+            ]
+            opens = {
+                day.isoformat(): [
+                    start for field in usable for start, _end in hours.placement(field, league, day)
                 ]
-                anchor = league_grid_anchor(league, opens)
-                if anchor is not None:
-                    anchors[day.isoformat()] = anchor.hour * 60 + anchor.minute
+                for day in self.days
+            }
             out.append(
                 {
                     "id": league.pk,
@@ -166,8 +86,7 @@ class CalendarData:
                     "name": league.name,
                     "discipline": league.league_type,
                     "hue": (350 + index * 47) % 360,
-                    "slot": max(1, int(league_slot(league).total_seconds() // 60)),
-                    "anchors": anchors,
+                    **calendar_feed.league_grid(league, opens),
                     "editable": Cap.SCHEDULE_EDIT in self.staff.caps(league),
                 }
             )
@@ -184,14 +103,18 @@ class CalendarData:
         return self._hours_cache
 
     def _load_fields(self):
-        fields = list(self.tournament.fields.prefetch_related("leagues").order_by("name"))
-        fields.sort(key=natural_name_key)
+        order = {group: index for index, group in enumerate(Field.Group.values)}
+        fields = list(Field.for_items(self.tournament).prefetch_related("leagues"))
+        fields.sort(key=lambda f: (order[f.group], natural_name_key(f)))
         self._fields = fields
         self._fields_raw = [
-            {"id": f.pk, "leagues": [lg.pk for lg in f.leagues.all()]} for f in fields
+            {"id": f.pk, "group": f.group, "leagues": [lg.pk for lg in f.leagues.all()]}
+            for f in fields
         ]
 
-    def tables(self):
+    def tables(self, holding=frozenset()):
+        """The location columns the caller sees; ``holding`` (ids of locations a shown calendar
+        item sits on) are always kept, so no item points at a missing column."""
         from core.views.calendar import may_write_field
 
         def paintable(field):
@@ -201,10 +124,24 @@ class CalendarData:
 
         hours = self._hours()
         out = []
+        # A location serving no league serves every league of its group: shown when the caller
+        # sees one of them, or may set its hours (before any league of its group exists). Shared
+        # venue spaces (``Field.SHARED_GROUPS``: rooms, other locations) are shown to everyone.
+        shown_groups = {Field.group_for(lg) for lg in self.visible}
         for field in self._fields:
             served = [lg.pk for lg in field.leagues.all()]
-            if served and not set(served) & self.visible_ids:
-                continue
+            may_paint = None
+            if field.pk not in holding:
+                if served and not set(served) & self.visible_ids:
+                    continue
+                if (
+                    not served
+                    and field.group not in Field.SHARED_GROUPS
+                    and field.group not in shown_groups
+                ):
+                    may_paint = paintable(field)
+                    if not may_paint:
+                        continue
             windows = defaultdict(list)
             for day in self.days:
                 spans = hours.windows(field, day)
@@ -219,12 +156,19 @@ class CalendarData:
                     "id": field.pk,
                     "name": field.name,
                     "short": field.short_name,
-                    "badge": "" if field.table_type == "other" else field.get_table_type_display(),
+                    "group": field.group,
+                    "groupLabel": field.get_group_display(),
+                    "badge": (
+                        field.get_table_type_display()
+                        if field.group in Field.TYPED_GROUPS
+                        and field.table_type != OTHER_TABLE_TYPE
+                        else ""
+                    ),
                     "test": bool(getattr(field, "is_test", False)),
                     "leagues": served,
                     "windows": dict(windows),
                     # Painting playing times (W-11): the page may offer it for this table.
-                    "paintable": paintable(field),
+                    "paintable": paintable(field) if may_paint is None else may_paint,
                     "digest": hours.digest(field),
                 }
             )
@@ -239,217 +183,6 @@ class CalendarData:
             .order_by("name")
             .values_list("pk", "name", "league_id")
         ]
-
-    def matches(self):
-        from soccer.models import Match
-        from soccer.published import only_what_the_caller_may_see
-        from soccer.scheduling import effective_match_duration
-
-        rows = (
-            Match.objects.filter(stage__league__in=self.visible, is_bye=False)
-            .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
-            .select_related(
-                "stage__league__tournament__schedule_template",
-                "stage__league__schedule_overrides",
-                "stage_round",
-                "home_team",
-                "away_team",
-            )
-            .prefetch_related("match_referees")
-            .order_by("scheduled_start", "pk")
-        )
-        # Internal matches only for those who can edit that league's schedule (Q6).
-        rows = only_what_the_caller_may_see(rows, self.staff, self.visible)
-        placed, unplaced = [], []
-        edit = {lg.pk: Cap.SCHEDULE_EDIT in self.staff.caps(lg) for lg in self.visible}
-        locked = self.tournament.is_archived
-        for match in rows:
-            league = match.stage.league
-            group_key, group = group_label(match)
-            item = {
-                "id": match.pk,
-                "kind": "match",
-                "code": match.code,
-                "league": league.pk,
-                "stage": match.stage_id,
-                "stageName": match.stage.name,
-                "group": group,
-                "groupKey": group_key,
-                "home": _side(match, "home"),
-                "away": _side(match, "away"),
-                "homeTeam": match.home_team_id,
-                "awayTeam": match.away_team_id,
-                "pending": match.is_pairing_pending,
-                # internal / published / changed: the publish state (soccer.published).
-                "pub": match.publish_state,
-                "version": match.version,
-                "token": match.version,
-                "done": match.status in Match.TERMINAL_STATUSES,
-                "edit": edit[league.pk] and not locked and match.is_reschedulable,
-                "url": self._url("soccer:match_schedule", number=match.number)
-                if edit[league.pk] and match.code
-                else None,
-                "dur": int(effective_match_duration(match).total_seconds() // 60),
-            }
-            if match.scheduled_start is None or (
-                match.field_id is None and match.status == Match.Status.SCHEDULED
-            ):
-                # A start with no table is not on the grid either: it waits in the tray.
-                if match.status == Match.Status.SCHEDULED:
-                    unplaced.append({**item, "day": None, "start": None, "table": None})
-                continue
-            start = self.local(match.scheduled_start)
-            placed.append(
-                {
-                    **item,
-                    "day": start.date().isoformat(),
-                    "start": _minutes(start),
-                    "table": match.field_id,
-                }
-            )
-        return placed, unplaced
-
-    def runs(self):
-        from rescue.calendar import run_length
-        from rescue.models import RescueRun
-
-        leagues = [lg for lg in self.visible if lg.league_type == "rescue"]
-        if not leagues:
-            return []
-        out = []
-        for run in (
-            RescueRun.objects.filter(stage__league__in=leagues, start_time__isnull=False)
-            .exclude(status=RescueRun.Status.CANCELLED)
-            .select_related("stage__league", "team", "field", "map")
-            .order_by("start_time", "pk")
-        ):
-            start = self.local(run.start_time)
-            out.append(
-                {
-                    "id": run.pk,
-                    "kind": "run",
-                    "code": f"Run {run.pk}",
-                    "league": run.stage.league_id,
-                    "stage": run.stage_id,
-                    "stageName": run.stage.name,
-                    "group": f"{run.stage.league.abbrev} {run.stage.name}",
-                    "groupKey": f"run-s{run.stage_id}",
-                    "home": run.team.name if run.team_id else "No team",
-                    "away": "",
-                    "homeTeam": run.team_id,
-                    "awayTeam": None,
-                    "pending": False,
-                    "version": 0,
-                    "token": None,
-                    "done": run.status in (run.Status.SCORED, run.Status.SIGNED),
-                    "edit": False,  # runs are shown, never moved (D-RES-03-1)
-                    "url": self._url(
-                        "rescue:stage_runs", abbrev=run.stage.league.abbrev, pk=run.stage_id
-                    ),
-                    "dur": int(run_length(run).total_seconds() // 60),
-                    "day": start.date().isoformat(),
-                    "start": _minutes(start),
-                    "table": run.field_id,
-                }
-            )
-        return out
-
-    def events(self):
-        mine = editable_leagues(self.staff, self.tournament)
-        mine_ids = {league.pk for league in mine}
-        host = Cap.TOURNAMENT_SETTINGS in self.staff.caps()
-        rows = list(
-            calendar_events(self.tournament).prefetch_related("staff_referees", "staff_users")
-        )
-        if not can_see_drafts(self.staff, editable=mine):
-            # Viewers see published events only: no name, place, time or count of a draft.
-            rows = published_view([event for event in rows if not event.is_draft])
-        team_league = {}
-        for event in rows:
-            for team in event.teams.all():
-                team_league[team.pk] = team.league_id
-        members = audiences([e for e in rows if not e.is_venue])
-        # A cancelled item stays on the calendar but blocks nothing and clashes with nothing.
-        conflicts = conflict_count(
-            self.tournament, [e for e in rows if e.status != TeamEvent.Status.CANCELLED]
-        )
-        locked = self.tournament.is_archived
-        shown = [
-            f for f in self._fields_raw if not f["leagues"] or set(f["leagues"]) & self.visible_ids
-        ]
-        out = []
-        cats = {c.key: c for c in categories_of(self.tournament)}
-        for event in rows:
-            event._category_labels = {k: c.label for k, c in cats.items()}
-            first = cats.get(event.kind)
-            scope_leagues = scope_league_ids(event, self.all_leagues)  # None: everyone
-            league_ids = set(scope_leagues or ()) | {team_league[t.pk] for t in event.teams.all()}
-            if not event.is_competition_wide and not league_ids & self.visible_ids:
-                continue
-            # The band (P-C4): the tables of the leagues in the scope; a table serving no league
-            # serves them all. A whole-competition event spans every table.
-            band_tables = [
-                f["id"]
-                for f in shown
-                if event.is_competition_wide or not f["leagues"] or set(f["leagues"]) & league_ids
-            ]
-            may_edit = can_edit_event(self.staff, event, editable=mine) and not locked
-            cancelled = event.status == TeamEvent.Status.CANCELLED
-            editable = (
-                may_edit and not cancelled
-            )  # drag, select and bulk actions: not for a cancelled item
-            start, end = self.local(event.starts_at), self.local(event.ends_at)
-            out.append(
-                {
-                    "id": event.pk,
-                    "token": event.updated_at.isoformat(),
-                    "name": event.name,
-                    "kind": event.kind,
-                    "kindLabel": event.get_kind_display(),
-                    "categories": list(event.categories or [event.kind]),
-                    "colour": first.colour if first else "",
-                    "scheduling": event.scheduling,
-                    "venue": event.is_venue,
-                    "info": event.is_info or event.kind == TeamEvent.Kind.INFO,
-                    "draft": event.is_draft,
-                    "pub": event.publish_state,
-                    "public": event.public,
-                    "scope": scope_of(event),
-                    "start": event.starts_at.isoformat(),
-                    "end": event.ends_at.isoformat(),
-                    "startLocal": start.strftime("%Y-%m-%d %H:%M"),
-                    "endLocal": end.strftime("%H:%M")
-                    if start.date() == end.date()
-                    else end.strftime("%Y-%m-%d %H:%M"),
-                    "segments": self.segments(event.starts_at, event.ends_at),
-                    "held": [] if cancelled else sorted(event.field_ids),
-                    "cancelled": cancelled,
-                    "table": min(event.field_ids) if event.field_ids else None,
-                    "tables": band_tables,
-                    "place": event.place,
-                    "teamCount": len(members.get(event.pk, ())),
-                    "conflicts": conflicts.get(event.pk, 0),
-                    "edit": editable,
-                    "publishable": may_edit
-                    and event_can_publish(event)
-                    and (
-                        host
-                        or bool(
-                            event_league_ids(
-                                event,
-                                leagues=self.all_leagues,
-                                team_league_ids={team_league[t.pk] for t in event.teams.all()},
-                            )
-                            & mine_ids
-                        )
-                    ),
-                    # A cancelled item still opens its edit page (that is where Reinstate is).
-                    "url": self._url("tournament:team_event_edit", pk=event.pk)
-                    if may_edit
-                    else None,
-                }
-            )
-        return out
 
     def window(self, matches, events, tables):
         """The shared vertical range: whole hours around the tables' playing times plus a margin,
@@ -480,27 +213,6 @@ class CalendarData:
         last = min(1440, -(-high // 60) * 60)
         return first, max(last, first + 60)
 
-    def stages(self):
-        from core.models import Stage
-
-        out = []
-        for stage in Stage.objects.filter(league__in=self.visible).select_related("league"):
-            if stage.league.league_type != "soccer" or Cap.SCHEDULE_EDIT not in self.staff.caps(
-                stage.league
-            ):
-                continue
-            out.append(
-                {
-                    "id": stage.pk,
-                    "name": stage.name,
-                    "league": stage.league_id,
-                    "ripple": self._url(
-                        "soccer:stage_ripple", abbrev=stage.league.abbrev, pk=stage.pk
-                    ),
-                }
-            )
-        return out
-
     def urls(self):
         return {
             "data": self._url("tournament:calendar_data"),
@@ -522,14 +234,31 @@ class CalendarData:
             "moveColumn": self._url("tournament:calendar_move_column"),
         }
 
+    def context(self) -> calendar_feed.FeedContext:
+        return calendar_feed.FeedContext(
+            tournament=self.tournament,
+            staff=self.staff,
+            visible_leagues=self.visible,
+            all_leagues=self.all_leagues,
+            locations=self._fields_raw,
+            days=self.days,
+        )
+
     def build(self) -> dict:
         self._load_fields()
         leagues = self.leagues()
-        tables = self.tables()
-        placed, unplaced = self.matches()
-        runs = self.runs()
-        events = self.events()
-        first, last = self.window(placed + runs, events, tables)
+        ctx = self.context()
+        # ``{provider key: items}`` from every registered provider (``core.calendar.feed``).
+        feed = {provider.key: provider.items(ctx) for provider in calendar_feed.providers()}
+        events = feed.pop("event", [])
+        tables = self.tables(
+            holding={pk for e in events for pk in [*e["held"], e["table"]] if pk is not None}
+        )
+        # Matches and runs share the grid; one without a day waits in the tray.
+        items = [item for key in sorted(feed) for item in feed[key]]
+        placed = [item for item in items if item["day"] is not None]
+        unplaced = [item for item in items if item["day"] is None]
+        first, last = self.window(placed, events, tables)
         can_add = Cap.TOURNAMENT_SETTINGS in self.staff.caps() or any(
             lg["editable"] for lg in leagues
         )
@@ -553,18 +282,265 @@ class CalendarData:
             "leagues": leagues,
             "teams": self.teams(),
             "tables": tables,
-            "matches": placed + runs,
+            "matches": placed,
             "unplaced": unplaced,
             "events": events,
-            "stages": self.stages(),
+            "stages": calendar_feed.stages(ctx),
             "canAdd": can_add and not self.tournament.is_archived,
             "canPaint": any(t["paintable"] for t in tables),
             "urls": self.urls(),
+            "by": "location",
         }
 
 
 def build_calendar_data(tournament, staff) -> dict:
     return CalendarData(tournament, staff).build()
+
+
+# --- the Fields & rooms page (``core.views.locations``): locations and venue-wide items --------
+
+#: Calendar item categories that concern the whole venue whoever they are for.
+VENUE_ITEM_KINDS = frozenset({"ceremony", "award"})
+
+
+def venue_wide(event: dict) -> bool:
+    """A calendar item about the venue, not about teams: one for everyone, a venue kind (lunch,
+    a block), an avoid or try-to-avoid block, or a ceremony; never one naming teams."""
+    from core.team_events.models import AVOID, TRY_TO_AVOID
+
+    scope = event["scope"]
+    if scope["teams"]:
+        return False
+    return (
+        scope["kind"] == "competition"
+        or event["venue"]
+        or event["scheduling"] in (AVOID, TRY_TO_AVOID)
+        or event["kind"] in VENUE_ITEM_KINDS
+    )
+
+
+def type_line(table: dict) -> str:
+    """The small type line under a column header on the Fields & rooms page: the field type
+    without its sport ("1v1", "Line"), "room" for a room."""
+    if table["group"] == Field.Group.ROOM:
+        return "room"
+    words = table["badge"].split(" ", 1)
+    if len(words) == 2 and words[0].casefold() in (Field.Group.SOCCER, Field.Group.RESCUE):
+        return words[1]
+    return table["badge"]
+
+
+def venue_only(data: dict) -> dict:
+    """The calendar data cut to the Fields & rooms page: every location column, the venue-wide
+    calendar items (``venue_wide``, without the people running them) and no matches, runs, teams
+    or team items, and no Show by copies (``base``). Its refreshes ask the data endpoint for the
+    same cut (``?venue=1``)."""
+    url = data["urls"]["data"]
+    return {
+        **{k: v for k, v in data.items() if k != "base"},
+        "tables": [{**t, "typeLine": type_line(t)} for t in data["tables"]],
+        "matches": [],
+        "unplaced": [],
+        "events": [{**e, "people": []} for e in data["events"] if venue_wide(e)],
+        "teams": [],
+        "stages": [],
+        "canAdd": False,
+        "venue": True,
+        "by": "location",
+        "urls": {**data["urls"], "data": url if "venue=1" in url else f"{url}?venue=1"},
+    }
+
+
+def window_only(data: dict, days: str) -> dict:
+    """The calendar data cut to the small calendar (``templates/calendar/_mini.html``): the
+    matches, runs and calendar items of ``days`` (one day, or several comma-separated: the items
+    of "Multiple times" side by side). Every column, league and team stays, so the window can
+    move to any location; no Show by copies (``base``). Its refreshes ask the data endpoint for
+    the same cut (``?window=<days>``)."""
+    wanted = set(days.split(","))
+    return {
+        **{k: v for k, v in data.items() if k != "base"},
+        "matches": [m for m in data["matches"] if m["day"] in wanted],
+        "unplaced": [],
+        "events": [e for e in data["events"] if any(s["day"] in wanted for s in e["segments"])],
+        "by": "location",
+        "window": days,
+    }
+
+
+# --- Show by People / Team (#553): the same items in other columns --------------------------
+
+#: Show by Team without a team filter shows this many teams; the page asks to filter for more.
+TEAM_COLUMNS = 12
+
+
+def event_cards(event) -> list[dict]:
+    """A calendar item as cards (one per day it runs) with the keys of a match card, so a
+    person's or a team's column draws it as it draws a match: read only, ``kind`` ``"item"``."""
+    leagues = event["scope"]["leagues"]
+    return [
+        {
+            "id": event["id"],
+            "kind": "item",
+            "code": event["name"],
+            "league": leagues[0] if leagues else None,
+            "stage": None,
+            "stageName": "",
+            "group": event["name"],
+            "groupKey": f"item-{event['id']}",
+            "home": "",
+            "away": "",
+            "homeTeam": None,
+            "awayTeam": None,
+            "pending": False,
+            "pub": event["pub"],
+            "version": 0,
+            "token": None,
+            "done": False,
+            "edit": False,
+            "url": event["url"],
+            "dur": seg["end"] - seg["start"],
+            "day": seg["day"],
+            "start": seg["start"],
+            "scope": event["scope"],
+            "colour": event["colour"],
+            "people": event["people"],
+            "copyOf": f"event:{event['id']}",
+        }
+        for seg in event["segments"]
+    ]
+
+
+class Copies:
+    """Read-only copies of items in other columns (a person, a team): each copy has its own
+    negative id and ``copyOf``, the key of the item it shows."""
+
+    def __init__(self):
+        self.items: list[dict] = []
+
+    def add(self, item, column, **extra) -> None:
+        self.items.append(
+            {
+                **item,
+                "id": -(len(self.items) + 1),
+                "table": column,
+                "edit": False,
+                "pending": False,
+                "copyOf": item.get("copyOf") or f"{item['kind']}:{item['id']}",
+                **extra,
+            }
+        )
+
+
+def column(key, name, group, group_label, *, leagues=(), windows=None, paint=None) -> dict:
+    """A column of the People or Team view, with the keys of a location column."""
+    return {
+        "id": key,
+        "name": name,
+        "short": name,
+        "group": group,
+        "groupLabel": group_label,
+        "badge": "",
+        "test": False,
+        "leagues": list(leagues),
+        "windows": windows or {},
+        "paintable": paint is not None,
+        "paintId": paint,
+        "digest": "",
+    }
+
+
+def band_events(events, columns, covers) -> list[dict]:
+    """The calendar items left after the cards: one for everyone is a band across every column,
+    one ``covers`` gives columns for a band across those, any other waits in the Calendar items
+    lane. None of them holds a column (its locations are not columns here)."""
+    ids = [c["id"] for c in columns]
+    out = []
+    for event in events:
+        tables = ids if event["scope"]["kind"] == "competition" else covers(event)
+        out.append({**event, "held": [], "tables": tables})
+    return out
+
+
+def team_view(data: dict, state) -> dict:
+    """The calendar with one column per team (``?by=team``): the teams of the leagues the
+    filters do not hide, or only the picked teams; without a team filter at most
+    ``TEAM_COLUMNS``, and ``teamNote`` says so. Matches, runs and the calendar items naming a
+    team are cards in its column; items for a league or a discipline are bands across its
+    teams."""
+    leagues = {
+        lg["id"]: lg
+        for lg in data["leagues"]
+        if HIDE not in (state.chip(f"d:{lg['discipline']}"), state.chip(f"l:{lg['id']}"))
+    }
+    order = {lid: index for index, lid in enumerate(leagues)}
+    teams = sorted(
+        (t for t in data["teams"] if t["league"] in leagues),
+        key=lambda t: (order[t["league"]], t["name"].casefold()),
+    )
+    note = ""
+    if state.teams:
+        teams = [t for t in teams if t["id"] in state.teams]
+    elif len(teams) > TEAM_COLUMNS:
+        note = (
+            f"Showing the first {TEAM_COLUMNS} of {len(teams)} teams. "
+            "Pick teams or hide leagues to see the others."
+        )
+        teams = teams[:TEAM_COLUMNS]
+    columns = [
+        column(
+            f"team:{t['id']}",
+            t["name"],
+            f"league:{t['league']}",
+            leagues[t["league"]]["name"],
+            leagues=[t["league"]],
+        )
+        for t in teams
+    ]
+    shown = {t["id"] for t in teams}
+    league_of = {t["id"]: t["league"] for t in teams}
+    copies = Copies()
+    for item in data["matches"]:
+        for team in (item["homeTeam"], item["awayTeam"]):
+            if team in shown:
+                copies.add(item, f"team:{team}")
+    rest = []
+    for event in data["events"]:
+        scope = event["scope"]
+        named = [t for t in scope["teams"] if t in shown]
+        # Its leagues and disciplines are bands (``covers``), next to the cards of its named
+        # teams: an audience is the union of the three. Items only for teams not shown: left out.
+        if not scope["teams"] or scope["leagues"] or scope["disciplines"]:
+            rest.append(event)
+        for team in named:
+            for card in event_cards(event):
+                copies.add(card, f"team:{team}")
+    discipline = {lg["id"]: lg["discipline"] for lg in data["leagues"]}
+
+    def covers(event):
+        scope = event["scope"]
+        return [
+            f"team:{t}"
+            for t in (x["id"] for x in teams)
+            if t not in scope["teams"]  # a named team has the item as a card
+            and (
+                league_of[t] in scope["leagues"] or discipline[league_of[t]] in scope["disciplines"]
+            )
+        ]
+
+    return {
+        **data,
+        "by": "team",
+        "tables": columns,
+        "matches": copies.items,
+        "unplaced": [],
+        # A named-team item covers no other column: its cards say it all (not the items lane).
+        "events": band_events(
+            [e for e in rest if not e["scope"]["teams"] or covers(e)], columns, covers
+        ),
+        "canPaint": False,
+        "teamNote": note,
+    }
 
 
 def hhmm(minutes: int) -> str:
@@ -609,8 +585,10 @@ def list_days(data: dict) -> list[dict]:
                     "time": f"{hhmm(seg['start'])}-{hhmm(seg['end'])}",
                     "title": event["name"],
                     "detail": event["kindLabel"],
-                    "where": event["place"]
-                    or (tables[event["table"]]["name"] if event["table"] in tables else ""),
+                    "where": event.get("where")  # the referee count blocks name their people
+                    or ", ".join(
+                        tables[t]["name"] for t in event.get("locations", ()) if t in tables
+                    ),
                     "scope": event["scope"],
                     "id": event["id"],
                     "item": f"event:{event['id']}",

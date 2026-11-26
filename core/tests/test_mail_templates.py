@@ -37,7 +37,7 @@ def test_the_groups_are_saved_texts_own_and_system(tournament):
     assert other not in [t for g in groups.values() for t in g]
 
 
-def test_an_empty_group_is_left_out(tournament):
+def test_an_empty_group_is_left_out(tournament, system_mail_templates):
     # a fresh tournament has no saved texts and no templates of its own; only the seeded system rows
     assert [g["key"] for g in template_groups(tournament)] == ["system"]
 

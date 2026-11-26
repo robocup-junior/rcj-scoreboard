@@ -37,7 +37,7 @@
   {% csrf_token %}
   <input type="hidden" name="preview_id" value="{{ preview_id }}">
   {% if not has_errors and importable %}
-    {% include "_role_ticks.html" with ticks=role_ticks name="grant_roles" shown_name="grant_roles_shown" idp="import-role" legend="Roles for referees with a sign-in e-mail" intro="Given to each referee whose sign-in e-mail links to an account, now or at their first login. The default is every role except host. Untick any to leave it out." %}
+    {% include "_role_ticks.html" with ticks=role_ticks name="grant_roles" shown_name="grant_roles_shown" idp="import-role" legend="Roles for referees with a sign-in e-mail" intro="Given to each referee whose sign-in e-mail is new in this file. They take effect once the referee signs in with it. The default is every role except host. Untick any to leave it out." %}
   {% endif %}
   {% if overwrites %}
     <div class="confirm-box">

@@ -41,6 +41,7 @@ from core.models import (
     TournamentMembership,
     default_tiebreak_order,
 )
+from core.people.service import referee_by_name
 from core.regions import region_for_country
 from soccer import ranking, standings
 from soccer.catigoal.replay_input import FORMAT
@@ -54,7 +55,6 @@ from soccer.models import (
     STAGE_TYPE_SWISS,
     FieldAvailability,
     Match,
-    Referee,
     RefereeAvailability,
     RefereeLeagueEligibility,
     SoccerStageConfig,
@@ -293,21 +293,18 @@ class Replay:
 
         self.referees = {}
         for spec in self.data["referees"]:
-            ref = Referee.objects.create(
-                tournament=self.tournament,
-                first_name=spec["first_name"][:100] or "?",
-                last_name=spec["last_name"][:100],
-                active=True,
+            ref = referee_by_name(
+                self.tournament, spec["first_name"][:100] or "?", spec["last_name"][:100]
             )
             self.referees[spec["key"]] = ref
             for abbrev in spec["leagues"]:
                 if abbrev in self.leagues:
-                    RefereeLeagueEligibility.objects.create(
+                    RefereeLeagueEligibility.objects.get_or_create(
                         referee=ref, league=self.leagues[abbrev].league
                     )
             for day in days:
                 date = datetime.date.fromisoformat(day["date"])
-                RefereeAvailability.objects.create(
+                RefereeAvailability.objects.get_or_create(
                     referee=ref,
                     starts_at=datetime.datetime.combine(
                         date, datetime.time.fromisoformat(day["starts"]), tzinfo=self.tz

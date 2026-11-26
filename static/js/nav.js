@@ -54,7 +54,7 @@
   mobile.addEventListener("change", function (e) { if (!e.matches) setOpen(false); });
 })();
 
-// Sidebar Leagues tree (templates/_sidebar.html): each toggle folds the node it
+// Sidebar folds (templates/_sidebar.html: the Leagues tree, People, Messages): each toggle folds the node it
 // controls. The choice is remembered per browser; the branch holding the current
 // page (data-nav-current) always starts open, as the server rendered it, and is
 // remembered open too, so leaving the page never folds a branch on its own.

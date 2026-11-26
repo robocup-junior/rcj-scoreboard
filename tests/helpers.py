@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from core.roles import REVIEWER_ROLE_KEYS, ROLES
+from core.roles import ROLES
 
 ANON_REDIRECT = "login"
 
@@ -38,15 +38,57 @@ def run_node(script, *args, cwd=None):
     return json.loads(result.stdout) if result.stdout.strip() else None
 
 
+def give_permission(user, tournament, key, *, by=None):
+    """Give ``user`` the permission set ``key`` in ``tournament`` the way the app does: their
+    approved Person there holds the tournament's role with that ``permission``. Returns the
+    ``RoleAssignment``."""
+    from core.people.service import grant_permission
+
+    return grant_permission(user, tournament, key, by=by)[0]
+
+
+def permission_assignments(tournament, user=None, key=None):
+    """The role assignments carrying a permission in ``tournament`` (of ``user``, of ``key``),
+    whatever the person's status: what was written, not what counts."""
+    from core.people.models import RoleAssignment
+
+    rows = RoleAssignment.objects.filter(person__tournament=tournament).exclude(role__permission="")
+    if user is not None:
+        rows = rows.filter(person__user=user)
+    if key is not None:
+        rows = rows.filter(role__permission=key)
+    return rows
+
+
+def held_keys(tournament, user) -> set[str]:
+    """The permission keys ``user`` was given in ``tournament`` (none without an account)."""
+    if user is None:
+        return set()
+    return set(permission_assignments(tournament, user).values_list("role__permission", flat=True))
+
+
+def link_keys(link) -> list[str]:
+    """The permission keys of a join link's roles, in role order."""
+    from core.people.default_roles import in_role_order
+
+    return [role.permission for role in in_role_order(link.roles.all())]
+
+
+def roles(tournament, *keys) -> list:
+    """The tournament's roles carrying the permission ``keys`` (created where missing)."""
+    from core.people.default_roles import roles_for_keys
+
+    return roles_for_keys(tournament, keys)
+
+
 def make_scorer(tournament, user=None):
-    """What a former EDITOR became (migration ``core/0026``): a sport-wide Rescue judge
-    plus a sport-wide soccer Scorekeeper. Returns the user."""
-    from core.models import StaffGrant
+    """The results desk: a sport-wide Rescue judge plus the Soccer committee, which holds results
+    entry for every match (a referee does not). Returns the user."""
     from core.tests.factories import UserFactory
 
     user = user or UserFactory()
-    for role in ("rescue.judge", "soccer.scorekeeper"):
-        StaffGrant.objects.create(user=user, tournament=tournament, role=role)
+    for role in ("rescue.judge", "soccer.committee"):
+        give_permission(user, tournament, role)
     return user
 
 
@@ -88,7 +130,7 @@ def make_caller(kind, tournament, *, match=None):
     elif kind in ("host", "inactive_host"):
         Membership(user=user, tournament=tournament, role="host")
     elif kind in ROLES:
-        _grant_role(user, tournament, kind)
+        give_permission(user, tournament, kind)
     elif kind == "reviewer_row":
         _add_reviewer_rows(user, tournament)
     elif kind in ("referee", "assigned_referee"):
@@ -107,17 +149,6 @@ def _assign_reviewer_rows(user, tournament):
             ReviewAssignment.objects.get_or_create(review_block=block, reviewer=row, team=None)
 
 
-def _grant_role(user, tournament, role):
-    from core.models import StaffGrant
-
-    StaffGrant.objects.create(user=user, tournament=tournament, role=role)
-    if role in REVIEWER_ROLE_KEYS:
-        # What the grant flow does: a reviewer grant is mirrored into per-league reviewer rows.
-        from documents.models import sync_reviewer_rows
-
-        sync_reviewer_rows(tournament)
-
-
 def _add_reviewer_rows(user, tournament):
     """A reviewer row in every rescue league, added by hand: no ``rescue.reviewer`` grant."""
     from core.models import League
@@ -130,7 +161,7 @@ def _add_reviewer_rows(user, tournament):
 def _link_referee(user, tournament, match):
     from soccer.tests.factories import MatchRefereeFactory, RefereeFactory
 
-    referee = RefereeFactory(tournament=tournament, user=user)
+    referee = RefereeFactory(tournament=tournament, person__user=user)
     if match is not None:
         MatchRefereeFactory(match=match, referee=referee)
 
@@ -139,14 +170,14 @@ CALLER_KINDS = (
     "anon",
     "none",
     "viewer",  # authenticated, no membership anywhere
-    "scorer",  # sport-wide Rescue judge + Scorekeeper: what an EDITOR became
+    "scorer",  # the results desk: sport-wide Rescue judge + Soccer committee
     "host",
     "inactive_host",
     "region_admin",
     "foreign_admin",  # admin of some other region
     "superuser",
     "inactive_superuser",
-    *ROLES,  # one StaffGrant of that role
+    *ROLES,  # holds the role carrying that permission set
     "reviewer_row",  # a Reviewer row mirroring a grant
     "referee",  # linked to a Referee of the tournament, assigned to no match
     "assigned_referee",  # the same, assigned to the ``match`` passed to make_caller
@@ -197,7 +228,7 @@ def as_edit_event(data: dict) -> dict:
         start, end = start.strftime("%Y-%m-%dT%H:%M"), end.strftime("%Y-%m-%dT%H:%M")
     tables = data.pop("tables", None) or ([data["field"]] if data.get("field") else [])
     data.pop("field", None)
-    item = {"start": start, "end": end, "tables": tables, "place": data.get("place", "")}
+    item = {"start": start, "end": end, "tables": tables}
     data["items_json"] = json.dumps([item]) if start else ""
     return data
 
@@ -214,7 +245,7 @@ def as_add_events(data: dict) -> dict:
     tables = data.pop("tables", None) or ([data["field"]] if data.get("field") else [])
     data.pop("field", None)
     data.pop("status", None)
-    item = {"start": start, "end": end, "tables": tables, "place": data.get("place", "")}
+    item = {"start": start, "end": end, "tables": tables}
     data.setdefault("when", "once")
     data.setdefault("length", 15)
     data["items_json"] = json.dumps([item]) if start else ""

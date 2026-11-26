@@ -19,7 +19,8 @@ from dataclasses import dataclass
 from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 
-from core.models import PendingToast, StaffGrant, TournamentMembership
+from core.models import PendingToast, TournamentMembership
+from core.people.service import held_permissions
 from core.roles import ROLES, Cap, Sport
 from soccer.assignments import CONFLICT_OVERRIDE_EVENT, conflicted_assignments
 from soccer.models import Match, MatchReferee
@@ -92,9 +93,9 @@ def referee_managers(tournament):
     host_ids = TournamentMembership.objects.filter(
         tournament=tournament, role=TournamentMembership.Role.HOST
     ).values_list("user_id", flat=True)
-    grant_ids = StaffGrant.objects.filter(tournament=tournament, role__in=roles).values_list(
-        "user_id", flat=True
-    )
+    grant_ids = held_permissions(
+        person__tournament=tournament, role__permission__in=roles
+    ).values_list("person__user_id", flat=True)
     return User.objects.filter(is_active=True, pk__in=[*host_ids, *grant_ids])
 
 

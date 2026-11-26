@@ -25,7 +25,7 @@ from core.tests.factories import (
 from core.tests.factories import (
     TeamFactory as LegacyTeamFactory,
 )
-from tests.helpers import make_caller
+from tests.helpers import give_permission, make_caller
 
 
 def TeamFactory(**kwargs):
@@ -134,8 +134,8 @@ def test_compose_post_escapes_team_name_in_html_body_only(host_client, tournamen
 # ---------------------------------------------------------------------------
 
 
-def test_compose_scorer_forbidden(scorer_client, tournament):
-    resp = scorer_client.get(_compose_url(tournament))
+def test_compose_referee_forbidden(client_for, tournament):
+    resp = client_for("referee").get(_compose_url(tournament))
     assert resp.status_code == 403
 
 
@@ -437,8 +437,8 @@ def test_compose_stops_at_batch_deadline_and_reports_unsent_teams(
 # ---------------------------------------------------------------------------
 
 
-def test_sent_log_scorer_forbidden(scorer_client, tournament):
-    resp = scorer_client.get(_sent_log_url(tournament))
+def test_sent_log_referee_forbidden(client_for, tournament):
+    resp = client_for("referee").get(_sent_log_url(tournament))
     assert resp.status_code == 403
 
 
@@ -584,9 +584,10 @@ def test_template_delete_view_blocks_system_template(
     assert MailTemplate.objects.filter(pk=system_template.pk).exists()
 
 
-def test_template_views_scorer_forbidden(scorer_client, tournament):
-    assert scorer_client.get(_template_list_url(tournament)).status_code == 403
-    assert scorer_client.get(_template_create_url(tournament)).status_code == 403
+def test_template_views_referee_forbidden(client_for, tournament):
+    referee = client_for("referee")
+    assert referee.get(_template_list_url(tournament)).status_code == 403
+    assert referee.get(_template_create_url(tournament)).status_code == 403
 
 
 # ---------------------------------------------------------------------------
@@ -724,10 +725,9 @@ def two_sports():
 
 
 def _committee(tournament, role_key):
-    from core.models import StaffGrant
 
     user = UserFactory()
-    StaffGrant.objects.create(user=user, tournament=tournament, role=role_key)
+    give_permission(user, tournament, role_key)
     return user
 
 

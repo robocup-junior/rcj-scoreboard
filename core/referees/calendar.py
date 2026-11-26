@@ -1,16 +1,18 @@
-"""The referee calendar (P-C9, REF-1 b): the calendar page with a column per referee, and a
-"how many are available" view. Storage is unchanged: a ``RefereeAvailability`` row means the
-referee is available then, no row means never. Everything here works on minutes of a day in
-the tournament's time zone and on aware windows; the calendar component draws it as it draws
-tables (a referee is a column; their shifts are items in it).
+"""Show by People (P-C9, REF-1 b, #553): the calendar with a column per person who runs
+something (referees, judges, interviewers, any seated role), and a "how many referees are
+available" view. Referee hours are unchanged: a ``RefereeAvailability`` row means the referee
+is available then, no row means never. Everything here works on minutes of a day in the
+tournament's time zone and on aware windows; the calendar component draws a person as it draws
+a location (a column; their matches, runs and calendar items are read-only cards in it).
 
+* ``params``: the query string of the People view (display, league, experience, names);
 * ``filter_referees``: league (eligible for any ticked league), experience (the two thresholds the
   planner uses) and name;
 * ``day_windows`` / ``availability_blocks``: the windows of a day, and one block wherever the
   count of available referees is constant;
 * ``paint_day`` / ``write_day``: painting available joins, painting not available cuts out, and
   rows that cross midnight keep their other days;
-* ``build_data``: the calendar's JSON with referees as columns.
+* ``build_data``: the calendar's JSON with people as columns.
 """
 
 from __future__ import annotations
@@ -29,6 +31,26 @@ EXPERIENCE_CHOICES = [
     ("very", "Very experienced"),
 ]
 MODE_PER, MODE_COUNT = "per", "count"
+#: The column of items with an empty seat.
+MISSING = "missing"
+
+
+def params(tournament, get) -> dict:
+    """The People view's filters in ``get``: ``mode`` (per person or count), ``league`` and
+    ``experience`` (referees), ``referee`` (several: only those referees, and nobody else) and
+    ``q`` (a name search, still working in a link)."""
+    leagues = {lg.pk for lg in tournament.leagues.all()}
+    return {
+        "mode": MODE_COUNT if get.get("mode") == MODE_COUNT else MODE_PER,
+        "league_ids": [int(v) for v in get.getlist("league") if v.isdigit() and int(v) in leagues],
+        "experience": get.get("experience")
+        if get.get("experience") in ("experienced", "very")
+        else "any",
+        "q": get.get("q", "").strip(),
+        "only": [int(v) for v in get.getlist("referee") if v.isdigit()] or None,
+    }
+
+
 DAY_MINUTES = 1440
 Window = tuple[int, int]
 
@@ -38,12 +60,14 @@ def filter_referees(tournament, *, league_ids=(), experience="any", q="", only=N
     from soccer.models import Referee
     from soccer.models.referee import VERY_EXPERIENCED_LEVEL
 
-    rows = Referee.objects.filter(tournament=tournament, active=True).prefetch_related(
-        "league_eligibilities", "availability"
+    rows = (
+        Referee.objects.filter(tournament=tournament, active=True)
+        .select_related("person")
+        .prefetch_related("league_eligibilities", "availability")
     )
     if only:
         rows = rows.filter(pk__in=list(only))
-    rows = list(rows.order_by("last_name", "first_name", "pk"))
+    rows = list(rows.order_by("person__last_name", "person__first_name", "pk"))
     league_ids = set(league_ids)
     out = []
     needle = (q or "").strip().casefold()
@@ -59,7 +83,7 @@ def filter_referees(tournament, *, league_ids=(), experience="any", q="", only=N
             and (referee.experience_level or Decimal(0)) < VERY_EXPERIENCED_LEVEL
         ):
             continue
-        if needle and needle not in f"{referee.first_name} {referee.last_name}".casefold():
+        if needle and needle not in referee.person.full_name.casefold():
             continue
         out.append(referee)
     return out
@@ -73,8 +97,9 @@ def referee_choices(tournament) -> list:
 
     rows = list(
         Referee.objects.filter(tournament=tournament, active=True)
+        .select_related("person")
         .prefetch_related("league_eligibilities")
-        .order_by("last_name", "first_name", "pk")
+        .order_by("person__last_name", "person__first_name", "pk")
     )
     by_league: dict[int, list] = {}
     nowhere = []
@@ -95,7 +120,7 @@ def referee_choices(tournament) -> list:
 
 
 def rname(referee) -> str:
-    return f"{referee.first_name} {referee.last_name}".strip()
+    return referee.person.full_name.strip()
 
 
 def _tz(tournament):
@@ -231,6 +256,18 @@ def assignments(tournament, referees):
     )
 
 
+def _group(role: str) -> tuple[int, str, str]:
+    """(order, key, header) of the column group of a person whose first role is ``role``."""
+    from core.people import service as people
+
+    if role == people.REFEREE:
+        return (0, "referee", "Referees")
+    if role == people.JUDGE:
+        return (1, "judge", "Judges")
+    label = people.role_label(role)
+    return (2, f"role:{role}", label if not role or label.endswith("s") else f"{label}s")
+
+
 def build_data(
     tournament,
     staff,
@@ -242,61 +279,36 @@ def build_data(
     only=None,
     may_paint=False,
     per_url="",
+    base=None,
 ):
-    """The calendar page's data with referees as the columns (``tables``) and their shifts as
-    items in them, or, for ``count``, one pseudo column and a block per constant count.
-    ``per_url`` is the Per referee page with the current filters: a count block links to it with
-    ``&referee=`` for each referee it counts."""
-    from core.calendar.page import build_calendar_data
+    """The calendar page's data (``base``, else built) with people as the columns, or, for
+    ``count``, one pseudo column and a block per constant count of available referees.
 
-    data = build_calendar_data(tournament, staff)
+    Per person: the referees passing the filters (their hours painted as a location's), then
+    everyone seated on a shown match, run or calendar item (unless the filters name referees);
+    each item is a read-only card in the column of each person on it, and an item with an empty
+    seat also in the "Missing people" column. ``per_url`` is the People page with the current
+    filters: a count block links to it with ``&referee=`` for each referee it counts."""
+    from core.calendar.page import Copies, band_events, build_calendar_data, column, event_cards
+    from core.people import service as people
+
+    data = base if base is not None else build_calendar_data(tournament, staff)
     tz = _tz(tournament)
     referees = filter_referees(
         tournament, league_ids=league_ids, experience=experience, q=q, only=only
     )
     days = [datetime.date.fromisoformat(d["date"]) for d in data["days"]]
-    pairs = assignments(tournament, referees)
-    by_match: dict[int, list[int]] = {}
-    for match_id, referee_id in pairs:
-        by_match.setdefault(match_id, []).append(referee_id)
-    base_matches = {m["id"]: m for m in data["matches"] if m["kind"] == "match"}
-    shifts_by_day: dict[str, dict[int, list[Window]]] = {}
-    by_referee = {r.pk: r for r in referees}
-    shifts = []
-    for match_id, referee_ids in by_match.items():
-        m = base_matches.get(match_id)
-        if m is None or m["day"] is None:
-            continue
-        for rid in referee_ids:
-            shifts_by_day.setdefault(m["day"], {}).setdefault(rid, []).append(
-                (m["start"], m["start"] + m["dur"])
-            )
-            shifts.append(
-                {
-                    **m,
-                    "id": -(match_id * 100000 + rid),
-                    "table": rid,
-                    "edit": False,
-                    "url": None,
-                    "pending": False,
-                    "problem": _shift_problem(by_referee[rid], m, tz),
-                }
-            )
-    out = {**data, "unplaced": [], "personMode": True, "mode": mode}
+    out = {**data, "unplaced": [], "by": "people", "mode": mode, "canAdd": False}
     if mode == MODE_COUNT:
-        out["tables"] = [
-            {
-                "id": -1,
-                "name": "Available",
-                "short": "Available",
-                "badge": "",
-                "test": False,
-                "leagues": [],
-                "windows": {},
-                "paintable": False,
-                "digest": "",
-            }
-        ]
+        shifts_by_day: dict[str, dict[int, list[Window]]] = {}
+        matches = {m["id"]: m for m in data["matches"] if m["kind"] == "match"}
+        for match_id, rid in assignments(tournament, referees):
+            m = matches.get(match_id)
+            if m is not None:
+                shifts_by_day.setdefault(m["day"], {}).setdefault(rid, []).append(
+                    (m["start"], m["start"] + m["dur"])
+                )
+        out["tables"] = [column(-1, "Available", "count", "Referees")]
         out["matches"] = []
         events = []
         for day in days:
@@ -306,28 +318,117 @@ def build_data(
                 events.append(_block_event(day, block, len(events), per_url))
         out["events"] = events
         out["canPaint"] = False
-    else:
-        out["tables"] = [
-            {
-                "id": r.pk,
-                "name": rname(r),
-                "short": rname(r),
-                "badge": "",
-                "test": False,
-                "leagues": [e.league_id for e in r.league_eligibilities.all()],
-                "windows": {
+        return out
+
+    by_referee = {r.pk: r for r in referees}
+    # (role, Person) of every shown item, by the item's key.
+    seats: dict[str, list] = {}
+    matches = [m for m in data["matches"] if m["kind"] == "match"]
+    match_ids = {m["id"] for m in matches}
+    from soccer.models import MatchReferee
+
+    for match_id, rid, first, last in MatchReferee.objects.filter(
+        match_id__in=match_ids
+    ).values_list(
+        "match_id", "referee_id", "referee__person__first_name", "referee__person__last_name"
+    ):
+        seats.setdefault(f"match:{match_id}", []).append(
+            (people.REFEREE, people.SeatPerson(f"referee:{rid}", f"{first} {last}".strip()))
+        )
+    runs = [m for m in data["matches"] if m["kind"] == "run"]
+    for run_id, rows in people.run_people(tournament, [r["id"] for r in runs]).items():
+        seats[f"run:{run_id}"] = rows
+    for event_id, rows in people.event_people(
+        tournament, [e["id"] for e in data["events"]]
+    ).items():
+        seats[f"event:{event_id}"] = rows
+
+    columns: dict[str, dict] = {}
+    for r in referees:
+        columns[f"referee:{r.pk}"] = {
+            **column(
+                f"referee:{r.pk}",
+                rname(r),
+                "referee",
+                "Referees",
+                leagues=[e.league_id for e in r.league_eligibilities.all()],
+                windows={
                     d.isoformat(): [list(w) for w in day_windows(r.availability.all(), d, tz)]
                     for d in days
                 },
-                "paintable": bool(may_paint),
-                "digest": digest(r),
-            }
-            for r in referees
+                paint=r.pk if may_paint else None,
+            ),
+            "digest": digest(r),
+            "roles": ["Referee"],
+        }
+    # A referee with an account is one person: their seats as that account (a run's judge, an
+    # item's interviewer) go in the referee's column, so a double booking sits side by side.
+    alias = {f"user:{r.person.user_id}": f"referee:{r.pk}" for r in referees if r.person.user_id}
+    for key, rows in seats.items():
+        seats[key] = [
+            (role, people.SeatPerson(alias[p.key], p.name) if p.key in alias else p)
+            for role, p in rows
         ]
-        out["matches"] = shifts
-        out["events"] = []
-        out["canPaint"] = bool(may_paint and referees)
-    out["canAdd"] = False
+    named = only is not None or bool(q)
+    others: dict[str, tuple] = {}
+    for rows in seats.values():
+        for role, person in rows:
+            if person.key in columns:
+                label = people.role_label(role, people.RUN_NEEDS)
+                if role != people.REFEREE and label not in columns[person.key]["roles"]:
+                    columns[person.key]["roles"].append(label)
+                continue
+            if person.key.startswith("referee:"):
+                continue
+            if not named and person.key not in others:
+                others[person.key] = (_group(role), person.name, [])
+            if person.key in others:
+                label = people.role_label(role, people.RUN_NEEDS)
+                if label not in others[person.key][2]:
+                    others[person.key][2].append(label)
+    for key, (group, name, roles) in sorted(
+        others.items(), key=lambda kv: (kv[1][0], kv[1][1].casefold())
+    ):
+        columns[key] = {**column(key, name, group[1], group[2]), "roles": roles}
+
+    copies = Copies()
+    missing = []
+
+    def seat(item, key) -> bool:
+        """Copy ``item`` into the columns of its people (and Missing); False if it is in none."""
+        shown = False
+        done = set()  # two seats of one person on one item: one copy
+        for _role, person in seats.get(key, ()):
+            if person.key in columns and person.key not in done:
+                done.add(person.key)
+                extra = {}
+                if person.key.startswith("referee:") and item["kind"] == "match":
+                    extra["problem"] = _shift_problem(by_referee[int(person.key[8:])], item, tz)
+                copies.add(item, person.key, **extra)
+                shown = True
+        if not named and any(p["missing"] for p in item.get("people", ())):
+            missing.append(item)
+            shown = True
+        return shown
+
+    for item in data["matches"]:
+        seat(item, f"{item['kind']}:{item['id']}")
+    rest = []
+    for event in data["events"]:
+        # Its people filtered out (or none): the item still shows, as a band or in the lane.
+        if not any([seat(card, f"event:{event['id']}") for card in event_cards(event)]):
+            rest.append(event)
+    if missing:
+        columns[MISSING] = {
+            **column(MISSING, "Missing people", MISSING, "Not staffed"),
+            "roles": [],
+        }
+        for item in missing:
+            copies.add(item, MISSING)
+    out["tables"] = list(columns.values())
+    out["matches"] = copies.items
+    out["events"] = band_events(rest, out["tables"], lambda event: [])
+    out["canPaint"] = bool(may_paint and referees)
     return out
 
 
@@ -379,7 +480,7 @@ def _block_event(day, block, index, per_url="") -> dict:
         "held": [-1],
         "table": -1,
         "tables": [],
-        "place": ", ".join(block["names"][:12]),
+        "where": ", ".join(block["names"][:12]),
         "teamCount": 0,
         "conflicts": 0,
         "edit": False,

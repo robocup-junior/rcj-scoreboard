@@ -3,7 +3,7 @@
 import pytest
 from django.urls import reverse
 
-from core.models import StaffGrant, Team, TeamContact
+from core.models import Team, TeamContact
 from core.tests.factories import (
     LeagueFactory,
     StageEntryFactory,
@@ -13,7 +13,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from soccer.tests.factories import MatchFactory
-from tests.helpers import assert_access
+from tests.helpers import assert_access, give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -47,7 +47,7 @@ def test_list_access_private(client_for, league, team):
 @pytest.mark.parametrize(
     "role, sees_members, sees_host_chrome",
     # Not a public page (core.mixins.PUBLIC_PAGES): a linked referee is the low role.
-    [("referee", False, False), ("scorer", False, False), ("host", True, True)],
+    [("referee", False, False), ("host", True, True)],
 )
 def test_list_gates_member_fields_and_host_chrome(
     client_for, public_tournament, league, team, role, sees_members, sees_host_chrome
@@ -106,7 +106,7 @@ def test_list_all_empty_state_links_hosts_to_the_next_step(client_for, tournamen
     body = client_for("host").get(url).content.decode()
     assert all(f'href="{target}"' in body for target in targets)
     assert (f'href="{create_league}"' in body) is not bool(abbrevs)
-    scorer_body = client_for("scorer").get(url).content.decode()
+    scorer_body = client_for("referee").get(url).content.decode()
     assert not any(f'href="{target}"' in scorer_body for target in targets)
 
 
@@ -121,7 +121,7 @@ def test_list_all_gates_members_and_chrome_per_league(client, public_tournament,
     rescue = LeagueFactory(tournament=public_tournament, abbrev="RS", league_type="rescue")
     TeamFactory(league=rescue, name="Rescuers", mentor_name="Rescue Mentor")
     committee = UserFactory()
-    StaffGrant.objects.create(user=committee, tournament=public_tournament, role="soccer.committee")
+    give_permission(committee, public_tournament, "soccer.committee")
     client.force_login(committee)
     url = reverse("tournament:team_list_all", kwargs={"slug": public_tournament.slug})
     body = client.get(url).content.decode()
@@ -142,14 +142,14 @@ def test_list_all_host_gets_league_chrome_and_hint(client_for, public_tournament
     # (see the empty-state test).
     hint = f'href="{_url("team_create", league)}"'
     assert hint in client_for("host").get(url).content.decode()
-    assert hint not in client_for("scorer").get(url).content.decode()
+    assert hint not in client_for("referee").get(url).content.decode()
 
 
 @pytest.mark.parametrize("name", ["team_create", "team_edit", "team_delete"])
 def test_mutations_are_host_only(client_for, public_tournament, league, team, name):
     kwargs = {} if name == "team_create" else {"pk": team.pk}
     assert_access(
-        client_for, _url(name, league, **kwargs), anon="login", viewer=403, scorer=403, host=200
+        client_for, _url(name, league, **kwargs), anon="login", viewer=403, referee=403, host=200
     )
 
 
@@ -279,15 +279,15 @@ SCHEDULE_BUTTON = b">Public team schedule</a>"
 
 
 def _links_volunteer(client, tournament):
-    from core.tests.factories import VolunteerFactory
+    from core.tests.factories import PersonFactory
 
     user = UserFactory()
-    VolunteerFactory(tournament=tournament, user=user)
+    PersonFactory(tournament=tournament, user=user)
     client.force_login(user)
     return client
 
 
-@pytest.mark.parametrize("role", ["referee", "soccer.scorekeeper", "host", "linked_volunteer"])
+@pytest.mark.parametrize("role", ["referee", "soccer.committee", "host", "linked_volunteer"])
 @pytest.mark.parametrize("name", ["team_list", "team_list_all"])
 def test_lists_link_every_team_row_to_its_schedule_for_staff(
     client, client_for, public_tournament, league, team, role, name
@@ -348,3 +348,18 @@ def test_another_sports_committee_is_the_public_on_a_league_team_list(client_for
 
     assert team_list(soccer) == 404
     assert team_list(rescue) == 200
+
+
+def test_a_volunteer_keeps_their_league_team_list_after_a_permission_role_elsewhere(
+    client, tournament
+):
+    from core.tests.factories import PersonFactory, RoleAssignmentFactory, RoleFactory
+
+    soccer = LeagueFactory(tournament=tournament, abbrev="SO", league_type="soccer")
+    person = PersonFactory(tournament=tournament, status="approved", staff_roles=["rescue.judge"])
+    runner = RoleFactory(tournament=tournament, league=soccer, name="Runner")
+    RoleAssignmentFactory(person=person, role=runner)
+    client.force_login(person.user)
+
+    kwargs = {"slug": tournament.slug, "abbrev": soccer.abbrev}
+    assert client.get(reverse("tournament:team_list", kwargs=kwargs)).status_code == 200

@@ -161,7 +161,7 @@ def test_stale_feeder_skips_propagation(match, actor, caplog):
 
 def test_confirm_page_access(client_for, public_tournament, match):
     assert_access(
-        client_for, _url("match_reopen_confirm", match), host=200, scorer=403, anon="login"
+        client_for, _url("match_reopen_confirm", match), host=200, referee=403, anon="login"
     )
 
 
@@ -191,7 +191,7 @@ def test_scheduled_match_redirects_to_dashboard(host_client, stage, method):
 def test_post_access(client_for, public_tournament, match):
     url = _url("match_reopen", match)
     assert_access(
-        client_for, url, method="post", data={"version": match.version}, scorer=403, anon="login"
+        client_for, url, method="post", data={"version": match.version}, referee=403, anon="login"
     )
     match.refresh_from_db()
     assert match.status == Match.Status.COMPLETED
@@ -230,7 +230,7 @@ def test_propagation_failure_does_not_fail_reopen(host_client, match, monkeypatc
     "role,status,visible",
     [
         ("host", Match.Status.COMPLETED, True),
-        ("scorer", Match.Status.COMPLETED, False),
+        ("scorer", Match.Status.COMPLETED, True),
         ("host", Match.Status.CANCELLED, False),
     ],
 )

@@ -491,6 +491,20 @@ a.side-group-link:hover { background: var(--surface-2); color: var(--ink); text-
 .side-toggle-spacer { flex: 0 0 20px; }
 .side-league-head { display: flex; align-items: center; padding-left: 12px; }
 .side-league-head .side-item.nested { flex: 1; min-width: 0; padding-left: 6px; }
+/* People and Messages (templates/_sidebar.html) fold the same way; the toggle replaces the item's left padding. */
+.side-fold-head { display: flex; align-items: center; padding-left: 4px; }
+.side-fold-head .side-item { flex: 1; min-width: 0; padding-left: 4px; }
+.side-fold-badge { display: none; }
+.side-toggle[aria-expanded="false"] + .side-item .side-fold-badge { display: inline-block; }
+/* A foldable group's items sit indented behind a guide line under the group's icon, so they
+   visibly belong to it: People and Messages, and each sport's tools and leagues. */
+.side-fold-body { margin-left: 36px; border-left: 1px solid var(--line); }
+.side-fold-body .side-item.nested { padding-left: 14px; }
+.side-group-body > .side-tools,
+.side-group-body > .side-league { margin-left: 20px; border-left: 1px solid var(--line); }
+.side-group-body > .side-tools { padding-left: 14px; }
+.side-group-body > .side-league > .side-league-head { padding-left: 4px; }
+.side-group-body > .side-league .side-item.nested-2 { padding-left: 40px; }
 
 /* Page head */
 .main-head {
@@ -554,13 +568,14 @@ a.side-group-link:hover { background: var(--surface-2); color: var(--ink); text-
 .role-picker-menu { min-width: 12rem; max-height: 18rem; overflow-y: auto; }
 .role-picker-menu .form-check { margin: 0; padding-left: 2.25rem; cursor: pointer; }
 
-/* Volunteer assignment grid: scrolls both ways inside its own box so the header row and
-   the name column can stay pinned while a host works through a long list. */
+/* Volunteer assignment grid: as wide as its box, which scrolls (both ways) only when the grid
+   still does not fit, with the header row and the name column pinned while a host works
+   through a long list. */
 .volunteer-grid-wrap { max-height: 75vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
 /* Outranks `main .table`, whose overflow clip would turn the sticky cells off; the
    wrapper already draws the border and rounding. */
 .table-wrap > .table.volunteer-grid {
-  width: auto;
+  width: 100%;
   border-collapse: separate;
   border-spacing: 0;
   overflow: visible;
@@ -581,15 +596,13 @@ a.side-group-link:hover { background: var(--surface-2); color: var(--ink); text-
   border-right: 1px solid var(--line-2);
 }
 .volunteer-grid thead .grid-name { z-index: 3; vertical-align: bottom; }
-/* Role names read bottom-up so a column is only as wide as its checkbox. */
-.volunteer-grid .grid-col { vertical-align: bottom; text-align: center; padding: 6px 4px; }
+/* Role names wrap at their spaces, whole and level, so no name is ever cut off. */
+.volunteer-grid .grid-col { vertical-align: bottom; text-align: center; padding: 6px 4px; min-width: 4rem; }
 .volunteer-grid .grid-col > span {
-  writing-mode: vertical-rl;
-  transform: rotate(180deg);
-  white-space: nowrap;
-  max-height: 10rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  display: block;
+  white-space: normal;
+  overflow-wrap: break-word;
+  line-height: 1.3;
   font-size: 12px;
   font-weight: 500;
 }
@@ -636,9 +649,6 @@ a.side-group-link:hover { background: var(--surface-2); color: var(--ink); text-
 @media (prefers-reduced-motion: reduce) {
   .toast-stack .toast-item { transition: none; }
 }
-
-/* Users & roles advanced view: a row dims while its autosave is in flight. */
-.staff-people tr.row-saving > * { opacity: .6; }
 
 /* Pills and identifier badges */
 .pill {
@@ -959,6 +969,13 @@ main .table:not(.table-borderless) {
 textarea.form-control { line-height: 1.5; }
 .invalid-feedback { color: var(--danger); font-size: 11.5px; }
 .form-control.is-invalid { border-color: var(--danger); }
+/* A button next to an input is the input's height: any inline row holding an
+   input (directly or in its label wrapper) sizes its buttons to the input box
+   (13.5px * 1.5 line + 14px padding + 2px border). The filter bar sizes its own. */
+:is(form, div):not(.fbar-row):has(> .form-control, > .form-select, > * > .form-control, > * > .form-select) > .btn {
+  min-height: calc(13.5px * 1.5 + 16px);
+  align-self: flex-end;
+}
 
 /* Breadcrumbs */
 .breadcrumb {
@@ -1005,7 +1022,7 @@ textarea.form-control { line-height: 1.5; }
 .panel-body.padless { padding: 0; }
 /* .panel/.meta-row carry their own gutter for pages outside .page; inside it,
  * .page's padding already provides one, so drop the doubled inset. */
-.page > .panel { margin-left: 0; margin-right: 0; }
+.page > .panel, .page > form > .panel { margin-left: 0; margin-right: 0; }
 .page > .meta-row { padding-left: 0; padding-right: 0; }
 /* A meta-row directly inside a panel lines up with .panel-body's 16px. */
 .panel > .meta-row { padding-left: 16px; padding-right: 16px; }
@@ -1048,9 +1065,18 @@ textarea.form-control { line-height: 1.5; }
 /* Referee join link: QR code beside the copyable URL */
 .join-link { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
 .join-qr-svg { display: block; width: 168px; height: 168px; border: 1px solid var(--line); border-radius: 6px; }
+.join-link-large .join-qr-svg { width: 280px; height: 280px; }
+.join-qr-mini { display: inline-block; }
+.join-qr-mini .join-qr-svg { width: 48px; height: 48px; border-radius: 3px; }
 .join-link-body { flex: 1 1 260px; min-width: 0; }
-.join-url-row { display: flex; gap: 8px; align-items: center; }
+.join-url-row { display: flex; gap: 8px; }
 .join-url-row .form-control { flex: 1; min-width: 0; }
+/* A small "i" in a card head that opens its explanation. */
+.info-tip { position: relative; }
+.info-tip > summary { list-style: none; cursor: pointer; width: 20px; height: 20px; border: 1px solid var(--line); border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font: italic 600 12px/1 Georgia, serif; color: var(--muted, #666); }
+.info-tip > summary::-webkit-details-marker { display: none; }
+.info-tip[open] > summary { background: var(--line); }
+.info-tip-body { position: absolute; right: 0; top: 26px; z-index: 20; width: min(360px, 80vw); padding: 10px 12px; background: #fff; border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.08); font-size: 12px; line-height: 1.45; text-align: left; }
 
 /* Key-value grid */
 dl.kv { display: grid; grid-template-columns: 160px 1fr; gap: 0; margin: 0; font-size: 13px; }
@@ -2559,16 +2585,6 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .team-reach-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; }
 .team-reach-list li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
 
-/* Fields page: the league chips of the "Add fields" form (static/js/field_rows.js). */
-.field-chips { display: flex; flex-wrap: wrap; gap: .4rem; }
-.field-chip {
-  display: inline-flex; align-items: center; gap: .3rem; padding: .1rem .7rem;
-  border: 1px solid var(--line-2, #bbb); border-radius: 99px; font-size: .85rem; cursor: pointer;
-}
-.field-chip.is-suggested { border: 1px dashed #198754; color: #198754; }
-.field-chip.is-ticked { border-style: solid; border-color: currentColor; font-weight: 600; }
-.field-will { font-size: .9rem; min-height: 1.3em; }
-
 /* The pick list (core.web.widgets.PickList, static/js/picklist.js): search, sticky headings, count. */
 .pl-tools { margin-bottom: 0.4rem; }
 .pl-search { max-width: 22rem; }
@@ -2609,6 +2625,10 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .pl-pop-panel[hidden] { display: none; }
 .pl-pop-panel .pl-search { max-width: none; }
 .pl-pop-foot { margin-top: 0.25rem; text-align: right; font-size: 0.85rem; }
+/* In a table cell: open to the left, and out of the table's scroll box while open. */
+td .pl-pop[data-pl-pop-ready] .pl-pop-panel { left: auto; right: 0; text-align: left; }
+.table-wrap:has(.pl-pop-panel:not([hidden])),
+main .table:has(.pl-pop-panel:not([hidden])) { overflow: visible; }
 
 /* The audience tree (core.forms.audience.AudienceTree, static/js/audience_tree.js). */
 .audience-tree .aud-contacts { margin-left: 0.75rem; font-weight: 400; font-size: 0.8rem; white-space: nowrap; display: inline-flex; gap: 0.5rem; align-items: center; }
@@ -2766,8 +2786,11 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .fbar-row label, .fbar-row .fbar-label { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--mute); margin: 0 0 2px; display: block; }
 .fbar-row .form-select, .fbar-row .form-control { font-size: 13px; padding: 4px 8px; min-width: 150px; }
 .fbar-row .pl-pop-btn { font-size: 13px; line-height: 1.5; padding: 4px 8px; }  /* the League picker is as tall as the other controls */
+.fbar-row .btn:not(.pl-pop-btn) { font-size: 13px; line-height: 1.5; padding: 4px 10px; }  /* a button next to an input is the input's height */
 .fbar-row .set { border-color: var(--accent); background-color: var(--accent-soft); font-weight: 600; }
 .fbar-count { margin-left: auto; font-size: 12px; color: var(--mute); align-self: center; }
+.fbar-actions { display: flex; gap: 6px; align-self: end; }  /* the page's own buttons (Table/Grid, Add person …), after the count, level with the inputs */
+.fbar-actions .btn-group { margin-right: 6px; }  /* the Table/Grid switch apart from the buttons that act */
 .fbar-row .fbar-end { order: 1; font-size: 13px; padding: 4px 8px; }  /* after the count: the row's right end (the schedule's Print) */
 .fbar-cats { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border: 0; margin: 0; padding: 0; min-width: 0; }
 .fbar-cats legend { float: none; width: auto; margin: 0 4px 0 0; padding: 0; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--mute); }
@@ -2882,6 +2905,47 @@ fieldset:disabled .score-reset { display: none; }
 .sort-button { all: unset; cursor: pointer; font: inherit; color: inherit; }
 .sort-button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .sort-arrow { display: inline-block; min-width: 1em; margin-left: .25em; font-size: .75em; }
+
+/* The ranked picker (core.web.widgets.RankedPicker, static/js/ranked_picker.js): picked | available. */
+.ranker { display: grid; gap: 1rem; grid-template-columns: 1fr 1fr; }
+@media (max-width: 767.98px) { .ranker { grid-template-columns: 1fr; } }
+.ranker-nojs { grid-column: 1 / -1; margin: 0; }
+.ranker-title { font-size: .9rem; font-weight: 600; margin: 0 0 .35rem; }
+.ranker-list { list-style: none; padding: 0; margin: 0; }
+.ranker-item { display: flex; align-items: center; gap: .5rem; padding: .35rem .5rem; margin-bottom: .35rem; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.ranker-label { flex: 1 1 auto; margin: 0; min-width: 0; }
+.ranker-input { width: 4.5rem; flex: none; }
+.ranker-rank, .ranker-buttons, .ranker-empty { display: none; }
+.ranker.is-enhanced .ranker-nojs, .ranker.is-enhanced .ranker-input { display: none; }
+.ranker.is-enhanced .ranker-buttons { display: inline-flex; gap: .25rem; flex: none; }
+.ranker.is-enhanced .ranker-buttons .btn { min-width: 2.25rem; min-height: 2.25rem; }
+.ranker.is-enhanced [data-ranker-picked] [data-ranker="add"],
+.ranker.is-enhanced [data-ranker-available] [data-ranker="up"],
+.ranker.is-enhanced [data-ranker-available] [data-ranker="down"],
+.ranker.is-enhanced [data-ranker-available] [data-ranker="remove"] { display: none; }
+.ranker.is-enhanced [data-ranker-picked] .ranker-rank { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 1.6rem; height: 1.6rem; border-radius: 99px; background: var(--accent); color: #fff; font-size: .8rem; font-weight: 600; }
+.ranker.is-enhanced [data-ranker-picked] { min-height: 3rem; padding: .35rem; border: 2px dashed var(--line-2); border-radius: 8px; }
+.ranker.is-enhanced:not(.has-picks) .ranker-empty { display: block; margin: .35rem 0 0; }
+
+/* How many of each document a Document reviewer can review (people/_review_counts.html). */
+.review-counts-list { list-style: none; padding: 0; margin: 0; max-width: 32rem; }
+.review-count { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; padding: .3rem 0; border-bottom: 1px solid var(--line); }
+.review-count[hidden] { display: none; }
+.review-count label { flex: 1 1 auto; margin: 0; min-width: 0; }
+.review-count input { width: 5.5rem; flex: none; }
+.review-count .invalid-feedback { flex-basis: 100%; }
+.review-counts.is-enhanced .review-counts-nojs { display: none; }
+/* Calendar item categories (team_events/categories.html): a table on wide screens, one stacked card per category below 900px. */
+@media (max-width: 899.98px) {
+  .cat-table, .cat-table tbody, .cat-table tr, .cat-table td { display: block; width: 100%; }
+  .cat-table thead { display: none; }
+  .cat-table tr { border: 1px solid var(--line); border-radius: 8px; padding: .5rem .75rem; margin-bottom: .75rem; }
+  .cat-table td { border: 0; padding: .25rem 0; text-align: left !important; }
+  .cat-table td:empty { display: none; }
+  .cat-table td[data-label]::before { content: attr(data-label); display: block; font-size: .75rem; font-weight: 600; color: var(--ink-2); }
+  .cat-table td.cat-label { display: flex; align-items: center; gap: .5rem; font-weight: 600; }
+  .cat-table td.cat-del { text-align: right !important; }
+}
 
 /* Tournament page for visitors and people below the committee: hero, tasks, team finder,
    league cards and the calendar items (templates/tournament/dashboard.html). */

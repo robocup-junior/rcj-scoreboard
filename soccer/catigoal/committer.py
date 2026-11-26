@@ -27,11 +27,12 @@ from core.models import (
     Tournament,
     TournamentMembership,
 )
+from core.people import service as people
 from core.regions import region_for_country
 from core.team_events.service import write_imported_event
 from core.visibility import Visibility
 from soccer.match_numbers import assign_numbers
-from soccer.models import Match, MatchReferee, Referee, SoccerStageConfig
+from soccer.models import Match, MatchReferee, SoccerStageConfig
 from soccer.published import snapshot_of
 
 from .dto import parse_duration
@@ -337,8 +338,22 @@ def commit_plan(plan, params, *, actor):
         )
     field_by_name = {}
     for pv in plan.fields:
+        clash = (
+            Field.objects.filter(tournament=tournament, name=pv.name)
+            .exclude(group=Field.Group.SOCCER)
+            .first()
+        )
+        if clash is not None:
+            raise ImportConflict(
+                f"The field {pv.name!r} has the name of a location in "
+                f"{clash.get_group_display()}; rename that location on {clash.rename_page} "
+                "and import again."
+            )
         field_by_name[pv.name], _ = Field.objects.get_or_create(
-            tournament=tournament, name=pv.name, defaults=dict(short_name=pv.short_name)
+            tournament=tournament,
+            name=pv.name,
+            group=Field.Group.SOCCER,
+            defaults=dict(short_name=pv.short_name),
         )
     for pe in plan.stage_entries:
         StageEntry.objects.get_or_create(
@@ -346,11 +361,12 @@ def commit_plan(plan, params, *, actor):
             team=team_by_cid[pe.catigoal_team_id],
             defaults={"group": pe.group},
         )
-    referee_by_name = {}
-    for pr in plan.referees:
-        referee_by_name[(pr.first_name, pr.last_name)], _ = Referee.objects.get_or_create(
-            tournament=tournament, first_name=pr.first_name, last_name=pr.last_name
+    referee_by_name = {
+        (pr.first_name, pr.last_name): people.referee_by_name(
+            tournament, pr.first_name, pr.last_name
         )
+        for pr in plan.referees
+    }
 
     usable_field_pks = {}  # league pk -> pks of its Field.usable_by fields
     new_objs = []

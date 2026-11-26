@@ -46,6 +46,7 @@ from core.notifications import reminders
 from core.notifications.audience import audience, enable_counts, follows_on, has_extra_role
 from core.notifications.forms import NotificationSettingsForm
 from core.notifications.preview import Preview, preview
+from core.people.models import Person
 from core.ratelimit import client_ip
 from core.roles import Cap
 from core.teams.contacts import linked_teams
@@ -225,7 +226,9 @@ class MyNotificationsView(TournamentLockedPostMixin, LoginRequiredVisibleMixin, 
     def has_required_role(self, user, tournament) -> bool:
         return (
             linked_teams(user).filter(league__tournament=tournament).exists()
-            or tournament.referees.filter(user=user, active=True).exists()
+            or tournament.referees.filter(
+                person__user=user, person__status=Person.Status.APPROVED, active=True
+            ).exists()
             or has_extra_role(user, tournament)
         )
 
@@ -347,8 +350,11 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
         teams = self.mail_teams().filter(contacts__email__iexact=email).distinct()
         referees = (
             self.tournament.referees.filter(active=True).filter(
-                Q(user__email__iexact=email)
-                | ((Q(user__isnull=True) | Q(user__email="")) & Q(login_email__iexact=email))
+                Q(person__user__email__iexact=email)
+                | (
+                    (Q(person__user__isnull=True) | Q(person__user__email=""))
+                    & Q(person__email__iexact=email)
+                )
             )
             if self.sees_referees()
             else []

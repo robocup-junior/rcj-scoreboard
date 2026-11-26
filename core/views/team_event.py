@@ -29,7 +29,7 @@ from core.forms.team_event import AddEventsForm, EditEventForm
 from core.mixins import CapabilityRequiredMixin, archived_response, role_denied_message
 from core.roles import Cap
 from core.team_events import categories as cats
-from core.team_events.models import TeamEvent
+from core.team_events.models import SEAT_ROWS, TeamEvent
 from core.team_events.service import (
     TeamEventError,
     TeamEventNeedsConfirmation,
@@ -75,7 +75,7 @@ class _EventAccessMixin(CapabilityRequiredMixin):
 
     def event_queryset(self):
         return self.tournament.team_events.prefetch_related(
-            "leagues", "teams__league", "staff_referees", "staff_users", "fields"
+            "leagues", "teams__league", "staff_referees", "staff_users", "fields", *SEAT_ROWS
         )
 
 
@@ -106,13 +106,14 @@ class TeamEventListView(_EventAccessMixin, TemplateView):
 
 
 def _category_info(tournament) -> dict:
-    """What the screen says about each category: its label, its default Scheduling and Public, and
-    the values its default audience ticks in the tree (the screen presets them until the user
-    picks)."""
+    """What the screen says about each category: its label and colour, its default Scheduling and
+    Public, and the values its default audience ticks in the tree (the screen presets them until
+    the user picks)."""
     labels = {"": "Normal", "try": "Try to avoid", "avoid": "Avoid", "info": "Info only"}
     return {
         c.key: {
             "label": c.label,
+            "colour": c.colour,
             "scheduling": c.default_scheduling,
             "schedulingLabel": labels.get(c.default_scheduling, "Normal"),
             "public": c.default_public,
@@ -123,16 +124,17 @@ def _category_info(tournament) -> dict:
 
 
 class _ScreenMixin:
-    """The Add events screen and its edit mode: one template, the one calendar component under the
-    form, the same write path."""
+    """The calendar item page, adding (several items at once) and editing (one): one template of
+    cards, the small calendar beside them (``calendar/_mini.html``) with the items drawn as the
+    proposed layer, the same write path."""
 
     template_name = "team_events/add_events.html"
     edit = False
 
     def screen_context(
-        self, form, *, warnings=(), errors=(), foreign=(), leagues_ok=False, **extra
+        self, form, *, warnings=(), errors=(), foreign=(), leagues_ok=False, mini=None, **extra
     ):
-        from core.calendar.component import Slice, app_page_context
+        from core.calendar.component import mini_context
 
         return self.get_context_data(
             form=form,
@@ -143,26 +145,19 @@ class _ScreenMixin:
             leagues_confirmed=leagues_ok,
             cancel_url=safe_next_url(self.request) or self.url("tournament:calendar"),
             next_url=safe_next_url(self.request) or "",
-            no_draw=True,
             plan_url=self.url("tournament:event_plan"),
             probe_url=self.url("tournament:event_probe"),
             edit=self.edit,
             category_info=_category_info(self.tournament),
             **extra,
-            **app_page_context(
-                self.tournament,
-                self.staff,
-                self.request.GET,
-                self.request.get_full_path(),
-                slice=Slice(toggle=True),
-            ),
+            **mini_context(self.tournament, self.staff, **(mini or {})),
         )
 
 
 class TeamEventCreateView(_ScreenMixin, _EventAccessMixin, TemplateView):
-    """The Add events screen (P-C16, EVT-3): the form on top, the one calendar under it with the
-    events it will create drawn as proposed items. A drag on a table, the Add event button, a
-    series and the Breaks step all arrive here (prefilled) and write through
+    """The Add calendar items page (P-C16, EVT-3): the cards, and the small calendar beside them
+    with the items it will create drawn as proposed items. A drag on a table, the Add event
+    button, a series and the Breaks step all arrive here (prefilled) and write through
     ``save_team_events``; everything is created as drafts."""
 
     template_name = "team_events/add_events.html"
@@ -220,6 +215,26 @@ class TeamEventCreateView(_ScreenMixin, _EventAccessMixin, TemplateView):
             out["start"] = get["start"]
         return out
 
+    def mini(self) -> dict:
+        """Where the small calendar opens before anything is placed: on the dragged day, time and
+        location (else on the tournament's first day)."""
+        pre, initial = self.prefill(), self.initial()
+        try:
+            day = datetime.date.fromisoformat(pre.get("day", "")).isoformat()
+        except ValueError:
+            return {}
+        try:
+            begin = datetime.time.fromisoformat(pre.get("start", ""))
+        except ValueError:
+            return {"day": day}
+        start = begin.hour * 60 + begin.minute
+        return {
+            "day": day,
+            "start": start,
+            "end": start + initial.get("length", 60),
+            "held": [int(t) for t in initial.get("tables", [])],
+        }
+
     def render(self, form, *, status=200, warnings=(), errors=(), foreign=(), leagues_ok=False):
         ctx = self.screen_context(
             form,
@@ -227,6 +242,7 @@ class TeamEventCreateView(_ScreenMixin, _EventAccessMixin, TemplateView):
             errors=errors,
             foreign=foreign,
             leagues_ok=leagues_ok,
+            mini=self.mini(),
             prefill=self.prefill(),
         )
         response = self.render_to_response(ctx)
@@ -337,10 +353,10 @@ class _EventObjectMixin:
 
 
 class TeamEventUpdateView(_EventObjectMixin, _ScreenMixin, _EventAccessMixin, TemplateView):
-    """The event form is the Add events screen in edit mode (P-C16', AUD-4, AUD-5 b): the same
-    template and the same write path with one item in the proposed layer, which is the event at
-    its time, draggable and resizable. The status line says what people see and offers "Publish
-    the change" and "Discard the change"."""
+    """The calendar item page in edit mode (P-C16', AUD-4, AUD-5 b): the same template and the
+    same write path with one item, the event at its time, drawn in the small calendar where it is
+    dragged and resized (its Day and From-to follow). The title's badge says what people see; the
+    status line offers "Publish the change" and "Discard the change"."""
 
     edit = True
     required_caps = Cap.SCHEDULE_EDIT
@@ -369,14 +385,12 @@ class TeamEventUpdateView(_EventObjectMixin, _ScreenMixin, _EventAccessMixin, Te
             "start": start.strftime("%Y-%m-%dT%H:%M"),
             "end": end.strftime("%Y-%m-%dT%H:%M"),
             "tables": [f.pk for f in event.held_fields],
-            "place": event.place,
             "team": None,
             "name": event.name,
         }
         return {
             "name": event.name,
             "categories": list(event.categories or [event.kind]),
-            "place": event.place,
             "tables": list(event.fields.all()),
             "audience": audience_module.effective(event),
             "scheduling": event.scheduling,
@@ -403,6 +417,7 @@ class TeamEventUpdateView(_EventObjectMixin, _ScreenMixin, _EventAccessMixin, Te
             "rows": reminders.rows(eff.befores),
             "at": [reminders_describe.local_iso(m, tz) for m in eff.fixed_times],
             "befores": eff.befores,
+            "own": eff.rule is not None and eff.level == "item",
         }
 
     def item_box(self) -> dict:
@@ -457,14 +472,29 @@ class TeamEventUpdateView(_EventObjectMixin, _ScreenMixin, _EventAccessMixin, Te
             status_line=self.status_line(),
             item_box=self.item_box(),
             reminder_now=now["text"],
+            reminder_own=now.get("own", False),
             reminder_rows=rows,
             reminder_at=at,
             reminder_units=[name for name, _ in reminders.UNITS],
-            hide_event=self.event.pk,
+            mini=self.mini(),
         )
         response = self.render_to_response(ctx)
         response.status_code = status
         return response
+
+    def mini(self) -> dict:
+        """The small calendar opens around the event as it is saved; the event's own card is
+        hidden there (the page draws it as the item being edited)."""
+        tz = zoneinfo.ZoneInfo(self.tournament.timezone)
+        start, end = self.event.starts_at.astimezone(tz), self.event.ends_at.astimezone(tz)
+        minutes = start.hour * 60 + start.minute
+        return {
+            "day": start.date().isoformat(),
+            "start": minutes,
+            "end": minutes + max(5, int((end - start).total_seconds() // 60)),
+            "held": [f.pk for f in self.event.held_fields],
+            "hide": f"event:{self.event.pk}",
+        }
 
     def get(self, request, *args, **kwargs):
         return self.render(self.get_form())
@@ -899,6 +929,14 @@ class TeamEventPublishView(_EventAccessMixin, View):
 # --- Event categories (P-C2, AUD-2 a) ---------------------------------------------------
 
 
+def _posted_needs(post, label_name, count_name):
+    """The ``(label, count)`` rows of one category's People needed cell; ``None`` when the
+    cell was not on the page (a built-in category without one keeps its needs)."""
+    if label_name not in post:
+        return None
+    return list(zip(post.getlist(label_name), post.getlist(count_name), strict=False))
+
+
 def _reminder_text(rule) -> str:
     from core.notifications import reminders
 
@@ -941,7 +979,8 @@ class EventCategoriesView(_EventAccessMixin, TemplateView):
                 "has_rule": c.key in rules,
                 "deletable": not c.built_in and c.pk is not None,
             }
-            for c in cats.categories_of(self.tournament)
+            # Built-in categories first, then the tournament's own (the add row sits above both).
+            for c in sorted(cats.categories_of(self.tournament), key=lambda c: not c.built_in)
         ]
 
     def get_context_data(self, **kwargs):
@@ -975,6 +1014,7 @@ class EventCategoriesView(_EventAccessMixin, TemplateView):
                         who=post.getlist(f"who_{row.pk}"),
                         scheduling=post.get(f"scheduling_{row.pk}", ""),
                         public=post.get(f"public_{row.pk}") == "1",
+                        needs=_posted_needs(post, f"need_label_{row.pk}", f"need_count_{row.pk}"),
                     )
                 if post.get("new_label", "").strip():
                     cats.add_category(
@@ -984,10 +1024,22 @@ class EventCategoriesView(_EventAccessMixin, TemplateView):
                         who=post.getlist("new_who"),
                         scheduling=post.get("new_scheduling", ""),
                         public=post.get("new_public") == "1",
+                        needs=_posted_needs(post, "new_need_label", "new_need_count") or (),
                     )
         except cats.CategoryError as exc:
+            rows = self.rows()
+            for row in rows:  # the People needed cells as typed, not as stored
+                typed = _posted_needs(
+                    post, f"need_label_{row['c'].pk}", f"need_count_{row['c'].pk}"
+                )
+                if typed is not None:
+                    row["c"].needs = [
+                        {"label": label, "count": count}
+                        for label, count in typed
+                        if label.strip() or count.strip()
+                    ]
             return self.render_to_response(
-                self.get_context_data(error=str(exc), new=post), status=400
+                self.get_context_data(error=str(exc), new=post, rows=rows), status=400
             )
         messages.success(request, "Saved the calendar item categories.")
         return redirect(self.url("tournament:event_categories"))

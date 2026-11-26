@@ -15,6 +15,7 @@ from django.db.models import F, Q
 
 from core.activity.audit import audit_context, created_changes, log_bulk, updated_changes
 from core.archive import TournamentArchived, lock_tournament
+from core.people.models import Person
 from soccer import warnings as registry
 from soccer.conflicts import conflict_map
 from soccer.models import (
@@ -99,7 +100,7 @@ class UnassignNeedsConfirmation(AssignmentError):
         self.referee, self.matches, self.affiliation = referee, matches, affiliation
         codes = ", ".join(match.code for match in matches)
         super().__init__(
-            f"{referee.first_name} {referee.last_name} is assigned to {codes} with a "
+            f"{referee.person.full_name} is assigned to {codes} with a "
             f"{'conflicting' if affiliation else 'selected'} team. "
             "Confirm to unassign them from those matches."
         )
@@ -186,7 +187,10 @@ def ensure_user_assigned(match, user, *, actor=None):
     if user is None or not user.is_authenticated:
         return None
     referee = Referee.objects.filter(
-        user=user, tournament_id=match.stage.league.tournament_id, active=True
+        person__user=user,
+        person__status=Person.Status.APPROVED,
+        tournament_id=match.stage.league.tournament_id,
+        active=True,
     ).first()
     if referee is None or MatchReferee.objects.filter(match=match, referee=referee).exists():
         return None
@@ -203,9 +207,11 @@ def ensure_user_assigned(match, user, *, actor=None):
 def assignable_referees(match):
     """Active referees in the match's tournament not already assigned, in seniority order."""
     assigned_ids = MatchReferee.objects.filter(match=match).values_list("referee_id", flat=True)
-    return Referee.objects.filter(
-        tournament_id=match.stage.league.tournament_id, active=True
-    ).exclude(pk__in=assigned_ids)
+    return (
+        Referee.objects.filter(tournament_id=match.stage.league.tournament_id, active=True)
+        .exclude(pk__in=assigned_ids)
+        .select_related("person")
+    )
 
 
 def conflict_label(referee, match) -> str | None:
@@ -360,7 +366,7 @@ def describe_conflicts(new) -> list[dict]:
     """JSON-safe lines for the import preview: who, which match, and the derived reason."""
     return [
         {
-            "referee": f"{row.referee.first_name} {row.referee.last_name}".strip(),
+            "referee": row.referee.person.full_name.strip(),
             "match": match.code,
             "reason": conflict_of_interest_label(match, hit),
         }
@@ -422,7 +428,7 @@ def unassign_conflicted_referees(match, team_ids) -> list[MatchReferee]:
     if not team_ids:
         return []
     assigned = list(
-        MatchReferee.objects.filter(match=match).select_related("referee").order_by("pk")
+        MatchReferee.objects.filter(match=match).select_related("referee__person").order_by("pk")
     )
     found = conflict_map(
         [row.referee_id for row in assigned],
