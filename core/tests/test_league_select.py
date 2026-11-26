@@ -286,7 +286,7 @@ def test_unticking_a_catalog_made_rescue_league_removes_it_with_its_stages(host_
 
     _save(host_client, tournament, ["RL", "SIR"])
     rescue = tournament.leagues.get(abbrev="RL")
-    assert rescue.stages.count() == 2  # provisioned, still empty
+    assert rescue.stages.count() == 1  # provisioned, still empty
     row = _rows(host_client.get(_url(tournament)))["RL"]
     assert row.checked and not row.disabled
     response = _save(host_client, tournament, ["SIR"])
@@ -449,10 +449,7 @@ def test_ticking_a_rescue_variant_creates_a_working_rescue_league(
     assert (league.abbrev, league.league_type) == (abbrev, "rescue")
     assert league.catalog_key.startswith("rescue_")
     assert league.rescue_config.subleague == subleague
-    assert sorted(league.stages.values_list("name", flat=True)) == [
-        "Main competition",
-        "Technical Challenge",
-    ]
+    assert sorted(league.stages.values_list("name", flat=True)) == ["Main competition"]
     page = host_client.get(
         reverse("tournament:league_detail", kwargs={"slug": tournament.slug, "abbrev": abbrev})
     )

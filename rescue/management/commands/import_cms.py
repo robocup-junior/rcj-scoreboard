@@ -17,7 +17,7 @@ This command is read-only against Mongo (never writes back). It writes
 ``core.Tournament`` (provenance stamp only), ``core.League`` (new leagues
 only, provisioned through ``rescue.league_provisioning.provision_rescue_league``
 exactly like a hand-created league, so they get ``rescue.RescueLeagueConfig``
-plus the Main competition and Technical Challenge stages), ``core.Team``,
+plus the Main competition stage), ``core.Team``,
 ``rescue.RescueRound``, ``core.Field`` (rescue fields), ``rescue.RescueMap``,
 ``rescue.RescueRun`` and ``rescue.RescueRankingConfig``. An existing
 same-name league is reused only if it is already a Rescue league of the
@@ -121,7 +121,7 @@ _CMS_COUNT_MODES = {
 # "never silently drop a collection" requirement.
 _SKIPPED_COLLECTIONS = {
     "signages": "Signage/sponsor-board config -- no scoreboard-side model.",
-    "technicalchallenges": "Technical Challenge scores -- imported leagues get a Technical Challenge stage, but CMS scores are not imported into rescue.technical_challenge.RescueTechnicalChallengeScore; enter them in scoreboard.",
+    "technicalchallenges": "Technical Challenge scores -- not imported into rescue.technical_challenge.RescueTechnicalChallengeScore; add the league's Technical Challenge stage and enter them in scoreboard.",
     "reviews": "Document review/reviewer assignments -- not imported; set reviewers up in Documents.",
     "surveys": "Survey/questionnaire definitions -- the scoreboard has no surveys; a document covers them.",
     "surveyanswers": "Survey answers -- see 'surveys' above.",
@@ -276,7 +276,7 @@ def _import_leagues(competition_doc, tournament, stats, *, strict):
     league, a Rescue league of another subleague) is a row error -- the
     import never converts or renames a league a host already owns. New
     leagues go through ``provision_rescue_league``, the same path as
-    LeagueCreateView, so they also get the Technical Challenge stage.
+    LeagueCreateView, so they get the same Main competition stage.
 
     Returns ``(leagues_by_code, created_codes)``.
     """

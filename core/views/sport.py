@@ -61,7 +61,7 @@ class SportOverviewView(PublicOrMemberMixin, TemplateView):
         sport = SPORTS_BY_KEY[self.sport]
         ctx["sport"] = sport
         caps = self.staff.caps(sport=self.sport)
-        tools = tool_links(sport, caps, slug=slug)
+        tools = tool_links(sport, caps, slug=slug, leagues=leagues)
         if Cap.REFEREES_MANAGE not in caps:
             # The public and roles below committee: the roster stays in the sidebar of who needs it.
             referees = reverse("tournament:referee_list", kwargs={"slug": slug})

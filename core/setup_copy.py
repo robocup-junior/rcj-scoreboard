@@ -36,7 +36,7 @@ from inspection.models import (
     InspectionPoint,
     LeagueInspection,
 )
-from rescue.league_provisioning import provision_rescue_league
+from rescue.league_provisioning import ADDABLE_STAGES, provision_rescue_league
 from rescue.models import (
     RescueLeagueConfig,
     RescuePublishing,
@@ -211,6 +211,16 @@ def _copy_rescue(source, target, leagues, report) -> None:
     for config in RescueLeagueConfig.objects.filter(league__in=list(leagues)):
         copy = leagues[config.league_id]
         provision_rescue_league(copy, config.subleague)
+        # The stages added from the league page (the Technical Challenge) come along too.
+        for stage in config.league.stages.filter(stage_type__in=[t for t, _ in ADDABLE_STAGES]):
+            copy.stages.get_or_create(
+                name=stage.name,
+                defaults={
+                    "league_app": stage.league_app,
+                    "stage_type": stage.stage_type,
+                    "order": stage.order,
+                },
+            )
         for ranking in RescueRankingConfig.objects.filter(stage__league=config.league):
             twin = copy.stages.filter(name=ranking.stage.name).first()
             if twin is not None and not hasattr(twin, "rescue_ranking_config"):

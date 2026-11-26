@@ -21,7 +21,7 @@ def _page(client, league):
         kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
     )
     html = client.get(url).content.decode()
-    return html.split('<div class="meta-row">')[0]
+    return html.split('<div class="panel" id="stages-panel">')[0]
 
 
 def _standings(stage):

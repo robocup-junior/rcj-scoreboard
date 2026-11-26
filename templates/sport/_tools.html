@@ -1,0 +1,10 @@
+{# The squares of a sport or league overview: core.sports ToolLinks in ``tools``. #}
+<div class="card-link-grid">
+  {% for tool in tools %}
+    <a class="card-link" href="{{ tool.url }}">
+      <div class="card-link-icon">{{ tool.icon }}</div>
+      <div class="card-link-title">{{ tool.label }}</div>
+      <div class="card-link-desc">{{ tool.description }}</div>
+    </a>
+  {% endfor %}
+</div>

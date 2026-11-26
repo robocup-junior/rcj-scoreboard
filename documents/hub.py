@@ -105,6 +105,9 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         leagues = self.leagues()
+        if picked := self.request.GET.getlist("league"):
+            # A league page's Documents square: that league's card alone.
+            leagues = [lg for lg in leagues if str(lg.pk) in picked]
         configs_by_league = {}
         with_type = Document.objects.select_related("type").prefetch_related(
             "review_blocks__questions"

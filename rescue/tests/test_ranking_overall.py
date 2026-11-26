@@ -7,7 +7,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
+from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
 from documents.models import RankingSettings
 from documents.tests.test_scoring import _scored_document
 from rescue.league_provisioning import provision_rescue_league
@@ -27,7 +27,13 @@ def world():
     league = LeagueFactory(tournament=tournament, league_type="rescue", abbrev="RL")
     provision_rescue_league(league, "line")
     main = league.stages.get(name="Main competition")
-    challenge = league.stages.get(name="Technical Challenge")
+    challenge = StageFactory(
+        league=league,
+        name="Technical Challenge",
+        league_app="rescue",
+        stage_type="technical_challenge",
+        order=2,
+    )
     a, b = TeamFactory(league=league, name="A"), TeamFactory(league=league, name="B")
     return tournament, league, main, challenge, a, b
 
