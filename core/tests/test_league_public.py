@@ -8,7 +8,6 @@ from django.utils import timezone
 from core.tests.factories import LeagueFactory, StageFactory
 from rescue.models import RescuePublishedRound
 from rescue.tests.factories import RescueRoundFactory
-from soccer import publishing
 from soccer.tests.factories import MatchFactory, report_match
 
 pytestmark = pytest.mark.django_db
@@ -95,14 +94,10 @@ def test_rescue_league_page_does_not_link_the_soccer_schedule(client, public_tou
     assert reverse("soccer:schedule", kwargs={"slug": public_tournament.slug}) not in html
 
 
-def test_schedule_placeholder_gives_way_to_up_next(client, public_tournament):
+def test_the_schedule_panel_is_the_league_s_calendar(client, public_tournament):
     league = LeagueFactory(tournament=public_tournament, abbrev="SO", league_type="soccer")
-    placeholder = "The schedule for this league will appear here."
-    assert placeholder in _page(client, league)
-    stage = StageFactory(league=league)
-    match = MatchFactory(stage=stage)
-    publishing.set_visibility(public_tournament, [match.pk], publishing.PUBLISH)
-    assert placeholder not in _page(client, league)
+    data_url = reverse("tournament:public_calendar", kwargs={"slug": public_tournament.slug})
+    assert f'"data": "{data_url}?league=SO"' in _page(client, league)
 
 
 def test_committee_keeps_the_workspace(client_for, public_tournament):

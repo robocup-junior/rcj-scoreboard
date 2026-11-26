@@ -330,18 +330,17 @@ def test_query_count_does_not_grow_per_match(client, auckland, stage):
     assert len(many) == len(one)
 
 
-def test_dashboard_links_to_schedule_for_anonymous(client, public_tournament):
+def test_the_dashboard_shows_the_calendar_instead_of_the_schedule_link(client, public_tournament):
     dashboard = reverse("tournament:dashboard", kwargs={"slug": public_tournament.slug})
-    # The full schedule lists soccer matches only: a Rescue-only tournament has no link.
-    LeagueFactory(tournament=public_tournament, abbrev="RL", league_type="rescue")
-    assert f'href="{schedule_url(public_tournament)}"' not in get_html(client, dashboard)
     LeagueFactory(tournament=public_tournament, abbrev="SO", league_type="soccer")
-    assert f'href="{schedule_url(public_tournament)}"' in get_html(client, dashboard)
+    html = get_html(client, dashboard)
+    assert 'id="tournament-calendar"' in html
+    assert f'href="{schedule_url(public_tournament)}"' not in html
 
 
 def test_soccer_tools_link_to_schedule_and_mark_it_active(client_for, public_tournament, stage):
-    # The leagues tree is for the committee and up; the others reach the page from the
-    # dashboard's hero.
+    # The leagues tree is for the committee and up; the others reach the page from a league
+    # page's Up next.
     html = get_html(client_for("soccer.committee"), schedule_url(public_tournament))
     assert re.search(
         rf'class="side-tool active" href="{re.escape(schedule_url(public_tournament))}"', html

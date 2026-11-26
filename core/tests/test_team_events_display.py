@@ -1,4 +1,4 @@
-"""Team events on the team schedule, the public dashboard and a linked referee's page (#435 E2)."""
+"""Team events on the team schedule, the public calendar and a linked referee's page (#435 E2)."""
 
 import datetime
 import zoneinfo
@@ -86,7 +86,7 @@ def test_staff_text_and_linked_staff_never_reach_a_team_or_public_page(
             "tournament:team_schedule",
             kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "team_pk": team.pk},
         ),
-        reverse("tournament:dashboard", kwargs={"slug": tournament.slug}),
+        reverse("tournament:public_calendar", kwargs={"slug": tournament.slug}),
     ]
     for page in pages:
         html = client.get(page).content.decode()
@@ -94,7 +94,7 @@ def test_staff_text_and_linked_staff_never_reach_a_team_or_public_page(
         assert SECRET not in html and "Hidden Referee" not in html
 
 
-def test_dashboard_lists_only_public_scheduled_events_with_a_flat_query_count(
+def test_the_public_calendar_lists_only_public_scheduled_events_with_a_flat_query_count(
     client, tournament, league, team, django_assert_max_num_queries
 ):
     tournament.is_public = True
@@ -102,11 +102,11 @@ def test_dashboard_lists_only_public_scheduled_events_with_a_flat_query_count(
     make(tournament, leagues=[league], name="Ceremony", kind="award")
     make(tournament, teams=[team], name="Teams only", public=False)
     make(tournament, teams=[team], name="Cancelled", status="cancelled")
-    page = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+    page = reverse("tournament:public_calendar", kwargs={"slug": tournament.slug})
     client.get(page)
     with django_assert_max_num_queries(25):
-        html = client.get(page).content.decode()
-    assert "Ceremony" in html and "Teams only" not in html and "Cancelled" not in html
+        data = client.get(page).json()
+    assert [e["name"] for e in data["events"]] == ["Ceremony"]
     for index in range(15):
         make(tournament, teams=[team], name=f"More {index}")
     with django_assert_max_num_queries(25):
@@ -180,8 +180,8 @@ def test_a_mixed_league_and_sport_event_shows_on_every_audience_team_once(
         )
         assert b"Joint recap" in client.get(page).content
     assert "Joint recap" not in titles(team_schedule(bystander))
-    dashboard = client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
-    assert dashboard.content.decode().count("Joint recap") == 1
+    calendar = client.get(reverse("tournament:public_calendar", kwargs={"slug": tournament.slug}))
+    assert [e["name"] for e in calendar.json()["events"]] == ["Joint recap"]
 
 
 def test_team_schedule_follows_the_scope_whole_competition_discipline_league_team(
