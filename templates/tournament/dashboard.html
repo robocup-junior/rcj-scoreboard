@@ -54,12 +54,6 @@
       </div>
     {% endif %}
     {% if tournament.description %}<div class="pub-hero-desc">{{ tournament.description|linebreaksbr }}</div>{% endif %}
-    {# The full schedule lists soccer matches only. #}
-    {% if has_soccer %}
-      <div class="pub-hero-links">
-        <a href="{% url 'soccer:schedule' slug=tournament.slug %}">Full schedule →</a>
-      </div>
-    {% endif %}
   </section>
 {% else %}{{ block.super }}{% endif %}{% endblock %}
 
@@ -179,6 +173,10 @@
 {% endif %}
 
 {% if public_view %}
+<div class="panel" id="tournament-calendar" aria-labelledby="calendar-title">
+  <div class="panel-head"><div class="panel-title" id="calendar-title">Calendar</div></div>
+  <div class="panel-body">{% include "calendar/_readonly.html" with cal=public_calendar %}</div>
+</div>
 <div class="panel" aria-labelledby="leagues-title">
   <div class="panel-head"><div class="panel-title" id="leagues-title">Leagues <span class="muted">· {{ league_cards|length }}</span></div></div>
   {% if league_cards %}

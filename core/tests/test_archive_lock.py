@@ -82,6 +82,7 @@ READ_ONLY = frozenset(
         "tournament:calendar_publish_preview",
         "tournament:league_list",
         "tournament:league_detail",
+        "tournament:public_calendar",
         "tournament:entry_list",
         "tournament:stage_autoplace_report",
         "tournament:team_list",
@@ -152,7 +153,7 @@ READ_ONLY = frozenset(
         "portal:home",
         "portal:documents",
         "portal:files",
-        "portal:schedule",
+        "portal:calendar_data",
         "portal:cabinet_file",
         "portal:document",
     }

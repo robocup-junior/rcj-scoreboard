@@ -67,7 +67,7 @@ def _pages(team):
         "submit": team_document_url(tournament, team, document, "submit"),
         "documents": reverse("portal:documents", kwargs=base),
         "files": reverse("portal:files", kwargs=base),
-        "schedule": reverse("portal:schedule", kwargs=base),
+        "calendar_data": reverse("portal:calendar_data", kwargs=base),
         "cabinet_file": reverse("portal:cabinet_file", kwargs={**base, "file_pk": file.pk}),
     }
 
@@ -185,16 +185,17 @@ def test_a_contact_has_no_staff_rights_or_deadline_bypass(client, team):
     assert client.get(reverse("cabinet:browse", kwargs={"slug": slug})).status_code == 403
 
 
-def test_portal_schedule_keeps_schedule(client, team):
+def test_the_overview_has_the_calendar_above_stay_up_to_date_and_no_schedule_tab(client, team):
     client.force_login(team_contact(team))
 
-    html = client.get(_pages(team)["schedule"]).content.decode()
-
-    assert "Your schedule" in html and "No runs or matches scheduled yet" in html
-    assert "Create calendar link" not in html
     html = client.get(portal_url(team)).content.decode()
+
+    assert f'"data": "{_pages(team)["calendar_data"]}"' in html
+    assert html.index('id="portal-calendar"') < html.index('id="portal-stay-up-to-date"')
     assert "Add your schedule to your calendar" in html and "Create calendar link" in html
     assert "← Your teams" in html
+    assert "/schedule/" not in html
+    assert client.get(portal_url(team) + "schedule/").status_code == 404
 
 
 def test_a_contact_switches_reminders_on_and_off_from_the_portal(client, team):

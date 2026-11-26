@@ -5,7 +5,7 @@ from datetime import datetime
 from django.contrib import messages
 from django.db import IntegrityError, transaction
 from django.db.models import Count
-from django.http import Http404, HttpResponseBadRequest
+from django.http import Http404, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils import timezone
@@ -36,7 +36,6 @@ from core.mixins import (
     archived_response,
 )
 from core.models import (
-    League,
     NotificationSettings,
     Team,
     Tournament,
@@ -46,6 +45,7 @@ from core.models import (
 from core.models_people import Person
 from core.nav import NextUrlMixin
 from core.notifications.archive import purge_for_archive as purge_notifications_for_archive
+from core.public_calendar import page_context, public_data
 from core.roles import Cap
 from core.schedule import partition_assignments, published_assignments, referee_assignments_qs
 from core.scopes import (
@@ -100,6 +100,17 @@ class HomeView(TemplateView):
         return ctx
 
 
+class PublicCalendarDataView(PublicOrMemberMixin, View):
+    """GET JSON: the read-only tournament calendar as the public sees it (``core.public_calendar``),
+    the same for every caller; ``?league=<abbrev>`` cuts it to that league's items."""
+
+    def get(self, request, *args, **kwargs):
+        league = None
+        if abbrev := request.GET.get("league"):
+            league = get_object_or_404(self.tournament.leagues, abbrev=abbrev)
+        return JsonResponse(public_data(self.tournament, league=league))
+
+
 class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
     template_name = "tournament/dashboard.html"
 
@@ -137,12 +148,16 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         )
         if public_view:
             ctx.update(self._public_context())
+            # The tournament calendar card replaces the "Other calendar items" list (#178).
+            ctx["public_calendar"] = page_context(
+                self.tournament, self.url("tournament:public_calendar")
+            )
             if user.is_authenticated:
                 ctx["my_tasks"] = self._my_tasks()
         ctx["todo_groups"] = self._todo_groups() if self.has_staff_role else []
         from core.team_events import public_events
 
-        ctx["other_events"] = list(public_events(self.tournament))
+        ctx["other_events"] = [] if public_view else list(public_events(self.tournament))
         # A past event (a rerun, or a copy with last year's dates): every dated task is overdue.
         ctx["dates_in_past"] = (
             self.tournament.end_date < datetime.now(tournament_tz(self.tournament)).date()
@@ -199,7 +214,6 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
                 (SPORTS_BY_KEY[key], count) for key, count in chips.items() if key in SPORTS_BY_KEY
             ],
             "league_cards": leagues,
-            "has_soccer": League.Type.SOCCER in chips,
             "team_total": sum(league.team_count for league in leagues),
             # "Help at this tournament" is for people who hold no role or link here yet.
             "show_help": self.public_caller,

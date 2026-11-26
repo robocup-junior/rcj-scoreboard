@@ -78,15 +78,30 @@ def test_a_team_contact_sees_the_item_and_run_but_no_staff_name(seated, which):
     team = getattr(seated, which)
     client, _user = contact_client(team, email=f"{which}@example.test")
     base = {"slug": seated.t.slug, "team_pk": team.pk}
-    schedule = client.get(reverse("portal:schedule", kwargs=base))
-    assert schedule.status_code == 200
-    text = schedule.content.decode()
-    assert "Talk" in text
-    assert ("Rescue run" in text) == (which == "rescuers")
-    _clean(text)
+    calendar = client.get(reverse("portal:calendar_data", kwargs=base))
+    assert calendar.status_code == 200
+    data = calendar.json()
+    assert [e["name"] for e in data["events"]] == ["Talk"]
+    runs = [m["home"] for m in data["matches"] if m["kind"] == "run"]
+    assert runs == (["Rescuers"] if which == "rescuers" else [])
+    _clean(calendar.content.decode())
     home = client.get(reverse("portal:home", kwargs=base))
     assert home.status_code == 200
     _clean(home.content.decode())
+
+
+def test_the_public_calendar_shows_the_item_and_run_but_no_staff_name(seated):
+    url = reverse("tournament:public_calendar", kwargs={"slug": seated.t.slug})
+    response = Client().get(url)
+    assert response.status_code == 200
+    data = response.json()
+    assert [e["name"] for e in data["events"]] == ["Talk"]
+    assert [m["home"] for m in data["matches"]] == ["Rescuers"]
+    assert all(e["people"] == [] for e in data["events"] + data["matches"])
+    _clean(response.content.decode())
+    seated.run.stage.status = Stage.Status.DRAFT
+    seated.run.stage.save()
+    assert Client().get(url).json()["matches"] == []
 
 
 @pytest.mark.parametrize(

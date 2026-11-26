@@ -1,0 +1,22 @@
+{% load static %}<link rel="stylesheet" href="{% static 'css/calendar_app.css' %}">
+{# The read-only calendar (#178; core.public_calendar.page_context): the calendar component without its tools. Its items come from cal.data.urls.data; a click opens a pop-up with the facts and stays on the page. Nothing moves or opens a page here. #}
+<div class="cal2 cal2-ro" id="cal-app" data-readonly="1">
+  <div class="cal2-bar" role="toolbar" aria-label="Calendar view">
+    <select class="form-select cal2-pick" data-day-select aria-label="Day" title="The day the calendar shows">
+      {% for d in cal.data.days %}<option value="{{ d.date }}"{% if cal.state.day == d.date %} selected{% endif %}>{{ d.full }}</option>{% endfor %}
+      <option value="tour"{% if cal.state.day == "tour" %} selected{% endif %}>Whole tournament</option>
+    </select>
+    <div class="cal2-seg" role="group" aria-label="View">
+      <button type="button" data-view-btn="calendar" aria-pressed="true">Calendar</button>
+      <button type="button" data-view-btn="list" aria-pressed="false">List</button>
+    </div>
+  </div>
+  <p class="cal2-muted m-0" data-ro-note role="status">Loading the calendar&hellip;</p>
+  <div class="cal2-host" data-calendar-host hidden></div>
+  <noscript><p class="cal2-note">The calendar needs JavaScript.</p></noscript>
+  <section class="cal2-list" data-list-host aria-label="Calendar list" hidden></section>
+  <p class="cal2-muted cal2-small m-0">Click an item for its details. All times in <strong>{{ tournament.timezone }}</strong>.</p>
+</div>
+{{ cal.data|json_script:"cal-data" }}
+{{ cal.state|json_script:"cal-state" }}
+<script src="{% static 'js/calendar_app.js' %}" defer></script>

@@ -522,6 +522,7 @@ PUBLIC = frozenset(
     {
         "tournament:dashboard",
         "tournament:league_detail",
+        "tournament:public_calendar",
         "tournament:team_schedule",
         "tournament:team_follow",
         "soccer:next_matches",
@@ -657,7 +658,7 @@ PORTAL = frozenset(
         "portal:calendar",
         "portal:documents",
         "portal:files",
-        "portal:schedule",
+        "portal:calendar_data",
         "portal:cabinet_file",
         "portal:document",
         "portal:document_upload_image",

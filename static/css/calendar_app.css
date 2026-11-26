@@ -404,3 +404,9 @@
 .js .item-pick[open] { border: 1px solid var(--line); border-radius: 6px; padding: .5rem .6rem; }
 .item-actions .btn-outline-danger { color: #b3261e; border-color: #b3261e; background: var(--surface); }
 .item-actions .btn-outline-danger:hover { background: #fbe4e2; color: #8a1c14; }
+/* The read-only calendar (#178, calendar/_readonly.html): a row opens its pop-up; on a phone it is the time, then what and where. */
+.cal2-ro .cal2-row { cursor: pointer; }
+@media (max-width: 800px) {
+  .cal2-ro .cal2-row { grid-template-columns: 5.6rem 1fr; gap: .1rem .5rem; }
+  .cal2-ro .cal2-nocheck, .cal2-ro .cal2-kind { display: none; }
+}

@@ -1,5 +1,5 @@
 """The team portal: where a signed-in team contact (or staff, via View as team) opens a team's
-Overview, Submissions, Handouts and Schedule tabs.
+Overview, Submissions and Handouts tabs (the Overview holds the team's read-only calendar).
 
 There is no private link: ``/t/<slug>/team/<team_pk>/`` needs a visitor who is a registered
 contact of that team (``core.team_contacts.linked_teams``), or staff who may view as team. An
@@ -25,6 +25,7 @@ from core.audit import audit_context
 from core.mixins import archive_lock, refusing_late_archive
 from core.models import Team, Tournament, UserPreference
 from core.nav import safe_next_url
+from core.public_calendar import page_context, team_data
 from core.roles import Cap
 from core.scopes import can
 from core.team_contacts import linked_teams
@@ -39,7 +40,6 @@ PORTAL_TABS = (
     ("overview", "Overview", "portal:home"),
     ("documents", "Submissions", "portal:documents"),
     ("files", "Handouts", "portal:files"),
-    ("schedule", "Schedule", "portal:schedule"),
 )
 #: How many upcoming events the Overview shows.
 OVERVIEW_EVENTS = 5
@@ -319,6 +319,14 @@ class TeamPortalHomeView(TeamPortalMixin, View):
                     kwargs={"slug": self.tournament.slug, "team_pk": self.team.pk},
                 ),
                 calendar_is_host=is_host(request.user, self.tournament),
+                # The team's read-only calendar card (#178); its items come from calendar_data.
+                calendar_card=page_context(
+                    self.tournament,
+                    reverse(
+                        "portal:calendar_data",
+                        kwargs={"slug": self.tournament.slug, "team_pk": self.team.pk},
+                    ),
+                ),
             ),
         )
 
@@ -335,20 +343,12 @@ class TeamPortalDocumentsView(TeamPortalMixin, View):
         )
 
 
-class TeamPortalScheduleView(TeamPortalMixin, View):
-    """Schedule: the team's runs and matches."""
-
-    portal_tab = "schedule"
-    template_name = "portal/schedule.html"
+class TeamPortalCalendarDataView(TeamPortalMixin, View):
+    """GET JSON: the team's own matches, runs and calendar items as the team sees them
+    (``core.public_calendar.team_data``), for the Overview's calendar card."""
 
     def get(self, request, *args, **kwargs):
-        from core.team_schedule import team_schedule
-
-        return render(
-            request,
-            self.template_name,
-            self.portal_context(schedule=team_schedule(self.team, include_results=True)),
-        )
+        return JsonResponse(team_data(self.team))
 
 
 class AutosaveSettingView(TeamPortalMixin, View):

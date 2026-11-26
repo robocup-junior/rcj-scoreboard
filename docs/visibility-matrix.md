@@ -70,7 +70,9 @@ editing it now.
 Columns, and the reader each one runs:
 
 - **Public schedule:** `core.team_schedule.team_schedule(public=True)`, the public team page.
-- **Team portal:** `team_schedule(public=False)`, the team portal and the Home team cards.
+- **Team portal:** `team_schedule(public=False)`, the portal's "Coming up" and the Home team
+  cards; the portal's calendar card reads `core.public_calendar.team_data` (published only,
+  cancelled items shown as cancelled).
 - **Staff pages:** the schedule and publish pages and the league page's "Up next" for an organizer, the team-event list, the event-block
   list, the stage standings.
 - **Notifications:** the planner's providers (`core.notifications.items`,
@@ -80,7 +82,9 @@ Columns, and the reader each one runs:
 - **Referee iCal:** a referee's own feed (`soccer.ical`, `core.ical.team_events`). It follows
   the published version, `hide_placeholders` included (V8-9); the referee notices do the same.
 - **Public pages:** what an anonymous visitor sees of a public tournament: the league page's
-  "Up next", the big-screen display, the public events list, standings.
+  "Up next", the big-screen display, standings, and the read-only calendar of the dashboard and
+  the league page (`core.public_calendar.public_data`: published matches, runs of stages that are
+  not drafts, published public calendar items that are not cancelled; no people).
 
 Rescue runs are not in the table: Rescue keeps reading `Stage.status` for now (V6) and its
 behaviour is unchanged.

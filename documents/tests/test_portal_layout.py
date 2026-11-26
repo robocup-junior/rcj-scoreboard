@@ -50,15 +50,15 @@ def _html(client, team, name):
     return response.content.decode()
 
 
-def test_every_tab_shows_the_four_tabs_in_order(client, team):
+def test_every_tab_shows_the_three_tabs_in_order(client, team):
     client.force_login(team_contact(team))
-    for name in ("home", "documents", "files", "schedule"):
+    for name in ("home", "documents", "files"):
         html = _html(client, team, name)
         positions = [
-            html.index(f">{label}</a>")
-            for label in ("Overview", "Submissions", "Handouts", "Schedule")
+            html.index(f">{label}</a>") for label in ("Overview", "Submissions", "Handouts")
         ]
         assert positions == sorted(positions), name
+        assert ">Schedule</a>" not in html, name
 
 
 def test_overview_counts_submitted_required_documents(client, team):
@@ -144,7 +144,7 @@ def test_files_are_newest_first_and_new_is_per_person(client, team):
 
 def test_view_as_team_has_the_banner_and_no_staff_sidebar(client, team):
     client.force_login(add_member(team.league.tournament, "host"))
-    for name in ("home", "documents", "files", "schedule"):
+    for name in ("home", "documents", "files"):
         html = _html(client, team, name)
         assert "data-view-as-banner" in html, name
         assert "side-section" not in html, name

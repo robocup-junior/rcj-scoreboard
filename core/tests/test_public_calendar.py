@@ -1,0 +1,180 @@
+"""The read-only calendar (#178): what the public, a league page and a team's portal fetch.
+
+Read through the real endpoints and pages, as a visitor and as team contacts see them."""
+
+import datetime
+import zoneinfo
+
+import pytest
+from django.test import Client
+from django.urls import reverse
+
+from core.models import TeamEvent
+from core.publish_state import set_published
+from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TeamFactory
+from documents.tests.factories import team_contact
+from soccer import publishing
+from soccer.models import Match
+from soccer.tests.factories import MatchFactory
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def world(public_tournament):
+    t = public_tournament
+    tz = zoneinfo.ZoneInfo(t.timezone)
+
+    def at(hour):
+        return datetime.datetime.combine(t.start_date, datetime.time(hour), tzinfo=tz)
+
+    so = LeagueFactory(tournament=t, abbrev="SO", name="Soccer Open")
+    ir = LeagueFactory(tournament=t, abbrev="IR", name="Infrared")
+    lions, tigers = TeamFactory(league=so, name="Lions"), TeamFactory(league=so, name="Tigers")
+    bears = TeamFactory(league=ir, name="Bears")
+    field = FieldFactory(tournament=t, name="Field A")
+    room = FieldFactory(tournament=t, name="Room 1", group="room")
+    so_stage, ir_stage = StageFactory(league=so), StageFactory(league=ir)
+
+    def match(stage, home, away, hour, **kw):
+        return MatchFactory(
+            stage=stage, home_team=home, away_team=away, field=field, scheduled_start=at(hour), **kw
+        )
+
+    def item(name, hour, *, teams=(), leagues=(), publish=True, public=True, **kw):
+        event = TeamEvent.objects.create(
+            tournament=t,
+            name=name,
+            kind="interview",
+            starts_at=at(hour),
+            ends_at=at(hour) + datetime.timedelta(minutes=30),
+            public=public,
+            **kw,
+        )
+        event.teams.set(teams)
+        event.leagues.set(leagues)
+        event.fields.set([room])
+        if publish:
+            set_published([event], "publish")
+        return event
+
+    w = type("W", (), {})()
+    w.t, w.so, w.ir, w.lions, w.tigers, w.bears = t, so, ir, lions, tigers, bears
+    w.final = match(so_stage, lions, tigers, 10)
+    w.internal = match(so_stage, tigers, lions, 11, visibility="internal")
+    w.ir_match = match(ir_stage, bears, TeamFactory(league=ir, name="Wolves"), 12)
+    w.lions_talk = item("Lions interview", 13, teams=[lions])
+    w.bears_talk = item("Bears interview", 14, teams=[bears])
+    w.opening = item("Opening", 9)
+    w.draft = item("Draft plan", 15, publish=False)
+    w.hidden = item("Teams only", 16, public=False)
+    w.called_off = item("Called off", 17, status=TeamEvent.Status.CANCELLED)
+    w.item = item
+    return w
+
+
+def public(w, league=None):
+    url = reverse("tournament:public_calendar", kwargs={"slug": w.t.slug})
+    response = Client().get(url, {"league": league} if league else {})
+    assert response.status_code == 200
+    return response.json()
+
+
+def portal(w, team, client):
+    url = reverse("portal:calendar_data", kwargs={"slug": w.t.slug, "team_pk": team.pk})
+    return client.get(url)
+
+
+def names(data):
+    return sorted([e["name"] for e in data["events"]] + [m["code"] for m in data["matches"]])
+
+
+def test_the_public_sees_only_published_public_items(world):
+    data = public(world)
+    assert names(data) == sorted(
+        ["Opening", "Lions interview", "Bears interview", world.final.code, world.ir_match.code]
+    )
+    assert {t["name"] for t in data["tables"]} == {"Field A", "Room 1"}
+    for item in data["events"] + data["matches"]:
+        assert (item["edit"], item["url"], item["people"]) == (False, None, [])
+    assert "Draft plan" not in data["list_html"] and "Opening" in data["list_html"]
+
+
+def test_an_unpublished_change_never_reaches_the_public(world):
+    world.opening.name = "Secret new name"
+    world.opening.save()
+    publishing.set_visibility(world.t, [world.final.pk], publishing.PUBLISH)
+    Match.objects.filter(pk=world.final.pk).update(home_team=world.tigers, away_team=world.lions)
+    data = public(world)
+    assert "Secret new name" not in str(data) and "Opening" in names(data)
+    (final,) = [m for m in data["matches"] if m["id"] == world.final.pk]
+    assert (final["home"], final["away"]) == ("Lions", "Tigers")
+
+
+def test_a_league_calendar_has_only_that_league_s_items(world):
+    assert names(public(world, "SO")) == sorted(["Opening", "Lions interview", world.final.code])
+    assert names(public(world, "IR")) == sorted(["Opening", "Bears interview", world.ir_match.code])
+    response = Client().get(
+        reverse("tournament:public_calendar", kwargs={"slug": world.t.slug}), {"league": "XX"}
+    )
+    assert response.status_code == 404
+
+
+def test_a_private_tournament_shows_visitors_nothing(world):
+    world.t.is_public = False
+    world.t.save()
+    client = Client()
+    assert (
+        client.get(reverse("tournament:public_calendar", kwargs={"slug": world.t.slug})).status_code
+        == 404
+    )
+    assert (
+        client.get(reverse("tournament:dashboard", kwargs={"slug": world.t.slug})).status_code
+        == 404
+    )
+
+
+def test_a_team_sees_its_own_items_and_the_cancelled_one(world):
+    world.called_off.teams.set([world.lions])
+    set_published([world.called_off], "publish")
+    client = Client()
+    client.force_login(team_contact(world.lions))
+    data = portal(world, world.lions, client).json()
+    assert names(data) == sorted(["Opening", "Lions interview", "Called off", world.final.code])
+    (called_off,) = [e for e in data["events"] if e["name"] == "Called off"]
+    assert called_off["cancelled"] is True
+    assert portal(world, world.tigers, client).status_code == 404
+
+
+def test_another_team_s_contact_and_a_visitor_cannot_fetch_a_team_s_items(world):
+    client = Client()
+    client.force_login(team_contact(world.bears))
+    assert portal(world, world.lions, client).status_code == 404
+    assert portal(world, world.lions, Client()).status_code == 302
+
+
+def test_the_pages_embed_the_calendar_and_drop_the_old_links(world):
+    client = Client()
+    base = reverse("tournament:public_calendar", kwargs={"slug": world.t.slug})
+    dashboard = client.get(reverse("tournament:dashboard", kwargs={"slug": world.t.slug}))
+    html = dashboard.content.decode()
+    assert 'id="tournament-calendar"' in html and f'"data": "{base}"' in html
+    assert "Full schedule" not in html and "Other calendar items" not in html
+    league = client.get(
+        reverse("tournament:league_detail", kwargs={"slug": world.t.slug, "abbrev": "SO"})
+    ).content.decode()
+    assert f'"data": "{base}?league=SO"' in league
+    assert "Draft plan" not in html + league
+
+
+def test_coming_up_lists_the_team_s_calendar_items(world):
+    world.lions_talk.starts_at = datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=1)
+    world.lions_talk.ends_at = world.lions_talk.starts_at + datetime.timedelta(minutes=30)
+    world.lions_talk.save()
+    set_published([world.lions_talk], "publish")
+    client = Client()
+    client.force_login(team_contact(world.lions))
+    home = client.get(
+        reverse("portal:home", kwargs={"slug": world.t.slug, "team_pk": world.lions.pk})
+    )
+    assert "Lions interview" in home.content.decode()

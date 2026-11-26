@@ -138,7 +138,9 @@ portal_urls = [
     path(_TEAM + "calendar/", portal.TeamPortalCalendarView.as_view(), name="calendar"),
     path(_TEAM + "documents/", portal.TeamPortalDocumentsView.as_view(), name="documents"),
     path(_TEAM + "files/", cabinet.TeamFilesView.as_view(), name="files"),
-    path(_TEAM + "schedule/", portal.TeamPortalScheduleView.as_view(), name="schedule"),
+    path(
+        _TEAM + "calendar/data/", portal.TeamPortalCalendarDataView.as_view(), name="calendar_data"
+    ),
     path(
         _TEAM + "cabinet/files/<int:file_pk>/",
         cabinet.TeamCabinetDownloadView.as_view(),

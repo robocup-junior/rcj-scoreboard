@@ -6,6 +6,7 @@ from collections import Counter
 from dataclasses import dataclass
 from fractions import Fraction
 from itertools import pairwise
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.db import IntegrityError, transaction
@@ -31,6 +32,7 @@ from core.mixins import (
     archived_response,
 )
 from core.models import Field, League, StageEntry
+from core.public_calendar import page_context
 from core.roles import Cap
 from core.stage_summary import fixture_summaries
 from core.todo import TodoContext, build_panel, league_todo, next_step, stage_step
@@ -164,6 +166,12 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
         # published results; this league's committee, hosts and admins keep the workspace.
         # Judged by capabilities in THIS league: another sport's committee gets the public view.
         ctx["public_view"] = Cap.LEAGUE_CONFIGURE not in self.staff.caps(self.league)
+        if ctx["public_view"]:
+            # The Schedule panel: the league's items on the read-only calendar (#178).
+            url = reverse("tournament:public_calendar", kwargs={"slug": self.tournament.slug})
+            ctx["public_calendar"] = page_context(
+                self.tournament, f"{url}?{urlencode({'league': self.league.abbrev})}"
+            )
         # EXISTS annotation gates the per-stage Unfreeze button without N+1 queries.
         stages = list(
             self.league.stages.select_related("soccer_config")

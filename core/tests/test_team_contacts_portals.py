@@ -394,7 +394,7 @@ def test_public_schedule_is_visibility_safe_and_in_tournament_timezone(client, p
     assert client.get(url).status_code == 404
 
 
-def test_soccer_schedule_orders_upcoming_and_shows_own_results(client, user, public_tournament):
+def test_coming_up_orders_the_team_s_upcoming_matches(client, user, public_tournament):
     league = LeagueFactory(tournament=public_tournament)
     team = TeamFactory(league=league)
     team.contacts.create(email=user.email)
@@ -405,23 +405,13 @@ def test_soccer_schedule_orders_upcoming_and_shows_own_results(client, user, pub
     sooner = MatchFactory(
         stage=stage, home_team=team, scheduled_start=timezone.now() + timedelta(hours=1)
     )
-    MatchFactory(
-        stage=stage,
-        home_team=team,
-        status="completed",
-        home_goals=12,
-        away_goals=3,
-        reported_by=user,
-        reported_at=timezone.now(),
-    )
     client.force_login(user)
     response = client.get(
-        reverse("portal:schedule", kwargs={"slug": public_tournament.slug, "team_pk": team.pk})
+        reverse("portal:home", kwargs={"slug": public_tournament.slug, "team_pk": team.pk})
     )
     assert response.content.index(sooner.away_team.name.encode()) < response.content.index(
         later.away_team.name.encode()
     )
-    assert b"12 : 3" in response.content
 
 
 def test_public_schedule_hides_draft_events_and_contact_fields(client, public_tournament):

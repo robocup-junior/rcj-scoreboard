@@ -29,6 +29,10 @@
   // select or drag but the page's own item (the proposed layer). HIDE: that item's real card.
   const WINDOW = !!root.dataset.window;
   const HIDE = root.dataset.hideItem || '';
+  // The read-only calendar (calendar/_readonly.html, core.public_calendar): the public's and a
+  // team's. Its items come from the data endpoint; nothing selects, drags or opens a page, a
+  // click or Enter opens the item's pop-up (openInfo).
+  const RO = !!root.dataset.readonly;
   const PXM_BASE = root.dataset.compact ? 1.1 : 1.5; // pixels per minute
   let PXM = PXM_BASE; // Hours mode can zoom in 3 times
   const CSRF = root.dataset.csrf;
@@ -128,7 +132,7 @@
   /* The query keys the server reads for Show by (core/views/calendar.py show_by). */
   const BY_KEYS = { people: ['by', 'mode', 'league', 'experience', 'q', 'referee'], team: ['by'] };
   function syncUrl() {
-    if (STAGE != null || WINDOW) return; // an embed keeps its state to itself; the page owns the URL
+    if (STAGE != null || WINDOW || RO) return; // an embed keeps its state to itself; the page owns the URL
     const p = new URLSearchParams();
     const current = new URLSearchParams(location.search);
     for (const key of BY_KEYS[D.by] || []) {
@@ -252,7 +256,7 @@
     if (mine !== reloads) return null;
     if (ok) {
       D = fresh;
-      if (query && !WINDOW) {
+      if (query && !WINDOW && !RO) {
         try { history[push ? 'pushState' : 'replaceState'](null, '', location.pathname + '?' + query.toString()); } catch (e) { /* ignore */ }
       }
       const list = $('[data-list-host]');
@@ -718,7 +722,7 @@
       }
       body.append(el);
     }
-    if (!WINDOW) { // the small calendar's only drag is the page's own item (startPropDrag)
+    if (!WINDOW && !RO) { // the small calendar's only drag is the page's own item (startPropDrag)
       body.addEventListener('dragover', (x) => onOver(x, body));
       body.addEventListener('dragleave', (x) => { if (!body.contains(x.relatedTarget)) clearGhost(); });
       body.addEventListener('drop', (x) => onDrop(x, body));
@@ -761,6 +765,11 @@
   /* click, Ctrl/Cmd/Shift-click, Enter and Space on a calendar item */
   function wireItem(el, key, url, openable) {
     if (WINDOW) return; // the small calendar's cards only show what is there
+    if (RO) {
+      el.addEventListener('click', () => openInfo(key, el));
+      el.addEventListener('keydown', (x) => { if (x.key === 'Enter' || x.key === ' ') { x.preventDefault(); openInfo(key, el); } });
+      return;
+    }
     const open = () => { if (url) location.href = url + (url.includes('?') ? '&' : '?') + 'next=' + encodeURIComponent(location.pathname + location.search); };
     el.addEventListener('click', (x) => {
       if (S.area) return;
@@ -775,6 +784,26 @@
       if (x.key === 'Enter' && openable) { x.preventDefault(); open(); }
       else if (x.key === ' ') { x.preventDefault(); toggleSel(key); }
     });
+  }
+  /* The read-only calendar's pop-up: what, when, where, for whom, and whether it is cancelled. */
+  function openInfo(key, anchor) {
+    const it = key.startsWith('event:') ? EVENT[key.slice(6)] : MATCH[key];
+    if (!it || !window.rcj) return;
+    const dayName = (d) => (D.days.find((x) => x.date === d) || { full: d }).full;
+    const place = (ids) => ids.map((t) => (TBL[t] || {}).name).filter(Boolean).join(', ');
+    const lines = it.cancelled ? ['Cancelled'] : [];
+    if (it.scope) {
+      it.segments.forEach((s) => lines.push(dayName(s.day) + ', ' + hhmm(s.start) + '–' + hhmm(s.end)));
+      lines.push(place(it.locations || []) || 'Location to be confirmed');
+      lines.push(it.scope.kind === 'competition' ? 'For everyone' : 'For ' + scopeText(it.scope));
+      lines.push(it.kindLabel);
+    } else {
+      lines.push(dayName(it.day) + ', ' + hhmm(it.start) + '–' + hhmm(it.start + it.dur));
+      lines.push(place([it.table]));
+      lines.push(it.group + ' · ' + it.code);
+      if (it.result) lines.push('Result: ' + it.result);
+    }
+    window.rcj.dialog.info({ title: it.scope ? it.name : teamsText(it), lines, anchor, action: 'Close' });
   }
 
   /* The publish state in words (V8-16): the colour or pattern alone is not enough. */
@@ -1600,6 +1629,15 @@
   function setLevel(level) { S.level = level; renderAll(); }
   function renderAll() {
     if (WINDOW) { renderGrid(); return; }
+    if (RO) {
+      $$('[data-view-btn]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.viewBtn === S.view ? 'true' : 'false'));
+      const empty = !D.matches.length && !D.events.length;
+      host().hidden = empty || S.view !== 'calendar';
+      $('[data-list-host]').hidden = empty || S.view !== 'list';
+      applyList();
+      if (!host().hidden) renderGrid();
+      return;
+    }
     $$('[data-view-btn]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.viewBtn === S.view ? 'true' : 'false'));
     $$('[data-level-btn]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.levelBtn === S.level ? 'true' : 'false'));
     $$('[data-calendar-only]').forEach((x) => { x.hidden = S.view !== 'calendar'; });
@@ -1637,7 +1675,7 @@
   /* Day tabs and Calendar / List are a history entry each (Back returns to the last one); the
      filters only replace the current entry. */
   function pushNav() {
-    if (STAGE == null) try { history.pushState(null, '', location.href); } catch (e) { /* ignore */ }
+    if (STAGE == null && !RO) try { history.pushState(null, '', location.href); } catch (e) { /* ignore */ }
   }
   function peopleQuery(form, submitter) {
     const p = new URLSearchParams(location.search);
@@ -1696,7 +1734,15 @@
     const daySelect = $('[data-day-select]');
     if (daySelect) daySelect.addEventListener('change', () => { if (S.day === daySelect.value) return; pushNav(); S.day = daySelect.value; renderAll(); });
     // Back and Forward: the page as that entry's URL says (a full load; the entries are the page's own).
-    if (STAGE == null) addEventListener('popstate', () => { location.reload(); });
+    if (STAGE == null && !RO) addEventListener('popstate', () => { location.reload(); });
+    if (RO) {
+      const list = $('[data-list-host]');
+      const pick = (x) => { const li = x.target.closest('[data-item]'); if (li) openInfo(li.dataset.item, li); };
+      list.addEventListener('click', pick);
+      list.addEventListener('keydown', (x) => { if (x.key === 'Enter' || x.key === ' ') { x.preventDefault(); pick(x); } });
+      let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { if (S.view === 'calendar') renderGrid(); }, 150); });
+      return;
+    }
     const leagues = leagueList();
     if (leagues) leagues.addEventListener('picklist:change', leaguesFromList);
     $('[data-league-others]').addEventListener('change', leaguesFromList);
@@ -1970,5 +2016,13 @@
     }
     if (SLICE.paint && D.canPaint && $('[data-paint-btn]')) setPaint(true);
   }
-  renderAll();
+  if (RO) {
+    if (matchMedia('(max-width: 600px)').matches) S.view = 'list'; // a phone: the day as a list
+    reload(new URLSearchParams()).then((ok) => {
+      const note = $('[data-ro-note]');
+      note.textContent = ok === false ? 'The calendar could not be loaded. Reload the page to try again.'
+        : !D.matches.length && !D.events.length ? 'Nothing is published yet.' : '';
+      note.hidden = !note.textContent;
+    });
+  } else renderAll();
 })();
