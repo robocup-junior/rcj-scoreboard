@@ -5,11 +5,14 @@ documents rubric builder), saved together (``documents.tabs.save_editor``). A te
 starting point: editing it never changes an interview made from it, and a tournament copy
 changes only with "Update from library"."""
 
+from copy import deepcopy
+
 from django.contrib import messages
 from django.db.models import Count
 from django.http import Http404
 from django.shortcuts import redirect
 from django.urls import reverse
+from django.utils.functional import cached_property
 from django.views import View
 from django.views.generic import TemplateView
 
@@ -20,12 +23,22 @@ from core.ui import tab_list
 from documents.rubric import PostedRubric, points_line
 from documents.scoring import payload_max_points
 from documents.tabs import TOURNAMENT_BASE, editor_tab, save_editor
-from interviews.forms import InterviewForm, TemplateForm, audience_choices
-from interviews.hub import InterviewsScopeMixin, InterviewsTabMixin, LeagueFilterMixin
-from interviews.models import InterviewTemplate
+from interviews.forms import InterviewForm, TemplateForm, audience_choices, name_taken
+from interviews.hub import (
+    InterviewsScopeMixin,
+    InterviewsTabMixin,
+    LeagueFilterMixin,
+    templates_for,
+)
+from interviews.models import SETTING_FIELDS, Interview, InterviewTemplate
 from interviews.nav import TEMPLATES_LIST
 from interviews.rubric import sync_interview_rubric
-from interviews.templates_lib import copy_to_tournament, rubric_payload, update_from_library
+from interviews.templates_lib import (
+    copy_to_tournament,
+    free_name,
+    rubric_payload,
+    update_from_library,
+)
 
 
 class EditorMixin:
@@ -81,11 +94,14 @@ class EditorMixin:
             self.get_context_data(**self.editor_context(obj, self.make_form(obj)))
         )
 
+    def after_form(self, saved) -> None:
+        """Runs once the settings are saved, before a posted rubric is stored."""
+
     def save(self, request):
         obj = self.target()
         form = self.make_form(obj, request.POST)
         rubric = PostedRubric(request.POST)
-        if save_editor(form, rubric, self.store_rubric):
+        if save_editor(form, rubric, self.store_rubric, after_form=self.after_form):
             messages.success(request, f"Saved {form.instance.name}.")
             return redirect(self.return_url())
         context = self.get_context_data(**self.editor_context(obj, form, rubric))
@@ -115,6 +131,71 @@ class InterviewEditView(TournamentLockedPostMixin, EditorMixin, InterviewsScopeM
 
     def locked_post(self, request, *args, **kwargs):
         return self.save(request)
+
+
+class InterviewAddView(InterviewEditView):
+    """ "Add interview" on a league's card: the editor of a new interview of ``?league=``, empty
+    and named ``?name=``, or a copy of ``?template=`` (named after it unless named). Nothing is
+    stored until Save; Cancel leaves nothing behind."""
+
+    @cached_property
+    def choice(self):
+        """``(league, template or None)`` from the query: a league the caller configures and a
+        template it offers (else 404)."""
+        get = self.request.GET
+        league = next(
+            (
+                lg
+                for lg in self.leagues(all_sports=True)
+                if lg.pk == parse_pk(get.get("league", ""))
+            ),
+            None,
+        )
+        if league is None:
+            raise Http404
+        raw = get.get("template") or ""
+        template = templates_for(league).filter(pk=parse_pk(raw) or 0).first() if raw else None
+        if raw and template is None:
+            raise Http404  # a template that is not on offer
+        return league, template
+
+    def chosen_name(self) -> str:
+        return " ".join((self.request.GET.get("name") or "").split())
+
+    def target(self):
+        league, template = self.choice
+        name = self.chosen_name()
+        if template is None:
+            return Interview(league=league, name=name)
+        return Interview(
+            league=league,
+            template=template,
+            name=name or free_name(league, template.name),
+            description=template.description,
+            **{f: getattr(template, f) for f in SETTING_FIELDS},
+        )
+
+    def saved_rubric(self, obj):
+        return deepcopy(obj.template.rubric) if obj.template else []
+
+    def after_form(self, saved):
+        # The template's rubric even when the page posted none (without the builder's script).
+        if saved.template and saved.template.rubric:
+            sync_interview_rubric(saved, deepcopy(saved.template.rubric))
+
+    def list_url(self):
+        return self.url("interviews:hub") + f"#league-{self.choice[0].pk}"
+
+    def get(self, request, *args, **kwargs):
+        league, template = self.choice
+        name = self.chosen_name()
+        if template is None and not name:
+            messages.error(request, "Give the new interview a name.")
+            return redirect(self.list_url())
+        if name and name_taken(league, name):
+            messages.error(request, f"{league.abbrev} already has an interview called {name}.")
+            return redirect(self.list_url())
+        return super().get(request, *args, **kwargs)
 
 
 class _TournamentTemplates:

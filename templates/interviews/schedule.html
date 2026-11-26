@@ -87,7 +87,7 @@
 {% endif %}
 
 {% if rows and not tournament.is_archived %}
-<form method="post" action="{{ schedule_url }}" class="d-flex flex-wrap gap-2 align-items-center mt-3" data-interview-plan{% if plan.replaced %} data-confirm="Replace {{ plan.replaced|length }} calendar item{{ plan.replaced|length|pluralize }} and schedule {{ rows|length }} interview{{ rows|length|pluralize }} as drafts?{% if replaced_drafts %} {{ replaced_drafts }} draft{{ replaced_drafts|pluralize:' is,s are' }} deleted.{% endif %}{% if replaced_published %} {{ replaced_published }} published item{{ replaced_published|pluralize:' is,s are' }} cancelled; teams see it when you publish.{% endif %}" data-confirm-label="Replace and schedule" data-confirm-danger{% endif %}>{% csrf_token %}
+<form method="post" action="{{ schedule_url }}" class="d-flex flex-wrap gap-2 align-items-center mt-3" data-interview-plan{% if plan.replaced %} data-confirm-label="Replace and schedule" data-confirm-danger data-confirm="Replace {{ plan.replaced|length }} calendar item{{ plan.replaced|length|pluralize }} and schedule {{ rows|length }} interview{{ rows|length|pluralize }} as drafts?{% if replaced_drafts %} {{ replaced_drafts }} draft{{ replaced_drafts|pluralize:' is,s are' }} deleted.{% endif %}{% if replaced_published %} {{ replaced_published }} published item{{ replaced_published|pluralize:' is,s are' }} cancelled; teams see it when you publish.{% endif %}"{% endif %}>{% csrf_token %}
   {% for name, value in hidden %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
   <input type="hidden" name="items" value="{{ items_json }}">
   <button type="submit" class="btn btn-primary">Schedule</button>

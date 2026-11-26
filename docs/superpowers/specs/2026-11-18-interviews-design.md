@@ -226,12 +226,15 @@ Rulings made while the user was away (open to review):
 Rulings made while the user was away (open to review). They replace the Round 2 rulings on
 "+ New interview" and on re-scheduling.
 
-- **Adding an interview saves nothing until Add.** Each league card has the Documents add form,
+- **Adding an interview saves nothing until Save.** Each league card has the Documents add form,
   copied with its wording: "Add interview" (`An empty interview` or `From template: …`), Name
-  ("Required for an empty interview") and the "Add interview" button. An empty interview needs a
-  name; a name the league already has (any case) is refused; one from a template without a name
-  is named after the template, made free ("Poster talk (2)"). As in Documents, an empty one opens
-  its editor (Save and Cancel return to the hub); one from a template stays on the hub.
+  ("Required for an empty interview") and the "Add interview" button. It opens the interview's
+  editor on an unsaved interview (`interviews:interview_add?league=&template=&name=`, GET); only
+  Save creates it and adds it to the league, Cancel leaves nothing behind. This goes beyond
+  Documents, where Add document saves at once. An empty interview needs a name; a name the
+  league already has (any case) is refused, on Add and on Save (also when renaming); one from a
+  template is prefilled with the template's settings and rubric and named after it, made free
+  ("Poster talk (2)").
 - **Tab order follows Documents:** Interviews (= Documents), Status (= Status), Interviewers
   (= Reviewers), Schedule (in Answers' place: the per-team output tab with no direct
   counterpart), Templates (= Templates).
@@ -242,7 +245,9 @@ Rulings made while the user was away (open to review). They replace the Round 2 
   the comma list, so a name with a comma works.
 - **Interviewers tab:** every card is collapsible (remembered). "Add by hand" uses the drop-down
   pick lists (`PickList(popover=…, submit=False)`) for interviewers and teams, with the conflict
-  tick box and Add on the same row.
+  tick box and Add on the same row. Each list's rows sit in one group, "Select all interviewers"
+  or "Select all teams", whose tick ticks every row the search leaves shown (the pick list's own
+  group tick).
 - **Schedule preview on the calendar.** After Preview the planned interviews are the proposed
   layer of the small calendar (`calendar/_mini.html`, window mode, every planned day side by
   side), next to everything else on those days: the planned rooms, every room and other location,

@@ -1,8 +1,10 @@
 """What organizers do on the Interviews page: add and edit a league's interview, assign
 interviewers, read a team's scores and comments, and reopen a submitted score."""
 
+import html
 import json
 import re
+from urllib.parse import urlencode
 
 import pytest
 from django.urls import reverse
@@ -41,12 +43,14 @@ def test_organizer_adds_an_interview_from_a_template_and_edits_it(
     hub = organizer_client.get(_url("hub", tournament)).content.decode()
     assert f'<option value="{template.pk}">From template: Poster talk</option>' in hub
 
-    organizer_client.post(
-        _url("interview_add", tournament), {"league": league.pk, "template": template.pk}
-    )
+    add = _add_url(tournament, league=league.pk, template=template.pk)
+    page = organizer_client.get(add).content.decode()
+    assert 'value="Poster talk"' in page and not Interview.objects.exists()  # not saved yet
+
+    organizer_client.post(add, _settings(name="Poster talk"))
 
     interview = Interview.objects.get(league=league)
-    assert interview.name == "Poster talk"
+    assert (interview.name, interview.template) == ("Poster talk", template)
     assert [b.title for b in interview.review_blocks.all()] == ["Robot", "Team"]
     assert "Poster talk" in organizer_client.get(_url("hub", tournament)).content.decode()
 
@@ -162,50 +166,49 @@ def test_reopen_makes_a_submitted_score_editable_again(
     assert "In progress" in page.content.decode()
 
 
-def test_add_interview_empty_needs_a_name_and_opens_its_editor(
+def _add_url(tournament, **query):
+    return f"{_url('interview_add', tournament)}?{urlencode(query)}"
+
+
+def test_add_interview_opens_an_unsaved_form_and_cancel_leaves_nothing(
     organizer_client, tournament, league
 ):
     hub = organizer_client.get(_url("hub", tournament)).content.decode()
     assert '<option value="">An empty interview</option>' in hub
     assert "Add interview</button>" in hub and "+ New interview" not in hub
 
-    nameless = organizer_client.post(
-        _url("interview_add", tournament), {"league": league.pk, "template": "", "name": " "}
-    )
-    assert not Interview.objects.exists()
+    nameless = organizer_client.get(_add_url(tournament, league=league.pk, name=" "))
     assert nameless.url.endswith(f"#league-{league.pk}")
-    page = organizer_client.get(_url("hub", tournament)).content.decode()
-    assert "Give the new interview a name." in page
+    assert "Give the new interview a name." in organizer_client.get(nameless.url).content.decode()
 
-    response = organizer_client.post(
-        _url("interview_add", tournament), {"league": league.pk, "template": "", "name": "Lab"}
-    )
+    add = _add_url(tournament, league=league.pk, template="", name="Lab")
+    page = organizer_client.get(add).content.decode()
+    cancel = re.search(r'href="([^"]*)">Cancel</a>', page).group(1)
+    organizer_client.get(html.unescape(cancel))
+
+    assert 'value="Lab"' in page and cancel.endswith(f"#league-{league.pk}")
+    assert not Interview.objects.exists()  # Add then Cancel: the league has no new interview
+
+    response = organizer_client.post(add, _settings(name="Lab"))
+
     interview = Interview.objects.get(league=league)
     assert (interview.name, interview.review_blocks.count()) == ("Lab", 0)
-    editor = _url("interview_edit", tournament, pk=interview.pk)
-    assert response.url.startswith(editor + "?next=")
-    assert f"league-{league.pk}" in response.url
+    assert response.url.endswith(f"#league-{league.pk}")
 
-    organizer_client.post(
-        _url("interview_add", tournament), {"league": league.pk, "template": "", "name": "lab"}
-    )
-    assert Interview.objects.filter(league=league).count() == 1
-    assert (
-        "already has an interview called lab"
-        in organizer_client.get(_url("hub", tournament)).content.decode()
-    )
+    taken = organizer_client.get(_add_url(tournament, league=league.pk, name="lab"))
+    assert "already has an interview called lab" in organizer_client.get(taken.url).content.decode()
+    refused = organizer_client.post(add, _settings(name="lab"))
+    assert refused.status_code == 400 and Interview.objects.count() == 1
 
 
 def test_add_interview_from_a_template_is_named_after_it_and_made_free(
     organizer_client, tournament, league
 ):
     template = InterviewTemplateFactory(tournament=tournament, name="Poster talk")
-    for _ in range(2):
-        organizer_client.post(
-            _url("interview_add", tournament), {"league": league.pk, "template": template.pk}
-        )
-    names = Interview.objects.filter(league=league).order_by("pk").values_list("name", flat=True)
-    assert list(names) == ["Poster talk", "Poster talk (2)"]
+    add = _add_url(tournament, league=league.pk, template=template.pk)
+    organizer_client.post(add, _settings(name="Poster talk"))
+
+    assert 'value="Poster talk (2)"' in organizer_client.get(add).content.decode()
 
 
 def _two_interviews(league):
@@ -246,6 +249,7 @@ def test_interviewers_tab_order_and_pick_list_popovers(organizer_client, tournam
     positions = [nav.index(label) for label in labels]
     assert positions == sorted(positions)
     assert "data-pl-popover" in page and "data-pl-no-submit" in page
+    assert "Select all interviewers" in page and "Select all teams" in page
 
 
 def test_an_assigned_interviewer_who_lost_the_role_is_tagged(

@@ -46,6 +46,13 @@ class _SettingsForm(forms.ModelForm):
         return name
 
 
+def name_taken(league, name, *, exclude_pk=None) -> bool:
+    """Whether ``league`` already has an interview called ``name`` (any case)."""
+    return (
+        Interview.objects.filter(league=league, name__iexact=name).exclude(pk=exclude_pk).exists()
+    )
+
+
 class InterviewForm(_SettingsForm):
     class Meta:
         model = Interview
@@ -53,6 +60,13 @@ class InterviewForm(_SettingsForm):
         labels = LABELS
         help_texts = HELP
         widgets = {"description": forms.Textarea(attrs={"rows": 4})}
+
+    def clean_name(self):
+        name = super().clean_name()
+        league = self.instance.league
+        if name_taken(league, name, exclude_pk=self.instance.pk):
+            raise forms.ValidationError(f"{league.abbrev} already has an interview called {name}.")
+        return name
 
 
 class TemplateForm(_SettingsForm):
@@ -85,16 +99,29 @@ def audience_choices(sports) -> list[tuple[str, str]]:
 class AssignForm(forms.Form):
     """Assign ticked interviewers to ticked teams of one interview's league."""
 
+    # One group around every row: its heading tick is "Select all" (ticks the rows a search shows).
     interviewer = forms.ModelMultipleChoiceField(
         queryset=User.objects.none(),
         widget=PickList(
-            rows=6, noun="interviewers selected", popover="Interviewers", empty="none", submit=False
+            rows=6,
+            noun="interviewers selected",
+            popover="Interviewers",
+            empty="none",
+            submit=False,
+            group_by=lambda _user: "Select all interviewers",
         ),
         label="Interviewers",
     )
     team = forms.ModelMultipleChoiceField(
         queryset=Team.objects.none(),
-        widget=PickList(rows=6, noun="teams selected", popover="Teams", empty="none", submit=False),
+        widget=PickList(
+            rows=6,
+            noun="teams selected",
+            popover="Teams",
+            empty="none",
+            submit=False,
+            group_by=lambda _team: "Select all teams",
+        ),
         label="Teams",
     )
 

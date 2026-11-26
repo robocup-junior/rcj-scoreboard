@@ -10,7 +10,8 @@
 {% page_tabs editor_tabs label="Editor" mode="panels" %}
 {% include "_error_summary.html" with summary_errors=rubric_errors %}
 {% if kind == "interview" %}
-<p class="muted">Changing the rubric keeps the scores given so far; a removed question's scores no longer count.</p>
+{% if obj.pk %}<p class="muted">Changing the rubric keeps the scores given so far; a removed question's scores no longer count.</p>
+{% else %}<p class="muted">A new interview of {{ obj.league.abbrev }}: it is added only when you press Save.</p>{% endif %}
 {% else %}
 <p class="muted">Editing this template never changes an interview that was made from it.</p>
 {% endif %}

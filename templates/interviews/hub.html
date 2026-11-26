@@ -41,7 +41,8 @@
       {% card_empty "No interview." %}
     {% endif %}
     {% if not tournament.is_archived %}
-    <form method="post" action="{{ add_url }}" class="d-flex flex-wrap gap-2 align-items-end mt-2" aria-label="Add an interview to {{ row.league.abbrev }}">{% csrf_token %}
+    <form method="get" action="{{ add_url }}" class="d-flex flex-wrap gap-2 align-items-end mt-2" aria-label="Add an interview to {{ row.league.abbrev }}">
+      {% if sport %}<input type="hidden" name="sport" value="{{ sport }}">{% endif %}
       <input type="hidden" name="league" value="{{ row.league.pk }}">
       <div><label class="form-label" for="add-template-{{ row.league.pk }}">Add interview</label>
         <select class="form-select" id="add-template-{{ row.league.pk }}" name="template">

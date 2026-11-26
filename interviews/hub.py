@@ -3,7 +3,6 @@ collapsible card per league listing its interviews), the Status tab, adding and 
 organizer page shares. ``?sport=`` keeps one sport's leagues and its sidebar entry."""
 
 from django.contrib import messages
-from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils.functional import cached_property
@@ -11,9 +10,7 @@ from django.views import View
 from django.views.generic import TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
-from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin
-from core.nav import append_next
 from core.picklists import league_filter_groups
 from core.roles import Cap
 from core.saved_filters import (
@@ -31,7 +28,6 @@ from inspection.nav import HUB_SPORTS
 from interviews.models import Interview, InterviewAssignment, InterviewTemplate
 from interviews.nav import INTERVIEW_TABS, STATUS_LIST
 from interviews.status import progress, team_rows
-from interviews.templates_lib import add_interview
 
 
 class InterviewsScopeMixin(CapabilityRequiredMixin):
@@ -165,43 +161,6 @@ class HubView(InterviewsTabMixin, TemplateView):
             else "",
         )
         return ctx
-
-
-class InterviewAddView(TournamentLockedPostMixin, InterviewsScopeMixin, View):
-    """ "Add interview" on a league's card: from one of the tournament's templates (named after
-    it, no name needed), or an empty interview with a name."""
-
-    http_method_names = ["post"]
-
-    def locked_post(self, request, *args, **kwargs):
-        league = next(
-            (
-                lg
-                for lg in self.leagues(all_sports=True)
-                if lg.pk == parse_pk(request.POST.get("league", ""))
-            ),
-            None,
-        )
-        if league is None:
-            raise Http404
-        raw = request.POST.get("template") or ""
-        template = templates_for(league).filter(pk=parse_pk(raw) or 0).first() if raw else None
-        if raw and template is None:
-            raise Http404  # a template that is not on offer
-        name = (request.POST.get("name") or "").strip()
-        hub = f"{self.url('interviews:hub')}#league-{league.pk}"
-        if template is None and not name:
-            messages.error(request, "Give the new interview a name.")
-            return redirect(hub)
-        if name and Interview.objects.filter(league=league, name__iexact=name).exists():
-            messages.error(request, f"{league.abbrev} already has an interview called {name}.")
-            return redirect(hub)
-        interview = add_interview(league, template, name or None)
-        messages.success(request, f"Added {interview.name} to {league.abbrev}.")
-        if template is not None:
-            return redirect(hub)
-        # An empty interview opens its editor; Save and Cancel return to the hub.
-        return redirect(append_next(self.url("interviews:interview_edit", pk=interview.pk), hub))
 
 
 class InterviewDeleteView(TournamentLockedPostMixin, InterviewsScopeMixin, View):

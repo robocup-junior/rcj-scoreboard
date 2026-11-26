@@ -23,7 +23,7 @@ urlpatterns = [
         editor_views.TemplateDeleteView.as_view(),
         name="template_delete",
     ),
-    path("interviews/add/", hub.InterviewAddView.as_view(), name="interview_add"),
+    path("interviews/add/", editor_views.InterviewAddView.as_view(), name="interview_add"),
     path("interviews/<int:pk>/", editor_views.InterviewEditView.as_view(), name="interview_edit"),
     path("interviews/<int:pk>/delete/", hub.InterviewDeleteView.as_view(), name="interview_delete"),
     path("interviews/<int:pk>/teams/<int:team_pk>/", team_views.TeamView.as_view(), name="team"),
