@@ -2,7 +2,8 @@
 
 The page draws the grid in the browser (``static/js/calendar_app.js``) from this dict, and the
 server renders the list view from the same dict, so the two never disagree about what is on the
-calendar. Nothing here writes; the moves go through ``core.views.calendar_api``.
+calendar. Nothing here writes; the moves go through ``core.views.calendar_match_api`` and
+``core.views.calendar_event_api``.
 
 What the caller sees is cut to their leagues: a match, a run or a league needs
 ``Cap.SCHEDULE_VIEW`` in its league, an event shows when it is for the whole competition or for

@@ -704,15 +704,15 @@ def test_the_calendar_page_carries_the_shared_publish_split_button(host_client, 
 
 def test_v3_19_the_write_views_do_not_pretend_to_lock_in_a_shadowed_mixin():
     from core.archive_views import TournamentLockedPostMixin
-    from core.views import calendar_api
+    from core.views import calendar_event_api, calendar_match_api
 
-    for name in (
-        "CalendarMoveView",
-        "CalendarSwapView",
-        "CalendarUnplaceView",
-        "CalendarEventMoveView",
+    for module, name in (
+        (calendar_match_api, "CalendarMoveView"),
+        (calendar_match_api, "CalendarSwapView"),
+        (calendar_match_api, "CalendarUnplaceView"),
+        (calendar_event_api, "CalendarEventMoveView"),
     ):
-        view = getattr(calendar_api, name)
+        view = getattr(module, name)
         # The mixin's post() would be shadowed by the view's own, so it must not be listed.
         assert not issubclass(view, TournamentLockedPostMixin), name
 
