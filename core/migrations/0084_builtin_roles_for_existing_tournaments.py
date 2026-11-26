@@ -21,8 +21,9 @@ def add_builtin_roles(apps, schema_editor):
     """Give every tournament the built-in roles a new tournament gets (one per permission set,
     plus the soccer referee role), and carry its role settings over from the permission keys
     0083 replaced: the default roles are the non-committee ones the host had not excluded, and
-    a join link gets the roles of its keys. An auto-approve link made its joiners referees, so
-    it gets the referee role too (``JoinLink.gives_referee``)."""
+    a join link gets the roles of its keys. A link with a soccer key enlisted its joiners as
+    referees (main's ``JoinLink.enlists_referee``), so it gets the referee role too
+    (``JoinLink.gives_referee``); a link without keys stays without roles and keeps waiting."""
     db = schema_editor.connection.alias
     Tournament = apps.get_model("core", "Tournament")
     Role = apps.get_model("core", "Role")
@@ -36,6 +37,7 @@ def add_builtin_roles(apps, schema_editor):
         referee = Role.objects.using(db).create(
             tournament=tournament, name="Referee", sport="soccer", is_referee=True
         )
+        soccer = {key for key, _name, sport, _committee in ROLES if sport == "soccer"}
         excluded = set(tournament.default_roles_excluded or [])
         defaults = [
             by_key[key]
@@ -46,7 +48,7 @@ def add_builtin_roles(apps, schema_editor):
         links = 0
         for link in tournament.join_links.using(db).all():
             roles = [by_key[key] for key in link.role_keys or [] if key in by_key]
-            if link.auto_approve:
+            if any(key in soccer for key in link.role_keys or []):
                 roles.append(referee)
             if roles:
                 link.roles.set(roles)

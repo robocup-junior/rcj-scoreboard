@@ -78,7 +78,14 @@ def test_old_people_rows_are_deleted_and_the_migration_goes_through(old_apps):
         tournament=tournament, label="Judges", code="judges01", role_keys=["rescue.judge"]
     )
     JoinLink.objects.create(
-        tournament=tournament, label="Refs", code="refs0001", role_keys=[], auto_approve=True
+        tournament=tournament,
+        label="Soccer",
+        code="soccer01",
+        role_keys=["soccer.inspector"],
+        auto_approve=True,
+    )
+    JoinLink.objects.create(
+        tournament=tournament, label="Open", code="open0001", role_keys=[], auto_approve=True
     )
 
     new_apps = _migrate(PEOPLE)
@@ -104,7 +111,13 @@ def test_old_people_rows_are_deleted_and_the_migration_goes_through(old_apps):
     links = new_apps.get_model("core", "JoinLink").objects
     judges = links.get(label="Judges")
     assert [r.permission for r in judges.roles.all()] == ["rescue.judge"]
-    assert [r.is_referee for r in links.get(label="Refs").roles.all()] == [True]
+    # A soccer link enlisted referees; a link without keys waited, and still does.
+    soccer = links.get(label="Soccer").roles.all()
+    assert sorted((r.permission, r.is_referee) for r in soccer) == [
+        ("", True),
+        ("soccer.inspector", False),
+    ]
+    assert not links.get(label="Open").roles.exists()
 
     if connection.vendor == "postgresql":
         # A saved audience naming an old volunteer id must not reach a new person.

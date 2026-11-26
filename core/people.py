@@ -999,7 +999,7 @@ def _referee_name(first: str, last: str) -> str:
 
 
 def offers(tournament, roles) -> dict[str, list[SeatPerson]]:
-    """``{role: [Person]}``: who may fill a seat of each of ``roles``, by name."""
+    """``{role: [SeatPerson]}``: who may fill a seat of each of ``roles``, by name."""
     from soccer.models import Referee
 
     out: dict[str, list[SeatPerson]] = {role: [] for role in roles}
