@@ -13,6 +13,7 @@ from core.views import (
     calendar_api,
     catigoal_import,
     contact_kinds,
+    event_categories,
     field,
     field_types,
     join,
@@ -32,7 +33,9 @@ from core.views import (
     stage_series,
     team,
     team_event,
+    team_event_confirm,
     team_event_people,
+    team_event_publish,
     team_import,
     todo,
     tournament,
@@ -363,12 +366,12 @@ urlpatterns = [
     ),
     path(
         "event-categories/",
-        team_event.EventCategoriesView.as_view(),
+        event_categories.EventCategoriesView.as_view(),
         name="event_categories",
     ),
     path(
         "event-categories/<int:pk>/delete/",
-        team_event.EventCategoryDeleteView.as_view(),
+        event_categories.EventCategoryDeleteView.as_view(),
         name="event_category_delete",
     ),
     path(
@@ -385,7 +388,7 @@ urlpatterns = [
     path("team-events/new/", team_event.TeamEventCreateView.as_view(), name="team_event_create"),
     path(
         "team-events/publish/",
-        team_event.TeamEventPublishView.as_view(),
+        team_event_publish.TeamEventPublishView.as_view(),
         name="team_event_publish",
     ),
     path(
@@ -400,17 +403,17 @@ urlpatterns = [
     ),
     path(
         "team-events/<int:pk>/cancel/",
-        team_event.TeamEventCancelView.as_view(),
+        team_event_confirm.TeamEventCancelView.as_view(),
         name="team_event_cancel",
     ),
     path(
         "team-events/<int:pk>/reinstate/",
-        team_event.TeamEventReinstateView.as_view(),
+        team_event_confirm.TeamEventReinstateView.as_view(),
         name="team_event_reinstate",
     ),
     path(
         "team-events/<int:pk>/delete/",
-        team_event.TeamEventDeleteView.as_view(),
+        team_event_confirm.TeamEventDeleteView.as_view(),
         name="team_event_delete",
     ),
     path(
