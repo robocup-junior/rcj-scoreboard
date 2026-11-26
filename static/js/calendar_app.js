@@ -1236,7 +1236,7 @@
       return sendHours(fd);
     }
     if (!r.ok || !j.ok) {
-      toast((j.errors && j.errors.join(' ')) || 'That did not work. Nothing was changed.', 'bad');
+      toast((j.errors && j.errors.join(' ')) || j.error || 'That did not work. Nothing was changed.', 'bad');
       if (r.status === 409 || r.status === 423) await reload();
       return null;
     }
