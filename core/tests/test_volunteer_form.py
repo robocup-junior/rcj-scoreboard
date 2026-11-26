@@ -101,11 +101,9 @@ class TestAccess:
         assert back["Location"] == url
         assert b'name="wish_roles_' in client.get(url).content
 
-    def test_private_tournament_is_hidden_and_closed(self, client_for, tournament):
-        # Outsiders cannot tell it exists; members see that requests are closed.
+    def test_private_tournament_is_hidden_from_strangers(self, client_for, tournament):
+        # Outsiders, signed in or not, cannot tell it exists.
         assert_access(client_for, _url(tournament), anon=404, viewer=404, referee=302, host=404)
-        response = client_for("viewer").get(_url(tournament))
-        assert b"not taking volunteer requests" in response.content
 
     @pytest.mark.parametrize("state", ["setting_off", "archived"])
     @pytest.mark.parametrize("method", ["get", "post"])

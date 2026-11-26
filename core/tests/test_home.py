@@ -28,7 +28,7 @@ def test_anonymous_sees_public_tournaments_as_cards_and_no_start_panels(client):
 def test_linked_user_sees_their_private_tournament_with_role_once(client):
     user = UserFactory()
     mine = TournamentFactory(is_public=False, name="Club Cup")
-    RefereeFactory(tournament=mine, user=user)
+    RefereeFactory(tournament=mine, person__user=user)
     TournamentFactory(is_public=True, name="Open Cup")
     client.force_login(user)
     html = client.get("/").content.decode()

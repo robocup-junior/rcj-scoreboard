@@ -68,7 +68,7 @@ def test_referee_matches_page_visibility(client):
     url = reverse("tournament:referee_matches", kwargs={"slug": public.slug, "pk": ref.pk})
     # Not a public page (core.mixins.PUBLIC_PAGES): the public gets a 404, a linked referee opens it.
     assert client.get(url).status_code == 404
-    client.force_login(RefereeFactory(tournament=public, user=UserFactory()).user)
+    client.force_login(RefereeFactory(tournament=public, person__user=UserFactory()).person.user)
     response = client.get(url)
     assert response.status_code == 200
     assert ref.person.last_name.encode() in response.content

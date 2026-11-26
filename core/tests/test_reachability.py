@@ -166,6 +166,8 @@ UNLINKED_FOR_SPORT: dict[tuple[str, str], str] = {
 _BELOW_COMMITTEE_STAFF = tuple(
     f"{caller}-{world}"
     for caller in (
+        # Soccer committee but a Rescue judge: below the committee in Rescue leagues.
+        "scorer",
         "rescue.judge",
         "rescue.inspector",
         "rescue.reviewer",
