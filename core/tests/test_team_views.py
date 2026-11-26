@@ -348,3 +348,18 @@ def test_another_sports_committee_is_the_public_on_a_league_team_list(client_for
 
     assert team_list(soccer) == 404
     assert team_list(rescue) == 200
+
+
+def test_a_volunteer_keeps_their_league_team_list_after_a_permission_role_elsewhere(
+    client, tournament
+):
+    from core.tests.factories import PersonFactory, RoleAssignmentFactory, RoleFactory
+
+    soccer = LeagueFactory(tournament=tournament, abbrev="SO", league_type="soccer")
+    person = PersonFactory(tournament=tournament, status="approved", staff_roles=["rescue.judge"])
+    runner = RoleFactory(tournament=tournament, league=soccer, name="Runner")
+    RoleAssignmentFactory(person=person, role=runner)
+    client.force_login(person.user)
+
+    kwargs = {"slug": tournament.slug, "abbrev": soccer.abbrev}
+    assert client.get(reverse("tournament:team_list", kwargs=kwargs)).status_code == 200

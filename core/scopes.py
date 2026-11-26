@@ -69,10 +69,14 @@ def _own_sources(user: User) -> list[tuple[QuerySet, str | None]]:
             ),
             "Referee",
         ),
-        # An approved person whose roles give no permission and who is no referee.
+        # An approved person who is no referee and holds a role giving no permission (other
+        # roles they hold do not take that away) or no role giving one.
         (
-            approved.exclude(assignments__role__permission__gt="")
-            .filter(referee__isnull=True)
+            approved.filter(referee__isnull=True)
+            .filter(
+                Q(assignments__role__permission="", assignments__role__is_referee=False)
+                | ~Q(assignments__role__permission__gt="")
+            )
             .values(tid=F("tournament")),
             "Volunteer",
         ),
