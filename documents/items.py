@@ -211,11 +211,18 @@ class DocumentAddView(ItemSettingsView):
         hub = reverse("documents:hub", kwargs={"slug": self.tournament.slug})
         return safe_next_url(self.request) or f"{hub}#league-{self.league.pk}"
 
-    def get(self, request, *args, **kwargs):
-        name = self.chosen_name()
-        if self.config.type_id is None and not name:
+    def _unnamed(self, request):
+        """An empty document needs ``?name=`` (its default questions are titled after it): back
+        to the hub card, saying so; None when there is a name or a template."""
+        if self.config.type_id is None and not self.chosen_name():
             messages.error(request, "Give the new document a name.")
             return redirect(self.return_url())
+        return None
+
+    def get(self, request, *args, **kwargs):
+        if refused := self._unnamed(request):
+            return refused
+        name = self.chosen_name()
         if name and name_taken(self.league, name):
             messages.error(request, f"{self.league.abbrev} already has a document called {name}.")
             return redirect(self.return_url())
@@ -223,7 +230,7 @@ class DocumentAddView(ItemSettingsView):
 
     @locks_tournament
     def post(self, request, *args, **kwargs):
-        return self._save(request)
+        return self._unnamed(request) or self._save(request)
 
     def after_form(self, saved):
         super().after_form(saved)

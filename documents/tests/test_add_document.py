@@ -120,10 +120,14 @@ def test_a_taken_name_is_refused_on_add_and_on_save(client, tournament, league, 
     assert Document.objects.filter(league=league, name__iexact="safety form").count() == 1
 
 
-def test_an_empty_document_needs_a_name(client, tournament, league):
+def test_an_empty_document_needs_a_name(client, tournament, league, hub_url):
     login_host(client, tournament)
-    response = client.get(add_url(league, type="", name=" "))
-    assert response.status_code == 302
+    for response in (
+        client.get(add_url(league, type="", name=" ")),
+        client.post(add_url(league, type="", name=" "), {"name": "Poster"}),
+    ):
+        assert response.status_code == 302
+        assert response["Location"] == f"{hub_url}#league-{league.pk}"
     assert not Document.objects.filter(league=league).exists()
 
 
