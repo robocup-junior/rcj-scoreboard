@@ -80,10 +80,8 @@ def continue_volunteer_ids(apps, schema_editor):
 class Migration(migrations.Migration):
     dependencies = [
         ("core", "0082_builtin_field_types"),
-        # Every app whose models point at the old people rows, so deleting them cascades.
+        # The apps whose models point at the old people rows, so deleting them cascades.
         ("documents", "0001_initial"),
-        ("inspection", "0001_initial"),
-        ("rescue", "0022_run_version"),
         ("soccer", "0069_drop_inspection_models"),
         ("auditlog", "0017_add_actor_email"),
         ("contenttypes", "0002_remove_content_type_name"),
@@ -370,14 +368,6 @@ class Migration(migrations.Migration):
         migrations.RemoveConstraint(
             model_name="volunteerrole",
             name="core_volunteerrole_general_name_uniq",
-        ),
-        migrations.RemoveField(
-            model_name="joinlink",
-            name="role_keys",
-        ),
-        migrations.RemoveField(
-            model_name="tournament",
-            name="default_roles_excluded",
         ),
         migrations.AddField(
             model_name="tournament",
