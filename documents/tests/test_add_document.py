@@ -312,5 +312,12 @@ def test_the_add_editor_picker_lists_only_a_league_the_caller_configures(
     url = reverse("documents:add_files", kwargs={"slug": tournament.slug, "abbrev": league.abbrev})
     login_host(client, tournament)
     assert [f["key"] for f in client.get(url).json()["folders"]] == ["league", "sport", "everyone"]
-    client.force_login(UserFactory())
-    assert client.get(url).status_code in (302, 403, 404)
+    rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
+    user = UserFactory()
+    give_permission(user, tournament, "soccer.committee")
+    client.force_login(user)
+    assert client.get(url).status_code == 200  # the caller's own sport
+    rescue_files = reverse("documents:add_files", kwargs={"slug": tournament.slug, "abbrev": "RL"})
+    assert client.get(rescue_files).status_code == 403
+    assert client.post(add_url(rescue, type="", name="Sneaky"), {}).status_code == 403
+    assert not Document.objects.filter(league=rescue).exists()

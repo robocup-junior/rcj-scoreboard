@@ -84,6 +84,10 @@ UNLINKED: dict[str, str] = {
         "data feed: the Cabinet picker behind the description editor's 'Attach file' "
         "(documents/items.py ItemFilesView), fetched by the editor script"
     ),
+    "documents:add_files": (
+        "data feed: the Cabinet picker of the Add document editor's 'Attach file' "
+        "(documents/items.py DocumentAddFilesView), fetched by the editor script"
+    ),
     "documents:import_teams": (
         "data feed: the teams JSON behind a choice question's 'Import teams' dialog "
         "(templates/documents/_block_builder.html data-import-teams-url)"
