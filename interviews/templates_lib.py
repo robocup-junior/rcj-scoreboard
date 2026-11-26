@@ -65,21 +65,26 @@ def free_name(league, name: str) -> str:
     return candidate
 
 
-@transaction.atomic
-def add_interview(league, template=None, name=None) -> Interview:
-    """A new interview of ``league``: empty with the default settings when ``template`` is None
-    (the caller gives ``name``), else a copy of the template's description, settings and rubric,
-    named ``name`` or after the template (``free_name``). The caller checks a given name is
-    free."""
+def new_interview(league, template, name="") -> Interview:
+    """An unsaved interview of ``league``: empty with the default settings when ``template`` is
+    None, else a copy of the template's description and settings, named ``name`` or after the
+    template (``free_name``). The caller checks a given name is free."""
     if template is None:
-        return Interview.objects.create(league=league, name=name)
-    interview = Interview.objects.create(
+        return Interview(league=league, name=name)
+    return Interview(
         league=league,
         template=template,
         name=name or free_name(league, template.name),
         description=template.description,
         **{field: getattr(template, field) for field in SETTING_FIELDS},
     )
+
+
+@transaction.atomic
+def add_interview(league, template) -> Interview:
+    """A saved copy of ``template`` in ``league``, its rubric included (the demo seed)."""
+    interview = new_interview(league, template)
+    interview.save()
     if template.rubric:
         sync_interview_rubric(interview, deepcopy(template.rubric))
     return interview

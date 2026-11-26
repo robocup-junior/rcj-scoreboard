@@ -30,12 +30,12 @@ from interviews.hub import (
     LeagueFilterMixin,
     templates_for,
 )
-from interviews.models import SETTING_FIELDS, Interview, InterviewTemplate
+from interviews.models import InterviewTemplate
 from interviews.nav import TEMPLATES_LIST
 from interviews.rubric import sync_interview_rubric
 from interviews.templates_lib import (
     copy_to_tournament,
-    free_name,
+    new_interview,
     rubric_payload,
     update_from_library,
 )
@@ -167,16 +167,7 @@ class InterviewAddView(InterviewEditView):
 
     def target(self):
         league, template = self.choice
-        name = self.chosen_name()
-        if template is None:
-            return Interview(league=league, name=name)
-        return Interview(
-            league=league,
-            template=template,
-            name=name or free_name(league, template.name),
-            description=template.description,
-            **{f: getattr(template, f) for f in SETTING_FIELDS},
-        )
+        return new_interview(league, template, self.chosen_name())
 
     def saved_rubric(self, obj):
         return deepcopy(obj.template.rubric) if obj.template else []
