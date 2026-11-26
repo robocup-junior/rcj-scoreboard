@@ -132,10 +132,11 @@ class TestScheduleFinder:
         client.force_login(contact)
         assert FINDER in client.get(f"/t/{public_tournament.slug}/").content
 
-    def test_private_tournament_behaves_as_before(self, client, client_for, tournament, team):
+    def test_private_tournament_finder_is_for_contacts(self, client, client_for, tournament, team):
         url = f"/t/{tournament.slug}/"
-        assert client_for("anon").get(url).status_code == 302
-        assert client_for("anon").get(url, {"team": team.pk}).status_code == 302
+        response = client_for("anon").get(url, {"team": team.pk})
+        assert response.status_code == 302
+        assert response["Location"] == f"/accounts/login/?next={url}%3Fteam%3D{team.pk}"
         contact = UserFactory()
         team.contacts.create(email=contact.email, kind="mentor")
         client.force_login(contact)

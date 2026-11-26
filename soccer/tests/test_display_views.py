@@ -56,7 +56,7 @@ def test_private_tournament_visible_to_members(host_client, scorer_client, tourn
         assert b"Members Only" in response.content
 
 
-def test_unknown_tournament_or_foreign_league_404s(client, public_tournament):
+def test_unknown_tournament_signs_in_and_foreign_league_404s(client, public_tournament):
     gone = reverse("soccer:next_matches", kwargs={"slug": "nope"})
     response = client.get(gone)
     assert response.status_code == 302

@@ -140,15 +140,13 @@ def test_list_empty_state_uses_team_wording(client_for, public_tournament, stage
     assert b"No teams yet." in body
 
 
-def test_stage_of_another_league_signs_in_anonymous(client, public_tournament, league):
+def test_stage_of_another_league_404s(client_for, public_tournament, league):
     foreign = StageFactory(league=LeagueFactory(tournament=public_tournament, abbrev="VIS"))
     url = reverse(
         "tournament:entry_list",
         kwargs={"slug": public_tournament.slug, "abbrev": league.abbrev, "pk": foreign.pk},
     )
-    response = client.get(url)
-    assert response.status_code == 302
-    assert response["Location"].startswith("/accounts/login/?next=")
+    assert client_for("referee").get(url).status_code == 404
 
 
 @pytest.mark.parametrize(
