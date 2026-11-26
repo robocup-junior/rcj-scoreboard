@@ -5,6 +5,7 @@ import datetime
 import pytest
 from django.urls import reverse
 
+from core import audience as audience_module
 from core.models import Field, TeamEvent, tournament_tz
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TeamFactory
 from interviews import schedule as sch
@@ -261,6 +262,9 @@ def test_saving_makes_drafts_with_interviewer_seats_and_twice_does_not_duplicate
     assert {(s.user_id, s.role) for s in seats} == {
         (u.pk, "interviewer") for u in w["interviewers"]
     }
+    # The seated interviewers are in the item's audience, so it is on their own calendar.
+    directory = audience_module.Directory(event.tournament)
+    assert {u.pk for u in w["interviewers"]} <= audience_module.user_ids(event, directory)
 
 
 @pytest.mark.django_db
