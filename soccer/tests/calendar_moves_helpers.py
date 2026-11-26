@@ -108,3 +108,11 @@ def interview(w, tournament):
 def unplace_payload(match, **extra):
     match.refresh_from_db()
     return {"match": match.pk, "version": match.version, **extra}
+
+
+def shift_body(w, matches, minutes, **extra):
+    rows = []
+    for m in matches:
+        m.refresh_from_db()
+        rows.append({"id": m.pk, "version": m.version})
+    return {"matches": rows, "minutes": minutes, **extra}

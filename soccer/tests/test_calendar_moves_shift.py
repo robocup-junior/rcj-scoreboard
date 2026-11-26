@@ -14,6 +14,7 @@ from soccer.tests.calendar_moves_helpers import (
     marks,
     move_payload,
     post,
+    shift_body,
     swap_payload,
     unplace_payload,
 )
@@ -120,14 +121,6 @@ def test_the_calendar_page_marks_a_played_match_as_editable(host_client, w):
 
 
 # --- dragging a selection (P-C11) ---------------------------------------------------------------
-
-
-def shift_body(w, matches, minutes, **extra):
-    rows = []
-    for m in matches:
-        m.refresh_from_db()
-        rows.append({"id": m.pk, "version": m.version})
-    return {"matches": rows, "minutes": minutes, **extra}
 
 
 def test_a_selection_drag_asks_with_the_head_line_then_moves_every_match(host_client, w):
