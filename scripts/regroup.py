@@ -155,12 +155,12 @@ def _tracked(path: Path) -> bool:
 
 def _read(path: Path) -> str:
     """Read without translating line endings, so a CRLF file stays CRLF."""
-    with path.open(newline="") as f:
+    with path.open(encoding="utf-8", newline="") as f:
         return f.read()
 
 
 def _write(path: Path, text: str) -> None:
-    with path.open("w", newline="") as f:
+    with path.open("w", encoding="utf-8", newline="") as f:
         f.write(text)
 
 

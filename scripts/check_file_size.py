@@ -65,7 +65,7 @@ def main() -> int:
         path = root / rel
         if not path.is_file():
             continue
-        lines = len(path.read_text().splitlines())
+        lines = len(path.read_text(encoding="utf-8").splitlines())
         cap = TO_SPLIT.get(rel, LIMIT)
         if lines > cap:
             what = f"grew past its recorded {cap}" if rel in TO_SPLIT else f"over {LIMIT}"
@@ -74,7 +74,7 @@ def main() -> int:
     stale += [
         rel
         for rel in TO_SPLIT
-        if rel in tracked and len((root / rel).read_text().splitlines()) <= LIMIT
+        if rel in tracked and len((root / rel).read_text(encoding="utf-8").splitlines()) <= LIMIT
     ]
     problems += [f"{rel}: no longer over the limit; remove it from TO_SPLIT" for rel in stale]
     print("\n".join(problems) or f"every source file is within {LIMIT} lines or listed")
