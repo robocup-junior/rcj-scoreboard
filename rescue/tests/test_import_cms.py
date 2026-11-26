@@ -16,11 +16,10 @@ from bson import ObjectId
 from django.core.management import call_command
 from django.core.management.base import CommandError
 
-from core.models import League, Stage, Team
+from core.models import Field, League, Stage, Team
 from core.tests.factories import LeagueFactory, TournamentFactory
 from rescue.league_provisioning import provision_rescue_league
 from rescue.models import (
-    RescueField,
     RescueLeagueConfig,
     RescueMap,
     RescueRankingConfig,
@@ -219,7 +218,6 @@ def test_full_import_creates_expected_rows(mongo_fixture):
     assert maze_stage.stage_type == "maze"
 
     assert RescueRankingConfig.objects.get(stage=line_stage).best_n == 5
-    assert RescueRankingConfig.objects.get(stage=line_stage).disclose is True
     assert RescueRankingConfig.objects.get(stage=line_stage).count_mode == "sum"
 
     assert Team.objects.filter(league=line_league).count() == 2
@@ -228,7 +226,7 @@ def test_full_import_creates_expected_rows(mongo_fixture):
     assert line_alpha.external_ref["cms_team_code"] == "LA1"
 
     assert RescueRound.objects.filter(tournament=tournament, name="R1").exists()
-    assert RescueField.objects.filter(tournament=tournament, name="Field A").exists()
+    assert Field.objects.filter(tournament=tournament, name="Field A", group="rescue").exists()
 
     line_map = RescueMap.objects.get(stage=line_stage, name="Line Map 1")
     assert line_map.width == 4
@@ -560,3 +558,29 @@ def test_unresolvable_tile_type_is_reported(mongo_db):
 
     with pytest.raises(CommandError, match=str(missing)):
         _run_import(competition_id, TournamentFactory().slug, strict=True)
+
+
+@pytest.mark.parametrize("group", ["soccer", "room"])
+def test_a_cms_field_named_like_another_groups_location_stops_the_import(mongo_fixture, group):
+    tournament = TournamentFactory()
+    taken = Field.objects.create(
+        tournament=tournament, name="Field A", short_name="FA", group=group
+    )
+
+    with pytest.raises(CommandError, match="Field A"):
+        _run_import(mongo_fixture, tournament.slug)
+
+    assert list(Field.objects.filter(tournament=tournament)) == [taken]
+    assert not RescueRun.objects.filter(field=taken).exists()
+
+
+def test_a_cms_field_reuses_the_rescue_field_of_the_same_name(mongo_fixture):
+    tournament = TournamentFactory()
+    mine = Field.objects.create(
+        tournament=tournament, name="Field A", short_name="FA", group="rescue"
+    )
+
+    _run_import(mongo_fixture, tournament.slug)
+
+    assert list(Field.objects.filter(tournament=tournament)) == [mine]
+    assert RescueRun.objects.filter(field=mine).count() == 2

@@ -18,7 +18,7 @@ This command is read-only against Mongo (never writes back). It writes
 only, provisioned through ``rescue.league_provisioning.provision_rescue_league``
 exactly like a hand-created league, so they get ``rescue.RescueLeagueConfig``
 plus the Main competition and Technical Challenge stages), ``core.Team``,
-``rescue.RescueRound``, ``rescue.RescueField``, ``rescue.RescueMap``,
+``rescue.RescueRound``, ``core.Field`` (rescue fields), ``rescue.RescueMap``,
 ``rescue.RescueRun`` and ``rescue.RescueRankingConfig``. An existing
 same-name league is reused only if it is already a Rescue league of the
 same subleague; it is never converted or renamed, and its stages are
@@ -72,7 +72,7 @@ from pymongo.errors import ConfigurationError, PyMongoError
 
 from core.archive import TournamentArchived, lock_tournament
 from core.audit import import_context
-from core.models import League, Stage, Team, Tournament
+from core.models import Field, League, Stage, Team, Tournament
 from core.regions import region_for_country
 from rescue.constants import RESCUE_APP_LABEL
 from rescue.forms import normalize_line_map_definition, normalize_maze_map_definition
@@ -82,7 +82,6 @@ from rescue.league_provisioning import (
     provision_rescue_league,
 )
 from rescue.models import (
-    RescueField,
     RescueLeagueConfig,
     RescueMap,
     RescueRankingConfig,
@@ -392,8 +391,9 @@ def _import_stages(leagues_by_code, created_codes, stats, *, strict):
 
 
 def _import_ranking_configs(competition_doc, stages_by_code, stats):
-    """competition.leagues[].{num,mode,disclose} -> RescueRankingConfig,
-    one row per Stage (OneToOne, so update_or_create is always safe)."""
+    """competition.leagues[].{num,mode} -> RescueRankingConfig (the CMS ``disclose`` key is
+    ignored: nothing is public until the committee publishes), one row per Stage (OneToOne,
+    so update_or_create is always safe)."""
     for entry in competition_doc.get("leagues", []):
         code = entry.get("league")
         stage_obj = stages_by_code.get(code)
@@ -416,26 +416,36 @@ def _import_ranking_configs(competition_doc, stages_by_code, stats):
             best_n = 20
         _config, created = RescueRankingConfig.objects.update_or_create(
             stage=stage_obj,
-            defaults={
-                "count_mode": count_mode,
-                "best_n": best_n,
-                "disclose": bool(entry.get("disclose", False)),
-            },
+            defaults={"count_mode": count_mode, "best_n": best_n},
         )
         _record_upsert(stats, "ranking_config", created)
 
 
-def _import_named(collection, model, entity, competition_id, tournament, stats, *, strict):
+def _import_named(
+    collection, model, entity, competition_id, tournament, stats, *, strict, group=None
+):
     """CMS ``Round``/``Field`` (competition.js roundSchema/fieldSchema) ->
-    RescueRound/RescueField. Tournament-scoped, no league -- matches the
-    source exactly."""
+    RescueRound/rescue-group core.Field. Tournament-scoped, no league -- matches the
+    source exactly. With ``group`` (fields) the row is looked up in that group only; a name
+    already used by a location of another group stops the import."""
     objs_by_id = {}
     for doc in collection.find({"competition": competition_id}):
         name = (doc.get("name") or "").strip()
         if not name:
             _handle_row_error(stats, strict, entity, f"{entity} {doc['_id']}: blank/missing name.")
             continue
-        obj, created = model.objects.update_or_create(tournament=tournament, name=name)
+        lookup, defaults = {"tournament": tournament, "name": name}, {}
+        if group is not None:
+            clash = model.objects.filter(**lookup).exclude(group=group).first()
+            if clash is not None:
+                raise CommandError(
+                    f"[{entity}] CMS field {name!r} has the name of a location in "
+                    f"{clash.get_group_display()}; rename that location on "
+                    f"{clash.rename_page} and import again."
+                )
+            lookup["group"] = group
+            defaults["short_name"] = model.free_short_name(tournament.pk, name)
+        obj, created = model.objects.get_or_create(**lookup, defaults=defaults)
         _record_upsert(stats, entity, created)
         objs_by_id[doc["_id"]] = obj
     return objs_by_id
@@ -840,7 +850,14 @@ class Command(BaseCommand):
                 db.rounds, RescueRound, "round", competition_id, tournament, stats, strict=strict
             )
             fields_by_id = _import_named(
-                db.fields, RescueField, "field", competition_id, tournament, stats, strict=strict
+                db.fields,
+                Field,
+                "field",
+                competition_id,
+                tournament,
+                stats,
+                strict=strict,
+                group=Field.Group.RESCUE,
             )
             teams_by_id = _import_teams(
                 db, competition_id, tournament, leagues_by_code, stats, strict=strict

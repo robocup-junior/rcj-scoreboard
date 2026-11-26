@@ -578,7 +578,7 @@ def _message_texts(response):
 
 def test_jump_get_access(client_for, tournament, match):
     url = f"{_jump_url(tournament)}?code={match.code}"
-    assert_access(client_for, url, anon=404, viewer=403, scorer=302, host=302)
+    assert_access(client_for, url, anon=404, viewer=404, scorer=302, host=302)
     tournament.is_public = True
     tournament.save(update_fields=["is_public"])
     assert_access(client_for, url, anon="login", viewer=403, scorer=302)
@@ -682,10 +682,8 @@ def test_topbar_jump_wires_the_ctrl_k_shortcut(scorer_client, tournament):
 
 def test_topbar_jump_skips_next_on_a_post_rendered_page(host_client, tournament, league):
     # A page re-rendered by a POST may sit on a POST-only URL; a miss goes to the grid.
-    url = reverse(
-        "tournament:field_create", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}
-    )
-    response = host_client.post(url, {})
+    url = reverse("tournament:locations_add", kwargs={"slug": tournament.slug})
+    response = host_client.post(url, {"group": "", "count": ""})  # nothing to add: shown again
     topbar = _topbar_of(response)
 
     assert response.status_code == 400
@@ -822,7 +820,7 @@ def test_entry_row_fragment_404s_for_unknown_and_foreign_codes(scorer_client, to
 
 def test_entry_row_fragment_access(client_for, match, tournament):
     url = _entry_row_url(tournament, match.code)
-    assert_access(client_for, url, anon=404, viewer=403, scorer=200, host=200)
+    assert_access(client_for, url, anon=404, viewer=404, scorer=200, host=200)
     tournament.is_public = True
     tournament.save(update_fields=["is_public"])
     assert_access(client_for, url, anon="login", viewer=403, scorer=200)

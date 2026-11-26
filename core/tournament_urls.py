@@ -12,10 +12,10 @@ from core.views import (
     calendar_api,
     catigoal_import,
     contact_kinds,
-    field,
     field_types,
     join,
     league,
+    locations,
     outgoing_mails,
     publish_popup,
     referee,
@@ -96,22 +96,26 @@ stage_patterns = [
     ),
 ]
 
+# The old Fields pages (a league's, and the tournament's list, add and field pages) open the
+# Fields & rooms page (``fields/``) on that sport or field.
+_old_fields = locations.OldFieldsPageView.as_view()
 field_patterns = [
-    path("", field.FieldListView.as_view(), name="field_list"),
-    path("new/", field.FieldCreateView.as_view(), name="field_create"),
-    path("<int:pk>/", field.FieldDetailView.as_view(), name="field_detail"),
-    path("<int:pk>/edit/", field.FieldUpdateView.as_view(), name="field_edit"),
-    path("<int:pk>/delete/", field.FieldDeleteView.as_view(), name="field_delete"),
+    path("", _old_fields, name="locations_old"),
+    path("new/", _old_fields, name="locations_old"),
+    path("<int:pk>/", _old_fields, name="locations_old"),
+    path("<int:pk>/edit/", _old_fields, name="locations_old"),
+    path("<int:pk>/delete/", _old_fields, name="locations_old"),
 ]
 
-# Every field of the tournament, not one league's (the league's own pages are above).
 tournament_field_patterns = [
-    path("", field.TournamentFieldListView.as_view(), name="field_list_all"),
-    path("new/", field.TournamentFieldCreateView.as_view(), name="field_create_all"),
-    path("names/", field.TournamentFieldNamesView.as_view(), name="field_names_all"),
-    path("<int:pk>/", field.TournamentFieldDetailView.as_view(), name="field_detail_all"),
-    path("<int:pk>/edit/", field.TournamentFieldUpdateView.as_view(), name="field_edit_all"),
-    path("<int:pk>/delete/", field.TournamentFieldDeleteView.as_view(), name="field_delete_all"),
+    path("", locations.LocationsView.as_view(), name="locations"),
+    path("add/", locations.FieldsAddView.as_view(), name="locations_add"),
+    path("new/", _old_fields, name="locations_old"),
+    path("names/", _old_fields, name="locations_old"),
+    path("<int:pk>/", _old_fields, name="locations_old"),
+    path("<int:pk>/edit/", _old_fields, name="locations_old"),
+    path("<int:pk>/delete/", _old_fields, name="locations_old"),
+    path("locations/<int:pk>/", _old_fields, name="locations_old"),
 ]
 
 league_patterns = [
@@ -296,6 +300,7 @@ urlpatterns = [
     path("leagues/<str:abbrev>/", include(league_patterns)),
     path("calendar/", calendar.CalendarView.as_view(), name="calendar"),
     path("calendar/paint/", calendar.CalendarPaintView.as_view(), name="calendar_paint"),
+    path("calendar/grid-size/", calendar.CalendarGridSizeView.as_view(), name="calendar_grid_size"),
     path(
         "calendar/referees/",
         referee_calendar.RefereeCalendarView.as_view(),

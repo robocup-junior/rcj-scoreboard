@@ -848,9 +848,9 @@ def test_every_written_row_is_logged_once_with_the_host_as_actor(
 
 # Roles beyond the host and the committees: who else may use the import.
 _MORE_IMPORT_ACCESS = {
-    "viewer": 403,
+    "viewer": 404,
     "region_admin": 200,
-    "foreign_admin": 403,
+    "foreign_admin": 404,
     "superuser": 200,
     "inactive_host": 404,
     "soccer.scorekeeper": 403,
@@ -872,7 +872,7 @@ def test_confirm_by_a_caller_without_referees_manage_writes_nothing(
     for role in ("viewer", "foreign_admin", "soccer.scorekeeper", "referee"):
         client = client_as(role)
         response = client.post(_url("referee_import_confirm", tournament), {"preview_id": "x"})
-        assert response.status_code == 403, role
+        assert response.status_code == _MORE_IMPORT_ACCESS[role], role
     assert not Referee.objects.filter(tournament=tournament, first_name="Mia").exists()
 
 

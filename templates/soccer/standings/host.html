@@ -1,81 +1,21 @@
 {% extends "tournament/_base_tournament.html" %}
+{# One soccer stage's standings (soccer.views.standings.StageStandingsView): the stage's card. #}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <span class="cur">{% if is_final_table %}Final ranking{% else %}Standings{% endif %}</span>
+  <span class="cur">{% if card.is_final_table %}Final ranking{% else %}Standings{% endif %}</span>
 {% endblock %}
 
 {% block page_title %}{{ league.abbrev }} Standings · {% endblock %}
 {% block tournament_heading %}
   <span class="lg-code">{{ league.abbrev }}</span>
-  {% if is_final_table %}Final ranking{% else %}Standings{% endif %}
+  {% if card.is_final_table %}Final ranking{% else %}Standings{% endif %}
 {% endblock %}
 
 {% block tournament_actions %}
-  {% include "soccer/standings/_publish_final.html" %}
-  {% if last_updated_at %}
-    <span class="muted">Updated {{ last_updated_at|timesince }} ago</span>
-  {% endif %}
-  {% if stages_for_selector %}
-    <form method="get" class="inline-form"
-          onchange="if(this.stage.value){window.location=this.stage.options[this.stage.selectedIndex].dataset.href}">
-      <label class="muted" for="stage-select">Stage:</label>
-      <select id="stage-select" name="stage">
-        {% for s in stages_for_selector %}
-          <option value="{{ s.pk }}" data-href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=s.pk %}"
-                  {% if stage and s.pk == stage.pk %}selected{% endif %}>{{ s.name }}</option>
-        {% endfor %}
-      </select>
-    </form>
-  {% endif %}
+  <a class="btn btn-outline-secondary" href="{% url 'soccer:league_standings' slug=tournament.slug abbrev=league.abbrev %}">All standings</a>
 {% endblock %}
 
 {% block tournament_content %}
-  <div class="panel">
-    <div class="panel-head">
-      <div class="panel-title">
-        {% if stage %}Stage · <span class="mono">{{ stage.name }}</span>{% else %}No active stage{% endif %}
-      </div>
-    </div>
-
-    {% if run_state %}
-      {% if not run_state.total %}
-        <div class="panel-empty">
-          No fixtures yet for this stage, so there is nothing to rank.
-          {% if "league.configure" in caps %}
-            <a href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Fixtures</a>
-          {% endif %}
-        </div>
-      {% else %}
-        {% if not has_results %}
-          <div class="panel-empty">
-            No results recorded yet.
-            {# Single-elim stages rank places once a result exists, and a fully closed stage gets no more results. #}
-            {% if run_state.standings_overall and run_state.blocking_count %}Standings fill in as matches are reported.{% endif %}
-            {% if "schedule.view" in caps %}
-              <a href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Progress</a>
-            {% endif %}
-          </div>
-        {% endif %}
-        {% if ranking and has_results %}
-          <div class="panel-subhead">{% if ranking.complete and final_visible %}Final ranking{% else %}Ranking so far{% endif %}</div>
-          {% include "soccer/standings/_ranking_table.html" with ranking=ranking can_override=can_override override_url=override_url csrf_token=csrf_token only %}
-        {% elif has_results or overall_rows %}
-          {% if is_final_table %}<div class="panel-subhead">Final ranking <span class="muted">· this is the last stage, so this table decides the places</span></div>{% endif %}
-          {% for group_num, group_rows in run_state.standings_by_group.items %}
-            <div class="panel-subhead">Group {{ group_num }}</div>
-            {% include "soccer/standings/_table.html" with rows=group_rows cut=None tie_phrase=tie_phrase only %}
-            {% if forloop.last %}<div class="panel-subhead">Overall</div>{% endif %}
-          {% endfor %}
-          {% include "soccer/standings/_table.html" with rows=overall_rows cut=run_state.cut qual_ids=qual_ids qualify_url=qualify_url tie_phrase=tie_phrase can_override=can_override override_url=override_url csrf_token=csrf_token only %}
-          {% include "soccer/standings/_cap_note.html" %}
-        {% endif %}
-      {% endif %}
-    {% else %}
-      <div class="panel-empty">
-        Nothing to show yet. Stages with completed or scheduled matches
-        will appear here once a match is recorded.
-      </div>
-    {% endif %}
-  </div>
+  {% include "soccer/standings/_soccer_card.html" with c=card %}
 {% endblock %}

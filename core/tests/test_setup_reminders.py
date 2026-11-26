@@ -178,7 +178,7 @@ def test_bad_input_is_refused_with_nothing_written(host_client, started):
 
 
 def test_the_step_is_for_hosts_only_and_a_viewer_cannot_save(client_for, started):
-    assert client_for("viewer").get(_api(started), {"category": "match"}).status_code == 403
+    assert client_for("viewer").get(_api(started), {"category": "match"}).status_code == 404
     assert client_for("anon").get(_api(started)).status_code in (302, 404)
     resp = _post(
         client_for("scorer"),

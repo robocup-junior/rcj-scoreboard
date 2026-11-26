@@ -253,8 +253,8 @@ def test_a_viewer_is_refused_and_the_old_addresses_redirect(client, world):
         response = client.get(url + "?q=abc")
         assert response.status_code == 302 and response["Location"] == world.url + "?q=abc"
     client.force_login(make_caller("viewer", world.tournament))
-    assert client.get(world.url).status_code == 403
-    assert client.get(world.act).status_code == 403
+    assert client.get(world.url).status_code == 404
+    assert client.get(world.act).status_code == 404
     assert UserFactory  # (factory import kept for readability of the module)
 
 

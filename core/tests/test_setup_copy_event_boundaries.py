@@ -34,7 +34,6 @@ def copied():
             "kind": "lunch",
             "starts_at": start,
             "ends_at": start + dt.timedelta(hours=1),
-            "place": "Lunch room",
             "fields": [table],
             "audience": audience.from_values([f"l:teams:{league.pk}"], source),
             "public": True,

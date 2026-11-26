@@ -26,7 +26,7 @@ def at(tournament, hour, minute=0):
 def test_batch_warns_about_its_own_proposals_before_writing(tournament, league, shared):
     team = TeamFactory(league=league)
     field = FieldFactory(tournament=tournament)
-    data = {"name": "Interview", "kind": "interview", "place": "Room B"}
+    data = {"name": "Interview", "kind": "interview"}
     if shared == "team":
         data["audience"] = audience.from_values([f"t:{team.pk}"], tournament)
     if shared == "staff":
@@ -52,7 +52,6 @@ def test_adjacent_batch_items_do_not_need_confirmation(tournament, league):
     data = {
         "name": "Interview",
         "kind": "interview",
-        "place": "Room B",
         "audience": audience.from_values([f"t:{team.pk}"], tournament),
     }
     items = [

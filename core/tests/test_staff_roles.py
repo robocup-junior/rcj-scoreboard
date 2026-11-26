@@ -313,7 +313,7 @@ def test_linked_referee_reaches_my_matches_on_a_private_tournament(client, tourn
     assert client.get(reverse("tournament:my_matches", kwargs={"slug": slug})).status_code == 200
     # Seeing the tournament grants no internal data.
     assert client.get(reverse("tournament:staff_roles", kwargs={"slug": slug})).status_code == 403
-    assert client.get(reverse("rescue:fields", kwargs={"slug": slug})).status_code == 403
+    assert client.get(reverse("tournament:locations", kwargs={"slug": slug})).status_code == 403
 
 
 def test_committee_cannot_grant_committee_or_other_sport(client, tournament, rl, so):
@@ -378,72 +378,68 @@ def test_rescue_committee_gets_403_on_soccer_league_setup(client, tournament, rl
     assert client.get(rescue_edit).status_code == 200
 
 
-# -- Role holders keep the public navigation a visitor sees ------------------
+# -- Below the committee: the Dashboard and your own entries, the leagues on the dashboard --
 
 
 def _dashboard_url(tournament):
     return reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
 
 
-def _aside(client, tournament):
+def _page_and_aside(client, tournament):
     html = client.get(_dashboard_url(tournament)).content.decode()
     start = html.index('<aside class="sidebar"')
-    return html[start : html.index("</aside>", start)]
+    end = html.index("</aside>", start)
+    return html[:start] + html[end:], html[start:end]
 
 
 @pytest.mark.parametrize(
     "role", ["rescue.judge", "rescue.reviewer", "soccer.scorekeeper", "soccer.inspector"]
 )
-def test_role_holder_sidebar_has_the_visitors_navigation(client, tournament, rl, so, role):
-    rescue_stage = StageFactory(league=rl, league_app="rescue", stage_type="line")
+def test_role_holder_reaches_the_leagues_from_the_dashboard_not_the_sidebar(
+    client, tournament, rl, so, role
+):
+    StageFactory(league=rl, league_app="rescue", stage_type="line")
     holder = grant(UserFactory(), tournament, role).user
     client.force_login(holder)
     slug = tournament.slug
 
-    aside = _aside(client, tournament)
+    main, aside = _page_and_aside(client, tournament)
 
-    expected = [
-        reverse("tournament:league_list", kwargs={"slug": slug}),
-        reverse("tournament:team_list_all", kwargs={"slug": slug}),
-        reverse("rescue:landing", kwargs={"slug": slug}),
-        reverse("tournament:referee_list", kwargs={"slug": slug}),
-        reverse("tournament:league_detail", kwargs={"slug": slug, "abbrev": rl.abbrev}),
-        reverse("tournament:league_detail", kwargs={"slug": slug, "abbrev": so.abbrev}),
-        reverse("rescue:stage", kwargs={"slug": slug, "abbrev": rl.abbrev, "pk": rescue_stage.pk}),
-    ]
-    for url in expected:
-        assert url in aside, url
+    assert _dashboard_url(tournament) in aside
+    for name in ("tournament:league_list", "tournament:team_list_all", "tournament:locations"):
+        assert reverse(name, kwargs={"slug": slug}) not in aside, name
+    for league in (rl, so):
+        league_page = reverse(
+            "tournament:league_detail", kwargs={"slug": slug, "abbrev": league.abbrev}
+        )
+        assert league_page not in aside
+        assert league_page in main
 
 
-def test_scorekeeper_sidebar_adds_enter_results_to_the_visitors_navigation(
-    client, tournament, rl, so
-):
+def test_scorekeeper_sidebar_has_enter_results(client, tournament, rl, so):
     keeper = grant(UserFactory(), tournament, "soccer.scorekeeper").user
     client.force_login(keeper)
 
-    aside = _aside(client, tournament)
+    _, aside = _page_and_aside(client, tournament)
 
     assert reverse("soccer:results_entry", kwargs={"slug": tournament.slug}) in aside
-    for league in (rl, so):
-        league_page = reverse(
-            "tournament:league_detail", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}
-        )
-        assert league_page in aside
 
 
-def test_reviewer_keeps_the_league_tree(client, tournament, rl):
+def test_reviewer_sidebar_has_my_reviews_and_the_league_on_the_dashboard(client, tournament, rl):
     from documents.models import Reviewer
 
     reviewer = UserFactory()
     Reviewer.objects.create(user=reviewer, league=rl)
     client.force_login(reviewer)
 
-    aside = _aside(client, tournament)
+    main, aside = _page_and_aside(client, tournament)
 
+    assert reverse("documents:my_reviews", kwargs={"slug": tournament.slug}) in aside
     league_page = reverse(
         "tournament:league_detail", kwargs={"slug": tournament.slug, "abbrev": rl.abbrev}
     )
-    assert league_page in aside
+    assert league_page not in aside
+    assert league_page in main
 
 
 def test_host_keeps_full_navigation(client, tournament, rl, so):
@@ -529,7 +525,7 @@ def test_judge_sees_the_public_rescue_pages_on_dashboard_and_landing(client, tou
     assert league_page in landing_html
     assert "No Rescue leagues yet" not in landing_html
     # Setup pages stay hidden: the judge holds no capability to open them.
-    for name in ("rescue:rounds", "rescue:fields", "cabinet:browse"):
+    for name in ("rescue:rounds", "tournament:locations", "cabinet:browse"):
         assert reverse(name, kwargs={"slug": slug}) not in landing_html, name
 
 

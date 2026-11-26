@@ -12,7 +12,6 @@ from django.urls import reverse
 
 from core.tests.factories import TeamFactory
 from soccer.models import RefereePlanDraft
-from soccer.refplan import quick_solver_status, solve
 from soccer.tests.factories import (
     MatchFactory,
     RefereeAvailabilityFactory,
@@ -61,25 +60,28 @@ def _get(client, tournament):
     return response, len(queries)
 
 
-def test_get_does_not_solve_or_import_the_solver(
-    host_client, tournament, league, stage, monkeypatch
-):
-    _fill(tournament, league, stage, teams=50, matches=150, referees=30)
+def _break_ortools(monkeypatch):
+    """A broken OR-Tools install: the package is there, importing it fails."""
     real_import = builtins.__import__
 
-    def no_solver_import(name, *args, **kwargs):
-        assert not name.startswith("ortools"), "the plan page imported OR-Tools on GET"
+    def failing(name, *args, **kwargs):
+        if name.startswith("ortools"):
+            raise ImportError("libortools.so: wrong ELF class")
         return real_import(name, *args, **kwargs)
 
-    def no_solve(*args, **kwargs):
-        raise AssertionError("the plan page ran the solver on GET")
+    monkeypatch.setattr(builtins, "__import__", failing)
 
-    monkeypatch.setattr(builtins, "__import__", no_solver_import)
-    monkeypatch.setattr(solve, "run_plan", no_solve)
-    monkeypatch.setattr("soccer.views.refplan.run_plan", no_solve)
 
+def test_the_page_loads_without_the_solver_so_a_broken_install_shows_only_on_run(
+    host_client, tournament, league, stage, monkeypatch
+):
+    """Loading the page neither imports OR-Tools nor solves: it renders with the run form."""
+    _fill(tournament, league, stage, teams=50, matches=150, referees=30)
+    _break_ortools(monkeypatch)
     response, _ = _get(host_client, tournament)
-    assert "Recent plans" in response.content.decode()
+    html = response.content.decode()
+    assert "Recent plans" in html and "The planner proposes referees" in html
+    assert "wrong ELF class" not in html
 
 
 def test_query_count_does_not_grow_with_the_tournament(host_client, tournament, league, stage):
@@ -104,36 +106,11 @@ def test_query_count_is_the_same_for_a_tiny_and_a_big_tournament(
     assert big == small
 
 
-def test_quick_status_reports_the_installed_solver_without_importing_it(monkeypatch):
-    real_import = builtins.__import__
-
-    def no_solver_import(name, *args, **kwargs):
-        assert not name.startswith("ortools")
-        return real_import(name, *args, **kwargs)
-
-    monkeypatch.setattr(builtins, "__import__", no_solver_import)
-    status = quick_solver_status()
-    assert status.available and status.version
-
-
-def test_quick_status_respects_the_switch(settings):
-    settings.REFEREE_SOLVER_ENABLED = False
-    status = quick_solver_status()
-    assert not status.available and "switched off" in status.reason
-
-
 def test_a_broken_install_still_refuses_the_run_with_the_reason(
     host_client, tournament, league, stage, monkeypatch
 ):
     _fill(tournament, league, stage, teams=4, matches=2, referees=1)
-    real_import = builtins.__import__
-
-    def failing(name, *args, **kwargs):
-        if name.startswith("ortools"):
-            raise ImportError("libortools.so: wrong ELF class")
-        return real_import(name, *args, **kwargs)
-
-    monkeypatch.setattr(builtins, "__import__", failing)
+    _break_ortools(monkeypatch)
     url = reverse("soccer:referee_plan", kwargs={"slug": tournament.slug})
     response = host_client.post(url, {"scope": "stage", "stage": stage.pk, "mode": "fill"})
     assert response.status_code == 503

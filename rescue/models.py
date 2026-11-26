@@ -2,18 +2,21 @@
 
 Scope decisions (see the CMS migration plan, Phase 3a, Decisions D2/D3):
 
-- ``RescueRound`` and ``RescueField`` are **tournament-scoped**, shared
-  across every league and stage in a tournament. This matches the source
-  CMS exactly: ``Round``/``Field`` there carry only a ``competition`` FK and
-  a ``name`` -- no league or stage at all. The same "R1"/"F1" is reused by
-  Line, Maze, and Simulation runs alike.
+- ``RescueRound`` and the rescue fields (``core.Field`` rows with
+  ``group="rescue"``) are **tournament-scoped**, shared across every league
+  and stage in a tournament. This matches the source CMS exactly:
+  ``Round``/``Field`` there carry only a ``competition`` FK and a ``name``
+  -- no league or stage at all. The same "R1"/"F1" is reused by Line, Maze,
+  and Simulation runs alike.
 - ``RescueMap`` stays **stage-scoped**. Maps are genuinely per-league in the
   source (``lineMap.league``), and a Rescue league's "Main competition"
   stage is the natural owner of its maps in the target model.
 """
 
+import datetime
 import secrets
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
@@ -123,29 +126,6 @@ class RescueRound(models.Model):
         return f"{self.tournament}: {self.name}"
 
 
-class RescueField(models.Model):
-    """A physical field/table, shared across a tournament's Rescue leagues
-    and stages. Mirrors the source CMS ``Field`` model exactly: no league/
-    stage scope, just a unique name per tournament."""
-
-    tournament = models.ForeignKey(
-        "core.Tournament", on_delete=models.CASCADE, related_name="rescue_fields"
-    )
-    name = models.CharField(max_length=80)
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        ordering = ["tournament", "name"]
-        constraints = [
-            models.UniqueConstraint(
-                fields=["tournament", "name"], name="rescue_field_tournament_name_uniq"
-            ),
-        ]
-
-    def __str__(self):
-        return f"{self.tournament}: {self.name}"
-
-
 class RescueMap(models.Model):
     """A map/course assigned to runs within a Rescue Line or Maze stage.
     Simulation stages have no map concept (see ``MAP_STAGE_TYPES``) and
@@ -215,7 +195,7 @@ class RescueRun(models.Model):
         null=True,
         blank=True,
     )
-    field = models.ForeignKey(RescueField, on_delete=models.PROTECT, related_name="runs")
+    field = models.ForeignKey("core.Field", on_delete=models.PROTECT, related_name="rescue_runs")
     map = models.ForeignKey(
         RescueMap, on_delete=models.PROTECT, related_name="runs", null=True, blank=True
     )
@@ -248,6 +228,9 @@ class RescueRun(models.Model):
         blank=True,
         help_text="Source-system identifiers, e.g. {'cms_run_id': ...} for CMS-imported runs.",
     )
+    # An optimistic-lock counter bumped on every save, like ``Match.version``: the calendar's
+    # move of a run sends the one it was shown and is refused (409) when it changed since.
+    version = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -262,10 +245,34 @@ class RescueRun(models.Model):
         team = self.team.name if self.team_id else "Unassigned"
         return f"{self.stage}: {team}"
 
+    def save(self, *args, **kwargs):
+        if self.pk is not None:
+            self.version = (self.version or 0) + 1
+            if kwargs.get("update_fields") is not None:
+                kwargs["update_fields"] = list({*kwargs["update_fields"], "version", "updated_at"})
+        super().save(*args, **kwargs)
+
     @property
     def time_display(self):
         minutes, seconds = divmod(self.time_seconds, 60)
         return f"{minutes:02d}:{seconds:02d}"
+
+    #: A run with no round and no map still holds its field for a while.
+    MIN_LENGTH = datetime.timedelta(minutes=10)
+    DEFAULT_LENGTH = datetime.timedelta(minutes=8)
+
+    @property
+    def length(self) -> datetime.timedelta:
+        """How long the run holds its field, team and judge: its round's slot ("Run length" on
+        the round form); with no round, its map's duration (at least ``MIN_LENGTH``). The one
+        rule for the calendar card, the move checks, clashes with calendar items and the team
+        schedule. Select ``round`` and ``map`` with the run."""
+        if self.round_id is not None:
+            return datetime.timedelta(minutes=self.round.slot_minutes)
+        seconds = self.map.duration_seconds if self.map_id else None
+        return max(
+            self.MIN_LENGTH, datetime.timedelta(seconds=seconds) if seconds else self.DEFAULT_LENGTH
+        )
 
     #: Statuses of a run that has not been played; such runs are not ranked.
     UNPLAYED_STATUSES = (Status.PENDING, Status.READY)
@@ -287,6 +294,8 @@ class RescueRun(models.Model):
             raise ValidationError({"team": "Team must belong to the run stage's league."})
         if self.field_id and tournament_id and self.field.tournament_id != tournament_id:
             raise ValidationError({"field": "Field must belong to the same tournament as the run."})
+        if self.field_id and self.field.group != "rescue":
+            raise ValidationError({"field": "Choose one of the tournament's rescue fields."})
         if self.map_id and self.stage_id and self.map.stage_id != self.stage_id:
             raise ValidationError({"map": "Map must belong to the same stage as the run."})
         if self.round_id and tournament_id and self.round.tournament_id != tournament_id:
@@ -298,11 +307,33 @@ class RescueRun(models.Model):
                 raise ValidationError({"map": "Simulation runs have no map."})
 
 
+class RunPerson(models.Model):
+    """A person running a run, with their role on it (core.people): the judge, as a
+    ``soccer.MatchReferee`` is a match's referee. Picked on the run page (``rescue.run_page``)."""
+
+    run = models.ForeignKey(RescueRun, on_delete=models.CASCADE, related_name="people")
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="rescue_run_seats"
+    )
+    role = models.CharField(max_length=60, default="rescue.judge")
+
+    class Meta:
+        ordering = ["run", "role", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["run", "user", "role"], name="rescue_runperson_run_user_role_uniq"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user} @ {self.run} ({self.role})"
+
+
 class RescueRankingConfig(models.Model):
     """Per-stage run counting, set on the Ranking page's Runs tab: how many of a team's best
     runs count (``best_n``) and whether they are added up or averaged after normalizing per
     normalization group (``count_mode``). The stage's weight in the league's Overall ranking is
-    in ``documents.RankingSettings``. ``disclose`` makes the stage's standings public.
+    in ``documents.RankingSettings``.
     """
 
     class Counting(models.TextChoices):
@@ -314,7 +345,6 @@ class RescueRankingConfig(models.Model):
     )
     count_mode = models.CharField(max_length=8, choices=Counting.choices, default=Counting.SUM)
     best_n = models.PositiveSmallIntegerField(default=20, validators=[MinValueValidator(1)])
-    disclose = models.BooleanField(default=False)
 
     def __str__(self):
         return f"{self.stage}: {self.count_mode} (best {self.best_n})"
@@ -325,15 +355,64 @@ class RescueRankingConfig(models.Model):
             _validate_run_stage(self.stage)
 
 
+class RescuePublishing(models.Model):
+    """What the public sees of one Rescue league's runs, set on the Ranking page's Runs tab:
+    the scores of the rounds listed in ``RescuePublishedRound`` (nothing is public by default),
+    shown as points or normalized per normalization group (``score_display``), and which run of
+    a round counts when a team has several (``rerun_rule``). The rerun rule holds for the
+    internal stage ranking too, so both agree. The overall ranking is published with
+    ``core.League.final_ranking_published_at``.
+    """
+
+    class Display(models.TextChoices):
+        POINTS = "points", "Points"
+        NORMALIZED = "normalized", "Normalized"
+
+    class Rerun(models.TextChoices):
+        BEST = "best", "Best run counts"
+        LAST = "last", "Last run counts"
+
+    league = models.OneToOneField(
+        "core.League", on_delete=models.CASCADE, related_name="rescue_publishing"
+    )
+    score_display = models.CharField(max_length=10, choices=Display.choices, default=Display.POINTS)
+    rerun_rule = models.CharField(max_length=4, choices=Rerun.choices, default=Rerun.BEST)
+
+    def __str__(self):
+        return f"{self.league}: {self.score_display}, {self.rerun_rule}"
+
+
+class RescuePublishedRound(models.Model):
+    """The scores of ``round`` in ``stage`` are public (see ``RescuePublishing``)."""
+
+    stage = models.ForeignKey(
+        "core.Stage", on_delete=models.CASCADE, related_name="rescue_published_rounds"
+    )
+    round = models.ForeignKey(RescueRound, on_delete=models.CASCADE, related_name="+")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["stage", "round"], name="rescue_published_round_stage_round_uniq"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.stage}: {self.round.name}"
+
+
 # Technical Challenge feature — model physically lives in
 # rescue/technical_challenge.py (alongside its view), per the migration
 # plan's file layout. The bare import registers it for migration autodetection.
 from rescue.technical_challenge import RescueTechnicalChallengeScore  # noqa: E402, F401
 
-for _model, _path in (
-    (RescueRound, "tournament"),
-    (RescueField, "tournament"),
-    (RescueMap, "stage__league__tournament"),
-    (RescueRun, "stage__league__tournament"),
+for _model, _path, _options in (
+    (RescueRound, "tournament", {}),
+    (RescueMap, "stage__league__tournament", {}),
+    # ``version`` is the optimistic-lock counter bumped on every save; logging it is noise.
+    (RescueRun, "stage__league__tournament", {"exclude_fields": ["version"]}),
+    (RunPerson, "run__stage__league__tournament", {}),
+    (RescuePublishing, "league__tournament", {}),
+    (RescuePublishedRound, "stage__league__tournament", {}),
 ):
-    audit_register(_model, tournament=_path)
+    audit_register(_model, tournament=_path, **_options)

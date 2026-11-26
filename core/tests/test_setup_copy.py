@@ -6,7 +6,7 @@ import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
 
-from core.models import StaffGrant, Stage, Team, Tournament, TournamentMembership
+from core.models import Field, StaffGrant, Stage, Team, Tournament, TournamentMembership
 from core.setup_copy import copy_setup
 from core.tests.factories import (
     FieldFactory,
@@ -26,7 +26,12 @@ from interviews.tests.factories import (
     interviewer_user,
     score_by_title,
 )
-from rescue.models import RescueField, RescueLeagueConfig, RescueRankingConfig, RescueRound
+from rescue.models import (
+    RescueLeagueConfig,
+    RescuePublishing,
+    RescueRankingConfig,
+    RescueRound,
+)
 from rescue.tests.factories import RescueFieldFactory, RescueRoundFactory
 from soccer.models import (
     FieldAvailability,
@@ -161,7 +166,7 @@ def test_the_setup_is_copied_and_remapped(source):
     assert finals.seed_source_stage == swiss.stage  # remapped to the copy, not the source
     assert finals.takes_to_place == 4
     assert finals.seed_source_stage.league == sir
-    table = target.fields.get()
+    table = target.fields.get(group="soccer")
     assert (table.name, table.short_name, table.table_type) == ("Table 1", "T1", "2v2")
     assert list(table.leagues.all()) == [sir]
     assert list(table.availability.order_by("date").values_list("date", flat=True)) == [
@@ -201,14 +206,13 @@ def test_the_setup_is_copied_and_remapped(source):
     assert list(RescueRound.objects.filter(tournament=target).values_list("name", flat=True)) == [
         "R1"
     ]
-    assert list(RescueField.objects.filter(tournament=target).values_list("name", flat=True)) == [
-        "Arena 1"
-    ]
     interview = Interview.objects.get(league=sir)
     assert (interview.name, interview.interviewers_per_team) == ("Team talk", 3)
     assert (interview.template.name, interview.template.tournament) == ("Our interview", target)
     assert interview.review_blocks.count() == 2
-    assert report.counts["leagues"] == 2 and report.counts["tables"] == 1
+    rescue = Field.objects.filter(tournament=target, group="rescue")
+    assert list(rescue.values_list("name", flat=True)) == ["Arena 1"]
+    assert report.counts["leagues"] == 2 and report.counts["fields"] == 1
     assert report.dropped == []
 
 
@@ -263,9 +267,9 @@ def test_days_beyond_the_new_tournament_are_dropped_and_reported(source):
     target = TournamentFactory(slug="short", start_date=D(2026, 8, 10), end_date=D(2026, 8, 11))
     report = copy_setup(source, target)
     assert target.team_events.count() == 1  # day 3's awards block is gone
-    assert target.fields.get().availability.count() == 2
+    assert target.fields.get(group="soccer").availability.count() == 2
     assert any("calendar item block" in d for d in report.dropped)
-    assert any("table window" in d for d in report.dropped)
+    assert any("field window" in d for d in report.dropped)
     assert "Not copied" in report.summary()
 
 
@@ -276,7 +280,8 @@ def test_a_rescue_league_is_provisioned_and_keeps_its_ranking_settings():
 
     provision_rescue_league(league, "line")
     main = league.stages.get(name="Main competition")
-    RescueRankingConfig.objects.create(stage=main, count_mode="mean", best_n=7, disclose=True)
+    RescueRankingConfig.objects.create(stage=main, count_mode="mean", best_n=7)
+    RescuePublishing.objects.create(league=league, score_display="normalized", rerun_rule="last")
     target = TournamentFactory(start_date=D(2026, 8, 10), end_date=D(2026, 8, 11))
     copy_setup(src, target)
     copy = target.leagues.get()
@@ -286,8 +291,9 @@ def test_a_rescue_league_is_provisioned_and_keeps_its_ranking_settings():
         "Technical Challenge",
     ]
     ranking = copy.stages.get(name="Main competition").rescue_ranking_config
-    assert (ranking.best_n, ranking.disclose) == (7, True)
-    assert ranking.count_mode == "mean"
+    assert (ranking.best_n, ranking.count_mode) == (7, "mean")
+    publishing = RescuePublishing.objects.get(league=copy)
+    assert (publishing.score_display, publishing.rerun_rule) == ("normalized", "last")
 
 
 def test_the_ranking_settings_of_every_league_are_copied_with_their_stage_weights():
@@ -462,7 +468,7 @@ def test_a_rescue_tournament_made_from_the_catalog_is_copied_whole():
     ranking = copies["RME"].stages.get(name="Main competition").rescue_ranking_config
     assert ranking.best_n == 3
     assert RescueRound.objects.filter(tournament=target, name="Round 1").exists()
-    assert RescueField.objects.filter(tournament=target, name="Arena A").exists()
+    assert Field.objects.filter(tournament=target, name="Arena A", group="rescue").exists()
     assert report.counts["leagues"] == 2
     # The copy is its own: the source keeps its league, stages and config.
     assert RescueLeagueConfig.objects.filter(league__tournament=src).count() == 2

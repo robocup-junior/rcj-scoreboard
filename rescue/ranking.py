@@ -13,6 +13,9 @@ set on the Ranking page's Runs tab):
 - ``mean``: the mean of the best N runs' scores, each normalized against the best run of its
   normalization group (0 to 1).
 
+A team's runs of one round count once: its best or its last run of the round, as the league's
+``RescuePublishing.rerun_rule`` says (runs without a round all count).
+
 The league's Overall ranking (``compute_overall``) weighs the run stages, the Technical
 Challenge stage and the documents against each other, in percent, as set on the Ranking page.
 
@@ -25,7 +28,7 @@ run's aggregate ``score``/``time_seconds``; the judge event log
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from rescue.models import RescueRankingConfig, RescueRun
+from rescue.models import RescuePublishing, RescueRankingConfig, RescueRun
 
 #: Only runs that actually took place count toward the ranking. PENDING/
 #: READY runs are still scheduled and CANCELLED runs never happened; letting
@@ -64,6 +67,48 @@ def effective_score(run):
     return Decimal(run.score) * (Decimal(run.adjustment) + 100) / Decimal(100)
 
 
+def rerun_rule_of(league_id):
+    """The league's ``RescuePublishing.Rerun`` value (best run counts without a setting)."""
+    rule = RescuePublishing.objects.filter(league_id=league_id).values_list("rerun_rule", flat=True)
+    return rule.first() or RescuePublishing.Rerun.BEST
+
+
+def counting_runs(runs, rule):
+    """``runs`` with each team's runs of one round cut to the counting one: the best (highest
+    score, then shorter time) or the last (latest start, then latest created) per ``rule``."""
+    per_round, loose = {}, []
+    for run in runs:
+        if run.round_id is None:
+            loose.append(run)
+        else:
+            per_round.setdefault((run.team_id, run.round_id), []).append(run)
+
+    def best(run):
+        return (effective_score(run), -run.time_seconds, -run.pk)
+
+    def last(run):
+        return (run.start_time.timestamp() if run.start_time else float("-inf"), run.pk)
+
+    pick = last if rule == RescuePublishing.Rerun.LAST else best
+    return loose + [max(group, key=pick) for group in per_round.values()]
+
+
+def normalized_scores(runs, effective):
+    """``{run pk: 0 to 1}``: every run's share of the best run of its normalization group."""
+    group_max = {}
+    for run in runs:
+        group = run.normalization_group
+        group_max[group] = max(group_max.get(group, Decimal(0)), effective[run.pk])
+    return {
+        run.pk: (
+            effective[run.pk] / group_max[run.normalization_group]
+            if group_max[run.normalization_group]
+            else Decimal(0)
+        )
+        for run in runs
+    }
+
+
 def compute_ranking(stage, *, config=None):
     """Return ``(rows, count_mode, best_n)`` for ``stage``.
 
@@ -76,28 +121,17 @@ def compute_ranking(stage, *, config=None):
     best_n = config.best_n if config else DEFAULT_BEST_N
     normalized = count_mode == RescueRankingConfig.Counting.MEAN
 
-    runs = list(
+    runs = counting_runs(
         RescueRun.objects.filter(
             stage=stage, team__isnull=False, status__in=RANKED_RUN_STATUSES
-        ).select_related("team", "round")
+        ).select_related("team", "round"),
+        rerun_rule_of(stage.league_id),
     )
 
     effective = {run.pk: effective_score(run) for run in runs}
-
     # Every run's share of its group's best run (0 to 1): the score of the mean mode and the
     # run part of the Overall tie-break, whatever the stage counts.
-    group_max = {}
-    for run in runs:
-        group = run.normalization_group
-        group_max[group] = max(group_max.get(group, Decimal(0)), effective[run.pk])
-    normalized_score = {
-        run.pk: (
-            effective[run.pk] / group_max[run.normalization_group]
-            if group_max[run.normalization_group]
-            else Decimal(0)
-        )
-        for run in runs
-    }
+    normalized_score = normalized_scores(runs, effective)
 
     by_team = {}
     for run in runs:

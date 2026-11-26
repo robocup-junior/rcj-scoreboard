@@ -71,6 +71,8 @@ WRITERS: dict[str, str] = {
     "core.ContactKind": "tournament:contact_kinds",
     "core.FieldType": "tournament:field_types",
     "core.TeamEvent": "tournament:team_event_create",
+    "core.TeamEventReferee": "tournament:team_event_create",  # the People rows of the form
+    "core.TeamEventUser": "tournament:team_event_create",
     "core.PendingToast": "tournament:volunteer_request_decide",  # tells the requester the outcome
     "core.UserPreference": "tournament:referee_list",  # list filters are saved by core.saved_filters._save
     "soccer.AwardScore": "soccer:ranking_overall",
@@ -97,6 +99,8 @@ WRITERS: dict[str, str] = {
     "soccer.LeagueScheduleOverrides": "tournament:league_edit",
     "rescue.RescueLeagueConfig": "tournament:league_create",  # provisioning of a Rescue league
     "rescue.RescueTechnicalChallengeScore": "rescue:stage_technical_challenge",
+    "rescue.RunPerson": "rescue:stage_run",  # the run page's Judge picker
+    "rescue.RescuePublishedRound": "rescue:ranking_runs",
 }
 
 #: DBONLY.md (a), "Intended or bookkeeping (listed, not a problem)": no screen is wanted.

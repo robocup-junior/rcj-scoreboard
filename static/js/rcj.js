@@ -609,7 +609,10 @@
       node.style.top = Math.round(r.bottom + (root.scrollY || 0) + 6) + "px";
       node.style.left = Math.max(8, Math.min(Math.round(r.left + (root.scrollX || 0)), doc.documentElement.clientWidth - 440)) + "px";
     }
-    if (opts.modal && node.showModal) node.showModal(); else node.show();
+    // Over an open modal dialog the rest of the page is inert: the question must be modal too to sit on top.
+    var overModal = false;
+    try { overModal = !!doc.querySelector("dialog:modal"); } catch (e) { /* no :modal support */ }
+    if ((opts.modal || overModal) && node.showModal) node.showModal(); else node.show();
 
     return new Promise(function (resolve) {
       var done = false;

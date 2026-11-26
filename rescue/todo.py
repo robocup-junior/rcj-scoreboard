@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from django.db.models import Count, Min, Q
 from django.urls import reverse
 
-from core.models import League
+from core.models import Field, League
 from core.roles import Cap
 from core.todo import (
     PHASE_SETUP,
@@ -20,7 +20,6 @@ from core.todo import (
 from rescue.models import (
     MAP_STAGE_TYPES,
     RUN_STAGE_TYPES,
-    RescueField,
     RescueMap,
     RescueRankingConfig,
     RescueRound,
@@ -74,7 +73,7 @@ def load(ctx: TodoContext) -> RescueData:
             row["total"], row["unscored_past"], row["oldest_unscored"], row["first_start"]
         )
     return RescueData(
-        fields=RescueField.objects.filter(tournament=ctx.tournament).count(),
+        fields=Field.objects.filter(tournament=ctx.tournament, group=Field.Group.RESCUE).count(),
         rounds=RescueRound.objects.filter(tournament=ctx.tournament).count(),
         finished_maps=set(
             RescueMap.objects.filter(stage_id__in=stage_ids, is_finished=True).values_list(
@@ -108,8 +107,8 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
         phase=PHASE_SETUP,
         title="Rescue fields",
         hint=f"{data.fields} field{'s' if data.fields != 1 else ''} so far.",
-        url=reverse("rescue:fields", kwargs={"slug": slug}),
-        cap=Cap.TOURNAMENT_SETTINGS,  # host-only here: other sports' committees get a 403 there
+        url=reverse("tournament:locations", kwargs={"slug": slug}) + "?sport=rescue",
+        cap=Cap.TOURNAMENT_SETTINGS,  # a host's to-do; the committee has Fields & rooms in its sidebar
         required=True,
         due=ctx.event_start,
         done=data.fields > 0,
@@ -224,7 +223,7 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
                 title="Ranking",
                 hint="Open the ranking." if ready else "When every run has a score.",
                 url=reverse("rescue:stage_ranking", kwargs={**league_kw, "pk": last.pk}),
-                cap=Cap.RANKING_VIEW_UNDISCLOSED,  # the page answers 404 without it until disclosed
+                cap=Cap.RANKING_VIEW,
                 required=True,
                 due=ctx.now if ready else None,
                 done=False,

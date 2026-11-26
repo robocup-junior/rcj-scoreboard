@@ -14,7 +14,7 @@ import pytest
 from django.db import connection, transaction
 from django.urls import reverse
 
-from core.models import League, StageEntry, Tournament
+from core.models import Field, League, StageEntry, Tournament
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
@@ -23,7 +23,7 @@ from core.tests.factories import (
     TeamFactory,
 )
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE
-from rescue.models import RescueField, RescueRound, RescueRun
+from rescue.models import RescueRound, RescueRun
 from rescue.run_writes import run_version
 from rescue.tests.factories import RescueRunFactory
 from soccer.fixtures import FixtureGenerationError, generate_fixtures, generate_single_elim
@@ -133,11 +133,9 @@ def test_admin_field_leagues_edit_waits_for_the_tournament_lock(admin_client, to
 
 def test_field_edit_refuses_an_archive_that_commits_while_it_waits(host_client, league):
     field = FieldFactory(tournament=league.tournament, name="Main Pitch")
-    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": field.pk}
-    url = reverse("tournament:field_edit", kwargs=kwargs)
-    response = race(
-        league.tournament, lambda: host_client.post(url, {"name": "Renamed", "short_name": "RN"})
-    )
+    url = reverse("tournament:locations", kwargs={"slug": league.tournament.slug})
+    data = {"action": "save", "pk": field.pk, "name": "Renamed 1", "table_type": "other"}
+    response = race(league.tournament, lambda: host_client.post(url, data))
     assert response.status_code == 423
     field.refresh_from_db()
     assert field.name == "Main Pitch"
@@ -164,14 +162,19 @@ def test_auto_seed_refuses_an_archive_that_commits_while_it_waits(stage):
     assert isinstance(exc, AutoSeedError) and "archived" in str(exc)
 
 
-@pytest.mark.parametrize(("plural", "model"), [("rounds", RescueRound), ("fields", RescueField)])
-def test_rescue_single_add_refuses_an_archive_that_commits_while_it_waits(
-    host_client, tournament, plural, model
-):
-    url = reverse(f"rescue:{plural}", kwargs={"slug": tournament.slug})
+def test_rescue_round_add_refuses_an_archive_that_commits_while_it_waits(host_client, tournament):
+    url = reverse("rescue:rounds", kwargs={"slug": tournament.slug})
     response = race(tournament, lambda: host_client.post(url, {"name": "Late 1"}))
     assert response.status_code == 423
-    assert not model.objects.filter(tournament=tournament).exists()
+    assert not RescueRound.objects.filter(tournament=tournament).exists()
+
+
+def test_adding_fields_refuses_an_archive_that_commits_while_it_waits(host_client, tournament):
+    url = reverse("tournament:locations_add", kwargs={"slug": tournament.slug})
+    data = {"group": "room", "prefix": "Late", "count": "1"}
+    response = race(tournament, lambda: host_client.post(url, data))
+    assert response.status_code == 423
+    assert not Field.objects.filter(tournament=tournament).exists()
 
 
 # -- Remaining write paths (the sweep after #401) ----------------------------------------

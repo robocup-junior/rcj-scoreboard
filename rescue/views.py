@@ -32,9 +32,8 @@ from core.mixins import (
     PublicOrMemberMixin,
     StageScopedMixin,
     archived_response,
-    role_denied_message,
 )
-from core.models import League, Stage, tournament_tz
+from core.models import Field, League, Stage, tournament_tz
 from core.nav import safe_next_url
 from core.roles import Cap, Sport
 from core.scopes import tournaments_editable_by
@@ -48,8 +47,6 @@ from rescue.constants import (
 )
 from rescue.forms import (
     RescueCsvImportForm,
-    RescueDiscloseForm,
-    RescueFieldForm,
     RescueMapCreateForm,
     RescueMapEditorForm,
     RescueMapImportForm,
@@ -67,7 +64,6 @@ from rescue.map_render import compose_scoresheet_page, render_line_map_png, rend
 from rescue.models import (
     MAP_STAGE_TYPES,
     RUN_STAGE_TYPES,
-    RescueField,
     RescueMap,
     RescueRankingConfig,
     RescueRound,
@@ -120,10 +116,12 @@ def _is_technical_challenge_stage(stage):
     return stage.stage_type == RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE
 
 
-def _tournament_names(model, stage):
+def _tournament_names(model, stage, **filters):
     """Names of ``stage``'s tournament-wide rounds or fields (``model``)."""
     return list(
-        model.objects.filter(tournament=stage.league.tournament_id).values_list("name", flat=True)
+        model.objects.filter(tournament=stage.league.tournament_id, **filters).values_list(
+            "name", flat=True
+        )
     )
 
 
@@ -170,51 +168,6 @@ class RescueRoundDeleteView(CapabilityRequiredMixin, View):
         else:
             messages.success(request, "Round deleted.")
         return redirect("rescue:rounds", slug=self.tournament.slug)
-
-
-class RescueFieldListView(CapabilityRequiredMixin, TemplateView):
-    """Tournament-wide Field management (Common -> Fields card target)."""
-
-    required_caps = Cap.LEAGUE_CONFIGURE
-    capability_sport = Sport.RESCUE
-
-    template_name = "rescue/fields.html"
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["tournament"] = self.tournament
-        ctx["fields"] = RescueField.objects.filter(tournament=self.tournament).order_by("name")
-        ctx["form"] = kwargs.get("form") or RescueFieldForm(tournament=self.tournament)
-        return ctx
-
-    def post(self, request, *args, **kwargs):
-        # Re-checks the archive on the locked tournament row (#213).
-        with transaction.atomic():
-            try:
-                lock_tournament(self.tournament.pk)
-            except TournamentArchived as exc:
-                return archived_response(request, exc.tournament)
-            form = RescueFieldForm(request.POST, tournament=self.tournament)
-            if form.is_valid():
-                form.save()
-                messages.success(request, "Field added.")
-                return redirect("rescue:fields", slug=self.tournament.slug)
-        return self.render_to_response(self.get_context_data(form=form), status=400)
-
-
-class RescueFieldDeleteView(CapabilityRequiredMixin, View):
-    required_caps = Cap.LEAGUE_CONFIGURE
-    capability_sport = Sport.RESCUE
-
-    def post(self, request, *args, **kwargs):
-        field = get_object_or_404(RescueField, pk=kwargs["pk"], tournament=self.tournament)
-        try:
-            field.delete()
-        except ProtectedError:
-            messages.error(request, "Fields used by a run cannot be deleted.")
-        else:
-            messages.success(request, "Field deleted.")
-        return redirect("rescue:fields", slug=self.tournament.slug)
 
 
 class RescueLeagueLandingView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
@@ -270,14 +223,14 @@ class RescueStageLandingView(PublicOrMemberMixin, StageScopedMixin, TemplateView
         )
         if is_run_stage:
             ctx["run_count"] = RescueRun.objects.filter(stage=stage).count()
-            ctx["field_count"] = RescueField.objects.filter(tournament=league.tournament_id).count()
+            ctx["field_count"] = Field.objects.filter(
+                tournament=league.tournament_id, group=Field.Group.RESCUE
+            ).count()
             ctx["round_count"] = RescueRound.objects.filter(tournament=league.tournament_id).count()
             if has_maps:
                 ctx["map_count"] = stage.rescue_maps.count()
         elif is_technical_challenge_stage:
             ctx["technical_challenge_team_count"] = league.teams.count()
-        config = getattr(stage, "rescue_ranking_config", None)
-        ctx["ranking_disclosed"] = bool(config and config.disclose)
         return ctx
 
 
@@ -810,7 +763,7 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
                 "preview": self.request.session.get(self._session_key(stage)),
                 "round_names": _tournament_names(RescueRound, stage),
                 "map_names": list(stage.rescue_maps.values_list("name", flat=True)),
-                "field_names": _tournament_names(RescueField, stage),
+                "field_names": _tournament_names(Field, stage, group=Field.Group.RESCUE),
             }
         )
         return ctx
@@ -954,8 +907,12 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
                 r.name: r for r in RescueRound.objects.filter(tournament_id=tournament_id)
             }
             fields_by_name = {
-                f.name: f for f in RescueField.objects.filter(tournament_id=tournament_id)
+                f.name: f
+                for f in Field.objects.filter(tournament_id=tournament_id, group=Field.Group.RESCUE)
             }
+            usable = set(
+                Field.usable_by(stage.league).filter(is_test=False).values_list("pk", flat=True)
+            )
             maps_by_name = {m.name: m for m in stage.rescue_maps.all()}
             teams_by_name = {t.name: t for t in stage.league.teams.all()}
             stage_needs_map = _is_map_stage(stage)
@@ -970,6 +927,10 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
                 reasons = []
                 if field is None:
                     reasons.append(f"unknown field '{row['field']}'")
+                elif field.is_test:
+                    reasons.append(f"'{field.name}' is a test field")
+                elif field.pk not in usable:
+                    reasons.append(f"{stage.league.abbrev} may not use field '{field.name}'")
                 if stage_needs_map and map_ is None:
                     reasons.append(f"unknown map '{row['map']}'")
                 if row["round"] and round_ is None:
@@ -1054,10 +1015,16 @@ class RescueRunOverviewView(CapabilityRequiredMixin, StageScopedMixin, TemplateV
         paginator = Paginator(runs, self.paginate_by)
         page = paginator.get_page(self.request.GET.get("page"))
         blocks = KIND.blocks(page.object_list)
+        from core import people
+
+        seated = people.run_people(self.tournament, [run.pk for run in page.object_list])
         for run in page.object_list:
             clearance = blocks.get(run.pk, [None])[0]
             run.inspection_pill = (
                 None if clearance is None else ("blocked" if clearance.blocked else "not inspected")
+            )
+            run.judges = ", ".join(
+                person.name for role, person in seated.get(run.pk, []) if role == people.JUDGE
             )
 
         ctx.update(
@@ -1071,7 +1038,7 @@ class RescueRunOverviewView(CapabilityRequiredMixin, StageScopedMixin, TemplateV
                 "played_statuses": PLAYED_RUN_STATUSES,
                 "status_choices": RescueRun.Status.choices,
                 "round_names": _tournament_names(RescueRound, stage),
-                "field_names": _tournament_names(RescueField, stage),
+                "field_names": _tournament_names(Field, stage, group=Field.Group.RESCUE),
                 "selected_rounds": round_filter,
                 "selected_fields": field_filter,
                 "team_query": team_query,
@@ -1135,8 +1102,8 @@ def _posts_play_change(form) -> bool:
 
 
 def _run_as_posted(form, saved_status):
-    """The run as the validated ``form`` would save it, for the gate: the posted team and start
-    time, so a team or a day changed in the same POST as a score is gated too, at the run's
+    """The run as the validated ``form`` would save it, for the gate: the posted team, so a team
+    changed in the same POST as a score is gated too, at the run's
     ``saved_status``. A cancelled run the POST reopens is asked about as pending (cancelling
     skips the gate, playing again does not); a played run keeps its status, so correcting a
     result stays possible, and moving it to another team is not gated either."""
@@ -1150,7 +1117,8 @@ def _run_as_posted(form, saved_status):
 
 
 class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
-    """Edit one run's schedule/status/score fields from the run overview.
+    """Edit one run's result, round and team from the run overview (its time, field, map and
+    judge: the run page, ``rescue.run_page``).
 
     POST re-reads the run under a row lock and refuses a form opened before the
     run's last save (the hidden ``version``, see
@@ -1262,21 +1230,12 @@ class RescueRunInspectionConfirmView(
 # ---------------------------------------------------------------------------
 
 
-def _can_view_ranking(staff, league, disclose):
-    """Undisclosed rankings need the league-scoped ranking visibility capability."""
-    return disclose or Cap.RANKING_VIEW_UNDISCLOSED in staff.caps(league)
-
-
-def _ranking_context(staff, tournament, stage):
-    """Shared standings context for the ranking and print views; 404s when
-    ``staff`` may not see this stage's ranking (see ``_can_view_ranking``).
-    Returns ``(config, context)``."""
-    config = getattr(stage, "rescue_ranking_config", None)
-    disclose = config.disclose if config else False
-    if not _can_view_ranking(staff, stage.league, disclose):
-        raise Http404
-    rows, mode, best_n = compute_ranking(stage, config=config)
-    return config, {
+def _ranking_context(tournament, stage):
+    """Shared standings context for the ranking and print views: the internal stage ranking."""
+    rows, mode, best_n = compute_ranking(
+        stage, config=getattr(stage, "rescue_ranking_config", None)
+    )
+    return {
         "tournament": tournament,
         "league": stage.league,
         "stage": stage,
@@ -1284,52 +1243,23 @@ def _ranking_context(staff, tournament, stage):
         "mode": mode,
         "mode_label": RescueRankingConfig.Counting(mode).label,
         "best_n": best_n,
-        "disclose": disclose,
     }
 
 
-class RescueRankingView(PublicOrMemberMixin, StageScopedMixin, TemplateView):
-    """Team standings for a Rescue run stage. Host can configure
-    mode/best-N/disclose inline; everyone else sees the computed table only
-    when the stage is disclosed (or they're a member)."""
+class RescueRankingView(CapabilityRequiredMixin, StageScopedMixin, TemplateView):
+    """Team standings for a Rescue run stage, internal: the public sees round scores and the
+    Overall ranking on the league's standings page once the committee publishes them
+    (``rescue.publishing``)."""
 
+    required_caps = Cap.RANKING_VIEW
     template_name = "rescue/ranking.html"
 
     def get(self, request, *args, **kwargs):
         stage = _require_run_stage(_require_rescue_stage(self.stage))
-        config, ctx = _ranking_context(self.staff, self.tournament, stage)
-        caps = self.staff.caps(stage.league)
-        ctx["caps"] = caps
-        ctx["config_form"] = (
-            RescueDiscloseForm(instance=config) if Cap.LEAGUE_CONFIGURE in caps else None
-        )
-        return render(request, self.template_name, ctx)
-
-    def check_write_permission(self):
-        stage = _require_run_stage(_require_rescue_stage(self.stage))
-        if Cap.LEAGUE_CONFIGURE not in self.staff.caps(stage.league):
-            raise PermissionDenied(
-                role_denied_message("Rescue committee and hosts", self.tournament)
-            )
-
-    def post(self, request, *args, **kwargs):
-        stage = _require_run_stage(_require_rescue_stage(self.stage))
-        config, _created = RescueRankingConfig.objects.get_or_create(stage=stage)
-        form = RescueDiscloseForm(request.POST, instance=config)
-        if form.is_valid():
-            form.save()
-            messages.success(request, "Disclosure saved.")
-        else:
-            messages.error(request, "Could not save the disclosure.")
-        return redirect(
-            "rescue:stage_ranking",
-            slug=self.tournament.slug,
-            abbrev=stage.league.abbrev,
-            pk=stage.pk,
-        )
+        return render(request, self.template_name, _ranking_context(self.tournament, stage))
 
 
-class RescueRankingPrintView(PublicOrMemberMixin, StageScopedMixin, TemplateView):
+class RescueRankingPrintView(CapabilityRequiredMixin, StageScopedMixin, TemplateView):
     """Standalone, chrome-free standings page for Ctrl+P -> "Save as PDF"
     (source: CMS ``admin/rankingPrint/<type>_<rule>.pug``, its own
     dedicated print layout reached from the "Print ranking" button on
@@ -1338,13 +1268,13 @@ class RescueRankingPrintView(PublicOrMemberMixin, StageScopedMixin, TemplateView
     (``helper/scoreSheetPDFLine2.js`` etc.); this mirrors that exactly
     rather than inventing a new server-rendered-PDF code path).
 
-    Same visibility rule as :class:`RescueRankingView`: undisclosed
-    rankings stay staff-only even on a public tournament."""
+    Same access as :class:`RescueRankingView`."""
 
+    required_caps = Cap.RANKING_VIEW
     template_name = "rescue/ranking_print.html"
 
     def get(self, request, *args, **kwargs):
         stage = _require_run_stage(_require_rescue_stage(self.stage))
-        _config, ctx = _ranking_context(self.staff, self.tournament, stage)
+        ctx = _ranking_context(self.tournament, stage)
         ctx["generated_at"] = timezone.now()
         return render(request, self.template_name, ctx)

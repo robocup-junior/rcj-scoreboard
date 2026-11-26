@@ -10,7 +10,7 @@ script adds the search box and the footer count. Anything else fails here.
 Three layers, because each misses what the others see:
 
 1. **Rendered.** Crawl every GET page the host and one league-scoped role may open (Soccer and
-   Rescue, plus ``?edit=1`` and, on the calendar, ``?classic=1``). Collect every ``<select>``,
+   Rescue, plus ``?edit=1``). Collect every ``<select>``,
    every search-like text box outside a ``[data-picklist]``, every group of 3+ same-name
    checkboxes or radios outside one, every ``<datalist>`` and ``role=combobox|listbox``. A
    ``select`` or group is an *entity* chooser when its values are primary keys of the world's
@@ -83,8 +83,9 @@ ALLOWED_SINGLE: dict[str, str] = {
     # D-1: "a match is on one table" (MV-1 a, the Match schedule table row; page12 frag-A:116).
     "form:MatchScheduleForm.field": f"{_D} D-1: the match schedule's Table select; a match is on one table",
     "route:soccer:match_schedule.field": f"{_D} D-1: the match schedule's Table select",
-    # MV-1 a: stays single. (The Dashboard's team-schedule select is C-21 below: it stays single
-    # but has to be the single-choice pick list.)
+    # MV-1 a: stays single.
+    "tpl:templates/tournament/dashboard.html:team": "public team finder (user OK 2026-11-18): the plain "
+    "select under team_finder.js, kept so the finder works without JavaScript",
 }
 
 ALLOWED_TEXT: dict[str, str] = {
@@ -144,6 +145,7 @@ ALLOWED_JS: dict[str, str] = {
     "entry); conversion pending: PickList only supports multiple choices, a team vote is single-choice (user OK 2026-11-13; to do: #539)",
     "js:team_access_filter.js": "a team-name search over a table of per-team forms (rows with "
     "unsaved edits); its league filter is the pick list",
+    "js:team_finder.js": "public team finder (user OK 2026-11-18)",
 }
 
 _NOT_ENTITY_ENUM = f"{_D} a short list of options, not a team, league, discipline, volunteer, referee, field or region"
@@ -174,9 +176,13 @@ NOT_ENTITY: dict[str, str] = {
             "soccer/inspection/_module_filter_controls.html:assigned": f"{_D} Assigned is to a robot / not assigned, a short list (user OK 2026-11-15)",
             "inspection/_checklist_list.html:league_type": f"{_D} For is the sports with inspection, a short list (user OK 2026-11-14)",
             "activity/_filter_controls.html:what": f"{_D} What is a short list of kinds",
-            "calendar/page.html:stage": f"{_D} C-18: a stage, not an entity of the list (the page goes with W3-A15)",
-            "calendar/referees.html:experience": "experience level of a referee: a short list",
-            "field/_names_editor.html:table_type": "kind of table (1v1, 2v2, other)",
+            "calendar/_by_bar.html:experience": "experience level of a referee (People view filter): a short list",
+            "calendar/_component.html:Day": "a day of the tournament, not an entity: user-requested compact drop-down (round 3)",
+            "calendar/_component.html:Show by": "a view mode (location, people, team), not an entity: user-requested compact drop-down (round 3)",
+            "field/types.html:new_group": "group of a new field type (soccer or rescue): a short list",
+            "locations/add.html:group": "a location group to add (soccer field, rescue field, room), not an entity: user-requested compact drop-down (round 3)",
+            "locations/add.html:table_type": "field type of the group (1v1, 2v2, Line, Maze...)",
+            "locations/page.html:table_type": "field type of the group (1v1, 2v2, Line, Maze...)",
             "mail/compose.html:template-pick": "which mail template: not an entity of the list",
             "notifications/_reminder_editor.html:rem-category": "a category of event",
             "notifications/_reminder_rows.html:{{ name }}__unit": "unit of a reminder (minutes, hours, days)",
@@ -190,7 +196,6 @@ NOT_ENTITY: dict[str, str] = {
             "setup/stage_series.html:{{ prefix }}size": "size of a stage",
             "soccer/_match_referees.html:role": "Main / Assistant / Reserve; W3-A16 removes it (FLD-6 b)",
             "soccer/_publish_split.html:verb": "what to do with the ticked matches",
-            "soccer/standings/host.html:stage": "a stage, not an entity of the list",
             "soccer/standings/_qualify_override.html:qualifies": "yes / no / automatic",
             "stage/autoplace_confirm.html:round": "a round of a stage",
             "team_events/categories.html:new_scheduling": "how a category is scheduled",
@@ -294,11 +299,11 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         "CALF-6",
         "none (Rescue proposal CH-1)",
         "Rescue proposal CH-1 / X-12 (not built)",
-        "Rescue run edit: plain team and arena selects",
-        "form:RescueRunForm.field",
+        "Rescue run edit and run page: plain team and field selects",
+        "form:RunPageForm.field",
         "form:RescueRunForm.team",
         "route:rescue:stage_run_edit.team",
-        "route:rescue:stage_run_edit.field",
+        "route:rescue:stage_run.field",
     ),
     "C-12": _gap(
         "CALF-6",
@@ -324,20 +329,6 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         _P + "league/select.html:leagues",
         "route:tournament:league_select.leagues",
     ),
-    "C-16": _gap(
-        "CALF-6, FE-07, MV-1",
-        "CK-CHOOSERS-07",
-        "W3-B5",
-        "Field names editor: league chips (checkboxes)",
-        _P + "field/_names_editor.html:leagues",
-    ),
-    "C-18": _gap(
-        "CALF-6",
-        "none (goes with the page)",
-        "W3-A15",
-        "Classic calendar: plain league select; goes away with its page",
-        _P + "calendar/page.html:league",
-    ),
     "C-19": _gap(
         "CALF-6, FE-07",
         "CK-CHOOSERS-08",
@@ -353,13 +344,6 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         "Dashboard to-do: plain league filter select",
         _P + "tournament/dashboard.html:Filter the to-do list by league",
         "route:tournament:dashboard.select",
-    ),
-    "C-21": _gap(
-        "CALF-6, MV-1, FE-07",
-        "CK-CHOOSERS-10",
-        "W3-B5",
-        "Dashboard: Find your team's schedule is a plain select (stays single, as a pick list)",
-        _P + "tournament/dashboard.html:team",
     ),
     "C-22": _gap(
         "CALF-6, FE-07",
@@ -644,7 +628,7 @@ def _pages(world):
         for route in TOURNAMENT_ROUTES:
             if route.view is not None and not hasattr(route.view, "get"):
                 continue
-            suffixes = ["", "?edit=1"] + (["?classic=1"] if "calendar" in route.name else [])
+            suffixes = ["", "?edit=1"]
             for sport in route.sports:
                 if (
                     expected_outcome(route, caller, "GET", public=True, sport=sport, world=base)
@@ -687,7 +671,7 @@ def rendered_findings(world):
 # Layer 2: static
 # ---------------------------------------------------------------------------
 
-_ENTITY_MODELS = ("Team", "League", "Field", "Referee", "Volunteer", "RescueField")
+_ENTITY_MODELS = ("Team", "League", "Field", "Referee", "Volunteer")
 _SELECTY = (forms.Select, forms.SelectMultiple, forms.RadioSelect, forms.CheckboxSelectMultiple)
 
 

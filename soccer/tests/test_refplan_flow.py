@@ -1,6 +1,7 @@
 """#382 S4: snapshot, draft, preview and apply against the database."""
 
 import datetime
+import re
 import zoneinfo
 from decimal import Decimal
 
@@ -551,8 +552,8 @@ def test_the_page_says_so_when_the_solver_is_switched_off(host_client, world, se
     assert Match.objects.filter(pk=world.match(0).pk).exists()
 
 
-def test_the_solver_reads_the_one_importance_value(world):
-    """Standings and the hand-set value reach the model; it is soccer.importance's value."""
+def test_the_plan_preview_shows_each_matchs_importance_and_why(host_client, world):
+    """Standings and the hand-set value reach the plan; it is soccer.importance's value."""
     from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory
     from soccer.importance import DECISIVE_SCORE
     from soccer.tests.factories import report_match
@@ -566,10 +567,20 @@ def test_the_solver_reads_the_one_importance_value(world):
         report_match(MatchFactory(stage=world.stage, home_team=teams[a], away_team=teams[b]), 1, 0)
     cut = world.match(0, home_team=teams[0], away_team=teams[3])
     set_by_hand = world.match(1, home_team=teams[1], away_team=teams[2], importance_override=0.1)
-    infos = build_snapshot(world.tournament, world.scope, FILL).infos
-    assert infos[cut.pk].importance == DECISIVE_SCORE
-    assert infos[set_by_hand.pk].importance == 0.1
-    assert infos[set_by_hand.pk].why == "set by hand"
+    world.referee(3.5)
+    response = host_client.post(
+        _url("referee_plan", world.tournament),
+        {"scope": "stage", "stage": world.stage.pk, "mode": "fill"},
+    )
+    html = host_client.get(response["Location"]).content.decode()
+
+    def importance(match):
+        row = html[html.index(f">{match.code}<div") :]
+        cell = re.search(r'<td>([^<]*) <span class="small text-muted">([^<]*)</span></td>', row)
+        return cell.group(1), cell.group(2)
+
+    assert importance(cut)[0] == str(round(DECISIVE_SCORE, 3))
+    assert importance(set_by_hand) == ("0.1", "set by hand")
 
 
 # --- planning per day or per stage ---------------------------------------------------------
@@ -664,16 +675,6 @@ def test_a_can_only_referee_fills_in_when_nobody_wants_the_league(world):
     _only_can(only_can)
     draft = run_plan(world.tournament, world.scope, FILL, workers=1)
     assert [a["referee"] for a in draft.result["matches"][str(match.pk)]["add"]] == [only_can.pk]
-
-
-def test_the_snapshot_marks_can_only_pairs_as_unwanted(world):
-    match = world.match(0)
-    only_can = world.referee(3)
-    wants = world.referee(3)
-    _only_can(only_can)
-    snap = build_snapshot(world.tournament, world.scope, FILL)
-    assert snap.input.unwanted == {(only_can.pk, match.pk)}
-    assert (wants.pk, match.pk) in snap.input.allowed
 
 
 def test_v1_11_a_plan_with_moves_offers_only_the_anyway_buttons(host_client, world):

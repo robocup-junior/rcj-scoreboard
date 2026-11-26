@@ -55,6 +55,7 @@ class PickList(forms.CheckboxSelectMultiple):
     ``first_group``  a group label that is listed first (the others keep their order).
     ``option_attrs`` extra attributes put on every checkbox, e.g. ``{"data-team": ""}``.
     ``noun``         what the footer counts ("selected" by default; "teams selected").
+    ``noun_one``     the same for one ("team selected"); blank: ``noun``.
     ``rows``         visible rows before the list scrolls (default 12).
     ``popover``      a filter name ("Leagues"): the list is rendered as a compact button
                      "Leagues: all" / "Leagues: SE, SL" / "Leagues: 3 selected" that opens it
@@ -75,6 +76,7 @@ class PickList(forms.CheckboxSelectMultiple):
         first_group=None,
         option_attrs=None,
         noun="selected",
+        noun_one="",
         rows=12,
         search_label="Search",
         popover="",
@@ -87,6 +89,7 @@ class PickList(forms.CheckboxSelectMultiple):
         self.first_group = first_group
         self.option_attrs = dict(option_attrs or {})
         self.noun = noun
+        self.noun_one = noun_one or noun
         self.rows = rows
         self.search_label = search_label
         self.popover = popover
@@ -188,6 +191,7 @@ class PickList(forms.CheckboxSelectMultiple):
         widget["tree"] = self.tree(name, value or [], widget["attrs"])
         widget["group_mode"] = self.group
         widget["noun"] = self.noun
+        widget["noun_one"] = self.noun_one
         widget["rows"] = self.rows
         widget["search_label"] = self.search_label
         widget["popover"] = self.popover

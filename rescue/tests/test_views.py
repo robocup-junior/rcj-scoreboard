@@ -2,7 +2,7 @@
 
 import io
 import json
-from datetime import UTC, date, datetime, time
+from datetime import date, time
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -12,7 +12,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
 from core.mixins import role_denied_message
-from core.models import League, StaffGrant, Stage, TournamentMembership
+from core.models import Field, League, StaffGrant, Stage, TournamentMembership
 from core.tests.factories import (
     LeagueFactory,
     StageFactory,
@@ -23,7 +23,7 @@ from core.tests.factories import (
 )
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE
 from rescue.forms import RescueMapImportForm, RescueMazeMapImportForm
-from rescue.models import RescueField, RescueMap, RescueRound, RescueRun
+from rescue.models import RescueMap, RescueRound, RescueRun
 from rescue.tests.factories import (
     RescueFieldFactory,
     RescueMapFactory,
@@ -129,7 +129,7 @@ def _rounds_url(tournament):
 
 
 def _fields_url(tournament):
-    return reverse("rescue:fields", kwargs={"slug": tournament.slug})
+    return reverse("tournament:locations", kwargs={"slug": tournament.slug})
 
 
 def _member(tournament, role):
@@ -227,15 +227,16 @@ def test_host_can_add_and_delete_field(client):
     tournament = TournamentFactory(is_public=False)
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
-    resp = client.post(_fields_url(tournament), {"name": "F1"})
-    assert resp.status_code in (302, 303)
-    field = RescueField.objects.get(tournament=tournament, name="F1")
-
     resp = client.post(
-        reverse("rescue:field_delete", kwargs={"slug": tournament.slug, "pk": field.pk})
+        reverse("tournament:locations_add", kwargs={"slug": tournament.slug}),
+        {"group": "rescue", "table_type": "line", "prefix": "F", "count": "1"},
     )
     assert resp.status_code in (302, 303)
-    assert not RescueField.objects.filter(pk=field.pk).exists()
+    field = Field.objects.get(tournament=tournament, name="F 1", group="rescue")
+
+    resp = client.post(_fields_url(tournament), {"action": "delete", "pk": field.pk})
+    assert resp.status_code in (302, 303)
+    assert not Field.objects.filter(pk=field.pk).exists()
 
 
 def test_rounds_and_fields_shared_across_leagues(client):
@@ -1143,7 +1144,7 @@ def test_run_edit_rejects_form_opened_before_the_run_was_scored(client):
     assert (run.status, run.score) == (RescueRun.Status.SCORED, 120)
     # The re-rendered form carries the current values and version, so a
     # deliberate second save goes through.
-    assert resp.context["run_version"] == RescueRun.objects.get(pk=run.pk).updated_at.isoformat()
+    assert resp.context["run_version"] == str(RescueRun.objects.get(pk=run.pk).version)
     assert resp.context["form"]["score"].value() == 120
 
 
@@ -1194,31 +1195,6 @@ def test_run_edit_host_can_change_signed_run(client):
     assert resp.status_code in (302, 303)
     run.refresh_from_db()
     assert (run.status, run.score) == (RescueRun.Status.SIGNED, 85)
-
-
-def test_run_start_time_is_entered_and_shown_in_tournament_timezone(client):
-    tournament = TournamentFactory(is_public=False, timezone="Asia/Tokyo")
-    stage = _run_stage(tournament)
-    run = RescueRunFactory(stage=stage, status=RescueRun.Status.PENDING)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-    url = _run_edit_url(tournament, stage.league, stage, run)
-
-    resp = client.post(
-        url,
-        _run_edit_data(
-            run, _edit_version(client, tournament, stage, run), start_time="2026-07-17T09:00"
-        ),
-    )
-
-    assert resp.status_code in (302, 303)
-    run.refresh_from_db()
-    assert run.start_time == datetime(2026, 7, 17, 0, 0, tzinfo=UTC)  # 09:00 JST
-    edit_html = client.get(url).content.decode()
-    assert 'value="2026-07-17T09:00"' in edit_html
-    assert "Asia/Tokyo" in edit_html
-    overview_html = client.get(_runs_url(tournament, stage.league, stage)).content.decode()
-    assert "2026-07-17 09:00" in overview_html
-    assert "Asia/Tokyo" in overview_html
 
 
 def test_public_anonymous_cannot_view_or_delete_runs(client):
@@ -1342,12 +1318,10 @@ def test_round_and_field_delete_refused_when_pending_run_references_them(client)
     assert _error_messages(resp)
     assert RescueRound.objects.filter(pk=round_.pk).exists()
 
-    resp = client.post(
-        reverse("rescue:field_delete", kwargs={"slug": tournament.slug, "pk": field.pk})
-    )
+    resp = client.post(_fields_url(tournament), {"action": "delete", "pk": field.pk})
     assert resp.status_code in (302, 303)
     assert _error_messages(resp)
-    assert RescueField.objects.filter(pk=field.pk).exists()
+    assert Field.objects.filter(pk=field.pk).exists()
 
 
 def test_map_delete_refused_when_pending_run_references_it(client):
@@ -1400,3 +1374,74 @@ def test_csv_execute_skips_rows_with_unknown_team_or_round(client):
     warnings = " ".join(str(m) for m in get_messages(resp.wsgi_request) if m.level_tag == "warning")
     assert "Typo Team" in warnings
     assert "Typo Round" in warnings
+
+
+def test_generator_keeps_runs_off_fields_the_league_may_not_use(client):
+    """A rescue field linked to other leagues only is not offered, and a preview that names it
+    (generated before the link changed, or imported) creates no run on it."""
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    teams, rounds, fields, maps = _seed_schedule_inputs(
+        tournament, stage, n_teams=2, n_rounds=2, n_fields=2, n_maps=2
+    )
+    client.force_login(_staff(tournament, "rescue.committee"))
+    url = _schedule_url(tournament, stage.league, stage)
+    data = {
+        "action": "generate",
+        "teams": [t.pk for t in teams],
+        "rounds": [r.pk for r in rounds],
+        "fields_": [f.pk for f in fields],
+        "maps": [m.pk for m in maps],
+        "days": 1,
+        "slot_minutes": 12,
+        "small_break_multiplier": 3,
+        "lunch_minutes": 90,
+        "start_time": "2026-07-17T09:00",
+        "schedule_mode": "scrambled",
+    }
+    assert client.post(url, data).status_code in (302, 303)
+    maze = _rescue_league(tournament, abbrev="RM", name="Rescue Maze")
+    fields[1].leagues.add(maze)
+
+    client.post(url, {"action": "execute"})
+
+    runs = RescueRun.objects.filter(stage=stage)
+    assert runs.exists()
+    assert not runs.filter(field=fields[1]).exists()
+    resp = client.post(url, data)
+    assert resp.status_code == 400
+    assert "fields_" in resp.context["form"].errors
+
+
+def test_generator_keeps_runs_off_test_fields(client):
+    """A test field is for practice: like auto-place, the generator never puts runs on it."""
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    teams, rounds, fields, maps = _seed_schedule_inputs(
+        tournament, stage, n_teams=2, n_rounds=2, n_fields=2, n_maps=2
+    )
+    client.force_login(_staff(tournament, "rescue.committee"))
+    url = _schedule_url(tournament, stage.league, stage)
+    data = {
+        "action": "generate",
+        "teams": [t.pk for t in teams],
+        "rounds": [r.pk for r in rounds],
+        "fields_": [f.pk for f in fields],
+        "maps": [m.pk for m in maps],
+        "days": 1,
+        "slot_minutes": 12,
+        "small_break_multiplier": 3,
+        "lunch_minutes": 90,
+        "start_time": "2026-07-17T09:00",
+        "schedule_mode": "scrambled",
+    }
+    assert client.post(url, data).status_code in (302, 303)
+    fields[1].is_test = True
+    fields[1].save()
+
+    client.post(url, {"action": "execute"})
+
+    runs = RescueRun.objects.filter(stage=stage)
+    assert runs.exists()
+    assert not runs.filter(field=fields[1]).exists()
+    assert client.post(url, data).status_code == 400

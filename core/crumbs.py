@@ -11,7 +11,8 @@ from urllib.parse import urlsplit
 from django.urls import reverse
 
 from core.models import League
-from core.sports import SPORTS_BY_KEY, page_sport, stage_url
+from core.scopes import is_linked_to
+from core.sports import SPORTS_BY_KEY, owning_tool, page_sport, stage_url
 from documents.nav import DOCUMENTS_TAB_VIEWS
 from inspection.nav import INSPECTION_TAB_VIEWS
 from interviews.nav import INTERVIEW_TAB_VIEWS
@@ -35,9 +36,11 @@ def find_league(match, leagues=None):
     ).first()
 
 
-def _stage_crumb(slug, league, pk) -> Crumb | None:
+def _stage_crumb(slug, league, pk, user, staff) -> Crumb | None:
     """The league's stage ``pk``; its link is the one the sidebar gave it (``nav_url``), or
-    the public one for a league the sidebar did not load."""
+    the staff one for a league the sidebar did not load. The public opens no stage page
+    (``core.mixins.PUBLIC_PAGES``): its crumb is not linked. A staff seat (``staff``) is a
+    link, known without a query."""
     stages = getattr(league, "nav_stages", None)
     stage = (
         next((st for st in stages if st.pk == pk), None)
@@ -46,6 +49,8 @@ def _stage_crumb(slug, league, pk) -> Crumb | None:
     )
     if stage is None:
         return None
+    if not staff and not is_linked_to(user, slug):
+        return Crumb(stage.name, None)
     return Crumb(stage.name, getattr(stage, "nav_url", None) or stage_url(slug, league, stage, ()))
 
 
@@ -58,7 +63,7 @@ def is_tab_view(view_name: str) -> bool:
     return view_name in _TAB_VIEWS
 
 
-def trail(match, section, path, league) -> list[Crumb]:
+def trail(match, section, path, league, user, staff=False) -> list[Crumb]:
     slug = match.kwargs.get("slug")
     view_name = getattr(match, "view_name", None) or ""
     sport = SPORTS_BY_KEY.get(page_sport(league, section.key if section else None))
@@ -66,7 +71,7 @@ def trail(match, section, path, league) -> list[Crumb]:
     tool = None
     if sport is not None and sport.landing:
         crumbs.append(Crumb(sport.label, sport.url(slug)))
-        tool = next((t for t in sport.tools if t.owns(view_name, sport.key, sport.key)), None)
+        tool = owning_tool(sport, view_name, sport.key)
         if tool is not None:
             crumbs.append(Crumb(tool.label, tool.url(slug)))
     elif section is not None:
@@ -78,7 +83,8 @@ def trail(match, section, path, league) -> list[Crumb]:
         kwargs = {"slug": slug, "abbrev": league.abbrev}
         crumbs.append(Crumb(league.abbrev, reverse("tournament:league_detail", kwargs=kwargs)))
         in_stage = "stages/<int:pk>" in (getattr(match, "route", None) or "")
-        if in_stage and (stage := _stage_crumb(slug, league, match.kwargs.get("pk"))):
+        pk = match.kwargs.get("pk")
+        if in_stage and (stage := _stage_crumb(slug, league, pk, user, staff)):
             crumbs.append(stage)
     # The page itself is the last crumb: shown, not linked.
     on_tool_page = tool is not None and tool.tab_pages and league is None

@@ -45,56 +45,45 @@ class TestHomeView:
     def test_anonymous_is_prompted_to_sign_in(self, client):
         assert b"Sign in" in client.get("/").content
 
-    def test_signed_in_user_sees_private_tournaments_too(self, client, host, tournament):
+    def test_signed_in_user_sees_public_and_own_tournaments(self, client, host, tournament):
         TournamentFactory(is_public=True, name="Public One")
         TournamentFactory(is_public=False, name="Unrelated Private")
         client.force_login(host)
         body = client.get("/").content
         assert tournament.name.encode() in body
         assert b"Public One" in body
-        assert b"Unrelated Private" in body
+        assert b"Unrelated Private" not in body
 
     @pytest.mark.parametrize(("role", "shown"), [("region_admin", True), ("viewer", False)])
     def test_create_button_only_for_region_admins(self, client_for, role, shown):
         body = client_for(role).get("/").content
         assert (reverse("core:tournament_create").encode() in body) is shown
 
-    def test_anonymous_gets_the_three_start_choices(self, client):
-        body = client.get("/").content.decode()
-        for title in ("Join a tournament", "Organize a tournament", "Official duties"):
-            assert title in body
-        assert "/accounts/login/?next=/tournaments/new/" in body
-
-    def test_anonymous_sees_public_tournaments_only(self, client):
-        TournamentFactory(is_public=True, name="Open Cup")
-        TournamentFactory(is_public=False, name="Secret Cup")
-        body = client.get("/").content
-        assert b"Public tournaments" in body
-        assert b"Open Cup" in body
-        assert b"Secret Cup" not in body
-
     def test_non_admin_is_told_tournaments_need_a_request(self, client_for):
-        assert b"Send your region's admins a request" in client_for("viewer").get("/").content
+        assert b"Organizing a tournament?" in client_for("viewer").get("/").content
 
     def test_topbar_login_link_returns_to_the_current_page(self, client, public_tournament):
         url = f"/t/{public_tournament.slug}/"
         assert f'/accounts/login/?next={url}"'.encode() in client.get(url).content
 
 
-FINDER = b"Find your team's schedule"
-STAFF_KINDS = [
+FINDER = b"Find your team"
+COMMITTEE_KINDS = [
     "host",
     "region_admin",
     "superuser",
+    *(key for key, role in ROLES.items() if role.committee),
+]
+BELOW_COMMITTEE_KINDS = [
     "scorer",
-    *ROLES,
+    *(key for key, role in ROLES.items() if not role.committee),
     "reviewer_row",
     "referee",
 ]
 
 
 class TestScheduleFinder:
-    """#384: the finder is for teams and visitors; staff use the Teams lists instead."""
+    """#384: committee and hosts use the Teams lists; visitors and helpers get the finder."""
 
     @pytest.fixture(autouse=True)
     def team(self, tournament):
@@ -102,20 +91,16 @@ class TestScheduleFinder:
         LeagueFactory(tournament=tournament, league_type="rescue", abbrev="RL")
         return TeamFactory(league=LeagueFactory(tournament=tournament, abbrev="SC"))
 
-    @pytest.mark.parametrize("role", STAFF_KINDS)
-    def test_staff_do_not_see_the_finder(self, client_for, public_tournament, role):
+    @pytest.mark.parametrize("role", COMMITTEE_KINDS)
+    def test_committee_do_not_see_the_finder(self, client_for, public_tournament, role):
         response = client_for(role).get(f"/t/{public_tournament.slug}/")
         assert response.status_code == 200
         assert FINDER not in response.content
         assert not response.context["schedule_teams"]
 
-    def test_linked_volunteer_does_not_see_the_finder(self, client, public_tournament):
-        user = UserFactory()
-        VolunteerFactory(tournament=public_tournament, user=user)
-        client.force_login(user)
-        response = client.get(f"/t/{public_tournament.slug}/")
-        assert FINDER not in response.content
-        assert not response.context["schedule_teams"]
+    @pytest.mark.parametrize("role", BELOW_COMMITTEE_KINDS)
+    def test_helpers_below_the_committee_see_the_finder(self, client_for, public_tournament, role):
+        assert FINDER in client_for(role).get(f"/t/{public_tournament.slug}/").content
 
     def test_volunteer_linked_elsewhere_sees_the_finder(self, client, public_tournament):
         user = UserFactory()
@@ -148,11 +133,14 @@ class TestScheduleFinder:
         client.force_login(contact)
         assert FINDER in client.get(f"/t/{public_tournament.slug}/").content
 
-    def test_private_tournament_behaves_as_before(self, client_for, tournament, team):
+    def test_private_tournament_behaves_as_before(self, client, client_for, tournament, team):
         url = f"/t/{tournament.slug}/"
         assert client_for("anon").get(url).status_code == 404
         assert client_for("anon").get(url, {"team": team.pk}).status_code == 404
-        assert FINDER in client_for("viewer").get(url).content
+        contact = UserFactory()
+        team.contacts.create(email=contact.email, kind="mentor")
+        client.force_login(contact)
+        assert FINDER in client.get(url).content
         assert FINDER not in client_for("host").get(url).content
 
     @pytest.mark.parametrize("role", ["anon", "host"])
@@ -171,8 +159,8 @@ class TestScheduleFinder:
 
 
 class TestDashboard:
-    def test_private_tournament_needs_login(self, client_for, tournament):
-        assert_access(client_for, f"/t/{tournament.slug}/", anon=404, viewer=200, host=200)
+    def test_private_tournament_is_hidden_from_strangers(self, client_for, tournament):
+        assert_access(client_for, f"/t/{tournament.slug}/", anon=404, viewer=404, host=200)
 
     @pytest.mark.parametrize(
         ("role", "admin_links", "results_cta"),
@@ -327,7 +315,7 @@ class TestTournamentCreateView:
         referee = RefereeFactory(tournament=created)
         kwargs = {"slug": created.slug, "abbrev": league.abbrev}
         urls = [
-            reverse("tournament:field_create", kwargs=kwargs),
+            reverse("tournament:locations", kwargs={"slug": created.slug}),
             reverse("tournament:referee_detail", kwargs={"slug": created.slug, "pk": referee.pk}),
             reverse("tournament:stage_autoplace_confirm", kwargs={**kwargs, "pk": stage.pk}),
         ]
@@ -475,7 +463,7 @@ class TestTournamentUpdateView:
         return f"/t/{tournament.slug}/edit/"
 
     def test_access(self, client_for, url):
-        assert_access(client_for, url, anon=404, viewer=403, scorer=403, host=200)
+        assert_access(client_for, url, anon=404, viewer=404, scorer=403, host=200)
 
     def test_host_saves_changes_and_update_is_audited(self, host_client, host, tournament, url):
         content = host_client.get(url).content
@@ -557,7 +545,7 @@ class TestScheduleSettingsView:
         return f"/t/{tournament.slug}/schedule/edit/"
 
     def test_access(self, client_for, url):
-        assert_access(client_for, url, anon=404, viewer=403, scorer=403, host=200)
+        assert_access(client_for, url, anon=404, viewer=404, scorer=403, host=200)
 
     def test_get_is_seeded_from_the_stored_template(self, host_client, tournament, url):
         template = tournament.schedule_template
@@ -706,9 +694,9 @@ class TestTournamentDeleteView:
         return f"/t/{tournament.slug}/delete/"
 
     def test_access(self, client_for, tournament, url):
-        assert_access(client_for, url, anon=404, viewer=403, scorer=403, host=200)
+        assert_access(client_for, url, anon=404, viewer=404, scorer=403, host=200)
         confirm = {"confirm_slug": tournament.slug}
-        assert_access(client_for, url, method="post", data=confirm, viewer=403, scorer=403)
+        assert_access(client_for, url, method="post", data=confirm, viewer=404, scorer=403)
         assert Tournament.objects.filter(pk=tournament.pk).exists()
 
     def test_host_deletes_with_typed_slug_and_delete_is_audited(

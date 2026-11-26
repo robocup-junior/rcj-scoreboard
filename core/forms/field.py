@@ -17,8 +17,7 @@ class FieldLeaguePicker(PickList):
     """League pick list for the field form, grouped by discipline.
 
     ``first_group`` (the opening league's discipline) is listed first. Every league stays a valid
-    choice. The checkboxes of the chosen table type are ticked by ``static/js/field_leagues.js``
-    (create only), which reads ``data-table-type`` from each box.
+    choice. Each checkbox carries ``data-table-type``, the league's field type.
     """
 
     def create_option(self, name, value, label, selected, index, subindex=None, attrs=None):
@@ -41,10 +40,10 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
     still has that league's unplayed matches on it is refused: those matches
     would sit on a field their own league can no longer pick or see.
 
-    ``tournament`` is the field's tournament; ``league`` is the page it was opened from, if
-    any (the tournament-level Fields page has none). On create the form pre-ticks that league
-    and every league whose ``table_type`` equals the field's; an edit never changes the ticks
-    it shows.
+    ``tournament`` is the field's tournament; ``league`` the league a new field is made for, if
+    any. On create the form pre-ticks that league and every league whose ``table_type`` equals
+    the field's; an edit never changes the ticks it shows. The Fields & rooms page
+    (``core.views.locations``) saves an existing location through it.
     """
 
     pinned_field = "tournament"
@@ -83,126 +82,6 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
                 "organizer can still put a match on it by hand, after a warning."
             ),
         }
-        labels = {
-            "table_type": "Field type",
-            "feature_table": "Feature field",
-            "is_test": "Test field",
-        }
-        help_texts = {
-            "feature_table": (
-                "The feature field: when a Swiss round is paired, its top match is "
-                "scheduled here (if it has a slot), before the other matches."
-            ),
-            "is_test": (
-                "A field for testing robots, not for matches. Automatic scheduling never uses it; an "
-                "organizer can still put a match on it by hand, after a warning."
-            ),
-        }
-        labels = {
-            "table_type": "Field type",
-            "feature_table": "Feature field",
-            "is_test": "Test field",
-        }
-        help_texts = {
-            "feature_table": (
-                "The feature field: when a Swiss round is paired, its top match is "
-                "scheduled here (if it has a slot), before the other matches."
-            ),
-            "is_test": (
-                "A field for testing robots, not for matches. Automatic scheduling never uses it; an "
-                "organizer can still put a match on it by hand, after a warning."
-            ),
-        }
-        labels = {
-            "table_type": "Field type",
-            "feature_table": "Feature field",
-            "is_test": "Test field",
-        }
-        help_texts = {
-            "feature_table": (
-                "The feature field: when a Swiss round is paired, its top match is "
-                "scheduled here (if it has a slot), before the other matches."
-            ),
-            "is_test": (
-                "A field for testing robots, not for matches. Automatic scheduling never uses it; an "
-                "organizer can still put a match on it by hand, after a warning."
-            ),
-        }
-        labels = {
-            "table_type": "Field type",
-            "feature_table": "Feature field",
-            "is_test": "Test field",
-        }
-        help_texts = {
-            "feature_table": (
-                "The feature field: when a Swiss round is paired, its top match is "
-                "scheduled here (if it has a slot), before the other matches."
-            ),
-            "is_test": (
-                "A field for testing robots, not for matches. Automatic scheduling never uses it; an "
-                "organizer can still put a match on it by hand, after a warning."
-            ),
-        }
-        labels = {
-            "table_type": "Field type",
-            "feature_table": "Feature field",
-            "is_test": "Test field",
-        }
-        help_texts = {
-            "feature_table": (
-                "The feature field: when a Swiss round is paired, its top match is "
-                "scheduled here (if it has a slot), before the other matches."
-            ),
-            "is_test": (
-                "A field for testing robots, not for matches. Automatic scheduling never uses it; an "
-                "organizer can still put a match on it by hand, after a warning."
-            ),
-        }
-        labels = {
-            "table_type": "Field type",
-            "feature_table": "Feature field",
-            "is_test": "Test field",
-        }
-        help_texts = {
-            "feature_table": (
-                "The feature field: when a Swiss round is paired, its top match is "
-                "scheduled here (if it has a slot), before the other matches."
-            ),
-            "is_test": (
-                "A field for testing robots, not for matches. Automatic scheduling never uses it; an "
-                "organizer can still put a match on it by hand, after a warning."
-            ),
-        }
-        labels = {
-            "table_type": "Field type",
-            "feature_table": "Feature field",
-            "is_test": "Test field",
-        }
-        help_texts = {
-            "feature_table": (
-                "The feature field: when a Swiss round is paired, its top match is "
-                "scheduled here (if it has a slot), before the other matches."
-            ),
-            "is_test": (
-                "A field for testing robots, not for matches. Automatic scheduling never uses it; an "
-                "organizer can still put a match on it by hand, after a warning."
-            ),
-        }
-        labels = {
-            "table_type": "Field type",
-            "feature_table": "Feature field",
-            "is_test": "Test field",
-        }
-        help_texts = {
-            "feature_table": (
-                "The feature field: when a Swiss round is paired, its top match is "
-                "scheduled here (if it has a slot), before the other matches."
-            ),
-            "is_test": (
-                "A field for testing robots, not for matches. Automatic scheduling never uses it; an "
-                "organizer can still put a match on it by hand, after a warning."
-            ),
-        }
 
     def __init__(self, *args, tournament=None, league=None, writable_leagues=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -210,36 +89,78 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
         if tournament is None:
             tournament = league.tournament
         self.tournament = tournament
-        # The choices are the tournament's field types (LF-01), then Other. A POST without a
-        # type keeps the stored one (a new field starts as Other).
-        types = field_types.choices(tournament)
-        table_type = self.fields["table_type"] = forms.ChoiceField(
-            label=self.fields["table_type"].label,
-            initial=self.fields["table_type"].initial,
-            choices=types,
-            required=False,
-            widget=forms.RadioSelect,
-        )
-        table_type.help_text = (
-            "Choosing a type on a new field ticks the leagues set to that type. "
-            "Types are edited under Field types."
-        )
-        # An old code with no row stays a choice, so an edit never drops it silently.
-        if self.instance.pk and self.instance.table_type not in dict(types):
-            table_type.choices = [*types, (self.instance.table_type, self.instance.table_type)]
-        leagues = list(League.objects.filter(tournament_id=tournament.pk).order_by("order", "name"))
+        # A new location joins the group of the league it is made for (soccer without one);
+        # only leagues playing in that group are offered.
+        if self.instance.pk is None:
+            self.instance.group = Field.group_for(league) if league else Field.Group.SOCCER
+        group = self.instance.group
+        # The choices are the tournament's field types of the group (LF-01), then Other for
+        # soccer. A POST without a type keeps the stored one. Rooms and other locations have
+        # no type.
+        if group in Field.TYPED_GROUPS:
+            types = field_types.choices(tournament, group)
+            table_type = self.fields["table_type"] = forms.ChoiceField(
+                label=self.fields["table_type"].label,
+                initial=self.fields["table_type"].initial,
+                choices=types,
+                required=False,
+                widget=forms.RadioSelect,
+                error_messages={
+                    "invalid_choice": (
+                        f"Choose one of the {group} field types: "
+                        f"{', '.join(name for _code, name in types)}."
+                    )
+                },
+            )
+            # Only a soccer league names a field type, so only soccer types tick leagues.
+            table_type.help_text = (
+                "Choosing a type on a new field ticks the leagues set to that type. "
+                "Types are edited under Field types."
+                if group == Field.Group.SOCCER
+                else "Types are edited under Field types."
+            )
+            # An old code with no row stays a choice, so an edit never drops it silently.
+            if self.instance.pk and self.instance.table_type not in dict(types):
+                table_type.choices = [
+                    *types,
+                    (self.instance.table_type, self.instance.table_type),
+                ]
+        else:
+            del self.fields["table_type"]
+        leagues = [
+            lg
+            for lg in League.objects.filter(tournament_id=tournament.pk).order_by("order", "name")
+            if Field.group_for(lg) == group
+        ]
+        if group == Field.Group.SOCCER:
+            self.fields["name"].help_text = "Must contain a number, e.g. 'Field 1'."
+            self.fields["short_name"].help_text = "Must contain a number, e.g. 'F1'."
         if self.instance.pk is None:
             self.instance.tournament = tournament
-            # A new table starts as its opening league's type, when that league names one.
-            if league is not None and league.table_type and "table_type" not in self.initial:
-                self.instance.table_type = league.table_type
-                self.initial["table_type"] = league.table_type
+            # A new field starts as its opening league's type (a rescue league's discipline).
+            if (
+                league is not None
+                and group in Field.TYPED_GROUPS
+                and "table_type" not in self.initial
+            ):
+                code = field_types.default_for(league)
+                if code not in dict(types) and group == Field.Group.RESCUE and types:
+                    code = types[0][0]  # the discipline's type was deleted: the first one
+                if code in dict(types):
+                    self.instance.table_type = code
+                    self.initial["table_type"] = code
             current = self.initial_league_pks(leagues, league)
         else:
             current = list(self.instance.leagues.values_list("pk", flat=True))
         # A caller who controls only some leagues can neither add a field to the others nor
         # take it out of them: they are not offered (and a tampered POST gets "invalid choice").
-        offered = leagues if writable_leagues is None else writable_leagues
+        offered = (
+            leagues
+            if writable_leagues is None
+            else [lg for lg in writable_leagues if Field.group_for(lg) == group]
+        )
+        if writable_leagues is not None:
+            self.writable_leagues = offered
         self.all_league_pks = {lg.pk for lg in leagues}
         self.fields["leagues"].queryset = League.objects.filter(
             pk__in=[lg.pk for lg in offered]
@@ -258,17 +179,6 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
         self.fields["leagues"].widget.first_group = League.Type(sport).label
         self.fields["scope"].initial = LISTED_LEAGUES if current else ANY_LEAGUE
         self.fields["leagues"].initial = current
-        if self.instance.pk is not None and league is not None:
-            if league.pk in current:
-                self.fields["leagues"].help_text = (
-                    f"Unticking {league.abbrev} takes this field off {league.abbrev}'s Fields "
-                    "page; it stays listed for the leagues still ticked."
-                )
-            elif not current:
-                self.fields["leagues"].help_text = (
-                    f"Choosing Only the leagues ticked below without {league.abbrev} takes "
-                    f"this field off {league.abbrev}'s Fields page."
-                )
 
     def clean_table_type(self):
         return self.cleaned_data["table_type"] or self.instance.table_type
@@ -304,6 +214,8 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
             self.add_error("leagues", "Tick at least one league, or choose Any league.")
         elif self.instance.pk is not None:
             self._refuse_removal_with_pending_matches()
+            if "leagues" in self.cleaned_data:  # add_error drops it: one refusal is enough
+                self._refuse_removal_with_pending_runs()
         return cleaned
 
     def chosen_leagues(self) -> list[League]:
@@ -354,6 +266,42 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
             f"field in the schedule first, or keep {leagues} ticked.",
         )
 
+    def blocking_runs(self):
+        """Unplayed Rescue runs on this field whose league this edit removes: the run mover
+        refuses a run on a field its league may not use (``Field.usable_by``)."""
+        from rescue.models import RescueRun
+
+        removed = self.removed_leagues()
+        if not removed:
+            return RescueRun.objects.none()
+        return (
+            RescueRun.objects.filter(
+                field=self.instance,
+                stage__league__in=removed,
+                status__in=RescueRun.UNPLAYED_STATUSES,
+            )
+            .select_related("stage__league", "team")
+            .order_by("start_time", "pk")
+        )
+
+    def _refuse_removal_with_pending_runs(self):
+        runs = list(self.blocking_runs())
+        if not runs:
+            return
+        tz = tournament_tz(self.instance.tournament)
+        labels = [_run_label(run, tz) for run in runs[:BLOCKING_MATCHES_SHOWN]]
+        if len(runs) > len(labels):
+            labels.append(f"and {len(runs) - len(labels)} more")
+        abbrevs = sorted({run.stage.league.abbrev for run in runs})
+        leagues = ", ".join(abbrevs)
+        self.add_error(
+            "leagues",
+            f"{leagues} still {'has' if len(abbrevs) == 1 else 'have'} {len(runs)} "
+            f"unplayed run{'' if len(runs) == 1 else 's'} on this field: "
+            f"{', '.join(labels)}. Move {'it' if len(runs) == 1 else 'them'} to another "
+            f"field in the calendar first, or keep {leagues} ticked.",
+        )
+
     def save(self, commit=True):
         field = super().save(commit=commit)
         if commit:
@@ -361,6 +309,13 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
         else:
             self.save_m2m = lambda: field.leagues.set(self.chosen_leagues())
         return field
+
+
+def _run_label(run, tz) -> str:
+    team = run.team.name if run.team_id else "no team"
+    if run.start_time is None:
+        return f"run {run.pk} ({team}, no time yet)"
+    return f"run {run.pk} ({team}, {run.start_time.astimezone(tz):%a %d %b %H:%M})"
 
 
 def _match_label(match, tz) -> str:

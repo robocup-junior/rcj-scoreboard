@@ -37,6 +37,15 @@ def _set(client, stage, name, place, reason="Referee error, replay agreed"):
     )
 
 
+def _public(client, league):
+    """The public view: the stage page is closed to anonymous callers, the full standings show it."""
+    from soccer.tests.test_standings_views import leaf_url
+
+    response = client.get(leaf_url(league))
+    assert response.status_code == 200
+    return response.content.decode()
+
+
 def test_a_reason_is_required_and_nothing_changes_without_one(
     client, public_tournament, league, host
 ):
@@ -53,7 +62,6 @@ def test_set_shows_the_mark_the_computed_place_and_reorders(
     client, public_tournament, league, host
 ):
     stage = _finished_stage(public_tournament, league)
-    page, _publish = _urls(stage)
     client.force_login(host)
     html = _set(client, stage, "Bravo", 1).content.decode()
     assert "overridden" in html and "computed 2" in html and "Referee error" in html
@@ -66,7 +74,7 @@ def test_set_shows_the_mark_the_computed_place_and_reorders(
     # An earlier (non-final) table is live standings: the public sees the mark at once, not the reason.
     StageFactory(league=league, order=stage.order + 1)
     client.logout()
-    public = client.get(page).content.decode()
+    public = _public(client, league)
     assert "data-overridden" in public and "Referee error" not in public
 
 
@@ -109,7 +117,7 @@ def test_the_final_ranking_override_reaches_the_public_only_when_published(
     assert _items(league)["publish_final_ranking"].done is False
     client.logout()
     # Before publishing: the public sees computed live standings only.
-    assert "data-overridden" not in client.get(page).content.decode()
+    assert "data-overridden" not in _public(client, league)
 
     client.force_login(host)
     client.post(publish, {"action": "publish", "next": page})
@@ -119,7 +127,7 @@ def test_the_final_ranking_override_reaches_the_public_only_when_published(
     league.refresh_from_db()
     assert _items(league)["publish_final_ranking"].done is True
     client.logout()
-    assert "data-overridden" in client.get(page).content.decode()
+    assert "data-overridden" in _public(client, league)
 
     # A change after publishing: hosts are told, the public keeps the published places.
     client.force_login(host)
@@ -129,7 +137,7 @@ def test_the_final_ranking_override_reaches_the_public_only_when_published(
     league.refresh_from_db()
     assert _items(league)["publish_final_ranking"].done is False
     client.logout()
-    public = client.get(page).content.decode()
+    public = _public(client, league)
     assert "data-overridden" in public and "computed 2" in public
     client.force_login(host)
     client.post(publish, {"action": "publish", "next": page})
@@ -206,8 +214,6 @@ def _qualify(client, stage, name, choice, reason="Played an ineligible player"):
 
 
 def test_qualification_override_set_show_audit_reset(client, cut_stage, host):
-    from soccer.tests.test_standings_views import body
-
     stage, _target = cut_stage
     client.force_login(host)
     assert "Say why" in _qualify(client, stage, "Alpha", "no", reason="").content.decode()
@@ -222,7 +228,7 @@ def test_qualification_override_set_show_audit_reset(client, cut_stage, host):
     )
     # the public sees the mark, not the reason
     client.logout()
-    public = body(client, stage)
+    public = _public(client, stage.league)
     assert "data-qualify-overridden" in public and "ineligible player" not in public
     client.force_login(host)
     kw = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk}

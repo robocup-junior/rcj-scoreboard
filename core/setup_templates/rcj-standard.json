@@ -26,8 +26,8 @@
     "grid_anchor": null,
     "referees_per_match": 1,
     "tables": [
-      {"table_type": "2v2", "prefix": "Table"},
-      {"table_type": "1v1", "prefix": "Table"}
+      {"table_type": "2v2", "prefix": "Field"},
+      {"table_type": "1v1", "prefix": "Field"}
     ],
     "profile_name": "Soccer hours",
     "stage_plan": [

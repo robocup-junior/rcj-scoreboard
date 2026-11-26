@@ -79,11 +79,8 @@ def test_access_matrix(client_for, public_tournament):
         assert_access(client_for, url, host=200, scorer=403, viewer=403, anon="login")
 
 
-def test_private_tournament_hides_the_page_from_anonymous_and_refuses_viewers(
-    client_for, tournament
-):
-    # Private means "login required": a signed-in account without a role gets the 403.
-    assert_access(client_for, activity_url(tournament), host=200, viewer=403, anon=404)
+def test_private_tournament_hides_the_page_from_anonymous_and_strangers(client_for, tournament):
+    assert_access(client_for, activity_url(tournament), host=200, viewer=404, anon=404)
 
 
 def test_filters_by_actor_kind_and_dates(host_client, tournament, team, host):

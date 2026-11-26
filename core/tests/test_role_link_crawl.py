@@ -151,9 +151,9 @@ def test_no_link_leads_a_role_to_a_refusal(client, world, caller):
     assert _crawl(client, world["tournament"]) == []
 
 
-@pytest.mark.parametrize("caller", list(CALLERS))
+# An account without a link gets a 404 on a private tournament (test_private_tournament.py).
+@pytest.mark.parametrize("caller", [c for c in CALLERS if c != "signed-in, no role"])
 def test_no_link_leads_a_role_to_a_refusal_in_a_private_tournament(client, world, caller):
-    # Private means "login required": a signed-in account sees what a visitor sees in a public one.
     tournament = world["tournament"]
     tournament.is_public = False
     tournament.save(update_fields=["is_public"])

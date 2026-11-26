@@ -29,7 +29,6 @@ from core.tests.test_access_matrix import (  # noqa: F401  (re-exported for the 
     new_client,
     send,
 )
-from rescue.models import RescueField
 from rescue.tests.factories import RescueFieldFactory
 from soccer.models import Referee
 from soccer.tests.factories import RefereeFactory
@@ -84,7 +83,6 @@ def chooser_world(public: bool = True) -> ChooserWorld:
         "Volunteer": Volunteer.objects.filter(tournament=tid),
     }
     models["Field"] = Field.objects.filter(tournament=tid)
-    models["RescueField"] = RescueField.objects.filter(tournament=tid)
     cw = ChooserWorld(base=world, teams=teams)
     for name, qs in models.items():
         cw.pks[name] = {str(obj.pk) for obj in qs}
@@ -101,7 +99,7 @@ def chooser_world(public: bool = True) -> ChooserWorld:
         )
     for obj in (*models["Referee"], *models["Volunteer"]):
         cw.names.update({obj.first_name, obj.last_name})
-    for obj in (*models["Field"], *models["RescueField"]):
+    for obj in models["Field"]:
         cw.names.add(obj.name)
     cw.names = {n for n in cw.names if n and len(n) >= 5}
     return cw

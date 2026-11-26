@@ -42,11 +42,25 @@ class Tool:
     def url(self, slug: str) -> str:
         return reverse(self.url_name, kwargs={"slug": slug}) + self.query
 
-    def owns(self, view_name: str, page_sport: str | None = None, sport: str | None = None) -> bool:
-        """Whether the page is under the tool. A tool with a ``query`` is a page several sports
-        share, so it also needs the page to be about ``sport`` (its league or ``?sport=``)."""
+    def reach(self, view_name: str, page_sport: str | None = None, sport: str | None = None) -> int:
+        """How long the tool's longest prefix that ``view_name`` starts with is (0: the page is
+        not under the tool). A tool with a ``query`` is a page several sports share, so it also
+        needs the page to be about ``sport`` (its league or ``?sport=``)."""
+        if self.query and page_sport != sport:
+            return 0
         prefixes = self.prefixes + (self.more_prefixes() if self.more_prefixes else ())
-        return view_name.startswith(prefixes) and (not self.query or page_sport == sport)
+        return max((len(p) for p in prefixes if view_name.startswith(p)), default=0)
+
+
+def owning_tool(sport, view_name: str, page_sport: str | None = None) -> Tool | None:
+    """The sport's tool a page is under: the longest matching prefix wins (the match page
+    ``soccer:match_schedule`` is Schedule's, not Enter results' ``soccer:match_``)."""
+    reach, best = max(
+        ((tool.reach(view_name, page_sport, sport.key), tool) for tool in sport.tools),
+        key=lambda pair: pair[0],
+        default=(0, None),
+    )
+    return best if reach else None
 
 
 @dataclass(frozen=True)
@@ -145,6 +159,19 @@ def _ranking(sport: str) -> Tool:
     )
 
 
+def _locations(sport: str) -> Tool:
+    """The Fields & rooms page opened on the sport's fields (``?sport=``)."""
+    return Tool(
+        "Fields & rooms",
+        "📍",
+        f"The {League.Type(sport).label} fields and the rooms, on the calendar.",
+        "tournament:locations",
+        ("tournament:locations",),
+        Cap.LEAGUE_CONFIGURE,
+        query=f"?sport={sport}",
+    )
+
+
 # Rescue, OnStage, Soccer: the order the sidebar, pickers and filters list the sports in.
 SPORTS: tuple[Sport, ...] = (
     Sport(
@@ -161,14 +188,7 @@ SPORTS: tuple[Sport, ...] = (
                 ("rescue:round",),
                 Cap.LEAGUE_CONFIGURE,
             ),
-            Tool(
-                "Fields",
-                "📍",
-                "The arenas rescue runs are played on.",
-                "rescue:fields",
-                ("rescue:field",),
-                Cap.LEAGUE_CONFIGURE,
-            ),
+            _locations(League.Type.RESCUE),
             _inspection(League.Type.RESCUE),
             _interviews(League.Type.RESCUE),
             _ranking(League.Type.RESCUE),
@@ -196,8 +216,9 @@ SPORTS: tuple[Sport, ...] = (
                 "▤",
                 "Every soccer match by day, with fields and referees. Prints cleanly.",
                 "soccer:schedule",
-                ("soccer:schedule",),
+                ("soccer:schedule", "soccer:match_schedule"),
             ),
+            _locations(League.Type.SOCCER),
             Tool(
                 "Referees",
                 "🚩",
@@ -258,13 +279,14 @@ def tool_links(
     sport: Sport, caps, *, slug: str, view_name: str = "", page_sport: str | None = None
 ) -> list[ToolLink]:
     """The sport's tools the caller may open, linked for this tournament."""
+    owner = owning_tool(sport, view_name, page_sport)
     return [
         ToolLink(
             tool.label,
             tool.icon,
             tool.description,
             tool.url(slug),
-            tool.owns(view_name, page_sport, sport.key),
+            tool is owner,
             tool.filter_key,
         )
         for tool in sport.tools
@@ -281,9 +303,14 @@ def page_sport(league, section_key) -> str | None:
     return league.league_type if league is not None else _SECTION_SPORT.get(section_key)
 
 
-def stage_url(slug: str, league, stage, league_caps) -> str:
-    """A stage's own page: rescue's stage page; soccer's Progress (staff) or Standings."""
+def stage_url(slug: str, league, stage, league_caps, *, public: bool = False) -> str:
+    """A stage's own page: rescue's stage page; soccer's Progress (staff) or Standings.
+
+    ``public``: the caller is the public in this league (``PublicOrMemberMixin.public_in_league``),
+    so the stage pages answer 404: link the league's full standings, which holds its table."""
     kwargs = {"slug": slug, "abbrev": league.abbrev, "pk": stage.pk}
+    if public:
+        return reverse("soccer:league_standings", kwargs={"slug": slug, "abbrev": league.abbrev})
     if stage.league_app == "rescue":
         return reverse("rescue:stage", kwargs=kwargs)
     name = "soccer:stage_progress" if Cap.SCHEDULE_VIEW in league_caps else "soccer:stage_standings"
@@ -294,10 +321,10 @@ def stage_url(slug: str, league, stage, league_caps) -> str:
 STAGES_PREFETCH = Prefetch("stages", queryset=Stage.objects.order_by("order"), to_attr="nav_stages")
 
 
-def link_stages(slug: str, league, league_caps) -> None:
+def link_stages(slug: str, league, league_caps, *, public: bool = False) -> None:
     """Give each of the league's ``nav_stages`` the ``nav_url`` of its own page."""
     for stage in league.nav_stages:
-        stage.nav_url = stage_url(slug, league, stage, league_caps)
+        stage.nav_url = stage_url(slug, league, stage, league_caps, public=public)
 
 
 # A stage's own pages: either one marks the stage's sidebar link (and ends its topbar crumb),
@@ -342,7 +369,7 @@ def sport_tree(
             continue
         for league in members:
             league.nav_current = league is current_league
-            link_stages(slug, league, league.nav_caps)
+            link_stages(slug, league, league.nav_caps, public=getattr(league, "nav_public", False))
             on_stage_page = league.nav_current and view_name in _STAGE_PAGES
             for stage in league.nav_stages:
                 stage.nav_active = on_stage_page and stage.pk == stage_pk

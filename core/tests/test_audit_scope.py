@@ -74,6 +74,8 @@ UNAUDITED = {
 UNLOGGED_LINKS = {
     "documents.Document.linked_files": "derived from the description, which is audited",
     "soccer.Match.referees": "through soccer.MatchReferee, whose rows are audited",
+    "core.TeamEvent.staff_referees": "through core.TeamEventReferee, whose rows are audited",
+    "core.TeamEvent.staff_users": "through core.TeamEventUser, whose rows are audited",
     "core.User.groups": "Django groups are unused: access comes from memberships and grants",
     "core.User.user_permissions": "Django permissions are unused, as for groups",
 }

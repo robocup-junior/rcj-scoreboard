@@ -114,25 +114,23 @@ def resolve_filters(request, tournament, spec: FilterSpec) -> FilterState:
     return state
 
 
+def preferences(request, slug: str) -> dict:
+    """The signed-in user's preference rows in tournament ``slug`` (key -> value), read once per
+    request: the sidebar's filter dots (each render of the shell, the calendar's list included)
+    and the calendar's grid size share the one query. Read after the request's own saves."""
+    cache = request.__dict__.setdefault("_rcj_preferences", {})
+    if slug not in cache:
+        cache[slug] = dict(
+            UserPreference.objects.filter(user=request.user, tournament__slug=slug).values_list(
+                "key", "value"
+            )
+        )
+    return cache[slug]
+
+
 def clean_text(raw: str) -> str | None:
     """Cleaner for a free-text field: ``resolve_filters`` already stripped and dropped blanks."""
     return raw
-
-
-def league_cleaner(tournament) -> Callable[[str], League | None]:
-    """Cleaner for a league id; one outside ``tournament`` (or since deleted) cleans to None."""
-
-    def clean(raw: str) -> League | None:
-        pk = parse_pk(raw)
-        if pk is None:
-            return None
-        return (
-            League.objects.filter(tournament=tournament, pk=pk)
-            .select_related("inspection_setup")
-            .first()
-        )
-
-    return clean
 
 
 def leagues_cleaner(tournament, within=None) -> Callable[[str], list[League] | None]:
@@ -160,9 +158,12 @@ def sport_key(base: str, sport: str | None = None) -> str:
     return f"{base}:{sport}" if sport else base
 
 
-def count_label(shown: int, total: int, noun: str, *, filtered: bool) -> str:
-    """ "30 referees" unfiltered, "12 of 30 referees" when a filter is active."""
-    unit = noun if total == 1 else f"{noun}s"
+def count_label(
+    shown: int, total: int, noun: str, *, filtered: bool, plural: str | None = None
+) -> str:
+    """ "30 referees" unfiltered, "12 of 30 referees" when a filter is active; ``plural``
+    overrides the default ``noun + "s"`` ("matches")."""
+    unit = noun if total == 1 else plural or f"{noun}s"
     return f"{shown} of {total} {unit}" if filtered else f"{total} {unit}"
 
 

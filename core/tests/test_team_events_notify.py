@@ -10,6 +10,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
+from core.locations import room
 from core.models import NotificationSettings, OutboundEmail, ReminderRule, TeamEvent
 from core.notifications import optin as optins
 from core.notifications.planner import plan_tournament
@@ -63,12 +64,12 @@ def make(w, *, published=True, public=False, lead=None, hour=14, **fields):
         kind="interview",
         starts_at=at(hour),
         ends_at=at(hour, 15),
-        place="Room B",
         staff=SECRET,
         published_at=timezone.now() if published else None,
         public=public,
         **fields,
     )
+    row.fields.set([room(w.tournament, "Room B")])
     row.teams.set([w.team])
     if lead is not None:  # the event's own reminders are an item rule
         ReminderRule.objects.create(
@@ -131,7 +132,6 @@ def test_publishing_150_slots_is_one_message_per_contact(world):
             name=f"Slot {index}",
             starts_at=at(15) + dt.timedelta(minutes=index),
             ends_at=at(15) + dt.timedelta(minutes=index + 1),
-            place="Room B",
             published_at=timezone.now(),
         )
         row.teams.set([world.team])
@@ -150,12 +150,12 @@ def test_a_moved_event_is_one_batched_change_and_a_revert_sends_nothing(world):
     row.save()
     plan(world, at(9, 20))
     assert not deliveries("change")
-    row.place = "Room C"
+    row.fields.set([room(world.tournament, "Room C")])
     row.save()
     plan(world, at(9, 30))
     plan(world, at(9, 41))
     (notice,) = deliveries("change")
-    assert "place changed from Room B to Room C" in notice.payload["lines"][0]
+    assert "location changed from Room B to Room C" in notice.payload["lines"][0]
 
 
 def test_cancelling_gives_one_cancellation_line_and_no_reminder(world):
@@ -198,8 +198,9 @@ def test_publish_counts_and_the_confirm_page(client, world):
     other.contacts.create(email="g@example.test", kind="mentor")
     optins.record_optin(world.tournament, "g@example.test", source="host")
     second = TeamEvent.objects.create(
-        tournament=world.tournament, name="Talk", starts_at=at(16), ends_at=at(16, 15), place="R"
+        tournament=world.tournament, name="Talk", starts_at=at(16), ends_at=at(16, 15)
     )
+    second.fields.set([room(world.tournament, "Room B")])
     second.teams.set([other])
     counts = affected_recipients(world.tournament, [first, second])
     assert counts["addresses"] == 2 and counts["teams"] == 2 and counts["batch_minutes"] == 10
@@ -222,7 +223,6 @@ def test_publish_page_says_so_when_notifications_are_off(host_client, tournament
         name="x",
         starts_at=at(10),
         ends_at=at(11),
-        place="R",
     )
     row.teams.set([team])
     assert affected_recipients(tournament, [row]) is None
@@ -297,13 +297,15 @@ def test_staff_get_the_reminder_and_the_change_notice_like_teams_do(world):
     mine = reminders["ref@example.test"]
     assert mine.for_referee and mine.subject == "Reminder: Interview in 30 minutes, Room B"
     assert SECRET not in str(mine.payload) and "Alpha" not in str(mine.payload)
-    row.place = "Room C"
+    row.fields.set([room(world.tournament, "Room C")])
     row.save()
     plan(world, at(13, 31))
     plan(world, at(13, 45))
     notices = {d.to_email: d for d in deliveries("change")}
     assert set(notices) == {"a@example.test", "ref@example.test"}
-    assert "place changed from Room B to Room C" in notices["ref@example.test"].payload["lines"][0]
+    assert (
+        "location changed from Room B to Room C" in notices["ref@example.test"].payload["lines"][0]
+    )
 
 
 def test_staff_without_an_opt_in_get_nothing(world):
@@ -323,7 +325,7 @@ def test_staff_who_switched_reminders_off_still_get_change_notices(world):
     row = make(world)
     row.staff_referees.add(referee)
     plan(world, at(8))
-    row.place = "Room C"
+    row.fields.set([room(world.tournament, "Room C")])
     row.save()
     plan(world, at(9))
     plan(world, at(9, 11))
@@ -377,7 +379,7 @@ def test_an_account_running_an_event_gets_reminders_and_changes_with_its_own_opt
     row.staff_users.add(user)
     assert ("user", user.pk) in {i.scope for i in team_event_items(world.tournament)}
     plan(world, at(8))
-    row.place = "Room C"
+    row.fields.set([room(world.tournament, "Room C")])
     row.save()
     plan(world, at(9))
     plan(world, at(9, 11))
@@ -402,7 +404,7 @@ def test_the_account_may_toggle_its_own_emails_and_a_stranger_may_not(world, cli
     assert client.post(url, {"action": "on"}).status_code == 302
     assert optins.has_active_optin(world.tournament, user.email)
     client.force_login(stranger)
-    assert client.post(url, {"action": "on"}).status_code == 403
+    assert client.post(url, {"action": "on"}).status_code == 404
 
 
 def test_a_host_records_an_accounts_consent_and_it_welcomes_at_once(client, world):

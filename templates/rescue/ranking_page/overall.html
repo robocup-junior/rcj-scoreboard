@@ -24,6 +24,13 @@
       {% if not tournament.is_archived %}<noscript><button type="submit" class="btn btn-sm btn-outline-secondary mt-2">Save</button></noscript>{% endif %}
     </fieldset>
   </form>
+  <form method="post" class="d-flex flex-wrap gap-2 align-items-center mb-3" aria-label="Publish the overall ranking of {{ card.league.abbrev }}">{% csrf_token %}
+    <input type="hidden" name="action" value="{% if card.published %}unpublish_overall{% else %}publish_overall{% endif %}">
+    <input type="hidden" name="league" value="{{ card.league.pk }}">
+    <button type="submit" class="btn btn-sm {% if card.published %}btn-outline-secondary{% else %}btn-primary{% endif %}"{% if tournament.is_archived %} disabled{% endif %}>{% if card.published %}Unpublish{% else %}Publish overall ranking{% endif %}</button>
+    {% if card.published %}<span class="pill ok">Public</span>{% else %}<span class="pill mute">Not public</span>{% endif %}
+    <span class="muted small">The public sees rank, team and total of the Overall ranking on the league's standings page{% if card.published %}.{% else %}, once published.{% endif %}</span>
+  </form>
   {% if overall.rows %}
   <div class="table-responsive">
     <table class="table table-sm" data-sortable id="rank-overall-{{ card.league.abbrev|slugify }}" aria-label="Overall ranking of {{ card.league.abbrev }}">

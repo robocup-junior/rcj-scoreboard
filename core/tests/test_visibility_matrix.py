@@ -15,6 +15,7 @@ from core.ical import blocks as ical_blocks
 from core.ical import team as ical_team
 from core.ical import team_events as ical_team_events
 from core.ical.export import ExportRequest
+from core.locations import room
 from core.models import TeamEvent
 from core.notifications.items import soccer_team_items
 from core.team_events import public_events
@@ -138,11 +139,11 @@ def _event(w, *, visibility):
         name="Jury slot",
         starts_at=START,
         ends_at=START + dt.timedelta(minutes=15),
-        place="Room B",
         # Published and ticked Public (lane C2's publish state); internal is a draft.
         published_at=timezone.now() if visibility == "published" else None,
         public=visibility == "published",
     )
+    row.fields.add(room(w["t"], "Room B"))
     row.teams.add(w["mine"])
     row.staff_referees.add(w["referee"])
     return row
@@ -272,11 +273,9 @@ def _public_texts(w, kind, obj):
     if kind == "event":
         return [e.name for e in public_events(w["t"])]
     if kind == "standings":
+        # The public reads standings on the league's full standings page (no stage page).
         page = client.get(
-            reverse(
-                "soccer:stage_standings",
-                kwargs={"slug": slug, "abbrev": abbrev, "pk": w["stage"].pk},
-            )
+            reverse("soccer:league_standings", kwargs={"slug": slug, "abbrev": abbrev})
         )
         return ["Mine"] if page.status_code == 200 and "Mine" in page.content.decode() else []
     return None  # event blocks: no public page lists them
