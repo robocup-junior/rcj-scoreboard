@@ -19,8 +19,9 @@ def pytest_configure():
 
 # The exhaustive route sweeps and the migration tests are about 55% of CI time. CI runs them
 # in the non-blocking `sweeps` job (`-m sweep`) instead of the gate (`-m "not sweep"`); a plain
-# local `pytest` still runs everything.
-_SWEEP_FILES = {"test_archive_lock.py", "test_access_matrix.py"}
+# local `pytest` still runs everything. The sweeps are split over several files, matched by
+# prefix (test_access_matrix*.py, test_archive_lock*.py).
+_SWEEP_PREFIXES = ("test_archive_lock", "test_access_matrix")
 _MIGRATION_FILE = re.compile(r"^test_migration_\d+_.*\.py$|_migration\.py$")
 
 
@@ -29,7 +30,11 @@ def pytest_collection_modifyitems(items):
     for item in items:
         name = item.path.name
         cls = item.cls.__name__ if item.cls else ""
-        if name in _SWEEP_FILES or _MIGRATION_FILE.search(name) or cls.startswith("TestMigration"):
+        if (
+            name.startswith(_SWEEP_PREFIXES)
+            or _MIGRATION_FILE.search(name)
+            or cls.startswith("TestMigration")
+        ):
             item.add_marker(pytest.mark.sweep)
 
 

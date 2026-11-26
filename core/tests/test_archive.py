@@ -16,16 +16,16 @@ from django.urls import reverse
 
 from core.models import RegionAdmin, Team, Tournament
 from core.roles import Cap
-from core.tests.factories import TeamFactory, UserFactory
-from core.tests.test_access_matrix import (
+from core.tests.access_matrix_declarations import Outcome
+from core.tests.access_matrix_helpers import (
     CALLERS,
     TOURNAMENT_ROUTES,
-    Outcome,
     build_world,
     expected_outcome,
     new_client,
     observed_outcome,
 )
+from core.tests.factories import TeamFactory, UserFactory
 from core.tests.test_archive_lock import Snapshot
 from core.views.catigoal_import import CatigoalRefreshView
 from soccer.api import views as api_views

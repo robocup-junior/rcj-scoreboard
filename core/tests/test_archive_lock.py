@@ -1,7 +1,7 @@
 """The archive lock over every route the resolver knows (#45, #213).
 
 The routes, the world they point at and the callers are the access matrix's
-(``core/tests/test_access_matrix.py``), so both suites walk the same list. This module
+(``core/tests/access_matrix_helpers.py``), so both suites walk the same list. This module
 adds what archiving does to each route, and ``test_every_route_has_an_archive_rule``
 fails, naming the route, until a new one is listed here:
 
@@ -34,13 +34,11 @@ from PIL import Image
 
 from core.mixins import PublicOrMemberMixin, RoleRequiredMixin
 from core.models import Tournament
-from core.tests.factories import TeamFactory
-from core.tests.test_access_matrix import (
+from core.tests.access_matrix_declarations import PUBLIC, Outcome
+from core.tests.access_matrix_helpers import (
     CALLERS,
     GLOBAL_ROUTES,
-    PUBLIC,
     TOURNAMENT_ROUTES,
-    Outcome,
     _gate_outcome,
     build_world,
     crash_note,
@@ -51,6 +49,7 @@ from core.tests.test_access_matrix import (
     send,
     url_for,
 )
+from core.tests.factories import TeamFactory
 from documents.portal import TeamPortalMixin
 from tests.audit_guard import unlogged_writes
 

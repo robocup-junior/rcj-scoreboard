@@ -6,9 +6,10 @@ the tournament dashboard (depth 3). A screen that is only reachable by typing it
 "DB-only" feature of the navigation (DBONLY.md section d) and fails here, naming the route and
 the caller.
 
-Inputs, all reused from ``test_access_matrix.py``: ``CALLERS``, ``build_world``, the route
-walk and ``expected_outcome``. Only tournament-mounted GET routes are compared; root-mounted
-routes (login, join, shortlinks, ...) are outside the dashboard crawl by definition.
+Inputs, all reused from the access matrix (``access_matrix_helpers.py``): ``CALLERS``,
+``build_world``, the route walk and ``expected_outcome``. Only tournament-mounted GET routes are
+compared; root-mounted routes (login, join, shortlinks, ...) are outside the dashboard crawl by
+definition.
 
 Three explicit lists, all keyed by route name, are the only ways a route escapes:
 
@@ -33,11 +34,10 @@ import pytest
 from django.urls import Resolver404, resolve
 
 from core.roles import Sport
-from core.tests.factories import StageEntryFactory, StageFactory
-from core.tests.test_access_matrix import (
+from core.tests.access_matrix_declarations import Outcome
+from core.tests.access_matrix_helpers import (
     CALLERS,
     TOURNAMENT_ROUTES,
-    Outcome,
     build_world,
     expected_outcome,
     new_client,
@@ -45,6 +45,7 @@ from core.tests.test_access_matrix import (
     send,
     url_for,
 )
+from core.tests.factories import StageEntryFactory, StageFactory
 from soccer.fixtures import generate_swiss_round
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS
 from soccer.tests.factories import (
