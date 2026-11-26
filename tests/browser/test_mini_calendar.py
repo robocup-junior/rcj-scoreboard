@@ -74,6 +74,27 @@ def test_typing_the_time_moves_the_item_in_the_small_calendar(host_page, smoke, 
     expect(page.locator("[data-item-to]")).to_have_value("15:00")
 
 
+def test_a_check_answering_mid_drag_keeps_the_drag(host_page, smoke, item):
+    page = host_page
+    page.goto(
+        reverse("tournament:team_event_edit", kwargs={"slug": smoke.tournament.slug, "pk": item.pk})
+    )
+    moving = page.locator(".cal2-mini .cal2-prop")
+    expect(moving).to_contain_text("10:00-10:30")
+    page.wait_for_load_state("networkidle")
+    moving.hover(position={"x": 10, "y": 5})
+    box = moving.bounding_box()
+    before = page.evaluate("RCJCalendar.proposed()")
+    page.mouse.down()
+    page.mouse.move(box["x"] + 10, box["y"] + 5 + 45, steps=6)  # 30 minutes down
+    # The answer to an earlier check redraws the items while the button is still down.
+    page.evaluate("(items) => RCJCalendar.setProposed(items)", before)
+    page.mouse.move(box["x"] + 10, box["y"] + 5 + 90, steps=6)  # 60 minutes down
+    page.mouse.up()
+    expect(page.locator("[data-item-from]")).to_have_value("11:00")
+    expect(page.locator("[data-item-to]")).to_have_value("11:30")
+
+
 def add_url(smoke):
     return reverse("tournament:team_event_create", kwargs={"slug": smoke.tournament.slug})
 

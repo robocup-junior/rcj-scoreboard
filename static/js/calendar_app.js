@@ -487,7 +487,12 @@
     e.preventDefault(); e.stopPropagation();
     const r = body.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY, s0 = p.start, e0 = p.end, dur = p.end - p.start;
     let moved = false;
+    // setProposed (a check answering mid-drag) replaces the items: keep moving the live one.
+    const id = p.id;
+    let last = null;
     const mm = (x) => {
+      last = x;
+      p = PROP.items.find((i) => i.id === id) || p;
       const dm = Math.round((x.clientY - y0) / PXM / 5) * 5;
       if (Math.abs(x.clientY - y0) > 2 || Math.abs(x.clientX - x0) > 2) moved = true; // down or sideways (another column or day)
       if (mode === 'resize') p.end = Math.max(p.start + 5, Math.min(D.to, e0 + dm));
@@ -503,7 +508,7 @@
       }
       renderGrid();
     };
-    const mu = () => { removeEventListener('mousemove', mm); removeEventListener('mouseup', mu); if (moved) propChanged(); };
+    const mu = () => { removeEventListener('mousemove', mm); removeEventListener('mouseup', mu); if (moved) { mm(last); propChanged(); } };
     addEventListener('mousemove', mm); addEventListener('mouseup', mu);
   }
   let G = null; // geometry of the last render
