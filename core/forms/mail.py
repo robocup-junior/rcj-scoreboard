@@ -146,7 +146,7 @@ class MailTemplateForm(forms.ModelForm):
     """Create/edit a tournament-scoped (non-system) MailTemplate.
     ``tournament``/``is_system`` are set by the view, not exposed here —
     system templates are never editable through this form (see
-    core.mail.views.MailTemplateEditView)."""
+    core.mail.template_views.MailTemplateEditView)."""
 
     class Meta:
         model = MailTemplate

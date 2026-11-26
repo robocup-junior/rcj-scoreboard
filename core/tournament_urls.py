@@ -3,7 +3,8 @@
 from django.urls import include, path
 
 from core.ical import views as ical_views
-from core.mail import views as mail_views
+from core.mail import compose_views as mail_compose_views
+from core.mail import template_views as mail_template_views
 from core.notifications import views as notification_views
 from core.views import (
     activity,
@@ -441,7 +442,7 @@ urlpatterns = [
     path("activity.csv", activity.ActivityCsvView.as_view(), name="activity_csv"),
     path(
         "mail/",
-        mail_views.MailComposeView.as_view(),
+        mail_compose_views.MailComposeView.as_view(),
         name="mail_compose",
     ),
     path(
@@ -472,7 +473,7 @@ urlpatterns = [
     ),
     path(
         "mail/sent/<int:pk>/",
-        mail_views.MailDetailView.as_view(),
+        mail_compose_views.MailDetailView.as_view(),
         name="mail_detail",
     ),
     path(
@@ -507,37 +508,37 @@ urlpatterns = [
     ),
     path(
         "mail/templates/",
-        mail_views.MailTemplateListView.as_view(),
+        mail_template_views.MailTemplateListView.as_view(),
         name="mail_template_list",
     ),
     path(
         "mail/templates/new/",
-        mail_views.MailTemplateCreateView.as_view(),
+        mail_template_views.MailTemplateCreateView.as_view(),
         name="mail_template_create",
     ),
     path(
         "mail/recipients/",
-        mail_views.MailRecipientsView.as_view(),
+        mail_compose_views.MailRecipientsView.as_view(),
         name="mail_recipients",
     ),
     path(
         "mail/templates/save-text/",
-        mail_views.SaveAsSavedTextView.as_view(),
+        mail_template_views.SaveAsSavedTextView.as_view(),
         name="mail_template_save_text",
     ),
     path(
         "mail/templates/save-as/",
-        mail_views.SaveAsTemplateView.as_view(),
+        mail_template_views.SaveAsTemplateView.as_view(),
         name="mail_template_save_as",
     ),
     path(
         "mail/templates/<int:pk>/edit/",
-        mail_views.MailTemplateEditView.as_view(),
+        mail_template_views.MailTemplateEditView.as_view(),
         name="mail_template_edit",
     ),
     path(
         "mail/templates/<int:pk>/delete/",
-        mail_views.MailTemplateDeleteView.as_view(),
+        mail_template_views.MailTemplateDeleteView.as_view(),
         name="mail_template_delete",
     ),
     path("volunteer/", volunteer_request.VolunteerRequestView.as_view(), name="volunteer_request"),

@@ -352,7 +352,7 @@ class MailTemplate(models.Model):
     ``tournament=None`` marks a system/built-in template shared across
     every tournament (replaces the source's ``name.startswith('_')``
     convention); ``is_system`` rows are read-only in the UI — see
-    ``core.mail.views.MailTemplateEditView`` — no delete, no in-place
+    ``core.mail.template_views.MailTemplateEditView`` — no delete, no in-place
     edit, no per-tournament fork. Simpler than forking, and a host who
     wants a variant can always create a new tournament-scoped template
     seeded from the system one via the compose picker.
