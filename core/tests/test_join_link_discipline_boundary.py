@@ -4,9 +4,9 @@ import pytest
 from django.core.cache import cache
 from django.urls import reverse
 
-from core.join_links import discipline_label, discipline_role_keys
-from core.models import JoinLink, StaffGrant, VolunteerRequest
-from core.models_volunteer import Volunteer
+from core.join_links import discipline_label, discipline_roles
+from core.models import JoinLink
+from core.models_people import Person
 from core.tests.factories import (
     LeagueFactory,
     TournamentFactory,
@@ -14,6 +14,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from soccer.models import Referee
+from tests.helpers import held_keys, link_keys
 
 pytestmark = pytest.mark.django_db
 
@@ -33,7 +34,7 @@ def setup_link(client, discipline, auto_approve):
         tournament,
         created_by=host,
         label=discipline_label(discipline),
-        role_keys=discipline_role_keys(discipline),
+        roles=discipline_roles(tournament, discipline),
         auto_approve=auto_approve,
     )
     user = UserFactory(first_name="Ava", last_name="Helper")
@@ -62,8 +63,8 @@ def test_non_soccer_helper_can_submit_their_name_without_referee_selection(clien
         {"first_name": "Ava", "last_name": "Helper"},
     )
     assert response.status_code == 302
-    assert VolunteerRequest.objects.filter(tournament=tournament, user=user).exists()
-    assert not Referee.objects.filter(tournament=tournament, user=user).exists()
+    assert Person.objects.filter(tournament=tournament, user=user).exists()
+    assert not Referee.objects.filter(tournament=tournament, person__user=user).exists()
 
 
 @pytest.mark.parametrize(
@@ -80,37 +81,36 @@ def test_following_rendered_join_form_preserves_discipline_through_approval(
         url, {"first_name": "Ava", "last_name": "Helper", "wanted_leagues": [league.pk]}
     )
     assert response.status_code == 302
-    request = VolunteerRequest.objects.get(tournament=tournament, user=user)
+    request = Person.objects.get(tournament=tournament, user=user)
     if not link.approves_at_once:
-        assert request.status == VolunteerRequest.Status.PENDING
-        assert not Referee.objects.filter(tournament=tournament, user=user).exists()
+        assert request.status == Person.Status.APPLIED
+        assert not Referee.objects.filter(tournament=tournament, person__user=user).exists()
         client.force_login(host)
         response = client.post(
             reverse(
-                "tournament:volunteer_request_decide",
+                "tournament:application_decide",
                 kwargs={"slug": tournament.slug, "pk": request.pk},
             ),
-            {"action": "approve"},
+            {"decision": "approve"},
         )
         assert response.status_code == 302
         client.force_login(user)
     else:
-        expected = "tournament:my_matches" if discipline == "soccer" else "tournament:dashboard"
-        # Check the non-Soccer redirect after checking persisted state below.
-        destination = reverse(expected, kwargs={"slug": tournament.slug})
-    assert Volunteer.objects.filter(tournament=tournament, user=user).exists()
-    assert set(
-        StaffGrant.objects.filter(tournament=tournament, user=user).values_list("role", flat=True)
-    ) == set(link.role_keys)
-    assert Referee.objects.filter(tournament=tournament, user=user).exists() == (
-        discipline == "soccer"
-    )
+        # The default link has no referee role: a soccer joiner is a volunteer now (Ruling AT).
+        destination = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+    assert Person.objects.filter(tournament=tournament, user=user).exists()
+    # A soccer joiner offers to referee. An approver gives the referee role on top of the
+    # link's; an auto-approve link without it leaves the offer waiting (Ruling AT).
+    made_referee = discipline == "soccer" and not link.approves_at_once
+    # The referee role grants no permission set: only the link's own keys are held.
+    assert held_keys(tournament, user) == set(link_keys(link))
+    assert Referee.objects.filter(tournament=tournament, person__user=user).exists() == made_referee
     request.refresh_from_db()
-    assert request.referee == (discipline == "soccer")
+    assert request.offers_to_referee == (discipline == "soccer")
     if discipline != "soccer":
-        assert not request.leagues.exists() and not request.can_leagues.exists()
-    if discipline == "soccer":
-        referee = Referee.objects.get(tournament=tournament, user=user)
+        assert request.preferred_roles == []
+    if made_referee:
+        referee = Referee.objects.get(tournament=tournament, person__user=user)
         assert list(referee.league_eligibilities.values_list("league_id", flat=True)) == [league.pk]
         assert referee.league_eligibilities.get().wants
     if link.approves_at_once:
@@ -123,11 +123,11 @@ def test_following_rendered_join_form_preserves_discipline_through_approval(
 )
 @pytest.mark.parametrize("existing", [False, True])
 def test_non_soccer_join_records_discipline_through_approval(client, discipline, auto, existing):
-    from core.models_volunteer import in_discipline
+    from core.models_people import in_discipline
 
     tournament, _, host, link, user = setup_link(client, discipline, auto)
     if existing:
-        volunteer = Volunteer.objects.create(
+        volunteer = Person.objects.create(
             tournament=tournament,
             user=user,
             first_name="Ava",
@@ -139,22 +139,30 @@ def test_non_soccer_join_records_discipline_through_approval(client, discipline,
         reverse("core:join_code", args=[link.code]), {"first_name": "Ava", "last_name": "Helper"}
     )
     assert response.status_code == 302
-    request = VolunteerRequest.objects.get(tournament=tournament, user=user)
-    if not link.approves_at_once:
+    request = Person.objects.get(tournament=tournament, user=user)
+    if existing and not link.approves_at_once:
+        # Already a volunteer: nothing waits; the link's sport applies, its roles do not.
+        assert response["Location"] == reverse(
+            "tournament:dashboard", kwargs={"slug": tournament.slug}
+        )
+        assert request.status == Person.Status.APPROVED and request.join_link == link
+        assert not held_keys(tournament, user)
+        assert "already a volunteer" in client.get(response["Location"]).content.decode()
+    elif not link.approves_at_once:
         client.force_login(host)
         assert (
             client.post(
                 reverse(
-                    "tournament:volunteer_request_decide",
+                    "tournament:application_decide",
                     kwargs={"slug": tournament.slug, "pk": request.pk},
                 ),
-                {"action": "approve"},
+                {"decision": "approve"},
             ).status_code
             == 302
         )
-    volunteer = Volunteer.objects.get(tournament=tournament, user=user)
+    volunteer = Person.objects.get(tournament=tournament, user=user)
     assert discipline in volunteer.discipline_list
-    assert in_discipline(Volunteer.objects.filter(pk=volunteer.pk), discipline).exists()
+    assert in_discipline(Person.objects.filter(pk=volunteer.pk), discipline).exists()
     if existing:
         assert "soccer" in volunteer.discipline_list
 
@@ -179,18 +187,18 @@ def test_renamed_seeded_onstage_link_remains_onstage(client):
         ).status_code
         == 302
     )
-    assert not VolunteerRequest.objects.get(tournament=tournament, user=user).referee
-    request = VolunteerRequest.objects.get(tournament=tournament, user=user)
+    assert not Person.objects.get(tournament=tournament, user=user).offers_to_referee
+    request = Person.objects.get(tournament=tournament, user=user)
     client.force_login(host)
     assert (
         client.post(
             reverse(
-                "tournament:volunteer_request_decide",
+                "tournament:application_decide",
                 kwargs={"slug": tournament.slug, "pk": request.pk},
             ),
-            {"action": "approve"},
+            {"decision": "approve"},
         ).status_code
         == 302
     )
-    volunteer = Volunteer.objects.get(tournament=tournament, user=user)
+    volunteer = Person.objects.get(tournament=tournament, user=user)
     assert "onstage" in volunteer.discipline_list

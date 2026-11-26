@@ -1,14 +1,16 @@
 """Default join links (P-V1): one "<Discipline> volunteers" link per discipline that has a league.
 
-Created on the first visit of the Volunteer Accounts step; afterwards every setting of a link
+Created on the first visit of the People step; afterwards every setting of a link
 (label, roles, auto-approve, on/off) is the host's to edit. The creation is idempotent by label,
-so a link the host turned off, edited or deleted-and-recreated by hand is never created again
-under the same label.
+so a link the host turned off or edited is never created again under the same label, and a
+deleted default link is not created again at all (:func:`forget_default`).
 """
 
 from __future__ import annotations
 
-from core.models import JoinLink, League
+from core.models import JoinLink, League, TodoDismissal
+from core.models_people import Role
+from core.people import permission_role
 from core.roles import ROLES
 
 NO_ROLES_WARNING = "No roles: whoever joins gets nothing to do."
@@ -18,18 +20,45 @@ def discipline_label(league_type: str) -> str:
     return f"{League.Type(league_type).label} volunteers"
 
 
-def discipline_role_keys(league_type: str) -> list[str]:
-    """The non-committee roles of a discipline (empty for one without roles)."""
-    return [r.key for r in ROLES.values() if r.sport.value == league_type and not r.committee]
+def discipline_roles(tournament, league_type: str) -> list[Role]:
+    """The tournament's permission roles of a discipline that may be a default (never a
+    committee role); none for a discipline without."""
+    return [
+        permission_role(tournament, r.key)
+        for r in ROLES.values()
+        if r.sport.value == league_type and not r.committee
+    ]
+
+
+def _forgotten_key(league_type: str) -> str:
+    return f"join-link-default-deleted:{league_type}"
+
+
+def forget_default(link, actor=None) -> None:
+    """Before ``link`` is deleted: if it is a default link, remember not to make it again."""
+    if link.seed_discipline:
+        TodoDismissal.objects.get_or_create(
+            tournament=link.tournament,
+            key=_forgotten_key(link.seed_discipline),
+            defaults={"dismissed_by": actor},
+        )
 
 
 def ensure_default_join_links(tournament, actor=None) -> list[JoinLink]:
-    """Create the missing default links; returns the ones created now."""
+    """Create the missing default links; returns the ones created now. None when the tournament's
+    people come from the slot manager: it serves no join links (Ruling BA)."""
+    if tournament.uses_slot_manager:
+        return []
     present = set(tournament.leagues.values_list("league_type", flat=True))
     existing = set(tournament.join_links.values_list("label", flat=True))
+    forgotten = set(
+        tournament.todo_dismissals.filter(key__startswith=_forgotten_key("")).values_list(
+            "key", flat=True
+        )
+    )
     created = []
     for value, _label in League.Type.ordered_choices():
-        if value not in present:
+        if value not in present or _forgotten_key(value) in forgotten:
             continue
         label = discipline_label(value)
         if label in existing:
@@ -40,7 +69,7 @@ def ensure_default_join_links(tournament, actor=None) -> list[JoinLink]:
                 created_by=actor,
                 label=label,
                 seed_discipline=value,
-                role_keys=discipline_role_keys(value),
+                roles=discipline_roles(tournament, value),
                 auto_approve=True,
             )
         )

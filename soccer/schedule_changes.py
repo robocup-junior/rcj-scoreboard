@@ -63,8 +63,6 @@ from soccer.warnings import (
 
 # Amber kinds (one "... anyway" button) and red kinds (the stronger button) a host may confirm.
 CONFIRMABLE_KINDS = registry.CONFIRMABLE_KINDS
-# A test table: auto-place never uses one, a host may on purpose (R11).
-TEST_TABLE_WARNING = registry.get(TEST_TABLE).detail
 
 
 #: Red kinds a placement is asked about (never refused): the team clash and, since decision Q3
@@ -285,14 +283,16 @@ def _fresh_changes(changes):
         match.pk: match
         for match in Match.objects.filter(pk__in=ids, stage__league__tournament=tournament)
         .select_related("stage__league__tournament__schedule_template")
-        .prefetch_related("match_referees__referee")
+        .prefetch_related("match_referees__referee__person")
     }
     # The form chose the field before the tournament lock; read it again under the lock so a
     # field deleted or restricted to other leagues meanwhile is refused, not saved.
     usable = {
         pitch.pk: pitch
         for pitch in Field.objects.filter(
-            pk__in={change.field.pk for change in changes}, tournament=tournament
+            pk__in={change.field.pk for change in changes},
+            tournament=tournament,
+            group=Field.Group.SOCCER,
         ).prefetch_related("leagues")
     }
     errors = []

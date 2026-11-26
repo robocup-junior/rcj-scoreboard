@@ -1,0 +1,8 @@
+{% load form_extras %}{# One document's number on the volunteer and person forms; expects ``doc`` and ``field`` (documents.review_offers.ReviewCountsMixin.review_rows). #}
+<li class="review-count"{% if doc.review_role_ids %} data-review-roles="{{ doc.review_role_ids }}"{% endif %}>
+  <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+  {% if field.errors %}{{ field|render_with_error_aria }}{% else %}{{ field }}{% endif %}
+  {% if field.errors %}
+    <span id="{{ field|error_id }}" class="invalid-feedback d-block">{% for err in field.errors %}{{ err }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</span>
+  {% endif %}
+</li>

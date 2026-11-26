@@ -157,7 +157,8 @@ def test_status_shows_comments_to_host_only(client, world):
         < page.index("Strategy</strong>")
         < page.index("Overall</strong>")
     )
-    for user in (add_staff(world["tournament"], "scorer"), world["user"], world["other"]):
+    staff = add_staff(world["tournament"], "soccer.inspector")
+    for user in (staff, world["user"], world["other"]):
         client.force_login(user)
         response = _status(client, world)
         assert SECRET not in response.content.decode()

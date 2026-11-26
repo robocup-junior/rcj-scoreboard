@@ -108,7 +108,7 @@ def host(tournament):
 
 @pytest.fixture
 def scorer(tournament):
-    """Sport-wide Rescue judge + Scorekeeper: what an EDITOR became (core/0026)."""
+    """The results desk: sport-wide Rescue judge + Soccer committee."""
     from tests.helpers import make_caller
 
     return make_caller("scorer", tournament)
@@ -161,5 +161,37 @@ def client_for(client, tournament):
         if role != "anon":
             new_client.force_login(make_caller(role, tournament))
         return new_client
+
+    return make
+
+
+@pytest.fixture
+def schedule_viewer_for(monkeypatch):
+    """``schedule_viewer_for(tournament)`` -> a client signed in with a test-only soccer role
+    that reads the internal schedule (``schedule.view``) and edits nothing. No built-in role
+    holds exactly that (a referee holds no permission set, the committee holds everything), so
+    the read-only paths of the schedule pages are exercised through a role added to ``ROLES``
+    for the test."""
+    from django.test import Client
+
+    from core.roles import ROLES, Cap, Role, Sport
+    from core.tests.factories import UserFactory
+    from tests.helpers import give_permission
+
+    role = Role(
+        "soccer.test_viewer",
+        Sport.SOCCER,
+        "Schedule viewer",
+        "Test only: reads the internal schedule, changes nothing.",
+        frozenset({Cap.SCHEDULE_VIEW, Cap.TEAMS_AFFILIATION_VIEW}),
+    )
+    monkeypatch.setitem(ROLES, role.key, role)
+
+    def make(tournament):
+        user = UserFactory()
+        give_permission(user, tournament, role.key)
+        client = Client()
+        client.force_login(user)
+        return client
 
     return make

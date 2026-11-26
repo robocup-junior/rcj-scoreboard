@@ -243,7 +243,7 @@ def test_a_save_without_publish_shows_old_values_to_the_public_new_ones_to_staff
         )
     ).content.decode()
     assert "Published, with changes not published" in table and "Publish all" not in table
-    assert "start time, table, home team" in table
+    assert "start time, field, home team" in table
 
 
 def test_a_save_without_publish_sends_no_notification(world):
@@ -444,7 +444,7 @@ def test_a_referee_assignment_follows_the_snapshot_for_notifications(world):
     from soccer.tests.factories import MatchRefereeFactory, RefereeFactory
 
     m = world.match(1, home_team=world.mine, away_team=world.rival)
-    ref = RefereeFactory(tournament=world.t, login_email="ref@example.test")
+    ref = RefereeFactory(tournament=world.t, person__email="ref@example.test")
     MatchRefereeFactory(match=m, referee=ref)
     publish(world, m)
     resave(m, scheduled_start=at(16))
@@ -583,7 +583,7 @@ def test_a_referees_own_list_reads_the_published_version(world):
 
     m = world.match(1, home_team=world.mine, away_team=world.rival)
     user = UserFactory(email="ref@example.test")
-    ref = RefereeFactory(tournament=world.t, user=user, login_email="ref@example.test")
+    ref = RefereeFactory(tournament=world.t, person__user=user, person__email="ref@example.test")
     MatchRefereeFactory(match=m, referee=ref)
     publish(world, m)
     resave(m, field=world.t5)

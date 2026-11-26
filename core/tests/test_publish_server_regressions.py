@@ -5,6 +5,7 @@ import datetime as dt
 import pytest
 from django.utils import timezone
 
+from core.locations import room
 from core.models import NotifiedItemState, OutboundEmail, ReminderRule, TeamEvent
 from core.notifications.planner import plan_tournament
 from soccer.tests import test_publish_changes as base
@@ -17,7 +18,7 @@ world = base.world
 def test_invalid_event_rolls_back_match_and_welcome(host_client, world):
     match = world.match(1, home_team=world.mine, away_team=world.rival)
     event = TeamEvent.objects.create(
-        tournament=world.t, name="Interview", starts_at=base.at(14), ends_at=base.at(15), place=""
+        tournament=world.t, name="Interview", starts_at=base.at(14), ends_at=base.at(15)
     )
     response = publish_items(host_client, world.t, [("match", match.pk), ("event", event.pk)])
     assert response.status_code == 400
@@ -84,8 +85,8 @@ def test_dont_notify_does_not_silence_unchanged_selected_match(
         name="New event",
         starts_at=base.at(16),
         ends_at=base.at(17),
-        place="Room",
     )
+    event.fields.add(room(world.t, "Room"))
     event.teams.add(world.mine)
     response = publish_items(
         host_client, world.t, [("match", match.pk), ("event", event.pk)], notice="none"
@@ -105,8 +106,8 @@ def test_valid_selection_publishes_and_queues_welcome(host_client, world, select
         name="Interview",
         starts_at=base.at(14),
         ends_at=base.at(15),
-        place="Room",
     )
+    event.fields.add(room(world.t, "Room"))
     items = [("event", event.pk)]
     if selection == "mixed":
         items.append(("match", match.pk))

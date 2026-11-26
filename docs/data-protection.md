@@ -9,7 +9,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   emails stay in the entries written before the deletion. Decided 2026-10-29: kept for now,
   to be revisited (see Open).
 - **Team contacts' Discord/WhatsApp data** ([#384](https://github.com/robocup-junior/rcj-scoreboard/issues/384)):
-  - **Who sees it:** organizers, committees, admins and scorekeepers. Never public, never in exports.
+  - **Who sees it:** organizers, committees (the Soccer committee runs the results desk) and
+    admins. A referee does not, not even for their own matches (2026-11-22). Never public, never
+    in exports.
   - **Consent:** two flags on the contact. `consent_at` (with `consent_by` and
     `consent_source`) records consent to store the Discord handle and phone at all; a database
     constraint refuses a handle or phone without it. `keep_after_archive` is a separate
@@ -31,9 +33,32 @@ open. Add an entry (with its date) whenever a decision is made or changed.
 - **Inspection photos** ([#380](https://github.com/robocup-junior/rcj-scoreboard/issues/380))
   are kept at their original resolution.
 - **Masked fields in the audit log.** The log records that a value was set, changed or
-  cleared, never what it was, for: referee notes, a volunteer's personal fields (gender, age,
-  country, notes, preferences) and `Volunteer.external_id`. Other audited fields are stored
-  as written.
+  cleared, never what it was, for: referee notes, a person's personal fields (gender, age,
+  country, notes, preferences, languages, application note) and `Person.external_id`. A
+  person's days available, T-shirt size and application status are stored as written. Other
+  audited fields are stored as written.
+- **Gender and age stay on Person.** Decided 2026-11-20 by the user: `Person.gender` and
+  `Person.age` are kept (both optional, host-only, masked in the audit log); the volunteer form
+  asks for them.
+- **One Person per human per tournament, and the volunteer application.** Decided 2026-11-21
+  (people phase 1): the former volunteer, volunteer request and staff grant records of one
+  human merge into one `Person` row per tournament (the referee hangs on it). The volunteer
+  form stores on that row what the volunteer sends: names, gender and age (both kept, see
+  2026-11-20), up to three ranked wishes, `days_available`, `tshirt_size`, `languages` and
+  `application_note`, plus `wishes_changed_at` (when an approved person last changed their
+  wishes). All of it is optional except the names and (without a join link) the first wish. The
+  Volunteer applications page is for organizers and committee members only (`staff.grant`): it
+  shows the applicant's e-mail, days, T-shirt size, languages and note (never gender or age).
+  Organizers see every application; a committee member sees only the applications for their
+  sports (the wished leagues' and roles' sports and the join link's disciplines) plus those with
+  no wishes and no join-link discipline (one wishing only for roles of no sport is the
+  organizers' alone), and the peer-deciding switch never widens that page or its badge. Other
+  volunteers or referees who may decide (where the organizers allow it) decide only on the
+  tournament dashboard, which shows the name, the referee offer, the wished leagues and a note
+  excerpt of up to 80 characters. In the audit log gender, age, languages and the note are masked;
+  days, T-shirt size and `wishes_changed_at` are stored as written. The fields are kept with the
+  tournament like the rest of the person. A person's notes are for organizers only: the people
+  form and the referee form show them to organizers alone.
 - **Mail open and click tracking continues on archived tournaments.** Decided 2026-10-29:
   opens and clicks of mails sent for a tournament are still recorded after it is archived
   (the links are tracking links anyway). May change later (see Open).

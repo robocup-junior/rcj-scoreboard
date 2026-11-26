@@ -1,21 +1,20 @@
-"""Calendar -> Referees (P-C9, REF-1 b): the one calendar component with a column per referee, a
-"how many are available" view, and the paint endpoint that writes ``RefereeAvailability``."""
+"""Calendar -> Referees (P-C9, REF-1 b): the calendar's Show by People (``?by=people``) took
+its place; the old address redirects there. The paint endpoint here writes
+``RefereeAvailability`` for the referee columns of that view."""
 
 from __future__ import annotations
 
 import datetime
 import json
 import zoneinfo
-from urllib.parse import urlencode
 
 from django.http import Http404, JsonResponse
+from django.shortcuts import redirect
 from django.views import View
-from django.views.generic import TemplateView
 
 from core import referee_calendar as rc
 from core.archive import lock_tournament
 from core.availability import AVAILABLE, UNAVAILABLE
-from core.calendar_component import app_page_context, list_html
 from core.forms.calendar import RESTORE, CalendarPaintForm
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.roles import Cap, Sport
@@ -32,80 +31,16 @@ def _minutes(value: datetime.time) -> int:
     return value.hour * 60 + value.minute
 
 
-def _may_manage(staff) -> bool:
-    return Cap.REFEREES_MANAGE in staff.caps(None, Sport.SOCCER)
-
-
-class RefereeCalendarView(CapabilityRequiredMixin, TemplateView):
-    """The calendar with referees as columns. ``?mode=count`` is the count view; filters:
-    ``league`` (several: a pick list of leagues), ``experience`` (any, experienced, very) and
-    ``referee`` (several: a pick list of referees grouped by league, so ``?referee=`` presets it to
-    that referee's column; ``q``, a name search, still works in a link)."""
+class RefereeCalendarView(CapabilityRequiredMixin, View):
+    """The old referee calendar address: the calendar shown by People, with the same filters
+    (``mode``, ``league``, ``experience``, ``referee``, ``q``)."""
 
     required_caps = Cap.SCHEDULE_VIEW
-    template_name = "calendar/referees.html"
 
-    def params(self) -> dict:
-        get = self.request.GET
-        leagues = {lg.pk for lg in self.tournament.leagues.all()}
-        return {
-            "mode": rc.MODE_COUNT if get.get("mode") == rc.MODE_COUNT else rc.MODE_PER,
-            "league_ids": [
-                int(v) for v in get.getlist("league") if v.isdigit() and int(v) in leagues
-            ],
-            "experience": get.get("experience")
-            if get.get("experience") in ("experienced", "very")
-            else "any",
-            "q": get.get("q", "").strip(),
-            "only": [int(v) for v in get.getlist("referee") if v.isdigit()] or None,
-        }
-
-    def per_url(self, params) -> str:
-        """The Per referee page with the filters of this page, for a count block's link."""
-        query = [("mode", rc.MODE_PER)]
-        query += [("league", pk) for pk in params["league_ids"]]
-        if params["experience"] != "any":
-            query.append(("experience", params["experience"]))
-        return self.url("tournament:calendar_referees") + "?" + urlencode(query)
-
-    def render_to_response(self, context, **response_kwargs):
-        if "application/json" in self.request.headers.get("Accept", ""):
-            return JsonResponse(
-                {**context["data"], "list_html": list_html(context, self.request)},
-                **response_kwargs,
-            )
-        return super().render_to_response(context, **response_kwargs)
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        params = self.params()
-        may = _may_manage(self.staff) and not self.tournament.is_archived
-        data = rc.build_data(
-            self.tournament, self.staff, may_paint=may, per_url=self.per_url(params), **params
-        )
-        data["urls"] = {
-            **data["urls"],
-            "data": self.request.get_full_path(),
-            "paint": self.url("tournament:calendar_referees_paint"),
-        }
-        get = self.request.GET.copy()
-        if "day" not in get:
-            get["day"] = "tour" if params["mode"] == rc.MODE_COUNT else get.get("day", "tour")
-        ctx.update(
-            app_page_context(
-                self.tournament, self.staff, get, self.request.get_full_path(), data=data
-            )
-        )
-        ctx.update(
-            params=params,
-            referee_groups=rc.referee_choices(self.tournament),
-            referee_selected=params["only"] or [],
-            league_choices=list(self.tournament.leagues.order_by("order", "abbrev")),
-            experience_choices=rc.EXPERIENCE_CHOICES,
-            referee_count=len(data["tables"]) if params["mode"] == rc.MODE_PER else None,
-            list_url=self.url("tournament:referee_list"),
-        )
-        return ctx
+    def get(self, request, *args, **kwargs):
+        query = request.GET.copy()
+        query["by"] = "people"
+        return redirect(self.url("tournament:calendar") + "?" + query.urlencode())
 
 
 class RefereePaintView(CapabilityRequiredMixin, View):
@@ -132,8 +67,9 @@ class RefereePaintView(CapabilityRequiredMixin, View):
         tz = zoneinfo.ZoneInfo(self.tournament.timezone)
         referees = list(
             Referee.objects.filter(tournament=self.tournament, pk__in=data["fields"])
+            .select_related("person")
             .prefetch_related("availability")
-            .order_by("last_name", "first_name")
+            .order_by("person__last_name", "person__first_name")
         )
         if len(referees) != len(set(data["fields"])):
             raise Http404

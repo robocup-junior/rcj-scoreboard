@@ -14,7 +14,7 @@ class CoreConfig(AppConfig):
             contact_kinds,  # noqa: F401  (seeds a new tournament's contact kinds)
             event_categories,  # noqa: F401  (seeds a new tournament's categories)
             field_types,  # noqa: F401  (seeds a new tournament's field types)
-            team_events_calendar,  # noqa: F401  (registers the events provider)
+            team_events_feed,  # noqa: F401  (registers the calendar items provider)
         )
 
         # Register notification hooks only when the I dependency is installed.

@@ -9,7 +9,7 @@
     <table class="table table-sm align-middle text-center" data-approved-table>
       <thead><tr>
         <th scope="col" class="text-start">Person</th>
-        {% for role in peer_columns %}<th scope="col" class="small fw-normal">{{ role.display_label }}</th>{% endfor %}
+        {% for role in peer_columns %}<th scope="col" class="small fw-normal">{{ role.label }}</th>{% endfor %}
         <th scope="col" data-autosave-fallback><span class="visually-hidden">Save</span></th>
       </tr></thead>
       <tbody>
@@ -18,13 +18,13 @@
             <th scope="row" class="text-start fw-normal">{{ row.name }}{% if row.name != row.user.email %} <span class="muted small">{{ row.user.email }}</span>{% endif %}</th>
             {% for cell in row.cells %}
               <td>
-                <input class="form-check-input" type="checkbox" form="approved-{{ row.user.pk }}" name="roles" value="{{ cell.role.key }}" id="approved-{{ row.user.pk }}-{{ cell.role.key }}" data-person="{{ row.name }}" data-role-label="{{ cell.role.display_label }}"{% if cell.checked %} checked title="Granted by {% if cell.granted_by %}{{ cell.granted_by.email }}{% else %}unknown{% endif %}{% if cell.locked %}. Only they can take it back{% endif %}"{% endif %}{% if cell.locked %} disabled{% endif %}>
-                <label class="visually-hidden" for="approved-{{ row.user.pk }}-{{ cell.role.key }}">{{ row.name }}: {{ cell.role.display_label }}</label>
+                <input class="form-check-input" type="checkbox" form="approved-{{ row.user.pk }}" name="roles" value="{{ cell.role.key }}" id="approved-{{ row.user.pk }}-{{ cell.role.key }}" data-person="{{ row.name }}" data-role-label="{{ cell.role.label }}"{% if cell.checked %} checked title="Granted by {% if cell.granted_by %}{{ cell.granted_by.email }}{% else %}unknown{% endif %}{% if cell.locked %}. Only they can take it back{% endif %}"{% endif %}{% if cell.locked %} disabled{% endif %}>
+                <label class="visually-hidden" for="approved-{{ row.user.pk }}-{{ cell.role.key }}">{{ row.name }}: {{ cell.role.label }}</label>
                 {% if cell.locked %}<input type="hidden" form="approved-{{ row.user.pk }}" name="roles" value="{{ cell.role.key }}">{% endif %}
               </td>
             {% endfor %}
             <td data-autosave-fallback>
-              <form method="post" id="approved-{{ row.user.pk }}" action="{% url 'tournament:volunteer_peer_roles' slug=tournament.slug %}">
+              <form method="post" id="approved-{{ row.user.pk }}" action="{% url 'tournament:people_peer_roles' slug=tournament.slug %}">
                 {% csrf_token %}
                 <input type="hidden" name="user" value="{{ row.user.pk }}">
                 <input type="hidden" name="next" value="{{ request.get_full_path }}">

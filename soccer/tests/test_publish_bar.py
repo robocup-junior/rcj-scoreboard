@@ -50,7 +50,7 @@ def test_the_bar_is_for_people_who_may_publish_only(host_client, client_for, wor
     _moved_published(world)
     assert "data-publish-bar" in _page(host_client, world, "dashboard")
     assert "data-publish-bar" not in _page(Client(), world, "dashboard")
-    assert "data-publish-bar" not in _page(client_for("soccer.scorekeeper"), world, "dashboard")
+    assert "data-publish-bar" not in _page(client_for("soccer.inspector"), world, "dashboard")
 
 
 def test_the_most_urgent_change_names_the_match_starting_within_the_warning_time(world):
@@ -107,24 +107,26 @@ def test_events_come_through_the_publish_state_seam(world, monkeypatch):
 def test_events_count_with_the_real_publish_state(world):
     """P-C19 is forward at step 8: drafts and published events changed since are counted; a
     draft that was called off is not."""
+    from core.locations import room
     from core.models import TeamEvent
     from core.team_events import publish_events
 
     def event(name, **extra):
-        return TeamEvent.objects.create(
+        row = TeamEvent.objects.create(
             tournament=world.t,
             name=name,
-            place="Room B",
             starts_at=dt.datetime(2030, 3, 14, 12, tzinfo=dt.UTC),
             ends_at=dt.datetime(2030, 3, 14, 13, tzinfo=dt.UTC),
             **extra,
         )
+        row.fields.set([room(world.t, "Room B")])
+        return row
 
     event("Draft")
     event("Called off", status=TeamEvent.Status.CANCELLED)
     moved, kept = event("Moved"), event("Kept")
     publish_events(world.t, [moved, kept])
     moved.refresh_from_db()
-    moved.place = "Room C"
+    moved.fields.set([room(world.t, "Room C")])
     moved.save()
     assert publish_items.event_counts(world.t) == (1, 1)

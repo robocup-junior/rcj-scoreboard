@@ -52,9 +52,7 @@ _APPS = ("core", "soccer", "rescue", "inspection")
 #: helper it calls). Reviewed by hand against the sweep; the test checks the name still exists.
 WRITERS: dict[str, str] = {
     "core.User": "accounts:verify",  # first sign-in by e-mail link creates the account
-    "core.TournamentMembership": "tournament:staff_roles",
-    "core.StaffGrant": "tournament:staff_roles",
-    "core.VolunteerRequest": "tournament:volunteer_request",
+    "core.TournamentMembership": "tournament:people",  # Everyone: add organizer
     "core.StageRound": "tournament:stage_next_round",
     "core.TodoDismissal": "tournament:todo_dismiss",
     "core.PlaceOverride": "soccer:place_override",
@@ -71,7 +69,9 @@ WRITERS: dict[str, str] = {
     "core.ContactKind": "tournament:contact_kinds",
     "core.FieldType": "tournament:field_types",
     "core.TeamEvent": "tournament:team_event_create",
-    "core.PendingToast": "tournament:volunteer_request_decide",  # tells the requester the outcome
+    "core.TeamEventReferee": "tournament:team_event_create",  # the People rows of the form
+    "core.TeamEventUser": "tournament:team_event_create",
+    "core.PendingToast": "tournament:application_decide",  # tells the requester the outcome
     "core.UserPreference": "tournament:referee_list",  # list filters are saved by core.saved_filters._save
     "soccer.AwardScore": "soccer:ranking_overall",
     "soccer.SoccerStageConfig": "tournament:stage_create",
@@ -93,6 +93,7 @@ WRITERS: dict[str, str] = {
     "soccer.LeagueScheduleOverrides": "tournament:league_edit",
     "rescue.RescueLeagueConfig": "tournament:league_create",  # provisioning of a Rescue league
     "rescue.RescueTechnicalChallengeScore": "rescue:stage_technical_challenge",
+    "rescue.RunPerson": "rescue:stage_run",  # the run page's Judge picker
     "rescue.RescuePublishedRound": "rescue:ranking_runs",
 }
 
@@ -102,7 +103,7 @@ ADMIN_ONLY: dict[str, str] = {
     "core.NotifierStatus": "single-row heartbeat of the notification sender; read on the notifications page",
     "soccer.MatchCapabilityToken": "minted by the match page for the referee app; revoked from there",
     "core.JoinLink": "minted by JoinLink.create_for when a tournament is made; shown and rotated on the join settings page",
-    "core.VolunteerAssignment": "synced from the roles a volunteer holds (builtin_roles.sync); shown on the volunteer pages",
+    "core.RoleAssignment": "given and taken through core.people (assign_role, assign_roles); shown on the volunteer pages",
     "core.RegionAdmin": "granted in Django admin by site admins (VA-09 a); a page is backlog NB-37",
     "inspection.ChecklistVersion": "immutable snapshot written when an inspection is recorded; needs no screen of its own",
 }

@@ -5,8 +5,6 @@ import json
 import pytest
 from django.urls import reverse
 
-from core.models import StaffGrant
-from core.tests.factories import UserFactory
 from soccer.models import FieldAvailability, Match
 from soccer.tests.scheduling_helpers import at, open_field, scheduled_match, slot_25
 from tests.calendar_tokens import displayed_tokens, with_tokens
@@ -106,13 +104,11 @@ def test_every_status_is_listed(host_client, tournament, stage, tables):
 
 
 def test_matches_of_other_leagues_are_refused_for_a_caller_who_may_not_edit_them(
-    client, tournament, stage, tables
+    client, schedule_viewer_for, tournament, stage, tables
 ):
     broken, spare = tables
     match = on(stage, broken, 10)
-    viewer = UserFactory()
-    StaffGrant.objects.create(tournament=tournament, user=viewer, role="soccer.scorekeeper")
-    client.force_login(viewer)
+    client = schedule_viewer_for(tournament)
     data = move(client, tournament, matches=[match.pk], target=spare.pk).json()
     assert data["refused"] and "may not change" in data["refused"][0]["messages"][0]
     assert Match.objects.get(pk=match.pk).field == broken
@@ -193,14 +189,6 @@ def test_without_the_tick_only_the_matches_move(host_client, tournament, stage, 
     assert Match.objects.get(pk=late.pk).field == spare
 
 
-def test_the_dialog_has_one_tick_and_no_second_dialog():
-    from pathlib import Path
-
-    js = (Path(__file__).resolve().parents[2] / "static/js/calendar_app.js").read_text()
-    assert "Yes, move the hours" not in js and "title: 'Hours'" not in js
-    assert "move_hours" in js and "opts.tick = " in js
-
-
 def test_table_out_with_a_cancelled_match_later_on_it_is_not_stale(
     host_client, host, tournament, stage, tables
 ):
@@ -229,3 +217,20 @@ def test_table_out_with_a_cancelled_match_later_on_it_is_not_stale(
     assert response.status_code == 200, response.json()
     late.refresh_from_db()
     assert late.field == spare
+
+
+def test_a_stale_token_is_refused_with_409_and_nothing_moves(
+    host_client, tournament, stage, tables
+):
+    broken, spare = tables
+    a = on(stage, broken, 10)
+    url = reverse("tournament:calendar_move_column", kwargs={"slug": tournament.slug})
+    body = with_tokens({"matches": [a.pk], "target": spare.pk}, host_client, url)
+    Match.objects.filter(pk=a.pk).update(version=a.version + 1)  # someone else saved it meanwhile
+
+    response = host_client.post(url, json.dumps(body), content_type="application/json")
+
+    assert response.status_code == 409
+    assert response.json()["stale"] is True
+    a.refresh_from_db()
+    assert a.field_id == broken.pk

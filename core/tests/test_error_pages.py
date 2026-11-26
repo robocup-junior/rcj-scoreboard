@@ -30,12 +30,10 @@ def test_a_failing_view_shows_the_500_page_not_a_blank_one(host, tournament, lea
     def boom(*args, **kwargs):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(Field, "usable_by", boom)
+    monkeypatch.setattr(Field, "for_items", boom)
     client = Client(raise_request_exception=False)
     client.force_login(host)
-    url = reverse(
-        "tournament:field_list", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}
-    )
+    url = reverse("tournament:locations", kwargs={"slug": tournament.slug})
     response = client.get(url)
     assert response.status_code == 500
     assert b"Something went wrong" in response.content

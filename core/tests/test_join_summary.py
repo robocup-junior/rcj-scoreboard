@@ -3,9 +3,10 @@
 import pytest
 from django.urls import reverse
 
+from core.applications import SENTENCES, join_summary
 from core.models import JoinLink, TodoDismissal
 from core.tests.factories import TournamentFactory, TournamentMembershipFactory, UserFactory
-from core.volunteer_requests import SENTENCES, join_summary
+from tests.helpers import roles
 
 pytestmark = pytest.mark.django_db
 
@@ -17,7 +18,7 @@ def tournament():
 
 def _at_once(tournament, label="Soccer volunteers"):
     return JoinLink.create_for(
-        tournament, label=label, auto_approve=True, role_keys=["soccer.scorekeeper"]
+        tournament, label=label, auto_approve=True, roles=roles(tournament, "soccer.inspector")
     )
 
 
@@ -25,11 +26,10 @@ def test_default_state_has_the_five_lines_and_no_warning(tournament):
     _at_once(tournament)
     summary = join_summary(tournament, list(tournament.join_links.all()))
     assert summary["lines"][0] == SENTENCES["v2v_on"]
-    assert summary["lines"][1] == SENTENCES["referees_on"]
-    assert summary["lines"][2] == SENTENCES["form_on"]
-    assert "Whoever opens Soccer volunteers" in summary["lines"][3]
-    assert "Soccer: Scorekeeper" in summary["lines"][3] or "Scorekeeper" in summary["lines"][3]
-    assert summary["lines"][4] == SENTENCES["shown_on"]
+    assert summary["lines"][1] == SENTENCES["form_on"]
+    assert "Whoever opens Soccer volunteers" in summary["lines"][2]
+    assert "Soccer: Robot inspector" in summary["lines"][2]
+    assert summary["lines"][3] == SENTENCES["shown_on"]
     assert not summary["warning"] and not summary["note"]
 
 
@@ -37,9 +37,8 @@ def test_default_state_has_the_five_lines_and_no_warning(tournament):
     ("changes", "index", "key"),
     [
         ({"volunteers_may_decide_requests": False}, 0, "v2v_off"),
-        ({"referees_may_decide_requests": False}, 1, "referees_off"),
-        ({"accept_volunteer_requests": False}, 2, "form_off"),
-        ({"is_public": False}, 2, "form_private"),
+        ({"accept_volunteer_requests": False}, 1, "form_off"),
+        ({"is_public": False}, 1, "form_private"),
     ],
 )
 def test_each_switch_has_one_sentence_per_state(tournament, changes, index, key):
@@ -54,7 +53,7 @@ def test_each_switch_has_one_sentence_per_state(tournament, changes, index, key)
 
 def test_links_say_what_happens_and_a_no_roles_link_waits(tournament):
     _at_once(tournament)
-    JoinLink.create_for(tournament, label="Referees", role_keys=["soccer.committee"])
+    JoinLink.create_for(tournament, label="Referees", roles=roles(tournament, "soccer.committee"))
     JoinLink.create_for(tournament, label="Bare", auto_approve=True)  # no roles
     lines = join_summary(tournament, list(tournament.join_links.all()))["lines"]
     assert any("Referees lands on the wait list with" in line for line in lines)
@@ -100,7 +99,7 @@ def test_the_warning_can_be_marked_as_done_and_returns_on_change(client, tournam
     host = UserFactory()
     TournamentMembershipFactory(user=host, tournament=tournament, role="host")
     client.force_login(host)
-    page = reverse("tournament:staff_roles", kwargs={"slug": tournament.slug})
+    page = reverse("tournament:join_links", kwargs={"slug": tournament.slug})
     first = client.get(page)
     panel = first.context["join_panel"]
     assert panel["summary"]["warning"] and not panel["summary_dismissed"]
@@ -108,9 +107,9 @@ def test_the_warning_can_be_marked_as_done_and_returns_on_change(client, tournam
     client.post(done, {"key": panel["summary"]["dismissed_key"]})
     assert TodoDismissal.objects.filter(key=panel["summary"]["dismissed_key"]).exists()
     assert client.get(page).context["join_panel"]["summary_dismissed"]
-    tournament.refresh_from_db()
-    tournament.referees_may_decide_requests = False
-    tournament.save()
+    link = tournament.join_links.get()
+    link.label = "Renamed"  # a change that matters: a new key
+    link.save(update_fields=["label"])
     assert not client.get(page).context["join_panel"]["summary_dismissed"]
 
 

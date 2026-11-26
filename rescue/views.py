@@ -33,7 +33,7 @@ from core.mixins import (
     StageScopedMixin,
     archived_response,
 )
-from core.models import League, Stage, tournament_tz
+from core.models import Field, League, Stage, tournament_tz
 from core.nav import safe_next_url
 from core.roles import Cap, Sport
 from core.scopes import tournaments_editable_by
@@ -47,7 +47,6 @@ from rescue.constants import (
 )
 from rescue.forms import (
     RescueCsvImportForm,
-    RescueFieldForm,
     RescueMapCreateForm,
     RescueMapEditorForm,
     RescueMapImportForm,
@@ -65,7 +64,6 @@ from rescue.map_render import compose_scoresheet_page, render_line_map_png, rend
 from rescue.models import (
     MAP_STAGE_TYPES,
     RUN_STAGE_TYPES,
-    RescueField,
     RescueMap,
     RescueRankingConfig,
     RescueRound,
@@ -118,10 +116,12 @@ def _is_technical_challenge_stage(stage):
     return stage.stage_type == RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE
 
 
-def _tournament_names(model, stage):
+def _tournament_names(model, stage, **filters):
     """Names of ``stage``'s tournament-wide rounds or fields (``model``)."""
     return list(
-        model.objects.filter(tournament=stage.league.tournament_id).values_list("name", flat=True)
+        model.objects.filter(tournament=stage.league.tournament_id, **filters).values_list(
+            "name", flat=True
+        )
     )
 
 
@@ -168,51 +168,6 @@ class RescueRoundDeleteView(CapabilityRequiredMixin, View):
         else:
             messages.success(request, "Round deleted.")
         return redirect("rescue:rounds", slug=self.tournament.slug)
-
-
-class RescueFieldListView(CapabilityRequiredMixin, TemplateView):
-    """Tournament-wide Field management (Common -> Fields card target)."""
-
-    required_caps = Cap.LEAGUE_CONFIGURE
-    capability_sport = Sport.RESCUE
-
-    template_name = "rescue/fields.html"
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["tournament"] = self.tournament
-        ctx["fields"] = RescueField.objects.filter(tournament=self.tournament).order_by("name")
-        ctx["form"] = kwargs.get("form") or RescueFieldForm(tournament=self.tournament)
-        return ctx
-
-    def post(self, request, *args, **kwargs):
-        # Re-checks the archive on the locked tournament row (#213).
-        with transaction.atomic():
-            try:
-                lock_tournament(self.tournament.pk)
-            except TournamentArchived as exc:
-                return archived_response(request, exc.tournament)
-            form = RescueFieldForm(request.POST, tournament=self.tournament)
-            if form.is_valid():
-                form.save()
-                messages.success(request, "Field added.")
-                return redirect("rescue:fields", slug=self.tournament.slug)
-        return self.render_to_response(self.get_context_data(form=form), status=400)
-
-
-class RescueFieldDeleteView(CapabilityRequiredMixin, View):
-    required_caps = Cap.LEAGUE_CONFIGURE
-    capability_sport = Sport.RESCUE
-
-    def post(self, request, *args, **kwargs):
-        field = get_object_or_404(RescueField, pk=kwargs["pk"], tournament=self.tournament)
-        try:
-            field.delete()
-        except ProtectedError:
-            messages.error(request, "Fields used by a run cannot be deleted.")
-        else:
-            messages.success(request, "Field deleted.")
-        return redirect("rescue:fields", slug=self.tournament.slug)
 
 
 class RescueLeagueLandingView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
@@ -268,7 +223,9 @@ class RescueStageLandingView(PublicOrMemberMixin, StageScopedMixin, TemplateView
         )
         if is_run_stage:
             ctx["run_count"] = RescueRun.objects.filter(stage=stage).count()
-            ctx["field_count"] = RescueField.objects.filter(tournament=league.tournament_id).count()
+            ctx["field_count"] = Field.objects.filter(
+                tournament=league.tournament_id, group=Field.Group.RESCUE
+            ).count()
             ctx["round_count"] = RescueRound.objects.filter(tournament=league.tournament_id).count()
             if has_maps:
                 ctx["map_count"] = stage.rescue_maps.count()
@@ -806,7 +763,7 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
                 "preview": self.request.session.get(self._session_key(stage)),
                 "round_names": _tournament_names(RescueRound, stage),
                 "map_names": list(stage.rescue_maps.values_list("name", flat=True)),
-                "field_names": _tournament_names(RescueField, stage),
+                "field_names": _tournament_names(Field, stage, group=Field.Group.RESCUE),
             }
         )
         return ctx
@@ -950,8 +907,12 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
                 r.name: r for r in RescueRound.objects.filter(tournament_id=tournament_id)
             }
             fields_by_name = {
-                f.name: f for f in RescueField.objects.filter(tournament_id=tournament_id)
+                f.name: f
+                for f in Field.objects.filter(tournament_id=tournament_id, group=Field.Group.RESCUE)
             }
+            usable = set(
+                Field.usable_by(stage.league).filter(is_test=False).values_list("pk", flat=True)
+            )
             maps_by_name = {m.name: m for m in stage.rescue_maps.all()}
             teams_by_name = {t.name: t for t in stage.league.teams.all()}
             stage_needs_map = _is_map_stage(stage)
@@ -966,6 +927,10 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
                 reasons = []
                 if field is None:
                     reasons.append(f"unknown field '{row['field']}'")
+                elif field.is_test:
+                    reasons.append(f"'{field.name}' is a test field")
+                elif field.pk not in usable:
+                    reasons.append(f"{stage.league.abbrev} may not use field '{field.name}'")
                 if stage_needs_map and map_ is None:
                     reasons.append(f"unknown map '{row['map']}'")
                 if row["round"] and round_ is None:
@@ -1050,10 +1015,16 @@ class RescueRunOverviewView(CapabilityRequiredMixin, StageScopedMixin, TemplateV
         paginator = Paginator(runs, self.paginate_by)
         page = paginator.get_page(self.request.GET.get("page"))
         blocks = KIND.blocks(page.object_list)
+        from core import people
+
+        seated = people.run_people(self.tournament, [run.pk for run in page.object_list])
         for run in page.object_list:
             clearance = blocks.get(run.pk, [None])[0]
             run.inspection_pill = (
                 None if clearance is None else ("blocked" if clearance.blocked else "not inspected")
+            )
+            run.judges = ", ".join(
+                person.name for role, person in seated.get(run.pk, []) if role == people.JUDGE
             )
 
         ctx.update(
@@ -1067,7 +1038,7 @@ class RescueRunOverviewView(CapabilityRequiredMixin, StageScopedMixin, TemplateV
                 "played_statuses": PLAYED_RUN_STATUSES,
                 "status_choices": RescueRun.Status.choices,
                 "round_names": _tournament_names(RescueRound, stage),
-                "field_names": _tournament_names(RescueField, stage),
+                "field_names": _tournament_names(Field, stage, group=Field.Group.RESCUE),
                 "selected_rounds": round_filter,
                 "selected_fields": field_filter,
                 "team_query": team_query,
@@ -1131,8 +1102,8 @@ def _posts_play_change(form) -> bool:
 
 
 def _run_as_posted(form, saved_status):
-    """The run as the validated ``form`` would save it, for the gate: the posted team and start
-    time, so a team or a day changed in the same POST as a score is gated too, at the run's
+    """The run as the validated ``form`` would save it, for the gate: the posted team, so a team
+    changed in the same POST as a score is gated too, at the run's
     ``saved_status``. A cancelled run the POST reopens is asked about as pending (cancelling
     skips the gate, playing again does not); a played run keeps its status, so correcting a
     result stays possible, and moving it to another team is not gated either."""
@@ -1146,7 +1117,8 @@ def _run_as_posted(form, saved_status):
 
 
 class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
-    """Edit one run's schedule/status/score fields from the run overview.
+    """Edit one run's result, round and team from the run overview (its time, field, map and
+    judge: the run page, ``rescue.run_page``).
 
     POST re-reads the run under a row lock and refuses a form opened before the
     run's last save (the hidden ``version``, see

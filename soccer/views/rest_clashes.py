@@ -115,7 +115,7 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
         except ValueError:
             start = None
         pitch = Field.objects.filter(
-            pk=request.POST.get("field") or 0, tournament=self.tournament
+            pk=request.POST.get("field") or 0, tournament=self.tournament, group=Field.Group.SOCCER
         ).first()
         if version is None or start is None or start.tzinfo is None or pitch is None:
             return self.render_page(errors=["Reload this page before trying again."], status=400)
@@ -131,7 +131,7 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
             count = referees_per_match_for(self.stage)[0]
             # Referees already on the match stay; a machine pick only fills what is missing,
             # and it is not pinned, so "Re-plan unpinned" can still move it.
-            kept = [row.referee for row in match.match_referees.select_related("referee")]
+            kept = [row.referee for row in match.match_referees.select_related("referee__person")]
             kept_ids = {ref.pk for ref in kept}
             picks = [ref for ref, _ in _pick_referees(match, start, state, count)]
             fill = [ref for ref in picks if ref.pk not in kept_ids][: max(count - len(kept), 0)]

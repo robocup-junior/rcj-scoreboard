@@ -492,7 +492,7 @@ def test_v1_10_a_referee_already_on_the_match_is_kept_and_stays_pinned(
     from soccer.models import MatchReferee
 
     stage, _a, second = _clash(tournament, league)
-    chosen = eligible_referee(league, last_name="Chosen")
+    chosen = eligible_referee(league, person__last_name="Chosen")
     assign_referee(second, chosen)
     [clash] = rest_clashes(stage)
     option = clash.options[0]
@@ -539,7 +539,7 @@ def test_v1_10_a_kept_referee_unavailable_at_the_new_slot_does_not_block_it(
     from soccer.models import MatchReferee
 
     stage, _a, second = _clash(tournament, league)
-    away = eligible_referee(league, last_name="Early", ends_at=at(tournament, 9, 10))
+    away = eligible_referee(league, person__last_name="Early", ends_at=at(tournament, 9, 10))
     assign_referee(second, away)
     [clash] = rest_clashes(stage)
     option = clash.options[0]

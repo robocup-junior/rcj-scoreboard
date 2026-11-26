@@ -3,7 +3,7 @@
 import pytest
 from django.urls import reverse
 
-from core.models import PendingToast, StaffGrant
+from core.models import PendingToast
 from core.scopes import StaffSnapshot
 from core.tests.factories import TournamentMembershipFactory, UserFactory
 from core.todo import TodoContext, league_todo
@@ -18,6 +18,7 @@ from soccer.conflict_alerts import (
 )
 from soccer.models import RefereeTeamConflict
 from soccer.tests.scheduling_helpers import eligible_referee, scheduled_match
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -61,9 +62,9 @@ def test_a_confirmed_conflict_is_not_new(match):
 
 def test_a_conflicted_referee_who_opened_the_match_in_the_app_is_an_open_conflict(match):
     # D-W-3: added by themselves, flagged, never confirmed by a host: to-do, toast and notice.
-    ref = eligible_referee(match.stage.league, user=UserFactory())
+    ref = eligible_referee(match.stage.league, person__user=UserFactory())
     RefereeTeamConflict.objects.create(referee=ref, team=match.home_team)
-    row = assignments.ensure_user_assigned(match, ref.user)
+    row = assignments.ensure_user_assigned(match, ref.person.user)
     assert row is not None
     [conflict] = open_conflicts(tournament_id=match.stage.league.tournament_id)
     assert conflict.referee == ref
@@ -83,9 +84,9 @@ def test_referee_managers_are_hosts_and_roles_that_assign(match):
     tournament = match.stage.league.tournament
     host = TournamentMembershipFactory(tournament=tournament).user
     committee = UserFactory()
-    StaffGrant.objects.create(user=committee, tournament=tournament, role="soccer.committee")
+    give_permission(committee, tournament, "soccer.committee")
     scorer = UserFactory()
-    StaffGrant.objects.create(user=scorer, tournament=tournament, role="soccer.scorekeeper")
+    give_permission(scorer, tournament, "soccer.inspector")
     found = set(referee_managers(tournament))
     assert host in found and committee in found and scorer not in found
 
@@ -104,7 +105,7 @@ def test_managers_are_toasted_once_per_conflict(match):
 
 def test_the_referee_sees_the_notice_on_their_own_matches(match, client):
     user = UserFactory()
-    ref = _conflicted(match, user=user)
+    ref = _conflicted(match, person__user=user)
     assert referee_notices(ref) == [NOTICE.format(code=match.code)]
     client.force_login(user)
     resp = client.get(
@@ -118,6 +119,6 @@ def test_the_referee_sees_the_notice_on_their_own_matches(match, client):
 
 def test_no_conflict_no_notice(match, client):
     user = UserFactory()
-    ref = eligible_referee(match.stage.league, user=user)
+    ref = eligible_referee(match.stage.league, person__user=user)
     assignments.assign_referee(match, ref)
     assert referee_notices(ref) == []

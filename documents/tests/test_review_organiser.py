@@ -28,6 +28,7 @@ from documents.tests.factories import (
     post_review_submit,
     unassign_reviewer,
 )
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -565,21 +566,14 @@ def test_reviewers_tab_add_syncs_coverage(client, world):
 
 
 def test_role_regrant_then_assignment_reopens_review_when_team_resubmitted_meanwhile(world):
-    from core.models import StaffGrant
-    from documents.models import sync_reviewer_rows
+    from core.people import take_role
 
-    grant = StaffGrant.objects.create(
-        tournament=world["tournament"], user=world["user"], role="rescue.reviewer"
-    )
+    grant = give_permission(world["user"], world["tournament"], "rescue.reviewer")
     review = _review(world)
-    grant.delete()
-    sync_reviewer_rows(world["tournament"], revoked=grant)
+    take_role(grant.person, grant.role)
     assert not Reviewer.objects.filter(user=world["user"]).exists()
     world["submission"].record_version(late=False, at=timezone.now())
-    StaffGrant.objects.create(
-        tournament=world["tournament"], user=world["user"], role="rescue.reviewer"
-    )
-    sync_reviewer_rows(world["tournament"])
+    give_permission(world["user"], world["tournament"], "rescue.reviewer")
     review.refresh_from_db()
     # The revoke took the assignments with it: nothing comes back until they are assigned again.
     assert review.unassigned_at is not None and review.submitted_at is not None

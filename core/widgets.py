@@ -55,11 +55,15 @@ class PickList(forms.CheckboxSelectMultiple):
     ``first_group``  a group label that is listed first (the others keep their order).
     ``option_attrs`` extra attributes put on every checkbox, e.g. ``{"data-team": ""}``.
     ``noun``         what the footer counts ("selected" by default; "teams selected").
+    ``noun_one``     the same for one ("team selected"); blank: ``noun``.
     ``rows``         visible rows before the list scrolls (default 12).
     ``popover``      a filter name ("Leagues"): the list is rendered as a compact button
                      "Leagues: all" / "Leagues: SE, SL" / "Leagues: 3 selected" that opens it
                      under the button. The enclosing form is submitted when it closes (click
                      outside, Esc or Apply) if the selection changed. An empty selection means all.
+    ``empty``        what the popover button says for an empty selection (default ``"all"``).
+    ``submit``       False keeps the popover from submitting its form on close (a pick inside a
+                     form that other buttons submit); its Apply then only closes it.
     """
 
     template_name = "widgets/picklist.html"
@@ -75,9 +79,12 @@ class PickList(forms.CheckboxSelectMultiple):
         first_group=None,
         option_attrs=None,
         noun="selected",
+        noun_one="",
         rows=12,
         search_label="Search",
         popover="",
+        empty="all",
+        submit=True,
     ):
         super().__init__(attrs, choices)
         if group not in (GROUP_ALL, GROUP_VALUE):
@@ -87,9 +94,12 @@ class PickList(forms.CheckboxSelectMultiple):
         self.first_group = first_group
         self.option_attrs = dict(option_attrs or {})
         self.noun = noun
+        self.noun_one = noun_one or noun
         self.rows = rows
         self.search_label = search_label
         self.popover = popover
+        self.empty = empty
+        self.submit = submit
 
     def __deepcopy__(self, memo):
         obj = super().__deepcopy__(memo)
@@ -188,9 +198,12 @@ class PickList(forms.CheckboxSelectMultiple):
         widget["tree"] = self.tree(name, value or [], widget["attrs"])
         widget["group_mode"] = self.group
         widget["noun"] = self.noun
+        widget["noun_one"] = self.noun_one
         widget["rows"] = self.rows
         widget["search_label"] = self.search_label
         widget["popover"] = self.popover
+        widget["empty"] = self.empty
+        widget["submit"] = self.submit
         return context
 
 
@@ -206,3 +219,73 @@ def team_league_group(team) -> PickGroup:
 
 def league_label(league) -> str:
     return f"{league.name} ({league.abbrev})"
+
+
+class RankedPicker(forms.SelectMultiple):
+    """Two lists, the available choices and the picked ones in order of preference
+    (``static/js/ranked_picker.js``), like the slot manager's role ranker.
+
+    The POST shape is one number input per choice, ``<name>_<value>=<rank>`` (blank: not
+    picked); without the script those inputs are the form. ``value_from_datadict`` returns
+    the picked values best first, so :class:`RankedChoiceField` keeps their order.
+    """
+
+    template_name = "widgets/ranked_picker.html"
+    use_fieldset = True
+
+    def __init__(
+        self, attrs=None, choices=(), *, available_label="Available", picked_label="Picked"
+    ):
+        super().__init__(attrs, choices)
+        self.available_label = available_label
+        self.picked_label = picked_label
+
+    def value_from_datadict(self, data, files, name):
+        prefix = f"{name}_"
+        ranked = []
+        for position, key in enumerate(data):
+            raw = (data.get(key) or "").strip() if key.startswith(prefix) else ""
+            if raw.isdigit() and int(raw) > 0:
+                ranked.append((int(raw), position, key.removeprefix(prefix)))
+        return [value for _, _, value in sorted(ranked)]
+
+    def value_omitted_from_data(self, data, files, name):
+        return False  # nothing picked is a blank list, not a missing field
+
+    def get_context(self, name, value, attrs):
+        context = super().get_context(name, value, attrs)
+        picked = [str(v) for v in value or []]
+        items = []
+        base_id = context["widget"]["attrs"].get("id") or f"id_{name}"
+        for option_value, label in self.choices:
+            if option_value == "":
+                continue
+            key = str(getattr(option_value, "value", option_value))
+            items.append(
+                {"value": key, "label": label, "id": f"{base_id}_{key}", "order": len(items)}
+            )
+        by_value = {item["value"]: item for item in items}
+        selected = [by_value[v] for v in picked if v in by_value]
+        for rank, item in enumerate(selected, start=1):
+            item["rank"] = rank
+        context["widget"].update(
+            selected=selected,
+            available=[item for item in items if item["value"] not in picked],
+            available_label=self.available_label,
+            picked_label=self.picked_label,
+        )
+        return context
+
+    def id_for_label(self, id_):
+        return ""  # a fieldset legend names the group
+
+
+class RankedChoiceField(forms.ModelMultipleChoiceField):
+    """A ``ModelMultipleChoiceField`` (with :class:`RankedPicker`) whose cleaned value is the
+    list of picked objects in the order the person ranked them."""
+
+    widget = RankedPicker
+
+    def clean(self, value):
+        found = {str(obj.pk): obj for obj in super().clean(value)}
+        return [found[str(pk)] for pk in value or [] if str(pk) in found]

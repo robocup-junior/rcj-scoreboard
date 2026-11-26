@@ -14,12 +14,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db.models.functions import Lower
 
-from core.builtin_roles import (
-    BUILTIN_BY_LABEL,
-    DEACTIVATED,
-    LINKED_ELSEWHERE,
-    refused_message,
-)
 from core.csv_import import (
     _COUNTRY_CODES,
     _EXTRA_CELLS_KEY,
@@ -31,7 +25,16 @@ from core.csv_import import (
     summarize,
 )
 from core.csv_safe import csv_safe, csv_unsafe
-from core.models import StaffGrant, Volunteer
+from core.models import Person
+from core.people import (
+    BUILTIN_BY_LABEL,
+    DEACTIVATED,
+    LINKED_ELSEWHERE,
+    builtin_role_names,
+    held_permissions,
+    refused_message,
+    role_names,
+)
 
 # Documented order for the header row shown on the upload page.
 COLUMN_ORDER = (
@@ -91,6 +94,15 @@ class _Catalog:
     def __init__(self, tournament, emails=(), grantable=None):
         # Staff role keys the importing user may grant; None: no limit (parser tests).
         self.grantable = grantable
+        # What each built-in role is called here (organizers may rename them), for the refusals,
+        # and every name it goes by (code label, sport label, stored name) for the lookup.
+        self.role_names = role_names(tournament)
+        self.builtin_keys = {
+            **{name: preset.key for name, preset in BUILTIN_BY_LABEL.items()},
+            **{name.lower(): key for key, name in self.role_names.items()},
+        }
+        # Every name a custom role may not take (the referee role's too), for the refusals.
+        self.builtin_names = builtin_role_names(tournament)
         self.events: dict[str, object] = {}
         for event in tournament.volunteer_events.all():
             _put(self.events, f"{event.name} ({event.year})", event.pk)
@@ -110,7 +122,7 @@ class _Catalog:
         # Display labels ("RMZ Judge"), consulted only when no role has that bare name,
         # so an exact general-role name always wins. Values: (pk, league pk, name).
         self.role_labels: dict[str, object] = {}
-        for role in tournament.volunteer_roles.all():
+        for role in tournament.roles.filter(permission=""):
             for token in league_tokens.get(role.league_id, ()):
                 _put(self.roles, _role_key(token, role.name), role.pk)
             if role.league_id is not None:
@@ -123,7 +135,7 @@ class _Catalog:
         self.by_external_id: dict[str, int] = {}
         self.by_email: dict[str, int] = {}
         self.by_name: dict[tuple[str, str], object] = {}
-        for pk, first, last, email, external_id in tournament.volunteers.values_list(
+        for pk, first, last, email, external_id in tournament.people.values_list(
             "pk", "first_name", "last_name", "email", "external_id"
         ):
             if external_id:
@@ -143,14 +155,16 @@ class _Catalog:
             ):
                 self.accounts.setdefault(email, (pk, is_active))
         self.linked_users = set(
-            tournament.volunteers.exclude(user=None).values_list("user_id", flat=True)
+            tournament.people.exclude(user=None).values_list("user_id", flat=True)
         )
         self.staff_grants = set(
-            StaffGrant.objects.filter(tournament=tournament).values_list("user_id", "role")
+            held_permissions(person__tournament=tournament, person__user__isnull=False).values_list(
+                "person__user_id", "role__permission"
+            )
         )
 
     def staff_account_problem(self, email: str, role_keys) -> str:
-        """Why ``builtin_roles._grant_staff`` would refuse this new volunteer, or ``""``."""
+        """Why ``core.people.assign_roles`` would refuse this new volunteer, or ``""``."""
         account = self.accounts.get(email)
         if account is None:
             return ""
@@ -219,10 +233,11 @@ def _resolve_role(entry: str, catalog: _Catalog) -> dict | str:
     creates. Leagues are not invented — they are tournament configuration — so an unknown
     league qualifier is still a row error.
     """
-    # The app's own roles: unqualified labels only, resolved to their built-in token.
-    own = BUILTIN_BY_LABEL.get(entry.strip().lower())
-    if own is not None:
-        return {"pk": None, "builtin": own.key, "league_pk": None, "name": own.label}
+    # The app's own roles: unqualified names only (in code or as renamed here), resolved to
+    # their built-in token.
+    key = catalog.builtin_keys.get(entry.strip().lower())
+    if key is not None:
+        return {"pk": None, "builtin": key, "league_pk": None, "name": catalog.role_names[key]}
     league_name, role_name = _split_role(entry)
     if not role_name:
         return f"Missing role name in {entry!r}."
@@ -251,10 +266,25 @@ def _resolve_role(entry: str, catalog: _Catalog) -> dict | str:
         )
     # Built-in roles exist in every tournament, so this is "League · Rescue judge":
     # creating that would be a custom role that looks the same and does nothing.
-    builtin = BUILTIN_BY_LABEL.get(role_name.lower()) if existing is None else None
-    if builtin is not None:
-        return f"{builtin.label!r} is a built-in role: write it without a league."
+    if existing is None and role_name.lower() in catalog.builtin_names:
+        builtin = catalog.builtin_keys.get(role_name.lower())
+        name = catalog.role_names[builtin] if builtin else role_name
+        return f"{name!r} is a built-in role: write it without a league."
     return {"pk": existing, "builtin": "", "league_pk": league_pk, "name": role_name}
+
+
+def _parse_age(value: str, errors: dict) -> int | None:
+    if not value:
+        return None
+    try:
+        age = int(value)
+    except ValueError:
+        errors["age"] = f"Not a whole number: {value!r}"
+        return None
+    if not 10 <= age <= 120:
+        errors["age"] = "Age must be between 10 and 120."
+        return None
+    return age
 
 
 def _resolve_roles(entries, catalog, errors) -> list[dict]:
@@ -270,20 +300,6 @@ def _resolve_roles(entries, catalog, errors) -> list[dict]:
             seen.add(spec_key(spec))
             specs.append(spec)
     return specs
-
-
-def _parse_age(value: str, errors: dict) -> int | None:
-    if not value:
-        return None
-    try:
-        age = int(value)
-    except ValueError:
-        errors["age"] = f"Not a whole number: {value!r}"
-        return None
-    if not 10 <= age <= 120:
-        errors["age"] = "Age must be between 10 and 120."
-        return None
-    return age
 
 
 def _parse_row(raw: dict, row_number: int, catalog: _Catalog) -> ParsedRow:
@@ -328,11 +344,11 @@ def _parse_row(raw: dict, row_number: int, catalog: _Catalog) -> ParsedRow:
         "first_name": first_name,
         "last_name": last_name,
         "email": email,
-        "gender": _match_choice(cell("gender"), Volunteer.Gender, "gender", errors),
+        "gender": _match_choice(cell("gender"), Person.Gender, "gender", errors),
         "age": age,
         "country": country,
         "english_proficiency": _match_choice(
-            cell("english_proficiency"), Volunteer.English, "english_proficiency", errors
+            cell("english_proficiency"), Person.English, "english_proficiency", errors
         ),
         "notes": notes,
         "preferences": preferences,
@@ -360,7 +376,7 @@ def _check_staff_account(row: ParsedRow, catalog: _Catalog) -> None:
     email = row.data["email"]
     refused = set(staff_keys) - catalog.grantable if catalog.grantable is not None else set()
     if refused:
-        problem = refused_message(refused)
+        problem = refused_message(catalog.role_names[key] for key in refused)
     elif not email:
         problem = "Staff roles are given to a sign-in account, which needs an email address."
     else:
@@ -458,7 +474,7 @@ def parse_volunteers_csv(
     file_like: IO[bytes], tournament, grantable=None, default_keys=()
 ) -> ParsedImport:
     """``grantable``: the staff role keys the importing user may grant (``None``: any);
-    a row giving any other staff role is an error, as it would be on Users & roles.
+    a row giving any other staff role is an error, as it would be on People.
     ``default_keys``: the tournament's default roles (#413), which every new volunteer with
     an email also gets on confirm, so the preview counts them as staff grants."""
     data_rows = read_csv(file_like, EXPECTED_COLUMNS)

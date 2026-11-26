@@ -11,15 +11,15 @@ from core.models import TeamEvent
 from core.team_events import publish_events, save_team_event
 from core.tests.factories import (
     LeagueFactory,
-    StaffGrantFactory,
+    PersonFactory,
+    RoleAssignmentFactory,
+    RoleFactory,
     TeamFactory,
     TournamentFactory,
-    VolunteerAssignmentFactory,
-    VolunteerFactory,
-    VolunteerRoleFactory,
+    UserFactory,
 )
 from soccer.tests.factories import RefereeFactory, RefereeLeagueEligibilityFactory
-from tests.helpers import make_caller
+from tests.helpers import give_permission, make_caller, permission_assignments
 
 pytestmark = pytest.mark.django_db
 
@@ -43,7 +43,7 @@ def world(client):
             "kind": "interview",
             "starts_at": start,
             "ends_at": start + dt.timedelta(minutes=30),
-            "place": "Room B",
+            "new_room": "Room B",
         },
     )
 
@@ -70,18 +70,19 @@ def delete_team(world):
 def test_team_delete_preserves_published_event_for_surviving_mixed_audience(world, remaining):
     wanted = [f"t:{world.team.pk}"]
     if remaining in ("volunteers", "empty_volunteers"):
-        role = VolunteerRoleFactory(tournament=world.tournament, league=world.surviving)
+        role = RoleFactory(tournament=world.tournament, league=world.surviving)
         survivor = None
         if remaining == "volunteers":
-            survivor = VolunteerFactory(tournament=world.tournament)
-            VolunteerAssignmentFactory(volunteer=survivor, role=role)
+            survivor = PersonFactory(tournament=world.tournament)
+            RoleAssignmentFactory(person=survivor, role=role)
         wanted.append(f"l:volunteers:{world.surviving.pk}")
     elif remaining == "referees":
         survivor = RefereeFactory(tournament=world.tournament, active=True)
         RefereeLeagueEligibilityFactory(referee=survivor, league=world.surviving)
         wanted.append(f"l:referees:{world.surviving.pk}")
     else:
-        survivor = StaffGrantFactory(tournament=world.tournament, role="soccer.committee").user
+        survivor = UserFactory()
+        give_permission(survivor, world.tournament, "soccer.committee")
         wanted.append(f"u:{survivor.pk}")
     event = event_for(world, wanted)
     before = TeamEvent.objects.filter(pk=event.pk).values().get()
@@ -107,7 +108,8 @@ def test_team_delete_preserves_published_event_for_surviving_mixed_audience(worl
 @pytest.mark.parametrize("legacy", [False, True])
 def test_deleting_the_only_selected_team_still_removes_the_empty_event(world, legacy):
     if legacy:
-        event = TeamEvent.objects.create(tournament=world.tournament, **world.data)
+        values = {k: v for k, v in world.data.items() if k != "new_room"}
+        event = TeamEvent.objects.create(tournament=world.tournament, **values)
         event.teams.add(world.team)
     else:
         event = event_for(world, [f"t:{world.team.pk}"])
@@ -129,14 +131,23 @@ def test_league_cascade_removes_event_when_its_team_and_volunteer_group_are_both
 
 
 def test_revoked_role_does_not_remove_an_explicit_event_assignment(world):
-    grant = StaffGrantFactory(tournament=world.tournament, role="soccer.committee")
-    person = grant.user
+    person = UserFactory()
+    grant = give_permission(person, world.tournament, "soccer.committee")
     event = event_for(world, [f"t:{world.team.pk}", f"u:{person.pk}"])
     before = TeamEvent.objects.filter(pk=event.pk).values().get()
-    roles = reverse("tournament:staff_roles", kwargs={"slug": world.tournament.slug})
-    response = world.client.post(roles, {"action": "revoke", "kind": "grant", "pk": grant.pk})
+    # Unticked on Everyone: the row posts no roles against the one it showed.
+    row = grant.person
+    assign = reverse("tournament:people_inline_assign", kwargs={"slug": world.tournament.slug})
+    response = world.client.post(
+        assign,
+        {
+            "row": [row.pk],
+            f"row_type_{row.pk}": row.league_type,
+            f"shown_{row.pk}": ["soccer.committee"],
+        },
+    )
     assert response.status_code == 302
-    assert not person.staff_grants.filter(tournament=world.tournament).exists()
+    assert not permission_assignments(world.tournament, person).exists()
     assert event.staff_users.filter(pk=person.pk).exists()
 
     delete_team(world)
@@ -146,8 +157,9 @@ def test_revoked_role_does_not_remove_an_explicit_event_assignment(world):
 
 
 def test_deleted_named_account_does_not_keep_an_empty_event(world):
-    grant = StaffGrantFactory(tournament=world.tournament, role="soccer.committee")
-    event = event_for(world, [f"t:{world.team.pk}", f"u:{grant.user_id}"])
-    grant.user.delete()
+    user = UserFactory()
+    give_permission(user, world.tournament, "soccer.committee")
+    event = event_for(world, [f"t:{world.team.pk}", f"u:{user.pk}"])
+    user.delete()
     delete_team(world)
     assert not TeamEvent.objects.filter(pk=event.pk).exists()

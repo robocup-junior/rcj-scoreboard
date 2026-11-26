@@ -11,13 +11,12 @@ from core.landing import post_login_url
 from core.models import TournamentMembership
 from core.tests.factories import (
     OrganizerRequestFactory,
-    StaffGrantFactory,
+    PersonFactory,
     TeamFactory,
     TournamentFactory,
     UserFactory,
-    VolunteerFactory,
-    VolunteerRequestFactory,
     add_member,
+    make_applicant,
     make_rescue_league,
 )
 from documents.models import Reviewer
@@ -31,6 +30,7 @@ from documents.tests.factories import (
     SubmissionFactory,
 )
 from soccer.tests.factories import RefereeFactory
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -52,7 +52,7 @@ def test_only_reviewer_lands_on_my_reviews():
 
 def test_a_reviewer_staff_grant_alone_still_counts():
     user, tournament, _ = _reviewer()
-    StaffGrantFactory(user=user, tournament=tournament, role="rescue.reviewer")
+    give_permission(user, tournament, "rescue.reviewer")
     assert post_login_url(user) == _my_reviews(tournament)
 
 
@@ -66,11 +66,11 @@ def test_any_other_role_keeps_the_default(extra):
     if extra == "host":
         TournamentMembership.objects.create(user=user, tournament=tournament, role="host")
     elif extra == "grant":
-        StaffGrantFactory(user=user, tournament=tournament, role="rescue.judge")
+        give_permission(user, tournament, "rescue.judge")
     elif extra == "contact":
         TeamFactory(league=league).contacts.create(email=user.email, kind="mentor")
     elif extra == "referee":
-        RefereeFactory(tournament=tournament, user=user)
+        RefereeFactory(tournament=tournament, person__user=user)
     elif extra == "two":
         ReviewerFactory(user=user, league=make_rescue_league(TournamentFactory(), abbrev="RSC"))
     elif extra == "admin":
@@ -120,11 +120,11 @@ def test_who_stays_on_home(case):
     elif case == "one_tournament":
         TeamFactory(league=team.league, name="Other").contacts.create(email=user.email)
     elif case == "referee":
-        RefereeFactory(tournament=team.league.tournament, user=user)
+        RefereeFactory(tournament=team.league.tournament, person__user=user)
     elif case == "volunteer":
-        VolunteerFactory(tournament=team.league.tournament, user=user)
+        PersonFactory(tournament=team.league.tournament, user=user, email=user.email)
     elif case == "request":
-        VolunteerRequestFactory(tournament=team.league.tournament, user=user)
+        make_applicant(tournament=team.league.tournament, user=user)
     elif case == "organizer request":
         OrganizerRequestFactory(requester=user)
     elif case == "host":
@@ -132,7 +132,7 @@ def test_who_stays_on_home(case):
             user=user, tournament=team.league.tournament, role="host"
         )
     elif case == "grant":
-        StaffGrantFactory(user=user, tournament=team.league.tournament, role="rescue.judge")
+        give_permission(user, team.league.tournament, "rescue.judge")
     elif case == "reviewer":
         ReviewerFactory(user=user, league=team.league)
     elif case == "admin":

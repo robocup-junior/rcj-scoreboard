@@ -2,8 +2,9 @@
 
 One table, read by ``core.context_processors.nav``, so the topbar crumb and the highlighted
 sidebar item agree on every nested page. ``landing`` must be reversible from the tournament
-slug alone; sections without such a page (volunteer request) carry ``None`` and render as
-plain text.
+slug alone; sections without such a page for everyone who reaches them (volunteer request)
+carry ``None`` and render as plain text. People lands on Everyone, which every caller of a
+People page may open (a sport's committee sees its own sport there).
 """
 
 from typing import NamedTuple
@@ -23,16 +24,15 @@ _TEAMS = Section("teams", "Teams", "tournament:team_list_all")
 _REFEREES = Section("referees", "Referees", "tournament:referee_list")
 _MY_MATCHES = Section("my_matches", "My matches", "tournament:my_matches")
 _MY_REVIEWS = Section("my_reviews", "My reviews", "documents:my_reviews")
-_VOLUNTEERS = Section("volunteers", "Volunteers", "tournament:volunteer_list")
-_VOLUNTEER_REQUEST = Section("volunteer_request", "Volunteer", None)
+_PEOPLE = Section("people", "People", "tournament:people")
+_VOLUNTEER_FORM = Section("volunteer_form", "Volunteer", None)
 _RESCUE = Section("rescue", "Rescue", "rescue:landing")
 _SOCCER = Section("soccer", "Soccer", "soccer:landing")
 _DOCUMENTS = Section("documents", "Documents", "documents:hub")
 _CABINET = Section("cabinet", "Cabinet", "cabinet:browse")
-_STAFF = Section("staff", "Volunteer Accounts", "tournament:staff_roles")
 _MAIL = Section("mail", "Messages", "tournament:mail_outgoing")
 _ACTIVITY = Section("activity", "Activity", "tournament:activity")
-_FIELDS = Section("fields", "Fields", "tournament:field_list_all")
+_FIELDS = Section("fields", "Fields & rooms", "tournament:locations")
 _INSPECTION = Section("inspection", "Inspection", "inspection:hub")
 _MODULES = Section("modules", "Modules", "soccer:modules")
 _RESULTS = Section("results", "Enter results", "soccer:results_entry")
@@ -51,14 +51,17 @@ _EXACT: dict[str, Section] = {
     "soccer:modules": _MODULES,
     "soccer:module_edit": _MODULES,
     "soccer:module_delete": _MODULES,
-    "tournament:volunteer_request": _VOLUNTEER_REQUEST,
-    "tournament:staff_roles": _STAFF,
+    "tournament:volunteer_form": _VOLUNTEER_FORM,
     "tournament:activity": _ACTIVITY,
     "soccer:results_entry": _RESULTS,
     "soccer:dashboard_jump_to_match": _RESULTS,
     "soccer:landing": _SOCCER,
     "soccer:schedule": _SOCCER,
-    "soccer:volunteers": _SOCCER,
+    "soccer:people": _SOCCER,
+    "tournament:join_links": _PEOPLE,
+    "tournament:join_link_settings": _PEOPLE,
+    "tournament:join_warning_done": _PEOPLE,
+    "soccer:match_schedule": _SOCCER,  # the Schedule tool's page of one match
 }
 
 # The longest matching prefix wins (``tournament:team_event_`` over ``tournament:team_``).
@@ -70,7 +73,11 @@ _PREFIXES: tuple[tuple[str, Section], ...] = (
     ("tournament:team_event_", _CALENDAR),  # events are made on, and shown in, the Calendar (W-8)
     ("tournament:team_", _TEAMS),
     ("tournament:referee_", _REFEREES),
-    ("tournament:volunteer_", _VOLUNTEERS),
+    ("tournament:people", _PEOPLE),
+    ("tournament:person_", _PEOPLE),
+    ("tournament:role", _PEOPLE),
+    ("tournament:application", _PEOPLE),
+    ("tournament:past_event_", _PEOPLE),
     ("tournament:mail_", _MAIL),
     ("tournament:notification_", _MAIL),
     ("tournament:calendar", _CALENDAR),
@@ -90,12 +97,15 @@ _PREFIXES: tuple[tuple[str, Section], ...] = (
 
 
 # Pages every sport shares: they follow the sport (``?sport=`` or the page's league); without one
-# they belong to the tournament-level entry.
+# they belong to the tournament-level entry. ``SHARED_VIEWS`` are single shared pages of another
+# namespace (Fields & rooms: each sport's sidebar group opens it on its own fields).
 SHARED_NAMESPACES = ("documents", "cabinet", "inspection")
+SHARED_VIEWS = ("tournament:locations",)
 _SHARED: tuple[tuple[str, Section], ...] = (
     ("documents:", _DOCUMENTS),
     ("cabinet:", _CABINET),
     ("inspection:", _INSPECTION),
+    ("tournament:locations", _FIELDS),
 )
 _BY_SPORT = {"rescue": _RESCUE, "soccer": _SOCCER}
 

@@ -1,7 +1,9 @@
-"""Fields -> Field types (LF-01): one table of the tournament's field types to rename, add and
+"""Fields -> Field types (LF-01): one list of the tournament's field types to rename, add and
 delete, laid out like the Calendar item categories page (AUD-2). Anyone who sees the Fields page
-reads it; the people who manage fields change it. A type in use is deleted only through the red
-confirmation, which says how many fields and leagues use it and where they go."""
+reads it; the people who manage fields change it. The built-in types (Soccer 1v1, Soccer 2v2, Line,
+Maze: ``field_types.BUILT_IN``) keep their name and are never deleted. A type in use is deleted
+only through the red confirmation, which says how many fields and leagues use it and where they
+go."""
 
 from django.contrib import messages
 from django.db import transaction
@@ -22,10 +24,27 @@ class FieldTypesView(_TypesAccess, TemplateView):
     template_name = "field/types.html"
 
     def rows(self):
-        return [
-            {"t": t, "use": field_types.use_of(t) if t.pk else field_types.Use(0, 0)}
-            for t in field_types.types_of(self.tournament)
+        """The built-in types first, by group (Soccer 1v1, Soccer 2v2, Other; Line, Maze), then
+        the tournament's own, by group. "Other" has no stored row (``t`` is None)."""
+        types = field_types.types_of(self.tournament)
+        seed = [code for code, _n, _g in field_types.SEED]
+        built = sorted(
+            (t for t in types if t.code in field_types.BUILT_IN), key=lambda t: seed.index(t.code)
+        )
+        groups = [g for g, _label in FieldType.Group.choices]
+        own = sorted(
+            (t for t in types if t.code not in field_types.BUILT_IN),
+            key=lambda t: (groups.index(t.group), t.order, t.name.casefold()),
+        )
+        other = {"t": None, "use": field_types.Use(0, 0), "built_in": True}
+        rows = [
+            {"t": t, "use": field_types.use_of(t) if t.pk else field_types.Use(0, 0)} for t in built
         ]
+        for row in rows:
+            row["built_in"] = True
+        soccer = sum(1 for r in rows if r["t"].group == field_types.SOCCER)
+        rows.insert(soccer, other)
+        return rows + [{"t": t, "use": field_types.use_of(t), "built_in": False} for t in own]
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -34,6 +53,8 @@ class FieldTypesView(_TypesAccess, TemplateView):
             can_edit=not self.tournament.is_archived,
             error=kwargs.get("error", ""),
             new_name=kwargs.get("new_name", ""),
+            new_group=kwargs.get("new_group", FieldType.Group.SOCCER),
+            groups=FieldType.Group.choices,
         )
         return ctx
 
@@ -46,14 +67,22 @@ class FieldTypesView(_TypesAccess, TemplateView):
         try:
             with transaction.atomic():
                 for row in FieldType.objects.filter(tournament=self.tournament):
-                    if f"name_{row.pk}" in post:
+                    if f"name_{row.pk}" in post and row.code not in field_types.BUILT_IN:
                         changed += field_types.rename_type(row, post[f"name_{row.pk}"])
                 if post.get("new_name", "").strip():
-                    field_types.add_type(self.tournament, post["new_name"])
+                    field_types.add_type(
+                        self.tournament,
+                        post["new_name"],
+                        post.get("new_group") or FieldType.Group.SOCCER,
+                    )
                     changed += 1
         except field_types.FieldTypeError as exc:
             return self.render_to_response(
-                self.get_context_data(error=str(exc), new_name=post.get("new_name", "")),
+                self.get_context_data(
+                    error=str(exc),
+                    new_name=post.get("new_name", ""),
+                    new_group=post.get("new_group", FieldType.Group.SOCCER),
+                ),
                 status=400,
             )
         messages.success(request, "Saved the field types." if changed else "Nothing changed.")
@@ -69,13 +98,20 @@ class FieldTypeDeleteView(_TypesAccess, TemplateView):
     def get_object(self):
         return get_object_or_404(FieldType, pk=self.kwargs["pk"], tournament=self.tournament)
 
+    def get(self, request, *args, **kwargs):
+        row = self.get_object()
+        if row.code in field_types.BUILT_IN:  # its POST is refused too (delete_type)
+            messages.error(request, f"{row.name} is built in and cannot be deleted.")
+            return redirect("tournament:field_types", slug=self.tournament.slug)
+        return super().get(request, *args, **kwargs)
+
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         row = self.get_object()
         ctx.update(
             type=row,
             use=field_types.use_of(row),
-            others=[(c, n) for c, n in field_types.choices(self.tournament) if c != row.code],
+            others=field_types.move_targets(row),
             error=kwargs.get("error", ""),
         )
         return ctx
@@ -93,7 +129,7 @@ class FieldTypeDeleteView(_TypesAccess, TemplateView):
             request,
             f"Deleted the field type {row.name}"
             + (
-                f"; moved {moved} to {dict(field_types.choices(self.tournament)).get(move_to, move_to)}."
+                f"; moved {moved} to {dict(field_types.label_map(self.tournament)).get(move_to, move_to)}."
                 if moved
                 else "."
             ),

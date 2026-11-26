@@ -8,6 +8,7 @@ from auditlog.models import LogEntry
 from django.db import IntegrityError, transaction
 
 from core.archive import TournamentArchived
+from core.locations import room
 from core.models import TeamEvent
 from core.team_events import (
     TeamEventError,
@@ -45,7 +46,7 @@ def data(tournament, **extra):
         "kind": "interview",
         "starts_at": at(tournament, 10),
         "ends_at": at(tournament, 10, 15),
-        "place": "Room B",
+        "new_room": "Room B",
         "fields": [],
         "leagues": [],
         "teams": [],
@@ -61,10 +62,12 @@ def make(tournament, *, teams=(), leagues=(), **fields):
         "name": "Interview",
         "starts_at": at(tournament, 10),
         "ends_at": at(tournament, 10, 15),
-        "place": "Room B",
     }
+    where = fields.pop("room", "Room B")
     tables = [fields.pop("field")] if fields.get("field") else []
     fields.pop("field", None)
+    if not tables and where:
+        tables = [room(tournament, where)]
     event = TeamEvent.objects.create(tournament=tournament, **{**defaults, **fields})
     event.fields.set(tables)
     event.teams.set(teams)
@@ -127,13 +130,14 @@ def test_window_and_team_filters_on_intervals(tournament, team, league):
     assert set(team_event_intervals(tournament)) == {team.pk}
 
 
-def test_field_intervals_only_for_events_that_hold_a_table(tournament, team):
+def test_field_intervals_only_for_events_that_hold_a_location(tournament, team):
     table = FieldFactory(tournament=tournament)
-    held = make(tournament, teams=[team], field=table, place="")
+    held = make(tournament, teams=[team], field=table)
     make(
         tournament,
         teams=[team],
-        name="Room only",
+        name="Nowhere yet",
+        room="",
         starts_at=at(tournament, 12),
         ends_at=at(tournament, 13),
     )
@@ -250,7 +254,7 @@ def test_field_overlap_with_a_game_is_a_warning(tournament, league, stage):
     table = FieldFactory(tournament=tournament)
     MatchFactory(stage=stage, field=table, scheduled_start=at(tournament, 10, 5))
     with pytest.raises(TeamEventNeedsConfirmation) as error:
-        save_team_event(tournament, data(tournament, fields=[table], place=""))
+        save_team_event(tournament, data(tournament, fields=[table], new_room=""))
     assert any(w.kind == "field_game" for w in error.value.warnings)
 
 
@@ -286,14 +290,14 @@ def test_archived_tournament_refuses_every_writer(tournament, team):
 
 def test_publish_refuses_a_batch_with_an_event_without_a_place(tournament, team):
     good = make(tournament, teams=[team])
-    nobody = make(tournament, name="Nowhere", place="")
+    nobody = make(tournament, name="Nowhere", room="")
     with pytest.raises(TeamEventError):
         publish_events(tournament, [good, nobody])
     good.refresh_from_db()
     assert good.publish_state == "draft" and good.published_snapshot is None
     publish_events(tournament, [good])
     good.refresh_from_db()
-    assert good.publish_state == "published" and good.published_snapshot["place"] == "Room B"
+    assert good.publish_state == "published" and good.place_label == "Room B"
 
 
 # --- the series generator --------------------------------------------------------------
@@ -456,7 +460,10 @@ def test_a_short_rescue_slot_does_not_warn_after_it_ends(tournament, rescue_worl
     assert save_team_event(tournament, after).pk  # the old fixed 12 minutes would have warned
 
 
-def test_a_rescue_run_without_a_round_keeps_the_default_window(tournament, rescue_world):
+@pytest.mark.parametrize(("minute", "warns"), [(9, True), (11, False)])
+def test_a_rescue_run_without_a_round_or_map_holds_ten_minutes(
+    tournament, rescue_world, minute, warns
+):
     from rescue.tests.factories import RescueRunFactory
 
     RescueRunFactory(
@@ -470,9 +477,12 @@ def test_a_rescue_run_without_a_round_keeps_the_default_window(tournament, rescu
     inside = data(
         tournament,
         teams=[rescue_world["team"]],
-        starts_at=at(tournament, 10, 11),
-        ends_at=at(tournament, 10, 20),
+        starts_at=at(tournament, 10, minute),
+        ends_at=at(tournament, 10, minute + 9),
     )
+    if not warns:
+        save_team_event(tournament, inside)
+        return
     with pytest.raises(TeamEventNeedsConfirmation) as error:
         save_team_event(tournament, inside)
     assert "team_run" in _kinds(error)
@@ -579,7 +589,6 @@ def test_a_mixed_series_gives_every_team_its_own_slot(tournament, mixed_audience
         kind="interview",
         start=at(tournament, 9),
         slot_minutes=10,
-        place="Room A",
     )
     assert len(created) == 3
     assert {tuple(event.teams.all()) for event in created} == {(t,) for t in teams}
@@ -600,7 +609,9 @@ def test_a_referee_running_an_event_is_warned_about_their_own_assignment(
 ):
     from soccer.models import Match
 
-    referee = RefereeFactory(tournament=tournament, first_name="Rita", last_name="Ref")
+    referee = RefereeFactory(
+        tournament=tournament, person__first_name="Rita", person__last_name="Ref"
+    )
     match = MatchFactory(
         stage=stage,
         scheduled_start=at(tournament, 10, 5),
@@ -626,7 +637,7 @@ def test_an_account_running_an_event_counts_as_its_linked_referee(tournament, le
     from soccer.models import Match
 
     user = UserFactory()
-    referee = RefereeFactory(tournament=tournament, user=user)
+    referee = RefereeFactory(tournament=tournament, person__user=user)
     match = MatchFactory(
         stage=stage, scheduled_start=at(tournament, 10, 5), status=Match.Status.SCHEDULED
     )
@@ -689,7 +700,6 @@ def test_staff_clashes_are_checked_in_a_series_and_cancelled_events_are_silent(
             kind="interview",
             start=at(tournament, 9),
             slot_minutes=15,
-            place="Room",
             staff_referees=[referee],
         )
     cancelled = data(tournament, teams=[team], staff_referees=[referee], status="cancelled")
@@ -699,10 +709,12 @@ def test_staff_clashes_are_checked_in_a_series_and_cancelled_events_are_silent(
 def test_an_event_can_hold_several_tables_and_each_is_busy_but_it_warns(tournament, team):
     t6, t7 = FieldFactory(tournament=tournament), FieldFactory(tournament=tournament)
     with pytest.raises(TeamEventNeedsConfirmation) as asked:
-        save_team_event(tournament, data(tournament, fields=[t6, t7], place=""))
+        save_team_event(tournament, data(tournament, fields=[t6, t7], new_room=""))
     assert any("rarely span fields" in w.text for w in asked.value.warnings)
-    saved = save_team_event(tournament, data(tournament, fields=[t6, t7], place=""), confirm=True)
-    assert saved.field_ids == {t6.pk, t7.pk} and not saved.place
+    saved = save_team_event(
+        tournament, data(tournament, fields=[t6, t7], new_room=""), confirm=True
+    )
+    assert saved.field_ids == {t6.pk, t7.pk}
     spans = field_event_spans(tournament)
     assert set(spans) == {t6.pk, t7.pk}
     assert saved.place_label == ", ".join(sorted([t6.name, t7.name]))
@@ -710,7 +722,7 @@ def test_an_event_can_hold_several_tables_and_each_is_busy_but_it_warns(tourname
 
 def test_a_second_event_on_one_of_the_tables_is_warned(tournament, team):
     t6, t7 = FieldFactory(tournament=tournament), FieldFactory(tournament=tournament)
-    make(tournament, name="Challenge", place="", teams=[team], field=t6)
+    make(tournament, name="Challenge", teams=[team], field=t6)
     with pytest.raises(TeamEventNeedsConfirmation) as asked:
-        save_team_event(tournament, data(tournament, fields=[t6, t7], place=""))
+        save_team_event(tournament, data(tournament, fields=[t6, t7], new_room=""))
     assert any(w.kind == "field_event" and t6.name in w.text for w in asked.value.warnings)

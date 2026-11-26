@@ -80,7 +80,7 @@ def test_access(client_for, tournament):
     assert client_for("viewer").get(_url(tournament)).status_code == 404
     assert client_for("host").get(_url(tournament)).status_code == 200
     assert (
-        client_for("scorer")
+        client_for("referee")
         .post(_url(tournament), {"mac_address": "AA:BB:CC:DD:EE:03"})
         .status_code
         == 403

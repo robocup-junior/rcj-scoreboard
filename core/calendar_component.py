@@ -8,15 +8,17 @@ the same rule in ``static/js/calendar_app.js`` (``matchState``): keep the two in
 
 from __future__ import annotations
 
+import zoneinfo
 from dataclasses import dataclass
 from types import SimpleNamespace
 
 from django.template.loader import render_to_string
+from django.utils import timezone
 
-from core.calendar_filters import event_state, match_state, parse
+from core.calendar_filters import HIDE, SHOW, event_state, match_state, parse
 from core.calendar_page import build_calendar_data, list_days
 from core.ids import parse_pk
-from core.widgets import league_group
+from core.widgets import PickGroup, league_group
 
 
 def list_html(context, request=None) -> str:
@@ -65,15 +67,26 @@ def first_day_of_stage(data: dict, stage_id: int) -> str:
 
 
 def app_page_context(
-    tournament, staff, get, return_to, *, stage=None, data=None, compact=False, slice=None
+    tournament,
+    staff,
+    get,
+    return_to,
+    *,
+    stage=None,
+    data=None,
+    list_data=None,
+    compact=False,
+    slice=None,
 ) -> dict:
     """The template context of the calendar component.
 
     ``stage`` (a ``core.models.Stage``) makes it an embed: no chips, other stages' matches
     faded, no state in the URL, and the first day shown is the stage's own. ``compact`` draws the
-    smaller grid without being an embed of a stage (the wizard's Breaks step).
+    smaller grid without being an embed of a stage (the wizard's Breaks step). ``list_data``
+    feeds the list view when the grid shows copies of the items (Show by People or Team).
     """
     data = data if data is not None else build_calendar_data(tournament, staff)
+    list_data = list_data if list_data is not None else data
     if slice is None:
         slice = Slice(toggle=True) if stage is not None else Slice()
     leagues = {lg["id"]: lg for lg in data["leagues"]}
@@ -95,14 +108,17 @@ def app_page_context(
     if stage is not None:
         day = get.get("day") or first_day_of_stage(data, stage.pk)
     else:
-        day = get.get("day") or get.get("date") or "tour"
+        # One day by default: today during the tournament, else its first day.
+        today = timezone.localdate(timezone=zoneinfo.ZoneInfo(tournament.timezone)).isoformat()
+        default = today if today in days else (days[0] if days else "tour")
+        day = get.get("day") or get.get("date") or default
         if get.get("view") == "week":
             day = "tour"
     if day not in days:
         day = "tour"
     view = "list" if get.get("view") == "list" else "calendar"
     level = "blocks" if get.get("detail") == "blocks" else "every"
-    rows = list_days(data)
+    rows = list_days(list_data)
     for day_rows in rows:
         for row in day_rows["rows"]:
             if row["kind"] == "event":
@@ -115,11 +131,24 @@ def app_page_context(
         day_rows["shown"] = sum(1 for r in day_rows["rows"] if r["state"] != "hide")
     from core import reminders
 
+    # The Leagues pick list: the leagues shown, the others greyed or hidden ("hide the others").
+    # A query from the old chips (``hide=d:rescue``) reads the same way: a league's state is the
+    # worse of its discipline's and its own.
+    league_state = {
+        lg["id"]: max(
+            state.chip(f"d:{lg['discipline']}"),
+            state.chip(f"l:{lg['id']}"),
+            key=("show", "grey", "hide").index,
+        )
+        for lg in data["leagues"]
+    }
+    league_filtered = any(s != SHOW for s in league_state.values())
+
     return {
         "data": data,
         # Publishing a cancelled event remains possible even though it cannot be dragged.
-        "can_publish": any(m["edit"] for m in [*data["matches"], *data["unplaced"]])
-        or any(e.get("publishable", False) for e in data["events"]),
+        "can_publish": any(m["edit"] for m in [*list_data["matches"], *list_data["unplaced"]])
+        or any(e.get("publishable", False) for e in list_data["events"]),
         "rows": rows,
         "rem_units": [name for name, _ in reminders.UNITS],
         "filters": state,
@@ -130,14 +159,23 @@ def app_page_context(
         "compact": compact or stage is not None,
         "slice": slice,
         "page_state": {"view": view, "level": level, "day": day, **state.as_dict()},
-        "disciplines": [
-            {**d, "chip": f"d:{d['key']}", "state": state.chip(f"d:{d['key']}")}
+        "by": data.get("by", "location"),
+        "league_groups": [
+            (
+                PickGroup(d["label"]),
+                [
+                    (lg["id"], f"{lg['name']} ({lg['abbrev']})")
+                    for lg in data["leagues"]
+                    if lg["discipline"] == d["key"]
+                ],
+            )
             for d in data["disciplines"]
         ],
-        "league_chips": [
-            {**lg, "chip": f"l:{lg['id']}", "state": state.chip(f"l:{lg['id']}")}
-            for lg in data["leagues"]
-        ],
+        "league_picked": [i for i, s in league_state.items() if s == SHOW]
+        if league_filtered
+        else [],
+        "league_hide_others": any(s == HIDE for s in league_state.values()),
+        "league_attrs": {"data-league": ""},
         "team_groups": [
             (
                 league_group(SimpleNamespace(pk=lg["id"], name=lg["name"], abbrev=lg["abbrev"])),
@@ -153,4 +191,70 @@ def app_page_context(
         "team_attrs": {"data-team": ""},
         "return_to": return_to,
         "total_rows": sum(len(d["rows"]) for d in rows),
+    }
+
+
+# --- the small calendar (``calendar/_mini.html``, ``static/js/mini_calendar.js``) -----------
+
+#: Minutes shown before and after the item, and the most columns (the item's own locations plus
+#: neighbours of the same group). ``static/js/mini_calendar.js`` applies the same rule live.
+MINI_MARGIN = 90
+MINI_COLUMNS = 4
+
+
+def mini_window(tables, day: str, start: int, end: int, held) -> dict:
+    """What the small calendar shows around an item from ``start`` to ``end`` (minutes) on
+    ``day``: MINI_MARGIN before and after (to the quarter hour), the columns of the locations
+    it holds (``held``) plus their nearest neighbours of the same group up to MINI_COLUMNS, or
+    the Calendar items lane (``lane``) when it holds none."""
+    order = [t["id"] for t in tables]
+    group = {t["id"]: t["group"] for t in tables}
+    held = set(held)
+    own = [i for i in order if i in held]
+    cols = list(own)
+    if own:
+        same = [i for i in order if group[i] == group[own[0]]]
+        at = same.index(own[0])
+        near = sorted(
+            (i for i in same if i not in own),
+            key=lambda i: (abs(same.index(i) - at), same.index(i) < at),
+        )
+        cols = sorted(own + near[: max(0, MINI_COLUMNS - len(own))], key=order.index)
+    return {
+        "day": day,
+        "from": max(0, (start - MINI_MARGIN) // 15 * 15),
+        "to": min(1440, -(-(end + MINI_MARGIN) // 15) * 15),
+        "tables": cols,
+        "lane": not own,
+    }
+
+
+def mini_context(tournament, staff, *, day=None, start=None, end=None, held=(), hide="") -> dict:
+    """The context of ``calendar/_mini.html``: the day's cut of the calendar data and the window
+    around the item (``mini_window``). Without a ``day`` (nothing placed yet) it opens on the
+    tournament's first day at its first hours. ``hide``: the key of the item the page draws
+    itself as the movable one (``event:12``, ``match:7``)."""
+    from core.calendar_page import window_only
+
+    full = build_calendar_data(tournament, staff)
+    days = [d["date"] for d in full["days"]]
+    day = day or (days[0] if days else tournament.start_date.isoformat())
+    if start is None or end is None:
+        start, end = full["from"] + MINI_MARGIN, full["from"] + MINI_MARGIN + 60
+    data = window_only(full, day)
+    window = mini_window(data["tables"], day, start, end, held)
+    return {
+        "mini": {
+            "data": data,
+            "state": {
+                "view": "calendar",
+                "level": "every",
+                "day": day,
+                "chips": {},
+                "teams": [],
+                "hideOthers": False,
+                "window": window,
+            },
+            "hide": hide,
+        }
     }

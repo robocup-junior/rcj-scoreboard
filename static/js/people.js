@@ -1,0 +1,182 @@
+// Everyone (table and grid): autosave a row as soon as its league type or roles change.
+// The table's role picker shows general roles, the roles of the row's league type, and
+// anything already ticked (built-in roles carry their sport as their type); the grid shows
+// every role to everyone. Unticking a reviewer role that drops submitted reviews asks first
+// (data-drop-warning). Without JS both post through the "Save" fallback button. The filter
+// bar swaps the table in place (tab_swap.js), so listeners hang on the document and the rows
+// are set up again on `content:swapped`.
+(function () {
+  "use strict";
+
+  var TABLE = "[data-volunteer-table]";
+  var csrf = document.querySelector('meta[name="csrf-token"]');
+
+  function note(message, level) {
+    if (window.rcjToast) window.rcjToast(message, { level: level });
+  }
+
+  // The row's league type ("" when not set: then every role is offered).
+  function rowType(row) {
+    var select = row.querySelector("select[data-row-type]");
+    return select ? select.value : "";
+  }
+
+  function syncRoles(row) {
+    if (!row.closest("[data-volunteer-grid]")) {
+      var type = rowType(row);
+      row.querySelectorAll("[data-role-type]").forEach(function (box) {
+        var roleType = box.dataset.roleType;
+        var usable = !roleType || !type || roleType === type || box.checked;
+        (box.closest("label") || box).hidden = !usable;
+      });
+    }
+    summarise(row);
+  }
+
+  // The picker button shows the ticked roles on one line; CSS truncates the overflow.
+  function summarise(row) {
+    var summary = row.querySelector("[data-role-summary]");
+    if (!summary) return;
+    var names = [];
+    row.querySelectorAll("[data-role-type]:checked").forEach(function (box) {
+      var label = box.closest("label");
+      names.push(label ? label.innerText.trim() : box.value);
+    });
+    summary.textContent = names.length ? names.join(", ") : "—";
+    var toggle = summary.closest("button");
+    if (toggle) toggle.title = names.join(", ");
+  }
+
+  // Staff roles are the tokens that are not a custom role's numeric pk.
+  function isStaff(box) {
+    return !/^\d+$/.test(box.value);
+  }
+
+  // The staff roles the server last confirmed this row shows. A save only changes staff
+  // roles against these, so a page left open never revokes a role granted elsewhere.
+  function shownStaff(row) {
+    return Array.prototype.map.call(row.querySelectorAll("input[data-shown-staff]"), function (input) {
+      return input.value;
+    });
+  }
+
+  function setShownStaff(row, keys) {
+    var pk = row.dataset.volunteerRow;
+    var anchor = row.querySelector('input[type="hidden"][name="row"]');
+    row.querySelectorAll("input[data-shown-staff]").forEach(function (input) { input.remove(); });
+    keys.forEach(function (key) {
+      var input = document.createElement("input");
+      input.type = "hidden";
+      input.name = "shown_" + pk;
+      input.value = key;
+      input.setAttribute("data-shown-staff", "");
+      anchor.after(input);
+    });
+  }
+
+  function readJson(response) {
+    var type = response.headers.get("content-type") || "";
+    if (type.indexOf("application/json") === -1) {
+      throw new Error("Save failed (HTTP " + response.status + "). Reload the page.");
+    }
+    return response.json().then(function (data) {
+      if (!response.ok || !data.ok) {
+        throw new Error((data.message || "Save failed.") + " Reload the page and try again.");
+      }
+      return data;
+    });
+  }
+
+  // One save in flight per row. Changes made meanwhile collapse into one follow-up save of
+  // the row's latest state, so saves reach the server in order and none overwrites a newer one.
+  var inFlight = {};
+  var queued = {};
+
+  function save(row) {
+    var pk = row.dataset.volunteerRow;
+    if (inFlight[pk]) {
+      queued[pk] = true;
+      return;
+    }
+    inFlight[pk] = true;
+
+    var body = new FormData();
+    body.append("row", pk);
+    body.append("row_type_" + pk, rowType(row));
+    var sentStaff = [];
+    row.querySelectorAll("[data-role-type]:checked").forEach(function (box) {
+      body.append("row_roles_" + pk, box.value);
+      if (isStaff(box)) sentStaff.push(box.value);
+    });
+    shownStaff(row).forEach(function (key) { body.append("shown_" + pk, key); });
+
+    row.classList.add("row-saving");
+    fetch(row.closest(TABLE).dataset.volunteerTable, {
+      method: "POST",
+      body: body,
+      credentials: "same-origin",
+      headers: { "X-CSRFToken": csrf ? csrf.content : "", "X-Requested-With": "fetch" },
+    })
+      .then(readJson)
+      .then(function (data) {
+        setShownStaff(row, sentStaff);
+        note(data.message, "success");
+        // The counts belong to the whole tournament, so they move with every save.
+        var stats = document.querySelector("[data-volunteer-stats]");
+        if (stats && data.stats) stats.innerHTML = data.stats;
+      })
+      .catch(function (error) {
+        var network = error instanceof TypeError;
+        note(network ? "Save failed (network error). Reload the page." : error.message, "error");
+      })
+      .finally(function () {
+        delete inFlight[pk];
+        if (queued[pk]) {
+          delete queued[pk];
+          save(row);
+        } else {
+          row.classList.remove("row-saving");
+        }
+      });
+  }
+
+  document.addEventListener("change", function (event) {
+    var target = event.target;
+    var row = target.closest(TABLE + " tr[data-volunteer-row]");
+    if (!row) return;
+    if (target.matches("[data-row-type]")) {
+      syncRoles(row);
+      save(row);
+    } else if (target.matches("[data-role-type]")) {
+      var warning = target.getAttribute("data-drop-warning");
+      if (warning && !target.checked && window.rcjConfirm) {
+        // Taking a reviewer role drops the reviews they submitted: say so before saving.
+        target.checked = true;
+        window.rcjConfirm(
+          warning + ". Remove the role anyway?",
+          function () {
+            target.checked = false;
+            target.removeAttribute("data-drop-warning");
+            summarise(row);
+            save(row);
+          },
+          "Remove the role",
+          { danger: true, anchor: target }
+        );
+        return;
+      }
+      summarise(row);
+      save(row);
+    }
+  });
+
+  function init() {
+    document.querySelectorAll(TABLE + " tr[data-volunteer-row]").forEach(syncRoles);
+    // The manual button is the no-JS fallback; autosave makes it noise.
+    var fallback = document.querySelector("[data-table-save-fallback]");
+    if (fallback) fallback.hidden = true;
+  }
+
+  init();
+  document.addEventListener("content:swapped", init); // the filter bar swapped the table in
+})();

@@ -9,7 +9,7 @@ from auditlog.registry import auditlog
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
-from core.tests.factories import TeamFactory
+from core.tests.factories import PersonFactory, TeamFactory
 from soccer.models import (
     MatchReferee,
     Referee,
@@ -25,7 +25,8 @@ from soccer.tests.factories import (
 
 pytestmark = pytest.mark.django_db
 
-FREE_TEXT = [(RefereeTeamConflictFactory, "reason"), (RefereeFactory, "notes")]
+# A referee's notes are its person's now; the person masks them in the log.
+FREE_TEXT = [(RefereeTeamConflictFactory, "reason"), (PersonFactory, "notes")]
 SECRET = "Sibling of the goalkeeper"
 
 
@@ -120,9 +121,9 @@ def _activity(client, tournament):
 
 def test_activity_page_and_csv_show_redacted_text(host_client, tournament):
     LogEntry.objects.all().delete()
-    referee = RefereeFactory(tournament=tournament, notes=SECRET)
-    referee.notes = "Coached this team last season"
-    referee.save()
+    referee = RefereeFactory(tournament=tournament, person__notes=SECRET)
+    referee.person.notes = "Coached this team last season"
+    referee.person.save()
     conflict = RefereeTeamConflictFactory(referee=referee, reason=SECRET)
     conflict.delete()
 
@@ -140,7 +141,10 @@ def test_activity_page_and_csv_show_redacted_text(host_client, tournament):
 def test_referee_import_entries_redact_conflict_reasons(host_client, tournament, league):
     team = TeamFactory(league=league, name="Robonauts")
     referee = RefereeFactory(
-        tournament=tournament, first_name="Mia", last_name="Schulz", notes=SECRET
+        tournament=tournament,
+        person__first_name="Mia",
+        person__last_name="Schulz",
+        person__notes=SECRET,
     )
     conflict = RefereeTeamConflictFactory(referee=referee, team=team, reason=SECRET)
     before = LogEntry.objects.order_by("-pk").values_list("pk", flat=True).first()

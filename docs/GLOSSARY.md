@@ -22,11 +22,11 @@ How to write a Banned cell:
 | match, run, performance | Match (Soccer), run (Rescue), performance (OnStage). Established terms. A volunteer slot that is a match is called a match. | `game`, `games` | RUL-05, T-10, WD-03 |
 | fixtures | A generated set of matches. | - | RUL-06, T-10 |
 | Documents | What a team hands in, and the area around it (hand-in items). Possibly "team documentation". Renaming the Cabinet is a separate change that tags the Rescue people. | `Materials` | RUL-07, T-03, DO-01 |
-| field | The playing surface. | `pitch`, `playing field` | RUL-08, T-04 |
+| field | The playing surface: a soccer field or a rescue field. Never "table" in the UI. What kind it is: **field type** (Soccer 1v1, Soccer 2v2, Line, Maze, or a type the organizers add); rooms and other locations have no type. | `pitch`, `playing field`, `table type`, `table types` | RUL-08, T-04, field type ruling 2026-11-19 |
 | league (no type term) | There is no word for the type of a league (soccer, rescue, ...); describe it ("What does this league play?"). | `league type`, `type of league`, `sport type` | RUL-09, T-05 |
 | volunteers | People helping who are not team members. | `helpers`, `helper` | RUL-10, T-06 |
 | role | What someone does on site (Maze judge, Registration desk). | `job`, `jobs` | RUL-11, T-07 |
-| permissions | What someone may change in the system (Scorekeeper, Soccer committee bundles). | `access level`, `access levels`, `access rights` | RUL-12, T-07 |
+| permissions | What someone may change in the system (Soccer committee, Rescue judge bundles). | `access level`, `access levels`, `access rights` | RUL-12, T-07 |
 | stage | A phase of a league's competition (group stage, knockout stage). A league plays a series of stages. | - | RUL-13, T-09 |
 | published / not published | The visibility state. No extra word. | `not yet public` | RUL-14, T-11 |
 | message | Something sent to people (future channels beyond e-mail): "Messages", "Send a message", "Outgoing messages", "Message templates". Never "mail" for a message; "e-mail" stays for the address and the channel. "Notifications" may stay as an ordinary word. The two automatic kinds are **reminder** and **schedule change e-mail**; the two settings are labelled "Reminders" and "Schedule change e-mails". | `mail`, `mails`, `sent log`, `Mail list`, `Mail kind` | RUL-15, T-12, WD-04, message ruling 2026-11-07 |
@@ -53,10 +53,13 @@ How to write a Banned cell:
 | Calendar item category | What sort of calendar item it is: match, shift, lunch, ceremony, briefing, interview, and so on. Plural: Calendar item categories. Reminder defaults are set per calendar item category, and can be narrowed down the hierarchy (whole tournament, league, team) wherever that makes sense. An item without its own reminders uses its category's defaults. Replaces "kind" in the UI and in plans (code: `TeamEvent.kind`, `EventCategory`). Was "Event category" (REM-3); renamed by the user on 2026-11-07, with no exception to the "event" ban. | `kind`@templates/activity/** | REM-3, WD-01, T-02, calendar item category ruling 2026-11-07 |
 | Shift | A referee's assignment to a match, seen from the referee's seat. Not a row of its own. | - | CONCEPT-1 |
 | Outgoing messages | One section with every message, past and future together; future ones have a "queued" pill with the reason and the planned time. | `Mail list`, `sent log` | CONCEPT-6, CONCEPT2-2 |
-| Volunteer Accounts | The page (and setup step) where join links, approvals and the people-by-roles grid live. | `Users & roles` | SW3-7, SETUP-2 |
+| People | The area where every person of a tournament and their roles live: Everyone, the sport People tools, Roles, Join links and Volunteer applications (and the setup step). Replaces "Volunteer Accounts" and the old Volunteers page. | `Users & roles`, `Volunteer Accounts` | SW3-7, SETUP-2, people ruling 2026-11-20 |
+| Volunteer application | What a volunteer sends with the volunteer form (names, wishes, days, details); decided on the Volunteer applications page by organizers, the committee of its sport and, if allowed, volunteers holding a role of its sport (who give only roles of that sport they hold). The volunteer form is the page they fill it in on. | - | H-N6, H-N38, people ruling 2026-11-20, user ruling AW 2026-11-21 |
+| Document reviewer | Someone holding a sport's Document reviewer role: they score the team documents assigned to them in that sport's leagues. Wishing the role on the volunteer form, they say how many teams' hand-ins of each document (open for hand-ins, with a rubric) of its leagues they can review, at least 5 in total; organizers see and edit the numbers on the person form. Auto-assign never gives them more of a document than their number, and none of a document with "no amount entered". | - | user ruling AX 2026-11-21 |
 | Hand-in item | One thing a team hands in for a league (poster, TDP, video, form). One list per league, pre-filled with the standard items. | - | MAT-5, CONCEPT-2 |
-| Join link | A link, or the QR code for it, that adds a person straight away with preset roles. | - | CONCEPT-3 |
-| Waiting for approval | The heading, count and label for people who applied themselves and wait for someone to approve them into roles. ("Wait list" elsewhere in the text is not renamed yet.) | - | SW3-8, WORD-1 |
+| Join link | A link, or the QR code for it, that a person opens to join with preset roles. With auto-approve on it adds them at once; otherwise their application waits for approval. Not used when people come from the slot manager: no link works there. | - | CONCEPT-3 |
+| Slot manager | The separate RoboCupJunior app (`rcj-slot-manager`) where teams and volunteers register for a season. A tournament whose people come from it (setting "People come from") takes volunteer applications there, not on Volunteer applications. | - | user request 2026-11-21 |
+| Waiting for approval | The tab, count and label on Volunteer applications for people who applied themselves and wait for someone to approve them into roles. ("Wait list" elsewhere in the text is not renamed yet.) | - | SW3-8, WORD-1 |
 | Checklist / checklist version | An inspection checklist. Each recorded inspection points to the frozen version it was checked against. | - | INS-3 |
 | Inspection point | A moment at which a league's robots are inspected (check-in, every tournament day, before each match or run) and the checklist used then. A league with no point is not inspected. | - | INS-3 |
 | Occasion | The match (Soccer) or run (Rescue) an inspection is done right before. | - | INS-3 |
@@ -64,8 +67,15 @@ How to write a Banned cell:
 | Public | A tick on a calendar item: also shown on the public calendar and the tournament home page. Independent of the publish state. Matches are always public. | - | VIS-2 |
 | Scheduling (Normal, Try to avoid, Avoid) | One three-state value on every calendar item: the scheduler places matches over "Try to avoid" only with a warning and never over "Avoid"; dropping by hand asks "anyway". | - | AUD-3, E |
 | Message type | What sort of message a row in Outgoing messages is (document link, reminder, schedule change e-mail, composed ...); several per message, as tags. | `Mail kind` | C2 1.7, MISC-2 |
+| location group | The headings that group the calendar's columns: Soccer fields, Rescue fields, Rooms, Other locations. | - | calendar ruling 2026-11-18 |
+| people needed | What a calendar item category says it needs: a role and how many. A missing seat shows as an amber `?` on the card and in the People view. | - | calendar ruling 2026-11-18 |
+| Show by | What the calendar's columns are: Location, People or Team. | - | calendar ruling 2026-11-18 |
+| Unplace | Take the selected matches and runs off the calendar; they wait under Matches without a time. | - | calendar ruling 2026-11-18 |
+| Unselect all | Clear the calendar's selection. | - | calendar ruling 2026-11-18 |
+| field type | What kind a field is: Soccer 1v1, Soccer 2v2, Line, Maze, or a type the organizers add; set per sport. Rooms and other locations have none. | - | calendar round 2, 2026-11-19 |
+| Fields & rooms | The page (and its sidebar entry, per sport) where fields, rooms and other locations are added, renamed and deleted, with their field types, hours and venue-wide calendar items. | - | calendar round 2, 2026-11-19 |
+| small calendar | The window on a match's, run's or calendar item's page that shows where it sits among its neighbours; dragging in it changes its time. | - | calendar round 2, 2026-11-19 |
 
 ## Naming conflicts still open
 - "Cabinet" and "Shared files": the same thing has an organizer-facing and a team-facing name (MAT-6); the rename to Documents is a separate change.
-- "Volunteer application" and "volunteer form": two labels for one checkbox (H-N6, H-N38).
 - "Withdraw" and "withdrawn": RUL-29, open.

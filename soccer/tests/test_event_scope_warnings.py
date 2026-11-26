@@ -71,7 +71,6 @@ def data(tournament, **extra):
         "kind": "briefing",
         "starts_at": at(tournament, 10),
         "ends_at": at(tournament, 10, 15),
-        "place": "Hall",
         "fields": [],
         "disciplines": [],
         "leagues": [],
@@ -173,7 +172,6 @@ def test_auto_place_avoids_a_scoped_event_and_ignores_an_info_only_one(tournamen
         kind="briefing",
         starts_at=at(tournament, 9),
         ends_at=at(tournament, 9, 50),
-        place="Hall",
     )
     league_event.leagues.set([league])
     autoplace_stage(stage, n_referees_per_match=0)

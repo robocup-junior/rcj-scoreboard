@@ -75,14 +75,8 @@ STEPS: tuple[Step, ...] = (
         "tables",
         "Fields",
         "The playing places.",
-        pages=(
-            "field_list_all",
-            "field_names_all",
-            "field_create_all",
-            "field_edit_all",
-            "field_delete_all",
-        ),
-        side="Fields",
+        pages=("locations",),
+        side="Fields & rooms",
     ),
     Step(
         "teams",
@@ -93,10 +87,10 @@ STEPS: tuple[Step, ...] = (
     ),
     Step(
         "people",
-        "Volunteer Accounts",
+        "People",
         "How people join, who approves them, and what each role may do. Adding people now is optional.",
-        pages=("staff_roles", "join_settings"),
-        side="Volunteer Accounts",
+        pages=("join_links", "applications", "join_link_settings"),
+        side="People",
     ),
     Step(
         "breaks",

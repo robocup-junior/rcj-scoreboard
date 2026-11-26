@@ -8,13 +8,14 @@ from core import audience as aud
 from core.models import TeamEvent
 from core.tests.factories import (
     LeagueFactory,
-    StaffGrantFactory,
+    PersonFactory,
+    RoleAssignmentFactory,
+    RoleFactory,
     TeamFactory,
-    VolunteerAssignmentFactory,
-    VolunteerFactory,
-    VolunteerRoleFactory,
+    UserFactory,
 )
 from soccer.tests.factories import RefereeFactory, RefereeLeagueEligibilityFactory
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -42,15 +43,11 @@ def world(tournament):
     RefereeLeagueEligibilityFactory(referee=anna, league=sl)
     jonas = RefereeFactory(tournament=tournament)
     RefereeLeagueEligibilityFactory(referee=jonas, league=sl)
-    lena = VolunteerFactory(tournament=tournament)
-    VolunteerAssignmentFactory(
-        volunteer=lena, role=VolunteerRoleFactory(tournament=tournament, league=se)
-    )
-    general = VolunteerFactory(tournament=tournament)
-    VolunteerAssignmentFactory(
-        volunteer=general, role=VolunteerRoleFactory(tournament=tournament, league=None)
-    )
-    grant = StaffGrantFactory(tournament=tournament, role="soccer.committee")
+    lena = PersonFactory(tournament=tournament)
+    RoleAssignmentFactory(person=lena, role=RoleFactory(tournament=tournament, league=se))
+    general = PersonFactory(tournament=tournament)
+    RoleAssignmentFactory(person=general, role=RoleFactory(tournament=tournament, league=None))
+    grant = give_permission(UserFactory(), tournament, "soccer.committee").person
     return {
         "se": se,
         "sl": sl,
@@ -132,6 +129,23 @@ def test_general_volunteers_and_named_people(tournament, world):
     assert r.volunteers == {world["general"].pk} and r.users == {world["grant"].user_id}
 
 
+@pytest.mark.parametrize("status", ["applied", "declined"])
+def test_a_person_not_approved_is_no_recipient_even_with_a_role(tournament, world, status):
+    waiting = PersonFactory(tournament=tournament, status=status)
+    RoleAssignmentFactory(
+        person=waiting, role=RoleFactory(tournament=tournament, league=world["se"])
+    )
+    RoleAssignmentFactory(person=waiting, role=RoleFactory(tournament=tournament, league=None))
+    for audience in (
+        {**aud.empty(), "everyone": True},
+        {**aud.empty(), "disciplines": ["soccer"]},
+        {**aud.empty(), "sections": [{"kind": "volunteers", "discipline": None, "all": True}]},
+    ):
+        assert waiting.pk not in aud.resolve(tournament, audience).volunteers
+    tree = aud.tree(tournament)
+    assert tree[-1]["id"] == "volunteers:general" and tree[-1]["count"] == 1
+
+
 def test_rows_of_other_tournaments_are_never_reached(tournament, world):
     from core.tests.factories import TournamentFactory
 
@@ -143,7 +157,7 @@ def test_rows_of_other_tournaments_are_never_reached(tournament, world):
 
 def test_the_live_list_and_the_tree_carry_counts(tournament, world):
     r = aud.resolve(tournament, {**aud.empty(), "disciplines": ["soccer"]})
-    assert r.lines[0].startswith("3 teams (1 members, 2 mentors)") and "2 referees" in r.lines[1]
+    assert r.lines[0].startswith("3 teams (1 member, 2 mentors)") and "2 referees" in r.lines[1]
     tree = aud.tree(tournament)
     assert (
         tree[0]["id"] == "everyone"
@@ -197,7 +211,7 @@ def test_an_events_audience_mirrors_its_scope_when_saved(tournament, world):
             "kind": "briefing",
             "starts_at": start,
             "ends_at": start + datetime.timedelta(minutes=30),
-            "place": "Hall",
+            "new_room": "Hall",
             "leagues": [world["se"]],
             "staff_referees": [world["anna"]],
             "teams": [],

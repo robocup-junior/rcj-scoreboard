@@ -1,5 +1,5 @@
-/* The tournament calendar: days by tables, an Events lane, chip filters, drag and drop,
- * group blocks, selection and a list view. Vanilla JS, no libraries.
+/* The tournament calendar: days by tables, an Events lane, league and team filters (pick lists),
+ * drag and drop, group blocks, selection and a list view. Vanilla JS, no libraries.
  *
  * The page gives it one JSON dataset (#cal-data, see core/calendar_page.py) and the first state
  * (#cal-state). Every write is a POST to a server endpoint (core/views/calendar_api.py), which
@@ -18,16 +18,33 @@
   const $ = (s, r = root) => r.querySelector(s);
   const $$ = (s, r = root) => [...r.querySelectorAll(s)];
   const STAGE = root.dataset.stage ? +root.dataset.stage : null; // an embed on a stage page
+  // The Fields & rooms page: location columns and venue-wide items only, a Show filter by group,
+  // clickable column headers (the page's panel listens to "rcj-calendar-column"), and Hours painted
+  // straight on the open column.
+  const VENUE = !!root.dataset.venue;
+  // A sport's sidebar entry (?sport=): its fields plus the shared rooms and other locations.
+  const SHOW_GROUPS = { soccer: ['soccer', 'room', 'other'], rescue: ['rescue', 'room', 'other'], rooms: ['room', 'other'] };
+  // The small calendar (calendar/_mini.html, mini_calendar.js): one day, a window of hours and a
+  // few columns ({day, from, to, tables, lane}, set by setWindow), the same cards, nothing to
+  // select or drag but the page's own item (the proposed layer). HIDE: that item's real card.
+  const WINDOW = !!root.dataset.window;
+  const HIDE = root.dataset.hideItem || '';
   const PXM_BASE = root.dataset.compact ? 1.1 : 1.5; // pixels per minute
   let PXM = PXM_BASE; // Hours mode can zoom in 3 times
   const CSRF = root.dataset.csrf;
   let D = JSON.parse(document.getElementById('cal-data').textContent);
   const INIT = JSON.parse(document.getElementById('cal-state').textContent);
+  let WIN = WINDOW ? INIT.window : null;
 
   const S = {
     view: INIT.view, level: INIT.level, day: INIT.day,
     chips: Object.assign({}, INIT.chips), teams: new Set(INIT.teams), hideOthers: !!INIT.hideOthers,
     sel: new Set(), area: false, paint: false, hoursMode: 'available', everyDay: false, zoom: false, drag: null,
+    show: SHOW_GROUPS[INIT.show] ? INIT.show : '', col: null,
+    // The Show pick list (?show=): "soccer:<league>" / "rescue:<league>" (the fields serving it),
+    // "rooms", "other". Empty: every location. newCols: the add page's new columns ({group, tables}).
+    picks: new Set(INIT.showPicks || []), // checked by the server (core.views.locations.show_list)
+    newCols: null,
   };
   const ORDER = { show: 0, grey: 1, hide: 2 };
   const bulk = [];
@@ -53,12 +70,20 @@
   let LG, TEAM, TBL, MATCH, EVENT;
   const byId = (rows) => Object.fromEntries(rows.map((r) => [r.id, r]));
   function index() {
-    LG = byId(D.leagues); TEAM = byId(D.teams); TBL = byId(D.tables); EVENT = byId(D.events);
+    // Show by People/Team draws copies of the items; selecting, the list, publishing, tokens and
+    // the filters work on the real ones (D.base).
+    LG = byId(D.leagues); TEAM = byId(D.teams); TBL = byId(D.tables.concat(S.newCols ? S.newCols.tables : [])); EVENT = byId(D.events.concat(realEvents()));
     MATCH = {};
-    for (const m of D.matches.concat(D.unplaced)) MATCH[m.kind + ':' + m.id] = m;
+    for (const m of realMatches()) MATCH[m.kind + ':' + m.id] = m;
+    if (WIN) { D.from = WIN.from; D.to = WIN.to; } // the small calendar draws its window only
   }
+  function realMatches() { return D.base ? D.base.matches : D.matches.concat(D.unplaced || []); }
+  function realEvents() { return D.base ? D.base.events : D.events; }
   index();
   const mkey = (m) => m.kind + ':' + m.id;
+  // The date ``n`` days after the date ``iso`` ("YYYY-MM-DD").
+  const plusDays = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const realKey = (m) => m.copyOf || mkey(m); // a copy (People/Team view) stands for its real item
   const hue = (m) => (LG[m.league] ? LG[m.league].hue : 0);
 
   /* ---- filters: shown / greyed / hidden ---- */
@@ -70,15 +95,17 @@
     if (S.teams.size && !teamIds.some((t) => S.teams.has(t))) s.push(S.hideOthers ? 'hide' : 'grey');
     return worst(s);
   }
-  /* In an embed on a stage page, what is not that stage's own is faded (state 'grey'). */
-  const matchState = (m) => (STAGE != null && m.stage !== STAGE ? 'grey'
+  /* In an embed on a stage page, what is not that stage's own is faded (state 'grey'). A copy of
+     a calendar item in a person's or team's column (kind 'item') follows the item's scope. */
+  const matchState = (m) => (HIDE && HIDE === mkey(m) ? 'hide' : m.scope ? eventState(m) : !LG[m.league] ? 'show'
+    : STAGE != null && m.stage !== STAGE ? 'grey'
     : stateOf(LG[m.league].discipline, m.league, [m.homeTeam, m.awayTeam].filter(Boolean)));
   function covered(scope) {
     return D.teams.filter((t) => scope.teams.includes(t.id) || scope.leagues.includes(t.league) ||
       scope.disciplines.includes(LG[t.league].discipline));
   }
   function eventState(e) {
-    if (root.dataset.hideEvent && String(e.id) === root.dataset.hideEvent) return 'hide'; // the edit screen draws it as the proposed item
+    if (HIDE && HIDE === 'event:' + e.id) return 'hide'; // the page draws it as the proposed item
     const sc = e.scope;
     if (sc.kind === 'competition') return 'show';
     const teams = covered(sc);
@@ -98,24 +125,27 @@
   const snap = (t, g) => g.anchor + Math.round((t - g.anchor) / g.step) * g.step;
 
   /* ---- state in the URL ---- */
+  /* The query keys the server reads for Show by (core/views/calendar.py show_by). */
+  const BY_KEYS = { people: ['by', 'mode', 'league', 'experience', 'q', 'referee'], team: ['by'] };
   function syncUrl() {
-    if (STAGE != null) return; // an embed keeps its state to itself; the page owns the URL
+    if (STAGE != null || WINDOW) return; // an embed keeps its state to itself; the page owns the URL
     const p = new URLSearchParams();
-    if (D.personMode) {
-      const current = new URLSearchParams(location.search);
-      for (const key of ['mode', 'league', 'experience', 'q', 'referee']) {
-        for (const value of current.getAll(key)) p.append(key, value);
-      }
+    const current = new URLSearchParams(location.search);
+    for (const key of BY_KEYS[D.by] || []) {
+      for (const value of current.getAll(key)) p.append(key, value);
     }
     p.set('view', S.view);
     if (S.level === 'blocks') p.set('detail', 'blocks');
-    if (S.day !== 'tour') p.set('day', S.day);
+    p.set('day', S.day); // always: without it the page opens on one day
     const hide = Object.keys(S.chips).filter((k) => S.chips[k] === 'hide');
     const grey = Object.keys(S.chips).filter((k) => S.chips[k] === 'grey');
     if (hide.length) p.set('hide', hide.join(','));
     if (grey.length) p.set('grey', grey.join(','));
     [...S.teams].forEach((t) => p.append('team', t));
     if (S.hideOthers) p.set('others', 'hide');
+    if (VENUE && S.show) p.set('sport', S.show);
+    if (VENUE && S.picks.size) p.set('show', [...S.picks].join(','));
+    if (VENUE && S.col != null) p.set('location', S.col);
     try { history.replaceState(null, '', location.pathname + '?' + p.toString()); } catch (e) { /* ignore */ }
   }
 
@@ -123,6 +153,7 @@
   let toastTimer;
   function toast(msg, type, undo) { // `undo`: a function; the toast then offers "Undo" and stays longer
     const t = $('[data-toast]');
+    (root.querySelector('dialog[open]') || root).append(t); // inside an open modal, or it sits under the backdrop
     t.textContent = msg; t.className = 'cal2-toast ' + (type || 'ok'); t.hidden = false;
     if (undo) {
       const b = h('button', { type: 'button', class: 'btn btn-sm cal2-undo' }, 'Undo');
@@ -151,8 +182,8 @@
   async function post(url, body) {
     // Tokens come from the displayed dataset, including bulk field moves and Publish.
     const tokens = {};
-    D.matches.concat(D.unplaced || []).forEach((m) => { tokens['match:' + m.id] = m.token; });
-    D.events.forEach((e) => { tokens['event:' + e.id] = e.token; });
+    realMatches().forEach((m) => { tokens[m.kind + ':' + m.id] = m.token; });
+    realEvents().forEach((e) => { tokens['event:' + e.id] = e.token; });
     body = Object.assign({}, body, { tokens: body.tokens || tokens });
     const r = await fetch(url, {
       method: 'POST', credentials: 'same-origin',
@@ -200,27 +231,55 @@
     }
     return false;
   }
-  async function reload() {
+  /* The page's data again, from the data endpoint with the page's query (Show by, its filters)
+     or with ``query`` (an in-place change of Show by: the URL follows only once it arrived, with
+     ``push`` a new history entry). Answers true when the data came, false when it did not, and
+     null for an answer overtaken by a newer request (ignored). */
+  let reloads = 0;
+  async function reload(query = null, push = false) {
+    const mine = ++reloads;
+    // The small calendar asks for its days' cut (core.calendar_page.window_only).
+    const q = query || (WINDOW ? new URLSearchParams({ window: winDays().join(',') }) : new URLSearchParams(location.search));
+    let ok = false, fresh = null;
     try {
       const url = new URL(D.urls.data, location.href);
-      url.searchParams.set('next', location.pathname + location.search);
+      q.forEach((v, k) => url.searchParams.append(k, v));
+      url.searchParams.set('next', location.pathname + '?' + q.toString());
       const r = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
-      if (r.ok) {
-        D = await r.json();
-        if (typeof D.list_html === 'string') $('[data-list-host]').innerHTML = D.list_html;
-      }
+      // A sign-in redirect answers HTML: that is a failure too.
+      if (r.ok && (r.headers.get('Content-Type') || '').includes('json')) { fresh = await r.json(); ok = true; }
     } catch (e) { /* keep what we have */ }
+    if (mine !== reloads) return null;
+    if (ok) {
+      D = fresh;
+      if (query && !WINDOW) {
+        try { history[push ? 'pushState' : 'replaceState'](null, '', location.pathname + '?' + query.toString()); } catch (e) { /* ignore */ }
+      }
+      const list = $('[data-list-host]');
+      if (list && typeof D.list_html === 'string') list.innerHTML = D.list_html;
+      const bar = $('[data-by-bar]');
+      if (bar && typeof D.by_html === 'string') {
+        bar.innerHTML = D.by_html;
+        if (window.RCJPickList) window.RCJPickList.init(bar);
+      }
+    }
+    if (SHIFT) endShiftPreview(); // its items may have changed: preview it again
     index();
     for (const k of [...S.sel]) if (!MATCH[k] && !(k.startsWith('event:') && EVENT[k.slice(6)])) S.sel.delete(k);
     renderAll();
     root.dispatchEvent(new CustomEvent('rcj-calendar-reload', { detail: { data: D } }));
+    return ok;
   }
 
   /* ---- geometry ---- */
-  const syncDayTabs = () => $$('[data-day-btn]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.dayBtn === S.day ? 'true' : 'false'));
-  const shownDays = () => (S.day === 'tour' ? D.days : D.days.filter((d) => d.date === S.day));
+  const syncDaySelect = () => { const s = $('[data-day-select]'); if (s) s.value = S.day; };
+  const winDays = () => (WIN && WIN.days ? WIN.days : [S.day]); // the small calendar: its days side by side
+  const shownDays = () => (S.day === 'tour' ? D.days
+    : WINDOW ? winDays().map((day) => D.days.find((d) => d.date === day) || { date: day, full: day }) // an item outside the tournament's days
+      : D.days.filter((d) => d.date === S.day));
   const Y = (min) => (min - D.from) * PXM;
-  let LW = 112; // the Events lane's width; 0 when a slice leaves the lane out
+  const LANE = 112; // the Calendar items lane's width when it is shown
+  let LW = 0; // the lane's width in this render: 0 unless an item on the shown days has no column to sit in
   /* ---- the slice (SLICE-7 a): an embed may show only some tables, no Events lane, Hours mode from the start;
      the "Full calendar" toggle (state in localStorage) shows everything and every toolbar ---- */
   const SLICE = {
@@ -232,32 +291,67 @@
   const sliceKey = 'rcj-calendar-full';
   S.full = false;
   try { S.full = !SLICE.toggle || localStorage.getItem(sliceKey) === '1'; } catch (e) { S.full = !SLICE.toggle; }
-  const sliced = () => SLICE.toggle && !S.full;
-  const sliceTables = () => (sliced() && SLICE.tables ? D.tables.filter((t) => SLICE.tables.includes(t.id)) : D.tables);
+  const sliced = () => WINDOW || (SLICE.toggle && !S.full);
+  const sliceTables = () => {
+    if (WINDOW) return D.tables.filter((t) => WIN.tables.includes(t.id));
+    const all = sliced() && SLICE.tables ? D.tables.filter((t) => SLICE.tables.includes(t.id)) : D.tables;
+    if (S.newCols) return all.filter((t) => t.group === S.newCols.group).concat(S.newCols.tables);
+    return VENUE ? all.filter((t) => (!S.show || SHOW_GROUPS[S.show].includes(t.group)) && showPicked(t)) : all;
+  };
+  /* The Show pick list: a room or other location by its own entry, a field by a picked league it
+     serves (a field listing no league serves every league of its group). */
+  const showPicked = (t) => {
+    if (!S.picks.size) return true;
+    if (t.group === 'room') return S.picks.has('rooms');
+    if (t.group === 'other') return S.picks.has('other');
+    const ids = [...S.picks].filter((v) => v.startsWith(t.group + ':')).map((v) => +v.split(':')[1]);
+    return ids.length > 0 && (!t.leagues.length || t.leagues.some((l) => ids.includes(l)));
+  };
   function applySlice() {
-    LW = sliced() && !SLICE.lane ? 0 : 112;
     root.classList.toggle('sliced', sliced());
     const b = $('[data-slice-btn]');
     if (b) { b.setAttribute('aria-pressed', S.full ? 'true' : 'false'); b.textContent = S.full ? 'Back to the slice' : 'Full calendar'; }
   }
+  /* A calendar item sits in the column of a location it holds, or is a band across the columns
+     of its scope; one with neither among the shown columns waits in the Calendar items lane. The
+     small calendar's lane holds only the items that hold no location (it has no columns then). */
+  function inLane(e, ids) {
+    if (WINDOW) return !cardsIn(e).length;
+    if (cardsIn(e).some((t) => ids.has(t))) return false;
+    return !(hasBand(e) && !e.cancelled && (e.tables || []).some((t) => ids.has(t)));
+  }
+  const EMPTY_W = 56; // a column with nothing on the shown days: narrow, so the busy ones get the room
   function columns(days, hostW) {
-    const hidden = {}, visible = {};
-    if (S.level === 'every') {
-      for (const m of D.matches) {
-        if (m.table == null || !days.some((d) => d.date === m.day)) continue;
-        (matchState(m) === 'hide' ? hidden : visible)[m.table] = true;
-      }
+    const hidden = {}, visible = {}, busy = {};
+    const dates = new Set(days.map((d) => d.date));
+    for (const m of D.matches) {
+      if (m.table == null || !dates.has(m.day)) continue;
+      const st = matchState(m);
+      if (st !== 'hide') busy[m.table] = true;
+      if (S.level === 'every') (st === 'hide' ? hidden : visible)[m.table] = true;
     }
+    const evs = D.events.filter((e) => e.segments.some((s) => dates.has(s.day)) && eventState(e) !== 'hide');
+    for (const e of evs) for (const t of (e.held || [])) busy[t] = true;
     const shown = sliceTables();
-    const n = shown.length || 1;
-    const cw = days.length === 1
-      ? clamp(Math.floor((hostW - 50 - LW) / n), 70, 130)
-      : clamp(Math.floor((hostW - 50 - days.length * LW) / (days.length * n)), 38, 100);
-    let x = LW;
+    const coll = (t) => !!hidden[t.id] && !visible[t.id];
+    const ids = new Set(shown.filter((t) => !coll(t)).map((t) => t.id));
+    if (WINDOW) LW = WIN.lane ? (shown.length ? LANE : Math.max(LANE, Math.floor((hostW - 60) / days.length))) : 0;
+    else {
+      const laneOk = !(sliced() && !SLICE.lane);
+      LW = laneOk && (evs.some((e) => inLane(e, ids)) || PROP.items.some((p) => !(p.tables || []).length) || !shown.length) ? LANE : 0;
+    }
+    // On the Fields & rooms page every column is wide enough for its name: none is "empty".
+    const empty = (t) => !VENUE && !busy[t.id] && !S.paint && !PROP.items.some((p) => (p.tables || []).includes(t.id));
+    const live = shown.filter((t) => !coll(t)), nEmpty = live.filter(empty).length, nFull = live.length - nEmpty;
+    const one = days.length === 1, ew = one ? EMPTY_W : 28;
+    const avail = (hostW - 50) / days.length - LW - (shown.length - live.length) * 12 - nEmpty * ew;
+    // The small calendar's and Fields & rooms' few columns fill their box (sideways scrolling only below the minimum).
+    const cw = nFull ? clamp(Math.floor(avail / nFull), WINDOW ? 60 : one ? 80 : 38, WINDOW || VENUE ? Infinity : one ? 220 : 120) : 0;
+    let x = LW, prev = null;
     return shown.map((t) => {
-      const col = !!hidden[t.id] && !visible[t.id];
-      const w = col ? 12 : cw, g = { id: t.id, x, w, col };
-      x += w; return g;
+      const col = coll(t), w = col ? 12 : empty(t) ? Math.min(ew, cw || ew) : cw;
+      const g = { id: t.id, x, w, col, empty: !col && empty(t), gs: prev !== null && t.group !== prev };
+      prev = t.group; x += w; return g;
     });
   }
   function laneLayout(list) {
@@ -317,7 +411,9 @@
   }
   /* An event is drawn as a band across the tables of the leagues in its scope (P-C4): a team's
      event more lightly, an info-only one not at all, and one that holds a table has its own block. */
-  const hasBand = (e) => !e.info && !(e.held || []).length && (e.tables || []).length > 0;
+  /* A venue-wide item (lunch, blocked, soft, info) stays a band even when it names a location. */
+  const cardsIn = (e) => (e.venue ? [] : (e.held || []));
+  const hasBand = (e) => !e.info && !cardsIn(e).length && (e.tables || []).length > 0;
   function bandRuns(e, cols) { // runs of neighbouring columns the event covers
     const runs = []; let cur = null;
     for (const c of cols) {
@@ -325,6 +421,39 @@
       else cur = null;
     }
     return runs;
+  }
+  /* ---- a card: line 1 the time and the code or name, line 2 the teams, line 3 the people
+     (a seat nobody fills is an amber '?'). A short card shows the time and the teams, then the
+     people; a tiny one only its first line; a narrow one (Whole tournament) starts with the time only. ---- */
+  const missingSeats = (it) => (it.people || []).reduce((n, p) => n + p.missing, 0);
+  function teamsText(it) {
+    if (!it.scope) return it.home + (it.away ? ' - ' + it.away : '');
+    const sc = it.scope;
+    if (sc.teams.length) return sc.teams.map((t) => (TEAM[t] || { name: 'a team' }).name).join(', ');
+    return sc.kind === 'competition' ? '' : scopeText(sc);
+  }
+  function peopleLine(list) {
+    const out = [];
+    for (const p of list || []) {
+      if (!p.names.length && !p.missing) continue;
+      if (out.length) out.push(' · ');
+      const label = p.label;
+      if (label) out.push(label + ': ');
+      p.names.forEach((n, i) => { out.push((i ? ', ' : '') + n); });
+      for (let i = 0; i < p.missing; i++) out.push(p.names.length || i ? ', ' : '', h('b', { class: 'cal2-q', title: p.label + ': nobody yet' }, '?'));
+    }
+    return out.length ? out : null;
+  }
+  const peopleTitle = (list) => (list || []).filter((p) => p.names.length || p.missing)
+    .map((p) => ' · ' + p.label + ': ' + p.names.concat(Array(p.missing).fill('? (nobody yet)')).join(', ')).join('');
+  function cardBody(it, start, title, px, w = 99) {
+    const tm = hhmm(start), teams = teamsText(it), ppl = peopleLine(it.people);
+    const line = (cls, ...kids) => h('div', { class: cls }, ...kids);
+    const first = w < 50 ? [line('c1 solo', h('b', {}, tm))] : null;
+    if (px < 17) return first || [line('c1', h('b', {}, tm), ' ', teams || title)];
+    if (first) return first.concat(line('c2', teams || title), ppl ? line('c3', ...ppl) : null);
+    if (px < 38) return [line('c1', h('b', {}, tm), ' ', teams || title), ppl ? line('c3', ...ppl) : teams ? line('c2', title) : null];
+    return [line('c1 solo', h('b', {}, tm + ' ' + title)), teams ? line('c2', teams) : null, ppl ? line('c3', ...ppl) : null];
   }
 
   /* ---- rendering the grid ---- */
@@ -335,11 +464,13 @@
      {id, name, day, start, end, tables: [ids], level: 'ok'|'amber'|'red', reasons: []}. ---- */
   const PROP = { items: [] };
   const propChanged = () => window.dispatchEvent(new CustomEvent('rcj-proposed-change', { detail: { items: PROP.items.map((i) => Object.assign({}, i)) } }));
-  function drawProposed(body, day, cols) {
+  function drawProposed(body, day, cols, side) {
     const colOf = (id) => cols.find((c) => c.id === id);
     for (const p of PROP.items.filter((i) => i.day === day.date)) {
       const cs = (p.tables || []).map(colOf).filter((c) => c && !c.col);
-      const spots = cs.length ? cs.map((c) => ({ x: c.x, w: c.w, c })) : [{ x: 2, w: Math.max(LW - 4, 60), c: null }];
+      // In a column it shares the width with the cards it overlaps (side by side, never on top).
+      const slot = (c) => side.get('prop:' + p.id + ':' + c.id) || { i: 0, n: 1 };
+      const spots = cs.length ? cs.map((c) => ({ x: c.x + slot(c).i * c.w / slot(c).n, w: c.w / slot(c).n, c })) : [{ x: 2, w: Math.max(LW - 4, 60), c: null }];
       for (const sp of spots) {
         const rs = h('i', { class: 'cal2-prop-rs', title: 'Drag to change the length' });
         const el = h('div', { class: 'cal2-prop ' + (p.level || 'ok'), role: 'group', 'data-prop': p.id, tabindex: '0',
@@ -354,15 +485,20 @@
   function startPropDrag(e, p, body, cols, mode) {
     if (e.button !== 0) return;
     e.preventDefault(); e.stopPropagation();
-    const r = body.getBoundingClientRect(), y0 = e.clientY, s0 = p.start, e0 = p.end, dur = p.end - p.start;
+    const r = body.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY, s0 = p.start, e0 = p.end, dur = p.end - p.start;
     let moved = false;
     const mm = (x) => {
       const dm = Math.round((x.clientY - y0) / PXM / 5) * 5;
-      if (Math.abs(x.clientY - y0) > 2) moved = true;
+      if (Math.abs(x.clientY - y0) > 2 || Math.abs(x.clientX - x0) > 2) moved = true; // down or sideways (another column or day)
       if (mode === 'resize') p.end = Math.max(p.start + 5, Math.min(D.to, e0 + dm));
       else {
         p.start = Math.max(D.from, Math.min(D.to - dur, s0 + dm)); p.end = p.start + dur;
-        const col = cols.find((c) => !c.col && x.clientX - r.left >= c.x && x.clientX - r.left < c.x + c.w);
+        // Several days side by side: the day under the pointer is the item's day.
+        const under = G.days.length > 1 && [...host().querySelectorAll('.cal2-dbody[data-day]')]
+          .find((b) => { const q = b.getBoundingClientRect(); return x.clientX >= q.left && x.clientX < q.right; });
+        if (under) p.day = under.dataset.day;
+        const left = under ? under.getBoundingClientRect().left : r.left;
+        const col = cols.find((c) => !c.col && x.clientX - left >= c.x && x.clientX - left < c.x + c.w);
         if (col && (p.tables || []).length === 1) p.tables = [col.id];
       }
       renderGrid();
@@ -386,22 +522,49 @@
     const gb = h('div', { class: 'cal2-gbody', style: 'height:' + height + 'px' });
     for (let m = Math.ceil(D.from / 60) * 60; m <= D.to; m += 60) gb.append(h('div', { class: 'cal2-tick' + (m === D.from ? ' first' : ''), style: 'top:' + Y(m) + 'px' }, hhmm(m)));
     gut.append(gb); cal.append(gut);
+    G.gutter = gb; // band labels with no empty column go here
     for (const day of days) cal.append(renderDay(day, cols, total, height, league));
     el.append(cal);
     el.scrollLeft = sl; el.scrollTop = st;
+    if (SHIFT) drawShiftGhosts();
+  }
+  /* Runs of neighbouring columns of one group (Soccer fields, Rooms, Referees...): the header above their names. */
+  function groupRuns(cols) {
+    const runs = [];
+    for (const c of cols) {
+      const t = TBL[c.id], last = runs[runs.length - 1];
+      if (last && last.group === t.group) last.n++; else runs.push({ group: t.group, label: t.groupLabel || '', n: 1 });
+    }
+    return runs;
   }
   function renderDay(day, cols, total, height, league) {
     const g = h('div', { class: 'cal2-dg', style: 'width:' + total + 'px' });
     const test = (t) => TBL[t.id] && TBL[t.id].test;
+    const tpl = (LW ? LW + 'px ' : '') + cols.map((c) => c.w + 'px').join(' ');
+    let at = 0;
     g.append(h('div', { class: 'cal2-dhead' },
-      h('div', { class: 'cal2-dtitle' }, day.full),
-      h('div', { class: 'cal2-lhead', style: 'grid-template-columns:' + LW + 'px ' + cols.map((c) => c.w + 'px').join(' ') },
+      h('div', { class: 'cal2-dtitle' }, WINDOW && total < 180 && day.short ? day.short : day.full), // a narrow small-calendar day: "Sat 10 Apr"
+      h('div', { class: 'cal2-grow', style: 'grid-template-columns:' + tpl },
+        LW ? h('div', { class: 'cal2-gh' }) : null,
+        groupRuns(cols).map((r) => {
+          const span = cols.slice(at, at + r.n).reduce((a, c) => a + c.w, 0), first = at === 0;
+          at += r.n;
+          return h('div', { class: 'cal2-gh' + (first ? '' : ' gs'), style: 'grid-column:span ' + r.n, title: r.label }, span > 50 ? r.label : '');
+        })),
+      h('div', { class: 'cal2-lhead', style: 'grid-template-columns:' + tpl },
         LW ? h('div', { class: 'cal2-lh lane' }, 'Calendar items') : null,
         cols.map((c) => {
-          const t = TBL[c.id];
-          return h('div', { class: 'cal2-lh' + (test(c) ? ' test' : '') + (c.col ? ' coll' : ''),
+          const t = TBL[c.id], small = VENUE ? [t.typeLine, test(c) ? 'test' : ''].filter(Boolean).join(' · ') : test(c) ? 'test' : t.badge;
+          const cls = 'cal2-lh' + (test(c) ? ' test' : '') + (c.col ? ' coll' : '') + (c.gs ? ' gs' : '') + (c.w < 40 ? ' narrow' : '') + (t.proposed ? ' cal2-lhnew' : '');
+          if (t.proposed) return h('div', { class: cls, title: t.name + ': added when you save' }, h('span', {}, t.name), h('small', {}, t.typeLine || 'new'));
+          if (VENUE && !c.col) { // a button: opens the location's panel
+            return h('button', { type: 'button', class: cls + ' cal2-lhbtn' + (S.col === c.id ? ' pick' : ''), 'aria-pressed': S.col === c.id ? 'true' : 'false',
+              title: 'Open ' + t.name + ': name, type, leagues, hours', onclick: () => selectColumn(c.id) },
+            h('span', { class: 'cal2-lhname' }, h('b', { title: t.name }, t.name), h('i', { class: 'cal2-pen', 'aria-hidden': 'true' }, '✎')), small ? h('small', {}, small) : null);
+          }
+          return h('div', { class: cls,
             title: c.col ? t.name + ': everything is hidden by the filter' : t.name + (test(c) ? ' (test field)' : '') },
-          c.col ? '' : t.short || t.name, c.col ? null : h('small', {}, test(c) ? 'test' : t.badge));
+          c.col ? '' : h('span', {}, t.short || t.name), c.col || !small ? null : h('small', {}, small));
         }))));
     const body = h('div', { class: 'cal2-dbody', 'data-day': day.date, style: 'height:' + height + 'px' });
     if (LW) body.append(h('div', { class: 'cal2-lanebg', style: 'width:' + LW + 'px' }));
@@ -413,93 +576,154 @@
     }
     for (const c of cols) {
       const t = TBL[c.id];
-      body.append(h('div', { class: 'cal2-col' + (test(c) ? ' test' : '') + (c.col ? ' coll' : ''), style: 'left:' + c.x + 'px;width:' + c.w + 'px' }));
+      body.append(h('div', { class: 'cal2-col' + (test(c) ? ' test' : '') + (c.col ? ' coll' : '') + (c.empty ? ' empty' : '') + (c.gs ? ' gs' : '') + (t.proposed ? ' cal2-colnew' : '') + (VENUE && S.col === c.id ? ' pick' : ''), style: 'left:' + c.x + 'px;width:' + c.w + 'px' }));
       if (c.col) continue;
       const spans = t.windows[day.date];
       if (Object.prototype.hasOwnProperty.call(t.windows, day.date)) { // closed outside the playing times
         const open = (spans || []).slice().sort((a, b) => a[0] - b[0]);
-        let at = D.from;
+        let from = D.from;
         for (const [a, b] of open) { // the field's available windows get a light green tint
           const lo = Math.max(a, D.from), hi = Math.min(b, D.to);
           if (hi > lo) body.append(h('div', { class: 'cal2-open', style: 'left:' + c.x + 'px;width:' + c.w + 'px;top:' + Y(lo) + 'px;height:' + (hi - lo) * PXM + 'px' }));
         }
         for (const [a, b] of open.concat([[D.to, D.to]])) {
-          if (a > at) body.append(h('div', { class: 'cal2-closed', style: 'left:' + c.x + 'px;width:' + c.w + 'px;top:' + Y(at) + 'px;height:' + (Math.min(a, D.to) - at) * PXM + 'px' }));
-          at = Math.max(at, b);
+          if (a > from) body.append(h('div', { class: 'cal2-closed', style: 'left:' + c.x + 'px;width:' + c.w + 'px;top:' + Y(from) + 'px;height:' + (Math.min(a, D.to) - from) * PXM + 'px' }));
+          from = Math.max(from, b);
         }
       }
     }
     const colOf = (id) => cols.find((c) => c.id === id);
-    drawProposed(body, day, cols);
+    const ids = new Set(cols.filter((c) => !c.col).map((c) => c.id));
     const events = D.events.map((e) => ({ e, seg: e.segments.find((s) => s.day === day.date) }))
       .filter((x) => x.seg && eventState(x.e) !== 'hide');
-    for (const { e, seg } of events) { // a band across the tables of the event's scope
-      if (!hasBand(e) || e.cancelled) continue; // a cancelled item blocks nothing
-      const big = e.kind === 'lunch', teamOnly = ['team', 'group'].includes(e.scope.kind);
+    const items = D.matches.filter((m) => m.day === day.date && m.table != null && matchState(m) !== 'hide' && colOf(m.table) && !colOf(m.table).col);
+    const cards = S.level === 'blocks' ? items.filter((x) => x.scope) : items;
+    // Cards at the same time in one column sit side by side (a double-booked person, a clash on a
+    // field, a proposed item on a match): one layout per column for matches, item cards and proposed items.
+    const side = new Map();
+    for (const c of cols) {
+      const mine = [
+        ...cards.filter((m) => m.table === c.id).map((m) => ({ k: m, s: m.start, e: m.start + m.dur })),
+        ...events.filter(({ e }) => e.kind !== 'count' && cardsIn(e).includes(c.id)).map(({ e, seg }) => ({ k: 'event:' + e.id + ':' + c.id, s: seg.start, e: seg.end })),
+        ...PROP.items.filter((p) => p.day === day.date && (p.tables || []).includes(c.id)).map((p) => ({ k: 'prop:' + p.id + ':' + c.id, s: p.start, e: p.end })),
+      ];
+      const lay = laneLayout(mine);
+      for (const x of mine) side.set(x.k, lay.get(x.k));
+    }
+    drawProposed(body, day, cols, side);
+    const evClass = (e) => labelClass(e) + (eventState(e) === 'grey' ? ' dim' : '') + (e.draft ? ' draft' : '') + (e.cancelled ? ' cancelled' : '') + (e.pub === 'changed' ? ' chg' : '') + (S.sel.has('event:' + e.id) ? ' sel' : '');
+    const evTitle = (e, seg) => e.name + ' · ' + scopeText(e.scope) + ' · ' + hhmm(seg.start) + '-' + hhmm(seg.end) + (e.info ? ' · info only' : '') + peopleTitle(e.people);
+    function wireEvent(el, e, seg, from = null) { // select, open; drag to another time, and from a location's column to another location
+      const ed = e.edit && e.segments.length === 1 && !WINDOW;
+      wireItem(el, 'event:' + e.id, e.url, !!e.url); // Cancelled items open for Reinstate, but never drag.
+      if (ed) {
+        el.setAttribute('draggable', 'true');
+        el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'event', obj: e, from, grab: x.clientY - el.getBoundingClientRect().top, dur: seg.end - seg.start, key: 'event:' + e.id }, el));
+        el.addEventListener('dragend', endDrag);
+      }
+      return el;
+    }
+    /* The widest run of neighbouring columns among `cs` with no card between s and e (null: none wide enough). */
+    function widestFree(cs, date, s, e) {
+      const busy = (c) => D.matches.some((m) => m.table === c.id && m.day === date && m.start < e && m.start + m.dur > s && matchState(m) !== 'hide')
+        || D.events.some((x) => (x.held || []).includes(c.id) && eventState(x) !== 'hide' && x.segments.some((g) => g.day === date && g.start < e && g.end > s));
+      const runs = [];
+      for (const c of cs) {
+        const last = runs[runs.length - 1];
+        if (busy(c)) runs.push(null);
+        else if (last && last.x + last.w === c.x) last.w += c.w;
+        else runs.push({ x: c.x, w: c.w });
+      }
+      const best = runs.filter(Boolean).sort((a, b) => b.w - a.w)[0];
+      return best && best.w >= 40 ? best : null;
+    }
+    for (const { e, seg } of events) { // a band across the columns of the item's scope (lunch, a ceremony)
+      if (!hasBand(e) || e.cancelled || cardsIn(e).some((t) => ids.has(t))) continue; // a cancelled item blocks nothing
+      const big = e.kind === 'lunch' || e.scope.kind === 'competition', teamOnly = ['team', 'group'].includes(e.scope.kind);
+      const words = [e.name, e.scope.kind === 'competition' ? 'everyone' : scopeText(e.scope)];
+      const where = (e.locations || []).map((t) => (TBL[t] || {}).name).filter(Boolean);
+      if (where.length) words.push(where.join(', '));
+      if (hasLabel(e, 'avoid')) words.push('Avoid'); else if (hasLabel(e, 'try')) words.push('Try to avoid');
       for (const run of bandRuns(e, cols)) {
-        body.append(h('div', { class: 'cal2-band ' + (big ? 'big' : 'hatch') + (teamOnly ? ' light' : '') + labelClass(e) + (eventState(e) === 'grey' ? ' dim' : ''),
-          title: e.name + ' · ' + hhmm(seg.start) + '-' + hhmm(seg.end),
-          style: eventStyle(e) + ';left:' + run.x + 'px;width:' + (run.end - run.x) + 'px;top:' + Y(seg.start) + 'px;height:' + (seg.end - seg.start) * PXM + 'px' },
-        h('div', {}, e.name, h('small', {}, scopeText(e.scope)))));
+        body.append(wireEvent(h('div', { class: 'cal2-band ' + (big ? 'big' : 'hatch') + (teamOnly ? ' light' : '') + evClass(e),
+          role: 'button', tabindex: '0', 'data-key': 'event:' + e.id, 'aria-label': words.join(', ') + ', ' + hhmm(seg.start) + ' to ' + hhmm(seg.end),
+          title: evTitle(e, seg),
+          style: eventStyle(e) + ';left:' + run.x + 'px;width:' + (run.end - run.x) + 'px;top:' + Y(seg.start) + 'px;height:' + (seg.end - seg.start) * PXM + 'px' }), e, seg));
+        // The words go in the widest stretch of the band's columns with no card then (never over a card), else in the time gutter.
+        const free = widestFree(cols.filter((c) => !c.col && c.x >= run.x && c.x + c.w <= run.end), day.date, seg.start, seg.end);
+        const lbl = h('div', { class: 'cal2-bandlbl', title: evTitle(e, seg), style: eventStyle(e) + ';left:' + (free ? free.x : 0) + 'px;width:' + (free ? free.w : 44) + 'px;top:' + Y(seg.start) + 'px;height:' + (seg.end - seg.start) * PXM + 'px' },
+          h('span', {}, words.join(' · ')));
+        wireItem(lbl, 'event:' + e.id, e.url, !!e.url); // a click on the words selects the band
+        (free ? body : G.gutter).append(lbl);
       }
     }
-    for (const { e, seg } of events) { // the tables an event holds: a blocked range on each column
-      for (const t of (e.held || [])) {
+    for (const { e, seg } of events) { // an item holding locations: a card in each of their columns
+      for (const t of cardsIn(e)) {
         const c = colOf(t);
         if (!c || c.col) continue;
-        const blk = h('div', { class: 'cal2-blk' + (e.kind === 'count' && e.url ? ' cal2-blk-link' : ''), title: e.kind === 'count' ? e.kindLabel : TBL[c.id].name + ': ' + e.name,
-          style: 'left:' + c.x + 'px;width:' + c.w + 'px;top:' + Y(seg.start) + 'px;height:' + (seg.end - seg.start) * PXM + 'px' }, c.w > 60 ? e.name : '');
-        if (e.kind === 'count' && e.url) { // a count block: click shows those referees, one column each
-          blk.setAttribute('role', 'link'); blk.tabIndex = 0;
-          blk.addEventListener('click', () => { location.href = e.url; });
-          blk.addEventListener('keydown', (x) => { if (x.key === 'Enter') location.href = e.url; });
+        const L = side.get('event:' + e.id + ':' + c.id) || { i: 0, n: 1 }, ew = (c.w - 2) / L.n;
+        const box = 'left:' + (c.x + 1 + L.i * ew) + 'px;width:' + ew + 'px;top:' + Y(seg.start) + 'px;height:' + ((seg.end - seg.start) * PXM - 1) + 'px';
+        if (e.kind === 'count') { // a count block: click shows those referees, one column each
+          const blk = h('div', { class: 'cal2-blk' + (e.url ? ' cal2-blk-link' : ''), title: e.kindLabel, style: box }, c.w > 60 ? e.name : '');
+          if (e.url) {
+            blk.setAttribute('role', 'link'); blk.tabIndex = 0;
+            blk.addEventListener('click', () => { location.href = e.url; });
+            blk.addEventListener('keydown', (x) => { if (x.key === 'Enter') location.href = e.url; });
+          }
+          body.append(blk);
+          continue;
         }
-        body.append(blk);
+        const px = (seg.end - seg.start) * PXM - 1;
+        body.append(wireEvent(h('div', { class: 'cal2-ev cal2-card' + (px < 30 ? ' tight' : '') + (missingSeats(e) ? ' short' : '') + (e.edit && e.segments.length === 1 ? '' : ' fixed') + evClass(e),
+          role: 'button', tabindex: '0', 'data-key': 'event:' + e.id,
+          'aria-label': e.name + (e.cancelled ? ' (cancelled)' : '') + ', ' + scopeText(e.scope) + ', ' + TBL[c.id].name + ', ' + hhmm(seg.start) + ' to ' + hhmm(seg.end) + peopleTitle(e.people),
+          title: evTitle(e, seg), style: eventStyle(e) + ';' + box },
+        e.cancelled ? h('span', { class: 'cal2-pill cx' }, 'Cancelled') : null, ...cardBody(e, seg.start, e.name, px, c.w)), e, seg, D.by === 'location' ? t : null));
       }
     }
-    const lay = laneLayout(events.map(({ e, seg }) => ({ k: e.id, s: seg.start, e: seg.end })));
-    for (const { e, seg } of (LW ? events : [])) {
+    const lane = events.filter(({ e }) => inLane(e, ids));
+    const lay = laneLayout(lane.map(({ e, seg }) => ({ k: e.id, s: seg.start, e: seg.end })));
+    for (const { e, seg } of (LW ? lane : [])) {
       const L = lay.get(e.id), w = (LW - 4) / L.n, ed = e.edit && e.segments.length === 1;
-      const el = h('div', { class: 'cal2-ev' + (ed ? '' : ' fixed') + labelClass(e) + (eventState(e) === 'grey' ? ' dim' : '') + (e.draft ? ' draft' : '') + (e.cancelled ? ' cancelled' : '') + (e.pub === 'changed' ? ' chg' : '') + (S.sel.has('event:' + e.id) ? ' sel' : ''),
-        role: 'button', tabindex: '0', 'data-key': 'event:' + e.id, draggable: ed ? 'true' : null,
+      const el = h('div', { class: 'cal2-ev' + (ed ? '' : ' fixed') + evClass(e),
+        role: 'button', tabindex: '0', 'data-key': 'event:' + e.id,
         'aria-label': e.name + (e.cancelled ? ' (cancelled)' : '') + ', ' + scopeText(e.scope) + ', ' + hhmm(seg.start) + ' to ' + hhmm(seg.end),
-        title: e.kind === 'count' ? e.kindLabel : e.name + ' · ' + scopeText(e.scope) + ' · ' + hhmm(seg.start) + '-' + hhmm(seg.end) + (e.info ? ' · info only' : ''),
+        title: e.kind === 'count' ? e.kindLabel : evTitle(e, seg),
         style: eventStyle(e) + ';left:' + (2 + L.i * w) + 'px;width:' + (w - 2) + 'px;top:' + Y(seg.start) + 'px;height:' + ((seg.end - seg.start) * PXM - 1) + 'px' },
       badge(e), h('b', {}, e.name), e.cancelled ? h('span', { class: 'cal2-pill cx' }, 'Cancelled') : '', h('span', { class: 'tm' }, hhmm(seg.start) + '-' + hhmm(seg.end)));
-      wireItem(el, 'event:' + e.id, e.url, !!e.url); // Cancelled items open for Reinstate, but never drag.
+      wireEvent(el, e, seg);
       if (e.kind === 'count' && e.url) { // a count block: click shows those referees, one column each
         el.addEventListener('click', () => { location.href = e.url; });
         el.style.cursor = 'pointer';
       }
-      if (ed) {
-        el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'event', obj: e, grab: x.offsetY, dur: seg.end - seg.start, key: 'event:' + e.id }, el));
+      body.append(el);
+    }
+    if (S.level === 'blocks') renderBlocks(body, items.filter((m) => !m.scope), cols, day);
+    for (const m of cards) {
+      // A copy in a person's or team's column stands for its item: selecting it selects the item.
+      const key = realKey(m);
+      const c = colOf(m.table), st = matchState(m), px = m.dur * PXM - 1, L = side.get(m);
+      const where = TBL[m.table].name, teams = teamsText(m);
+      const inner = c.w - (D.by === 'people' ? 10 : 1), w = inner / L.n;
+      const el = h('div', { 'data-pub': m.pub || null, class: 'cal2-m cal2-card k-' + m.kind + (px < 30 || w < 50 ? ' tight' : '') + (missingSeats(m) ? ' short' : '') + (m.problem ? ' problem' : '') + (m.done ? ' done' : '') + (m.pending ? ' pend' : '') + (S.sel.has(key) ? ' sel' : '') + (st === 'grey' ? ' dim' : ''),
+        role: 'button', tabindex: '0', 'data-key': key, draggable: m.edit && !WINDOW ? 'true' : null,
+        'aria-label': m.code + (teams ? ', ' + teams : '') + ', ' + where + ' ' + hhmm(m.start) + pubNote(m, ', ') + peopleTitle(m.people),
+        title: m.code + (teams ? ' · ' + teams : '') + ' · ' + where + ' ' + hhmm(m.start) + pubNote(m, ' · ') + (m.problem ? ' · ' + m.problem : '') + peopleTitle(m.people),
+        style: (m.scope ? eventStyle(m) + ';' : '') + '--lh:' + hue(m) + ';left:' + (c.x + 1 + L.i * w) + 'px;width:' + (w - 1) + 'px;top:' + Y(m.start) + 'px;height:' + px + 'px' },
+      ...cardBody(m, m.start, m.code, px, w));
+      wireItem(el, key, m.url, !!m.url);
+      if (m.edit && !WINDOW) {
+        el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'match', obj: m, grab: x.offsetY, dur: m.dur, key }, el));
         el.addEventListener('dragend', endDrag);
       }
       body.append(el);
     }
-    const items = D.matches.filter((m) => m.day === day.date && m.table != null && matchState(m) !== 'hide' && colOf(m.table) && !colOf(m.table).col);
-    if (S.level === 'blocks') renderBlocks(body, items, cols, day);
-    else {
-      for (const m of items) {
-        const c = colOf(m.table), st = matchState(m);
-        const el = h('div', { 'data-pub': m.pub || null, class: 'cal2-m' + (m.problem ? ' problem' : '') + (m.done ? ' done' : '') + (m.pending ? ' pend' : '') + (m.kind === 'run' ? ' run' : '') + (S.sel.has(mkey(m)) ? ' sel' : '') + (st === 'grey' ? ' dim' : ''),
-          role: 'button', tabindex: '0', 'data-key': mkey(m), draggable: m.edit ? 'true' : null,
-          'aria-label': m.code + ', ' + m.home + (m.away ? ' versus ' + m.away : '') + ', ' + TBL[m.table].name + ' ' + hhmm(m.start) + pubNote(m, ', '),
-          title: m.code + ' · ' + m.home + (m.away ? ' - ' + m.away : '') + ' · ' + TBL[m.table].name + ' ' + hhmm(m.start) + pubNote(m, ' · ') + (m.problem ? ' · ' + m.problem : ''),
-          style: '--lh:' + hue(m) + ';left:' + (c.x + 1) + 'px;width:' + (c.w - (D.personMode ? 11 : 2)) + 'px;top:' + Y(m.start) + 'px;height:' + (m.dur * PXM - 1) + 'px' },
-        h('div', { class: 'm1' }, m.code), h('div', { class: 'm2' }, m.home + (m.away ? ' - ' + m.away : '')));
-        wireItem(el, mkey(m), m.url, !!m.url);
-        if (m.edit) {
-          el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'match', obj: m, grab: x.offsetY, dur: m.dur, key: mkey(m) }, el));
-          el.addEventListener('dragend', endDrag);
-        }
-        body.append(el);
-      }
+    if (!WINDOW) { // the small calendar's only drag is the page's own item (startPropDrag)
+      body.addEventListener('dragover', (x) => onOver(x, body));
+      body.addEventListener('dragleave', (x) => { if (!body.contains(x.relatedTarget)) clearGhost(); });
+      body.addEventListener('drop', (x) => onDrop(x, body));
+      body.addEventListener('mousedown', (x) => (VENUE ? venueDown(x, body, day, cols) : S.paint ? startPaint(x, body, day, cols) : S.area ? startArea(x, body) : startDraw(x, body, day)));
     }
-    body.addEventListener('dragover', (x) => onOver(x, body));
-    body.addEventListener('dragleave', (x) => { if (!body.contains(x.relatedTarget)) clearGhost(); });
-    body.addEventListener('drop', (x) => onDrop(x, body));
-    body.addEventListener('mousedown', (x) => (S.paint ? startPaint(x, body, day, cols) : S.area ? startArea(x, body) : startDraw(x, body, day)));
     g.append(body);
     return g;
   }
@@ -513,16 +737,18 @@
       const s = Math.min(...g.ms.map((m) => m.start)), e = Math.max(...g.ms.map((m) => m.start + m.dur));
       const ix = g.ms.map((m) => cols.findIndex((c) => c.id === m.table));
       const a = cols[Math.min(...ix)], z = cols[Math.max(...ix)];
-      const editable = g.ms.every((m) => m.edit);
+      // A block of runs zooms in but never drags: runs move one at a time (or as a selection).
+      const runs = g.ms.some((m) => m.kind === 'run'), word = runs ? ' runs' : ' matches';
+      const editable = !runs && g.ms.every((m) => m.edit);
       const grey = g.ms.every((m) => matchState(m) === 'grey');
-      const el = h('div', { class: 'cal2-gb' + (grey ? ' dim' : '') + (g.ms.every((m) => S.sel.has(mkey(m))) ? ' sel' : ''), role: 'button', tabindex: '0',
+      const el = h('div', { class: 'cal2-gb' + (grey ? ' dim' : '') + (g.ms.every((m) => S.sel.has(realKey(m))) ? ' sel' : ''), role: 'button', tabindex: '0',
         draggable: editable ? 'true' : null, 'data-block': gk, 'data-key': 'block:' + gk,
-        'aria-label': g.name + ': ' + g.ms.length + ' matches, ' + hhmm(s) + ' to ' + hhmm(e) + '. Enter zooms in.',
-        title: g.name + ': ' + g.ms.length + ' matches, ' + hhmm(s) + '-' + hhmm(e) + '. Click to zoom in; drag to move the whole round (you see a preview first).',
+        'aria-label': g.name + ': ' + g.ms.length + word + ', ' + hhmm(s) + ' to ' + hhmm(e) + '. Enter zooms in.',
+        title: g.name + ': ' + g.ms.length + word + ', ' + hhmm(s) + '-' + hhmm(e) + (runs ? '. Click to zoom in. A round of runs does not move as a block: drag the runs themselves.' : '. Click to zoom in; drag to move the whole round (you see a preview first).'),
         style: '--lh:' + (LG[g.league] ? LG[g.league].hue : 0) + ';left:' + (a.x + 1) + 'px;width:' + (z.x + z.w - a.x - 2) + 'px;top:' + Y(s) + 'px;height:' + ((e - s) * PXM - 1) + 'px' },
-      h('b', {}, g.name), h('div', {}, g.ms.length + ' matches · ' + hhmm(s) + '-' + hhmm(e)),
+      h('b', {}, g.name), h('div', {}, g.ms.length + word + ' · ' + hhmm(s) + '-' + hhmm(e)),
       h('div', {}, TBL[a.id].name + (a === z ? '' : ' - ' + TBL[z.id].name)));
-      const zoom = () => { S.sel.clear(); g.ms.forEach((m) => S.sel.add(mkey(m))); setLevel('every'); toast('Zoomed in: ' + g.ms.length + ' matches of ' + g.name + ' selected', 'ok'); };
+      const zoom = () => { S.sel.clear(); g.ms.forEach((m) => S.sel.add(realKey(m))); setLevel('every'); toast('Zoomed in: ' + g.ms.length + word + ' of ' + g.name + ' selected', 'ok'); };
       el.addEventListener('click', zoom);
       el.addEventListener('keydown', (x) => { if (x.key === 'Enter') { x.preventDefault(); zoom(); } });
       if (editable) {
@@ -534,6 +760,7 @@
   }
   /* click, Ctrl/Cmd/Shift-click, Enter and Space on a calendar item */
   function wireItem(el, key, url, openable) {
+    if (WINDOW) return; // the small calendar's cards only show what is there
     const open = () => { if (url) location.href = url + (url.includes('?') ? '&' : '?') + 'next=' + encodeURIComponent(location.pathname + location.search); };
     el.addEventListener('click', (x) => {
       if (S.area) return;
@@ -626,11 +853,11 @@
   function remPreview() {
     clearTimeout(REM.timer);
     REM.timer = setTimeout(async () => {
-      const ul = $('[data-rem-summary] ul'); ul.replaceChildren();
+      const banner = $('[data-rem-summary]'), ul = $('ul', banner); ul.replaceChildren(); banner.hidden = true;
       if (!REM.data) return;
       const rows = remRows(), verb = 'replace';
       const r = await post(D.urls.reminders, { items: remKeys(), level: remLevel(), verb: rows.length ? verb : 'remove', rows, preview: true });
-      if (r.json.bullets) { ul.append(h('li', {}, 'This will:')); for (const b of r.json.bullets) ul.append(h('li', {}, b)); }
+      if (r.json.bullets && r.json.bullets.length) { for (const b of r.json.bullets) ul.append(h('li', {}, b)); banner.hidden = false; }
     }, 150);
   }
   async function remDo(verb) {
@@ -645,7 +872,9 @@
     err.textContent = r.json.error || 'Could not save.'; err.hidden = false;
   }
   function remToggle(open) {
-    REM.open = open; $('[data-rem]').hidden = !open;
+    REM.open = open;
+    const dlg = $('[data-rem]');
+    if (open && !dlg.open) dlg.showModal(); else if (!open && dlg.open) dlg.close();
     if (open) { REM.level = 'items'; remLoad(); }
   }
 
@@ -674,8 +903,8 @@
   function toggleSel(key) { S.sel.has(key) ? S.sel.delete(key) : S.sel.add(key); refreshSel(); }
   function selectable() {
     const keys = [];
-    for (const m of D.matches) if (m.edit && matchState(m) === 'show') keys.push(mkey(m));
-    for (const e of D.events) if (e.edit && eventState(e) === 'show') keys.push('event:' + e.id);
+    for (const m of realMatches()) if (m.day && m.edit && matchState(m) === 'show') keys.push(mkey(m));
+    for (const e of realEvents()) if (e.edit && eventState(e) === 'show') keys.push('event:' + e.id);
     return keys;
   }
   function refreshSel() {
@@ -686,7 +915,7 @@
     }
     for (const el of $$('.cal2-gb')) {
       const g = (D.matches.filter((m) => m.groupKey === el.dataset.block && m.day));
-      el.classList.toggle('sel', g.length > 0 && g.every((m) => S.sel.has(mkey(m))));
+      el.classList.toggle('sel', g.length > 0 && g.every((m) => S.sel.has(realKey(m))));
     }
     for (const li of $$('[data-item]')) {
       const box = $('[data-row-select]', li);
@@ -694,16 +923,21 @@
       li.classList.toggle('sel', S.sel.has(li.dataset.item));
     }
     const n = S.sel.size;
-    $('[data-sel-count]').textContent = n ? n + ' selected' : 'Nothing selected';
-    const keys = selectable(), allOn = keys.length > 0 && keys.every((k) => S.sel.has(k));
-    $('[data-select-all]').textContent = allOn ? 'Unselect all' : 'Select all';
+    // One badge style for every count in the bar: "[57] selected", "Publish [49]".
+    $('[data-sel-count]').replaceChildren(...(n ? [h('span', { class: 'cal2-badge' }, String(n)), ' selected'] : ['Nothing selected']));
+    // The selection's actions show only with a selection; without one the bar takes no room.
+    $('[data-selbar]').classList.toggle('cal2-idle', n === 0);
+    $('[data-unplace-btn]').disabled = !unplaceable().length;
     const ms = selection().filter((s) => s.kind === 'match' || s.kind === 'run');
     const stages = new Set(ms.map((s) => s.item.stage));
-    const okShift = ms.length > 0 && ms.every((s) => s.kind === 'match' && s.item.edit) && stages.size === 1 && D.stages.some((x) => x.id === [...stages][0]);
+    // Shift: matches of one stage (they shift together, with the preview on the grid), or runs (each on its own field); never both.
+    const okShift = ms.length > 0 && ms.every((s) => s.item.edit) && (
+      ms.every((s) => s.kind === 'run' && s.item.day) ||
+      (ms.every((s) => s.kind === 'match') && stages.size === 1 && D.stages.some((x) => x.id === [...stages][0])));
     const sb = $('[data-shift-btn]');
     sb.disabled = !okShift;
-    sb.title = okShift ? 'Move the selected matches earlier or later, with a preview of what it collides with (calendar items in the selection stay where they are)'
-      : 'Select matches of one stage that you may move to shift them';
+    sb.title = okShift ? 'Move the selected matches or runs earlier or later; the preview draws them on the calendar first (calendar items in the selection stay where they are)'
+      : 'Select matches of one stage, or runs, that you may move to shift them';
     for (const b of bulk) {
       const btn = $('[data-bulk="' + b.id + '"]');
       if (btn) btn.disabled = b.enabled ? !b.enabled(selection()) : n === 0;
@@ -721,16 +955,18 @@
     setTimeout(() => { el.classList.add('src'); }, 0);
     if (d.kind === 'match') d.multi = dragSelection(d);
     if (d.kind === 'match' && d.obj.day && !d.multi) { const tray = $('[data-tray]'); if (tray) tray.hidden = false; } // a drop zone to unplace
-    if (d.kind !== 'block' && !d.multi) loadMarks(d);
+    // A run has no marks endpoint: its move is checked at the drop (amber asks, red refuses).
+    if (d.kind !== 'block' && !d.multi && d.obj.kind !== 'run') loadMarks(d);
     if (d.multi) { d.levels = {}; previewShift(d, 0); }
   }
   /* Dragging one of several selected matches moves the whole selection (CAL-11 b): the matches of
      one stage that are placed and may be moved; the others in the selection stay where they are. */
   function dragSelection(d) {
     if (!S.sel.has(d.key)) return null;
-    const ms = selection().filter((s) => s.kind === 'match').map((s) => s.item);
+    const kind = d.obj.kind; // matches move with matches (one stage), runs with runs
+    const ms = selection().filter((s) => s.kind === kind).map((s) => s.item);
     if (ms.length < 2 || !ms.includes(d.obj) || ms.some((m) => !m.edit || m.day == null || m.table == null)) return null;
-    if (new Set(ms.map((m) => m.stage)).size !== 1) return null;
+    if (kind === 'match' && new Set(ms.map((m) => m.stage)).size !== 1) return null;
     return ms;
   }
   let previewTimer = null;
@@ -739,7 +975,7 @@
     if (!delta) { d.levels = {}; return; }
     previewTimer = setTimeout(async () => {
       const rows = d.multi.map((m) => ({ id: m.id, version: m.version }));
-      const r = await post(D.urls.shift, { matches: rows, minutes: delta, preview: true });
+      const r = await post(D.urls.shift, Object.assign(d.obj.kind === 'run' ? { kind: 'run', runs: rows } : { matches: rows }, { minutes: delta, preview: true }));
       if (S.drag === d && r.status === 200 && r.json.levels) { d.levels = r.json.levels; d.levelsFor = delta; if (d.last) showGhost(target(d.last.e, d.last.body), d.last.body); }
     }, 120);
   }
@@ -766,7 +1002,7 @@
       if (d.kind === 'event') {
         const ms = d.marks.marks.filter((m) => m.day === day).sort((a, b) => a.start - b.start);
         let run = null;
-        const flush = () => { if (run) { body.append(h('div', { class: 'cal2-mark amber', style: 'left:0;width:' + LW + 'px;top:' + Y(run.s) + 'px;height:' + (run.e - run.s) * PXM + 'px' })); run = null; } };
+        const flush = () => { if (run) { body.append(h('div', { class: 'cal2-mark amber', style: 'left:' + d.el.offsetLeft + 'px;width:' + d.el.offsetWidth + 'px;top:' + Y(run.s) + 'px;height:' + (run.e - run.s) * PXM + 'px' })); run = null; } };
         for (const m of ms) {
           const end = m.start + (d.dur || 5);
           if (run && m.start <= run.e) run.e = Math.max(run.e, end); else { flush(); run = { s: m.start, e: end }; }
@@ -799,10 +1035,11 @@
       return { day, delta, start: d.top + delta, end: d.top + delta + d.dur };
     }
     if (d.kind === 'event') {
-      if (x >= LW) return null;
       const g = gridFor(selLeague(), day);
       const start = clamp(snap(D.from + (y - d.grab) / PXM, g), D.from, D.to - d.dur);
-      return { day, start, end: start + d.dur, lane: true };
+      // From a location's column, the column under the pointer is where it goes (any location).
+      const col = d.from != null ? G.cols.find((c) => !c.col && x >= c.x && x < c.x + c.w) : null;
+      return { day, start, end: start + d.dur, col };
     }
     if (d.multi) { // time only: the whole selection keeps its tables
       const m = d.obj, g = gridFor(LG[m.league], day);
@@ -816,14 +1053,16 @@
     const m = d.obj, g = gridFor(LG[m.league], day);
     const raw = D.from + (y - (d.grab || 0)) / PXM;
     const start = clamp(snap(raw, g), D.from, D.to - m.dur);
-    const table = TBL[col.id], takes = !table.leagues.length || table.leagues.includes(m.league);
+    // A match goes on a soccer field, a run on a rescue field: any other column refuses.
+    const table = TBL[col.id], own = table.group === (m.kind === 'run' ? 'rescue' : 'soccer');
+    const takes = own && (!table.leagues.length || table.leagues.includes(m.league));
     const mark = d.idx ? d.idx.get(col.id + '|' + day + '|' + start) : null;
-    return { day, col, start, end: start + m.dur, mark, takes };
+    return { day, col, start, end: start + m.dur, mark, takes, own };
   }
   /* The placed match under the pointer: dropping on it means "swap with it", whatever the grid
    * snapping says (a slightly off drop must not turn into a clash with the match it covers). */
   function matchUnder(e, d) {
-    if (d.kind !== 'match') return null;
+    if (d.kind !== 'match' || d.obj.kind === 'run') return null; // runs never swap
     const el = document.elementFromPoint(e.clientX, e.clientY);
     const hit = el && el.closest ? el.closest('.cal2-m[data-key^="match:"]') : null;
     const other = hit && MATCH[hit.dataset.key];
@@ -863,18 +1102,20 @@
     if (d.kind === 'event') {
       const hit = d.idx && d.idx.get(t.day + '|' + t.start);
       if (hit) { cls = 'warn'; text += ' ' + hit.reasons[0]; }
-      ghost.style.cssText = 'left:2px;width:' + (LW - 4) + 'px;top:' + Y(t.start) + 'px;height:' + d.dur * PXM + 'px';
+      const gx = t.col ? t.col.x + 1 : d.el.offsetLeft, gw = t.col ? t.col.w - 2 : d.el.offsetWidth;
+      if (t.col && t.col.id !== d.from) text += ' ' + TBL[t.col.id].name;
+      ghost.style.cssText = 'left:' + gx + 'px;width:' + gw + 'px;top:' + Y(t.start) + 'px;height:' + d.dur * PXM + 'px';
     } else if (t.over) {
       const o = t.over, oc = G.cols.find((c) => c.id === o.table);
       cls = 'swap'; text = 'Swap with ' + o.code + ' (' + hhmm(o.start) + ' ' + TBL[o.table].name + ')';
       ghost.style.cssText = 'left:' + oc.x + 'px;width:' + oc.w + 'px;top:' + Y(o.start) + 'px;height:' + o.dur * PXM + 'px;pointer-events:none';
     } else {
       const mk = t.mark;
-      if (mk) {
+      if (mk && t.own) {
         cls = mk.level === 'red' ? 'bad' : mk.level === 'swap' ? 'swap' : 'warn';
         text += ' ' + TBL[t.col.id].name + ' ' + (mk.level === 'red' ? 'NEEDS CONFIRMATION: ' : mk.level === 'swap' ? '' : 'WARN: ') + mk.reasons[0] + (mk.reasons.length > 1 ? ' (+' + (mk.reasons.length - 1) + ')' : '');
-      } else if (t.takes === false) { cls = 'bad'; text += ' ' + TBL[t.col.id].name + ' NEEDS CONFIRMATION: does not serve this league'; }
-      else text += ' ' + TBL[t.col.id].name + (d.marks ? ' OK' : ' (checking...)');
+      } else if (t.takes === false) { cls = 'bad'; text += ' ' + TBL[t.col.id].name + (d.obj.kind === 'run' || !t.own ? ' REFUSED: not a field of this league' : ' NEEDS CONFIRMATION: does not serve this league'); }
+      else text += ' ' + TBL[t.col.id].name + (d.marks ? ' OK' : d.obj.kind === 'run' ? '' : ' (checking...)');
       ghost.style.cssText = 'left:' + t.col.x + 'px;width:' + t.col.w + 'px;top:' + Y(t.start) + 'px;height:' + d.obj.dur * PXM + 'px';
     }
     ghost.className = 'cal2-ghost ' + cls;
@@ -888,19 +1129,21 @@
     const when = t.day + 'T' + hhmm(t.start);
     if (d.multi) {
       const anchor = d.obj.table; // dropped on another table's column: move them there, keeping their times
-      if (t.col && anchor != null && t.col.id !== anchor) { await moveMatches({ matches: d.multi.map((m) => m.id), target: t.col.id }, null); return; }
+      if (d.obj.kind !== 'run' && t.col && anchor != null && t.col.id !== anchor) { await moveMatches({ matches: d.multi.map((m) => m.id), target: t.col.id }, null); return; }
       if (t.delta) await shiftSelection(d.multi, t.delta);
       return;
     }
     if (d.kind === 'event') {
-      if (d.obj.segments[0].day === t.day && d.obj.segments[0].start === t.start) return;
-      await write(D.urls.eventMove, { event: d.obj.id, token: d.obj.token, start: when });
+      const moved = t.col && t.col.id !== d.from;
+      if (!moved && d.obj.segments[0].day === t.day && d.obj.segments[0].start === t.start) return;
+      await write(D.urls.eventMove, Object.assign({ event: d.obj.id, token: d.obj.token, start: when }, moved ? { from: d.from, table: t.col.id } : {}));
     } else if (d.kind === 'block') {
       if (!t.delta) return;
       await moveRound(d.obj, t.delta);
     } else {
       const m = d.obj;
       if (m.day === t.day && m.start === t.start && m.table === t.col.id) return;
+      if (m.kind === 'run') { await write(D.urls.move, { kind: 'run', id: m.id, version: m.version, start: when, table: t.col.id }); return; }
       const faded = matchState(m) === 'grey';
       const covered = matchUnder(e, d);
       const swapId = covered ? covered.id : t.mark && t.mark.level === 'swap' && t.mark.swap;
@@ -918,11 +1161,11 @@
   /* ---- drawing a new event in the Events lane; selecting an area ---- */
   function startDraw(e, body, day) {
     if (e.button !== 0 || !D.canAdd || D.archived || S.view !== 'calendar') return;
-    if (root.dataset.noDraw) return; // the Add events screen draws its own proposed items
     const r = body.getBoundingClientRect();
-    if (e.target.closest('.cal2-ev, .cal2-m, .cal2-gb, .cal2-prop, .cal2-band, .cal2-blk')) return;
+    if (e.target.closest('.cal2-ev, .cal2-m, .cal2-gb, .cal2-prop, .cal2-band, .cal2-bandlbl, .cal2-blk')) return;
     const px = e.clientX - r.left;
-    const col = px >= LW && G ? G.cols.find((c) => !c.col && px >= c.x && px < c.x + c.w) : null; // CAL-A b: a drag on a table
+    // CAL-A b: a drag on a location's column draws an item held there (people and teams are no locations)
+    const col = px >= LW && G && D.by === 'location' ? G.cols.find((c) => !c.col && px >= c.x && px < c.x + c.w) : null;
     if (px >= LW && !col) return;
     e.preventDefault();
     const rowAt = (cy) => D.from + Math.round((cy - r.top) / PXM);
@@ -975,7 +1218,7 @@
       const s = Math.min(a0, a1), z = Math.min(Math.max(a0, a1), 1435), cs = span();
       if (z - s < step) { toast('Drag over the hours you want to change.', 'bad'); return; }
       const tables = cs.map((c) => TBL[c.id]), mine = tables.filter((t) => t.paintable);
-      if (!mine.length) { toast('You may not change the Hours of ' + (tables.length > 1 ? 'these fields.' : tables[0].name + '.'), 'bad'); return; }
+      if (!mine.length) { toast('You may not change the open and closed times of ' + (tables.length > 1 ? 'these fields.' : tables[0].name + '.'), 'bad'); return; }
       paintHours(mine, day.date, s, z, tables.filter((t) => !t.paintable));
     };
     addEventListener('mousemove', mm); addEventListener('mouseup', mu);
@@ -1026,7 +1269,7 @@
   async function offerMove(from) { // after closing hours: "Move the 6 matches from 14:00 on -> pick a table" or leave them (they show a warning)
     for (const [id, info] of Object.entries(from || {})) {
       const src = TBL[+id]; if (!src) continue;
-      const others = D.tables.filter((t) => t.id !== +id).map((t) => [t.id, t.name]);
+      const others = D.tables.filter((t) => t.id !== +id && t.group === src.group).map((t) => [t.id, t.name]);
       if (!others.length) continue;
       const a = await ask([info.count + ' match' + (info.count === 1 ? '' : 'es') + ' on ' + src.name + ' no longer fit its hours, from ' + info.since.slice(11) + ' on.', 'Leave them and they show a warning.'],
         { title: 'Move the ' + info.count + ' match' + (info.count === 1 ? '' : 'es') + '?', button: 'Move them to the field below', strong: false, select: { label: 'Field', options: others } });
@@ -1035,14 +1278,14 @@
   }
   async function paintHours(tables, date, s, z, skipped) {
     const fd = new URLSearchParams();
-    tables.forEach((t) => fd.append('fields', t.id));
+    tables.forEach((t) => fd.append('fields', t.paintId != null ? t.paintId : t.id));
     (S.everyDay ? D.days.map((d) => d.date) : [date]).forEach((d) => fd.append('dates', d));
     fd.set('mode', S.hoursMode); fd.set('start', hhmm(s)); fd.set('end', hhmm(z));
-    fd.set('digests', JSON.stringify(Object.fromEntries(tables.map((t) => [t.id, t.digest]))));
+    fd.set('digests', JSON.stringify(Object.fromEntries(tables.map((t) => [t.paintId != null ? t.paintId : t.id, t.digest]))));
     const j = await sendHours(fd);
     if (!j) return;
-    let msg = j.message;
-    if (j.stranded) msg += ' · ' + j.stranded + ' match' + (j.stranded === 1 ? '' : 'es') + ' now sit outside the Hours of their field; they stay where they are';
+    let msg = 'Saved · ' + j.message;
+    if (j.stranded) msg += ' · ' + j.stranded + (j.stranded === 1 ? ' match or run' : ' matches or runs') + ' now sit outside the open times of their field; they stay where they are';
     if (skipped.length) msg += ' · not changed (not yours): ' + skipped.map((t) => t.name).join(', ');
     toast(msg, 'ok', () => undoHours(j.undo));
     if (j.stranded_from && Object.keys(j.stranded_from).length) await offerMove(j.stranded_from);
@@ -1058,12 +1301,48 @@
     S.zoom = on; PXM = PXM_BASE * (on ? 3 : 1);
     if (S.view === 'calendar') renderGrid();
   }
+  /* ---- the Fields & rooms page (VENUE): open a column, paint its hours, filter the groups ---- */
+  function selectColumn(id, quiet) {
+    S.col = id != null && TBL[id] ? id : null;
+    const paintable = S.col != null && !!TBL[S.col].paintable && !D.archived;
+    $('[data-hours-bar]').hidden = !paintable;
+    host().classList.toggle('paintmode', paintable);
+    if (!quiet) root.dispatchEvent(new CustomEvent('rcj-calendar-column', { detail: { id: S.col } }));
+    renderAll();
+  }
+  /* A press on a column: another column opens it; the open one paints its hours (Open / Closed as set in the Hours bar). */
+  function venueDown(e, body, day, cols) {
+    if (e.button !== 0 || S.view !== 'calendar' || e.target.closest('.cal2-ev, .cal2-band, .cal2-bandlbl, .cal2-blk')) return;
+    const x = e.clientX - body.getBoundingClientRect().left;
+    const c = cols.find((k) => !k.col && x >= k.x && x < k.x + k.w);
+    if (!c || S.newCols) return;
+    if (c.id !== S.col) { selectColumn(c.id); return; }
+    if (TBL[c.id].paintable && !D.archived) startPaint(e, body, day, [c]);
+    else toast('You may not change the open and closed times of ' + TBL[c.id].name + '.', 'bad');
+  }
+  function showFromList(e) {
+    S.picks = new Set(e.detail.values);
+    showSummary();
+    if (S.col != null && !sliceTables().some((t) => t.id === S.col)) selectColumn(null);
+    else renderAll();
+  }
+  function showSummary() {
+    const s = $('[data-show-summary]');
+    if (!s) return;
+    const names = [...S.picks].map((v) => {
+      const box = $('#cal2-show input[value="' + CSS.escape(v) + '"]');
+      const label = box && $('label[for="' + box.id + '"]');
+      return label ? label.textContent.trim().replace(/^.*\(([^)]+)\)$/, '$1') : v;
+    });
+    s.textContent = 'Show: ' + (!names.length ? 'all' : names.length <= 3 ? names.join(', ') : names.length + ' picked');
+  }
   function setPaint(on) {
     S.paint = on;
     if (on && S.area) setArea(false);
     const b = $('[data-paint-btn]'); b.setAttribute('aria-pressed', on ? 'true' : 'false');
     $('[data-hours-bar]').hidden = !on;
     host().classList.toggle('paintmode', on);
+    if (S.view === 'calendar') renderGrid(); // empty columns widen while painting
     if (!on && S.zoom) { $('[data-hours-zoom]').checked = false; setZoom(false); }
   }
   function startArea(e, body) {
@@ -1083,7 +1362,7 @@
         const b = el.getBoundingClientRect();
         if (b.right < L || b.left > R || b.bottom < T || b.top > B || b.right < hr.left) continue;
         const k = el.dataset.key;
-        if (k.startsWith('block:')) { D.matches.filter((m) => m.groupKey === el.dataset.block && m.edit).forEach((m) => { S.sel.add(mkey(m)); n++; }); continue; }
+        if (k.startsWith('block:')) { realMatches().filter((m) => m.groupKey === el.dataset.block && m.day && m.edit).forEach((m) => { S.sel.add(mkey(m)); n++; }); continue; }
         const item = k.startsWith('event:') ? EVENT[k.slice(6)] : MATCH[k];
         if (item && item.edit && itemState(item) === 'show') { S.sel.add(k); n++; }
       }
@@ -1115,16 +1394,17 @@
       ], { title: 'Move the whole round, with everything shown?', button: 'Move all ' + all.length + ' (preview first)', strong: false });
       if (!res.ok) return;
     }
-    shiftPost(all, delta);
+    previewShiftOnGrid(all, delta);
   }
 
   /* The selection drag's write: the first answer is the pop-up on top of the calendar ("Move 12
      matches: Sat 14:00 -> 14:20 - 2 warnings"), then the confirmed request writes it. */
   async function shiftSelection(ms, minutes) {
     const rows = ms.map((m) => ({ id: m.id, version: m.version }));
+    const what = ms[0].kind === 'run' ? { kind: 'run', runs: rows } : { matches: rows };
     let confirm = {};
     for (let round = 0; round < 4; round++) {
-      const r = await post(D.urls.shift, { matches: rows, minutes, confirm });
+      const r = await post(D.urls.shift, Object.assign({}, what, { minutes, confirm }));
       const j = r.json;
       if (r.status === 200 && j.ok) { toast(j.message, 'ok'); await reload(); return true; }
       if (r.status === 409 && j.needs_confirm) {
@@ -1144,32 +1424,99 @@
     return false;
   }
 
-  /* ---- shifting matches through the existing ripple preview ---- */
-  function shiftPost(ms, minutes) {
-    const stages = new Set(ms.map((m) => m.stage));
-    const stage = D.stages.find((s) => stages.size === 1 && s.id === [...stages][0]);
-    if (!stage) { toast('Select matches of one stage that you may move.', 'bad'); return; }
-    const f = h('form', { method: 'post', action: stage.ripple, hidden: true });
-    f.append(h('input', { name: 'csrfmiddlewaretoken', value: CSRF }), h('input', { name: 'minutes', value: minutes }), h('input', { name: 'action', value: 'preview' }));
-    for (const m of ms) { f.append(h('input', { name: 'matches', value: m.id }), h('input', { name: 'version_' + m.id, value: m.version })); }
-    document.body.append(f); f.submit();
-  }
+  /* ---- the Shift dialog and round-block drags: the preview draws the shifted items on the grid;
+     "Move the colliding matches too" pulls the matches it collides with into the shift (the ripple's
+     expand, again and again until nothing new); Apply writes it (the same request as a drag of the
+     selection, which asks before warnings); Cancel leaves everything where it was ---- */
+  let SHIFT = null; // the preview on the grid: {ms, minutes, levels, pullable, warnings}
   function openShift() {
-    const ms = selection().filter((s) => s.kind === 'match').map((s) => s.item);
-    const dlg = $('#cal2-shift');
-    $('[data-shift-what]').textContent = ms.length + ' match' + (ms.length === 1 ? '' : 'es') + ' of one stage. Calendar items in the selection are not shifted.';
+    const ms = selection().filter((s) => s.kind === 'match' || s.kind === 'run').map((s) => s.item);
+    const runs = ms.length && ms[0].kind === 'run';
+    const dlg = $('#cal2-shift'), err = $('[data-shift-error]');
+    err.hidden = true;
+    $('[data-shift-what]').textContent = runs
+      ? ms.length + ' run' + (ms.length === 1 ? '' : 's') + ', each on its own field. Calendar items in the selection are not shifted.'
+      : ms.length + ' match' + (ms.length === 1 ? '' : 'es') + ' of one stage. Calendar items in the selection are not shifted.';
     $('[data-shift-go]').onclick = () => {
       const minutes = parseInt($('[data-shift-minutes]').value, 10);
-      if (!minutes || minutes % 5) { toast('Enter a shift in steps of 5 minutes.', 'bad'); return; }
-      dlg.close(); shiftPost(ms, minutes);
+      if (!minutes || minutes % 5) { err.textContent = 'Enter a shift in steps of 5 minutes.'; err.hidden = false; return; }
+      dlg.close();
+      previewShiftOnGrid(ms, minutes);
     };
     $('[data-shift-no]').onclick = () => dlg.close();
-    dlg.classList.add('cal2-semi'); dlg.show();
+    dlg.showModal();
+  }
+  async function previewShiftOnGrid(ms, minutes, expand = false) {
+    const rows = ms.map((m) => ({ id: m.id, version: m.version }));
+    const runs = ms[0].kind === 'run';
+    const r = await post(D.urls.shift, Object.assign(runs ? { kind: 'run', runs: rows } : { matches: rows }, { minutes, preview: true, expand }));
+    const j = r.json;
+    if (r.status !== 200) {
+      toast(j.message || (j.errors && j.errors.join(' ')) || j.error || 'That did not work.', 'bad');
+      if (j.stale) await reload();
+      return;
+    }
+    // The shift as the server previewed it: "expand" adds the pulled matches.
+    const shifted = runs || !j.matches ? ms : j.matches.map((x) => MATCH['match:' + x.id] || { id: x.id, version: x.version, kind: 'match' });
+    SHIFT = { ms: shifted, minutes, levels: j.levels || {}, pullable: j.pullable || [], warnings: j.warnings || [] };
+    renderShiftBar();
+    if (S.view !== 'calendar') { S.view = 'calendar'; renderAll(); } else drawShiftGhosts();
+    const first = $('.cal2-shiftghost');
+    if (first) first.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  function renderShiftBar() {
+    const { ms, minutes, levels, pullable, warnings } = SHIFT, runs = ms[0].kind === 'run';
+    const lv = Object.values(levels), red = lv.filter((x) => x === 'red').length, amber = lv.filter((x) => x === 'amber').length;
+    $('[data-shift-text]').textContent = (minutes > 0 ? '+' : '') + minutes + ' min: ' + ms.length + (runs ? ' run' + (ms.length === 1 ? '' : 's') : ' match' + (ms.length === 1 ? '' : 'es'))
+      + (red ? ', ' + red + ' need' + (red === 1 ? 's' : '') + ' confirmation' : '') + (amber ? ', ' + amber + ' with warnings' : '');
+    $('[data-shift-warnings]').replaceChildren(...warnings.map((w) => h('li', {}, w)));
+    $('[data-shift-warnings]').hidden = !warnings.length;
+    const pull = $('[data-shift-pull]');
+    pull.hidden = !pullable.length;
+    pull.textContent = 'Move the colliding matches too (' + pullable.length + ')';
+    $('[data-shift-bar]').hidden = false;
+  }
+  function pullColliding() {
+    if (SHIFT) previewShiftOnGrid(SHIFT.ms, SHIFT.minutes, true);
+  }
+  function drawShiftGhosts() {
+    $$('.cal2-shiftghost').forEach((x) => x.remove());
+    const keys = new Set(SHIFT ? SHIFT.ms.map(mkey) : []);
+    $$('[data-key]').forEach((el) => el.classList.toggle('cal2-shifting', keys.has(el.dataset.key)));
+    if (!SHIFT || !G) return;
+    const shifted = new Map(SHIFT.ms.map((m) => [mkey(m), m]));
+    // One outline per card on the grid, in the card's column (Show by People or Team has a
+    // copy per person or team), on the day and at the time Apply saves: a shift can cross midnight.
+    for (const card of $$('.cal2-dbody .cal2-card[data-key]')) {
+      const m = shifted.get(card.dataset.key);
+      if (!m) continue;
+      const total = m.start + SHIFT.minutes, days = Math.floor(total / 1440), s = total - days * 1440;
+      const body = $('.cal2-dbody[data-day="' + plusDays(card.closest('.cal2-dbody').dataset.day, days) + '"]');
+      if (!body) continue;
+      const lv = SHIFT.levels[m.id] || 'ok';
+      body.append(h('div', {
+        class: 'cal2-ghost cal2-ghost-one cal2-shiftghost ' + (lv === 'red' ? 'bad' : lv === 'amber' ? 'warn' : 'ok'),
+        style: 'left:' + card.style.left + ';width:' + card.style.width + ';top:' + Y(s) + 'px;height:' + m.dur * PXM + 'px',
+        title: (m.code || '') + ' ' + hhmm(m.start) + ' → ' + hhmm(s),
+      }, hhmm(s) + ' ' + (m.code || '')));
+    }
+  }
+  function endShiftPreview() {
+    SHIFT = null;
+    $('[data-shift-bar]').hidden = true;
+    drawShiftGhosts();
+  }
+  async function applyShift() {
+    if (!SHIFT) return;
+    const { ms, minutes } = SHIFT;
+    endShiftPreview();
+    await shiftSelection(ms, minutes);
   }
 
   /* ---- the unplaced tray ---- */
-  /* Dropping a placed match on the tray (or on the fixtures box of the stage page) takes it off the calendar. */
+  /* Dropping a placed match or run on the tray (or a match on the fixtures box of the stage page) takes it off the calendar. */
   function unplace(m) {
+    if (m.kind === 'run') return write(D.urls.unplace, { kind: 'run', id: m.id, version: m.version });
     return write(D.urls.unplace, { match: m.id, version: m.version, stage: STAGE });
   }
   function renderTray() {
@@ -1188,7 +1535,8 @@
     tray.hidden = !items.length || S.view !== 'calendar';
     list.replaceChildren(...items.map((m) => {
       const el = h('li', { class: 'cal2-tm', draggable: 'true', tabindex: '0', style: '--lh:' + hue(m), title: 'Drag onto the calendar' },
-        h('b', {}, m.code), ' ', m.home + ' - ' + m.away, m.url ? h('a', { href: m.url + '?next=' + encodeURIComponent(location.pathname + location.search), class: 'cal2-small' }, ' form') : null);
+        ...(m.kind === 'run' ? [h('b', {}, m.home), ' · ', m.code] : [h('b', {}, m.code), ' ', m.home + ' - ' + m.away]),
+        m.url ? h('a', { href: m.url + '?next=' + encodeURIComponent(location.pathname + location.search), class: 'cal2-small' }, ' form') : null);
       el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'match', obj: Object.assign({ day: null, start: null, table: null }, m), grab: 0, dur: m.dur, key: mkey(m) }, el));
       el.addEventListener('dragend', endDrag);
       return el;
@@ -1197,13 +1545,33 @@
 
   /* ---- filters, toggles, list view ---- */
   function renderChips() {
-    for (const b of $$('[data-chip]')) {
-      const st = chip(b.dataset.chip);
-      b.dataset.state = st;
-      b.setAttribute('aria-label', b.dataset.label + ': ' + { show: 'shown', grey: 'greyed out', hide: 'hidden' }[st] + '. Click to change.');
-    }
     $('[data-team-summary]').textContent = 'Teams: ' + (S.teams.size ? S.teams.size + ' highlighted' : 'all');
+    const lc = $('[data-league-summary]');
+    if (lc) {
+      const shown = D.leagues.filter((l) => worst([chip('d:' + l.discipline), chip('l:' + l.id)]) === 'show');
+      lc.textContent = 'Leagues: ' + (shown.length === D.leagues.length ? 'all'
+        : shown.length <= 2 && shown.length ? shown.map((l) => l.abbrev).join(', ') : shown.length + ' of ' + D.leagues.length);
+    }
     $('[data-clear-filters]').disabled = !(Object.keys(S.chips).length || S.teams.size);
+  }
+  /* The Leagues pick list: the ticked leagues are shown, the others greyed (or hidden with "Hide
+     the other leagues"); none ticked is every league. In the URL as before: grey= / hide= l:<id>. */
+  const leagueList = () => $('.cal2-leagues [data-picklist]');
+  function leaguesFromList() {
+    const list = leagueList();
+    if (!list || !list.picklist) return;
+    const picked = new Set(list.picklist.values().map(Number));
+    const others = $('[data-league-others]').checked ? 'hide' : 'grey';
+    S.chips = {};
+    if (picked.size && picked.size < D.leagues.length) {
+      // A discipline with no league picked gets its own chip as well: its calendar items scoped to
+      // the whole discipline (no teams yet, early planning) follow that chip.
+      for (const d of D.disciplines) {
+        if (!D.leagues.some((l) => l.discipline === d.key && picked.has(l.id))) S.chips['d:' + d.key] = others;
+      }
+      for (const l of D.leagues) if (!picked.has(l.id) && !S.chips['d:' + l.discipline]) S.chips['l:' + l.id] = others;
+    }
+    filtered();
   }
   function applyList() {
     for (const li of $$('[data-item]')) {
@@ -1219,16 +1587,26 @@
         || (rows.length > 0 && shown === 0 && S.teams.size + Object.keys(S.chips).length > 0);
     }
   }
-  function counts() {
-    const ms = D.matches.filter((m) => matchState(m) !== 'hide').length;
-    const es = D.events.filter((e) => eventState(e) !== 'hide').length;
+  function counts() { // a copy in a person's or team's column counts once, as the item it shows
+    const ms = realMatches().filter((m) => m.day && matchState(m) !== 'hide').length;
+    const es = realEvents().filter((e) => eventState(e) !== 'hide').length;
+    if (VENUE) {
+      const n = sliceTables().length;
+      $('[data-count]').textContent = n + ' location' + (n === 1 ? '' : 's') + ' · ' + es + ' calendar item' + (es === 1 ? '' : 's') + ' shown';
+      return;
+    }
     $('[data-count]').textContent = ms + ' match' + (ms === 1 ? '' : 'es') + ' · ' + es + ' calendar item' + (es === 1 ? '' : 's') + ' shown';
   }
   function setLevel(level) { S.level = level; renderAll(); }
   function renderAll() {
+    if (WINDOW) { renderGrid(); return; }
     $$('[data-view-btn]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.viewBtn === S.view ? 'true' : 'false'));
     $$('[data-level-btn]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.levelBtn === S.level ? 'true' : 'false'));
     $$('[data-calendar-only]').forEach((x) => { x.hidden = S.view !== 'calendar'; });
+    const bySelect = $('[data-by-select]');
+    if (bySelect) bySelect.value = D.by || 'location';
+    const paintBtn = $('[data-paint-btn]');
+    if (paintBtn && !D.canPaint) paintBtn.hidden = true; // People: the referees' hours; Team: none
     host().hidden = S.view !== 'calendar';
     $('[data-list-host]').hidden = S.view !== 'list';
     renderChips(); counts(); renderTray(); applyList();
@@ -1236,55 +1614,161 @@
     refreshSel(); syncUrl();
   }
 
+  /* Show by Team takes its columns from the filters: the server builds them again. */
+  function filtered() {
+    if (D.by === 'team') { syncUrl(); reload(); } else renderAll();
+  }
   function clearFilters(includeDay) {
     S.chips = {}; S.teams.clear(); S.hideOthers = false;
-    if (includeDay === true) { S.day = 'tour'; syncDayTabs(); }
-    $$('[data-team]').forEach((b) => { b.checked = false; }); $('[data-hide-others]').checked = false;
-    const tl = $('.cal2-teambox [data-picklist]'); if (tl && tl.picklist) tl.picklist.refresh();
-    renderAll();
+    if (includeDay === true) { S.day = 'tour'; syncDaySelect(); }
+    $$('[data-team], [data-league]').forEach((b) => { b.checked = false; });
+    $('[data-hide-others]').checked = false; $('[data-league-others]').checked = false;
+    for (const pl of $$('.cal2-teams [data-picklist], .cal2-leagues [data-picklist]')) if (pl.picklist) pl.picklist.refresh();
+    filtered();
+  }
+  /* Show by and the People filters: a new history entry once the data arrived; a failure falls
+     back to loading the page with that query (it shows the error or the sign-in page). */
+  async function showBy(query) {
+    if (S.paint) setPaint(false);
+    if (S.area) setArea(false);
+    const ok = await reload(query, true);
+    if (ok === false) location.href = location.pathname + '?' + query.toString();
+  }
+  /* Day tabs and Calendar / List are a history entry each (Back returns to the last one); the
+     filters only replace the current entry. */
+  function pushNav() {
+    if (STAGE == null) try { history.pushState(null, '', location.href); } catch (e) { /* ignore */ }
+  }
+  function peopleQuery(form, submitter) {
+    const p = new URLSearchParams(location.search);
+    for (const key of BY_KEYS.people) p.delete(key);
+    for (const [k, v] of new FormData(form, submitter)) if (k !== 'day' && v !== '') p.append(k, v);
+    return p;
+  }
+  /* The grid's size, dragged at its bottom-right corner, is kept for this user (the page only). */
+  function wireGridSize() {
+    const url = root.dataset.gridSizeUrl, el = host();
+    if (!url || !window.ResizeObserver) return;
+    let last = el.style.width + '|' + el.style.height, timer;
+    const save = (size) => fetch(url, {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF, Accept: 'application/json' },
+      body: JSON.stringify(size),
+    }).catch(() => { /* the size just is not remembered */ });
+    // The grid follows a change of the host's width (the corner dragged, the window resized), never
+    // its first report (the page load) nor a mere height change, and never during a drag.
+    let width = el.clientWidth, first = true;
+    new ResizeObserver(() => {
+      if (first) { first = false; return; }
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (el.clientWidth !== width && S.view === 'calendar' && !el.hidden && !S.drag) { width = el.clientWidth; renderGrid(); }
+        const now = el.style.width + '|' + el.style.height;
+        if (now === last) return;
+        last = now;
+        save({ w: parseInt(el.style.width, 10) || null, h: parseInt(el.style.height, 10) || null });
+      }, 300);
+    }).observe(el);
+    const reset = $('[data-grid-reset]');
+    if (reset) reset.addEventListener('click', () => {
+      el.style.width = ''; el.style.height = '';
+      save({ w: null, h: null }); last = '|';
+      if (S.view === 'calendar') { width = el.clientWidth; renderGrid(); }
+      toast('Grid size reset to the default', 'ok');
+    });
+  }
+  /* The placed matches and runs of the selection that may be taken off the calendar. */
+  const unplaceable = () => selection().filter((s) => (s.kind === 'match' || s.kind === 'run') && s.item.edit && s.item.day);
+  async function unplaceSelected() {
+    for (const s of unplaceable()) if (!(await unplace(s.item))) break;
   }
 
   function wire() {
-    $$('[data-view-btn]').forEach((b) => b.addEventListener('click', () => { S.view = b.dataset.viewBtn; renderAll(); }));
+    const showList = $('.cal2-shows [data-picklist]');
+    if (showList) { showList.addEventListener('picklist:change', showFromList); showSummary(); }
+    $$('[data-view-btn]').forEach((b) => b.addEventListener('click', () => { if (S.view === b.dataset.viewBtn) return; pushNav(); S.view = b.dataset.viewBtn; renderAll(); }));
     $$('[data-level-btn]').forEach((b) => b.addEventListener('click', () => setLevel(b.dataset.levelBtn)));
-    $$('[data-day-btn]').forEach((b) => b.addEventListener('click', () => { S.day = b.dataset.dayBtn; syncDayTabs(); renderAll(); }));
-    $$('[data-chip]').forEach((b) => b.addEventListener('click', () => {
-      const k = b.dataset.chip, n = { show: 'grey', grey: 'hide', hide: 'show' }[chip(k)];
-      if (n === 'show') delete S.chips[k]; else S.chips[k] = n;
-      renderAll();
-    }));
-    const teamList = $('.cal2-teambox [data-picklist]');
+    const toolsBtn = $('[data-tools-btn]'); // phones: the tools row folds behind this button
+    if (toolsBtn) toolsBtn.addEventListener('click', () => {
+      const open = toolsBtn.closest('.cal2-tools').classList.toggle('open');
+      toolsBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+    const daySelect = $('[data-day-select]');
+    if (daySelect) daySelect.addEventListener('change', () => { if (S.day === daySelect.value) return; pushNav(); S.day = daySelect.value; renderAll(); });
+    // Back and Forward: the page as that entry's URL says (a full load; the entries are the page's own).
+    if (STAGE == null) addEventListener('popstate', () => { location.reload(); });
+    const leagues = leagueList();
+    if (leagues) leagues.addEventListener('picklist:change', leaguesFromList);
+    $('[data-league-others]').addEventListener('change', leaguesFromList);
+    const teamList = $('.cal2-teams [data-picklist]');
     if (teamList) teamList.addEventListener('picklist:change', (e) => {
       S.teams.clear(); e.detail.values.forEach((v) => S.teams.add(+v));
-      renderAll();
+      filtered();
     });
-    $('[data-hide-others]').addEventListener('change', (e) => { S.hideOthers = e.target.checked; renderAll(); });
+    $('[data-hide-others]').addEventListener('change', (e) => { S.hideOthers = e.target.checked; filtered(); });
     $('[data-clear-filters]').addEventListener('click', clearFilters);
-    $('[data-select-all]').addEventListener('click', () => {
-      const keys = selectable();
-      if (keys.length && keys.every((k) => S.sel.has(k))) S.sel.clear(); else keys.forEach((k) => S.sel.add(k));
-      refreshSel();
-    });
+    $('[data-select-all]').addEventListener('click', () => { selectable().forEach((k) => S.sel.add(k)); refreshSel(); });
     $('[data-select-area]').addEventListener('click', () => { if (S.paint) setPaint(false); setArea(!S.area); });
     const paintBtn = $('[data-paint-btn]');
-    if (paintBtn) {
-      if (!D.canPaint) { paintBtn.hidden = true; $('[data-paint-hint]').hidden = true; }
-      else {
-        paintBtn.addEventListener('click', () => setPaint(!S.paint));
-        $$('[data-hours-mode]').forEach((b) => b.addEventListener('click', () => {
-          S.hoursMode = b.dataset.hoursMode;
-          $$('[data-hours-mode]').forEach((x) => x.setAttribute('aria-pressed', x === b ? 'true' : 'false'));
-        }));
-        $('[data-hours-every]').addEventListener('change', (e) => { S.everyDay = e.target.checked; });
-        $('[data-hours-zoom]').addEventListener('change', (e) => setZoom(e.target.checked));
-        if (new URLSearchParams(location.search).has('painting')) setPaint(true);
-      }
+    if (paintBtn) { // shown while the columns may be painted (renderAll): Show by changes that in place
+      paintBtn.addEventListener('click', () => setPaint(!S.paint));
+      $$('[data-hours-mode]').forEach((b) => b.addEventListener('click', () => {
+        S.hoursMode = b.dataset.hoursMode;
+        $$('[data-hours-mode]').forEach((x) => x.setAttribute('aria-pressed', x === b ? 'true' : 'false'));
+      }));
+      $('[data-hours-every]').addEventListener('change', (e) => { S.everyDay = e.target.checked; });
+      $('[data-hours-zoom]').addEventListener('change', (e) => setZoom(e.target.checked));
+      if (D.canPaint && new URLSearchParams(location.search).has('painting')) setPaint(true);
     }
     $('[data-shift-btn]').addEventListener('click', openShift);
+    $('[data-shift-apply]').addEventListener('click', applyShift);
+    $('[data-shift-cancel]').addEventListener('click', endShiftPreview);
+    $('[data-shift-pull]').addEventListener('click', pullColliding);
+    $('[data-unplace-btn]').addEventListener('click', unplaceSelected);
+    $('[data-sel-clear]').addEventListener('click', () => { S.sel.clear(); refreshSel(); });
+    const bySelect = $('[data-by-select]');
+    if (bySelect) bySelect.addEventListener('change', () => {
+      if (bySelect.value === (D.by || 'location')) return;
+      const p = new URLSearchParams(location.search);
+      for (const key of BY_KEYS.people) p.delete(key);
+      if (bySelect.value !== 'location') p.set('by', bySelect.value);
+      showBy(p);
+    });
+    root.addEventListener('submit', (e) => { // the People filters apply in place too
+      const form = e.target.closest('[data-people-form]');
+      if (!form) return;
+      e.preventDefault();
+      showBy(peopleQuery(form, e.submitter));
+    });
+    wireGridSize();
+    // The bars above the grid (filter card, Open / Closed, selection, shift preview) are exactly as wide as the
+    // grid: it ends at its last column on Fields & rooms and may be dragged narrower. The List view frees them.
+    if (window.ResizeObserver) new ResizeObserver(() => {
+      const w = host().hidden ? 0 : host().offsetWidth;
+      if (w) root.style.setProperty('--gridw', w + 'px'); else root.style.removeProperty('--gridw');
+    }).observe(host());
+    // One drop-down open at a time; a click elsewhere closes it.
+    const drops = $$('[data-drop]');
+    drops.forEach((d) => d.addEventListener('toggle', () => { if (d.open) drops.forEach((o) => { if (o !== d) o.open = false; }); }));
+    // The help popover hangs left from the info button; where that would leave the calendar's area it hangs right.
+    const info = $('.cal2-info');
+    if (info) info.addEventListener('toggle', () => {
+      const box = $('.cal2-help', info);
+      box.classList.remove('to-right');
+      if (info.open && box.getBoundingClientRect().left < Math.max(8, root.getBoundingClientRect().left)) box.classList.add('to-right');
+    });
+    document.addEventListener('click', (e) => drops.forEach((d) => { if (d.open && !d.contains(e.target)) d.open = false; }));
+    // Escape closes any drop-down and returns to its button.
+    addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      const d = drops.find((x) => x.open);
+      if (d) { d.open = false; d.querySelector('summary').focus(); }
+    });
     const remBtn = $('[data-rem-btn]');
     if (remBtn) {
       remBtn.addEventListener('click', () => remToggle(!REM.open));
       $('[data-rem-close]').addEventListener('click', () => remToggle(false));
+      $('[data-rem]').addEventListener('close', () => { REM.open = false; }); // Escape closes it too
       remBox().addEventListener('click', (e) => { if (e.target.closest('[data-reminder-add],[data-reminder-remove],[data-once-add],[data-once-remove]')) setTimeout(remPreview, 0); });
       remBox().addEventListener('input', remPreview); remBox().addEventListener('change', remPreview);
       $('[data-rem-inherit]').addEventListener('click', () => { const l = REM.data && REM.data.levels.find((x) => x.id === REM.level); remSetRows(l ? l.rows || [] : [], l ? l.at || [] : []); remRender(); });
@@ -1295,8 +1779,12 @@
       const k = e.target.closest('[data-item]').dataset.item;
       e.target.checked ? S.sel.add(k) : S.sel.delete(k); refreshSel();
     });
-    let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { if (S.view === 'calendar') renderGrid(); }, 150); });
-    addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.area) setArea(false); });
+    let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { if (S.view === 'calendar' && !S.drag) renderGrid(); }, 150); });
+    addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      if (S.area) setArea(false);
+      if (SHIFT && !document.querySelector('dialog[open]')) endShiftPreview();
+    });
   }
 
   /* ---- the step 8 hook ---- */
@@ -1312,7 +1800,14 @@
     /* The Add events screen's proposed layer (P-C16). */
     setProposed(items) { PROP.items = items.map((i) => Object.assign({ tables: [], level: 'ok', reasons: [] }, i)); if (S.view === 'calendar') renderGrid(); },
     proposed: () => PROP.items.map((i) => Object.assign({}, i)),
-    showDay(date) { if (S.day !== 'tour' && date && D.days.some((d) => d.date === date)) { S.day = date; syncDayTabs(); renderAll(); } },
+    showDay(date) { if (S.day !== 'tour' && date && D.days.some((d) => d.date === date)) { S.day = date; syncDaySelect(); renderAll(); } },
+    /* The small calendar (mini_calendar.js): show {day, days?, from, to, tables, lane} (``days``:
+       several days side by side); other days' data comes from the data endpoint first. */
+    setWindow(w) {
+      WIN = w; S.day = w.day;
+      if (D.window && D.window !== winDays().join(',')) { reload(); return; }
+      index(); renderAll();
+    },
     /* The stage page's fixture cards start a drag of a match (placed or not) onto the grid. */
     dragMatch(e, key, el) {
       const m = MATCH[key];
@@ -1325,41 +1820,61 @@
     setSelected(key, on) { on ? S.sel.add(key) : S.sel.delete(key); refreshSel(); },
     isSelected: (key) => S.sel.has(key),
     state: (key) => (MATCH[key] ? matchState(MATCH[key]) : null),
+    /* The Fields & rooms page's panel: open a column (null: none) without the column event, and lay the grid out again after the panel changed its width. */
+    selectColumn: (id) => selectColumn(id, true),
+    /* The add page (locations/add.html): draw new columns ({id, name, ...}) after the existing ones of their group; null: none. */
+    setProposedColumns(group, tables) { S.newCols = group ? { group, tables } : null; index(); renderAll(); },
+    relayout: () => { if (S.view === 'calendar') renderGrid(); },
   };
 
-  /* ---- the publish split button (step 8): the same component as the publish table ---- */
+  /* ---- the Publish button (step 8): publish, make internal or the placeholders of the selection ---- */
   (function wirePublish() {
+    // One Publish button, as big as the others in the bar; what to do opens from it as a small menu.
     const box = $('[data-calendar-publish]');
     if (!box) return;
-    const verb = $('select', box), go = $('button', box);
+    const go = $('[data-pub-open]', box), menu = $('[data-pub-menu]', box);
     const picked = () => selection().filter((s) => (s.kind === 'match' && s.item.edit) || (s.kind === 'event' && s.item.publishable));
+    const open = (on) => { menu.hidden = !on; go.setAttribute('aria-expanded', on ? 'true' : 'false'); if (on) { const f = $('[role="menuitem"]:not([disabled])', menu); if (f) f.focus(); } };
     const sync = () => {
-      const n = picked().length, name = verb.options[verb.selectedIndex].text;
-      go.disabled = n === 0;
-      go.textContent = n ? `${name} (${n} selected)` : `${name} (select items first)`;
+      const n = picked().length;
+      go.replaceChildren('Publish', ...(n ? [' ', h('span', { class: 'cal2-badge' }, String(n))] : []), ' ', h('span', { class: 'cal2-caret', 'aria-hidden': 'true' }, '\u25BE'));
+      $$('[data-pub-verb]', menu).forEach((b) => { b.disabled = n === 0; });
+      // The placeholder settings only matter while a selected match still has an open side.
+      const openSide = picked().some((s) => s.kind === 'match' && s.item.pending);
+      $$('[data-pub-open-side]', menu).forEach((b) => { b.hidden = !openSide; });
     };
-    verb.addEventListener('change', sync);
     root.addEventListener('rcj-calendar-selection', sync);
-    go.type = 'button';
+    go.addEventListener('click', (e) => { e.stopPropagation(); open(menu.hidden); });
+    document.addEventListener('click', (e) => { if (!box.contains(e.target)) open(false); });
+    box.addEventListener('keydown', (e) => {
+      if (menu.hidden) return;
+      if (e.key === 'Escape') { e.stopPropagation(); open(false); go.focus(); return; }
+      // Arrow keys, Home and End move between the menu's items (disabled ones are skipped).
+      const items = $$('[role="menuitem"]:not([disabled])', menu);
+      if (!items.length || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+      e.preventDefault();
+      const at = items.indexOf(document.activeElement);
+      const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1
+        : (at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      items[next].focus();
+    });
     // D-V1-15: publishing changes or taking matches back says which matches it replaces.
     const names = (list) => (list.length > 8 ? list.slice(0, 8).map((s) => s.item.code || s.item.name).join(', ') + ` and ${list.length - 8} more`
       : list.map((s) => s.item.code || s.item.name).join(', '));
-    const warning = () => {
-      const sel = picked(), changed = sel.filter((s) => s.item.pub === 'changed'), live = sel.filter((s) => s.item.pub !== 'internal' && s.item.pub !== 'draft');
-      if (verb.value === 'publish' && changed.length) {
-        return `Publishing replaces what teams and the public see for ${changed.length} match${changed.length === 1 ? '' : 'es'} (${names(changed)}) with their current times, fields and teams. Teams and followers are told about the changes.`;
-      }
-      if (verb.value === 'unpublish' && live.length) {
+    const warning = (action) => {
+      const sel = picked(), live = sel.filter((s) => s.item.pub !== 'internal' && s.item.pub !== 'draft');
+      if (action === 'unpublish' && live.length) {
         return `${live.length} published match${live.length === 1 ? '' : 'es'} (${names(live)}) become internal: teams and the public no longer see ${live.length === 1 ? 'it' : 'them'} and the published version is dropped.`;
       }
       return '';
     };
-    go.addEventListener('click', () => {
-      const selected = picked(), action = verb.value;
+    $$('[data-pub-verb]', menu).forEach((b) => b.addEventListener('click', () => {
+      const selected = picked(), action = b.dataset.pubVerb;
+      open(false);
       if (action === 'publish') { openPublishPopup(selected); return; }
-      const ask = warning();
+      const ask = warning(action);
       if (ask && window.rcjConfirm) window.rcjConfirm(ask, () => run(action, selected), 'Make them internal', { anchor: go }); else run(action, selected);
-    });
+    }));
     /* MAIL-C a: the pop-up on top of the calendar. What starts too soon for the batching window
        is listed red with a slice of the tables around it; three buttons say who is told, when. */
     async function openPublishPopup(sel) {
@@ -1388,7 +1903,7 @@
       $$('[data-pub-notice]', dlg).forEach((btn) => { btn.onclick = () => close(btn.dataset.pubNotice); });
       $('[data-pub-cancel]').onclick = () => close(null);
       dlg.oncancel = (e) => { e.preventDefault(); close(null); };
-      dlg.classList.add('cal2-semi'); dlg.show();
+      dlg.showModal();
       $('[data-pub-notice="batch"]').focus();
     }
     /* A slice of the tables the highlighted matches are on, an hour either side. */
@@ -1424,8 +1939,10 @@
       } catch (err) {
         // A dropped connection must not leave the button dead.
         toast('Could not reach the server. Nothing was changed; try again.', 'bad');
+      } finally {
+        go.disabled = false; // sync() never enables it: it only sets the label and the menu
+        sync();
       }
-      sync();
     };
     sync();
     // calendar/?publish=event:3,match:7 (the old publish page, the event form's status line)
@@ -1434,20 +1951,24 @@
     if (want.length) {
       for (const k of want) S.sel.add(k);
       refreshSel(); sync();
-      if (picked().length) { verb.value = 'publish'; sync(); openPublishPopup(picked()); }
+      if (picked().length) openPublishPopup(picked());
     }
   })();
 
-  wire();
-  applySlice();
-  const sliceBtn = $('[data-slice-btn]');
-  if (sliceBtn) {
-    sliceBtn.addEventListener('click', () => {
-      S.full = !S.full;
-      try { localStorage.setItem(sliceKey, S.full ? '1' : '0'); } catch (e) { /* the choice just is not remembered */ }
-      applySlice(); renderAll();
-    });
+  if (WINDOW) {
+    let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { if (!S.drag) renderGrid(); }, 150); });
+  } else {
+    wire();
+    applySlice();
+    const sliceBtn = $('[data-slice-btn]');
+    if (sliceBtn) {
+      sliceBtn.addEventListener('click', () => {
+        S.full = !S.full;
+        try { localStorage.setItem(sliceKey, S.full ? '1' : '0'); } catch (e) { /* the choice just is not remembered */ }
+        applySlice(); renderAll();
+      });
+    }
+    if (SLICE.paint && D.canPaint && $('[data-paint-btn]')) setPaint(true);
   }
-  if (SLICE.paint && D.canPaint && $('[data-paint-btn]')) setPaint(true);
   renderAll();
 })();

@@ -17,15 +17,15 @@ from core.models import (
     JoinLink,
     League,
     OrganizerRequest,
-    StaffGrant,
     Team,
     Tournament,
     TournamentMembership,
     User,
-    VolunteerRequest,
 )
+from core.models_people import Person
+from core.people import grant_permission, referee_by_name, set_account
 from core.regions import region_for_country
-from soccer.models import Referee, RefereeLeagueEligibility
+from soccer.models import RefereeLeagueEligibility
 from soccer.models.referee import fill_availability_from_time_window
 
 PASSWORD = "demo-pass-221"
@@ -133,10 +133,8 @@ class Command(BaseCommand):
         )
         Role = TournamentMembership.Role
         TournamentMembership.objects.create(user=host, tournament=a, role=Role.HOST)
-        # What a former editor became: a soccer scorekeeper.
-        StaffGrant.objects.create(
-            user=users["editor@example.com"], tournament=a, role="soccer.scorekeeper"
-        )
+        # What a former editor became: the soccer results desk, which is the Soccer committee.
+        grant_permission(users["editor@example.com"], a, "soccer.committee")
 
         # Catalog leagues, created the way the league picker does it.
         open_ = League.objects.create(tournament=a, name="Soccer Open", abbrev="OPEN", order=1)
@@ -168,15 +166,13 @@ class Command(BaseCommand):
                 )
 
         def referee(first, last, chosen, *, account=None):
-            r = Referee.objects.create(
-                tournament=a,
-                first_name=first,
-                last_name=last,
-                user=account,
-                active=True,
-            )
+            r = referee_by_name(a, first, last)
+            if account:
+                set_account(r.person, account)
+                r.person.email = account.email
+                r.person.save(update_fields=["email"])
             for lg in chosen:
-                RefereeLeagueEligibility.objects.create(referee=r, league=lg)
+                RefereeLeagueEligibility.objects.get_or_create(referee=r, league=lg)
             fill_availability_from_time_window(r, chosen)
 
         referee("Rita", "Ferreira", [open_, lw], account=users["ref@example.com"])
@@ -186,20 +182,23 @@ class Command(BaseCommand):
 
         self.join_link = JoinLink.create_for(a, label="Referees")
 
-        def volunteer(email, chosen, note, status=VolunteerRequest.Status.PENDING):
+        def volunteer(email, chosen, note, status=Person.Status.APPLIED):
             u = users[email]
-            decided = status != VolunteerRequest.Status.PENDING
-            req = VolunteerRequest.objects.create(
+            decided = status != Person.Status.APPLIED
+            person = Person(
                 tournament=a,
                 user=u,
                 first_name=u.first_name,
                 last_name=u.last_name,
-                note=note,
+                email=u.email,
+                application_note=note,
                 status=status,
+                applied_at=timezone.now(),
                 decided_by=host if decided else None,
                 decided_at=timezone.now() if decided else None,
             )
-            req.leagues.set(chosen)
+            person.set_referee_wishes(chosen)
+            person.save()
 
         volunteer("vol1@example.com", [open_], "Refereed Soccer Open at the 2025 Portuguese Open.")
         volunteer(
@@ -211,7 +210,7 @@ class Command(BaseCommand):
             "vol3@example.com",
             [lw],
             "Can only help on the last afternoon.",
-            VolunteerRequest.Status.DENIED,
+            Person.Status.DECLINED,
         )
 
         # Tournament B: freshly created, nothing set up yet.

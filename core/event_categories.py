@@ -16,6 +16,7 @@ from django.db.models.signals import post_save
 from django.dispatch import receiver
 
 from core import audience as audience_module
+from core import people
 from core.audit import created_changes, log_bulk, not_yet_logged, seed_context
 from core.models import Tournament
 from core.team_event_models import (
@@ -39,6 +40,7 @@ class Seed:
     scheduling: str = ""
     public: bool = False
     built_in: bool = False
+    needs: tuple = ()
 
 
 _TEAMS = ("teams", "mentors")
@@ -49,7 +51,13 @@ SEED = (
     Seed("shift", "Shift", ("referees",), built_in=True),
     Seed("briefing", "Referee briefing", ("referees", "volunteers"), built_in=True),
     Seed("lunch", "Lunch", _ALL, public=True, built_in=True),
-    Seed("interview", "Interview", _TEAMS, public=True),
+    Seed(
+        "interview",
+        "Interview",
+        _TEAMS,
+        public=True,
+        needs=({"role": "interviewer", "label": "Interviewer", "count": 2},),
+    ),
     Seed("technical_challenge", "Technical challenge", _TEAMS, public=True),
     Seed("presentation", "Presentation", _TEAMS, public=True),
     Seed("recap", "Recap", _TEAMS),
@@ -74,6 +82,7 @@ def seed_rows(tournament_id: int, model=EventCategory) -> list:
             default_who=audience_module.from_who(s.who),
             default_scheduling=s.scheduling,
             default_public=s.public,
+            needs=[dict(n) for n in s.needs],
         )
         for i, s in enumerate(SEED)
     ]
@@ -178,7 +187,7 @@ class CategoryError(Exception):
     pass
 
 
-def add_category(tournament, label, *, colour="", who=(), scheduling="", public=False):
+def add_category(tournament, label, *, colour="", who=(), scheduling="", public=False, needs=()):
     ensure(tournament)
     label = (label or "").strip()
     if not label:
@@ -198,6 +207,7 @@ def add_category(tournament, label, *, colour="", who=(), scheduling="", public=
         default_who=clean_who(who),
         default_scheduling=clean_scheduling(scheduling),
         default_public=bool(public),
+        needs=_needs(needs),
     )
 
 
@@ -208,7 +218,16 @@ def _colour(value) -> str:
     return value if re.fullmatch(r"#[0-9a-fA-F]{6}", value) else ""
 
 
-def update_category(category, *, label, colour, who, scheduling, public, order=None):
+def _needs(rows) -> list[dict]:
+    """Needs from the page's ``(label, count)`` rows (``core.people.clean_needs``)."""
+    try:
+        return people.clean_needs(rows)
+    except ValueError as exc:
+        raise CategoryError(str(exc)) from None
+
+
+def update_category(category, *, label, colour, who, scheduling, public, order=None, needs=None):
+    """``needs`` (``(label, count)`` rows) replace the stored ones; ``None`` keeps them."""
     label = (label or "").strip()
     if not label:
         raise CategoryError("Give the category a name.")
@@ -224,6 +243,8 @@ def update_category(category, *, label, colour, who, scheduling, public, order=N
     category.default_who = clean_who(who)
     category.default_scheduling = clean_scheduling(scheduling)
     category.default_public = bool(public)
+    if needs is not None:
+        category.needs = _needs(needs)
     if order is not None:
         category.order = order
     category.save()

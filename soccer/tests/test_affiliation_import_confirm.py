@@ -24,7 +24,9 @@ def assigned(tournament, stage):
     match = MatchFactory(
         stage=stage, scheduled_start=start, duration=datetime.timedelta(minutes=25)
     )
-    referee = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
+    referee = RefereeFactory(
+        tournament=tournament, person__first_name="Mia", person__last_name="Schulz"
+    )
     MatchRefereeFactory(match=match, referee=referee)
     return match, referee
 

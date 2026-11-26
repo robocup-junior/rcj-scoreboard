@@ -20,7 +20,7 @@ from django.db import transaction
 from core import audience
 from core.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
 from core.event_categories import default_scheduling
-from core.models import League, TeamEvent
+from core.models import Field, League, TeamEvent
 from core.team_event_models import AVOID
 from core.team_events import TeamEventError, TeamEventNeedsConfirmation, save_team_events
 
@@ -266,7 +266,6 @@ def _form_data(tournament, line: Line) -> dict:
     return {
         "name": line.name,
         "kind": line.kind,
-        "place": "",
         "staff": "",
         "audience": audience.from_scope(disciplines=(line.discipline,) if line.discipline else ()),
         "scheduling": scheduling,
@@ -287,7 +286,8 @@ def cut_hours(tournament, day, at: datetime.time, *, after: bool = False) -> int
     from core.hours import TournamentHours
     from soccer.models import FieldAvailability, FieldHoursDay
 
-    fields = list(tournament.fields.prefetch_related("leagues"))
+    # Rooms are left alone: calendar items never check hours.
+    fields = list(tournament.fields.exclude(group=Field.Group.ROOM).prefetch_related("leagues"))
     hours = TournamentHours(tournament, fields)
     new_rows, changed = [], 0
     for field in fields:

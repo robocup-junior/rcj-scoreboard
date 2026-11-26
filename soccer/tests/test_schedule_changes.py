@@ -8,6 +8,7 @@ import pytest
 from auditlog.models import LogEntry
 from django.core.exceptions import ValidationError
 from django.urls import reverse
+from django.utils import timezone
 
 from core.forms.tournament import LeagueForm
 from core.tests.factories import (
@@ -61,6 +62,25 @@ def stage_url(stage):
             "pk": stage.pk,
         },
     )
+
+
+def _seven_oclock_now(tournament):
+    """Put the tournament in the time zone where it is 07:xx now, today being its day, so the
+    real clock gives the "from now" warnings. Returns the minutes from now until 09:00."""
+    now = timezone.now()
+    offset = (7 - now.astimezone(datetime.UTC).hour + 12) % 24 - 12
+    name = "Etc/GMT" if offset == 0 else f"Etc/GMT{'-' if offset > 0 else '+'}{abs(offset)}"
+    local = now.astimezone(zoneinfo.ZoneInfo(name))
+    tournament.timezone = name
+    tournament.start_date = tournament.end_date = local.date()
+    tournament.save()
+    return (9 * 60) - (local.hour * 60 + local.minute)
+
+
+@pytest.fixture
+def seven_oclock(tournament):
+    """:func:`_seven_oclock_now` before anything is built on the tournament's day."""
+    return _seven_oclock_now(tournament)
 
 
 def data(match, field, *, hour=10, **kwargs):
@@ -400,12 +420,13 @@ def test_stale_http_submission_is_409(stage, host_client):
     assert b"changed since" in response.content
 
 
-def test_result_staff_cannot_schedule(stage, scorer_client):
+def test_a_schedule_viewer_cannot_schedule(stage, schedule_viewer_for):
+    viewer = schedule_viewer_for(stage.league.tournament)
     match = pending_match(stage)
     field = FieldFactory(tournament=stage.league.tournament)
-    assert scorer_client.get(url(match)).status_code == 403
-    assert scorer_client.post(url(match), data(match, field)).status_code == 403
-    assert scorer_client.get(stage_url(stage)).status_code == 403
+    assert viewer.get(url(match)).status_code == 403
+    assert viewer.post(url(match), data(match, field)).status_code == 403
+    assert viewer.get(stage_url(stage)).status_code == 403
 
 
 def test_match_code_is_scoped_to_tournament(host_client, tournament):
@@ -472,15 +493,12 @@ def test_resolve_changes_only_requested_match_and_obeys_setting(stage):
 
 @pytest.mark.parametrize("with_assignments", [False, True])
 def test_resolve_short_notice_shows_its_proposal_and_confirms_only_displayed_kinds(
-    host_client, stage, monkeypatch, with_assignments
+    host_client, stage, with_assignments
 ):
-    from types import SimpleNamespace
-
-    from django.utils import timezone
-
     tournament = stage.league.tournament
+    to_nine = _seven_oclock_now(tournament)
     slot_25(tournament)
-    field = open_field(tournament)
+    field = open_field(tournament)  # opens at 09:00, the proposal
     match = (
         scheduled_match(stage, field=field, start=at(tournament, 10))
         if with_assignments
@@ -501,11 +519,8 @@ def test_resolve_short_notice_shows_its_proposal_and_confirms_only_displayed_kin
         )
     template = tournament.schedule_template
     template.referees_per_match = 2 if with_assignments else 0
+    threshold = template.rest_threshold_minutes = to_nine + 10  # 09:00 is short notice
     template.save()
-    monkeypatch.setattr(
-        "soccer.schedule_changes.timezone",
-        SimpleNamespace(now=lambda: at(tournament, 8, 50), is_naive=timezone.is_naive),
-    )
     payload = {"action": "resolve", "version": match.version}
     before = (match.scheduled_start, match.field_id, match.version)
 
@@ -518,7 +533,7 @@ def test_resolve_short_notice_shows_its_proposal_and_confirms_only_displayed_kin
     assert proposal.start == at(tournament, 9) and proposal.field == field
     html = response.content.decode()
     assert "Proposed schedule" in html and "09:00" in html
-    assert "less than 30 minutes from now" in html
+    assert f"less than {threshold} minutes from now" in html
     resolve_form = next(
         form
         for form in re.findall(r"<form\b.*?</form>", html, flags=re.S)
@@ -676,16 +691,12 @@ def test_manual_pending_final_before_its_feeders_requires_confirmation(
 
 @pytest.mark.parametrize("with_team_overlap", [False, True])
 def test_manual_warning_retry_keeps_current_confirmation_level(
-    host_client, planned_final_for_resolution, monkeypatch, with_team_overlap
+    host_client, seven_oclock, planned_final_for_resolution, with_team_overlap
 ):
-    from types import SimpleNamespace
-
-    from django.utils import timezone
-
     final, feeders = planned_final_for_resolution
     tournament = final.stage.league.tournament
     template = tournament.schedule_template
-    template.rest_threshold_minutes = 30
+    template.rest_threshold_minutes = seven_oclock - 5  # 09:00 is not short notice yet
     template.save()
     field = next(
         field
@@ -701,11 +712,6 @@ def test_manual_warning_retry_keeps_current_confirmation_level(
             start=at(tournament, 9),
             home_team=final.home_team,
         )
-    clock = SimpleNamespace(value=at(tournament, 8, 29))
-    monkeypatch.setattr(
-        "soccer.schedule_changes.timezone",
-        SimpleNamespace(now=lambda: clock.value, is_naive=timezone.is_naive),
-    )
     payload = data(final, field, hour=9)
 
     def confirm(response):
@@ -723,7 +729,9 @@ def test_manual_warning_retry_keeps_current_confirmation_level(
     assert first.status_code == 400
     assert registry.BEFORE_FEEDERS in first.context["schedule_confirm_kinds"]
     assert registry.SHORT_NOTICE not in first.context["schedule_confirm_kinds"]
-    clock.value = at(tournament, 8, 31)
+    # Meanwhile the organizers raise the threshold: 09:00 is now short notice.
+    template.rest_threshold_minutes = seven_oclock + 5
+    template.save()
     second = confirm(first)
     assert second.status_code == 400
     assert {registry.BEFORE_FEEDERS, registry.SHORT_NOTICE} <= set(
@@ -954,7 +962,8 @@ def test_native_conflict_check_keeps_edits_without_saving(host_client, stage):
 def test_match_schedule_page_says_time_not_kickoff(host_client, stage):
     pending = pending_match(stage)
     page = host_client.get(url(pending)).content.decode()
-    assert "<h2>Time &amp; field</h2>" in page
+    seen = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", page))
+    assert " Time &amp; field " in seen  # the time card's heading
     assert "<dt>Time</dt>" in page
     assert "Time, field and referees are checked as you edit." in page
     assert "Automatically choose a time, field and referees" in page

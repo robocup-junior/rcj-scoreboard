@@ -1,7 +1,6 @@
 """Setup wizard part 2a: Fields and tables, Teams, Participants, Stages, and the follow-ups
 (Skip asks when there are unsaved changes; the to-dos are coherent)."""
 
-import re
 from pathlib import Path
 
 import pytest
@@ -33,58 +32,20 @@ def _at(tournament, step):
 # -- Fields and tables ------------------------------------------------------------------------
 
 
-def test_the_fields_page_shows_the_names_editor_with_the_existing_fields(host_client, started):
+def test_the_fields_page_shows_the_existing_fields_in_the_wizard(host_client, started):
     FieldFactory(tournament=started, name="Table 1", short_name="T1")
     FieldFactory(tournament=started, name="Table 2", short_name="T2")
     _at(started, "tables")
-    html = host_client.get(_url("field_list_all", started)).content.decode()
-    assert "data-field-names" in html and 'value="Table 1"' in html and 'value="Table 2"' in html
-    assert 'value="Table"' in html  # an existing prefix is prefilled for the next batch
-    assert "data-wizard-bar" in html
-
-
-def test_the_editor_is_the_same_component_inside_and_outside_the_wizard(host_client, started):
-    FieldFactory(tournament=started, name="Table 1", short_name="T1")
-    wizard.close(started)
-    plain = host_client.get(_url("field_list_all", started)).content.decode()
-    _at(started, "tables")
-    inside = host_client.get(_url("field_list_all", started)).content.decode()
-    assert "data-wizard-bar" not in plain and "data-wizard-bar" in inside
-
-    def editor(html):
-        html = re.sub(r'name="csrfmiddlewaretoken" value="[^"]+"', "", html)
-        return html[
-            html.index("data-field-names") : html.index(
-                "</section>", html.index("data-field-names")
-            )
-        ]
-
-    assert editor(plain) == editor(inside)
-
-
-def test_the_fields_list_comes_before_the_editor(host_client, started):
-    FieldFactory(tournament=started, name="Table 1", short_name="T1")
-    html = host_client.get(_url("field_list_all", started)).content.decode()
-    assert html.index('id="fields-list"') < html.index("<table") < html.index("data-field-names")
-    # The Add fields form sits below the list, and the Hours calendar under that (FIELDS-2).
-    assert html.index("data-field-names") < html.index("data-add-fields") < html.index("cal-app")
+    page = host_client.get(_url("locations", started))
+    names = {loc["name"] for loc in page.context["panel_data"]["locations"]}
+    assert {"Table 1", "Table 2"} <= names
+    assert "data-wizard-bar" in page.content.decode()
 
 
 def test_the_service_numbers_on_from_the_highest_in_use(started):
     FieldFactory(tournament=started, name="Table 9", short_name="T9")
     assert field_setup.numbered_names(started, "Table", 2) == ["Table 10", "Table 11"]
-    assert field_setup.numbered_names(started, "Table", 2, pending=["Table 12"]) == [
-        "Table 13",
-        "Table 14",
-    ]
-    assert field_setup.existing_prefix(started) == "Table"
     assert field_setup.derive_short_name("Court 12") == "C12"
-
-
-def test_names_editor_access(client_for, tournament):
-    url = _url("field_names_all", tournament)
-    assert_access(client_for, url, method="post", anon=404, viewer=404, scorer=403, host=302)
-    assert client_for("host").get(url).status_code == 302
 
 
 # -- Teams --------------------------------------------------------------------------------------
@@ -112,17 +73,19 @@ def test_the_teams_note_is_not_shown_outside_the_wizard(host_client, started):
 
 def test_participants_page_has_the_join_panel(host_client, started):
     _at(started, "people")
-    html = host_client.get(_url("staff_roles", started)).content.decode()
+    html = host_client.get(_url("join_links", started)).content.decode()
     assert "data-join-panel" in html and "Join links" in html and "Approvals" in html
-    assert "data-wizard-bar" in html and "Invite by e-mail" in html
+    assert "data-wizard-bar" in html and _url("person_create", started) in html
     assert "Show volunteer application on tournament page" in html
     assert "Accept volunteer requests" not in html
-    assert "Other volunteers may accept or decline volunteer requests" in html
-    assert "Rescue: Document reviewer" in html and "Soccer: Scorekeeper" in html
+    # Who decides is on Volunteer applications, Settings; the panel links there.
+    assert _url("applications_settings", started) in html
+    # What each role may do is on Roles, who holds which on Everyone: the panel links both.
+    assert _url("roles", started) in html and _url("people", started) in html
 
 
 def test_join_link_buttons_come_back_to_the_page(host_client, started):
-    here = _url("staff_roles", started)
+    here = _url("join_links", started)
     response = host_client.post(
         _url("join_link_create", started), {"action": "create", "label": "Referees", "next": here}
     )
@@ -130,45 +93,50 @@ def test_join_link_buttons_come_back_to_the_page(host_client, started):
     assert started.join_links.filter(label="Referees").exists()
 
 
-def test_join_settings_save_the_four_approval_boxes(host_client, started):
+def test_join_settings_save_the_three_approval_boxes(host_client, started):
     response = host_client.post(
-        _url("join_settings", started),
-        {"panel": "join", "accept_volunteer_requests": "on", "next": _url("staff_roles", started)},
+        _url("join_link_settings", started),
+        {
+            "panel": "join",
+            "accept_volunteer_requests": "on",
+            "next": _url("join_links", started),
+        },
     )
     assert response.status_code == 302
     started.refresh_from_db()
     assert started.accept_volunteer_requests is True
     assert started.volunteers_may_decide_requests is False
     assert started.show_join_link_to_members is False
-    assert started.referees_may_decide_requests is False
     host_client.post(
-        _url("join_settings", started),
+        _url("join_link_settings", started),
         {
             "panel": "join",
-            "referees_may_decide_requests": "on",
-            "next": _url("staff_roles", started),
+            "volunteers_may_decide_requests": "on",
+            "next": _url("join_links", started),
         },
     )
     started.refresh_from_db()
-    assert started.referees_may_decide_requests is True
+    assert started.volunteers_may_decide_requests is True
 
 
-def test_join_settings_live_on_volunteer_accounts_not_tournament_settings(host_client, started):
-    panel = host_client.get(_url("staff_roles", started)).content.decode()
+def test_join_settings_live_on_join_links_not_tournament_settings(host_client, started):
+    panel = host_client.get(_url("join_links", started)).content.decode()
+    deciders = host_client.get(_url("applications_settings", started)).content.decode()
     settings_page = host_client.get(_url("edit", started)).content.decode()
     for label in (
         "Show the join links to members",
         "Show volunteer application on tournament page",
-        "Other volunteers may accept or decline volunteer requests",
-        "Referees may accept or decline volunteer requests",
     ):
         assert label in panel and label not in settings_page
+    label = "Other volunteers may accept or decline volunteer requests"
+    assert label in deciders and label not in settings_page
+    assert "Referees may accept or decline volunteer requests" not in deciders
 
 
 def test_join_settings_access(client_for, tournament):
     assert_access(
         client_for,
-        _url("join_settings", tournament),
+        _url("join_link_settings", tournament),
         method="post",
         anon=404,
         viewer=404,
@@ -279,7 +247,7 @@ def test_the_stages_step_goes_to_the_series_page(started):
 
 def test_skip_asks_before_leaving_a_page_with_unsaved_changes(host_client, started):
     _at(started, "tables")
-    html = host_client.get(_url("field_list_all", started)).content.decode()
+    html = host_client.get(_url("locations", started)).content.decode()
     at = html.index('value="skip"')
     skip = html[html.rindex("<form", 0, at) : at]
     assert "data-wizard-guard" in skip and "data-wizard-skip" in skip
@@ -318,7 +286,7 @@ def test_every_page_loads_the_data_confirm_handler(host_client, started):
     # V5-8: data-confirm forms work on pages that do not load join_link.js, so the handler
     # must come from the base page (the join links panel moved to the Referees page, step 7).
     _at(started, "people")
-    html = host_client.get(_url("staff_roles", started)).content.decode()
+    html = host_client.get(_url("join_links", started)).content.decode()
     assert "js/confirm_forms.js" in html
 
 
@@ -372,7 +340,7 @@ def test_a_change_builds_on_the_stored_state_not_a_stale_copy(started):
 def test_close_is_guarded_and_every_move_names_its_save_button(host_client, started):
     # V5-21 (and the save-every-form script of V5-20).
     _at(started, "tables")
-    html = host_client.get(_url("field_list_all", started)).content.decode()
+    html = host_client.get(_url("locations", started)).content.decode()
     bar = html[html.index("data-wizard-bar") : html.index("<dialog")]
     for action, label in (
         ("back", "Save and go back"),

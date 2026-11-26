@@ -386,7 +386,7 @@ class TestModules:
     def test_registry_registers_unassigned_module(
         self, client_for, committee_client, public_tournament
     ):
-        assert_access(client_for, modules_url(public_tournament), anon="login", scorer=403)
+        assert_access(client_for, modules_url(public_tournament), anon="login", referee=403)
         resp = committee_client.post(
             modules_url(public_tournament),
             {"mac_address": "a1b2c3d4e5f6", "label": "comm-1"},

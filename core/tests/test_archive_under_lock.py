@@ -18,16 +18,16 @@ from django.utils import timezone
 from core.archive import ARCHIVED_MESSAGE, TournamentArchived, lock_tournament
 from core.csv_import_volunteer import COLUMN_ORDER as VOLUNTEER_COLUMNS
 from core.forms.tournament import blank_if_none
-from core.models import Field, League, Stage, StageEntry, Tournament, Volunteer
+from core.models import Field, League, Person, Stage, StageEntry, Tournament
 from core.referee_import import COLUMNS
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
+    PersonFactory,
     StageEntryFactory,
     StageFactory,
     TeamFactory,
     UserFactory,
-    VolunteerFactory,
 )
 from core.tests.volunteer_import_helpers import post_confirm
 from rescue import views as rescue_views
@@ -36,7 +36,7 @@ from rescue.constants import (
     RESCUE_STAGE_TYPE_LINE,
     RESCUE_STAGE_TYPE_SIMULATION,
 )
-from rescue.models import RescueField, RescueRound, RescueRun
+from rescue.models import RescueRound, RescueRun
 from rescue.run_writes import run_version
 from rescue.tests.factories import (
     RescueMapFactory,
@@ -112,38 +112,58 @@ def test_lock_tournament_returns_the_live_row_and_refuses_an_archived_one(tourna
 # -- HTML views: the "Changes are locked" page ------------------------------------------
 
 
-def _field_url(name, league, field=None):
-    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev}
-    if field is not None:
-        kwargs["pk"] = field.pk
-    return reverse(f"tournament:{name}", kwargs=kwargs)
+def _locations_url(tournament):
+    return reverse("tournament:locations", kwargs={"slug": tournament.slug})
 
 
-def _field_data(league, name="Field 01", short_name="F1"):
-    """A complete field form POST: since #377 the form also sets the field's leagues."""
-    return {"name": name, "short_name": short_name, "scope": "listed", "leagues": [league.pk]}
+def _add_url(tournament):
+    return reverse("tournament:locations_add", kwargs={"slug": tournament.slug})
+
+
+def _add_data(league, prefix="Field"):
+    """The Add fields page's POST: one numbered soccer field for ``league``."""
+    return {
+        "group": "soccer",
+        "table_type": "1v1",
+        "prefix": prefix,
+        "count": "1",
+        "leagues": [league.pk],
+    }
+
+
+def _save_data(field, league, name, **extra):
+    """The location panel's Save: since #377 it also sets the field's leagues."""
+    return {
+        "action": "save",
+        "pk": field.pk,
+        "name": name,
+        "table_type": field.table_type,
+        "leagues": [league.pk],
+        **extra,
+    }
 
 
 def test_field_create_refuses_an_archive_after_dispatch(
     host_client, league, archive_after_dispatch
 ):
-    response = host_client.post(_field_url("field_create", league), _field_data(league))
+    response = host_client.post(_add_url(league.tournament), _add_data(league))
     _assert_locked_page(response)
     assert not Field.objects.exists()
 
 
 def test_field_create_still_writes_when_live(host_client, league, monkeypatch):
     monkeypatch.setattr("core.mixins.archive_lock", lambda *args, **kwargs: None)
-    response = host_client.post(_field_url("field_create", league), _field_data(league))
+    response = host_client.post(_add_url(league.tournament), _add_data(league))
     assert response.status_code == 302
-    assert Field.objects.filter(name="Field 01").exists()
+    assert Field.objects.filter(name="Field 1").exists()
 
 
 def test_field_delete_refuses_an_archive_after_dispatch(host_client, league, monkeypatch):
     field = FieldFactory(tournament=league.tournament, name="Main Pitch")
     monkeypatch.setattr("core.mixins.archive_lock", lambda *args, **kwargs: None)
     _archive(league.tournament)
-    _assert_locked_page(host_client.post(_field_url("field_delete", league, field)))
+    url = _locations_url(league.tournament)
+    _assert_locked_page(host_client.post(url, {"action": "delete", "pk": field.pk}))
     assert Field.objects.filter(pk=field.pk).exists()
 
 
@@ -180,8 +200,8 @@ def test_field_edit_refuses_an_archive_after_dispatch(host_client, league, monke
     field = FieldFactory(tournament=league.tournament, name="Main Pitch")
     monkeypatch.setattr("core.mixins.archive_lock", lambda *args, **kwargs: None)
     _archive(league.tournament)
-    url = _field_url("field_edit", league, field)
-    _assert_locked_page(host_client.post(url, _field_data(league, name="Renamed", short_name="RN")))
+    url = _locations_url(league.tournament)
+    _assert_locked_page(host_client.post(url, _save_data(field, league, "Renamed 1")))
     field.refresh_from_db()
     assert field.name == "Main Pitch"
 
@@ -238,7 +258,8 @@ def test_referee_import_confirm_refuses_an_archive_after_dispatch(
     assert not Referee.objects.exists()
 
 
-@pytest.mark.parametrize(("plural", "model"), [("rounds", RescueRound), ("fields", RescueField)])
+# Rescue fields are added on the Fields & rooms panel: test_field_create_refuses_... above.
+@pytest.mark.parametrize(("plural", "model"), [("rounds", RescueRound)])
 def test_rescue_single_add_refuses_an_archive_after_dispatch(
     host_client, tournament, plural, model, archive_after_dispatch
 ):
@@ -398,11 +419,13 @@ def _tournament_url(name, tournament, **kwargs):
 def test_referee_edit_refuses_an_archive_after_dispatch(
     host_client, tournament, archive_after_dispatch
 ):
-    referee = RefereeFactory(tournament=tournament, first_name="Ada", last_name="Lovelace")
+    referee = RefereeFactory(
+        tournament=tournament, person__first_name="Ada", person__last_name="Lovelace"
+    )
     url = _tournament_url("referee_edit", tournament, pk=referee.pk)
     data = {"first_name": "Renamed", "last_name": "Lovelace", "active": "on"}
     _assert_locked_page(host_client.post(url, data))
-    assert Referee.objects.get(pk=referee.pk).first_name == "Ada"
+    assert Referee.objects.get(pk=referee.pk).person.first_name == "Ada"
 
 
 def test_conflict_add_and_remove_refuse_an_archive_after_dispatch(
@@ -428,35 +451,26 @@ def test_update_conflicts_refuses_an_archive_after_the_check(tournament):
     assert not RefereeTeamConflict.objects.exists()
 
 
-# -- the tournament-level Fields page (#377) ----------------------------------------------
-
-
-def _all_url(name, tournament, field=None, window=None):
-    kwargs = {"slug": tournament.slug}
-    if field is not None:
-        kwargs["pk"] = field.pk
-    if window is not None:
-        kwargs["aid"] = window.pk
-    return reverse(f"tournament:{name}", kwargs=kwargs)
+# -- the Fields & rooms panel without a league (#377) -------------------------------------
 
 
 def test_tournament_field_create_refuses_an_archive_after_dispatch(
     host_client, tournament, archive_after_dispatch
 ):
-    data = {"name": "Table 1", "short_name": "T1", "table_type": "1v1", "scope": "any"}
-    _assert_locked_page(host_client.post(_all_url("field_create_all", tournament), data))
+    data = {"group": "soccer", "table_type": "1v1", "prefix": "Table", "count": "1"}
+    _assert_locked_page(host_client.post(_add_url(tournament), data))
     assert not Field.objects.exists()
 
 
-@pytest.mark.parametrize("action", ["edit", "delete"])
+@pytest.mark.parametrize("action", ["save", "delete"])
 def test_tournament_field_edit_and_delete_refuse_an_archive_after_dispatch(
     host_client, tournament, monkeypatch, action
 ):
     field = FieldFactory(tournament=tournament, name="Main Pitch 1", table_type="other")
     monkeypatch.setattr("core.mixins.archive_lock", lambda *args, **kwargs: None)
     _archive(tournament)
-    data = {"name": "Renamed 1", "short_name": "R1", "table_type": "2v2", "scope": "any"}
-    _assert_locked_page(host_client.post(_all_url(f"field_{action}_all", tournament, field), data))
+    data = {"action": action, "pk": field.pk, "name": "Renamed 1", "table_type": "2v2"}
+    _assert_locked_page(host_client.post(_locations_url(tournament), data))
     field.refresh_from_db()
     assert (field.name, field.table_type) == ("Main Pitch 1", "other")
 
@@ -791,13 +805,13 @@ def _delete_target(name, league):
     if name == "referee_delete":
         referee = RefereeFactory(tournament=tournament)
         return referee, _tournament_url(name, tournament, pk=referee.pk), {}
-    volunteer = VolunteerFactory(tournament=tournament)
+    volunteer = PersonFactory(tournament=tournament)
     return volunteer, _tournament_url(name, tournament, pk=volunteer.pk), {}
 
 
 @both
 @pytest.mark.parametrize(
-    "name", ["stage_delete", "league_delete", "team_delete", "referee_delete", "volunteer_delete"]
+    "name", ["stage_delete", "league_delete", "team_delete", "referee_delete", "person_delete"]
 )
 def test_deletes_recheck_the_archive_under_the_lock(
     host_client, league, dispatch_sees_live, name, archived
@@ -845,16 +859,16 @@ def test_volunteer_import_confirm_rechecks_the_archive_under_the_lock(
     header = ",".join(VOLUNTEER_COLUMNS)
     row = ",".join(names.get(column, "") for column in VOLUNTEER_COLUMNS)
     csv_file = SimpleUploadedFile("volunteers.csv", f"{header}\n{row}\n".encode())
-    upload = _tournament_url("volunteer_import", tournament)
+    upload = _tournament_url("people_import", tournament)
     assert host_client.post(upload, {"csv_file": csv_file}).status_code == 200
     _settle(tournament, archived)
     response = post_confirm(host_client, tournament)
     if archived:
         _assert_locked_page(response)
-        assert not Volunteer.objects.exists()
+        assert not Person.objects.exists()
     else:
         assert response.status_code == 302
-        assert Volunteer.objects.filter(last_name="Late").exists()
+        assert Person.objects.filter(last_name="Late").exists()
 
 
 # Rescue writers that lock a run, map, league or profile row take the tournament lock first.

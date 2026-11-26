@@ -1,9 +1,11 @@
+import zoneinfo
 from io import StringIO
 
 import pytest
 from django.core.management import CommandError, call_command
 
-from core.models import OrganizerRequest, Tournament, User, VolunteerRequest
+from core.models import OrganizerRequest, Tournament, User
+from core.models_people import Person
 from soccer.models import Referee, RefereeAvailability
 
 pytestmark = pytest.mark.django_db
@@ -31,10 +33,16 @@ def test_seeds_every_flow(settings):
     assert link.code in out and not link.auto_approve
     assert a.leagues.count() == 2
     assert a.fields.count() == 4
+    # Four seeded referees; the former editor is on the Soccer committee, not a referee.
     assert Referee.objects.filter(tournament=a).count() == 4
     assert RefereeAvailability.objects.filter(referee__tournament=a).exists()
-    assert a.volunteer_requests.filter(status=VolunteerRequest.Status.PENDING).count() == 2
-    assert Referee.objects.filter(tournament=a, user__email="ref@example.com").exists()
+    ana = RefereeAvailability.objects.filter(referee__person__last_name="Silva")
+    tz = zoneinfo.ZoneInfo(a.timezone)
+    assert {(w.starts_at.astimezone(tz).hour, w.ends_at.astimezone(tz).hour) for w in ana} == {
+        (10, 16)
+    }  # Lightweight's own window, not the tournament's 9-17
+    assert a.people.filter(status=Person.Status.APPLIED).count() == 2
+    assert Referee.objects.filter(tournament=a, person__user__email="ref@example.com").exists()
     assert Tournament.objects.get(slug="setup-in-progress-cup").leagues.count() == 0
     assert OrganizerRequest.objects.filter(status="pending").count() == 1
     assert User.objects.get(email="test@example.com").check_password("demo-pass-221")
