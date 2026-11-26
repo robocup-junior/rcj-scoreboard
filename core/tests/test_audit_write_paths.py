@@ -165,7 +165,7 @@ def unlogged(match, objs, ctx):
 
 class Referee:
     def rename(self):
-        type(self).objects.filter(pk=self.pk).update(first_name="x")
+        type(self).objects.filter(pk=self.pk).update(experience_level="x")
 
     @classmethod
     def tidy(cls):

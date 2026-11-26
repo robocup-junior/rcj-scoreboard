@@ -23,17 +23,21 @@ def test_lookup_uses_the_referees_current_delivery_address(
     referee = RefereeFactory(
         tournament=world.tournament,
         active=active,
-        login_email="ref@example.test",
-        user=UserFactory(email=account_email) if account_email else None,
+        person__email="ref@example.test",
+        person__user=UserFactory(email=account_email) if account_email else None,
     )
     optins.record_optin(world.tournament, "ref@example.test", source="self")
-    assert ("ref@example.test" in audience(world.tournament)) is reachable
+    # A disabled referee's person is still an approved volunteer, so their account's address may
+    # reach them as one: only the referee seat is checked here.
+    reach = audience(world.tournament).get("ref@example.test")
+    assert (reach is not None and referee.pk in reach.referee_ids) is reachable
     login(client, "host", world)
 
     response = client.get(world.lookup, {"email": "ref@example.test"})
 
     assert response.status_code == 200
     assert bool(response.context["referees"]) is reachable
-    assert bool(response.context["reasons"]) is not reachable
+    if account_email == "other@example.test":
+        assert response.context["reasons"]
     if reachable:
         assert referee in response.context["referees"]

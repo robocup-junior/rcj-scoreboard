@@ -12,7 +12,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.ical import links
-from core.models import League, StaffGrant
+from core.models import League, RoleAssignment
 from core.roles import REVIEWER_ROLES, Sport
 from core.tests.factories import (
     LeagueFactory,
@@ -180,7 +180,7 @@ def test_a_contact_has_no_staff_rights_or_deadline_bypass(client, team):
     resp = client.post(_pages(team)["answer"], body, content_type="application/json")
 
     assert resp.status_code == 409
-    assert not StaffGrant.objects.filter(user=user).exists()
+    assert not RoleAssignment.objects.filter(person__user=user).exists()
     slug = team.league.tournament.slug
     assert client.get(reverse("cabinet:browse", kwargs={"slug": slug})).status_code == 403
 

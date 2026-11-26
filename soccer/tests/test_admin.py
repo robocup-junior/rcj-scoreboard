@@ -16,7 +16,6 @@ from inspection.models import LeagueInspection
 from inspection.tests.factories import LeagueInspectionFactory
 from soccer.models import (
     Match,
-    Referee,
     RefereeTeamConflict,
     ScheduleTemplate,
     SoccerStageConfig,
@@ -122,10 +121,6 @@ def test_stage_autocomplete_filters_by_term_and_league_app(admin_client, field_n
     assert not {other_term.pk, other_app.pk} & ids
 
 
-def _new_referee(tournament, text):
-    return Referee(tournament=tournament, first_name="Ada", last_name="Lovelace", notes=text)
-
-
 def _new_conflict(tournament, text):
     return RefereeTeamConflict(
         referee=factories.RefereeFactory(tournament=tournament),
@@ -134,7 +129,8 @@ def _new_conflict(tournament, text):
     )
 
 
-HOST_ONLY = {"notes": (Referee, _new_referee), "reason": (RefereeTeamConflict, _new_conflict)}
+# A referee's notes are its person's now (Person has no admin); the conflict reason stays.
+HOST_ONLY = {"reason": (RefereeTeamConflict, _new_conflict)}
 
 
 def _staff_request(who, tournament):

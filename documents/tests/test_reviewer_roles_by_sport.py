@@ -3,11 +3,13 @@
 import pytest
 from django.urls import reverse
 
-from core.models import League, StaffGrant
+from core.models import League
+from core.people import take_role
 from core.roles import Cap
 from core.scopes import can, staff_snapshot
 from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
-from documents.models import Reviewer, sync_reviewer_rows
+from documents.models import Reviewer
+from tests.helpers import give_permission, permission_assignments
 
 pytestmark = pytest.mark.django_db
 
@@ -23,8 +25,7 @@ def world():
 def test_soccer_reviewer_grant_covers_only_soccer_leagues(world):
     tournament, soccer, rescue = world
     user = UserFactory()
-    StaffGrant.objects.create(user=user, tournament=tournament, role="soccer.reviewer")
-    sync_reviewer_rows(tournament)
+    give_permission(user, tournament, "soccer.reviewer")
     assert set(Reviewer.objects.filter(user=user).values_list("league", flat=True)) == {soccer.pk}
     assert can(user, tournament, Cap.DOCS_REVIEW, league=soccer)
     assert not can(user, tournament, Cap.DOCS_REVIEW, league=rescue)
@@ -38,8 +39,7 @@ def test_soccer_reviewer_grant_covers_only_soccer_leagues(world):
 def test_rescue_reviewer_grant_does_not_reach_soccer(world):
     tournament, soccer, rescue = world
     user = UserFactory()
-    StaffGrant.objects.create(user=user, tournament=tournament, role="rescue.reviewer")
-    sync_reviewer_rows(tournament)
+    give_permission(user, tournament, "rescue.reviewer")
     assert not Reviewer.objects.filter(user=user, league=soccer).exists()
     assert can(user, tournament, Cap.DOCS_REVIEW, league=rescue)
     assert not can(user, tournament, Cap.DOCS_REVIEW, league=soccer)
@@ -49,19 +49,16 @@ def test_revoking_one_sport_keeps_the_other(world):
     tournament, _soccer, rescue = world
     user = UserFactory()
     for role in ("soccer.reviewer", "rescue.reviewer"):
-        StaffGrant.objects.create(user=user, tournament=tournament, role=role)
-    sync_reviewer_rows(tournament)
-    grant = StaffGrant.objects.get(user=user, role="soccer.reviewer")
-    grant.delete()
-    sync_reviewer_rows(tournament, revoked=grant)
+        give_permission(user, tournament, role)
+    grant = permission_assignments(tournament, user, "soccer.reviewer").get()
+    take_role(grant.person, grant.role)
     assert set(Reviewer.objects.filter(user=user).values_list("league", flat=True)) == {rescue.pk}
 
 
 def test_new_soccer_league_gets_reviewer_rows(client, world):
     tournament, _soccer, _rescue = world
     reviewer = UserFactory()
-    StaffGrant.objects.create(user=reviewer, tournament=tournament, role="soccer.reviewer")
-    sync_reviewer_rows(tournament)
+    give_permission(reviewer, tournament, "soccer.reviewer")
     from tests.helpers import make_caller
 
     host = make_caller("host", tournament)

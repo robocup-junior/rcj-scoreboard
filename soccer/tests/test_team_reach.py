@@ -6,9 +6,10 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils.timezone import now
 
-from core.models import StaffGrant, TeamContact
+from core.models import TeamContact
 from core.tests.factories import TeamFactory, UserFactory
 from soccer.tests.factories import MatchFactory
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -38,7 +39,7 @@ def match(tournament, league, stage):
 def _client(client, tournament, role):
     user = UserFactory()
     if role:
-        StaffGrant.objects.create(user=user, tournament=tournament, role=role)
+        give_permission(user, tournament, role)
     client.force_login(user)
     return client
 
@@ -54,8 +55,8 @@ def _pages(tournament, stage, match):
     }
 
 
-@pytest.mark.parametrize("role", ["soccer.committee", "soccer.scorekeeper"])
-def test_committee_and_scorekeeper_see_reach_team(client, tournament, stage, match, role):
+@pytest.mark.parametrize("role", ["soccer.committee"])
+def test_committee_sees_reach_team(client, tournament, stage, match, role):
     _client(client, tournament, role)
     for name, url in _pages(tournament, stage, match).items():
         body = client.get(url).content.decode()
@@ -95,7 +96,7 @@ def test_assigned_referee_does_not_see_it(client, tournament, stage, match):
     match.scheduled_start = now()
     match.save()
     user = UserFactory()
-    referee = RefereeFactory(tournament=tournament, user=user)
+    referee = RefereeFactory(tournament=tournament, person__user=user)
     MatchRefereeFactory(match=match, referee=referee)
     client.force_login(user)
     response = client.get(_pages(tournament, stage, match)["edit"])

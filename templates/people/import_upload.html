@@ -1,0 +1,60 @@
+{% extends "crud/form.html" %}
+
+{% block form_fields %}
+{% if file_errors %}
+  <div class="alert alert-danger" role="alert">
+    <ul class="mb-0">
+      {% for err in file_errors %}<li>{{ err }}</li>{% endfor %}
+    </ul>
+  </div>
+{% endif %}
+{{ block.super }}
+{% endblock %}
+
+{% block form_after %}
+<div class="card mt-4">
+  <div class="card-body">
+    <h3 class="h6">Expected file</h3>
+    <p class="mb-2">UTF-8 CSV, header row required, max 1 MB / {{ max_rows }} rows. Every column below must be
+      present (order does not matter); cells may be empty unless noted.</p>
+    <p class="mb-3">
+      <a class="btn btn-outline-primary btn-sm"
+         href="{% url 'tournament:people_import_template' slug=tournament.slug %}">Download CSV template</a>
+      <span class="form-text ms-2">Pre-filled with this tournament's leagues and one example row.</span>
+    </p>
+    <pre class="mb-3"><code>{{ csv_header }}</code></pre>
+    <ul class="mb-3">
+      <li><code>id</code> — this person's id in the system the file comes from. Optional, but
+        with it a corrected export updates people instead of creating second copies:
+        re-imports match on <code>id</code> first, then <code>email</code>, then the
+        first/last name pair.</li>
+      <li><code>first_name</code>, <code>last_name</code> — required.</li>
+      <li><code>email</code> — optional; the fallback match key when there is no id. An email
+        already used by a different volunteer here is a row error.</li>
+      <li><code>gender</code> — <code>male</code>, <code>female</code> or <code>unisex</code>.</li>
+      <li><code>age</code> — 10 to 120.</li>
+      <li><code>country</code> — ISO-2 code, e.g. <code>SK</code>.</li>
+      <li><code>english_proficiency</code> — <code>none</code>, <code>basic</code>,
+        <code>intermediate</code>, <code>fluent</code> or <code>native</code>.</li>
+      <li><code>experience</code> — semicolon-separated past tournaments, written
+        <code>Name (Year)</code>. They must already exist under Setup.</li>
+      <li><code>preferences</code> — free text, up to 1000 characters: what they would like to
+        do, in their words. A re-import with an empty cell leaves it alone.</li>
+      <li><code>assigned_roles</code> — semicolon-separated: the roles they actually got. A
+        re-import never changes assigned roles of people already here. A staff role (e.g.
+        <code>Rescue judge</code>) is granted to the sign-in account for the row's email, so
+        a new volunteer given one needs an <code>email</code>.</li>
+      <li>Custom roles are written <code>League · Role</code> (also accepted: <code>League - Role</code>,
+        <code>League/Role</code>, and the short label <code>RMZ Judge</code>), or just the role
+        name for a general role. The league is the tournament's own league, by name or abbrev;
+        an unknown league is an error, because leagues are configured under Leagues.
+        <strong>Custom roles that do not exist yet are created by the import</strong>; the
+        preview tells you how many. Built-in roles always exist: write their name
+        (<code>Rescue judge</code>, <code>Referee</code>, …) without a league; a league in front
+        of one is an error.</li>
+    </ul>
+    <p class="mb-1"><strong>Example row</strong></p>
+    <pre class="mb-0"><code>42,Ada,Lovelace,ada@example.org,female,31,GB,fluent,RoboCup Bordeaux (2023),Maze judge first,Rescue · Maze Judge,Speaks French too</code></pre>
+  </div>
+</div>
+{% endblock %}

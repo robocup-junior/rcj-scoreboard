@@ -260,7 +260,10 @@ def staff_referee(w, email="ref@example.test", *, optin=True):
     from soccer.tests.factories import RefereeFactory
 
     referee = RefereeFactory(
-        tournament=w.tournament, user=UserFactory(email=email), first_name="Rita", last_name="Ref"
+        tournament=w.tournament,
+        person__user=UserFactory(email=email),
+        person__first_name="Rita",
+        person__last_name="Ref",
     )
     if optin:
         optins.record_optin(w.tournament, email, source="host")
@@ -278,7 +281,7 @@ def test_a_linked_referee_running_an_event_is_an_item_on_their_seat(world):
 def test_an_account_running_an_event_counts_through_its_referee_seat(world):
     referee = staff_referee(world)
     row = make(world)
-    row.staff_users.add(referee.user)
+    row.staff_users.add(referee.person.user)
     assert ("referee", referee.pk) in {i.scope for i in team_event_items(world.tournament)}
     stranger = UserFactory()
     row.staff_users.add(stranger)  # an account with no referee seat is a user seat instead
@@ -364,10 +367,10 @@ def test_publish_counts_include_the_staff_addresses_once(world):
 
 
 def staff_account(w, email="vol@example.test", *, optin=True):
-    from core.models import Volunteer
+    from core.models import Person
 
     user = UserFactory(email=email)
-    Volunteer.objects.create(tournament=w.tournament, user=user, first_name="V", last_name="O")
+    Person.objects.create(tournament=w.tournament, user=user, first_name="V", last_name="O")
     if optin:
         optins.record_optin(w.tournament, email, source="host")
     return user

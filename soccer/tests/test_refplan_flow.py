@@ -528,12 +528,13 @@ def test_a_form_without_a_chosen_day_is_refused(host_client, world):
     assert not RefereePlanDraft.objects.exists()
 
 
-def test_a_scorer_cannot_plan_or_apply(scorer_client, world):
+def test_a_schedule_viewer_cannot_plan_or_apply(schedule_viewer_for, world):
+    viewer = schedule_viewer_for(world.tournament)
     match = world.match(0)
     world.referee(3.5)
     draft = run_plan(world.tournament, world.scope, FILL, workers=1)
-    assert scorer_client.get(_url("referee_plan", world.tournament)).status_code == 403
-    response = scorer_client.post(
+    assert viewer.get(_url("referee_plan", world.tournament)).status_code == 403
+    response = viewer.post(
         _url("referee_plan_apply", world.tournament, draft_pk=draft.pk), {"match": match.pk}
     )
     assert response.status_code == 403

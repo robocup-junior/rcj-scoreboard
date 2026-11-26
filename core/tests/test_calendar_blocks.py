@@ -92,7 +92,9 @@ def test_a_foreign_next_is_ignored(host_client, tournament):
     assert "evil.example" not in response["Location"]
 
 
-def test_the_calendar_links_blocks_the_caller_may_edit(client_for, tournament, league):
+def test_the_calendar_links_blocks_the_caller_may_edit(
+    client_for, schedule_viewer_for, tournament, league
+):
     other = LeagueFactory(tournament=tournament, abbrev="OTH", league_type="soccer")
     global_block = make(tournament, name="Global")
     own = make(tournament, name="Mine", league=league, starts_at=T(15), ends_at=T(15, 20))
@@ -110,7 +112,7 @@ def test_the_calendar_links_blocks_the_caller_may_edit(client_for, tournament, l
     committee = links(data(client_for("soccer.committee"), tournament))
     assert edit(global_block) not in committee  # a whole-competition event is hosts only
     assert edit(own) in committee and edit(foreign) in committee  # any league: C-CAL-1
-    scorer = data(client_for("soccer.scorekeeper"), tournament)
+    scorer = data(schedule_viewer_for(tournament), tournament)
     assert not any(edit(b) in links(scorer) for b in (global_block, own, foreign))
     assert not scorer["canAdd"]
 

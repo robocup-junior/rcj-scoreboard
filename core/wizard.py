@@ -87,10 +87,10 @@ STEPS: tuple[Step, ...] = (
     ),
     Step(
         "people",
-        "Volunteer Accounts",
+        "People",
         "How people join, who approves them, and what each role may do. Adding people now is optional.",
-        pages=("staff_roles", "join_settings"),
-        side="Volunteer Accounts",
+        pages=("join_links", "applications", "join_link_settings"),
+        side="People",
     ),
     Step(
         "breaks",

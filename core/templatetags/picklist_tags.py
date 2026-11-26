@@ -29,3 +29,15 @@ def league_choices(leagues):
 def pks(objects):
     """``objects|pks``: the primary keys of a list of model instances (``None`` -> empty)."""
     return [o.pk for o in objects or ()]
+
+
+@register.filter
+def tick_choices(ticks):
+    """``ticks|tick_choices``: ``(key, label)`` pairs of ``RoleTick`` rows for a pick list."""
+    return [(tick.key, tick.label) for tick in ticks]
+
+
+@register.filter
+def ticked(ticks):
+    """``ticks|ticked``: the keys of the checked ``RoleTick`` rows."""
+    return [tick.key for tick in ticks if tick.checked]

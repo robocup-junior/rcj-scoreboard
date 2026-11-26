@@ -7,13 +7,14 @@ import re
 import pytest
 from django.urls import reverse
 
-from core.models import StaffGrant, TeamEvent
+from core.models import TeamEvent
 from core.publish_state import set_published
 from core.tests.factories import TeamFactory, UserFactory
 from rescue.models import RescueRun, RunPerson
 from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
 from rescue.tests.test_views import _rescue_league, _run_stage
 from soccer.tests.scheduling_helpers import at
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -192,7 +193,7 @@ def test_a_played_run_needs_the_stronger_confirmation(host_client, w):
 
 def test_a_new_judge_is_checked_and_seated(host_client, w):
     judge = UserFactory(first_name="Jo", last_name="Judge")
-    StaffGrant.objects.create(user=judge, tournament=w.t, role="rescue.judge")
+    give_permission(judge, w.t, "rescue.judge")
     RunPerson.objects.create(run=w.other, user=judge, role="rescue.judge")
 
     # Jo judges the other run at 11:00: seating Jo on this run at 11:00 asks first.
@@ -393,7 +394,7 @@ def test_a_new_judge_alone_does_not_ask_about_the_fields_hours(host_client, w):
     # The run at 10:00 is already outside the field's hours; only its judge changes.
     FieldAvailabilityFactory(field=w.f1, starts_at=datetime.time(13), ends_at=datetime.time(15))
     judge = UserFactory(first_name="Jo", last_name="Judge")
-    StaffGrant.objects.create(tournament=w.t, user=judge, role="rescue.judge")
+    give_permission(judge, w.t, "rescue.judge")
 
     r = save(host_client, w.run, w.f1, "10:00", judge=f"user:{judge.pk}")
 

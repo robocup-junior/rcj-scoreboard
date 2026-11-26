@@ -395,8 +395,8 @@ def test_a_judge_invited_by_a_group_audience_warns(host_client, w, league):
 
     judge = UserFactory(first_name="Jo", last_name="Judge")
     ref = eligible_referee(league)
-    ref.user = judge
-    ref.save()
+    ref.person.user = judge
+    ref.person.save()
     RunPerson.objects.create(run=w.run, user=judge, role="rescue.judge")
     TeamEvent.objects.create(
         tournament=w.t,
@@ -445,8 +445,8 @@ def test_a_judge_who_referees_a_match_then_warns(host_client, w, league, stage):
 
     judge = UserFactory(first_name="Jo", last_name="Judge")
     ref = eligible_referee(league)
-    ref.user = judge
-    ref.save()
+    ref.person.user = judge
+    ref.person.save()
     RunPerson.objects.create(run=w.run, user=judge, role="rescue.judge")
     match = scheduled_match(stage, start=at(w.t, 11), field=open_field(w.t))
     MatchRefereeFactory(match=match, referee=ref)

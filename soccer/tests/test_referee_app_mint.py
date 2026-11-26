@@ -8,7 +8,7 @@ from django.conf import settings
 from django.test import override_settings
 from django.urls import reverse
 
-from soccer.models import Match, MatchCapabilityToken
+from soccer.models import Match, MatchCapabilityToken, Referee
 from soccer.tests.factories import MatchFactory
 from tests.audit_guard import unlogged_writes
 
@@ -133,10 +133,14 @@ def test_minting_a_link_is_audited_without_the_secret(scorer_client, scorer, mat
         assert secret not in stored
 
 
-def _linked_referee(match, user, **kwargs):
-    from soccer.tests.factories import RefereeFactory
+def _linked_referee(match, user):
+    """The referee add-on of ``user``, who is given the referee role (the results desk alone is
+    no referee)."""
+    from core.people import give_role, person_for, referee_role
 
-    return RefereeFactory(tournament=match.stage.league.tournament, user=user, **kwargs)
+    tournament = match.stage.league.tournament
+    give_role(person_for(user, tournament), referee_role(tournament))
+    return Referee.objects.get(tournament=tournament, person__user=user)
 
 
 def test_minting_adds_the_opening_referee_to_the_match(scorer_client, scorer, match):
@@ -163,10 +167,13 @@ def test_minting_again_does_not_duplicate_the_assignment(scorer_client, scorer, 
     assert MatchReferee.objects.filter(match=match).count() == 1
 
 
-def test_a_user_who_is_no_referee_is_not_assigned(scorer_client, match):
+def test_a_user_who_is_no_referee_is_not_assigned(client, match):
+    """A soccer committee member enters results but is no referee."""
     from soccer.models import MatchReferee
+    from tests.helpers import make_caller
 
-    scorer_client.post(_url("match_referee_app", match))
+    client.force_login(make_caller("soccer.committee", match.stage.league.tournament))
+    assert client.post(_url("match_referee_app", match)).status_code == 200
     assert not MatchReferee.objects.exists()
 
 

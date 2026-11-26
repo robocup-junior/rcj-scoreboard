@@ -401,7 +401,7 @@ class TestLeagueDetailCta:
         assert "advance/preview/" not in html
         assert "Advance unavailable" in html
 
-    @pytest.mark.parametrize("role", ["scorer", "viewer"])
+    @pytest.mark.parametrize("role", ["referee", "viewer"])
     def test_hidden_from_non_hosts(self, client_for, public_tournament, advanceable, league, role):
         advanceable()
         assert "advance/preview/" not in self._html(client_for(role), league)

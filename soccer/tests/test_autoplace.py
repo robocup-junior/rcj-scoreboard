@@ -459,7 +459,10 @@ def test_two_referees_are_main_then_assistant(league, stage, field):
 
 
 def test_prefers_the_less_loaded_referee(tournament, league, stage, field):
-    busy, idle = eligible_referee(league, last_name="A"), eligible_referee(league, last_name="B")
+    busy, idle = (
+        eligible_referee(league, person__last_name="A"),
+        eligible_referee(league, person__last_name="B"),
+    )
     prior = scheduled_match(
         StageFactory(league=league), start=at(tournament, 13), field=open_field(tournament)
     )
@@ -471,7 +474,10 @@ def test_prefers_the_less_loaded_referee(tournament, league, stage, field):
 
 
 def test_referee_busy_in_another_stage_is_skipped(tournament, league, stage, field):
-    busy, free = eligible_referee(league, last_name="A"), eligible_referee(league, last_name="B")
+    busy, free = (
+        eligible_referee(league, person__last_name="A"),
+        eligible_referee(league, person__last_name="B"),
+    )
     other_stage = StageFactory(league=league)
     MatchRefereeFactory(match=scheduled_match(other_stage, field=field), referee=busy)
     # Equal load, so only the 09:00 double-booking can push "A" aside.
@@ -1152,8 +1158,8 @@ def test_a_referee_who_would_lose_their_lunch_gap_is_passed_over_for_one_who_kee
         kind=TeamEvent.Kind.LUNCH,
     )
     stage = StageFactory(league=league)
-    busy_morning = eligible_referee(league, first_name="Early", last_name="Bird")
-    would_lose = eligible_referee(league, first_name="Lunchless", last_name="Larry")
+    busy_morning = eligible_referee(league, person__first_name="Early", person__last_name="Bird")
+    would_lose = eligible_referee(league, person__first_name="Lunchless", person__last_name="Larry")
     # ``busy_morning`` has three matches, ``would_lose`` two (09:50 and 10:40): by workload alone
     # ``would_lose`` is next, but the match at 10:15 would leave them no free slot in the window.
     for start in (at(tournament, 9), at(tournament, 9, 25), at(tournament, 9, 50)):

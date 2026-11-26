@@ -75,14 +75,14 @@ def holds(
         .filter(
             Q(field_id__in=locations)
             | Q(match_referees__referee_id__in=referees)
-            | Q(match_referees__referee__user_id__in=users)
+            | Q(match_referees__referee__person__user_id__in=users)
         )
         .distinct()
         .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
         .select_related(
             "stage__league__tournament__schedule_template", "stage__league__schedule_overrides"
         )
-        .prefetch_related("match_referees__referee")
+        .prefetch_related("match_referees__referee__person")
     )
     for match in matches:
         finish = match.scheduled_start + effective_match_duration(match)
@@ -97,7 +97,7 @@ def holds(
                 finish,
                 match.code,
                 match.field_id,
-                frozenset(r.user_id for r in rows if r.user_id),
+                frozenset(r.person.user_id for r in rows if r.person.user_id),
                 frozenset(r.pk for r in rows),
             )
         )

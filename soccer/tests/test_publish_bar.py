@@ -50,7 +50,7 @@ def test_the_bar_is_for_people_who_may_publish_only(host_client, client_for, wor
     _moved_published(world)
     assert "data-publish-bar" in _page(host_client, world, "dashboard")
     assert "data-publish-bar" not in _page(Client(), world, "dashboard")
-    assert "data-publish-bar" not in _page(client_for("soccer.scorekeeper"), world, "dashboard")
+    assert "data-publish-bar" not in _page(client_for("soccer.inspector"), world, "dashboard")
 
 
 def test_the_most_urgent_change_names_the_match_starting_within_the_warning_time(world):

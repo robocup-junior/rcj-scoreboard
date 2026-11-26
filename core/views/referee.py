@@ -18,7 +18,7 @@ from django.views.generic.edit import CreateView, UpdateView
 
 from core.archive_views import TournamentLockedPostMixin
 from core.crud import ConfirmDeleteView, FormPageMixin
-from core.default_roles import assignable_keys, grant_default_roles
+from core.default_roles import grant_default_roles
 from core.forms.referee import (
     RefereeConflictAddForm,
     RefereeConflictReasonForm,
@@ -33,8 +33,10 @@ from core.mixins import (
     TournamentScopedMixin,
 )
 from core.models import Team
+from core.models_people import Person
 from core.nav import NextUrlMixin
 from core.notifications.optin import own_toggle
+from core.people import give_referee_role, take_referee_roles
 from core.roles import Cap, Sport
 from core.saved_filters import (
     FilterSpec,
@@ -44,7 +46,6 @@ from core.saved_filters import (
     resolve_filters,
 )
 from core.schedule import partition_assignments, published_assignments, referee_assignments_qs
-from core.views.join import join_links, link_role_ticks
 from soccer.assignments import UnassignNeedsConfirmation
 from soccer.conflict_alerts import notify_new_conflicts, referee_notices
 from soccer.conflicts import KIND_NOTE, conflict_map
@@ -53,7 +54,7 @@ from soccer.past_events import counts_for
 
 
 def _full_name(referee) -> str:
-    return f"{referee.first_name} {referee.last_name}"
+    return referee.person.full_name
 
 
 class _RefereeScopedMixin(TournamentScopedMixin):
@@ -104,15 +105,20 @@ class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
             self.tournament.referees.annotate(
                 availability_count=Count("availability", distinct=True),
                 conflict_count=Count("conflicts", distinct=True),
-            ).prefetch_related("league_eligibilities__league")
+            )
+            .select_related("person")
+            .prefetch_related("league_eligibilities__league")
         )
         if Cap.REFEREES_MANAGE in self.staff.caps(None, Sport.SOCCER):
             referees = referees.order_by(
-                F("experience_level").desc(nulls_last=True), "last_name", "first_name", "id"
+                F("experience_level").desc(nulls_last=True),
+                "person__last_name",
+                "person__first_name",
+                "id",
             )
         else:
             # Staff only: the order must not reveal the experience ranking.
-            referees = referees.order_by("last_name", "first_name", "id")
+            referees = referees.order_by("person__last_name", "person__first_name", "id")
         values = self.filter_state.values
         if "league" in values:
             referees = referees.filter(league_eligibilities__league__in=values["league"]).distinct()
@@ -121,7 +127,7 @@ class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
             # "Schulz, Mia" both find her.
             for term in values["q"].replace(",", " ").split():
                 referees = referees.filter(
-                    Q(first_name__icontains=term) | Q(last_name__icontains=term)
+                    Q(person__first_name__icontains=term) | Q(person__last_name__icontains=term)
                 )
         if "status" in values:
             referees = referees.filter(active=values["status"] == "active")
@@ -142,17 +148,10 @@ class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
             leagues=self.tournament.leagues.order_by("order", "abbrev"),
             status_choices=list(STATUS_LABELS.items()),
         )
-        if Cap.TOURNAMENT_SETTINGS in self.staff.caps():
-            ctx["host_join_panel"] = True
-            ctx["join_links"] = join_links(self.request, self.tournament, only_active=False)
-            allowed = assignable_keys(self.request.user, self.tournament)
-            ctx["new_link_ticks"] = link_role_ticks(
-                self.tournament, self.request.user, allowed=allowed
-            )
-            for entry in ctx["join_links"]:
-                entry["ticks"] = link_role_ticks(
-                    self.tournament, self.request.user, entry["link"], allowed=allowed
-                )
+        # The join links live on the People Join links page; this page only points there.
+        ctx["may_edit_join_links"] = (
+            Cap.TOURNAMENT_SETTINGS in self.staff.caps() and not self.tournament.uses_slot_manager
+        )
         return ctx
 
 
@@ -170,7 +169,7 @@ class RefereeReadonlyPage(NextUrlMixin, PublicOrMemberMixin, _RefereeScopedMixin
         ]
         # Availability is private: roster managers and the referee themself only (#198).
         ctx["can_see_availability"] = (
-            self.request.user.is_authenticated and referee.user_id == self.request.user.pk
+            self.request.user.is_authenticated and referee.person.user_id == self.request.user.pk
         )
         return ctx
 
@@ -275,7 +274,7 @@ class _ScheduleMixin:
         """Events this referee runs, linked on the event; drafts only on their own page."""
         from core.team_events import events_for_staff
 
-        own = getattr(self, "request", None) and self.request.user == referee.user
+        own = getattr(self, "request", None) and self.request.user == referee.person.user
         return list(
             events_for_staff(
                 referee.tournament,
@@ -301,7 +300,9 @@ class MyMatchesView(_ScheduleMixin, LoginRequiredVisibleMixin, TemplateView):
     title_prefix = "My matches — "
 
     def get_referee(self):
-        referee = self.tournament.referees.filter(user=self.request.user).first()
+        referee = self.tournament.referees.filter(
+            person__user=self.request.user, person__status=Person.Status.APPROVED
+        ).first()
         if referee is None:
             raise Http404("You are not a referee in this tournament.")
         return referee
@@ -332,7 +333,6 @@ class _RefereeFormMixin(
         }
 
     def form_valid(self, form):
-        before = form.instance.user_id
         try:
             # The mixin locked the tournament before anything else, the order the CSV
             # import locks in: saving first would let an edit and an import deadlock on
@@ -343,19 +343,23 @@ class _RefereeFormMixin(
                 form.sync_conflicts(self.object)
                 form.sync_affiliation(self.object)
                 form.record_notification_choice(self.object)
-                if self.object.user_id not in (None, before):
-                    # An existing account gets the chosen roles the saving actor may grant,
-                    # or non-committee defaults when the role tick list was not posted.
-                    # Grant after conflict sync so a confirm-only post grants nothing, and
-                    # inside the block so a failed save leaves neither link nor grants.
+                # An active referee holds the referee role (role ⇄ add-on).
+                given = give_referee_role(self.object, by=self.request.user)
+                if form.email_set or given:
+                    # A new sign-in email gets the chosen roles the saving actor may grant, or
+                    # non-committee defaults when the role tick list was not posted; they apply
+                    # once the account is linked. Granted after conflict sync so a confirm-only
+                    # post grants nothing, and inside the block so a failed save grants nothing.
+                    # One mail names them and a newly given referee role.
+                    chosen = form.chosen_roles if form.email_set else []
                     grant_default_roles(
                         self.request,
-                        self.tournament,
-                        self.object.user,
+                        self.object.person,
                         actor=self.request.user,
                         granted_by=self.request.user,
-                        keys=form.chosen_roles,
-                        skip_committee=form.chosen_roles is None,
+                        roles=chosen,
+                        skip_committee=chosen is None,
+                        given=given,
                     )
         except UnassignNeedsConfirmation as exc:
             # Nothing was saved: show the matches and ask before unassigning.
@@ -433,6 +437,12 @@ class RefereeDeleteView(CapabilityRequiredMixin, _RefereeScopedMixin, ConfirmDel
     def get_success_url(self):
         return self.url("tournament:referee_list")
 
+    def form_valid(self, form):
+        # The person stays, with their other roles; only the referee role goes with the add-on.
+        # Inside the delete's transaction: a delete refused for its matches gives the role back.
+        take_referee_roles(self.object.person)
+        return super().form_valid(form)
+
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         assignments = self.object.match_assignments.count()
@@ -444,7 +454,8 @@ class RefereeDeleteView(CapabilityRequiredMixin, _RefereeScopedMixin, ConfirmDel
         else:
             warning = (
                 "Their league eligibility, availability windows and conflicts of interest "
-                "will be removed too."
+                "will be removed too, and they lose the referee role. The person stays, with "
+                "their other roles."
             )
         ctx.update(
             confirm_heading=f"Delete referee: {_full_name(self.object)}",

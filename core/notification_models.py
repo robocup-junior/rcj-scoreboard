@@ -312,7 +312,7 @@ class NotifiedItemState(models.Model):
 class TeamFollow(models.Model):
     """A visitor following a team by email, after confirming the address.
 
-    Not audit-registered on purpose: it is a stranger's address (like ``Volunteer``), and
+    Not audit-registered on purpose: it is a stranger's address (like ``Person``), and
     its own append-only ``events`` trail says what happened. Deleted when the tournament is
     archived. Followers get public schedule data only.
     """

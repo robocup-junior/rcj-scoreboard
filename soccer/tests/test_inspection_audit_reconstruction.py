@@ -21,7 +21,6 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from core.activity import tournament_entries
-from core.models import StaffGrant
 from core.tests.factories import TeamFactory, UserFactory
 from inspection.models import (
     ChecklistVersion,
@@ -36,7 +35,7 @@ from inspection.tests.factories import LeagueInspectionFactory, RobotFactory, ro
 from soccer.inspection_gate import KIND
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory
-from tests.helpers import make_caller
+from tests.helpers import give_permission, make_caller
 
 pytestmark = pytest.mark.django_db
 
@@ -78,7 +77,7 @@ def url(name, tournament, **kw):
 
 def staff_client(tournament, role):
     user = UserFactory()
-    StaffGrant.objects.create(user=user, tournament=tournament, role=role)
+    give_permission(user, tournament, role)
     client = Client()
     client.force_login(user)
     client.user = user

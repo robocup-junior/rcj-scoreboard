@@ -1,0 +1,333 @@
+"""The volunteer form: a signed-in visitor applies to volunteer at a public tournament.
+
+The application is the visitor's ``Person`` with status ``applied``; the form page doubles as
+its status page. A join link opens the same form (``core.views.join``). Deciding it is the
+Volunteer applications page (``core.views.applications``), which approves with :func:`approve`
+and makes a referee with :func:`make_referee` exactly like joining with the link.
+"""
+
+from functools import cached_property
+
+from django.contrib import messages
+from django.db import transaction
+from django.shortcuts import redirect
+from django.urls import reverse
+from django.utils import timezone
+from django.views.generic.edit import FormView
+from django_ratelimit.core import is_ratelimited
+
+from core.applications import DETAILS, record_application, wished_roles
+from core.archive import TournamentArchived, lock_tournament
+from core.default_roles import grant_default_roles
+from core.forms.join import VolunteerForm, wish_choices
+from core.mixins import LoginRequiredVisibleMixin, archived_response
+from core.models import PendingToast
+from core.models_people import Person
+from core.people import ensure_referee, give_role, referee_role, set_status
+from core.slot_manager import slot_manager_url
+from core.views.join import notify_hosts, qr_svg
+from documents.review_offers import offer_counts
+
+SUBMIT_RATE = "10/h"
+_RATELIMIT_GROUP = "core.volunteer.submit"
+
+
+def volunteer_link(request, tournament) -> dict | None:
+    """Template context for the volunteer form URL and its QR code; None while it is closed."""
+    if not tournament.accepts_volunteer_requests:
+        return None
+    url = request.build_absolute_uri(
+        reverse("tournament:volunteer_form", kwargs={"slug": tournament.slug})
+    )
+    return {"url": url, "qr_svg": qr_svg(url, title="QR code for the volunteer form link")}
+
+
+def _decision_toast_text(tournament, status, *, referee=True) -> str:
+    """The requester's toast for a decision; the status page matches on it to consume it."""
+    if status == Person.Status.APPROVED:
+        role = "referee" if referee else "volunteer"
+        return f"You are now a {role} at {tournament.name}."
+    return f"Your request to volunteer at {tournament.name} was declined."
+
+
+class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
+    """``/t/<slug>/volunteer/``: the volunteer form, or the status of the caller's application."""
+
+    template_name = "people/volunteer_form.html"
+    form_class = VolunteerForm
+    # An archived tournament takes no requests: the page itself answers "closed" (and a
+    # request racing the archive is refused under the tournament lock in form_valid).
+    allow_when_archived = True
+
+    def dispatch(self, request, *args, **kwargs):
+        if self.tournament.uses_slot_manager:
+            # Volunteers apply in the slot manager: this page points there, for everyone.
+            self.ensure_visible(request)
+            return self._render(slot_manager=True, slot_manager_url=slot_manager_url())
+        # Closed reads the same for everyone, so a stale printed QR code says so before
+        # the sign-in round trip through the visitor's inbox.
+        if not request.user.is_authenticated and not self.tournament.accepts_volunteer_requests:
+            self.ensure_visible(request)
+            return self._render(status=404, closed=True)
+        return super().dispatch(request, *args, **kwargs)
+
+    @cached_property
+    def person(self) -> Person | None:
+        """The caller's person here: their application, whatever its status."""
+        if not self.request.user.is_authenticated:
+            return None
+        return self.tournament.people.filter(user=self.request.user).first()
+
+    @cached_property
+    def referee(self):
+        """The caller's referee add-on here (of their approved person), or None."""
+        if not self.request.user.is_authenticated:
+            return None
+        return self.tournament.referees.filter(
+            person__user=self.request.user, person__status=Person.Status.APPROVED
+        ).first()
+
+    @cached_property
+    def as_referee(self) -> bool:
+        """Approved as a referee: they offered to, and their referee add-on is active (a decider
+        may approve someone who offered without making them a referee)."""
+        person, referee = self.person, self.referee
+        return bool(person and person.offers_to_referee and referee and referee.active)
+
+    def _status_response(self):
+        """The response for a caller who cannot send a request now, else None."""
+        tournament, person, referee = self.tournament, self.person, self.referee
+        status = person.status if person is not None else None
+        # Approved on their last application: a person a host added never applied, so has no
+        # request.
+        decided = (
+            status == Person.Status.APPROVED
+            and person.applied_at is not None
+            and person.decided_at is not None
+            and person.decided_at >= person.applied_at
+        )
+        # An approved applicant whose referee add-on went inactive and who holds no referee role
+        # may offer again.
+        lost_seat = (
+            decided
+            and person.offers_to_referee
+            and referee is not None
+            and not referee.active
+            and not person.assignments.filter(role__is_referee=True).exists()
+        )
+        if referee is not None and not lost_seat:
+            if decided:
+                return self._render(volunteer_request=person)
+            messages.info(self.request, f"You are already a referee in {tournament.name}.")
+            return redirect("tournament:my_matches", slug=tournament.slug)
+        if decided and not lost_seat:
+            return self._render(volunteer_request=person)
+        if status == Person.Status.APPLIED:
+            return self._render(volunteer_request=person)
+        if not tournament.accepts_volunteer_requests:
+            return self._render(status=404, closed=True)
+        if self.staff.has_role and not lost_seat:
+            # VA-03: someone who already holds a role (a person given it here without applying,
+            # or one that only holds a host or admin seat) has no use for "Request to
+            # volunteer" (the button is hidden for them), so a typed or bookmarked URL says so
+            # too. An approved applicant who lost their referee seat may still ask again.
+            messages.info(self.request, "You already have a role in this tournament.")
+            return redirect("tournament:dashboard", slug=tournament.slug)
+        return None
+
+    def _render(self, *, status=200, **context):
+        return self.render_to_response(self.get_context_data(form=None, **context), status=status)
+
+    def get(self, request, *args, **kwargs):
+        response = self._status_response()
+        if response is not None:
+            return response
+        return super().get(request, *args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        response = self._status_response()
+        if response is not None:
+            return response
+        if is_ratelimited(
+            request,
+            group=_RATELIMIT_GROUP,
+            key="user",
+            rate=SUBMIT_RATE,
+            method="POST",
+            increment=True,
+        ):
+            return self._render(status=429, rate_limited=True)
+        return super().post(request, *args, **kwargs)
+
+    def get_initial(self):
+        user, person = self.request.user, self.person
+        if person is None or person.status != Person.Status.DECLINED:
+            return {"first_name": user.first_name, "last_name": user.last_name}
+        # Asking again starts from what they sent last time.
+        initial = {"first_name": person.first_name, "last_name": person.last_name}
+        initial["wish_roles"] = wished_roles(person, wish_choices(self.tournament))
+        initial.update({name: getattr(person, name) for name in DETAILS})
+        initial.update({f"review_{pk}": count for pk, count in offer_counts(person).items()})
+        return initial
+
+    def get_form_kwargs(self):
+        return {**super().get_form_kwargs(), "tournament": self.tournament}
+
+    def get_context_data(self, **kwargs):
+        person = self.person
+        if person is not None and person.status == Person.Status.DECLINED:
+            kwargs.setdefault("denied_request", person)
+        shown = kwargs.get("denied_request") or kwargs.get("volunteer_request")
+        if kwargs.get("volunteer_request") is not None:
+            kwargs["wishes"] = _wishes(kwargs["volunteer_request"])
+        if shown is not None and shown.status != Person.Status.APPLIED:
+            self._consume_decision_toast(shown)
+        kwargs.setdefault("as_referee", self.as_referee)
+        return super().get_context_data(**kwargs)
+
+    def _consume_decision_toast(self, person):
+        """Mark the decision's undelivered toast delivered: this page already says it."""
+        PendingToast.objects.filter(
+            recipient=self.request.user,
+            delivered_at__isnull=True,
+            text=_decision_toast_text(self.tournament, person.status, referee=self.as_referee),
+        ).update(delivered_at=timezone.now())
+
+    def form_valid(self, form):
+        user, tournament = self.request.user, self.tournament
+        try:
+            with transaction.atomic():
+                lock_tournament(tournament.pk)
+                if tournament.people.filter(user=user, status=Person.Status.APPLIED).exists():
+                    # A double submit: the first POST already left the application.
+                    return redirect("tournament:volunteer_form", slug=tournament.slug)
+                person = record_application(
+                    tournament,
+                    user,
+                    first_name=form.cleaned_data["first_name"],
+                    last_name=form.cleaned_data["last_name"],
+                    wishes=form.wishes(),
+                    details=form.details(),
+                    review_counts=form.review_counts(),
+                )
+                if person.status == Person.Status.APPLIED:
+                    notify_hosts(
+                        tournament,
+                        f"{person.full_name} asked to volunteer at {tournament.name}.",
+                        exclude=user,
+                    )
+        except TournamentArchived as exc:
+            return archived_response(self.request, exc.tournament)
+        if person.status == Person.Status.APPROVED:
+            # Already approved: they stay so with their roles; changed wishes wait for a decider
+            # on the Approved tab (Rulings G and AE).
+            messages.info(
+                self.request,
+                f"You are already a volunteer at {tournament.name}. Your details were updated.",
+            )
+            return redirect("tournament:dashboard", slug=tournament.slug)
+        messages.success(
+            self.request,
+            "Request sent. The organizers will review it, and you will get an email once they decide.",
+        )
+        return redirect("tournament:volunteer_form", slug=tournament.slug)
+
+
+def _wishes(person) -> list[dict]:
+    """``person``'s wishes, best first, for the status page: the role name and the league."""
+    wishes = sorted(person.preferred_roles or [], key=lambda wish: wish["rank"])
+    leagues = person.leagues_by_name
+    return [
+        {
+            "role_name": wish["role_name"],
+            "league": leagues.get((wish["league"] or "").strip().casefold()),
+        }
+        for wish in wishes
+    ]
+
+
+def approve(person, *, decided_by, disciplines=()) -> None:
+    """Approve ``person`` (an application): status, decision, and the sports they help with.
+
+    A person with no sport yet gets the one sport their application is for
+    (``Person.wished_sports``) and ``disciplines`` (when there is exactly one); ``disciplines``
+    (a join link's) are added either way.
+    """
+    current = person.discipline_list
+    if not current:
+        sports = person.wished_sports() | set(disciplines)
+        current = [sports.pop()] if len(sports) == 1 else []
+    person.set_disciplines([*current, *disciplines])
+    person.save(update_fields=["league_type", "disciplines"])
+    # An approved person keeps who approved them and when; their reviewer roles take effect.
+    set_status(person, Person.Status.APPROVED, by=decided_by)
+
+
+def approve_without_decider(
+    request,
+    link,
+    first_name,
+    last_name,
+    can,
+    wanted,
+    *,
+    referee=True,
+    offer=False,
+    details=None,
+    review_counts=None,
+) -> Person:
+    """A join link marked auto-approve (R16): record the application (with its ``details`` and
+    ``review_counts``, :func:`core.applications.record_application`; such a link asks for no
+    wishes) approved and give the link's preset roles, with nobody deciding (and, if
+    ``referee``, make them a referee of the leagues they ``can`` referee, holding the referee
+    role). The host who set the link up chose this, and is shown as the granter. Returns their
+    person.
+
+    ``offer``: they offered to referee through a link without the referee role (Ruling AT). They
+    are approved without it; the offer waits for a decider on the Approved tab
+    (``wishes_changed_at``)."""
+    tournament, user = link.tournament, request.user
+    person = record_application(
+        tournament,
+        user,
+        first_name=first_name,
+        last_name=last_name,
+        leagues=[*wanted, *(league for league in can if league not in wanted)],
+        referee=referee or offer,
+        join_link=link,
+        details=details,
+        review_counts=review_counts,
+    )
+    approve(person, decided_by=None, disciplines=link.join_disciplines)
+    # The link gives what it gives: nothing else waits on the Approved tab, except an offer to
+    # referee the link cannot give (stamped after the decision, so it counts as changed).
+    waiting = timezone.now() if offer and not referee else None
+    if person.wishes_changed_at != waiting:
+        person.wishes_changed_at = waiting
+        person.save(update_fields=["wishes_changed_at"])
+    # A referee link's form requires a league whenever it asks: none means it did not ask
+    # (a slot manager walk-in), so every soccer league, as on approval.
+    given = (
+        make_referee(person, can or None, wanted if can else None, by=link.created_by, actor=user)
+        if referee
+        else []
+    )
+    grant_default_roles(
+        request,
+        person,
+        granted_by=link.created_by,
+        reason=f"joined through the auto-approve join link {link.label!r}",
+        roles=list(link.roles.all()),
+        skip_committee=True,  # anyone the link reaches: a committee role only ever by hand
+        given=given,
+    )
+    return person
+
+
+def make_referee(person, leagues, wanted, *, by, actor) -> list:
+    """Make ``person`` an active referee of ``leagues`` (wanting ``wanted``) who holds the
+    tournament's referee role; returns ``[role]`` when the role was newly given (to be mailed
+    once with the save's other roles)."""
+    ensure_referee(person, leagues=leagues, wanted=wanted, actor=actor)
+    role = referee_role(person.tournament)
+    return [role] if give_role(person, role, by=by)[1] else []

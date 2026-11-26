@@ -8,8 +8,8 @@ from django.urls import path
 
 from core.models import League
 from core.views.locations import OldFieldsPageView
+from core.views.people import RescuePeopleListView
 from core.views.sport import SportOverviewView
-from core.views.volunteer import RescueVolunteerListView
 from rescue import (
     judging_line,
     judging_maze,
@@ -31,9 +31,9 @@ urlpatterns = [
     ),
     path("rescue/rounds/", views.RescueRoundListView.as_view(), name="rounds"),
     path(
-        "rescue/volunteers/",
-        RescueVolunteerListView.as_view(),
-        name="volunteers",
+        "rescue/people/",
+        RescuePeopleListView.as_view(),
+        name="people",
     ),
     path(
         "rescue/rounds/<int:pk>/delete/",

@@ -12,7 +12,7 @@ from core import people
 from core.event_categories import categories_of, default_scheduling
 from core.forms.audience import AudienceField
 from core.forms.datetime import TournamentDateTimeField
-from core.models import Field, StaffGrant, Team, TournamentMembership, User, Volunteer
+from core.models import Field, Person, Team, TournamentMembership, User
 from core.numbering import natural_name_key
 from core.team_event_models import AVOID, VENUE_KINDS, TeamEvent
 from core.widgets import PickList, team_league_group
@@ -21,14 +21,13 @@ from core.widgets import PickList, team_league_group
 def staff_users_for(tournament):
     """People with an account who hold a role or host seat here, or volunteer here (a referee with a login is
     offered through the referee list instead)."""
-    ids = set(StaffGrant.objects.filter(tournament=tournament).values_list("user_id", flat=True))
-    ids |= set(
+    ids = set(
         TournamentMembership.objects.filter(tournament=tournament).values_list("user_id", flat=True)
     )
     ids |= set(
-        Volunteer.objects.filter(tournament=tournament, user__isnull=False).values_list(
-            "user_id", flat=True
-        )
+        Person.objects.filter(
+            tournament=tournament, user__isnull=False, status=Person.Status.APPROVED
+        ).values_list("user_id", flat=True)
     )
     return User.objects.filter(pk__in=ids).order_by("email")
 

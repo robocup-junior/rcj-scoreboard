@@ -609,7 +609,9 @@ def test_a_referee_running_an_event_is_warned_about_their_own_assignment(
 ):
     from soccer.models import Match
 
-    referee = RefereeFactory(tournament=tournament, first_name="Rita", last_name="Ref")
+    referee = RefereeFactory(
+        tournament=tournament, person__first_name="Rita", person__last_name="Ref"
+    )
     match = MatchFactory(
         stage=stage,
         scheduled_start=at(tournament, 10, 5),
@@ -635,7 +637,7 @@ def test_an_account_running_an_event_counts_as_its_linked_referee(tournament, le
     from soccer.models import Match
 
     user = UserFactory()
-    referee = RefereeFactory(tournament=tournament, user=user)
+    referee = RefereeFactory(tournament=tournament, person__user=user)
     match = MatchFactory(
         stage=stage, scheduled_start=at(tournament, 10, 5), status=Match.Status.SCHEDULED
     )

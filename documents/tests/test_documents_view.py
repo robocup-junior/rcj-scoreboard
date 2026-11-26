@@ -10,6 +10,7 @@ from django.urls import reverse
 from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
 from documents.models import Document
 from documents.tests.factories import SITE_TYPE_NAMES, seed_standard, tournament_type
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -203,8 +204,6 @@ def test_the_inline_date_keeps_the_time_and_zone_and_blank_clears_it(
 def test_a_finished_league_collapses_to_its_line_and_prompts_name_what_is_missing(
     client, tournament, league, host, hub_url
 ):
-    from core.tests.factories import StaffGrantFactory
-    from documents.models import sync_reviewer_rows
 
     seed_standard(league)
     html = client.get(hub_url).content.decode()
@@ -216,8 +215,8 @@ def test_a_finished_league_collapses_to_its_line_and_prompts_name_what_is_missin
     assert re.search(r'<details class="panel card-block"[^>]* open>', html)
     ids = [str(c.pk) for c in Document.objects.filter(league=league)]
     client.post(hub_url, _bar(tournament, ids))
-    StaffGrantFactory(user=UserFactory(), tournament=tournament, role="soccer.reviewer")
-    sync_reviewer_rows(tournament)
+    give_permission(UserFactory(), tournament, "soccer.reviewer")
+
     from core.tests.factories import TeamFactory
 
     TeamFactory(league=league)

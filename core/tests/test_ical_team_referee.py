@@ -113,7 +113,9 @@ def test_team_feed_has_only_that_teams_public_rows(world):
 
 
 def test_team_feed_leaks_no_referees_results_contacts_or_notes(world):
-    referee = RefereeFactory(tournament=world["t"], first_name="Zelda", last_name="Refman")
+    referee = RefereeFactory(
+        tournament=world["t"], person__first_name="Zelda", person__last_name="Refman"
+    )
     MatchRefereeFactory(match=world["match"], referee=referee)
     report_match(world["match"], 7, 3)
     TeamContact.objects.create(team=world["mine"], email="secretcontact@example.org", name="Mum")
@@ -184,8 +186,10 @@ def test_team_feed_has_rescue_runs(world):
 
 
 def test_referee_feed_has_own_assignments_without_co_referees(world):
-    me = RefereeFactory(tournament=world["t"], first_name="Me", last_name="Myself")
-    co = RefereeFactory(tournament=world["t"], first_name="Colleague", last_name="Private")
+    me = RefereeFactory(tournament=world["t"], person__first_name="Me", person__last_name="Myself")
+    co = RefereeFactory(
+        tournament=world["t"], person__first_name="Colleague", person__last_name="Private"
+    )
     RefereeAvailabilityFactory(referee=co)
     MatchRefereeFactory(match=world["match"], referee=me)
     MatchRefereeFactory(match=world["match"], referee=co, role="assistant")
@@ -315,7 +319,7 @@ def test_archived_tournament_refuses_team_link_changes(world):
 
 def test_referee_subscribes_from_my_matches(world):
     user = UserFactory()
-    me = RefereeFactory(tournament=world["t"], user=user)
+    me = RefereeFactory(tournament=world["t"], person__user=user)
     MatchRefereeFactory(match=world["match"], referee=me)
     client = Client()
     client.force_login(user)
@@ -334,7 +338,7 @@ def test_referee_subscribes_from_my_matches(world):
 def test_a_non_referee_gets_404_and_other_people_never_see_the_link(world, client_for):
     action = reverse("tournament:my_matches_calendar", kwargs={"slug": world["t"].slug})
     assert client_for("host").post(action, {"action": "create"}).status_code == 404
-    me = RefereeFactory(tournament=world["t"], user=UserFactory())
+    me = RefereeFactory(tournament=world["t"], person__user=UserFactory())
     link = links.get_or_create_link(world["t"], "referee", referee=me)[0]
     host_page = client_for("host").get(
         reverse("tournament:ical_links", kwargs={"slug": world["t"].slug})
@@ -520,7 +524,7 @@ def test_referee_feed_has_the_events_they_staff(world):
 
 def test_a_personal_link_asks_before_it_is_replaced_or_turned_off(world):
     user = UserFactory()
-    me = RefereeFactory(tournament=world["t"], user=user)
+    me = RefereeFactory(tournament=world["t"], person__user=user)
     MatchRefereeFactory(match=world["match"], referee=me)
     client = Client()
     client.force_login(user)

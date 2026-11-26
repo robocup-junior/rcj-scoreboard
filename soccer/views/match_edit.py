@@ -200,8 +200,8 @@ class MatchEditView(MatchEditAccessMixin, View):
         )
         if Cap.REFEREES_MANAGE in context["caps"] and match.is_assignable:
             assignees = list(
-                match.match_referees.select_related("referee").order_by(
-                    "assigned_at", "referee__last_name", "referee__first_name"
+                match.match_referees.select_related("referee__person").order_by(
+                    "assigned_at", "referee__person__last_name", "referee__person__first_name"
                 )
             )
             choices = assign_choices(match)

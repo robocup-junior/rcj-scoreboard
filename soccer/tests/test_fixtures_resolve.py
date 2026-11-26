@@ -251,7 +251,7 @@ class TestConflictedRefereeInAFilledSlot:
 
     def _referees(self, match, *names):
         tournament = match.stage.league.tournament
-        return [RefereeFactory(tournament=tournament, last_name=name) for name in names]
+        return [RefereeFactory(tournament=tournament, person__last_name=name) for name in names]
 
     def test_the_conflicted_referee_is_unassigned_and_logged(self):
         m = _bracket()

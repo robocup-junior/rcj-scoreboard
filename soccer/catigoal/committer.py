@@ -15,6 +15,7 @@ from auditlog.models import LogEntry
 from django.db import transaction
 from django.utils import timezone as djtz
 
+from core import people
 from core.archive import TournamentArchived, lock_tournament
 from core.audit import created_changes, log_bulk, log_change, updated_changes
 from core.models import (
@@ -31,7 +32,7 @@ from core.regions import region_for_country
 from core.team_events import write_imported_event
 from core.visibility import Visibility
 from soccer.match_numbers import assign_numbers
-from soccer.models import Match, MatchReferee, Referee, SoccerStageConfig
+from soccer.models import Match, MatchReferee, SoccerStageConfig
 from soccer.published import snapshot_of
 
 from .dto import parse_duration
@@ -360,11 +361,12 @@ def commit_plan(plan, params, *, actor):
             team=team_by_cid[pe.catigoal_team_id],
             defaults={"group": pe.group},
         )
-    referee_by_name = {}
-    for pr in plan.referees:
-        referee_by_name[(pr.first_name, pr.last_name)], _ = Referee.objects.get_or_create(
-            tournament=tournament, first_name=pr.first_name, last_name=pr.last_name
+    referee_by_name = {
+        (pr.first_name, pr.last_name): people.referee_by_name(
+            tournament, pr.first_name, pr.last_name
         )
+        for pr in plan.referees
+    }
 
     usable_field_pks = {}  # league pk -> pks of its Field.usable_by fields
     new_objs = []

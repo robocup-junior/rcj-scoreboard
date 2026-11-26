@@ -9,14 +9,13 @@ from core.models import (
     League,
     OrganizerRequest,
     RegionAdmin,
-    StaffGrant,
     TeamContact,
     Tournament,
     TournamentMembership,
     User,
-    Volunteer,
-    VolunteerRequest,
 )
+from core.models_people import Person
+from core.people import held_permissions
 from core.regions import RCJ_REGIONS
 from core.roles import (
     REVIEWER_CAPS,
@@ -24,7 +23,6 @@ from core.roles import (
     REVIEWER_ROLES,
     ROLES,
     Cap,
-    Role,
 )
 
 _COMMITTEE_KEYS = frozenset(key for key, role in ROLES.items() if role.committee)
@@ -46,10 +44,11 @@ def _admin_regions(user):
 
 def _own_sources(user: User) -> list[tuple[QuerySet, str | None]]:
     """The caller's links to tournaments: ``(rows with "tid", pill label)``. A ``None``
-    label means the row's ``role`` names it (staff grants)."""
+    label means the row's ``permission`` names it (roles that give a permission)."""
     from documents.models import Reviewer
     from soccer.models import Referee
 
+    approved = Person.objects.filter(user=user, status=Person.Status.APPROVED)
     sources = [
         (
             TournamentMembership.objects.filter(
@@ -57,14 +56,34 @@ def _own_sources(user: User) -> list[tuple[QuerySet, str | None]]:
             ).values(tid=F("tournament")),
             "Host",
         ),
-        (StaffGrant.objects.filter(user=user).values("role", tid=F("tournament")), None),
-        (Reviewer.objects.filter(user=user).values(tid=F("league__tournament")), "Reviewer"),
-        (Referee.objects.filter(user=user).values(tid=F("tournament")), "Referee"),
-        (Volunteer.objects.filter(user=user).values(tid=F("tournament")), "Volunteer"),
         (
-            VolunteerRequest.objects.filter(
-                user=user, status=VolunteerRequest.Status.PENDING
-            ).values(tid=F("tournament")),
+            held_permissions(person__user=user).values(
+                permission=F("role__permission"), tid=F("person__tournament")
+            ),
+            None,
+        ),
+        (Reviewer.objects.filter(user=user).values(tid=F("league__tournament")), "Reviewer"),
+        (
+            Referee.objects.filter(person__user=user, person__status=Person.Status.APPROVED).values(
+                tid=F("tournament")
+            ),
+            "Referee",
+        ),
+        # An approved person who is no referee and holds a role giving no permission (other
+        # roles they hold do not take that away) or no role giving one.
+        (
+            approved.filter(referee__isnull=True)
+            .filter(
+                Q(assignments__role__permission="", assignments__role__is_referee=False)
+                | ~Q(assignments__role__permission__gt="")
+            )
+            .values(tid=F("tournament")),
+            "Volunteer",
+        ),
+        (
+            Person.objects.filter(user=user, status=Person.Status.APPLIED).values(
+                tid=F("tournament")
+            ),
             "Request pending",
         ),
     ]
@@ -82,9 +101,9 @@ def _own_q(user: User) -> Q:
 
 
 def is_linked_to(user_or_token, slug: str) -> bool:
-    """The caller would see tournament ``slug`` were it private: a link (host, staff grant
-    (committee included), reviewer, referee, volunteer, team contact or a pending volunteer
-    request; admin rights alone are no link), an admin of its region or a site admin. Everyone
+    """The caller would see tournament ``slug`` were it private: a link (host, a role with a
+    permission (committee included), reviewer, referee, volunteer, team contact or a pending
+    volunteer application; admin rights alone are no link), an admin of its region or a site admin. Everyone
     else is the public there."""
     user = _resolve_principal(user_or_token)
     if user is None:
@@ -99,7 +118,7 @@ def is_linked_to(user_or_token, slug: str) -> bool:
 def has_link_beyond_roles(user_or_token, tournament_pk: int) -> bool:
     """A link that is no staff seat: referee, volunteer (or pending request) or team contact.
 
-    Host, staff-grant and reviewer rows are left out: they are rights in a sport, which
+    Host, permission-role and reviewer rows are left out: they are rights in a sport, which
     :meth:`StaffSnapshot.has_role_in_sport` answers per league. One query.
     """
     user = _resolve_principal(user_or_token)
@@ -132,7 +151,7 @@ def own_tournament_roles(user_or_token) -> dict[int, list[str]]:
     for rows, label in _own_sources(user):
         for row in rows:
             labels = roles.setdefault(row["tid"], [])
-            text = label or _grant_label(row["role"])
+            text = label or _grant_label(row["permission"])
             if text not in labels:
                 labels.append(text)
     return roles
@@ -167,7 +186,7 @@ def user_is_committee_anywhere(user_or_token) -> bool:
         or TournamentMembership.objects.filter(
             user=user, role=TournamentMembership.Role.HOST
         ).exists()
-        or StaffGrant.objects.filter(user=user, role__in=_COMMITTEE_KEYS).exists()
+        or held_permissions(person__user=user, role__permission__in=_COMMITTEE_KEYS).exists()
     )
 
 
@@ -231,7 +250,7 @@ class StaffSnapshot:
     """
 
     everything: bool = False  # site admin, region admin or host
-    grants: frozenset[str] = frozenset()  # role keys
+    grants: frozenset[str] = frozenset()  # permission keys of their roles
     reviewed: frozenset[int] = frozenset()  # league ids with a Reviewer row
     reviewed_sports: frozenset[str] = frozenset()  # the sports of those leagues
 
@@ -269,10 +288,13 @@ class StaffSnapshot:
         """Any staff seat here: admin, host, a role grant or a reviewer row (not referees)."""
         return self.everything or bool(self.grants) or bool(self.reviewed)
 
-    def role_labels(self) -> list[str]:
+    def role_labels(self, names: dict[str, str] | None = None) -> list[str]:
+        """The caller's roles here, by ``names`` (``core.people.role_names``: what each is
+        called in the tournament) when given, else by their label in code."""
         keys = set(self.grants)
         keys |= {REVIEWER_ROLES[s] for s in self.reviewed_sports if s in REVIEWER_ROLES}
-        return [role.label for key, role in ROLES.items() if key in keys]
+        names = names or {}
+        return [names.get(key, role.label) for key, role in ROLES.items() if key in keys]
 
 
 _NOBODY = StaffSnapshot()
@@ -314,9 +336,10 @@ def staff_snapshot(
         )
     if is_admin or membership_role == TournamentMembership.Role.HOST:
         return _EVERYTHING
+    person = {f"person__{key}": value for key, value in where.items()}
     return StaffSnapshot(
         grants=frozenset(
-            StaffGrant.objects.filter(user=user, **where).values_list("role", flat=True)
+            held_permissions(person__user=user, **person).values_list("role__permission", flat=True)
         ),
         **(_reviewed_leagues(user, **where) if with_reviews else {}),
     )
@@ -365,38 +388,6 @@ def leagues_for(
     return leagues.filter(pk__in=[lg.pk for lg in leagues if cap in snapshot.caps(lg)])
 
 
-# ---------------------------------------------------------------------------
-# Who may grant which role (Users & roles panel).
-# ---------------------------------------------------------------------------
-
-
-def _chair_sports(user: User, tournament: Tournament) -> set[str]:
-    """Sports in which ``user`` sits on the committee."""
-    return {
-        ROLES[key].sport
-        for key in StaffGrant.objects.filter(
-            user=user,
-            tournament=tournament,
-            role__in=[r.key for r in ROLES.values() if r.committee],
-        ).values_list("role", flat=True)
-    }
-
-
-def grantable_roles(user_or_token, tournament: Tournament) -> list[Role]:
-    """The roles the caller may grant and revoke.
-
-    Hosts and admins: every role. A committee member: the non-committee roles of their
-    sport.
-    """
-    user = _resolve_principal(user_or_token)
-    if user is None:
-        return []
-    if staff_snapshot(user, tournament).everything:
-        return list(ROLES.values())
-    chair_sports = _chair_sports(user, tournament)
-    return [r for r in ROLES.values() if r.sport in chair_sports and not r.committee]
-
-
 def is_linked_referee(user, slug: str) -> bool:
     """Whether ``user`` is linked to a Referee of the tournament ``slug``.
 
@@ -406,5 +397,7 @@ def is_linked_referee(user, slug: str) -> bool:
 
     cache = user.__dict__.setdefault("_linked_referee", {})
     if slug not in cache:
-        cache[slug] = Referee.objects.filter(tournament__slug=slug, user=user).exists()
+        cache[slug] = Referee.objects.filter(
+            tournament__slug=slug, person__user=user, person__status=Person.Status.APPROVED
+        ).exists()
     return cache[slug]

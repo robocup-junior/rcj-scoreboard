@@ -13,7 +13,6 @@ from django.contrib.messages import get_messages
 from django.db import connection, transaction
 from django.urls import reverse
 
-from core.models import StaffGrant
 from core.tests.factories import (
     FieldFactory,
     StageEntryFactory,
@@ -41,6 +40,7 @@ from soccer.tests.factories import (
 )
 from soccer.views.autoplace import _UNPLACED_REASON_LABELS, _unplaced_detail_text, build_plan
 from tests.audit_guard import unlogged_writes
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -137,7 +137,7 @@ class TestConfirmPage:
         assert row.match_code == Match.objects.get(stage=ready_stage).code
         assert row.field_name == "Field 1"
         assert (row.importance, row.importance_why) == ("0.20", "Round-robin match")
-        assert Referee.objects.get().last_name in row.referee_names
+        assert Referee.objects.get().person.last_name in row.referee_names
         assert row.start_iso.startswith(f"{ready_stage.league.tournament.start_date}T")
         body = resp.content.decode()
         assert "1 window, 3.0 h total" in body
@@ -173,7 +173,7 @@ class TestConfirmPage:
         _break_timezone(frozen_stage)
         tournament = frozen_stage.league.tournament
         committee = UserFactory()
-        StaffGrant.objects.create(user=committee, tournament=tournament, role="soccer.committee")
+        give_permission(committee, tournament, "soccer.committee")
         edit_url = reverse("tournament:edit", kwargs={"slug": tournament.slug})
         fields_url = reverse("tournament:locations", kwargs={"slug": tournament.slug})
         fields_url += "?sport=soccer"
@@ -382,7 +382,7 @@ class TestPost:
         assert placed["match_code"] == match.code
         assert placed["field_name"] == "Field 1"
         assert (placed["importance"], placed["importance_why"]) == ("0.20", "Round-robin match")
-        assert placed["referee_names"] == f"{referee.first_name} {referee.last_name}"
+        assert placed["referee_names"] == referee.person.full_name
         # Progress, not a flash, tells the host what happened.
         assert list(get_messages(resp.wsgi_request)) == []
 
@@ -391,7 +391,7 @@ class TestPost:
         assert "Importance" in body and "Round-robin match" in body
         assert placed["time_label"] in body  # e.g. "Fri 1 May 09:00", in the tournament's zone
         assert placed["time_label"].endswith("09:00")
-        assert f"{referee.first_name} {referee.last_name}" in body
+        assert referee.person.full_name in body
         tournament = ready_stage.league.tournament
         assert reverse("soccer:results_entry", kwargs={"slug": tournament.slug}) in body
         assert "Enter results" in body
@@ -477,9 +477,7 @@ class TestRefereeRule:
 
     def test_change_link_is_a_hint_without_settings_rights(self, client, frozen_stage):
         committee = UserFactory()
-        StaffGrant.objects.create(
-            user=committee, tournament=frozen_stage.league.tournament, role="soccer.committee"
-        )
+        give_permission(committee, frozen_stage.league.tournament, "soccer.committee")
         client.force_login(committee)
         body = client.get(_url(frozen_stage)).content.decode()
         assert "Ask an organizer to change it" in body

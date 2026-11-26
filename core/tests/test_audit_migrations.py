@@ -97,7 +97,7 @@ def _data_migrations():
     """``{relative path: calls summary}`` for every migration that runs data code."""
     found = {}
     for path in sorted(ROOT.glob("*/migrations/0*.py")):
-        source = path.read_text()
+        source = path.read_text(encoding="utf-8")
         if "RunPython" not in source and "RunSQL" not in source:
             continue
         tree = ast.parse(source)
@@ -121,7 +121,7 @@ def _data_migrations():
             )
             for node in ast.walk(tree)
         )
-        found[str(path.relative_to(ROOT))] = imports_helper and calls
+        found[path.relative_to(ROOT).as_posix()] = imports_helper and calls
     return found
 
 

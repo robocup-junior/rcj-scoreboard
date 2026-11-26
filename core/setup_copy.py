@@ -5,15 +5,16 @@ scoring and daily hours), the schedule template and each league's overrides, soc
 their configs and seed links, tables with their leagues and availability windows, event blocks,
 the inspection profile and checklist amendments, the saved mail texts (the document
 reminder), and the Rescue rounds, fields and run-counting settings, and each league's Ranking
-settings (the Overall parts, how documents count, the soccer Table 1 conversion). Dates map by
-day index (the source's day 1 is the target's day 1); a window or block on
+settings (the Overall parts, how documents count, the soccer Table 1 conversion), and the role
+list (names, sports, leagues, permission sets, the referee mark, which roles are defaults).
+Dates map by day index (the source's day 1 is the target's day 1); a window or block on
 a day the target does not have is dropped and reported.
 
 NEVER copied (a test pins this): teams and their contacts, referees, volunteers and their
-requests, staff roles, memberships, matches, runs, maps, submissions, sent mail, documents' uploaded
-content and anything else personal or recorded during the event. Rescue maps stay behind: they
-belong to a year's field layout (a separate "Save maps as" exists for them). Documents are not
-copied either (their deadlines need shifting by the start date).
+requests, who holds which role, memberships, matches, runs, maps, submissions, sent mail,
+documents' uploaded content and anything else personal or recorded during the event. Rescue maps
+stay behind: they belong to a year's field layout (a separate "Save maps as" exists for them).
+Documents are not copied either (their deadlines need shifting by the start date).
 
 Every row is saved one at a time, so each reaches the audit log; the caller holds the target's
 lock (``core.archive.lock_tournament``) inside its transaction.
@@ -26,7 +27,7 @@ from dataclasses import dataclass, field
 
 from core import audience
 from core.mail_models import MailTemplate
-from core.models import Field, FieldType, League, Stage, TeamEvent
+from core.models import Field, FieldType, League, Role, Stage, TeamEvent
 from core.team_event_models import VENUE_KINDS
 from documents.models import RankingSettings
 from inspection.checklists import copy_checklist
@@ -129,6 +130,7 @@ def copy_setup(source, target) -> CopyReport:
     _copy_blocks(source, target, leagues, tables, shift, report)
     _copy_inspection(source, target, leagues, report)
     _copy_mail_texts(source, target, report)
+    _copy_roles(source, target, leagues, report)
     return report
 
 
@@ -427,3 +429,34 @@ def _copy_mail_texts(source, target, report) -> None:
     for text in MailTemplate.objects.filter(tournament=source).exclude(purpose="").order_by("pk"):
         MailTemplate.objects.create(**_values(text, tournament_id=target.pk))
         report.add("message text")
+
+
+def _copy_roles(source, target, leagues, report) -> None:
+    """The role list, never who holds a role. A role the target has already (a built-in role,
+    made with the tournament) keeps the target's default choice, made on the create form. A
+    built-in role is the target's role carrying the same permission set, or its general
+    referee role, whatever either is named."""
+    defaults = set(source.default_roles.values_list("pk", flat=True))
+    for role in source.roles.order_by("pk"):
+        builtin = None
+        if role.permission:
+            builtin = target.roles.filter(permission=role.permission).first()
+        elif role.is_referee and role.league_id is None:
+            builtin = target.roles.filter(is_referee=True, league=None).first()
+        if builtin is not None:
+            continue
+        copy, created = Role.objects.get_or_create(
+            tournament=target,
+            league=leagues.get(role.league_id),
+            name=role.name,
+            defaults={
+                "sport": role.sport,
+                "position": role.position,
+                "permission": role.permission,
+                "is_referee": role.is_referee,
+            },
+        )
+        if created:
+            report.add("roles")
+            if role.pk in defaults:
+                target.default_roles.add(copy)

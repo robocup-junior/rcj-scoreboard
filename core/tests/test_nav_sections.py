@@ -4,7 +4,7 @@ import pytest
 from django.urls import reverse
 
 from core.nav_sections import _EXACT, _PREFIXES, resolve_section
-from core.tests.factories import LeagueFactory, StageFactory
+from core.tests.factories import LeagueFactory, StageFactory, UserFactory
 from soccer.tests.factories import RefereeFactory
 
 pytestmark = pytest.mark.django_db
@@ -29,9 +29,9 @@ pytestmark = pytest.mark.django_db
         ("soccer:match_edit", "results"),
         ("soccer:match_schedule", "soccer"),
         ("rescue:landing", "rescue"),
-        ("rescue:volunteers", "rescue"),
+        ("rescue:people", "rescue"),
         ("soccer:landing", "soccer"),
-        ("soccer:volunteers", "soccer"),
+        ("soccer:people", "soccer"),
         ("soccer:ranking_overall", "soccer"),
         ("rescue:ranking_overall", "rescue"),
         ("tournament:locations", "fields"),
@@ -47,7 +47,15 @@ pytestmark = pytest.mark.django_db
         # Look-alike prefixes: referee availability vs field availability.
         ("tournament:calendar_referees", "calendar"),
         ("tournament:field_type_delete", "fields"),
-        ("tournament:volunteer_role_delete", "volunteers"),
+        # The People area: every page under /people/ is one section.
+        ("tournament:role_delete", "people"),
+        ("tournament:people_import", "people"),
+        ("tournament:person_edit", "people"),
+        ("tournament:applications_declined", "people"),
+        ("tournament:application_decide", "people"),
+        ("tournament:join_links", "people"),
+        ("tournament:past_event_create", "people"),
+        ("tournament:people", "people"),
     ],
 )
 def test_views_resolve_to_their_section(view_name, key):
@@ -93,10 +101,26 @@ def test_a_nested_page_shows_its_section_and_highlights_the_sidebar(
 
 
 def test_a_section_landing_page_shows_its_name_unlinked(host_client, tournament):
-    url = reverse("tournament:volunteer_list", kwargs={"slug": tournament.slug})
+    url = reverse("tournament:people", kwargs={"slug": tournament.slug})
     crumbs = _crumbs(host_client.get(url))
-    assert "Volunteers" in crumbs
+    assert "People" in crumbs
     assert f'href="{url}"' not in crumbs
+
+
+def test_the_people_crumb_links_everyone_for_organizers_and_committees(
+    client, host_client, tournament
+):
+    from tests.helpers import give_permission
+
+    everyone = reverse("tournament:people", kwargs={"slug": tournament.slug})
+    roles = reverse("tournament:roles", kwargs={"slug": tournament.slug})
+    assert f'href="{everyone}"' in _crumbs(host_client.get(roles))
+    chair = UserFactory()
+    give_permission(chair, tournament, "rescue.committee")
+    client.force_login(chair)
+    applications = reverse("tournament:applications", kwargs={"slug": tournament.slug})
+    assert f'href="{everyone}"' in _crumbs(client.get(applications))
+    assert client.get(everyone).status_code == 200
 
 
 def _trail(client, url) -> list[str]:

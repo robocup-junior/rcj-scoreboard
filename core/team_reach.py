@@ -1,7 +1,7 @@
 """How staff reach a team: its contacts' Discord handles and phone numbers (#384).
 
-Shown only to holders of ``Cap.TEAMS_REACH_VIEW`` (hosts, committees, admins and
-scorekeepers). Storing them needs the contact's consent, so a row here always has it.
+Shown only to holders of ``Cap.TEAMS_REACH_VIEW`` (hosts, committees and admins; not
+referees). Storing them needs the contact's consent, so a row here always has it.
 """
 
 from django.db.models import F

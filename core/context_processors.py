@@ -10,11 +10,12 @@ from urllib.parse import urlencode
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.messages import constants as message_constants
-from django.db.models import Count
+from django.db.models import Count, OuterRef, Subquery
 from django.urls import reverse
 from django.utils import timezone
 
 from core import crumbs
+from core.applications import decidable_count
 from core.models import (
     League,
     PendingToast,
@@ -22,9 +23,9 @@ from core.models import (
     Team,
     Tournament,
     TournamentMembership,
-    VolunteerRequest,
 )
 from core.nav_sections import SHARED_NAMESPACES, SHARED_VIEWS, resolve_section
+from core.people import role_names
 from core.roles import Cap
 from core.saved_filters import preferences
 from core.scopes import (
@@ -60,12 +61,14 @@ _EMPTY_NAV = {
     # A staff seat here (admin, host, a role grant or a reviewer row): only they see the admin
     # sidebar (VA-01). Applicants, team contacts and the public see their own pages only.
     "nav_is_staff": False,
+    # The People group's nested pages the caller may open (people_links), and how many
+    # volunteer applications wait for the caller's decision (VA-02).
+    "nav_people": [],
+    "nav_application_count": 0,
     # Below the committee here: the sidebar shows the Dashboard and the own-role entries only.
     "nav_low_role": False,
     # Home without the sidebar, for people below the committee everywhere.
     "nav_hide_sidebar": False,
-    # Volunteer requests waiting for a decision, for the Volunteer Accounts entry (VA-02).
-    "nav_request_count": 0,
     "nav_draft_count": 0,
     "nav_soccer_caps": frozenset(),
     "nav_my_matches_url": None,
@@ -158,14 +161,61 @@ def my_inspections_url(snapshot, slug) -> str | None:
     return f"{reverse('inspection:hub', kwargs={'slug': slug})}?{urlencode(query)}"
 
 
+_PEOPLE_CAPS = frozenset({Cap.STAFF_GRANT, Cap.VOLUNTEERS_MANAGE, Cap.TOURNAMENT_VOLUNTEERS_MANAGE})
+
+
+def people_links(snapshot, slug, view_name, application_count, *, slot_manager=False) -> list[dict]:
+    """The sidebar's People group: label, url, active flag and badge of each nested page the
+    caller may open, in order; the group links to the first. Everyone is a sport committee's too
+    (scoped to its sport, ``core.views.people``); Join links (the same gate as its page) and
+    Roles are organizers'. Volunteers of a ``slot_manager`` tournament apply there: Volunteer
+    applications stays while applications from before still wait (Ruling AV), else it leads
+    organizers to its Settings tab (past tournaments) and is gone for the rest. Such a
+    tournament serves no join links (Ruling BA): there is no Join links item, and its page is
+    only a notice."""
+    caps = snapshot.caps()
+    if not caps & _PEOPLE_CAPS:
+        return []
+    items = []  # (label, url name, other pages of the tournament namespace it is active on)
+    if Cap.VOLUNTEERS_MANAGE in caps:
+        items.append(("Everyone", "people", ("person_", "people_import")))
+    applications = ("application", "past_event_")
+    if Cap.STAFF_GRANT in caps and (not slot_manager or application_count):
+        items.append(("Volunteer applications", "applications", applications))
+    elif slot_manager and Cap.TOURNAMENT_VOLUNTEERS_MANAGE in caps:
+        items.append(("Volunteer applications", "applications_settings", applications))
+    if Cap.TOURNAMENT_SETTINGS in caps and not slot_manager:
+        items.append(("Join links", "join_links", ("join_link_", "join_warning_done")))
+    if snapshot.everything:
+        items.append(("Roles", "roles", ("role",)))
+    namespace, _, page = (view_name or "").rpartition(":")
+    return [
+        {
+            "label": label,
+            "url": reverse(f"tournament:{name}", kwargs={"slug": slug}),
+            "active": namespace == "tournament" and (page == name or page.startswith(others)),
+            "badge": application_count if name == "applications" else 0,
+        }
+        for label, name, others in items
+    ]
+
+
 def _tournament_context(user, slug, is_region_admin, request, match):
     """Signed-in tournament context, plus the page's league and sidebar section (both reused
     by the breadcrumb trail)."""
-    membership_role = (
-        TournamentMembership.objects.filter(user=user, tournament__slug=slug)
-        .values_list("role", flat=True)
+    # One query for the caller's membership and how volunteers apply.
+    membership_role, people_source = (
+        Tournament.objects.filter(slug=slug)
+        .annotate(
+            membership_role=Subquery(
+                TournamentMembership.objects.filter(user=user, tournament=OuterRef("pk")).values(
+                    "role"
+                )[:1]
+            )
+        )
+        .values_list("membership_role", "people_source")
         .first()
-    )
+    ) or (None, None)
     leagues = list(
         League.objects.filter(tournament__slug=slug)
         .order_by("order", "name")
@@ -215,6 +265,10 @@ def _tournament_context(user, slug, is_region_admin, request, match):
         is_reviewer = Reviewer.objects.filter(user=user, league__tournament__slug=slug).exists()
     else:
         is_reviewer = bool(snapshot.reviewed)
+    # The badge counts what Volunteer applications lists.
+    application_count = (
+        decidable_count(user, slug, snapshot) if Cap.STAFF_GRANT in snapshot.caps() else 0
+    )
     ctx = {
         "nav_tournament_leagues": leagues,
         "nav_sports": sport_tree(
@@ -235,14 +289,16 @@ def _tournament_context(user, slug, is_region_admin, request, match):
         "nav_is_host": snapshot.everything,
         "nav_is_staff": snapshot.has_role,
         "nav_low_role": is_below_committee(snapshot),
-        "nav_request_count": (
-            VolunteerRequest.objects.filter(
-                tournament__slug=slug, status=VolunteerRequest.Status.PENDING
-            ).count()
-            if Cap.STAFF_GRANT in snapshot.caps()
-            else 0
+        "nav_people": people_links(
+            snapshot,
+            slug,
+            getattr(match, "view_name", None),
+            application_count,
+            slot_manager=people_source == Tournament.PeopleSource.SLOT_MANAGER,
         ),
-        # Sport-wide: a scorekeeper has the results desk before the first soccer league exists.
+        "nav_application_count": application_count,
+        # Sport-wide: a committee member has the results desk before the first soccer league
+        # exists.
         "nav_soccer_caps": snapshot.caps(sport=League.Type.SOCCER),
         "nav_my_matches_url": (
             reverse("tournament:my_matches", kwargs={"slug": slug}) if is_referee else None
@@ -257,9 +313,12 @@ def _tournament_context(user, slug, is_region_admin, request, match):
     ctx["nav_in_sport_tree"] = any(group.current for group in ctx["nav_sports"])
     if membership_role is not None:
         ctx["role_label"] = membership_role  # tournament role outranks site/region labels
-    elif labels := snapshot.role_labels():
+    elif labels := snapshot.role_labels(
+        # Each role by the name it has here (organizers may rename the built-in ones).
+        role_names(slug) if snapshot.grants or snapshot.reviewed_sports else None
+    ):
         # A referee who also holds a staff role is named as a referee too (W-25): the banner
-        # says "referee", so the account chip must not say only "Scorekeeper".
+        # says "referee", so the account chip must not say only the staff role.
         ctx["role_label"] = ", ".join(["Referee", *labels] if is_referee else labels)
     elif is_referee and not ctx.get("role_label"):
         ctx["role_label"] = "Referee"

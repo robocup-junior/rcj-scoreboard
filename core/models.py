@@ -13,14 +13,13 @@ from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator, RegexValidator
 from django.db import IntegrityError, models, transaction
 from django.db.models.functions import Lower, Upper
-from django.db.models.signals import m2m_changed
+from django.db.models.signals import m2m_changed, post_save
 from django.dispatch import receiver
 from django.utils.timezone import now
 
 from core.affiliation import home_region, validate_organizations, validate_regions
 from core.audit import audit_register, audit_register_site, audit_scope
 from core.regions import region_choices
-from core.roles import ROLES
 
 logger = logging.getLogger(__name__)
 
@@ -223,11 +222,32 @@ class Tournament(models.Model):
     points_win = models.PositiveSmallIntegerField(default=3)
     points_draw = models.PositiveSmallIntegerField(default=1)
     points_loss = models.PositiveSmallIntegerField(default=0)
-    # Roles NOT given by default to people added to the tournament (#413). Stored as
-    # exclusions so a role added to the code later is a default automatically. Host is a
-    # membership, never a role, so it is never a default. Unknown keys are ignored.
-    default_roles_excluded = models.JSONField(default=list, blank=True)
+    # The roles people added to the tournament get by default (#413): the built-in roles
+    # (``core.people.ensure_builtin_roles``) a host left ticked. Host is a membership, never a
+    # role, so it is never a default.
+    default_roles = models.ManyToManyField("core.Role", blank=True, related_name="+")
     default_roles_for_self_added = models.BooleanField(default=True)
+
+    class PeopleSource(models.TextChoices):
+        STANDALONE = "standalone", "Entered here"
+        SLOT_MANAGER = "slot_manager", "Slot manager"
+
+    people_source = models.CharField(
+        "People come from",
+        max_length=16,
+        choices=PeopleSource.choices,
+        default=PeopleSource.STANDALONE,
+        help_text=(
+            "Entered here: volunteers apply on this site. Slot manager: volunteers apply in the "
+            "slot manager; join links still add people on site."
+        ),
+    )
+    slot_manager_season = models.PositiveSmallIntegerField(
+        "Slot manager season",
+        null=True,
+        blank=True,
+        help_text="The season year in the slot manager, e.g. 2027.",
+    )
     # The soccer award ranking's own settings (#402): ``top_points`` (30, 27, 25 for the first
     # places), ``base`` (a later place scores ``base - place``) and the hand overrides. Empty means
     # the published RCJ defaults (``soccer.award_ranking.scoring_for``).
@@ -276,16 +296,8 @@ class Tournament(models.Model):
         default=True,
         help_text=(
             "Besides organizers and the committees of the requested leagues' sports, the "
-            "tournament's other volunteers may accept or decline a volunteer request."
-        ),
-    )
-    referees_may_decide_requests = models.BooleanField(
-        "Referees may decide volunteer requests",
-        default=True,
-        help_text=(
-            "Every referee of the tournament may accept or decline a volunteer request, so "
-            "people can be added as they show up. Like any approver who is not an organizer, a "
-            "referee can only give the roles they hold themselves."
+            "tournament's other volunteers may accept or decline a volunteer request, only for "
+            "applications of their own sport."
         ),
     )
     external_ref = models.JSONField(default=dict, blank=True)
@@ -339,13 +351,24 @@ class Tournament(models.Model):
             self.archived_at = None
 
     @property
+    def uses_slot_manager(self) -> bool:
+        """Volunteers apply in the slot manager, not on this site's volunteer form."""
+        return self.people_source == self.PeopleSource.SLOT_MANAGER
+
+    @property
     def accepts_volunteer_requests(self) -> bool:
-        """New volunteer requests are open: the public page offers them and the hosts allow it."""
-        return self.accept_volunteer_requests and self.is_public and not self.is_archived
+        """New volunteer requests are open: the public page offers them and the hosts allow it
+        (never when volunteers apply in the slot manager)."""
+        return (
+            self.accept_volunteer_requests
+            and self.is_public
+            and not self.is_archived
+            and not self.uses_slot_manager
+        )
 
 
 class TournamentMembership(models.Model):
-    """A tournament host. Every narrower right is a ``StaffGrant`` role."""
+    """A tournament host. Every narrower right comes from a role with a ``permission``."""
 
     class Role(models.TextChoices):
         HOST = "host", "Host"
@@ -368,39 +391,6 @@ class TournamentMembership(models.Model):
 
     def __str__(self):
         return f"{self.user} — {self.tournament} ({self.get_role_display()})"
-
-
-class StaffGrant(models.Model):
-    """One hardcoded staff role (``core.roles.ROLES``), covering the role's whole sport.
-
-    Hosts grant any role; committee members grant the non-committee roles of their own
-    sport.
-    """
-
-    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="staff_grants")
-    tournament = models.ForeignKey(
-        Tournament, on_delete=models.CASCADE, related_name="staff_grants"
-    )
-    role = models.CharField(max_length=40)
-    granted_by = models.ForeignKey(
-        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
-    )
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        constraints = [
-            models.UniqueConstraint(
-                fields=["user", "tournament", "role"],
-                name="core_staffgrant_user_tournament_role_uniq",
-            ),
-        ]
-
-    def __str__(self):
-        return f"{self.user} — {self.role}"
-
-    def clean(self):
-        if self.role not in ROLES:
-            raise ValidationError({"role": "Unknown role."})
 
 
 class OrganizerRequest(models.Model):
@@ -474,7 +464,7 @@ class JoinLink(models.Model):
     """One of a tournament's join links (R16): a code for ``/join/<code>/``, a label, preset roles.
 
     Joining through a link makes a volunteer request that people who may decide requests approve
-    (the approver's grant cap applies, Q11a). ``role_keys`` only pre-ticks the roles on that
+    (the approver's grant cap applies, Q11a). ``roles`` only pre-ticks the roles on that
     request. Only a link a host marked ``auto_approve`` skips the approval: the joiner becomes a
     referee and gets the preset roles at once, which is why it is off by default.
     """
@@ -484,9 +474,10 @@ class JoinLink(models.Model):
         max_length=100, help_text='Tells the links apart, e.g. "Referees" or "Volunteers Saturday".'
     )
     code = models.CharField(max_length=JOIN_CODE_LENGTH, unique=True, editable=False)
-    role_keys = models.JSONField(
-        default=list,
+    roles = models.ManyToManyField(
+        "core.Role",
         blank=True,
+        related_name="join_links",
         help_text="The roles pre-ticked when the request is approved. Never includes host.",
     )
     seed_discipline = models.CharField(max_length=16, blank=True, default="", editable=False)
@@ -525,15 +516,22 @@ class JoinLink(models.Model):
     @property
     def approves_at_once(self) -> bool:
         """Auto-approve counts only for a link that gives roles: one with no roles always waits."""
-        return bool(self.auto_approve and self.role_keys)
+        return bool(self.auto_approve and self.roles.all())
+
+    @property
+    def gives_referee(self) -> bool:
+        """The organizer ticked the Referee role on this link: approving at
+        once makes the joiner a referee (Ruling AT). Without it they are approved without it."""
+        return any(role.is_referee for role in self.roles.all())
 
     @property
     def join_disciplines(self) -> list[str]:
         """Disciplines represented by preset roles or a roleless default link."""
         from core.join_links import discipline_label
 
-        sports = {ROLES[key].sport.value for key in self.role_keys if key in ROLES}
-        if not self.role_keys:
+        roles = self.roles.all()
+        sports = {role.sport for role in roles if role.sport}
+        if not roles:
             if self.seed_discipline:
                 sports = {self.seed_discipline}
             else:
@@ -552,28 +550,29 @@ class JoinLink(models.Model):
         otherwise use the saved default discipline, then the legacy label fallback."""
         from core.join_links import discipline_label
 
-        if self.role_keys:
-            return any(
-                ROLES[k].sport.value == League.Type.SOCCER for k in self.role_keys if k in ROLES
-            )
+        roles = self.roles.all()
+        if roles:
+            return any(role.sport == League.Type.SOCCER for role in roles)
         if self.seed_discipline:
             return self.seed_discipline == League.Type.SOCCER
         others = (v for v, _ in League.Type.choices if v != League.Type.SOCCER)
         return self.label not in {discipline_label(v) for v in others}
 
     @classmethod
-    def create_for(cls, tournament, **fields) -> JoinLink:
-        """A new link with a fresh unused code."""
+    def create_for(cls, tournament, *, roles=(), **fields) -> JoinLink:
+        """A new link with a fresh unused code, presetting ``roles``."""
         fields.setdefault("label", "Referees")
         for _ in range(_JOIN_CODE_ATTEMPTS):
             try:
                 # Savepoint: a clash must not break a caller's surrounding transaction.
                 with transaction.atomic():
-                    return cls.objects.create(
+                    link = cls.objects.create(
                         tournament=tournament, code=generate_join_code(), **fields
                     )
             except IntegrityError:
                 continue
+            link.roles.set(roles)
+            return link
         raise IntegrityError("Could not draw an unused join code.")
 
     def deactivate(self) -> None:
@@ -596,77 +595,6 @@ class JoinLink(models.Model):
                 continue
             return self.code
         raise IntegrityError("Could not draw an unused join code.")
-
-
-class VolunteerRequest(models.Model):
-    """A user's request to volunteer at a tournament, decided by one of its hosts.
-
-    Refereeing is the only volunteer role so far, so approval makes the user a
-    referee with the name and leagues given here. Other roles are future work (#189).
-    """
-
-    class Status(models.TextChoices):
-        PENDING = "pending", "Pending"
-        APPROVED = "approved", "Approved"
-        DENIED = "denied", "Declined"
-
-    tournament = models.ForeignKey(
-        Tournament, on_delete=models.CASCADE, related_name="volunteer_requests"
-    )
-    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="volunteer_requests")
-    first_name = models.CharField(max_length=100)
-    last_name = models.CharField(max_length=100)
-    leagues = models.ManyToManyField(
-        "League", blank=True, related_name="volunteer_requests", help_text="Preferred leagues."
-    )
-    can_leagues = models.ManyToManyField(
-        "League",
-        blank=True,
-        related_name="+",
-        help_text="Leagues they can referee but do not especially want to (R32).",
-    )
-    referee = models.BooleanField(
-        default=True,
-        help_text="They can referee: accepting the request also makes them a referee.",
-    )
-    join_link = models.ForeignKey(
-        JoinLink,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="volunteer_requests",
-        help_text="The join link they came through, if any.",
-    )
-    note = models.TextField(
-        blank=True, default="", max_length=1000, help_text="Free text from the volunteer."
-    )
-    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
-    decided_by = models.ForeignKey(
-        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
-    )
-    decided_at = models.DateTimeField(null=True, blank=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        ordering = ["-created_at", "-id"]
-        constraints = [
-            models.UniqueConstraint(
-                fields=["tournament", "user"],
-                condition=models.Q(status="pending"),
-                name="core_volunteerrequest_one_pending",
-            ),
-            models.CheckConstraint(
-                condition=models.Q(status__in=["pending", "approved", "denied"]),
-                name="core_volunteerrequest_status_valid",
-            ),
-        ]
-
-    def __str__(self):
-        return f"{self.user} at {self.tournament} ({self.get_status_display()})"
-
-    @property
-    def full_name(self) -> str:
-        return f"{self.first_name} {self.last_name}"
 
 
 @dataclass(frozen=True)
@@ -1421,6 +1349,17 @@ def _validate_field_leagues_invariant(sender, instance, action, pk_set, reverse,
         raise ValueError(f"Cannot link Field to leagues from a different tournament: {names}")
 
 
+@receiver(post_save, sender=Tournament)
+def _start_role_list(sender, instance, created, raw=False, **kwargs):
+    """Every new tournament, however it is made, starts with its built-in roles and every
+    permission role a default; the create form then stores the host's ticks. Fixture loads
+    (``raw``) bring their own rows."""
+    if created and not raw:
+        from core.default_roles import start_role_list
+
+        start_role_list(instance)
+
+
 class StageRound(models.Model):
     """One round of a Swiss stage; created by the fixture generator and the league plan.
 
@@ -1599,14 +1538,12 @@ class QualifyOverride(models.Model):
 
 
 for _model, _path in (
-    (Tournament, "self"),
     (PlaceOverride, "stage__league__tournament"),
     (QualifyOverride, "stage__league__tournament"),
     (League, "tournament"),
     (Stage, "league__tournament"),
     (StageEntry, "stage__league__tournament"),
     (StageRound, "stage__league__tournament"),
-    (StaffGrant, "tournament"),
     (TournamentMembership, "tournament"),
     (TodoDismissal, "tournament"),
 ):
@@ -1622,9 +1559,9 @@ audit_register(
     mask_callable="core.audit.redact_for_audit",
 )
 audit_register(Field, tournament="tournament", m2m_fields={"leagues"})
-audit_register(VolunteerRequest, tournament="tournament", m2m_fields={"leagues", "can_leagues"})
 # The code is a credential, so it never reaches the log.
-audit_register(JoinLink, tournament="tournament", exclude_fields=["code"])
+audit_register(JoinLink, tournament="tournament", exclude_fields=["code"], m2m_fields={"roles"})
+audit_register(Tournament, tournament="self", m2m_fields={"default_roles"})
 # Above any tournament: their entries are site-scoped (core.audit.SITE_MODELS). The password
 # hash never reaches the log, a login is not a change to the account, and the sidebar's
 # sport order is personal UI state.
@@ -1638,11 +1575,11 @@ from core.ical_models import (  # noqa: E402
     CalendarExportLink,
 )
 from core.mail_models import Mailing, MailTemplate, OutboundEmail  # noqa: E402
-from core.models_volunteer import (  # noqa: E402
-    Volunteer,
-    VolunteerAssignment,
+from core.models_people import (  # noqa: E402
+    Person,
+    Role,
+    RoleAssignment,
     VolunteerEvent,
-    VolunteerRole,
 )
 from core.notification_models import (  # noqa: E402, F401
     NotificationOptIn,
@@ -1701,16 +1638,25 @@ audit_register(EventCategory, tournament="tournament")
 audit_register(TeamEventReferee, tournament="teamevent__tournament")
 audit_register(TeamEventUser, tournament="teamevent__tournament")
 audit_register(FieldType, tournament="tournament")
-audit_register(VolunteerRole, tournament="tournament")
+audit_register(Role, tournament="tournament")
 audit_register(VolunteerEvent, tournament="tournament")
-audit_register(VolunteerAssignment, tournament="volunteer__tournament")
-# A volunteer's personal data (gender, age, country, the ID in the source system) and free text (notes, preferences) is
+audit_register(RoleAssignment, tournament="person__tournament")
+# A person's personal data (gender, age, country, languages, the ID in the source system) and free text (notes, preferences, application note) is
 # masked like a referee's notes: the trail says it was set, changed or cleared, never what
 # it says, so the log holds no more of it than the name and contact a host already sees.
 audit_register(
-    Volunteer,
+    Person,
     tournament="tournament",
     m2m_fields={"experience"},
-    mask_fields=["gender", "age", "country", "notes", "preferences", "external_id"],
+    mask_fields=[
+        "gender",
+        "age",
+        "country",
+        "notes",
+        "preferences",
+        "external_id",
+        "languages",
+        "application_note",
+    ],
     mask_callable="core.audit.redact_for_audit",
 )

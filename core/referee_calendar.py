@@ -60,12 +60,14 @@ def filter_referees(tournament, *, league_ids=(), experience="any", q="", only=N
     from soccer.models import Referee
     from soccer.models.referee import VERY_EXPERIENCED_LEVEL
 
-    rows = Referee.objects.filter(tournament=tournament, active=True).prefetch_related(
-        "league_eligibilities", "availability"
+    rows = (
+        Referee.objects.filter(tournament=tournament, active=True)
+        .select_related("person")
+        .prefetch_related("league_eligibilities", "availability")
     )
     if only:
         rows = rows.filter(pk__in=list(only))
-    rows = list(rows.order_by("last_name", "first_name", "pk"))
+    rows = list(rows.order_by("person__last_name", "person__first_name", "pk"))
     league_ids = set(league_ids)
     out = []
     needle = (q or "").strip().casefold()
@@ -81,7 +83,7 @@ def filter_referees(tournament, *, league_ids=(), experience="any", q="", only=N
             and (referee.experience_level or Decimal(0)) < VERY_EXPERIENCED_LEVEL
         ):
             continue
-        if needle and needle not in f"{referee.first_name} {referee.last_name}".casefold():
+        if needle and needle not in referee.person.full_name.casefold():
             continue
         out.append(referee)
     return out
@@ -95,8 +97,9 @@ def referee_choices(tournament) -> list:
 
     rows = list(
         Referee.objects.filter(tournament=tournament, active=True)
+        .select_related("person")
         .prefetch_related("league_eligibilities")
-        .order_by("last_name", "first_name", "pk")
+        .order_by("person__last_name", "person__first_name", "pk")
     )
     by_league: dict[int, list] = {}
     nowhere = []
@@ -117,7 +120,7 @@ def referee_choices(tournament) -> list:
 
 
 def rname(referee) -> str:
-    return f"{referee.first_name} {referee.last_name}".strip()
+    return referee.person.full_name.strip()
 
 
 def _tz(tournament):
@@ -326,9 +329,11 @@ def build_data(
 
     for match_id, rid, first, last in MatchReferee.objects.filter(
         match_id__in=match_ids
-    ).values_list("match_id", "referee_id", "referee__first_name", "referee__last_name"):
+    ).values_list(
+        "match_id", "referee_id", "referee__person__first_name", "referee__person__last_name"
+    ):
         seats.setdefault(f"match:{match_id}", []).append(
-            (people.REFEREE, people.Person(f"referee:{rid}", f"{first} {last}".strip()))
+            (people.REFEREE, people.SeatPerson(f"referee:{rid}", f"{first} {last}".strip()))
         )
     runs = [m for m in data["matches"] if m["kind"] == "run"]
     for run_id, rows in people.run_people(tournament, [r["id"] for r in runs]).items():
@@ -358,10 +363,11 @@ def build_data(
         }
     # A referee with an account is one person: their seats as that account (a run's judge, an
     # item's interviewer) go in the referee's column, so a double booking sits side by side.
-    alias = {f"user:{r.user_id}": f"referee:{r.pk}" for r in referees if r.user_id}
+    alias = {f"user:{r.person.user_id}": f"referee:{r.pk}" for r in referees if r.person.user_id}
     for key, rows in seats.items():
         seats[key] = [
-            (role, people.Person(alias[p.key], p.name) if p.key in alias else p) for role, p in rows
+            (role, people.SeatPerson(alias[p.key], p.name) if p.key in alias else p)
+            for role, p in rows
         ]
     named = only is not None or bool(q)
     others: dict[str, tuple] = {}

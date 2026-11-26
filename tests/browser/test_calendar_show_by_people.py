@@ -27,7 +27,7 @@ def test_a_person_column_shows_double_bookings_and_acts_on_the_real_items(host_p
     page = host_page
     page.set_viewport_size({"width": 1600, "height": 1000})
     t = smoke.tournament
-    rita = eligible_referee(smoke.league, first_name="Rita", last_name="Ref")
+    rita = eligible_referee(smoke.league, person__first_name="Rita", person__last_name="Ref")
     other = LeagueFactory(tournament=t, abbrev="OTH", name="Other League")
     a, b = (
         MatchFactory(

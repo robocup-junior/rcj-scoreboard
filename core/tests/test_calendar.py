@@ -125,16 +125,18 @@ def test_soccer_and_rescue_fields_carry_their_field_type_badge_rooms_none(host_c
     assert badges.get("Hall", "") == ""
 
 
-def test_edit_links_need_the_edit_capability(client_for, tournament, soccer_day):
+def test_edit_links_need_the_edit_capability(
+    client_for, schedule_viewer_for, tournament, soccer_day
+):
     edit = reverse(
         "soccer:match_schedule", kwargs={"slug": tournament.slug, "number": soccer_day[0].number}
     )
 
-    def links(kind):
-        return {m["url"] for m in data(client_for(kind), tournament)["matches"]}
+    def links(client):
+        return {m["url"] for m in data(client, tournament)["matches"]}
 
-    assert edit in links("host")
-    assert links("soccer.scorekeeper") == {None}
+    assert edit in links(client_for("host"))
+    assert links(schedule_viewer_for(tournament)) == {None}
 
 
 def test_the_query_count_does_not_grow_with_leagues_and_tables(

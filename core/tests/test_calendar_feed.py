@@ -34,7 +34,7 @@ def world(tournament, league, stage):
     """A soccer match with its referee, a rescue run with its judge and a published interview
     needing two interviewers with one seated."""
     match = scheduled_match(stage, start=at(tournament, 9), field=open_field(tournament))
-    referee = eligible_referee(league, first_name="Rita", last_name="Ref")
+    referee = eligible_referee(league, person__first_name="Rita", person__last_name="Ref")
     MatchRefereeFactory(match=match, referee=referee)
 
     run = RescueRunFactory(stage=_run_stage(tournament), start_time=at(tournament, 10))

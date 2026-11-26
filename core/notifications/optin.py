@@ -140,22 +140,24 @@ def apply_host_choice(tournament, email: str, *, notify: bool, recorded_by, note
 
 
 def unactivated_referee_emails(tournament) -> list[str]:
-    """Login emails of active referees with no account yet, who may be emailed (D-W2b-1).
+    """Emails of active referees whose person has no account yet, who may be emailed (D-W2b-1).
 
-    Never a disabled referee, nor one whose volunteer request was rejected.
+    Never a disabled referee, nor one whose person was declined (or whose address is the
+    account of a declined person here).
     """
-    from core.models import VolunteerRequest
+    from core.models_people import Person
     from soccer.models import Referee
 
     emails = (
-        Referee.objects.filter(tournament=tournament, active=True, user__isnull=True)
-        .exclude(login_email="")
-        .values_list("login_email", flat=True)
+        Referee.objects.filter(tournament=tournament, active=True, person__user__isnull=True)
+        .exclude(person__email="")
+        .exclude(person__status=Person.Status.DECLINED)
+        .values_list("person__email", flat=True)
     )
     rejected = {
         e.lower()
-        for e in VolunteerRequest.objects.filter(
-            tournament=tournament, status=VolunteerRequest.Status.DENIED
+        for e in Person.objects.filter(
+            tournament=tournament, status=Person.Status.DECLINED, user__isnull=False
         ).values_list("user__email", flat=True)
     }
     return sorted({e.lower() for e in emails} - rejected)
@@ -215,8 +217,11 @@ def _contact_teams_and_referee(optin: NotificationOptIn):
     is_referee = (
         Referee.objects.filter(tournament_id=optin.tournament_id, active=True)
         .filter(
-            Q(user__email__iexact=optin.email)
-            | ((Q(user__isnull=True) | Q(user__email="")) & Q(login_email__iexact=optin.email))
+            Q(person__user__email__iexact=optin.email)
+            | (
+                (Q(person__user__isnull=True) | Q(person__user__email=""))
+                & Q(person__email__iexact=optin.email)
+            )
         )
         .exists()
     )

@@ -8,7 +8,6 @@ from auditlog.models import LogEntry
 from django.contrib import admin
 from django.urls import reverse
 
-from core.models import StaffGrant
 from core.tests.factories import UserFactory
 from inspection.models import (
     Inspection,
@@ -26,6 +25,7 @@ from inspection.tests.factories import (
 from soccer.inspection_gate import KIND
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -36,7 +36,7 @@ CONDITIONAL_BODY = {**FULL_PASS, "result": "conditional", "conditions": "Tape th
 def client_as(client, tournament, role):
     user = UserFactory(is_superuser=role == "superuser")
     if role not in ("superuser",):
-        StaffGrant.objects.create(user=user, tournament=tournament, role=role)
+        give_permission(user, tournament, role)
     client.force_login(user)
     return client
 

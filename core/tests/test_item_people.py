@@ -17,23 +17,22 @@ from django.urls import reverse
 from django.utils.html import escape
 
 from core.ical import links
-from core.models import EventCategory, OutboundEmail, TeamEvent, VolunteerAssignment
+from core.models import EventCategory, OutboundEmail, RoleAssignment, TeamEvent
 from core.publish_state import set_published
 from core.team_events_notify import team_event_items
 from core.tests.factories import (
     LeagueFactory,
+    PersonFactory,
+    RoleAssignmentFactory,
+    RoleFactory,
     TeamFactory,
     UserFactory,
-    VolunteerAssignmentFactory,
-    VolunteerFactory,
-    VolunteerRoleFactory,
 )
 from core.tests.test_ical_team_referee import feed
 from rescue.models import RunPerson
 from rescue.tests.factories import RescueRunFactory
 from rescue.tests.test_views import _run_stage
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
 
@@ -43,12 +42,12 @@ def _url(name, tournament, **kwargs):
 
 
 def _volunteer(tournament, first, last, role_name=None, **kwargs):
-    volunteer = VolunteerFactory(
+    volunteer = PersonFactory(
         tournament=tournament, first_name=first, last_name=last, user=UserFactory(), **kwargs
     )
     if role_name:
-        role = VolunteerRoleFactory(tournament=tournament, name=role_name)
-        VolunteerAssignmentFactory(volunteer=volunteer, role=role)
+        role = RoleFactory(tournament=tournament, name=role_name)
+        RoleAssignmentFactory(person=volunteer, role=role)
     return volunteer
 
 
@@ -185,7 +184,9 @@ def test_an_added_person_keeps_their_role_and_an_edit_frees_the_seat(host_client
     assert list(TeamEvent.objects.get().staff_users.all()) == [ida.user]
 
 
-def test_a_published_item_shows_the_missing_seat_to_viewers_without_drafts(host_client, tournament):
+def test_a_published_item_shows_the_missing_seat_to_viewers_without_drafts(
+    host_client, schedule_viewer_for, tournament
+):
     ida = _volunteer(tournament, "Ida", "Asker", "Interviewer")
     assert (
         _add(
@@ -194,8 +195,7 @@ def test_a_published_item_shows_the_missing_seat_to_viewers_without_drafts(host_
         == 302
     )
     set_published(list(TeamEvent.objects.all()), "publish")
-    viewer = Client()
-    viewer.force_login(make_caller("scorer", tournament))  # sees the schedule, edits nothing
+    viewer = schedule_viewer_for(tournament)  # sees the schedule, edits nothing
     assert _item(viewer, tournament)["people"] == [
         {"role": "interviewer", "label": "Interviewer", "names": ["Ida Asker"], "missing": 1}
     ]
@@ -273,7 +273,7 @@ def test_published_items_read_their_seats_in_one_query_however_many(host_client,
     tournament.save(update_fields=["is_public"])
     league = LeagueFactory(tournament=tournament)
     team = TeamFactory(league=league)
-    rita = RefereeFactory(tournament=tournament, user=UserFactory())
+    rita = RefereeFactory(tournament=tournament, person__user=UserFactory())
     seat = [("referee", f"referee:{rita.pk}")]
     audience = [f"l:teams:{league.pk}"]
     team_link = links.get_or_create_link(tournament, "team", team=team)[0]
@@ -321,7 +321,10 @@ def test_a_referee_seated_after_publish_has_it_in_their_feed_and_reminders(host_
     league = LeagueFactory(tournament=tournament)
     team = TeamFactory(league=league)
     rita = RefereeFactory(  # with an account, so she can be told
-        tournament=tournament, first_name="Rita", last_name="Ref", user=UserFactory()
+        tournament=tournament,
+        person__first_name="Rita",
+        person__last_name="Ref",
+        person__user=UserFactory(),
     )
     teams_only = [f"l:teams:{league.pk}"]
     added = _add(host_client, tournament, [], key="interview", audience=teams_only)
@@ -359,7 +362,7 @@ def test_a_seated_volunteer_whose_role_was_taken_away_stays_seated(host_client, 
     seat = [("interviewer", f"user:{ida.user_id}")]
     assert _add(host_client, tournament, seat, key="interview").status_code == 302
     event = TeamEvent.objects.get()
-    VolunteerAssignment.objects.filter(volunteer=ida).delete()
+    RoleAssignment.objects.filter(person=ida).delete()
 
     html = host_client.get(_url("team_event_edit", tournament, pk=event.pk)).content.decode()
     assert _ticked(html, "interviewer", f"user:{ida.user_id}")

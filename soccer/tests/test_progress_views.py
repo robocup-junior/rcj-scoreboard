@@ -28,7 +28,7 @@ from soccer.tests.factories import (
 )
 from soccer.views.progress import SCORE_SEPARATOR
 from tests.audit_guard import unlogged_writes
-from tests.helpers import assert_access, make_scorer
+from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -168,7 +168,9 @@ def test_row_renders_every_column(scorer_client, tournament, league, stage):
         field=field,
         duration=dt.timedelta(minutes=25),
     )
-    referee = RefereeFactory(tournament=tournament, first_name="Alice", last_name="Smith")
+    referee = RefereeFactory(
+        tournament=tournament, person__first_name="Alice", person__last_name="Smith"
+    )
     RefereeAvailabilityFactory(
         referee=referee,
         starts_at=timezone.make_aware(dt.datetime(2026, 5, 1, 8, 0)),
@@ -258,8 +260,9 @@ def test_query_count_does_not_grow_per_match(scorer_client, stage, django_assert
     # plus 1: a schedule viewer reads the published matches only (Q6),
     # plus 1: the items without a rubric (P-M11),
     # plus 1: the items without a deadline (P-M6'),
-    # plus 1: withdrawn teams with open matches (P-D4).
-    with django_assert_max_num_queries(47):
+    # plus 1: withdrawn teams with open matches (P-D4),
+    # plus 8: the committee's own to-do items (the results desk is a committee member).
+    with django_assert_max_num_queries(55):
         scorer_client.get(progress_url(stage))
 
 
@@ -297,10 +300,7 @@ class TestNextRoundCta:
 
     def _client(self, client, stage, role):
         user = UserFactory()
-        if role == "scorer":
-            make_scorer(stage.league.tournament, user)
-        else:
-            stage.league.tournament.memberships.create(user=user, role=role)
+        stage.league.tournament.memberships.create(user=user, role=role)
         client.force_login(user)
         return client
 
@@ -315,8 +315,8 @@ class TestNextRoundCta:
         assert confirm_url in response.content.decode()
         assert "Generate round 2 of 3" in response.content.decode()
 
-    def test_scorer_never_sees_cta(self, client, swiss_stage):
-        response = self._client(client, swiss_stage, "scorer").get(progress_url(swiss_stage))
+    def test_a_schedule_viewer_never_sees_cta(self, client, swiss_stage, schedule_viewer_for):
+        response = schedule_viewer_for(swiss_stage.league.tournament).get(progress_url(swiss_stage))
         assert not (
             response.context["todo_next"] and response.context["todo_next"].step == "swiss_round"
         )
@@ -366,9 +366,9 @@ class TestEmptyStageNextSteps:
         assert stage_action_url("stage_generate_fixtures_confirm", stage) in html
         assert "matches reported" not in html
 
-    def test_scorer_sees_neutral_text_without_links(self, scorer_client, stage):
+    def test_schedule_viewer_sees_neutral_text_without_links(self, schedule_viewer_for, stage):
         StageEntryFactory(stage=stage)
-        html = get_html(scorer_client, stage)
+        html = get_html(schedule_viewer_for(stage.league.tournament), stage)
         assert "No fixtures yet" in html
         assert stage_action_url("entry_list", stage) not in html
         assert stage_action_url("stage_generate_fixtures_confirm", stage) not in html

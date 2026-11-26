@@ -80,13 +80,14 @@ def test_an_event_keeps_several_categories(host_client, tournament):
 
 
 def test_join_and_referee_forms_use_the_pick_list():
+    from core.forms.join import VolunteerForm
     from core.forms.referee import RefereeForm
-    from core.views.join import JoinForm
     from core.widgets import PickList
 
     assert isinstance(RefereeForm.base_fields["leagues"].widget, PickList)
     assert isinstance(RefereeForm.base_fields["wanted_leagues"].widget, PickList)
-    assert isinstance(JoinForm.base_fields["wanted_leagues"].widget, PickList)
+    assert isinstance(VolunteerForm.base_fields["wanted_leagues"].widget, PickList)
+    assert isinstance(VolunteerForm.base_fields["days_available"].widget, PickList)
 
 
 def test_confirm_buttons_name_their_action():
@@ -110,12 +111,14 @@ def test_confirm_buttons_name_their_action():
                 assert "data-confirm-label" in text[max(0, m.start() - 400) : m.end() + 400], path
 
 
-def test_one_join_link_item_and_one_copy_button():
+def test_one_join_link_editor_and_one_copy_button():
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[2] / "templates"
-    for page in ("referee/list.html", "staff/_join_panel.html"):
-        assert 'include "staff/_join_link_item.html"' in (root / page).read_text(), page
+    # Join links are edited on the People Join links page only; Referees links there.
+    assert "join/_link_fields.html" not in (root / "referee/list.html").read_text()
+    # The Join links page shows one link (QR code, copy button) per edit page.
+    assert 'include "join/_join_link.html"' in (root / "people/join_link_edit.html").read_text()
     for path in root.rglob("*.html"):
         if "rescue" not in path.parts:
             assert 'onclick="navigator.clipboard' not in path.read_text(), path

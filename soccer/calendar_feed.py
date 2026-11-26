@@ -102,7 +102,7 @@ class SoccerFeed:
                 "home_team",
                 "away_team",
             )
-            .prefetch_related("match_referees__referee")
+            .prefetch_related("match_referees__referee__person")
             .order_by("scheduled_start", "pk")
         )
         # Internal matches only for those who can edit that league's schedule (Q6).
@@ -143,9 +143,9 @@ class SoccerFeed:
                     [
                         (
                             people.REFEREE,
-                            people.Person(
+                            people.SeatPerson(
                                 f"referee:{row.referee_id}",
-                                f"{row.referee.first_name} {row.referee.last_name}".strip(),
+                                row.referee.person.full_name,
                             ),
                         )
                         for row in match.match_referees.all()

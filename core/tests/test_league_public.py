@@ -167,7 +167,7 @@ def test_below_committee_dashboard_has_no_leagues_teams_referees_line(
     client_for, public_tournament
 ):
     html = (
-        client_for("soccer.scorekeeper")
+        client_for("soccer.inspector")
         .get(reverse("tournament:dashboard", kwargs={"slug": public_tournament.slug}))
         .content.decode()
     )

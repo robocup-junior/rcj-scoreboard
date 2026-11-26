@@ -10,7 +10,6 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import StaffGrant
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
 from documents.forms import DocumentFileUploadForm
 from documents.models import Document, DocumentType, validate_blocks_shape
@@ -24,6 +23,7 @@ from documents.tests.factories import (
     seed_standard,
 )
 from documents.types import default_blocks
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -153,10 +153,10 @@ def test_hub_needs_the_documents_capability(client, tournament, league, hub_url)
     outsider = UserFactory()
     client.force_login(outsider)
     assert client.get(hub_url).status_code in (403, 404)
-    StaffGrant.objects.create(user=outsider, tournament=tournament, role="soccer.committee")
+    give_permission(outsider, tournament, "soccer.committee")
     assert client.get(hub_url).status_code == 200
     reviewer = UserFactory()
-    StaffGrant.objects.create(user=reviewer, tournament=tournament, role="soccer.reviewer")
+    give_permission(reviewer, tournament, "soccer.reviewer")
     client.force_login(reviewer)
     assert client.get(hub_url).status_code == 403
 

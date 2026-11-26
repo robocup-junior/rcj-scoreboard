@@ -6,7 +6,6 @@ import pytest
 from django.contrib.messages import get_messages
 from django.urls import reverse
 
-from core.models import StaffGrant
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
 from inspection.checklists import seed_checklist
 from inspection.models import Inspection, InspectionPoint, LeagueInspection
@@ -19,6 +18,7 @@ from inspection.tests.factories import (
     plain_checklist,
     robot_url,
 )
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -68,7 +68,7 @@ class TestPage:
     def test_only_the_leagues_the_caller_configures(self, client, tournament, league):
         rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
         user = UserFactory()
-        StaffGrant.objects.create(user=user, tournament=tournament, role="soccer.committee")
+        give_permission(user, tournament, "soccer.committee")
         client.force_login(user)
         response = client.get(settings_url(tournament))
         assert [b["league"] for b in response.context["blocks"]] == [league]
@@ -76,7 +76,7 @@ class TestPage:
 
     def test_inspectors_may_not_change_the_settings(self, client, tournament, league, entry):
         user = UserFactory()
-        StaffGrant.objects.create(user=user, tournament=tournament, role="soccer.inspector")
+        give_permission(user, tournament, "soccer.inspector")
         client.force_login(user)
         assert client.get(settings_url(tournament)).status_code == 403
         assert add(client, league, entry).status_code == 403

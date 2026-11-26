@@ -133,6 +133,31 @@ def clean_text(raw: str) -> str | None:
     return raw
 
 
+def multi_cleaner(valid) -> Callable[[str], list[str] | None]:
+    """Cleaner for a comma list of values out of ``valid`` (a ``multi`` field)."""
+
+    def clean(raw: str) -> list[str] | None:
+        return [value for value in dict.fromkeys(raw.split(",")) if value in valid] or None
+
+    return clean
+
+
+def league_cleaner(tournament) -> Callable[[str], League | None]:
+    """Cleaner for a league id; one outside ``tournament`` (or since deleted) cleans to None."""
+
+    def clean(raw: str) -> League | None:
+        pk = parse_pk(raw)
+        if pk is None:
+            return None
+        return (
+            League.objects.filter(tournament=tournament, pk=pk)
+            .select_related("inspection_setup")
+            .first()
+        )
+
+    return clean
+
+
 def leagues_cleaner(tournament, within=None) -> Callable[[str], list[League] | None]:
     """Cleaner for a comma list of league ids (a ``multi`` field); ids outside ``tournament``
     (or, when given, outside the ``within`` league ids) drop, and none left cleans to None. The
@@ -210,6 +235,7 @@ def filter_bar_context(
     shown: int,
     total: int,
     noun: str,
+    plural: str = "",
     choices: tuple = (),
     next_url: str | None = None,
     q_label: str = "Name",
@@ -220,10 +246,10 @@ def filter_bar_context(
 
     ``league`` and ``q`` (or the ``league_field`` / ``q_field`` a page names them, ``q_label`` the
     chip's label) are the fields every list shares; ``choices`` adds one chip per further
-    field, as ``(field, label, {value: text})``, after them. The chips come from
-    ``filter_chips``: a chip's remove link carries every other active value and the emptied
-    field. ``next_url`` (the validated Back target) rides along so the Back link survives
-    filtering.
+    field, as ``(field, label, {value: text})``, after them (a ``multi`` field: one chip per
+    value). The chips come from ``filter_chips``: a chip's remove link carries every other
+    active value and the emptied field. ``next_url`` (the validated Back target) rides along so
+    the Back link survives filtering. ``plural`` as in :func:`count_label`.
     """
     values = state.values
     active = {}  # field -> (label, text, raw GET value)
@@ -239,11 +265,16 @@ def filter_bar_context(
     if q_field in values:
         active[q_field] = (q_label, values[q_field], values[q_field])
     for name, label, texts in choices:
-        if name in values:
-            active[name] = (label, texts[values[name]], values[name])
+        if name not in values:
+            continue
+        value = values[name]
+        if isinstance(value, list):
+            active[name] = (label, [(v, texts[v]) for v in value], ",".join(value))
+        else:
+            active[name] = (label, texts[value], value)
 
     return {
         "state": state,
         "chips": filter_chips(spec, active, next_url, state.carry),
-        "count_label": count_label(shown, total, noun, filtered=bool(values)),
+        "count_label": count_label(shown, total, noun, filtered=bool(values), plural=plural),
     }
