@@ -256,7 +256,8 @@ def test_interviewers_tab_order_and_pick_list_popovers(organizer_client, tournam
 def test_an_assigned_interviewer_who_lost_the_role_is_tagged(
     organizer_client, tournament, interview
 ):
-    from tests.helpers import permission_assignments
+    from core.tests.factories import UserFactory
+    from tests.helpers import give_permission, permission_assignments
 
     team = TeamFactory(league=interview.league)
     kept, lapsed = interviewer_user(tournament), interviewer_user(tournament)

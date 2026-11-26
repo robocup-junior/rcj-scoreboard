@@ -12,7 +12,7 @@ from core.archive_views import TournamentLockedPostMixin
 from core.audit import audit_context
 from core.ids import parse_pk
 from documents.conflicts import conflict_reasons
-from interviews.assign import apply_proposal, build_proposal, eligible_interviewers
+from interviews.assign import apply_proposal, build_proposal, interviewer_users
 from interviews.forms import AssignForm
 from interviews.hub import InterviewsTabMixin, LeagueFilterMixin, interview_slots
 from interviews.models import InterviewAssignment
@@ -50,9 +50,9 @@ class AssignmentsView(
                     .order_by("interviewer__first_name", "interviewer__last_name")
                 ):
                     assigned.setdefault(row.team_id, []).append(row)
-                by_hand = list(eligible_interviewers(interview, by_hand=True))
-                interviewers = list(eligible_interviewers(interview))
-                holders = {user.pk for user in interviewers}
+                by_hand = interviewer_users(league, by_hand=True)
+                interviewers = interviewer_users(league)
+                holders = {user.pk for user in by_hand}  # the committee may score too
                 for rows in assigned.values():
                     for row in rows:
                         row.lapsed = row.interviewer_id not in holders
@@ -115,7 +115,7 @@ class AssignmentsView(
         form = AssignForm(
             request.POST,
             league=league,
-            interviewers=list(eligible_interviewers(interview, by_hand=True)),
+            interviewers=interviewer_users(league, by_hand=True),
         )
         if not form.is_valid():
             messages.error(request, "; ".join(e for errs in form.errors.values() for e in errs))

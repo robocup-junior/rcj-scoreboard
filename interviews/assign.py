@@ -31,7 +31,7 @@ def _declared_conflicts(interview) -> dict[int, set[int]]:
     return declared
 
 
-def _interviewers(league, *, by_hand=False):
+def interviewer_users(league, *, by_hand=False):
     """The users holding the sport's interviewer role in the league's tournament, and with
     ``by_hand`` also its committee role."""
     roles = [interviewer_role(league.league_type)]
@@ -54,7 +54,7 @@ def eligible_interviewers(interview, *, by_hand=False) -> dict:
     teams = list(league.teams.all())
     declared = _declared_conflicts(interview)
     eligible = {}
-    for user in _interviewers(league, by_hand=by_hand):
+    for user in interviewer_users(league, by_hand=by_hand):
         conflicted = set(conflict_reasons(user, league, teams)) | declared.get(user.pk, set())
         eligible[user] = {team.pk for team in teams if team.pk not in conflicted}
     return eligible
