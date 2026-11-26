@@ -17,11 +17,15 @@ def test_add_from_template_hand_in_as_team_and_review_page(host_page, smoke):
     team = TeamFactory(league=smoke.league, name="Wolves")
     template = tournament_type(smoke.tournament, "video")
 
-    # 1. The host adds a document from the template on the Documents hub.
+    # 1. The host adds a document from the template on the Documents hub and saves its editor.
     page.goto(f"/t/{slug}/documents/")
     form = page.get_by_role("form", name="Add a document to SMK")
     form.get_by_label("Add document").select_option(label=f"From template: {template.name}")
     form.get_by_role("button", name="Add document").click()
+    page.wait_for_url(re.compile(r"/leagues/SMK/documents/add/"))
+    assert not Document.objects.filter(league=smoke.league).exists()  # unsaved until Save
+    page.get_by_role("button", name="Save", exact=True).click()
+    page.wait_for_url(re.compile(r"/documents/(\?.*)?#league-"))
     document = Document.objects.get(league=smoke.league, type__name=SITE_TYPE_NAMES["video"])
 
     # 2. The host opens the team's portal through View as team and hands the document in.
