@@ -9,7 +9,7 @@
 {% include "_saved_filter_bar.html" with controls="interviews/_filter_controls.html" live=1 %}
 {% for card in cards %}
 {% with pk=card.interview.pk|default:card.league.pk|stringformat:"s" i=card.interview %}
-{% card title=card.interview.name|default:card.league.abbrev subtitle=card.interview.league.abbrev|default:card.league.name id=card.interview|yesno:"interview-,league-"|add:pk %}
+{% card title=card.interview.name|default:card.league.abbrev subtitle=card.interview.league.abbrev|default:card.league.name id=card.interview|yesno:"interview-,league-"|add:pk collapsible=True remember=True %}
   {% if not i %}
     <div class="panel-empty">No interview yet. Add one on the <a href="{{ hub_url }}#league-{{ card.league.pk }}">Interviews</a> tab.</div>
   {% else %}
@@ -58,15 +58,15 @@
     {% else %}{% card_empty "No teams in this league yet." %}{% endif %}
     {% if card.by_hand and card.rows and not tournament.is_archived %}
       <h3 class="h6 mt-3">Add by hand</h3>
-      <form method="post" class="row g-2 align-items-start">{% csrf_token %}
+      <form method="post" class="d-flex flex-wrap gap-2 align-items-center">{% csrf_token %}
         <input type="hidden" name="action" value="add">
         <input type="hidden" name="interview" value="{{ i.pk }}">
-        <div class="col-md-4"><span class="form-label d-block">Interviewers</span>{{ card.form.interviewer }}</div>
-        <div class="col-md-4"><span class="form-label d-block">Teams</span>{{ card.form.team }}</div>
-        <div class="col-md-4">
-          <label class="form-check muted"><input class="form-check-input" type="checkbox" name="confirm_conflict" value="1"> <span class="form-check-label">Assign even if the interviewer has a conflict of interest with the team (logged)</span></label>
-          <button type="submit" class="btn btn-outline-primary mt-2">Add</button>
-        </div>
+        {{ card.form.interviewer }}
+        {{ card.form.team }}
+        <span class="d-flex gap-2 align-items-center">
+          <label class="form-check muted mb-0"><input class="form-check-input" type="checkbox" name="confirm_conflict" value="1"> <span class="form-check-label">Assign even with a conflict of interest (logged)</span></label>
+          <button type="submit" class="btn btn-outline-primary">Add</button>
+        </span>
       </form>
     {% endif %}
   {% endif %}

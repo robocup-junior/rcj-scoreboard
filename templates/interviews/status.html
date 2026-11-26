@@ -14,18 +14,18 @@
     <div class="panel-empty">No interview yet. Add one on the <a href="{{ hub_url }}#league-{{ card.league.pk }}">Interviews</a> tab.</div>
   {% elif card.rows %}
   <div class="table-wrap">
-    <table class="table table-sm" aria-label="Interview status of {{ card.interview.name }}, {{ card.league.abbrev }}">
+    <table class="table table-sm stack" aria-label="Interview status of {{ card.interview.name }}, {{ card.league.abbrev }}">
       <thead><tr><th scope="col">Team</th><th scope="col">Interviewers</th><th scope="col">Result</th><th scope="col"></th></tr></thead>
       <tbody>
       {% for row in card.rows %}
         <tr>
           <th scope="row" data-label="Team">{{ row.team.name }}</th>
           <td data-label="Interviewers">
-            {% for e in row.entries %}<div>{{ e.interviewer.get_full_name|default:e.interviewer.email }} <span class="pill {{ e.pill }}">{{ e.label }}</span>{% if e.total is not None %} <span class="muted">{{ e.total|floatformat:"-2" }} pts</span>{% endif %}</div>{% empty %}<span class="muted">None assigned</span>{% endfor %}
-            {% if row.short and row.entries %}<div class="doc-hint">Fewer than {{ card.interview.interviewers_per_team }} interviewers</div>{% endif %}
+            <div>{% for e in row.entries %}<div>{{ e.interviewer.get_full_name|default:e.interviewer.email }} <span class="pill {{ e.pill }}">{{ e.label }}</span>{% if e.total is not None %} <span class="muted">{{ e.total|floatformat:"-2" }} pts</span>{% endif %}</div>{% empty %}<span class="muted">None assigned</span>{% endfor %}
+            {% if row.short and row.entries %}<div class="doc-hint">Fewer than {{ card.interview.interviewers_per_team }} interviewers</div>{% endif %}</div>
           </td>
           <td data-label="Result">{% if row.result.scored %}{{ row.result.score|floatformat:"-2" }} of {{ row.result.max_points|floatformat:"-2" }}{% else %}<span class="muted">No submitted score</span>{% endif %}</td>
-          <td><a class="btn btn-sm btn-outline-secondary" href="{{ row.url }}">Scores and comments</a></td>
+          <td data-label=""><a class="btn btn-sm btn-outline-secondary" href="{{ row.url }}">Scores and comments</a></td>
         </tr>
       {% endfor %}
       </tbody>

@@ -13,6 +13,7 @@ from django.views.generic import TemplateView
 from core.archive_views import TournamentLockedPostMixin
 from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin
+from core.nav import append_next
 from core.picklists import league_filter_groups
 from core.roles import Cap
 from core.saved_filters import (
@@ -30,7 +31,7 @@ from inspection.nav import HUB_SPORTS
 from interviews.models import Interview, InterviewAssignment, InterviewTemplate
 from interviews.nav import INTERVIEW_TABS, STATUS_LIST
 from interviews.status import progress, team_rows
-from interviews.templates_lib import add_empty_interview, add_interview
+from interviews.templates_lib import add_interview
 
 
 class InterviewsScopeMixin(CapabilityRequiredMixin):
@@ -118,7 +119,7 @@ def templates_for(league):
 
 class HubView(InterviewsTabMixin, TemplateView):
     """The Interviews tab: a card per league listing its interviews (settings, rubric points,
-    how far the scoring is), "+ New interview" and, where templates exist, "From template"."""
+    how far the scoring is) and "Add interview" (empty or from a template)."""
 
     template_name = "interviews/hub.html"
     http_method_names = ["get", "head", "options"]
@@ -167,8 +168,8 @@ class HubView(InterviewsTabMixin, TemplateView):
 
 
 class InterviewAddView(TournamentLockedPostMixin, InterviewsScopeMixin, View):
-    """ "+ New interview" on a league's card: an empty interview with the default settings, or
-    with ``template`` a copy of one of the tournament's templates."""
+    """ "Add interview" on a league's card: from one of the tournament's templates (named after
+    it, no name needed), or an empty interview with a name."""
 
     http_method_names = ["post"]
 
@@ -183,17 +184,24 @@ class InterviewAddView(TournamentLockedPostMixin, InterviewsScopeMixin, View):
         )
         if league is None:
             raise Http404
-        if request.POST.get("template"):
-            template = (
-                templates_for(league).filter(pk=parse_pk(request.POST["template"]) or 0).first()
-            )
-            if template is None:
-                raise Http404
-            interview = add_interview(league, template)
-        else:
-            interview = add_empty_interview(league)
+        raw = request.POST.get("template") or ""
+        template = templates_for(league).filter(pk=parse_pk(raw) or 0).first() if raw else None
+        if raw and template is None:
+            raise Http404  # a template that is not on offer
+        name = (request.POST.get("name") or "").strip()
+        hub = f"{self.url('interviews:hub')}#league-{league.pk}"
+        if template is None and not name:
+            messages.error(request, "Give the new interview a name.")
+            return redirect(hub)
+        if name and Interview.objects.filter(league=league, name__iexact=name).exists():
+            messages.error(request, f"{league.abbrev} already has an interview called {name}.")
+            return redirect(hub)
+        interview = add_interview(league, template, name or None)
         messages.success(request, f"Added {interview.name} to {league.abbrev}.")
-        return redirect(self.url("interviews:interview_edit", pk=interview.pk))
+        if template is not None:
+            return redirect(hub)
+        # An empty interview opens its editor; Save and Cancel return to the hub.
+        return redirect(append_next(self.url("interviews:interview_edit", pk=interview.pk), hub))
 
 
 class InterviewDeleteView(TournamentLockedPostMixin, InterviewsScopeMixin, View):
@@ -220,17 +228,32 @@ def interview_slots(leagues) -> list[tuple]:
 
 class LeagueFilterMixin:
     """The saved League filter of a tab (one per sport): ``filtered_leagues()`` are the
-    leagues it keeps, ``filter_context`` the bar."""
+    leagues it keeps, ``filter_context`` the bar. With ``interview_filter`` it also has the
+    Interview pick list: interview names (one name may stand for interviews of several leagues)."""
 
     list_key = ""
     noun = "team"
+    interview_filter = False
+
+    @cached_property
+    def interview_names(self) -> list[str]:
+        if not self.interview_filter:
+            return []
+        return sorted(
+            set(Interview.objects.filter(league__in=self.leagues()).values_list("name", flat=True))
+        )
 
     def filtered(self):
         leagues = self.leagues()
+        names = self.interview_names
         spec = FilterSpec(
             key=sport_key(self.list_key, self.sport),
-            fields={"league": leagues_cleaner(self.tournament, within={lg.pk for lg in leagues})},
-            multi=frozenset({"league"}),
+            fields={
+                "league": leagues_cleaner(self.tournament, within={lg.pk for lg in leagues}),
+                # The comma list of names: matched whole, so a name with a comma works too.
+                "interview": lambda raw: [n for n in names if f",{n}," in f",{raw},"] or None,
+            },
+            multi=frozenset({"league", "interview"}),
             carry=("sport",),
         )
         state = resolve_filters(self.request, self.tournament, spec)
@@ -238,11 +261,26 @@ class LeagueFilterMixin:
         shown = [lg for lg in leagues if not chosen or lg in chosen]
         return leagues, shown, spec, state
 
+    def card_shown(self, state, shown, league, interview) -> bool:
+        """Whether the card of ``interview`` (None: a league without one) passes the filters."""
+        chosen = state.values.get("interview")
+        return league in shown and (not chosen or (interview and interview.name in chosen))
+
     def filter_context(self, leagues, spec, state, *, shown, total):
+        names = self.interview_names
         return {
             "league_groups": league_filter_groups(leagues),
             "selected_leagues": sorted(lg.pk for lg in state.values.get("league", [])),
-            **filter_bar_context(spec, state, shown=shown, total=total, noun=self.noun),
+            "interview_choices": [(n, n) for n in names],
+            "selected_interviews": state.values.get("interview", []),
+            **filter_bar_context(
+                spec,
+                state,
+                shown=shown,
+                total=total,
+                noun=self.noun,
+                choices=(("interview", "Interview", {n: n for n in names}),),
+            ),
         }
 
 
@@ -254,6 +292,7 @@ class StatusView(LeagueFilterMixin, InterviewsTabMixin, TemplateView):
     http_method_names = ["get", "head", "options"]
     active_tab = "status"
     list_key = STATUS_LIST
+    interview_filter = True
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -262,7 +301,7 @@ class StatusView(LeagueFilterMixin, InterviewsTabMixin, TemplateView):
         for league, interview in interview_slots(leagues):
             rows = team_rows(interview) if interview else []
             total += len(rows)
-            if league not in shown:
+            if not self.card_shown(state, shown, league, interview):
                 continue
             count += len(rows)
             for row in rows:

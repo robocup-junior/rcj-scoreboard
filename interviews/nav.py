@@ -7,12 +7,13 @@ ASSIGNMENTS_LIST = "interviews_assignments"
 STATUS_LIST = "interviews_status"
 TEMPLATES_LIST = "interviews_templates"
 
-# The tab bar of the Interviews page: (key, label, view name), in tab order. A tab is one view
+# The tab bar of the Interviews page: (key, label, view name), in the order of the Documents
+# tabs (Interviews = Documents, Interviewers = Reviewers, Schedule = Answers). A tab is one view
 # of the page, so the topbar trail ends at Interviews on every one.
 INTERVIEW_TABS = (
     ("interviews", "Interviews", "interviews:hub"),
-    ("assignments", "Interviewers", "interviews:assignments"),
     ("status", "Status", "interviews:status"),
+    ("assignments", "Interviewers", "interviews:assignments"),
     ("schedule", "Schedule", "interviews:schedule"),
     ("templates", "Templates", "interviews:templates"),
 )
@@ -23,8 +24,8 @@ INTERVIEW_TAB_VIEWS = frozenset(name for _, _, name in INTERVIEW_TABS)
 ORGANIZER_PREFIXES = (
     "interviews:hub",
     "interviews:status",
-    "interviews:schedule",
     "interviews:assignments",
+    "interviews:schedule",
     "interviews:template",
     "interviews:interview_",
     "interviews:team",

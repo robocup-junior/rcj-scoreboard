@@ -29,6 +29,7 @@ class AssignmentsView(
     template_name = "interviews/assignments.html"
     active_tab = "assignments"
     list_key = ASSIGNMENTS_LIST
+    interview_filter = True
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -37,7 +38,7 @@ class AssignmentsView(
         for league, interview in interview_slots(leagues):
             teams = list(league.teams.order_by("name")) if interview else []
             total += len(teams)
-            if league not in shown:
+            if not self.card_shown(state, shown, league, interview):
                 continue
             count += len(teams)
             card = {"league": league, "interview": interview}

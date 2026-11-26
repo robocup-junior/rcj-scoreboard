@@ -51,31 +51,34 @@ def update_from_library(template: InterviewTemplate) -> None:
     template.save()
 
 
-def new_interview_name(league) -> str:
-    """ "Interview", or "Interview 2", "Interview 3" ... when the league already has one."""
-    taken = set(Interview.objects.filter(league=league).values_list("name", flat=True))
-    name, n = "Interview", 1
-    while name in taken:
+def free_name(league, name: str) -> str:
+    """``name``, or ``name (2)``, ``name (3)`` and so on: the first that no interview of
+    ``league`` has (any case)."""
+    taken = {
+        n.lower() for n in Interview.objects.filter(league=league).values_list("name", flat=True)
+    }
+    candidate, n = name, 1
+    while candidate.lower() in taken:
         n += 1
-        name = f"Interview {n}"
-    return name
-
-
-def add_empty_interview(league) -> Interview:
-    """A new interview of ``league`` with the default settings and no rubric."""
-    return Interview.objects.create(league=league, name=new_interview_name(league))
+        suffix = f" ({n})"
+        candidate = name[: Interview._meta.get_field("name").max_length - len(suffix)] + suffix
+    return candidate
 
 
 @transaction.atomic
-def add_interview(league, template) -> Interview:
-    """A new interview of ``league``: a copy of ``template``'s name, description, settings and
-    rubric."""
+def add_interview(league, template=None, name=None) -> Interview:
+    """A new interview of ``league``: empty with the default settings when ``template`` is None
+    (the caller gives ``name``), else a copy of the template's description, settings and rubric,
+    named ``name`` or after the template (``free_name``). The caller checks a given name is
+    free."""
+    if template is None:
+        return Interview.objects.create(league=league, name=name)
     interview = Interview.objects.create(
         league=league,
         template=template,
-        name=template.name,
+        name=name or free_name(league, template.name),
         description=template.description,
-        **{name: getattr(template, name) for name in SETTING_FIELDS},
+        **{field: getattr(template, field) for field in SETTING_FIELDS},
     )
     if template.rubric:
         sync_interview_rubric(interview, deepcopy(template.rubric))

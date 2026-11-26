@@ -1,24 +1,29 @@
 """The Schedule tab: tick interviews, rooms, days and a daily time window, preview where the
-interviews would go (``interviews.schedule``), then save them as draft calendar items that the
-calendar's own Publish makes visible. Mixing leagues spans several interviews, so this is a tab of
-its own and not a button on an interview."""
+interviews would go (``interviews.schedule``) on the calendar, move them there, then save them
+as draft calendar items that the calendar's own Publish makes visible. Mixing leagues spans
+several interviews, so this is a tab of its own and not a button on an interview."""
+
+import json
 
 from django import forms
 from django.contrib import messages
+from django.http import JsonResponse, QueryDict
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils.html import format_html
 from django.views.generic import TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
+from core.calendar_component import mini_context
 from core.hours import tournament_days
 from core.models import Field, tournament_tz
+from core.team_events import TeamEventError
 from core.widgets import PickList
 from interviews import schedule
 from interviews.hub import InterviewsTabMixin
 from interviews.models import Interview
 
-FIELDS = ("interviews", "rooms", "days", "start", "end")
+FIELDS = ("interviews", "rooms", "days", "start", "end", "replace")
 
 
 def _time_input():
@@ -43,6 +48,13 @@ class ScheduleForm(forms.Form):
     )
     start = forms.TimeField(widget=_time_input(), label="From")
     end = forms.TimeField(widget=_time_input(), label="To")
+    replace = forms.BooleanField(
+        required=False,
+        label="Replace already scheduled interviews",
+        help_text="Off: interviews already on the calendar, draft or published, stay as they are "
+        "and only the other teams are planned. On: every team is planned again; Preview lists "
+        "what Schedule replaces.",
+    )
 
     def __init__(self, *args, interviews, tournament, **kwargs):
         window = tournament.time_window()
@@ -74,57 +86,45 @@ class ScheduleForm(forms.Form):
         return data
 
 
-def _row(slot, tz):
-    start, end = slot.start.astimezone(tz), slot.end.astimezone(tz)
-    return {
-        "slot": slot,
-        "day": f"{start:%a %d %b}",
-        "time": f"{start:%H:%M}-{end:%H:%M}",
-        "teams": ", ".join(t.name for t in slot.teams),
-    }
-
-
-def _grids(slots, rooms, tz):
-    """Per day, a row for each start time and a cell for each chosen room (its slot, or none)."""
-    days: dict = {}
-    for slot in slots:
-        days.setdefault(slot.start.astimezone(tz).date(), []).append(slot)
-    return [
-        {
-            "day": f"{day:%A %d %B}",
-            "rows": [
-                {
-                    "time": f"{moment.astimezone(tz):%H:%M}",
-                    "cells": [
-                        next(
-                            (
-                                _row(s, tz)
-                                for s in found
-                                if s.start == moment and s.room.pk == room.pk
-                            ),
-                            None,
-                        )
-                        for room in rooms
-                    ],
-                }
-                for moment in sorted({s.start for s in found})
-            ],
-        }
-        for day, found in sorted(days.items())
-    ]
-
-
 def _also_text(plan) -> str:
     return (
         "Also re-planned: "
-        + "; ".join(f"{name}, because it shares drafts with {other}" for name, other in plan.also)
+        + "; ".join(
+            f"{name}, because it shares calendar items with {other}" for name, other in plan.also
+        )
         + "."
     )
 
 
+def _kept_text(kept) -> str:
+    """The teams left alone because they already have an interview on the calendar."""
+    published = sum(1 for _, p in kept if p)
+    drafts = len(kept) - published
+    states = ", ".join(
+        part
+        for part in (
+            f"{drafts} draft{'s' if drafts != 1 else ''}" if drafts else "",
+            f"{published} published" if published else "",
+        )
+        if part
+    )
+    many = len(kept) != 1
+    return (
+        f"{len(kept)} interview{'s are' if many else ' is'} already on the calendar ({states}) "
+        f"and {'stay as they are' if many else 'stays as it is'}: "
+        f"{', '.join(dict.fromkeys(name for name, _ in kept))}. Tick “Replace already scheduled "
+        f"interviews” to plan {'them' if many else 'it'} again."
+    )
+
+
+def _minutes(moment) -> int:
+    return moment.hour * 60 + moment.minute
+
+
 class ScheduleView(TournamentLockedPostMixin, InterviewsTabMixin, TemplateView):
-    """GET shows the form; GET with ``preview`` plans without saving; POST plans again from
-    the same inputs and saves the drafts."""
+    """GET shows the form; GET with ``preview`` plans without saving and draws the plan on the
+    calendar. POST with ``probe`` checks the slots the host moved there (JSON); POST without
+    saves them as drafts."""
 
     template_name = "interviews/schedule.html"
     active_tab = "schedule"
@@ -133,17 +133,21 @@ class ScheduleView(TournamentLockedPostMixin, InterviewsTabMixin, TemplateView):
         interviews = Interview.objects.filter(league__in=self.leagues()).select_related("league")
         return ScheduleForm(data, interviews=list(interviews), tournament=self.tournament)
 
-    def plan(self, form, *, save):
-        data = form.cleaned_data
-        days = [d for d in tournament_days(self.tournament) if d.isoformat() in data["days"]]
-        return schedule.run(
+    def calendar(self, slots) -> dict:
+        """The small calendar over every day of ``slots`` (as ``preview`` reads it)."""
+        if not slots:
+            return {}
+        tz = tournament_tz(self.tournament)
+        first = min(slots, key=lambda s: s.start)
+        start, end = first.start.astimezone(tz), first.end.astimezone(tz)
+        return mini_context(
             self.tournament,
-            list(data["interviews"]),
-            list(data["rooms"]),
-            days,
-            data["start"],
-            data["end"],
-            save=save,
+            self.staff,
+            day=start.date().isoformat(),
+            days=sorted({s.start.astimezone(tz).date().isoformat() for s in slots}),
+            start=_minutes(start),
+            end=_minutes(end),
+            held=[first.room.pk],
         )
 
     def get_context_data(self, **kwargs):
@@ -151,45 +155,86 @@ class ScheduleView(TournamentLockedPostMixin, InterviewsTabMixin, TemplateView):
         previewing = "preview" in self.request.GET
         form = self.form(self.request.GET if previewing else None)
         ctx.update(form=form, schedule_url=self.url("interviews:schedule"))
-        if previewing and form.is_valid():
-            plan = self.plan(form, save=False)
-            tz = tournament_tz(self.tournament)
-            rooms = list(form.cleaned_data["rooms"])
-            ctx.update(
-                plan=plan,
-                also=_also_text(plan) if plan.also else "",
-                rows=[
-                    _row(s, tz)
-                    for s in sorted(plan.slots, key=lambda s: (s.start, s.room.name, s.room.pk))
-                ],
-                grids=_grids(plan.slots, rooms, tz),
-                hidden=[(n, v) for n in FIELDS for v in form.data.getlist(n)],
-            )
+        if not (previewing and form.is_valid()):
+            return ctx
+        data = form.cleaned_data
+        plan = schedule.preview(
+            self.tournament,
+            list(data["interviews"]),
+            list(data["rooms"]),
+            [d for d in tournament_days(self.tournament) if d.isoformat() in data["days"]],
+            data["start"],
+            data["end"],
+            replace=data["replace"],
+            calendar=self.calendar,
+        )
+        plan.slots.sort(key=lambda s: (s.start, s.room.name, s.room.pk))
+        items = schedule.slots_json(self.tournament, plan.slots)
+        ctx.update(
+            plan.calendar,
+            plan=plan,
+            also=_also_text(plan) if plan.also else "",
+            kept=_kept_text(plan.kept) if plan.kept else "",
+            replaced_drafts=sum(1 for r in plan.replaced if not r["published"]),
+            replaced_published=sum(1 for r in plan.replaced if r["published"]),
+            rows=list(zip(plan.slots, items, strict=True)),
+            items_json=json.dumps(items),
+            hidden=[(n, v) for n in FIELDS for v in form.data.getlist(n)],
+            # The calendar shows the rooms and the fields of the planned interviews' sports.
+            plan_data={
+                "items": items,
+                "sports": sorted({i.league.league_type for s in plan.slots for i in s.interviews}),
+            },
+        )
         return ctx
 
+    def preview_url(self, data) -> str:
+        """The preview of the same choices (where an error sends the host back)."""
+        query = QueryDict(mutable=True)
+        for name in FIELDS:
+            query.setlist(name, data.getlist(name))
+        query["preview"] = "1"
+        if self.sport:
+            query["sport"] = self.sport
+        return reverse("interviews:schedule", kwargs={"slug": self.tournament.slug}) + (
+            "?" + query.urlencode()
+        )
+
     def locked_post(self, request, *args, **kwargs):
+        probing = request.POST.get("probe") == "1"
         form = self.form(request.POST)
         if not form.is_valid():
-            messages.error(request, "; ".join(e for errors in form.errors.values() for e in errors))
+            text = "; ".join(e for errors in form.errors.values() for e in errors)
+            if probing:
+                return JsonResponse({"error": text}, status=400)
+            messages.error(request, text)
             return redirect(self.url("interviews:schedule"))
-        plan = self.plan(form, save=True)
-        if plan.slots:
-            count = len(plan.slots)
-            messages.success(
-                request,
-                format_html(
-                    'Saved {} calendar item{} as drafts. Publish {} on the <a href="{}">calendar</a>.',
-                    count,
-                    "" if count == 1 else "s",
-                    "it" if count == 1 else "them",
-                    reverse("tournament:calendar", kwargs={"slug": self.tournament.slug}),
-                ),
+        data = form.cleaned_data
+        try:
+            slots = schedule.apply(
+                self.tournament,
+                list(data["interviews"]),
+                request.POST.get("items", ""),
+                replace=data["replace"],
+                save=not probing,
             )
-        if plan.also:
-            messages.info(request, _also_text(plan))
-        if plan.unplaced:
-            messages.warning(
-                request,
-                f"{len(plan.unplaced)} could not be placed. Preview again to see why.",
-            )
+        except (schedule.PlanError, TeamEventError) as exc:
+            if probing:
+                return JsonResponse({"error": str(exc)}, status=400)
+            messages.error(request, str(exc))
+            return redirect(self.preview_url(request.POST))
+        if probing:
+            return JsonResponse({"items": schedule.slots_json(self.tournament, slots)})
+        count = len(slots)
+        messages.success(
+            request,
+            format_html(
+                'Saved {} interview{} as draft calendar items. Publish {} on the <a href="{}">'
+                "calendar</a>.",
+                count,
+                "" if count == 1 else "s",
+                "it" if count == 1 else "them",
+                reverse("tournament:calendar", kwargs={"slug": self.tournament.slug}),
+            ),
+        )
         return redirect(self.url("interviews:schedule"))

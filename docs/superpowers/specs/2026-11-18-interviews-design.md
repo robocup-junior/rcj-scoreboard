@@ -220,3 +220,49 @@ Rulings made while the user was away (open to review):
   counterpart; interviewers are given the role by an organizer.
 - **Migration.** `interviews/0001_initial` depends on `core/0084_builtin_roles_for_existing_tournaments`
   and applies on a fresh database.
+
+## Round 3 (user feedback 2026-11-26)
+
+Rulings made while the user was away (open to review). They replace the Round 2 rulings on
+"+ New interview" and on re-scheduling.
+
+- **Adding an interview saves nothing until Add.** Each league card has the Documents add form,
+  copied with its wording: "Add interview" (`An empty interview` or `From template: …`), Name
+  ("Required for an empty interview") and the "Add interview" button. An empty interview needs a
+  name; a name the league already has (any case) is refused; one from a template without a name
+  is named after the template, made free ("Poster talk (2)"). As in Documents, an empty one opens
+  its editor (Save and Cancel return to the hub); one from a template stays on the hub.
+- **Tab order follows Documents:** Interviews (= Documents), Status (= Status), Interviewers
+  (= Reviewers), Schedule (in Answers' place: the per-team output tab with no direct
+  counterpart), Templates (= Templates).
+- **Interview filter** on the Interviewers and Status tabs, next to League: a pick list of
+  interview names (one name may cover interviews of several leagues), saved with the tab's
+  filter, a chip per name. A pick list rather than the Documents "Document" select, so the
+  choosers allow-list (`test_choosers_are_picklists`) does not grow. Names are matched whole in
+  the comma list, so a name with a comma works.
+- **Interviewers tab:** every card is collapsible (remembered). "Add by hand" uses the drop-down
+  pick lists (`PickList(popover=…, submit=False)`) for interviewers and teams, with the conflict
+  tick box and Add on the same row.
+- **Schedule preview on the calendar.** After Preview the planned interviews are the proposed
+  layer of the small calendar (`calendar/_mini.html`, window mode, every planned day side by
+  side), next to everything else on those days: the planned rooms, every room and other location,
+  and the fields of the interviews' sports (empty columns draw narrow), an hour around the planned
+  times. The table of planned interviews stays below it (time, room, teams, interviewers,
+  checks); the old slot-per-room grid is gone.
+- **Moving planned interviews.** The host drags them (time, room or another shown location, and
+  the length by the bottom edge). Each drag posts the slots back (`probe=1`); the server writes
+  them all in a rolled-back transaction and runs the calendar's own check
+  (`core.team_events.probe_items`) on each with the others on the calendar, so moved interviews
+  clash with each other too. Items turn amber or red as on the calendar; the table's Checks
+  follow. **Schedule** saves the slots as posted (validated: chosen interviews, their leagues'
+  teams, each team once per interview, a tournament location, start before end on one day) as
+  drafts. Without JavaScript Schedule saves the plan as previewed.
+- **Re-scheduling leaves scheduled interviews alone.** A team that already has a scheduled (not
+  cancelled) calendar item of an interview, draft or published, is not planned again; the
+  preview says how many and which. The tick box **Replace already scheduled interviews** plans
+  every team again: the interviews' drafts are deleted and their published items are cancelled
+  (status Cancelled, a change people see with the next Publish, like the calendar's own Cancel;
+  deleting would drop them without telling anyone). With it ticked, the preview lists every
+  calendar item that would be replaced, and Schedule asks for confirmation (a red confirm
+  dialog). Interviews sharing an item with a chosen one are re-planned along (as before, now for
+  published items too).

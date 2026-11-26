@@ -1,2 +1,6 @@
-{# The filter of the Interviewers, Status and Templates tabs, inside templates/_saved_filter_bar.html: the League pick list. #}
+{% load picklist_tags %}{# The filter of the Interviewers, Status and Templates tabs, inside templates/_saved_filter_bar.html: the League pick list and, where interviews exist on a tab with it (interviews.hub.LeagueFilterMixin.interview_filter), the Interview pick list by name. #}
 <div>{% include "_league_filter.html" with filter_id="interviews-league" %}</div>
+{% if interview_choices %}<div>
+  <span class="fbar-label">Interview</span>
+  {% picklist "interview" interview_choices selected=selected_interviews popover="Interviews" noun="interviews selected" id="interviews-interview" %}
+</div>{% endif %}

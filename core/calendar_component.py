@@ -229,20 +229,25 @@ def mini_window(tables, day: str, start: int, end: int, held) -> dict:
     }
 
 
-def mini_context(tournament, staff, *, day=None, start=None, end=None, held=(), hide="") -> dict:
+def mini_context(
+    tournament, staff, *, day=None, start=None, end=None, held=(), hide="", days=()
+) -> dict:
     """The context of ``calendar/_mini.html``: the day's cut of the calendar data and the window
     around the item (``mini_window``). Without a ``day`` (nothing placed yet) it opens on the
     tournament's first day at its first hours. ``hide``: the key of the item the page draws
-    itself as the movable one (``event:12``, ``match:7``)."""
+    itself as the movable one (``event:12``, ``match:7``). ``days``: several days side by side
+    (``day`` is the first), cut in one go so the window needs no refresh."""
     from core.calendar_page import window_only
 
     full = build_calendar_data(tournament, staff)
-    days = [d["date"] for d in full["days"]]
-    day = day or (days[0] if days else tournament.start_date.isoformat())
+    all_days = [d["date"] for d in full["days"]]
+    day = day or (all_days[0] if all_days else tournament.start_date.isoformat())
     if start is None or end is None:
         start, end = full["from"] + MINI_MARGIN, full["from"] + MINI_MARGIN + 60
-    data = window_only(full, day)
+    data = window_only(full, ",".join(days) if days else day)
     window = mini_window(data["tables"], day, start, end, held)
+    if days:
+        window["days"] = list(days)
     return {
         "mini": {
             "data": data,

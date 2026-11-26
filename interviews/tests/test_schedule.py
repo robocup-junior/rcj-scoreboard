@@ -1,6 +1,9 @@
 """The Schedule tab: grouping teams, placing groups around busy time, and saving drafts."""
 
 import datetime
+import html
+import json
+import re
 
 import pytest
 from django.urls import reverse
@@ -133,16 +136,31 @@ def world(tournament, league):
     }
 
 
-def run(w, *, save, interviews=None, rooms=None, start=datetime.time(9), end=datetime.time(12)):
-    return sch.run(
+def run(
+    w,
+    *,
+    save,
+    interviews=None,
+    rooms=None,
+    start=datetime.time(9),
+    end=datetime.time(12),
+    replace=False,
+):
+    """Preview, and with ``save`` press Schedule on what the preview planned."""
+    chosen = interviews or [w["interview"]]
+    plan = sch.preview(
         w["tournament"],
-        interviews or [w["interview"]],
+        chosen,
         rooms if rooms is not None else [w["room"]],
         [w["tournament"].start_date],
         start,
         end,
-        save=save,
+        replace=replace,
     )
+    if save:
+        posted = json.dumps(sch.slots_json(w["tournament"], plan.slots))
+        sch.apply(w["tournament"], chosen, posted, replace=replace, save=True)
+    return plan
 
 
 def local(w, moment):
@@ -225,7 +243,7 @@ def test_rescheduling_one_mixing_interview_keeps_the_teams_of_the_other(world):
     w["teams"][3].delete()  # Team 3 and Other 1 share a draft
     run(w, save=True, interviews=both)
 
-    plan = run(w, save=True, interviews=[both[0]])
+    plan = run(w, save=True, interviews=[both[0]], replace=True)
 
     assert plan.also == [("Other talk", "Interview")]
     for team in [*w["teams"][:3], other_team]:
@@ -245,10 +263,9 @@ def test_teams_that_do_not_fit_are_listed_with_the_reason(world):
 
 
 @pytest.mark.django_db
-def test_saving_makes_drafts_with_interviewer_seats_and_twice_does_not_duplicate(world):
+def test_saving_makes_drafts_with_interviewer_seats(world):
     w = world
 
-    run(w, save=True)
     plan = run(w, save=True)
 
     events = TeamEvent.objects.filter(kind="interview")
@@ -268,43 +285,138 @@ def test_saving_makes_drafts_with_interviewer_seats_and_twice_does_not_duplicate
 
 
 @pytest.mark.django_db
-def test_a_published_item_keeps_its_team_out_and_stays(world):
+def test_scheduled_interviews_are_left_alone_unless_replaced(world):
     w = world
     run(w, save=True)
     published = TeamEvent.objects.get(name="Interview: Team 2")
     published.published_at = datetime.datetime(2026, 11, 1, tzinfo=UTC)
     published.save()
+    TeamEvent.objects.get(name="Interview: Team 4").delete()
 
-    plan = run(w, save=True)
+    again = run(w, save=True)
 
-    assert ("Team 2", "already has a published interview item") in plan.unplaced
-    assert sorted(t.name for s in plan.slots for t in s.teams) == ["Team 1", "Team 3", "Team 4"]
-    assert TeamEvent.objects.filter(pk=published.pk, published_at__isnull=False).exists()
+    assert [t.name for s in again.slots for t in s.teams] == ["Team 4"]
+    assert sorted(again.kept) == [("Team 1", False), ("Team 2", True), ("Team 3", False)]
     assert TeamEvent.objects.filter(kind="interview").count() == 4
+
+    replaced = run(w, save=True, replace=True)
+
+    assert sorted(t.name for s in replaced.slots for t in s.teams) == [
+        f"Team {n}" for n in range(1, 5)
+    ]
+    assert len(replaced.replaced) == 4
+    assert [r["name"] for r in replaced.replaced if r["published"]] == ["Interview: Team 2"]
+    published.refresh_from_db()  # cancelled, a change people see with the next Publish
+    assert published.status == TeamEvent.Status.CANCELLED and published.published_at
+    scheduled = TeamEvent.objects.filter(kind="interview", status=TeamEvent.Status.SCHEDULED)
+    assert scheduled.count() == 4 and not scheduled.filter(published_at__isnull=False).exists()
+
+
+@pytest.mark.django_db
+def test_moved_slots_are_checked_against_each_other_and_saved_where_they_were_moved(world):
+    w = world
+    day = w["tournament"].start_date.isoformat()
+    items = sch.slots_json(w["tournament"], run(w, save=False).slots)[:2]
+    items[1]["start"], items[1]["end"] = items[0]["start"], items[0]["end"]  # same room and time
+
+    checked = sch.apply(w["tournament"], [w["interview"]], json.dumps(items), save=False)
+
+    assert [s.level for s in checked] == ["red", "red"]
+    assert not TeamEvent.objects.exists()
+
+    items[1]["start"], items[1]["end"] = f"{day}T11:00", f"{day}T11:20"
+    sch.apply(w["tournament"], [w["interview"]], json.dumps(items), save=True)
+
+    moved = TeamEvent.objects.get(name="Interview: Team 2")
+    assert (local(w, moved.starts_at), local(w, moved.ends_at)) == ("11:00", "11:20")
+
+
+@pytest.mark.django_db
+def test_posted_slots_outside_the_plan_are_refused(world):
+    w = world
+    item = sch.slots_json(w["tournament"], run(w, save=False).slots)[0]
+    stranger = TeamFactory(league=LeagueFactory(tournament=w["tournament"], abbrev="XX"))
+    bad_rows = (
+        {**item, "teams": [stranger.pk]},
+        {**item, "room": 0},
+        {**item, "end": item["start"]},
+    )
+
+    for bad in bad_rows:
+        with pytest.raises(sch.PlanError):
+            sch.apply(w["tournament"], [w["interview"]], json.dumps([bad]), save=True)
+    sch.apply(w["tournament"], [w["interview"]], json.dumps([item]), save=True)
+    with pytest.raises(sch.PlanError, match="already has a calendar item"):
+        sch.apply(w["tournament"], [w["interview"]], json.dumps([item]), save=True)
+    assert TeamEvent.objects.count() == 1
 
 
 # --- The page -------------------------------------------------------------------------
 
 
+def _posted_items(page):
+    return html.unescape(re.search(r'name="items" value="([^"]*)"', page).group(1))
+
+
 @pytest.mark.django_db
-def test_the_tab_previews_then_saves_drafts(organizer_client, world):
+def test_the_tab_previews_on_the_calendar_checks_a_move_then_schedules(organizer_client, world):
     w = world
     url = reverse("interviews:schedule", kwargs={"slug": w["tournament"].slug})
+    day = w["tournament"].start_date.isoformat()
     query = {
         "interviews": [w["interview"].pk],
         "rooms": [w["room"].pk],
-        "days": [w["tournament"].start_date.isoformat()],
+        "days": [day],
         "start": "09:00",
         "end": "09:30",
     }
 
     page = organizer_client.get(url, {**query, "preview": "1"}).content.decode()
 
+    assert 'id="cal-app"' in page and 'id="plan-data"' in page  # the calendar, with the plan
     assert "Team 1" in page and "Could not be placed" in page
     assert "no free time in the chosen window" in page
     assert not TeamEvent.objects.exists()
+    items = json.loads(_posted_items(page))
+    items[1]["start"], items[1]["end"] = items[0]["start"], items[0]["end"]
 
-    response = organizer_client.post(url, query)
+    probe = organizer_client.post(url, {**query, "items": json.dumps(items), "probe": "1"})
+
+    assert [i["level"] for i in probe.json()["items"]] == ["red", "red"]
+    assert not TeamEvent.objects.exists()
+
+    items[1]["start"], items[1]["end"] = f"{day}T10:00", f"{day}T10:15"
+    response = organizer_client.post(url, {**query, "items": json.dumps(items)})
 
     assert response.status_code == 302
     assert TeamEvent.objects.filter(kind="interview").count() == 2
+    assert local(w, TeamEvent.objects.get(name="Interview: Team 2").starts_at) == "10:00"
+
+
+@pytest.mark.django_db
+def test_the_tab_warns_what_replacing_replaces(organizer_client, world):
+    w = world
+    run(w, save=True)
+    published = TeamEvent.objects.get(name="Interview: Team 1")
+    published.published_at = datetime.datetime(2026, 11, 1, tzinfo=UTC)
+    published.save()
+    url = reverse("interviews:schedule", kwargs={"slug": w["tournament"].slug})
+    query = {
+        "interviews": [w["interview"].pk],
+        "rooms": [w["room"].pk],
+        "days": [w["tournament"].start_date.isoformat()],
+        "start": "09:00",
+        "end": "12:00",
+        "preview": "1",
+    }
+
+    kept = organizer_client.get(url, query).content.decode()
+    replacing = organizer_client.get(url, {**query, "replace": "on"}).content.decode()
+
+    assert "4 interviews are already on the calendar (3 drafts, 1 published)" in kept
+    assert "will be deleted" not in kept and "Replace and schedule" not in kept
+    assert "Schedule replaces 4 calendar items already on the calendar." in replacing
+    assert "published, will be cancelled" in replacing
+    assert replacing.count("draft, will be deleted") == 3
+    assert 'data-confirm-label="Replace and schedule"' in replacing
+    assert TeamEvent.objects.filter(status=TeamEvent.Status.SCHEDULED).count() == 4

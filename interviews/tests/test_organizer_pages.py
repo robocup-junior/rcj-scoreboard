@@ -162,18 +162,89 @@ def test_reopen_makes_a_submitted_score_editable_again(
     assert "In progress" in page.content.decode()
 
 
-def test_new_interview_creates_an_empty_one_next_to_the_first(
-    organizer_client, tournament, league, interview
+def test_add_interview_empty_needs_a_name_and_opens_its_editor(
+    organizer_client, tournament, league
 ):
-    response = organizer_client.post(_url("interview_add", tournament), {"league": league.pk})
-    organizer_client.post(_url("interview_add", tournament), {"league": league.pk})
-
-    second, third = Interview.objects.filter(league=league).exclude(pk=interview.pk).order_by("pk")
-    assert (second.name, third.name) == ("Interview 2", "Interview 3")
-    assert response.url == _url("interview_edit", tournament, pk=second.pk)
-    assert second.review_blocks.count() == 0
     hub = organizer_client.get(_url("hub", tournament)).content.decode()
-    assert hub.count("Interview 2") >= 1 and interview.name in hub
+    assert '<option value="">An empty interview</option>' in hub
+    assert "Add interview</button>" in hub and "+ New interview" not in hub
+
+    nameless = organizer_client.post(
+        _url("interview_add", tournament), {"league": league.pk, "template": "", "name": " "}
+    )
+    assert not Interview.objects.exists()
+    assert nameless.url.endswith(f"#league-{league.pk}")
+    page = organizer_client.get(_url("hub", tournament)).content.decode()
+    assert "Give the new interview a name." in page
+
+    response = organizer_client.post(
+        _url("interview_add", tournament), {"league": league.pk, "template": "", "name": "Lab"}
+    )
+    interview = Interview.objects.get(league=league)
+    assert (interview.name, interview.review_blocks.count()) == ("Lab", 0)
+    editor = _url("interview_edit", tournament, pk=interview.pk)
+    assert response.url.startswith(editor + "?next=")
+    assert f"league-{league.pk}" in response.url
+
+    organizer_client.post(
+        _url("interview_add", tournament), {"league": league.pk, "template": "", "name": "lab"}
+    )
+    assert Interview.objects.filter(league=league).count() == 1
+    assert (
+        "already has an interview called lab"
+        in organizer_client.get(_url("hub", tournament)).content.decode()
+    )
+
+
+def test_add_interview_from_a_template_is_named_after_it_and_made_free(
+    organizer_client, tournament, league
+):
+    template = InterviewTemplateFactory(tournament=tournament, name="Poster talk")
+    for _ in range(2):
+        organizer_client.post(
+            _url("interview_add", tournament), {"league": league.pk, "template": template.pk}
+        )
+    names = Interview.objects.filter(league=league).order_by("pk").values_list("name", flat=True)
+    assert list(names) == ["Poster talk", "Poster talk (2)"]
+
+
+def _two_interviews(league):
+    return [Interview.objects.create(league=league, name=n) for n in ("Poster talk", "Lab talk")]
+
+
+@pytest.mark.parametrize("tab", ["assignments", "status"])
+def test_interview_filter_keeps_the_chosen_interviews(organizer_client, tournament, league, tab):
+    poster, lab = _two_interviews(league)
+    comma = Interview.objects.create(league=league, name="Talk, part 2")
+    url = _url(tab, tournament)
+
+    page = organizer_client.get(url, {"interview": "Lab talk"}).content.decode()
+
+    assert 'id="interviews-interview"' in page and 'value="Poster talk"' in page
+    assert re.search(r'value="Lab talk"[^>]*checked', page)
+    assert f'id="interview-{lab.pk}"' in page and f'id="interview-{poster.pk}"' not in page
+
+    page = organizer_client.get(url, {"interview": ["Lab talk", "Talk, part 2"]}).content.decode()
+
+    shown = set(re.findall(r'id="interview-(\d+)"', page))
+    assert shown == {str(lab.pk), str(comma.pk)}
+
+
+def test_templates_tab_has_no_interview_filter(organizer_client, tournament, league):
+    _two_interviews(league)
+    page = organizer_client.get(_url("templates", tournament)).content.decode()
+    assert 'id="interviews-interview"' not in page
+
+
+def test_interviewers_tab_order_and_pick_list_popovers(organizer_client, tournament, interview):
+    interviewer_user(tournament)
+    TeamFactory(league=interview.league)
+    page = organizer_client.get(_url("assignments", tournament)).content.decode()
+    nav = page[page.index("Interviews</a>") :]
+    labels = ["Interviews</a>", "Status</a>", "Interviewers</a>", "Schedule</a>", "Templates</a>"]
+    positions = [nav.index(label) for label in labels]
+    assert positions == sorted(positions)
+    assert "data-pl-popover" in page and "data-pl-no-submit" in page
 
 
 def test_an_assigned_interviewer_who_lost_the_role_is_tagged(

@@ -87,12 +87,14 @@ class AssignForm(forms.Form):
 
     interviewer = forms.ModelMultipleChoiceField(
         queryset=User.objects.none(),
-        widget=PickList(rows=6, noun="interviewers selected"),
+        widget=PickList(
+            rows=6, noun="interviewers selected", popover="Interviewers", empty="none", submit=False
+        ),
         label="Interviewers",
     )
     team = forms.ModelMultipleChoiceField(
         queryset=Team.objects.none(),
-        widget=PickList(rows=6, noun="teams selected"),
+        widget=PickList(rows=6, noun="teams selected", popover="Teams", empty="none", submit=False),
         label="Teams",
     )
 
