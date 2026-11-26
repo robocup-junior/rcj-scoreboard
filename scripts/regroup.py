@@ -150,7 +150,6 @@ MOVES = {
     "soccer.run_state": "soccer.stages.run_state",
     "soccer.intake": "soccer.stages.intake",
     "soccer.format_suggestions": "soccer.stages.format_suggestions",
-    "soccer.league_provisioning": "soccer.stages.league_provisioning",
     "soccer.withdrawals": "soccer.stages.withdrawals",
     # soccer calendar: matches on the event calendar and in iCal feeds
     "soccer.calendar": "soccer.calendar.provider",

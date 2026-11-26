@@ -11,7 +11,7 @@ from core.models import (
     League,
 )
 from rescue.league_provisioning import provision_rescue_league
-from soccer.stages.league_provisioning import provision_catalog_league
+from soccer.league_provisioning import provision_catalog_league
 
 
 def _scoring_for(entry: CatalogLeague) -> dict:
