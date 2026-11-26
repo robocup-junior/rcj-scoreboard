@@ -17,10 +17,16 @@ def pytest_configure():
     settings.PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 
 
-# The exhaustive route sweeps and the migration tests are about 55% of CI time. CI runs them
-# in the non-blocking `sweeps` job (`-m sweep`) instead of the gate (`-m "not sweep"`); a plain
-# local `pytest` still runs everything.
-_SWEEP_FILES = {"test_archive_lock.py", "test_access_matrix.py"}
+# The exhaustive route sweeps, the link crawls and the migration tests are slow, and check
+# routing, permissions, navigation and data migrations rather than features. `addopts`
+# deselects them (`-m "not sweep"`); the nightly `sweeps` workflow (`-m sweep`) runs them.
+_SWEEP_FILES = {
+    "test_archive_lock.py",
+    "test_access_matrix.py",
+    "test_reachability.py",
+    "test_role_link_crawl.py",
+    "test_choosers_are_picklists.py",
+}
 _MIGRATION_FILE = re.compile(r"^test_migration_\d+_.*\.py$|_migration\.py$")
 
 
@@ -74,8 +80,11 @@ def system_mail_templates(db):
 
     from django.apps import apps
 
+    from tests.audit_guard import unlogged_writes
+
     seed = importlib.import_module("core.migrations.0022_seed_system_mail_templates")
-    seed.seed_system_mail_templates(apps, None)
+    with unlogged_writes("system templates are seeded by migration 0022, which logs no entries"):
+        seed.seed_system_mail_templates(apps, None)
 
 
 @pytest.fixture
