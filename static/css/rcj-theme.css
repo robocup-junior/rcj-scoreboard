@@ -2002,6 +2002,11 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   letter-spacing: 0.04em;
   margin: 22px 0 12px;
 }
+.rescue-section-label .btn {
+  /* An action in the label (+ New league) keeps its own case. */
+  text-transform: none;
+  letter-spacing: normal;
+}
 .card-link-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
