@@ -231,6 +231,10 @@ def test_line_stage_still_uses_line_template_after_dispatch_refactor(client):
     assert b"data-map-editor" in resp.content
     assert b"Line Map Editor" in resp.content
     assert b"rescue_map_editor.js" in resp.content
+    # The editor reads its tile types from this script, so it must load first.
+    assert (
+        0 <= resp.content.find(b"rescue_map_tiles.js") < resp.content.find(b"rescue_map_editor.js")
+    )
 
 
 def test_maze_map_editor_post_persists_cells_walls_and_league_type(client):
