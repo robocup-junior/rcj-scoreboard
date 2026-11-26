@@ -25,8 +25,8 @@ from core.tests.access_matrix_helpers import (
     new_client,
     observed_outcome,
 )
+from core.tests.archive_lock_helpers import Snapshot
 from core.tests.factories import TeamFactory, UserFactory
-from core.tests.test_archive_lock import Snapshot
 from core.views.catigoal_import import CatigoalRefreshView
 from soccer.api import views as api_views
 from soccer.models import Match
