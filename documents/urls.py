@@ -50,6 +50,16 @@ documents_urls = [
         name="answer_image",
     ),
     path(
+        "leagues/<str:abbrev>/documents/add/",
+        items.DocumentAddView.as_view(),
+        name="add",
+    ),
+    path(
+        "leagues/<str:abbrev>/documents/add/files/",
+        items.DocumentAddFilesView.as_view(),
+        name="add_files",
+    ),
+    path(
         "leagues/<str:abbrev>/documents/<int:pk>/",
         items.ItemSettingsView.as_view(),
         name="settings",

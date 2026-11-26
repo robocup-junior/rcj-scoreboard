@@ -14,7 +14,7 @@
 
 {% block tournament_actions %}
   {% if is_document %}
-  <a class="btn btn-outline-secondary" href="{{ teams_url }}">Team access</a>
+  {% if teams_url %}<a class="btn btn-outline-secondary" href="{{ teams_url }}">Team access</a>{% endif %}
   <a class="btn btn-outline-secondary" href="{{ hub_url }}">Documents hub</a>
   {% endif %}
 {% endblock %}

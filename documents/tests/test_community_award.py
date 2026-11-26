@@ -71,15 +71,13 @@ def test_the_template_makes_an_unscored_optional_vote(world):
 def test_the_template_is_added_to_a_league_and_shows_in_the_answers_tab(
     client, tournament, host, world
 ):
-    from documents.tests.factories import ensure_site_library, tournament_type
+    from documents.tests.factories import add_and_save, ensure_site_library, tournament_type
 
     ensure_site_library()
     tournament_type(tournament, "community_award")
     hub = reverse("documents:hub", kwargs={"slug": tournament.slug})
     assert f'value="{_type_pk(tournament)}"' in client.get(hub).content.decode()
-    response = client.post(
-        hub, {"action": "add_item", "league": world["se"].pk, "type": _type_pk(tournament)}
-    )
+    response = add_and_save(client, world["se"], type=_type_pk(tournament))
     assert response.status_code == 302
     config = Document.objects.get(type__name=SITE_TYPE_NAMES["community_award"])
     assert config.league_id == world["se"].pk and config.is_unscored

@@ -5,6 +5,7 @@ A hand-in needs a version: build it with ``SubmissionFactory(submitted_at=...)``
 
 import io
 import json
+from urllib.parse import urlencode
 
 import factory
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -372,3 +373,28 @@ def team_document_url(tournament, team, document=None, name="document"):
         f"portal:{name}",
         kwargs={"slug": tournament.slug, "team_pk": team.pk, "pk": document.pk},
     )
+
+
+def add_url(league, **query):
+    """The Add document editor of ``league`` (``type=``, ``name=`` as the hub's add form)."""
+    url = reverse("documents:add", kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev})
+    return f"{url}?{urlencode(query)}"
+
+
+def editor_data(page) -> dict:
+    """What an editor page posts unchanged: every field's shown value (unticked boxes left out)."""
+    data = {}
+    for field in page.context["form"]:
+        value = field.value()
+        if value is None or value is False:
+            continue
+        data[field.html_name] = "on" if value is True else value
+    return data
+
+
+def add_and_save(client, league, **query):
+    """Open the Add document editor and Save it unchanged."""
+    url = add_url(league, **query)
+    page = client.get(url)
+    assert page.status_code == 200
+    return client.post(url, editor_data(page))

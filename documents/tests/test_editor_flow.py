@@ -8,7 +8,7 @@ from django.urls import reverse
 from core.models import TournamentMembership
 from core.tests.factories import UserFactory
 from documents.models import Document, DocumentType
-from documents.tests.factories import seed_item, tournament_type
+from documents.tests.factories import add_url, editor_data, seed_item, tournament_type
 
 pytestmark = pytest.mark.django_db
 
@@ -151,26 +151,21 @@ def test_one_template_renders_all_three_editors(client, tournament, league):
     assert 'name="audience"' in s and 'name="audience"' not in d
 
 
-def test_a_template_add_stays_on_the_hub_and_an_empty_one_opens_the_editor(
-    client, tournament, league, hub_url
-):
+def test_add_opens_the_editor_and_save_returns_to_the_hub_card(client, tournament, league, hub_url):
     _host(client, tournament)
     template = tournament_type(tournament, "tdp")
-    sport_hub = f"{hub_url}?sport=soccer"
-    resp = client.post(sport_hub, {"action": "add_item", "league": league.pk, "type": template.pk})
-    assert resp["Location"] == f"{sport_hub}#league-{league.pk}"
+    back = f"{hub_url}?sport=soccer#league-{league.pk}"
+    url = f"{add_url(league, type=template.pk, name='')}&{urlencode({'next': back})}"
+    page = client.get(url)
+    html = page.content.decode()
+    assert page.context["cancel_url"] == back and "Team access" not in html
+    assert "Update general from template" not in html  # nothing to update until saved
+    resp = client.post(url, editor_data(page))
+    assert resp["Location"] == back
     assert Document.objects.filter(league=league, name="Team description paper").exists()
     assert [str(m) for m in resp.wsgi_request._messages] == [
         f"Added Team description paper to {league.abbrev}."
     ]
-    resp = client.post(
-        sport_hub, {"action": "add_item", "league": league.pk, "type": "", "name": "Safety"}
-    )
-    new = Document.objects.get(league=league, name="Safety")
-    back = f"{sport_hub}#league-{league.pk}"
-    assert resp["Location"] == f"{_doc_url(tournament, league, new)}?{urlencode({'next': back})}"
-    resp = client.post(hub_url, {"action": "add_item", "league": league.pk, "type": "", "name": ""})
-    assert resp.status_code == 302 and Document.objects.filter(league=league).count() == 2
 
 
 def test_delete_asks_in_a_pop_up_on_the_hub_row_and_returns_to_the_hub(

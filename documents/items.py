@@ -1,5 +1,6 @@
 """The pages of one document: settings, files, delete, reset and the team import."""
 
+from copy import deepcopy
 from urllib.parse import urlencode
 
 from django.contrib import messages
@@ -18,12 +19,12 @@ from core.roles import Cap
 from core.scopes import leagues_for
 from documents.blocks import CABINET_LINK_RE
 from documents.cabinet import FolderRules, league_scope
-from documents.forms import CabinetFileUploadForm, DocumentForm, TeamDocumentForm
+from documents.forms import CabinetFileUploadForm, DocumentForm, TeamDocumentForm, name_taken
 from documents.models import CabinetFile, Document, ReviewBlock, Submission
 from documents.rubric import PostedRubric, points_line, rubric_seed, sync_review_blocks
-from documents.scoring import document_max_points
+from documents.scoring import document_max_points, payload_max_points
 from documents.tabs import TOURNAMENT_BASE, editor_context, editor_tab, save_editor, settings_path
-from documents.types import PARTS, update_from_template
+from documents.types import PARTS, new_document, templates_for_league, update_from_template
 
 PART_NAMES = {"general": "general settings", "blocks": "blocks", "rubric": "rubric"}
 
@@ -102,14 +103,21 @@ class ItemSettingsView(DocumentScopedMixin, TemplateView):
         form = DocumentForm(instance=self.config, tournament=self.tournament)
         return render(request, self.template_name, self._context(form))
 
+    def after_form(self, saved):
+        """Runs once the settings are saved, before a posted rubric is stored."""
+        sync_linked_files(saved)
+
     def _save(self, request):
         """One save for the whole editor: settings, blocks and rubric together, or nothing."""
         form = DocumentForm(request.POST, instance=self.config, tournament=self.tournament)
         rubric = PostedRubric(request.POST)
-        if save_editor(form, rubric, sync_review_blocks, after_form=sync_linked_files):
-            messages.success(request, "Document saved.")
+        if save_editor(form, rubric, sync_review_blocks, after_form=self.after_form):
+            messages.success(request, self.saved_message(form.instance))
             return redirect(self.return_url())
         return render(request, self.template_name, self._context(form, rubric), status=400)
+
+    def saved_message(self, config):
+        return "Document saved."
 
     @locks_tournament
     def post(self, request, *args, **kwargs):
@@ -139,16 +147,23 @@ class ItemSettingsView(DocumentScopedMixin, TemplateView):
     def _context(self, form, rubric=None):
         config = self.config
         slug = self.tournament.slug
+        saved = config.pk is not None
+        # An unsaved document (Add document) starts from its template's rubric, if any.
+        seed = (
+            rubric_seed(ReviewBlock.objects.filter(document=config))
+            if saved
+            else deepcopy(config.type.rubric if config.type_id else [])
+        )
         return editor_context(
             self.request,
             form=form,
             rubric=rubric,
             saved_blocks=config.blocks,
-            rubric_seed=rubric_seed(ReviewBlock.objects.filter(document=config)),
-            points=points_line(document_max_points(config)),
+            rubric_seed=seed,
+            points=points_line(document_max_points(config) if saved else payload_max_points(seed)),
             name=config.name,
             heading=f"{config.name} \u00b7 {self.league.abbrev}",
-            tabs_url=settings_path(self.tournament, config),
+            tabs_url=settings_path(self.tournament, config) if saved else self.add_tabs_url(),
             tabs_label="Document editor",
             cancel_url=self.return_url(),
             is_document=True,
@@ -157,14 +172,67 @@ class ItemSettingsView(DocumentScopedMixin, TemplateView):
             league=self.league,
             config=config,
             read_only=self.tournament.is_archived,
-            type_name=config.type.name if config.type_id else "",
+            type_name=config.type.name if saved and config.type_id else "",
             update_parts=[(part, PART_NAMES[part]) for part in PARTS],
-            picker_url=self.item_url("files"),
+            picker_url=self.item_url("files")
+            if saved
+            else reverse("documents:add_files", kwargs=self.url_kwargs()),
             hub_url=reverse("documents:hub", kwargs={"slug": slug})
             + f"?sport={self.league.league_type}",
-            teams_url=self.item_url("teams"),
+            teams_url=self.item_url("teams") if saved else "",
             import_teams_url=reverse("documents:import_teams", kwargs={"slug": slug}),
         )
+
+
+class DocumentAddView(ItemSettingsView):
+    """ "Add document" on a league's hub card: the editor of a new document of the URL's league,
+    a copy of ``?type=`` (a template the league is offered; named after it unless ``?name=``) or
+    an empty one called ``?name=``. Nothing is stored until Save, which also copies the
+    template's rubric; Cancel leaves nothing behind. A name the league has (any case) is refused
+    here and on Save (``DocumentForm.clean_name``)."""
+
+    @cached_property
+    def config(self):
+        raw = self.request.GET.get("type") or ""
+        doc_type = templates_for_league(self.league).filter(pk=parse_pk(raw) or 0).first()
+        if raw and doc_type is None:
+            raise Http404  # a template that is not on offer
+        return new_document(self.league, doc_type, self.chosen_name() or None)
+
+    def add_tabs_url(self) -> str:
+        """This page with its query (type, name, next) but no ``tab``, for the tab links."""
+        query = {k: v for k, v in self.request.GET.items() if k != "tab"}
+        return f"{self.request.path}?{urlencode(query)}"
+
+    def chosen_name(self) -> str:
+        return " ".join((self.request.GET.get("name") or "").split())
+
+    def return_url(self):
+        hub = reverse("documents:hub", kwargs={"slug": self.tournament.slug})
+        return safe_next_url(self.request) or f"{hub}#league-{self.league.pk}"
+
+    def get(self, request, *args, **kwargs):
+        name = self.chosen_name()
+        if self.config.type_id is None and not name:
+            messages.error(request, "Give the new document a name.")
+            return redirect(self.return_url())
+        if name and name_taken(self.league, name):
+            messages.error(request, f"{self.league.abbrev} already has a document called {name}.")
+            return redirect(self.return_url())
+        return super().get(request, *args, **kwargs)
+
+    @locks_tournament
+    def post(self, request, *args, **kwargs):
+        return self._save(request)
+
+    def after_form(self, saved):
+        super().after_form(saved)
+        # The template's rubric even when the page posted none (without the builder's script).
+        if saved.type_id and saved.type.rubric:
+            sync_review_blocks(saved, deepcopy(saved.type.rubric))
+
+    def saved_message(self, config):
+        return f"Added {config.name} to {self.league.abbrev}."
 
 
 class DocumentTeamsView(DocumentScopedMixin, TemplateView):
@@ -350,6 +418,14 @@ class ItemFilesView(FolderRules, DocumentScopedMixin, View):
             sport=config.league.league_type if folder == "sport" else "",
         )
         return JsonResponse({"id": row.pk, "name": row.original_name, "size": row.size})
+
+
+class DocumentAddFilesView(ItemFilesView):
+    """The Cabinet picker of the Add document editor: the scope of the URL's league."""
+
+    @cached_property
+    def config(self):
+        return Document(league=self.league, tournament=self.tournament)
 
 
 class ItemDeleteView(DocumentScopedMixin, View):
