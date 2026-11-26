@@ -232,16 +232,10 @@ UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
         "Teams and Fields buttons removed from the public league/dashboard view "
         "(user decision 2026-11-19)",
     ),
-    "tournament:field_list": _TEAMS_FIELDS_REMOVED,
-    "tournament:field_detail": _TEAMS_FIELDS_REMOVED,
-    "tournament:field_list_all": _TEAMS_FIELDS_REMOVED,
+    "tournament:locations": _TEAMS_FIELDS_REMOVED,
     "tournament:team_list_all": _TASKS_LINE_REMOVED,
     "tournament:referee_detail": _TASKS_LINE_REMOVED,
     "tournament:referee_matches": _TASKS_LINE_REMOVED,
-    "tournament:field_detail_all": (
-        _LINKED_PUBLIC_VIEW,
-        "fields are reached per league (user decision 2026-11-19)",
-    ),
     "rescue:league": (
         _LINKED_PUBLIC_VIEW,
         "the dashboard's Results link of a Rescue league opens its ranking; the Rescue league "

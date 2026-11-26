@@ -405,7 +405,7 @@ def test_role_holder_reaches_the_leagues_from_the_dashboard_not_the_sidebar(
     main, aside = _page_and_aside(client, tournament)
 
     assert _dashboard_url(tournament) in aside
-    for name in ("tournament:league_list", "tournament:team_list_all", "tournament:field_list_all"):
+    for name in ("tournament:league_list", "tournament:team_list_all", "tournament:locations"):
         assert reverse(name, kwargs={"slug": slug}) not in aside, name
     for league in (rl, so):
         league_page = reverse(
