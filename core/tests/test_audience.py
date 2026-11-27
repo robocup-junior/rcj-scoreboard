@@ -187,7 +187,7 @@ def test_from_scope_is_the_audience_of_todays_fields(tournament, world):
 
 
 def test_an_events_audience_mirrors_its_scope_when_saved(tournament, world):
-    from core.team_events.service import save_team_event
+    from core.team_events.writes import save_team_event
 
     start = datetime.datetime.combine(tournament.start_date, datetime.time(10), tzinfo=datetime.UTC)
     event = save_team_event(

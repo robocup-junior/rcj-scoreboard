@@ -16,7 +16,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.archive import ARCHIVED_MESSAGE, TournamentArchived, lock_tournament
-from core.forms.tournament import blank_if_none
+from core.forms.stage import blank_if_none
 from core.models import Field, League, Stage, StageEntry, Tournament, Volunteer
 from core.referees.csv_import import COLUMNS
 from core.tests.factories import (
@@ -30,7 +30,6 @@ from core.tests.factories import (
 )
 from core.tests.volunteer_import_helpers import post_confirm
 from core.volunteers.csv_import import COLUMN_ORDER as VOLUNTEER_COLUMNS
-from rescue import views as rescue_views
 from rescue.constants import (
     RESCUE_APP_LABEL,
     RESCUE_STAGE_TYPE_LINE,
@@ -42,6 +41,7 @@ from rescue.tests.factories import (
     RescueMapFactory,
     RescueRunFactory,
 )
+from rescue.views import schedule as rescue_schedule_views
 from soccer.fixtures import FixtureGenerationError, generate_fixtures, generate_single_elim
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
@@ -946,7 +946,7 @@ def test_rescue_schedule_save_refuses_an_archive_after_dispatch(
 ):
     stage = _rescue_stage(tournament)
     session = host_client.session
-    session[f"{rescue_views._SESSION_PREVIEW_KEY}:{stage.pk}"] = [{"team": "Late"}]
+    session[f"{rescue_schedule_views._SESSION_PREVIEW_KEY}:{stage.pk}"] = [{"team": "Late"}]
     session.save()
     _archive(tournament)
     response = host_client.post(_rescue_url("stage_schedule", stage), {"action": "execute"})

@@ -21,17 +21,11 @@ from itertools import pairwise
 from core.models import Team
 from soccer.models import Match
 from soccer.results import standings
-from soccer.schedule.autoplace import (
-    UnplacedReason,
-    _build_preload,
-    _dependency_ceiling,
-    _earliest_slot,
-    _pick_referees,
-    effective_match_duration,
-    predict_autoplace,
-    referees_per_match_for,
-    rest_gap,
-)
+from soccer.schedule.autoplace import _earliest_slot, _pick_referees, predict_autoplace
+from soccer.schedule.dependencies import _dependency_ceiling
+from soccer.schedule.occupancy import _build_preload
+from soccer.schedule.report import UnplacedReason
+from soccer.schedule.timing import effective_match_duration, referees_per_match_for, rest_gap
 
 MAX_OPTIONS = 5
 _NUDGE = datetime.timedelta(minutes=1)

@@ -9,7 +9,7 @@ from django.core.exceptions import ObjectDoesNotExist
 from core.ical.export import ExportItem, ExportRequest
 from soccer.models import Match
 from soccer.publish.snapshot import published_view
-from soccer.schedule.autoplace import effective_match_duration
+from soccer.schedule.timing import effective_match_duration
 
 _FALLBACK_DURATION = dt.timedelta(minutes=20)
 

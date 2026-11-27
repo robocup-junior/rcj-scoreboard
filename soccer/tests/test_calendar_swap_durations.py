@@ -7,10 +7,10 @@ import pytest
 from core.tests.factories import LeagueFactory, StageFactory
 from soccer.calendar import moves as calendar_moves
 from soccer.models import LeagueScheduleOverrides
-from soccer.schedule.autoplace import effective_match_duration
 from soccer.schedule.changes import swap_match_slots
+from soccer.schedule.timing import effective_match_duration
+from soccer.tests.calendar_moves_helpers import api, post, swap_payload
 from soccer.tests.scheduling_helpers import at, open_field, scheduled_match
-from soccer.tests.test_calendar_moves import api, post, swap_payload
 
 pytestmark = pytest.mark.django_db
 

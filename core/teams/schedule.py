@@ -141,7 +141,7 @@ def _match_end(match):
         return None
     from django.core.exceptions import ObjectDoesNotExist
 
-    from soccer.schedule.autoplace import effective_match_duration
+    from soccer.schedule.timing import effective_match_duration
 
     try:
         return match.scheduled_start + effective_match_duration(match)
@@ -160,7 +160,7 @@ def _run_end(run):
 
 def _event_rows(team, *, public):
     """Interviews, presentations and the like. Never the staff line or the linked staff."""
-    from core.team_events.service import events_for_team
+    from core.team_events.display import events_for_team
 
     now = timezone.now()
     rows = []
@@ -189,7 +189,7 @@ def _planned_rounds(team, *, public, include_results):
     "Round 3 · between 10:00 and 11:30, opponent and table to be decided". Without times
     the round is listed as not yet scheduled.
     """
-    from soccer.schedule.autoplace import effective_match_duration
+    from soccer.schedule.timing import effective_match_duration
 
     rounds = StageRound.objects.filter(
         stage__league=team.league,

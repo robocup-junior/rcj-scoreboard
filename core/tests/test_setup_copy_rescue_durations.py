@@ -9,7 +9,7 @@ from core.teams.schedule import team_schedule
 from core.tests.factories import TeamFactory, TournamentFactory
 from rescue.models import RescueRound, RescueRun
 from rescue.tests.factories import RescueRoundFactory, RescueRunFactory
-from rescue.tests.test_views import _rescue_league, _run_stage
+from rescue.tests.views_helpers import _rescue_league, _run_stage
 
 pytestmark = pytest.mark.django_db
 

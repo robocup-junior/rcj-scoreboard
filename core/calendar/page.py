@@ -2,7 +2,8 @@
 
 The page draws the grid in the browser (``static/js/calendar_app.js``) from this dict, and the
 server renders the list view from the same dict, so the two never disagree about what is on the
-calendar. Nothing here writes; the moves go through ``core.views.calendar_api``.
+calendar. Nothing here writes; the moves go through ``core.views.calendar_match_api`` and
+``core.views.calendar_event_api``.
 
 What the caller sees is cut to their leagues: a match, a run or a league needs
 ``Cap.SCHEDULE_VIEW`` in its league, an event shows when it is for the whole competition or for
@@ -25,19 +26,18 @@ from core.calendar.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
 from core.numbering import natural_name_key
 from core.roles import Cap
 from core.team_events.categories import categories_of
+from core.team_events.display import calendar_events, published_view
 from core.team_events.models import TeamEvent
+from core.team_events.overlaps import conflict_count
 from core.team_events.service import (
     audiences,
-    calendar_events,
     can_edit_event,
     can_see_drafts,
-    conflict_count,
     editable_leagues,
-    event_can_publish,
     event_league_ids,
-    published_view,
     scope_league_ids,
 )
+from core.team_events.writes import event_can_publish
 
 #: Disciplines in the order they are listed everywhere (Rescue, OnStage, Soccer).
 DISCIPLINES = [(value, label) for value, label in TeamEvent.Discipline.choices]
@@ -133,7 +133,7 @@ class CalendarData:
     # --- the parts ----------------------------------------------------------------------
 
     def leagues(self):
-        from soccer.schedule.autoplace import league_grid_anchor, league_slot
+        from soccer.schedule.timing import league_grid_anchor, league_slot
 
         all_leagues = list(
             self.tournament.leagues.select_related("schedule_overrides").order_by("order", "abbrev")
@@ -243,7 +243,7 @@ class CalendarData:
     def matches(self):
         from soccer.models import Match
         from soccer.publish.snapshot import only_what_the_caller_may_see
-        from soccer.schedule.autoplace import effective_match_duration
+        from soccer.schedule.timing import effective_match_duration
 
         rows = (
             Match.objects.filter(stage__league__in=self.visible, is_bye=False)

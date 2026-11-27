@@ -109,7 +109,7 @@ def test_events_count_with_the_real_publish_state(world):
     """P-C19 is forward at step 8: drafts and published events changed since are counted; a
     draft that was called off is not."""
     from core.models import TeamEvent
-    from core.team_events.service import publish_events
+    from core.team_events.writes import publish_events
 
     def event(name, **extra):
         return TeamEvent.objects.create(

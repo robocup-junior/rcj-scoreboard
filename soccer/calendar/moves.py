@@ -30,30 +30,28 @@ from soccer.fixtures.common import actor_context
 from soccer.models import Match, MatchReferee
 from soccer.schedule import problems as kinds
 from soccer.schedule import warnings as registry
-from soccer.schedule.autoplace import (
-    PlannedPlacement,
-    _build_preload,
-    _day_blocks,
-    _grid_for,
-    effective_match_duration,
-)
 from soccer.schedule.changes import (
     CONFIRMABLE_KINDS,
     ScheduleChange,
     ScheduleChangeError,
-    _block_label,
-    _changes_played_record,
     _fresh_changes,
     _lock_schedule,
-    blocked_overlaps,
     change_schedule,
+    swap_match_slots,
+)
+from soccer.schedule.occupancy import _build_preload, _day_blocks, _grid_for
+from soccer.schedule.report import PlannedPlacement
+from soccer.schedule.slot_checks import (
+    _block_label,
+    _changes_played_record,
+    blocked_overlaps,
     placement_problems,
     rest_shortfalls,
     slot_changes,
     soft_blocked_overlaps,
-    swap_match_slots,
     team_event_overlaps,
 )
+from soccer.schedule.timing import effective_match_duration
 
 #: Hard clashes the stronger confirmation accepts.
 STRONG_KINDS = frozenset(

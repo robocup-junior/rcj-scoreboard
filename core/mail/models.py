@@ -17,11 +17,12 @@ synchronously in one request, bounded per SMTP operation by
 scheduled ("send later") sending: without a background worker nothing
 could drain it.
 
-Models physically live here (not ``core/models.py``) alongside their
-views (``core/mail/views.py``), matching the file-layout convention the
+Models physically live here (not ``core/models/``) alongside their
+view modules (``core/mail/views.py``, ``compose_views.py``,
+``template_views.py``), matching the file-layout convention the
 ``rescue`` app slices established (model + views co-located, then bottom-imported
 into the app's ``models.py`` purely so Django's migration autodetector
-sees them — see the import block at the bottom of ``core/models.py``).
+sees them — see the import block at the bottom of ``core/models/__init__.py``).
 """
 
 import secrets
@@ -352,7 +353,7 @@ class MailTemplate(models.Model):
     ``tournament=None`` marks a system/built-in template shared across
     every tournament (replaces the source's ``name.startswith('_')``
     convention); ``is_system`` rows are read-only in the UI — see
-    ``core.mail.views.MailTemplateEditView`` — no delete, no in-place
+    ``core.mail.template_views.MailTemplateEditView`` — no delete, no in-place
     edit, no per-tournament fork. Simpler than forking, and a host who
     wants a variant can always create a new tournament-scoped template
     seeded from the system one via the compose picker.

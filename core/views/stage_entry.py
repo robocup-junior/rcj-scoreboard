@@ -25,7 +25,7 @@ from core.activity.audit import created_changes, log_bulk, not_yet_logged
 from core.archive import lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.calendar.component import app_page_context
-from core.forms.tournament import StageEntryBulkFormSet, StageEntryForm, blank_if_none
+from core.forms.stage import StageEntryBulkFormSet, StageEntryForm, blank_if_none
 from core.mixins import (
     CapabilityRequiredMixin,
     PublicOrMemberMixin,

@@ -14,7 +14,7 @@ from django.urls import reverse
 from django.utils import dateformat
 
 from core.activity.audit import LINKS_EXACT, created_changes, log_change
-from core.activity.page import UNKNOWN, record_states
+from core.activity.record_states import UNKNOWN, record_states
 from core.models import League, Volunteer, VolunteerAssignment
 from core.tests.factories import (
     FieldFactory,

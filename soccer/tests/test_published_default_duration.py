@@ -10,8 +10,8 @@ from soccer.models import Match
 from soccer.models.schedule import LeagueScheduleOverrides
 from soccer.publish import matches as publishing
 from soccer.publish.snapshot import CHANGED, PUBLISHED, published_view
-from soccer.schedule.autoplace import effective_match_duration
 from soccer.schedule.rounds import _span
+from soccer.schedule.timing import effective_match_duration
 from soccer.tests.factories import MatchFactory
 from tests.audit_guard import unlogged_writes
 

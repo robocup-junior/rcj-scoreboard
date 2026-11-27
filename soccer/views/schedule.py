@@ -14,7 +14,6 @@ from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
 from core.roles import Cap
 from core.web.nav import safe_next_url
 from soccer.schedule import warnings as registry
-from soccer.schedule.autoplace import effective_match_duration
 from soccer.schedule.changes import (
     KEEP_SLOT,
     ScheduleChange,
@@ -25,6 +24,7 @@ from soccer.schedule.changes import (
 )
 from soccer.schedule.forms import MatchScheduleForm
 from soccer.schedule.table_hours import table_hours
+from soccer.schedule.timing import effective_match_duration
 from soccer.services.match_writes import parse_version
 from soccer.views.match_edit import MatchMixin
 
@@ -222,7 +222,7 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
                 change = _change(form)
                 if change.duration is not KEEP_SLOT:
                     change.match.duration = change.duration  # unsaved: the overlap check sees it
-                from soccer.schedule.autoplace import PlannedPlacement
+                from soccer.schedule.report import PlannedPlacement
 
                 placement = PlannedPlacement(
                     change.match,

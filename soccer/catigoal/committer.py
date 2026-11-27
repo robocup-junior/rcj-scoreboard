@@ -28,7 +28,7 @@ from core.models import (
     TournamentMembership,
 )
 from core.regions import region_for_country
-from core.team_events.service import write_imported_event
+from core.team_events.catigoal import write_imported_event
 from core.visibility import Visibility
 from soccer.catigoal.dto import parse_duration
 from soccer.catigoal.plan import FIELD_NOT_USABLE, Action, ImportWarning, field_not_usable_message

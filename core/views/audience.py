@@ -3,7 +3,7 @@
 from django.http import JsonResponse
 from django.views import View
 
-from core import audience
+from core import audience_choices
 from core.mixins import CapabilityRequiredMixin
 from core.roles import Cap
 
@@ -18,4 +18,4 @@ class AudiencePreviewView(CapabilityRequiredMixin, View):
 
     def get(self, request, *args, **kwargs):
         values = request.GET.getlist("audience")[:2000]
-        return JsonResponse(audience.preview(self.tournament, values))
+        return JsonResponse(audience_choices.preview(self.tournament, values))

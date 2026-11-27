@@ -43,15 +43,17 @@ that many domains build on sits at the top level.
 
 At the top level:
 
-- `models.py`: the tournament, league, stage, team and field models. It also
-  imports the models that live in the packages above, so
-  `from core.models import X` works for every `core` model.
+- `models/`: the tournament, league, stage, team and field models, one module
+  per concern. Its `__init__.py` also imports the models that live in the
+  packages above, so `from core.models import X` works for every `core` model.
 - `roles.py`, `scopes.py`, `mixins.py`, `visibility.py`: who may see and do
   what. `roles` is the fixed list of staff roles and capabilities, `scopes`
   the permission predicates, `mixins` the view gates.
 - `archive.py`, `concurrency.py`: the tournament row lock and conflict
   detection that every write goes through.
-- `audience.py`: who an event or a mail is for.
+- `audience.py`: who an event or a mail is for; `audience_choices.py` (the
+  pick-list choices and preview) and `audience_readers.py` (readers over an
+  event's audience) build on it.
 - `sports.py`, `league_catalog.py`, `regions.py`: the fixed tables of sports,
   standard leagues and RCJ regions.
 - `urls.py`, `tournament_urls.py`, `auth_urls.py`: URL routes.
@@ -94,6 +96,7 @@ These hold for new code. Some older code does not follow them yet.
   `soccer/refplan` and `soccer/services`.
 - Imports are absolute.
 - A source file is at most 1,000 lines; `scripts/check_file_size.py` checks it
-  in CI and lists the files that are still over.
+  in CI. The one exception, `static/js/calendar_app.js`, is listed there with
+  its reason.
 - Templates are in `templates/<area>/`, static files in `static/`.
 - Tests are in `<app>/tests/`; browser tests are in `tests/browser/`.

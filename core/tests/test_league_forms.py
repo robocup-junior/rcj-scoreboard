@@ -5,7 +5,7 @@ import datetime
 import pytest
 from django.urls import reverse
 
-from core.forms.tournament import LeagueForm
+from core.forms.league import LeagueForm
 from core.models import League
 from core.tests.factories import LeagueFactory
 from rescue.models import RescueLeagueConfig

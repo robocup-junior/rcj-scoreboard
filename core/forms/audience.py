@@ -10,6 +10,7 @@ cleans to the audience dict, so a view or a service never sees the encoding.
 from django import forms
 
 from core import audience as aud
+from core import audience_choices
 from core.web.widgets import PickList
 
 
@@ -49,7 +50,7 @@ class AudienceTree(forms.Widget):
         d = self.directory
         base = (attrs or {}).get("id") or f"id_{name}"
         tree = PickList(
-            choices=aud.tree_choices(d, mode=self.mode),
+            choices=audience_choices.tree_choices(d, mode=self.mode),
             group="value",
             noun="selected",
             rows=14,
@@ -61,7 +62,7 @@ class AudienceTree(forms.Widget):
         widget["preview_url"] = self.preview_url
         if self.mode == "full":
             widget["people"] = PickList(
-                choices=aud.people_choices(d),
+                choices=audience_choices.people_choices(d),
                 group="all",
                 noun="people",
                 rows=6,

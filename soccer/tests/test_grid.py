@@ -7,7 +7,7 @@ import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
 
-from core.forms.tournament import ScheduleTemplateForm
+from core.forms.schedule_template import ScheduleTemplateForm
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TournamentFactory
 from soccer.models import LeagueScheduleOverrides, Match
 from soccer.schedule.autoplace import autoplace_stage

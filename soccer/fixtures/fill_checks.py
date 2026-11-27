@@ -41,7 +41,7 @@ class FillProblem:
 
 def fill_problems(stage, proposal, now=None) -> list[FillProblem]:
     """The problems of the teams the proposal puts into planned rows that already have a time."""
-    from soccer.schedule.autoplace import effective_match_duration, rest_gap, short_notice_gap
+    from soccer.schedule.timing import effective_match_duration, rest_gap, short_notice_gap
 
     fills = {m.fills: m for m in proposal.matches if m.fills is not None and not m.is_bye}
     if not fills:

@@ -1,0 +1,93 @@
+"""Documents, reviews, and Cabinet: the sport-neutral models.
+
+A document belongs to one league; a team hands it in (``Submission``, one per team and
+document) and reviewers score it (``Review``). Views and helpers live in the sibling modules.
+Submodules group the tables by concern; import from here."""
+
+from core.activity.audit import audit_register
+from documents.models.blocks import (
+    DOCUMENT_FILE_QUESTION_TYPES,
+    DOCUMENT_QUESTION_TYPES,
+    MINIMUM_REVIEWER,
+    QUESTION_ID_MAX_LENGTH,
+    UPLOAD_PATH_QUESTION_ID_CHARS,
+    validate_blocks_shape,
+)
+from documents.models.cabinet import CabinetFile, cabinet_file_path
+from documents.models.document import (
+    Document,
+    DocumentQuerySet,
+    DocumentSettings,
+    DocumentType,
+    RankingSettings,
+    items_for_team,
+)
+from documents.models.review import (
+    Review,
+    ReviewAssignment,
+    ReviewBlock,
+    Reviewer,
+    ReviewQuestion,
+    sync_reviewer_rows,
+)
+from documents.models.submission import (
+    Submission,
+    SubmissionFile,
+    SubmissionImage,
+    SubmissionVersion,
+    _generate_answer_image_key,
+    submission_file_path,
+    submission_image_path,
+)
+
+__all__ = [
+    "DOCUMENT_FILE_QUESTION_TYPES",
+    "DOCUMENT_QUESTION_TYPES",
+    "MINIMUM_REVIEWER",
+    "QUESTION_ID_MAX_LENGTH",
+    "UPLOAD_PATH_QUESTION_ID_CHARS",
+    "CabinetFile",
+    "Document",
+    "DocumentQuerySet",
+    "DocumentSettings",
+    "DocumentType",
+    "RankingSettings",
+    "Review",
+    "ReviewAssignment",
+    "ReviewBlock",
+    "ReviewQuestion",
+    "Reviewer",
+    "Submission",
+    "SubmissionFile",
+    "SubmissionImage",
+    "SubmissionVersion",
+    "_generate_answer_image_key",
+    "cabinet_file_path",
+    "items_for_team",
+    "submission_file_path",
+    "submission_image_path",
+    "sync_reviewer_rows",
+    "validate_blocks_shape",
+]
+
+for _model, _path in (
+    # Team documents and their review: the answers are logged in full (the old text
+    # must stay available); the Activity page shows long values collapsed.
+    (Document, "tournament"),
+    (SubmissionFile, "submission__team__league__tournament"),
+    (Reviewer, "league__tournament"),
+    (Review, "submission__team__league__tournament"),
+    (ReviewBlock, "document__league__tournament"),
+    (ReviewQuestion, "review_block__document__league__tournament"),
+    (ReviewAssignment, "review_block__document__league__tournament"),
+    # Cabinet files are logged too (user, 2026-11-08); the site template library
+    # (DocumentType) is not.
+    (CabinetFile, "tournament"),
+    (DocumentSettings, "tournament"),
+    (RankingSettings, "league__tournament"),
+):
+    audit_register(_model, tournament=_path)
+# The per-question revision stamps change on every autosave; the answers themselves are logged.
+audit_register(
+    Submission, tournament="team__league__tournament", exclude_fields=["answer_revisions"]
+)

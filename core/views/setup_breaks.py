@@ -10,7 +10,8 @@ from core.archive_views import TournamentLockedPostMixin
 from core.mixins import CapabilityRequiredMixin
 from core.roles import Cap
 from core.setup import breaks as breaks_setup
-from core.team_events.service import TeamEventNeedsConfirmation, summarise
+from core.team_events.overlaps import summarise
+from core.team_events.service import TeamEventNeedsConfirmation
 from core.web.nav import safe_next_url
 
 

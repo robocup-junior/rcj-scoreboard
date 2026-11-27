@@ -22,21 +22,24 @@ from django.core import signing
 from soccer.models import Match
 from soccer.schedule import problems as kinds
 from soccer.schedule import warnings as registry
-from soccer.schedule.autoplace import _build_preload, effective_match_duration, rest_gap
 from soccer.schedule.changes import (
     ScheduleChange,
     ScheduleChangeError,
-    _block_label,
     _fresh_changes,
+    short_notice,
+    short_notice_minutes,
+)
+from soccer.schedule.occupancy import _build_preload
+from soccer.schedule.slot_checks import (
+    _block_label,
     blocked_overlaps,
     off_grid_label,
     placement_problems,
     rest_shortfalls,
-    short_notice,
-    short_notice_minutes,
     soft_blocked_overlaps,
     team_event_overlaps,
 )
+from soccer.schedule.timing import effective_match_duration, rest_gap
 
 TOKEN_SALT = "soccer.ripple"
 TOKEN_MAX_AGE = 60 * 60

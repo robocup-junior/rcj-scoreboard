@@ -28,7 +28,7 @@ from soccer.models import (
 )
 from soccer.referees.conflicts import conflict_map
 from soccer.refplan.model import LunchWindow, PlanInput, PMatch, PRef, Weights
-from soccer.schedule.autoplace import effective_match_duration, referee_staffing_for
+from soccer.schedule.timing import effective_match_duration, referee_staffing_for
 
 SCOPE_ALL, SCOPE_DAY, SCOPE_STAGE = "all", "day", "stage"
 SKIPPED_STATUSES = [Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT]

@@ -10,7 +10,7 @@ from django.urls import reverse
 
 from core import audience as aud
 from core.models import TeamEvent
-from core.team_events.service import save_team_event
+from core.team_events.writes import save_team_event
 from tests.helpers import as_edit_event
 
 pytestmark = pytest.mark.django_db

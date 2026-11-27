@@ -7,7 +7,7 @@ import pytest
 
 from core.setup import breaks as breaks_setup
 from core.setup.copy_tournament import copy_setup
-from core.team_events.service import publish_events, save_team_event
+from core.team_events.writes import publish_events, save_team_event
 from core.tests.factories import LeagueFactory, TournamentFactory
 
 pytestmark = pytest.mark.django_db

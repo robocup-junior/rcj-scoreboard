@@ -21,12 +21,8 @@ from soccer.fixtures.common import actor_context
 from soccer.models import Match, MatchReferee, Referee
 from soccer.refplan.snapshot import match_fingerprint
 from soccer.schedule import warnings as registry
-from soccer.schedule.autoplace import (
-    _build_preload,
-    _ref_eligible_for_slot,
-    _span,
-    effective_match_duration,
-)
+from soccer.schedule.occupancy import _build_preload, _ref_eligible_for_slot, _span
+from soccer.schedule.timing import effective_match_duration
 
 
 class MovesNeedConfirmation(Exception):

@@ -15,7 +15,7 @@ from django.views.generic.edit import CreateView, UpdateView
 from core.activity.audit import created_changes, log_bulk
 from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
-from core.forms.tournament import StageForm
+from core.forms.stage import StageForm
 from core.mixins import (
     CapabilityRequiredMixin,
     LeagueScopedMixin,
