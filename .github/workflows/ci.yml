@@ -213,10 +213,11 @@ jobs:
           echo "lint: ${{ needs.lint.result }}, tests: ${{ needs.tests.result }}"
           test "${{ needs.lint.result }}" = success && test "${{ needs.tests.result }}" = success
 
-  # Whether browser-smoke can be affected: a change to templates or static files, to Python
-  # outside the tests and migrations (views, urls, forms, services behind a page), to the browser
-  # tests and their fixtures, or to dependencies or this workflow. Branch pushes compare against
-  # their merge base with main; main always runs it. A skipped job counts as passed.
+  # Whether browser-smoke can be affected. It is skipped only when every changed file is one no
+  # page depends on: Markdown, docs/, a unit-test module (`<app>/tests/test_*.py`, not
+  # tests/browser) or another workflow. Branch pushes compare against their merge base with
+  # main; main always runs it. A skipped job counts as passed, so if browser-smoke becomes a
+  # required check, this list is what it trusts.
   browser-paths:
     runs-on: ubuntu-latest
     outputs:
@@ -235,14 +236,12 @@ jobs:
           fi
           changed=$(git diff --name-only "$base" HEAD)
           echo "$changed"
-          pages='^(templates|static|tests/browser)/|/(templates|static)/|^tests/[^/]+\.py$'
-          pages+='|/tests/(factories|fixtures)\.py$|^(conftest\.py|pyproject\.toml|uv\.lock)$'
-          pages+='|^(scripts/browser-tests\.sh|\.github/workflows/ci\.yml)$'
-          code=$(grep -E '\.py$' <<< "$changed" | grep -vE '(^|/)(tests|migrations)/' || true)
-          if grep -qE "$pages" <<< "$changed" || [ -n "$code" ]; then
+          safe='\.md$|^docs/|^([a-z_]+/)?tests/test_[^/]*\.py$'
+          safe+='|^\.github/workflows/(sweeps|assign-linked-issues)\.yml$'
+          if grep -vqE "$safe" <<< "$changed"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
-            echo "No change can reach a page; browser-smoke is skipped."
+            echo "Only docs, unit tests or other workflows changed; browser-smoke is skipped."
             echo "run=false" >> "$GITHUB_OUTPUT"
           fi
 
