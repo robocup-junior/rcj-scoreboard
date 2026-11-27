@@ -8,15 +8,13 @@ the same rule in ``static/js/calendar_app.js`` (``matchState``): keep the two in
 
 from __future__ import annotations
 
-import zoneinfo
 from dataclasses import dataclass
 from types import SimpleNamespace
 
 from django.template.loader import render_to_string
-from django.utils import timezone
 
 from core.calendar_filters import HIDE, SHOW, event_state, match_state, parse
-from core.calendar_page import build_calendar_data, list_days
+from core.calendar_page import build_calendar_data, default_day, list_days
 from core.ids import parse_pk
 from core.widgets import PickGroup, league_group
 
@@ -108,9 +106,7 @@ def app_page_context(
     if stage is not None:
         day = get.get("day") or first_day_of_stage(data, stage.pk)
     else:
-        # One day by default: today during the tournament, else its first day.
-        today = timezone.localdate(timezone=zoneinfo.ZoneInfo(tournament.timezone)).isoformat()
-        default = today if today in days else (days[0] if days else "tour")
+        default = default_day(tournament, days)
         day = get.get("day") or get.get("date") or default
         if get.get("view") == "week":
             day = "tour"

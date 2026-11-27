@@ -11,14 +11,20 @@ script draws it in its read-only mode (``templates/calendar/_readonly.html``).
 
 from __future__ import annotations
 
-import zoneinfo
-
 from django.core.exceptions import ObjectDoesNotExist
 from django.template.loader import render_to_string
-from django.utils import timezone
 
 from core.calendar_feed import FeedContext, minutes
-from core.calendar_page import DEFAULT_FROM, DEFAULT_TO, DISCIPLINES, event_days, list_days
+from core.calendar_page import (
+    DEFAULT_FROM,
+    DEFAULT_TO,
+    DISCIPLINES,
+    day_list,
+    default_day,
+    event_days,
+    league_hue,
+    list_days,
+)
 from core.event_categories import categories_of
 from core.models import Field, Team
 from core.numbering import natural_name_key
@@ -194,7 +200,7 @@ def _build(tournament, matches, runs, events) -> dict:
     data = {
         "tz": tournament.timezone,
         "archived": tournament.is_archived,
-        "days": _days(days),
+        "days": day_list(days),
         "from": first,
         "to": min(1440, max(-(-last // 60) * 60, first + 60)),
         "disciplines": [{"key": k, "label": label} for k, label in DISCIPLINES if k in present],
@@ -204,7 +210,7 @@ def _build(tournament, matches, runs, events) -> dict:
                 "abbrev": lg.abbrev,
                 "name": lg.name,
                 "discipline": lg.league_type,
-                "hue": (350 + index * 47) % 360,
+                "hue": league_hue(index),
                 "slot": 15,
                 "anchors": {},
                 "editable": False,
@@ -228,13 +234,6 @@ def _build(tournament, matches, runs, events) -> dict:
     }
     data["list_html"] = render_to_string("calendar/_readonly_list.html", {"rows": list_days(data)})
     return data
-
-
-def _days(days) -> list[dict]:
-    return [
-        {"date": d.isoformat(), "short": f"{d:%a} {d.day} {d:%b}", "full": f"{d:%A} {d.day} {d:%B}"}
-        for d in days
-    ]
 
 
 def _tables(ids) -> list[dict]:
@@ -263,10 +262,8 @@ def page_context(tournament, data_url: str) -> dict:
     """The page's part of the read-only calendar (``calendar/_readonly.html``): the days and the
     first state. The items come from ``data_url`` (a view answering ``public_data`` or
     ``team_data``), so building the page reads no item."""
-    days = _days(event_days(tournament))
-    dates = [d["date"] for d in days]
-    today = timezone.localdate(timezone=zoneinfo.ZoneInfo(tournament.timezone)).isoformat()
-    day = today if today in dates else (dates[0] if dates else "tour")
+    days = day_list(event_days(tournament))
+    day = default_day(tournament, [d["date"] for d in days])
     return {
         "data": {
             **{k: [] for k in ("leagues", "teams", "tables", "matches", "unplaced", "events")},

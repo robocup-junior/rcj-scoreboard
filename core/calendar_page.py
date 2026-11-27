@@ -14,9 +14,11 @@ minutes after local midnight on an ISO day, in the tournament's zone.
 from __future__ import annotations
 
 import datetime
+import zoneinfo
 from collections import defaultdict
 
 from django.urls import reverse
+from django.utils import timezone
 
 from core import calendar_feed
 from core.calendar_filters import HIDE
@@ -37,6 +39,25 @@ RANGE_MARGIN = 60
 def event_days(tournament) -> list[datetime.date]:
     first, last = tournament.start_date, tournament.end_date
     return [first + datetime.timedelta(days=n) for n in range((last - first).days + 1)]
+
+
+def day_list(days) -> list[dict]:
+    """The days as the calendar's script reads them (``data["days"]``)."""
+    return [
+        {"date": d.isoformat(), "short": f"{d:%a} {d.day} {d:%b}", "full": f"{d:%A} {d.day} {d:%B}"}
+        for d in days
+    ]
+
+
+def league_hue(index: int) -> int:
+    """The colour of the league at ``index`` in page order: the same on every calendar."""
+    return (350 + index * 47) % 360
+
+
+def default_day(tournament, dates: list[str]) -> str:
+    """One day by default: today during the tournament, else its first day."""
+    today = timezone.localdate(timezone=zoneinfo.ZoneInfo(tournament.timezone)).isoformat()
+    return today if today in dates else (dates[0] if dates else "tour")
 
 
 class CalendarData:
@@ -85,7 +106,7 @@ class CalendarData:
                     "abbrev": league.abbrev,
                     "name": league.name,
                     "discipline": league.league_type,
-                    "hue": (350 + index * 47) % 360,
+                    "hue": league_hue(index),
                     **calendar_feed.league_grid(league, opens),
                     "editable": Cap.SCHEDULE_EDIT in self.staff.caps(league),
                 }
@@ -266,14 +287,7 @@ class CalendarData:
         return {
             "tz": self.tournament.timezone,
             "archived": self.tournament.is_archived,
-            "days": [
-                {
-                    "date": d.isoformat(),
-                    "short": f"{d:%a} {d.day} {d:%b}",
-                    "full": f"{d:%A} {d.day} {d:%B}",
-                }
-                for d in self.days
-            ],
+            "days": day_list(self.days),
             "from": first,
             "to": last,
             "disciplines": [
