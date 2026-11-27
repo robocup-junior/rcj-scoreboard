@@ -111,9 +111,8 @@
       </p>
       {% endif %}
       {% if not tournament.is_archived %}
-      <form method="post" class="d-flex flex-wrap gap-2 align-items-end mt-2" aria-label="Add a document to {{ row.league.abbrev }}">{% csrf_token %}
-        <input type="hidden" name="action" value="add_item">
-        <input type="hidden" name="league" value="{{ row.league.pk }}">
+      <form method="get" action="{% url 'documents:add' slug=tournament.slug abbrev=row.league.abbrev %}" class="d-flex flex-wrap gap-2 align-items-end mt-2" aria-label="Add a document to {{ row.league.abbrev }}">
+        <input type="hidden" name="next" value="{{ request.get_full_path }}#league-{{ row.league.pk }}">
         <div><label class="form-label" for="add-type-{{ row.league.pk }}">Add document</label>
           <select class="form-select" id="add-type-{{ row.league.pk }}" name="type">
             <option value="">An empty document</option>

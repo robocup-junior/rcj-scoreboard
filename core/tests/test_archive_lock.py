@@ -179,6 +179,8 @@ LOCKED = frozenset(
         "documents:review_clear_conflict",
         "documents:settings",
         "documents:files",
+        "documents:add",
+        "documents:add_files",
         "documents:delete",
         "documents:reset",
         "documents:teams",

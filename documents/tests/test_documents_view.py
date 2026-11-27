@@ -253,7 +253,7 @@ def test_the_hub_query_count_does_not_grow_with_the_documents(client, tournament
 
 
 def test_the_hub_prompts_follow_the_to_do_rules(client, tournament, league, host, hub_url):
-    from documents.types import add_document
+    from documents.tests.factories import add_document
 
     # A document without a rubric needs no reviewers: the hub says what the to-do list says.
     add_document(league, None, "Plain")
