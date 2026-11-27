@@ -5,7 +5,8 @@
 
 {% block tournament_content %}
 {% for card in cards %}
-  {% card title=card.document.name subtitle=card.league.abbrev collapsible=True remember=True id="review-"|add:card.document.pk|stringformat:"s" flush=True %}
+  {% with pk=card.document.pk|stringformat:"s" %}
+  {% card title=card.document.name subtitle=card.league.abbrev collapsible=True remember=True id="review-"|add:pk flush=True %}
     {% card_pills %}<span class="pill {% if card.rows and card.done == card.total %}ok{% else %}mute{% endif %}">{{ card.done }} of {{ card.total }} done</span>{% endcard_pills %}
     {% if card.next_row %}{% card_actions %}<a class="btn btn-sm btn-primary" href="{{ card.next_row.url }}">Next to review</a>{% endcard_actions %}{% endif %}
     {% if card.rows %}
@@ -39,6 +40,7 @@
       {% card_empty "No team has handed this in yet." %}
     {% endif %}
   {% endcard %}
+  {% endwith %}
 {% empty %}
   {% card title="Nothing to review yet" %}
     {% card_empty "No documents are waiting for you in this tournament. Ask an organizer which sections you review." %}

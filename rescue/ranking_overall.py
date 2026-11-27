@@ -2,8 +2,9 @@
 
 The Overall ranking weighs the league's parts against each other, in percent adding up to 100
 (``documents.RankingSettings.overall``, set on the Ranking page): each run stage (Main
-competition, ...), each Technical Challenge stage and the documents. Without settings: the first
-run stage 80 %, documents 20 %, the rest 0 %.
+competition, ...), each Technical Challenge stage, the documents and, when the league's
+interview counts toward the ranking, the interviews. Without settings: the first run stage
+80 %, documents 20 %, the rest 0 %.
 
 Every part is a number from 0 to 100 per team:
 
@@ -11,10 +12,14 @@ Every part is a number from 0 to 100 per team:
   counting ``sum``: the sum of the best runs as a share of the league's best team;
 - the Technical Challenge: the raw score as a share of the stage's best raw score;
 - the documents (``documents.ranking``): the weighted part; the sum of points as a share of the
-  league's best team.
+  league's best team;
+- the interviews (``interviews.ranking``): the team's interview score as a share of the rubric
+  maximum.
 
-A team with no run in a stage, no Technical Challenge score or no scored document gets 0 for
-that part and is incomplete, when the part has a weight.
+A team with no run in a stage, no Technical Challenge score, no scored document or no interview
+score gets 0 for that part and is incomplete, when the part has a weight.
+An interview that no longer counts but keeps a weight stays a part, "not counting": 0 for every
+team and never incomplete, so the weights still add up to 100 until the weight is moved.
 """
 
 from dataclasses import dataclass, field
@@ -29,22 +34,26 @@ from documents.ranking import (
     settings_of,
 )
 from documents.scoring import check_weights
+from interviews.ranking import interview_counts, interview_values
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE
 from rescue.models import RUN_STAGE_TYPES, RescueRankingConfig, RescueTechnicalChallengeScore
 from rescue.ranking import compute_ranking
 
-DOCUMENTS = "documents"
+DOCUMENTS, INTERVIEWS = "documents", "interviews"
 RUN, CHALLENGE = "run", "challenge"
 DEFAULT_MAIN, DEFAULT_DOCUMENTS = Decimal(80), Decimal(20)
 
 
 @dataclass(frozen=True)
 class Part:
-    key: str  # "stage:<pk>" or "documents"
+    key: str  # "stage:<pk>", "documents" or "interviews"
     label: str
-    kind: str  # run, challenge or documents
+    kind: str  # run, challenge, documents or interviews
     weight: Decimal
     stage: Stage | None = None
+    #: False for the interviews when the interview no longer counts but still has a weight:
+    #: shown, 0 for every team, never incomplete, so the weights still add up to 100.
+    counting: bool = True
 
 
 @dataclass
@@ -84,8 +93,9 @@ def stage_key(stage) -> str:
 
 
 def parts_of(league, settings=None, stages=None) -> list[Part]:
-    """The Overall parts of ``league`` with their weights, in display order: the stages, then the
-    documents."""
+    """The Overall parts of ``league`` with their weights, in display order: the stages, the
+    documents, then the interviews when the league's interview counts toward the ranking or
+    still has a stored weight."""
     settings = settings or settings_of(league)
     stages = stages_of(league) if stages is None else stages
     stored = settings.overall or {}
@@ -118,6 +128,9 @@ def parts_of(league, settings=None, stages=None) -> list[Part]:
             weight_of(DOCUMENTS, DEFAULT_DOCUMENTS if run_stages else HUNDRED),
         )
     )
+    counts, weight = interview_counts(league), weight_of(INTERVIEWS, Decimal(0))
+    if counts or weight > 0:
+        parts.append(Part(INTERVIEWS, "Interviews", INTERVIEWS, weight, counting=counts))
     return parts
 
 
@@ -186,6 +199,8 @@ def compute_overall(league, parts=None) -> Overall:
     for part in parts:
         if part.kind == DOCUMENTS:
             values[part.key] = documents_values(docs)
+        elif part.kind == INTERVIEWS:
+            values[part.key] = interview_values(league) if part.counting else {}
         else:
             values[part.key] = stage_values(part.stage)
 
@@ -202,7 +217,9 @@ def compute_overall(league, parts=None) -> Overall:
                 values[part.key].get(team.pk, Decimal(0)) if present else Decimal(0)
             )
             row.total += part.weight / HUNDRED * row.values[part.key]
-            applies = part.weight > 0 and (part.kind != DOCUMENTS or docs.documents)
+            applies = (
+                part.weight > 0 and part.counting and (part.kind != DOCUMENTS or docs.documents)
+            )
             if not present and applies:
                 row.incomplete.append(_missing(part))
         rows.append(row)
@@ -255,6 +272,8 @@ def _rank(rows, tiebreaks) -> None:
 def _missing(part) -> str:
     if part.kind == DOCUMENTS:
         return "no scored document"
+    if part.kind == INTERVIEWS:
+        return "no interview score"
     if part.kind == CHALLENGE:
         return f"no {part.label} score"
     return f"no runs in {part.label}"

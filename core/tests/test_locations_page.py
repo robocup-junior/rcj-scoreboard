@@ -178,7 +178,7 @@ def test_renaming_retyping_and_re_leaguing_a_field(host_client, tournament, leag
     assert response.status_code == 302
     assert _messages(response) == ["Saved Pitch 1."]
     field.refresh_from_db()
-    assert (field.name, field.short_name, field.table_type) == ("Pitch 1", "F1", "2v2")
+    assert (field.name, field.short_name, field.table_type) == ("Pitch 1", "P1", "2v2")
     assert set(field.leagues.all()) == {league, vis}
     # No league picked: every league of the group.
     assert _save(host_client, field).status_code == 302
@@ -539,3 +539,20 @@ def test_a_room_a_published_item_still_shows_is_not_deleted(host_client, tournam
 
     assert _messages(response)[-1].startswith("A is not deleted: it is used by 1 calendar item")
     assert Field.objects.filter(pk=old.pk).exists()
+
+
+def test_renaming_a_room_keeps_a_custom_short_name_but_follows_an_automatic_one(
+    host_client, tournament
+):
+    auto = FieldFactory(
+        tournament=tournament, group="room", name="Interview Room 3 1", short_name="I31"
+    )
+    custom = FieldFactory(tournament=tournament, group="room", name="Hall 2", short_name="Main")
+
+    _save(host_client, auto, name="Interview Room 3", short_name="I31")
+    _save(host_client, custom, name="Hall 9", short_name="Main")
+
+    auto.refresh_from_db()
+    custom.refresh_from_db()
+    assert auto.short_name == "I3"
+    assert custom.short_name == "Main"

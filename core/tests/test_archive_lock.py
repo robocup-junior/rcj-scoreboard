@@ -152,6 +152,11 @@ READ_ONLY = frozenset(
         "portal:schedule",
         "portal:cabinet_file",
         "portal:document",
+        "interviews:hub",
+        "interviews:status",
+        "interviews:team",
+        "interviews:my_interviews",
+        "interviews:score",
     }
 )
 
@@ -318,6 +323,23 @@ LOCKED = frozenset(
         "rescue:ranking_overall",
         "rescue:ranking_runs",
         "rescue:ranking_documents",
+        "soccer:ranking_interviews",
+        "rescue:ranking_interviews",
+        "interviews:assignments",
+        "interviews:schedule",
+        "interviews:templates",
+        "interviews:template_new",
+        "interviews:template_edit",
+        "interviews:template_delete",
+        "interviews:interview_add",
+        "interviews:interview_edit",
+        "interviews:interview_delete",
+        "interviews:score_reopen",
+        "interviews:conflict_clear",
+        "interviews:score_save",
+        "interviews:score_submit",
+        "interviews:score_conflict",
+        "interviews:score_ask_reopen",
         "soccer:award_ranking_override",
         "soccer:award_ranking_gameplay_override",
         "soccer:final_ranking_publish",
@@ -416,6 +438,10 @@ ROOT = {
     "documents:type_edit": R_NONE,
     "inspection:library": R_NONE,  # the site checklist library, not tournament rows
     "inspection:library_edit": R_NONE,
+    "interviews:library": R_NONE,  # the site interview template library, not tournament rows
+    "interviews:library_new": R_NONE,
+    "interviews:library_edit": R_NONE,
+    "interviews:library_delete": R_NONE,
     "core:shortlink_redirect": R_NONE,
     "core:ical_feed": R_NONE,  # read-only; an archived tournament still serves its feed
     "referee_app_link": R_NONE,
@@ -514,8 +540,9 @@ def test_inventory_sees_the_whole_resolver():
         "documents",
         "cabinet",
         "inspection",
-        "portal",
+        "interviews",
         "onstage",
+        "portal",
     }
     assert sum(r.pattern.startswith("admin/") for r in GLOBAL_ROUTES) > 20
 

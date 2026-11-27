@@ -186,8 +186,9 @@ def test_apply_round_robin(host_client, league):
         None,
     )
     assert _messages(response) == [
-        "Created Round robin. Next: add the teams to Round robin, then generate its fixtures."
+        "Created Round robin. Entered 5 teams in Round robin, then generate its fixtures."
     ]
+    assert stage.entries.count() == 5
 
 
 def test_apply_groups_and_knockout_links_the_seeding(host_client, league):

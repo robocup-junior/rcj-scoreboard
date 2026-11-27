@@ -61,7 +61,13 @@ from core.web.crud import (
     FormPageMixin,
     UniqueRaceMixin,
 )
-from core.web.landing import review_todo_lines, team_cards, tournament_cards, tournament_status
+from core.web.landing import (
+    interview_todo_lines,
+    review_todo_lines,
+    team_cards,
+    tournament_cards,
+    tournament_status,
+)
 from core.web.nav import NextUrlMixin
 
 
@@ -83,6 +89,7 @@ class HomeView(TemplateView):
             ctx["has_organizer_requests"] = user.organizer_requests.exists()
         ctx["team_cards"] = team_cards(user)
         ctx["review_todo"] = review_todo_lines(user)
+        ctx["interview_todo"] = interview_todo_lines(user)
         # A request someone has not decided yet stays visible here (W-24).
         ctx["pending_requests"] = list(
             user.person_records.filter(status=Person.Status.APPLIED)

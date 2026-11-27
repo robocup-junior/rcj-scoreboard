@@ -29,7 +29,7 @@
 
 <div class="page home-page">
   {% if request.user.is_authenticated %}
-    {% if review_todo or next_match or pending_requests or requests_to_review %}
+    {% if review_todo or interview_todo or next_match or pending_requests or requests_to_review %}
       <section class="home-tasks" aria-labelledby="home-tasks">
         <h2 class="home-section-title" id="home-tasks">Your tasks</h2>
         <ul class="home-task-list">
@@ -37,6 +37,13 @@
             <li data-review-todo>
               <span class="home-task-icon" aria-hidden="true">✎</span>
               <a href="{{ line.url }}">You have {{ line.count }} review{{ line.count|pluralize }} to do{% if line.changed %} &middot; {{ line.changed }} changed{% endif %}</a>
+              <span class="muted">{{ line.tournament.name }}</span>
+            </li>
+          {% endfor %}
+          {% for line in interview_todo %}
+            <li data-interview-todo>
+              <span class="home-task-icon" aria-hidden="true">✎</span>
+              <a href="{{ line.url }}">You have {{ line.count }} team{{ line.count|pluralize }} to interview</a>
               <span class="muted">{{ line.tournament.name }}</span>
             </li>
           {% endfor %}

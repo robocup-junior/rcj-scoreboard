@@ -613,14 +613,14 @@ def restore_from_snapshot(event: TeamEvent, snapshot: dict) -> None:
         "audience": audience,
     }
     # Seats are staff information, never published: discarding keeps who is seated.
-    from core.people import service as people
+    from core.people.audience import with_people
 
     seats = {
         **{f"user:{r.user_id}": r.role for r in event.teameventuser_set.all() if r.role},
         **{f"referee:{r.referee_id}": r.role for r in event.teameventreferee_set.all() if r.role},
     }
     if seats:
-        data["audience"] = people.with_people(audience, list(seats))
+        data["audience"] = with_people(audience, list(seats))
         data["staff_roles"] = seats
     save_team_event(tournament, data, event=event, confirm=True)
 
@@ -669,7 +669,7 @@ def discard_texts(event: TeamEvent, tz) -> tuple[str, str]:
             by.append(f"{label} {fmt(snap.get(key))}")
     old = snap.get("audience") or audience_readers.seen(event, directory)
     if seated := event.seat_keys():  # a legacy snapshot's seen audience has today's seats
-        from core.people.service import without_people
+        from core.people.audience import without_people
 
         old = without_people(old, seated)
     if old != now["audience"]:

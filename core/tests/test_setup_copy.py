@@ -28,6 +28,13 @@ from core.tests.factories import (
     make_event_block,
 )
 from inspection.tests.factories import LeagueInspectionFactory
+from interviews.models import Interview, InterviewAssignment, InterviewScore
+from interviews.tests.factories import (
+    InterviewFactory,
+    InterviewTemplateFactory,
+    interviewer_user,
+    score_by_title,
+)
 from rescue.models import (
     RescueLeagueConfig,
     RescuePublishing,
@@ -119,10 +126,15 @@ def source():
     LeagueInspectionFactory(league=sir, category="infrared", robots_per_team=2, mode="every_game")
     RescueRoundFactory(tournament=t, name="R1")
     RescueFieldFactory(tournament=t, name="Arena 1")
+    template = InterviewTemplateFactory(tournament=t, name="Our interview")
+    interview = InterviewFactory(
+        league=sir, template=template, name="Team talk", interviewers_per_team=3
+    )
     # People and results, which must never be copied.
     team = TeamFactory(league=sir)
     RefereeFactory(tournament=t)
     PersonFactory(tournament=t)
+    score_by_title(interview, team, interviewer_user(t), {"Design": 5}, comments={"all": "x"})
     give_permission(UserFactory(), t, "soccer.inspector")
     TournamentMembership.objects.create(user=UserFactory(), tournament=t, role="host")
     MatchFactory(stage=finals, home_team=team)
@@ -204,6 +216,10 @@ def test_the_setup_is_copied_and_remapped(source):
     assert list(RescueRound.objects.filter(tournament=target).values_list("name", flat=True)) == [
         "R1"
     ]
+    interview = Interview.objects.get(league=sir)
+    assert (interview.name, interview.interviewers_per_team) == ("Team talk", 3)
+    assert (interview.template.name, interview.template.tournament) == ("Our interview", target)
+    assert interview.review_blocks.count() == 2
     rescue = Field.objects.filter(tournament=target, group="rescue")
     assert list(rescue.values_list("name", flat=True)) == ["Arena 1"]
     assert report.counts["leagues"] == 2 and report.counts["fields"] == 1
@@ -250,6 +266,8 @@ def test_nothing_personal_or_recorded_is_copied(source):
     assert not target.roles.filter(assignments__isnull=False).exists()
     assert not target.memberships.exists()
     assert not target.leagues.filter(stages__matches__isnull=False).exists()
+    assert not InterviewAssignment.objects.filter(interview__league__tournament=target).exists()
+    assert not InterviewScore.objects.filter(interview__league__tournament=target).exists()
     # The source is untouched.
     assert source.leagues.count() == 2 and source.referees.count() == 1
 

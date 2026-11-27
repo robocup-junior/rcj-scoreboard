@@ -179,6 +179,28 @@ def test_the_weights_are_saved_from_the_page(client, world):
     assert {p.key: p.weight for p in parts_of(league)} == weights
 
 
+def test_the_interviews_part_counts_then_stays_not_counting_with_its_weight(client, world):
+    from interviews.tests.factories import InterviewFactory, interviewer_user, score_by_title
+
+    tournament, league, main, challenge, a, _b = world
+    interview = InterviewFactory(league=league)
+    person = interviewer_user(tournament, "rescue")
+    score_by_title(interview, a, person, {"Design": 6, "Code": 5, "Teamwork": 0})  # 50 of 100
+    client.force_login(_staff(tournament, "rescue.committee"))
+    post = _weights_post(league, main, challenge, main="70", challenge="0", documents="20")
+    post["weight_interviews"] = "10"
+    client.post(_url(tournament), post, headers={"Accept": "application/json"})
+
+    page = client.get(_url(tournament)).content.decode()
+    assert ">50.00<" in page and "no interview score" in page  # B has none
+    interview.counts_toward_ranking = False
+    interview.save()
+
+    page = client.get(_url(tournament)).content.decode()
+    assert "Weights: 100%" in page and ">not counting</span>" in page
+    assert ">50.00<" not in page and "no interview score" not in page
+
+
 def test_the_runs_tab_sets_how_runs_count(client, world):
     tournament, league, main, _challenge, _a, _b = world
     client.force_login(_staff(tournament, "rescue.committee"))
@@ -199,7 +221,13 @@ def test_the_runs_tab_sets_how_runs_count(client, world):
 
 
 @pytest.mark.parametrize(
-    "name", ["rescue:ranking_overall", "rescue:ranking_runs", "rescue:ranking_documents"]
+    "name",
+    [
+        "rescue:ranking_overall",
+        "rescue:ranking_runs",
+        "rescue:ranking_documents",
+        "rescue:ranking_interviews",
+    ],
 )
 def test_the_committee_and_the_host_open_every_tab(client, world, name):
     tournament = world[0]
@@ -210,9 +238,17 @@ def test_the_committee_and_the_host_open_every_tab(client, world, name):
 
 
 @pytest.mark.parametrize(
-    "name", ["rescue:ranking_overall", "rescue:ranking_runs", "rescue:ranking_documents"]
+    "name",
+    [
+        "rescue:ranking_overall",
+        "rescue:ranking_runs",
+        "rescue:ranking_documents",
+        "rescue:ranking_interviews",
+    ],
 )
-@pytest.mark.parametrize("role", ["rescue.reviewer", "rescue.judge", "rescue.inspector"])
+@pytest.mark.parametrize(
+    "role", ["rescue.reviewer", "rescue.judge", "rescue.inspector", "rescue.interviewer"]
+)
 def test_reviewers_judges_and_inspectors_get_403(client, world, name, role):
     tournament, league, main, challenge, _a, _b = world
     client.force_login(_staff(tournament, role))

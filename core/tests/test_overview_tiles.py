@@ -80,6 +80,7 @@ SPORT_SQUARES = {
     "Modules",
     "Ranking",
     "Inspection",
+    "Interviews",
     "Documents",
     "Cabinet",
     "People",

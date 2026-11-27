@@ -200,11 +200,13 @@ The People and Messages groups fold like the sport groups below
 
 ### Sports: sidebar tree and overview page
 `core/sports.py` holds one entry per sport: its overview URL and the tools
-every league of the sport shares (Rescue: Rounds, Fields, Documents, Cabinet,
-People; OnStage: Teams, Schedule, Fields & rooms, People, Documents, Cabinet;
-Soccer: Enter results, Referees, Inspection modules, People), each gated on
-one `Cap`. The sidebar, the overview page and the league page's squares read
-it, so a new sport-wide page is one `Tool(...)` line, not template edits:
+every league of the sport shares (Rescue: Rounds, Fields, Inspection, Interviews,
+Ranking, Documents, Cabinet, People; OnStage: Teams, Schedule, Fields & rooms,
+People, Documents, Cabinet; Soccer: Enter results, Schedule, Referees, Modules,
+Ranking, Inspection, Interviews, Documents, Cabinet, People), each gated on one
+`Cap`. Inspection, Interviews, Documents and Cabinet are one page for every sport,
+opened with `?sport=`. The sidebar, the overview page and the league page's squares
+read it, so a new sport-wide page is one `Tool(...)` line, not template edits:
 
 - **Sidebar** (`_sidebar.html`): one `.side-group` per sport the tournament
   has, its tools as a `.side-tools` row, then one `.side-league` per league
@@ -296,9 +298,9 @@ ctx["tabs"] = tab_items(request, DOCUMENTS_TABS, active_key, keep=("sport",), sl
 - A form that must submit controls from inside the card header or from table cells: put an empty `<form id="x">` in the body and point the controls at it with `form="x"` (Status does this), so the cards stay direct children of `.page`.
 - Do not nest a `{% card %}` in another.
 
-### Template library tab (documents Templates, inspection Checklists)
+### Template library tab (documents Templates, inspection Checklists, interview Templates)
 
-A tab that lists a tournament's own copies of a site library, with the library under them. Implementations: Documents → Templates (`documents/type_views.py`, `templates/documents/types.html`, `_type_list.html`, `_type_filter_controls.html`) and Inspection → Checklists (`inspection/checklist_views.py`, `templates/inspection/checklists.html`, `_checklist_list.html`, `_checklist_filter_controls.html`). Top to bottom:
+A tab that lists a tournament's own copies of a site library, with the library under them. Implementations: Documents → Templates (`documents/type_views.py`, `templates/documents/types.html`, `_type_list.html`, `_type_filter_controls.html`), Inspection → Checklists (`inspection/checklist_views.py`, `templates/inspection/checklists.html`, `_checklist_list.html`, `_checklist_filter_controls.html`) and Interviews → Templates (`interviews/editor_views.py`, `templates/interviews/templates.html`; its filter bar has only the League pick list). Top to bottom:
 
 1. **New card** (`{% card title="New template" %}`): one inline form, Name + For (the sport) + a button. No "Create" menu in the page header.
 2. **Saved filter bar**: the League pick list (`_league_filter.html`) and a Name search (`q`); `?sport=` rides along as a `carry` parameter.

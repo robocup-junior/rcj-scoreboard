@@ -1,10 +1,9 @@
-"""The Rescue Ranking page: Overall, Runs and Documents, per league.
+"""The Rescue Ranking page: Overall, Runs, Documents and Interviews, per league.
 
 Committee and host only (``league.configure``). Overall weighs the run stages, the Technical
-Challenge and the documents (``rescue.ranking_overall``) and publishes the result; Runs sets, per
-run stage, how many of a team's runs count and how (sum, or mean normalized per group) and which
-rounds are public, and per league how the public sees them (``rescue.publishing``); Documents is
-the shared tab (``documents.ranking_page``).
+Challenge, documents and interviews (``rescue.ranking_overall``) and publishes the result;
+Runs sets how many runs count, how to aggregate them, and which rounds are public
+(``rescue.publishing``). Documents and Interviews are shared tabs.
 """
 
 from django.http import Http404
@@ -13,6 +12,7 @@ from django.views.generic import TemplateView
 from core.models import League
 from core.roles import Sport
 from documents.ranking_page import DocumentsTabMixin, RankingPageMixin
+from interviews.ranking_page import InterviewsTabMixin
 from rescue.forms import RescuePublishingForm, RescueRankingConfigForm
 from rescue.models import RUN_STAGE_TYPES, RescuePublishedRound, RescueRankingConfig
 from rescue.publishing import (
@@ -29,6 +29,7 @@ TABS = (
     ("overall", "Overall", "rescue:ranking_overall"),
     ("runs", "Runs", "rescue:ranking_runs"),
     ("documents", "Documents", "rescue:ranking_documents"),
+    ("interviews", "Interviews", "rescue:ranking_interviews"),
 )
 
 
@@ -158,4 +159,8 @@ class RunsView(_RescueRanking):
 
 
 class DocumentsView(DocumentsTabMixin, _RescueRanking):
+    pass
+
+
+class InterviewsView(InterviewsTabMixin, _RescueRanking):
     pass

@@ -165,16 +165,31 @@ def validate_review_blocks_payload(blocks):
 
 @transaction.atomic
 def sync_review_blocks(config, payload):
-    """Diff-sync a posted, already-validated block/question tree onto
-    :class:`ReviewBlock`/:class:`ReviewQuestion` rows of ``config`` (a document of one league),
-    keyed by client-minted ``client_key``: create missing,
-    update existing, delete anything no longer present. Cascades
-    (``ReviewAssignment`` rows for a removed block) via the FK's
-    ``on_delete=CASCADE``.
+    """Diff-sync a posted, already-validated block/question tree onto the
+    :class:`ReviewBlock`/:class:`ReviewQuestion` rows of ``config`` (a document of one league)
+    with :func:`sync_rubric`. Cascades (``ReviewAssignment`` rows for a removed block) via the
+    FK's ``on_delete=CASCADE``, then re-derives who covers which team.
 
     Caller MUST validate with :func:`validate_review_blocks_payload`
     first -- this function assumes well-shaped input."""
-    existing_blocks = {b.client_key: b for b in config.review_blocks.all()}
+    sync_rubric(
+        config,
+        payload,
+        block_model=ReviewBlock,
+        question_model=ReviewQuestion,
+        owner_field="document",
+    )
+    # The deleted sections took their assignments with them: who covers which team changed.
+    sync_coverage(config)
+
+
+@transaction.atomic
+def sync_rubric(owner, payload, *, block_model, question_model, owner_field):
+    """Diff-sync a validated rubric tree onto ``owner.review_blocks``, keyed by client-minted
+    ``client_key``: create missing, update existing, delete anything no longer present.
+    ``block_model`` points at ``owner`` through ``owner_field``; ``question_model`` at its block
+    through ``review_block``."""
+    existing_blocks = {b.client_key: b for b in owner.review_blocks.all()}
     seen_block_keys = set()
 
     for order, block in enumerate(payload):
@@ -184,8 +199,8 @@ def sync_review_blocks(config, payload):
         weight = Decimal(str(block["weight"] if block.get("weight") is not None else 1))
         row = existing_blocks.get(key)
         if row is None:
-            row = ReviewBlock.objects.create(
-                document=config,
+            row = block_model.objects.create(
+                **{owner_field: owner},
                 client_key=key,
                 title=title,
                 weight=weight,
@@ -213,16 +228,14 @@ def sync_review_blocks(config, payload):
                 fields["levels"] = question["levels"] or None
             qrow = existing_questions.get(qkey)
             if qrow is None:
-                ReviewQuestion.objects.create(review_block=row, client_key=qkey, **fields)
+                question_model.objects.create(review_block=row, client_key=qkey, **fields)
             else:
                 for field_name, value in fields.items():
                     setattr(qrow, field_name, value)
                 qrow.save(update_fields=list(fields))
         row.questions.exclude(client_key__in=seen_question_keys).delete()
 
-    config.review_blocks.exclude(client_key__in=seen_block_keys).delete()
-    # The deleted sections took their assignments with them: who covers which team changed.
-    sync_coverage(config)
+    owner.review_blocks.exclude(client_key__in=seen_block_keys).delete()
 
 
 class PostedRubric:
