@@ -41,6 +41,7 @@ def published_runs(rows):
     it. The team calendar, the team's Coming up and the public pages all read this."""
     return rows.exclude(stage__status=Stage.Status.DRAFT)
 
+
 @dataclass(frozen=True)
 class TeamAppointment:
     when: datetime | None
