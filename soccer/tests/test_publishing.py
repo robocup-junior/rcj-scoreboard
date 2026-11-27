@@ -257,8 +257,8 @@ def test_teams_do_not_see_internal_matches_anywhere(world):
     # The team portal (public=False) and the public page alike.
     assert seen(False) == {f"match-{published.pk}"}
     assert seen(True) == {f"match-{published.pk}"}
-    schedule = reverse("portal:schedule", kwargs={"slug": world.t.slug, "team_pk": world.mine.pk})
-    portal = _contact_client(world.mine).get(schedule).content.decode()
+    home = reverse("portal:home", kwargs={"slug": world.t.slug, "team_pk": world.mine.pk})
+    portal = _contact_client(world.mine).get(home).content.decode()
     assert "Soccer vs Rival" in portal and "Hidden Rival" not in portal
     keys = {i.key for i in soccer_team_items(world.t)}
     assert keys == {

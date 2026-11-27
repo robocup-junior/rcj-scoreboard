@@ -12,32 +12,13 @@ from core.visibility import Visibility
 from rescue.models import RescueRun
 from soccer.models import Match
 from soccer.publish.snapshot import published_view
-from soccer.results.scoring import match_counted_goals
 
 
-@dataclass(frozen=True)
-class TeamAppointment:
-    when: datetime | None
-    title: str
-    venue: str
-    stage: str
-    round: str
-    status: str
-    finished: bool
-    result: str = ""
-    # For the calendar export (#411): when it ends and a stable id; the pages ignore both.
-    ends: datetime | None = None
-    key: str = ""
-    # "match", "run" or "event": the template shows a badge for the last.
-    kind: str = "match"
-
-
-def team_schedule(team, *, include_results=False, public=False):
-    rows = []
-    # Teams, the public page and the calendar feed see published matches only (2026-11-03);
-    # internal ones are for staff. No stage status is read for Soccer any more.
-    # They read the published snapshot, not the working values (2026-11-04): staff may be
-    # rearranging. The JSON lookups pre-select the matches whose snapshot names the team.
+def team_matches(team, *related) -> list:
+    """The team's published matches as published: teams, the public page, the calendar feed and
+    the team calendar see published matches only (2026-11-03); internal ones are for staff.
+    They read the published snapshot, not the working values (2026-11-04): staff may be
+    rearranging. The JSON lookups pre-select the matches whose snapshot names the team."""
     candidates = (
         Match.objects.published()
         .filter(
@@ -48,34 +29,47 @@ def team_schedule(team, *, include_results=False, public=False):
             stage__league=team.league,
             is_bye=False,
         )
-        .select_related("stage__league", "field", "home_team", "away_team")
+        .select_related(*related)
     )
+    return [m for m in published_view(candidates) if team.pk in (m.home_team_id, m.away_team_id)]
+
+
+def published_runs(rows):
+    """The runs teams and the public may see: Rescue keeps ``Stage.status`` for now (V6, decided
+    2026-11-03), so its runs are still gated by the stage's draft status. Soccer no longer reads
+    it. The team calendar, the team's Coming up and the public pages all read this."""
+    return rows.exclude(stage__status=Stage.Status.DRAFT)
+
+
+@dataclass(frozen=True)
+class TeamAppointment:
+    when: datetime | None
+    title: str
+    venue: str
+    stage: str
+    round: str
+    finished: bool
+    # Only a calendar item says something here ("Cancelled").
+    status: str = ""
+    # For the calendar export (#411): when it ends and a stable id; the pages ignore both.
+    ends: datetime | None = None
+    key: str = ""
+    # "match", "run" or "event": the template shows a badge for the last.
+    kind: str = "match"
+
+
+def team_schedule(team, *, public=False):
+    rows = []
+    # No stage status is read for Soccer any more.
     matches = [
         m
-        for m in published_view(candidates)
-        if team.pk in (m.home_team_id, m.away_team_id)
-        and not (public and m.status == Match.Status.CANCELLED)
+        for m in team_matches(team, "stage__league", "field", "home_team", "away_team")
+        if not (public and m.status == Match.Status.CANCELLED)
     ]
     for match in matches:
         # An empty slot reads "Winner SF1", or "Opponent to be decided" when the match hides
         # its placeholders; a known opponent always shows.
         opponent_side = "away" if match.home_team_id == team.pk else "home"
-        result = ""
-        if (
-            include_results
-            and match.status in Match.REPORTED_STATUSES
-            and match.home_goals is not None
-        ):
-            own_goals, opponent_goals = (
-                (match.home_goals, match.away_goals)
-                if match.home_team_id == team.pk
-                else (match.away_goals, match.home_goals)
-            )
-            result = f"{own_goals} : {opponent_goals}"
-            counted = match_counted_goals(match, match.stage.league.goal_diff_cap)
-            if counted is not None and counted != (match.home_goals, match.away_goals):
-                own_c, opp_c = counted if match.home_team_id == team.pk else counted[::-1]
-                result += f" (counts as {own_c} : {opp_c})"
         rows.append(
             TeamAppointment(
                 when=match.scheduled_start,
@@ -83,28 +77,23 @@ def team_schedule(team, *, include_results=False, public=False):
                 venue=match.field.name if match.field else "Field to be confirmed",
                 stage=match.stage.name,
                 round=f"Match {match.sequence}",
-                status=match.status_label if include_results else "",
                 finished=(
                     match.scheduled_start is not None and match.scheduled_start < timezone.now()
                 )
                 if public
                 else match.status in Match.TERMINAL_STATUSES,
-                result=result,
                 ends=_match_end(match),
                 key=f"match-{match.pk}",
             )
         )
     rows.extend(_event_rows(team, public=public))
-    rows.extend(_planned_rounds(team, public=public, include_results=include_results))
-    runs = RescueRun.objects.filter(team=team, stage__league=team.league).select_related(
-        "field", "round", "map", "stage"
-    )
+    rows.extend(_planned_rounds(team, public=public))
+    # Teams and the public alike never see the runs of a draft stage (one rule, one place).
+    runs = published_runs(
+        RescueRun.objects.filter(team=team, stage__league=team.league)
+    ).select_related("field", "round", "map", "stage")
     if public:
-        # Rescue keeps ``Stage.status`` for now (V6, decided 2026-11-03): its runs are still
-        # gated by the stage's draft status. Soccer no longer reads it.
-        runs = runs.exclude(stage__status=Stage.Status.DRAFT).exclude(
-            status=RescueRun.Status.CANCELLED
-        )
+        runs = runs.exclude(status=RescueRun.Status.CANCELLED)
     for run in runs:
         finished = run.status in (
             RescueRun.Status.SCORED,
@@ -113,7 +102,6 @@ def team_schedule(team, *, include_results=False, public=False):
         )
         if public:
             finished = run.start_time is not None and run.start_time < timezone.now()
-        result = str(run.score) if include_results and run.status == RescueRun.Status.SIGNED else ""
         rows.append(
             TeamAppointment(
                 when=run.start_time,
@@ -121,9 +109,7 @@ def team_schedule(team, *, include_results=False, public=False):
                 venue=run.field.name,
                 stage=run.stage.name,
                 round=run.round.name if run.round else "",
-                status=run.get_status_display() if include_results else "",
                 finished=finished,
-                result=result,
                 ends=_run_end(run),
                 key=f"run-{run.pk}",
             )
@@ -180,7 +166,7 @@ def _event_rows(team, *, public):
     return rows
 
 
-def _planned_rounds(team, *, public, include_results):
+def _planned_rounds(team, *, public):
     """Swiss rounds planned ahead that the team will play in: a window, not an opponent.
 
     "Round 3 · between 10:00 and 11:30, opponent and field to be decided". Without times
@@ -217,7 +203,6 @@ def _planned_rounds(team, *, public, include_results):
                     venue="To be decided",
                     stage=round_.stage.name,
                     round=f"{label} (not yet scheduled)",
-                    status="Pairing pending" if include_results else "",
                     finished=False,
                 )
             )
@@ -234,7 +219,6 @@ def _planned_rounds(team, *, public, include_results):
                 round=(
                     f"{label} · between {first.astimezone(tz):%H:%M} and {last.astimezone(tz):%H:%M}"
                 ),
-                status="Pairing pending" if include_results else "",
                 finished=public and last < timezone.now(),
                 ends=last,
                 key=f"round-{round_.pk}",
