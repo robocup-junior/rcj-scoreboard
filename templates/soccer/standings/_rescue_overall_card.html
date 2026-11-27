@@ -1,0 +1,21 @@
+{% load ui %}{# A rescue league's published Overall ranking on its full standings page (rescue.ranking_overall rows as rows). #}
+{% card title="Overall ranking" flush=True %}
+  <div class="table-wrap">
+    <table class="table table-sm">
+      <thead><tr>
+        <th scope="col" class="text-end">Rank</th><th scope="col">Team</th><th scope="col" class="text-end">Total</th>
+      </tr></thead>
+      <tbody>
+        {% for row in rows %}
+          <tr>
+            <td class="text-end">{{ row.rank|default_if_none:"&mdash;" }}</td>
+            <th scope="row">{{ row.team.name }}</th>
+            <td class="text-end">{{ row.total|floatformat:2 }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="3" class="muted">This league has no teams.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endcard %}

@@ -1,5 +1,0 @@
-{% load tz %}
-{% for card in surveys %}
-  {% if card.state == 'not_open' %}<div class="team-task is-unavailable"><div><h3>{{ card.survey.name }}</h3><p>Opens {% timezone tournament.timezone %}{{ card.survey.opens_at|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }}).</p></div><span class="team-task-state">Not open yet</span></div>
-  {% else %}<a class="team-task" href="{{ card.url }}"><div><h3>{{ card.survey.name }}</h3><p>Deadline {% timezone tournament.timezone %}{{ card.survey.deadline|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }}).</p>{% if card.state == 'answered' %}<span class="team-task-state is-complete">Answered</span>{% elif card.state == 'closed' %}<span class="team-task-state">Closed</span>{% else %}<span class="team-task-state is-open">Open · To do</span>{% endif %}</div><span class="team-task-action">{% if card.state == 'answered' or card.state == 'closed' %}View answers{% else %}Answer survey{% endif %} <span aria-hidden="true">›</span></span></a>{% endif %}
-{% endfor %}

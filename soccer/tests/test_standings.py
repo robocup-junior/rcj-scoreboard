@@ -1,4 +1,4 @@
-"""soccer.standings.compute: points -> GD -> recursive H2H -> deterministic fallback.
+"""soccer.results.standings.compute: points -> GD -> recursive H2H -> deterministic fallback.
 
 Default scoring is win 3 / loss 0 and a bye is 10:0.
 """
@@ -8,7 +8,7 @@ import pytest
 from core.models import StageEntry
 from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory
 from soccer.models import Match
-from soccer.standings import Row, compute
+from soccer.results.standings import Row, compute
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, feed_cut, report_match
 from tests.audit_guard import unlogged_writes
 

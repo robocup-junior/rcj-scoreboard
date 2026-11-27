@@ -11,15 +11,16 @@ from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
+from core.fields.locations import room
 from core.ical import blocks as ical_blocks
 from core.ical import team as ical_team
 from core.ical import team_events as ical_team_events
 from core.ical.export import ExportRequest
 from core.models import TeamEvent
 from core.notifications.items import soccer_team_items
-from core.team_events import public_events
-from core.team_events_notify import team_event_items
-from core.team_schedule import team_schedule
+from core.team_events.display import public_events
+from core.team_events.notify import team_event_items
+from core.teams.schedule import team_schedule
 from core.tests.factories import (
     LeagueFactory,
     StageEntryFactory,
@@ -28,9 +29,9 @@ from core.tests.factories import (
     UserFactory,
     make_event_block,
 )
-from soccer import ical as soccer_ical
-from soccer import publishing
+from soccer.calendar import ical as soccer_ical
 from soccer.models import ScheduleTemplate
+from soccer.publish import matches as publishing
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory, report_match
 from soccer.views.display import upcoming_matches
 from tests.helpers import make_caller
@@ -102,7 +103,7 @@ def world(public_tournament):
     stage = StageFactory(league=league, name="Finals")
     mine = TeamFactory(league=league, name="Mine")
     rival = TeamFactory(league=league, name="Rival")
-    referee = RefereeFactory(tournament=public_tournament, user=UserFactory())
+    referee = RefereeFactory(tournament=public_tournament, person__user=UserFactory())
     return {
         "t": public_tournament,
         "league": league,
@@ -138,11 +139,11 @@ def _event(w, *, visibility):
         name="Jury slot",
         starts_at=START,
         ends_at=START + dt.timedelta(minutes=15),
-        place="Room B",
         # Published and ticked Public (lane C2's publish state); internal is a draft.
         published_at=timezone.now() if visibility == "published" else None,
         public=visibility == "published",
     )
+    row.fields.add(room(w["t"], "Room B"))
     row.teams.add(w["mine"])
     row.staff_referees.add(w["referee"])
     return row
@@ -272,11 +273,9 @@ def _public_texts(w, kind, obj):
     if kind == "event":
         return [e.name for e in public_events(w["t"])]
     if kind == "standings":
+        # The public reads standings on the league's full standings page (no stage page).
         page = client.get(
-            reverse(
-                "soccer:stage_standings",
-                kwargs={"slug": slug, "abbrev": abbrev, "pk": w["stage"].pk},
-            )
+            reverse("soccer:league_standings", kwargs={"slug": slug, "abbrev": abbrev})
         )
         return ["Mine"] if page.status_code == 200 and "Mine" in page.content.decode() else []
     return None  # event blocks: no public page lists them

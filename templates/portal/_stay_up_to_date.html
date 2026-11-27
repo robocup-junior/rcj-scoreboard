@@ -1,0 +1,12 @@
+{% load ui %}
+{# Own schedule emails (none while staff view as the team) and the team's calendar link; an #}
+{# archived tournament without a link has nothing to offer here. #}
+{% if notify or calendar or not tournament.is_archived %}
+{% card title="Stay up to date" id="portal-stay-up-to-date" %}
+  {% if notify %}
+    <h3 class="h6 mb-1">Email reminders</h3>
+    {% include "notifications/_toggle.html" %}
+  {% endif %}
+  {% include "ical/_personal_link.html" with cal=calendar action_url=calendar_action_url archived=tournament.is_archived host_only=True is_host=calendar_is_host heading="Add your schedule to your calendar" who="your team's" %}
+{% endcard %}
+{% endif %}

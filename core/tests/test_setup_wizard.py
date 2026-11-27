@@ -5,9 +5,9 @@ range inputs, the dashboard banner and the sidebar badge."""
 import pytest
 from django.urls import reverse
 
-from core import setup_templates, wizard
 from core.models import League
-from core.setup_apply import apply_template
+from core.setup import setup_templates, wizard
+from core.setup.apply_template import apply_template
 from core.tests.factories import LeagueFactory
 from tests.helpers import assert_access
 
@@ -47,18 +47,20 @@ def _two_leagues(tournament):
 
 
 def test_access(client_for, tournament):
-    assert_access(client_for, _url("setup", tournament), anon=404, viewer=403, scorer=403, host=302)
+    assert_access(
+        client_for, _url("setup", tournament), anon="login", viewer=404, scorer=403, host=302
+    )
     for name in ("setup_leagues", "setup_days", "setup_venue", "setup_plans", "setup_people"):
         assert_access(
-            client_for, _url(name, tournament), anon=404, viewer=403, scorer=403, host=302
+            client_for, _url(name, tournament), anon="login", viewer=404, scorer=403, host=302
         )
     assert_access(
         client_for,
         _url("setup_move", tournament),
         method="post",
         data={"action": "open"},
-        anon=404,
-        viewer=403,
+        anon="login",
+        viewer=404,
         scorer=403,
     )
 
@@ -68,9 +70,9 @@ def test_the_old_addresses_redirect_into_the_wizard_steps(host_client, started):
     expected = {
         "setup_leagues": _url("league_select", started),
         "setup_days": _url("calendar", started),
-        "setup_venue": _url("field_list_all", started),
+        "setup_venue": _url("locations", started),
         "setup_plans": _url("stage_series", started),
-        "setup_people": _url("staff_roles", started),
+        "setup_people": _url("join_links", started),
         "setup_review": _url("dashboard", started) + "#todo",
     }
     for name, target in expected.items():
@@ -210,7 +212,7 @@ def test_continue_walks_the_settings_page_of_each_league_in_turn(host_client, st
     assert response["Location"] == _url("league_edit", started, abbrev="SV")
     assert "lset" not in _fresh(started).setup_wizard["steps"]
     response = _move(host_client, started, "continue", step="lset", league="SV")
-    assert response["Location"] == _url("field_list_all", started)
+    assert response["Location"] == _url("locations", started)
     assert _fresh(started).setup_wizard["steps"]["lset"] == "done"
 
 

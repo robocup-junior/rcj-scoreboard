@@ -13,7 +13,9 @@
 {% block content %}{# Every page of a tournament shows times in the tournament's own zone, never UTC (CON-17/18). #}{% tournament_timezone %}
   {# The first day: date and time boxes open their picker there (datetime_open_month.js). #}
   <span hidden data-tournament-start="{{ tournament.start_date|date:'Y-m-d' }}"></span>
-  <div class="main-head">
+  {# data-swap-root: the part tab_swap.js replaces on a tab click or a filter change. #}
+  <div data-swap-root>
+  {% block tournament_head %}<div class="main-head">
     <div>
       <div class="eyebrow">
         tournament · {{ tournament.slug }}
@@ -24,7 +26,7 @@
     <div class="main-head-actions">
       {% block tournament_actions %}{% endblock %}
     </div>
-  </div>
+  </div>{% endblock %}
 
   <div class="page">
     {% if tournament.is_archived %}
@@ -39,5 +41,6 @@
     {% endif %}
     {% wizard_bar %}
     {% block tournament_content %}{% endblock %}
+  </div>
   </div>
 {% end_tournament_timezone %}{% endblock %}

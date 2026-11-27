@@ -3,7 +3,7 @@
 import datetime
 import zoneinfo
 
-from .plan import SUMMARY_ROWS
+from soccer.catigoal.plan import SUMMARY_ROWS
 
 # Feed rows that cannot be imported whatever the host decides. Every other
 # kind is "needs resolution", so a new warning kind is surfaced, not hidden.

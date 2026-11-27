@@ -5,8 +5,8 @@ import json
 import pytest
 from django.urls import reverse
 
-from core import wizard
 from core.models import NotificationSettings, ReminderRule
+from core.setup import wizard
 from core.tests.test_notification_settings_view import VALID
 from core.tests.test_wizard_navigation_save import Forms, run_js
 

@@ -1,14 +1,13 @@
 """Tournament / league / stage scoping and access gates for views.
 
-Checks run visibility -> login -> role, so a private tournament 404s exactly like a
-missing one. Keep these mixins leftmost: a ``LoginRequiredMixin`` to their left would
-redirect first and leak slug existence.
+Checks run visibility -> login -> role. A tournament the caller can't see 404s exactly like a
+missing one; a signed-out caller gets the sign-in page for both (``core.sign_in``), so neither
+answer tells whether a private tournament exists.
 """
 
 from functools import cached_property
 
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.contrib.auth.views import redirect_to_login
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, render
@@ -17,13 +16,22 @@ from django.utils.functional import SimpleLazyObject
 
 from core.archive import TournamentArchived
 from core.models import League, RegionAdmin, Stage, Tournament
+from core.people.models import Person
 from core.roles import ROLES, Cap
 from core.scopes import (
     StaffSnapshot,
+    has_link_beyond_roles,
     is_linked_referee,
+    is_linked_to,
     staff_snapshot,
     tournaments_visible_to,
 )
+from core.sign_in import SignInRequired, wants_json
+
+
+def not_shown(request) -> Http404:
+    """For a page the caller may not know of: a 404, or for a signed-out caller the sign-in page."""
+    return Http404() if request.user.is_authenticated else SignInRequired()
 
 
 def role_denied_message(role: str, tournament: Tournament) -> str:
@@ -56,8 +64,9 @@ class TournamentScopedMixin:
         return get_object_or_404(Tournament, slug=self.kwargs.get("slug"))
 
     def ensure_visible(self, request) -> None:
-        if not tournaments_visible_to(request.user).filter(pk=self.tournament.pk).exists():
-            raise Http404
+        # By slug, not ``self.tournament``: a missing slug must answer like a private one.
+        if not tournaments_visible_to(request.user).filter(slug=self.kwargs.get("slug")).exists():
+            raise not_shown(request)
 
     @cached_property
     def staff(self) -> StaffSnapshot:
@@ -66,7 +75,8 @@ class TournamentScopedMixin:
 
     @cached_property
     def has_staff_role(self) -> bool:
-        """Any staff seat here: a role, a linked referee, or a volunteer a host linked."""
+        """Any staff seat here: a role, a linked referee, or an approved volunteer with this
+        account."""
         user = self.request.user
         if self.staff.has_role:
             return True
@@ -74,8 +84,14 @@ class TournamentScopedMixin:
             return False
         return (
             is_linked_referee(user, self.tournament.slug)
-            or self.tournament.volunteers.filter(user=user).exists()
+            or self.tournament.people.filter(user=user, status=Person.Status.APPROVED).exists()
         )
+
+    @cached_property
+    def public_caller(self) -> bool:
+        """No role or link here (``core.scopes.is_linked_to``): the caller is the public, who
+        opens only ``PUBLIC_PAGES``."""
+        return not is_linked_to(self.request.user, self.tournament.slug)
 
     def url_kwargs(self) -> dict:
         return {"slug": self.tournament.slug}
@@ -151,10 +167,7 @@ _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 def archived_response(request, tournament, back_url=None):
     """423 Locked for a write to an archived tournament: JSON for fetch callers, else a page."""
-    wants_json = request.content_type == "application/json" or "application/json" in (
-        request.headers.get("Accept", "")
-    )
-    if wants_json:
+    if wants_json(request):
         return JsonResponse({"ok": False, "reason": "archived"}, status=423)
     ctx = {
         "tournament": tournament,
@@ -198,8 +211,30 @@ def refusing_late_archive(request, dispatch, *args, **kwargs):
         return archived_response(request, exc.tournament)
 
 
+# The tournament pages the public opens (visitors, and accounts with no role or link there):
+# URL names of ``PublicOrMemberMixin`` views. Every other such page is for linked people only.
+PUBLIC_PAGES = frozenset(
+    {
+        "tournament:dashboard",
+        "tournament:league_detail",
+        "tournament:public_calendar",  # the read-only calendar's items (core.calendar.public)
+        "tournament:team_schedule",  # Find your team
+        "tournament:team_follow",  # the team schedule's Follow form
+        "soccer:landing",
+        "rescue:landing",
+        "onstage:landing",
+        "soccer:schedule",
+        "soccer:league_standings",
+        "soccer:next_matches",
+        "soccer:league_next_matches",
+    }
+)
+
+
 class PublicOrMemberMixin(TournamentScopedMixin):
-    """Anyone who can see the tournament.
+    """Anyone linked to the tournament (``core.scopes.is_linked_to``); the public too on the
+    pages of ``PUBLIC_PAGES``. Any other page answers the public with a 404 (signed out: the
+    sign-in page).
 
     A view that also handles an unsafe method gates it by overriding
     ``check_write_permission`` (raise ``PermissionDenied``/``Http404``). It runs before the
@@ -207,11 +242,25 @@ class PublicOrMemberMixin(TournamentScopedMixin):
     normal 403/404 and only an authorised writer gets the 423.
     """
 
+    @cached_property
+    def public_in_league(self) -> bool:
+        """On a league page: a person whose only rights are in another sport's staff roles
+        (a rescue committee member on a soccer league) is the public there, as on the league
+        page. Referees, volunteers and team contacts stay linked."""
+        if not isinstance(self, LeagueScopedMixin):
+            return False
+        return not self.staff.has_role_in_sport(self.league.league_type) and not (
+            has_link_beyond_roles(self.request.user, self.tournament.pk)
+        )
+
     def check_write_permission(self) -> None:
         """Hook: refuse an unsafe method for a caller who may only read. Default: allow."""
 
     def dispatch(self, request, *args, **kwargs):
         self.ensure_visible(request)
+        page = getattr(request.resolver_match, "view_name", None)
+        if page not in PUBLIC_PAGES and (self.public_caller or self.public_in_league):
+            raise not_shown(request)
         method = request.method.lower()
         if (
             request.method not in _SAFE_METHODS
@@ -228,7 +277,7 @@ class RoleRequiredMixin(TournamentScopedMixin):
     """Subclasses supply ``has_required_role``; ``required_role`` names it on the 403 page.
 
     Also the archive write lock (``archive_lock``): a tournament-scoped write passes
-    through here (or ``PublicOrMemberMixin`` / the rescue ``TeamPortalMixin``), so an
+    through here (or ``PublicOrMemberMixin`` / the ``documents.portal.TeamPortalMixin``), so an
     archived tournament refuses it after the role check (outsiders still get
     404/403). A write that finds the archive only on its locked tournament row
     answers the same 423 (``refusing_late_archive``). Only two kinds of view may set
@@ -250,7 +299,7 @@ class RoleRequiredMixin(TournamentScopedMixin):
     def dispatch(self, request, *args, **kwargs):
         self.ensure_visible(request)
         if not request.user.is_authenticated:
-            return redirect_to_login(request.get_full_path())
+            raise SignInRequired
         if not self.has_required_role(request.user, self.tournament):
             raise PermissionDenied(self.permission_denied_message())
         if locked := archive_lock(self, request, self.tournament):

@@ -5,22 +5,21 @@ import itertools
 import pytest
 from django.utils import timezone
 
-from core.mail_recipients import evaluate
+from core.mail.recipients import evaluate
 from core.models import TeamContact
 from core.tests.factories import (
     LeagueFactory,
-    StaffGrantFactory,
+    PersonFactory,
+    RoleAssignmentFactory,
+    RoleFactory,
     TeamFactory,
     TournamentFactory,
     UserFactory,
-    VolunteerAssignmentFactory,
-    VolunteerFactory,
-    VolunteerRoleFactory,
 )
-from rescue.materials import seed_item
-from rescue.tests.factories import RescueTeamDocumentFactory, RescueTeamProfileFactory
+from documents.tests.factories import DocumentFactory, SubmissionFactory
 from soccer.models import RefereeLeagueEligibility
 from soccer.tests.factories import RefereeFactory
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -31,8 +30,8 @@ def world():
     se = LeagueFactory(tournament=t, abbrev="SE", league_type="soccer")
     sl = LeagueFactory(tournament=t, abbrev="SL", league_type="soccer")
     rl = LeagueFactory(tournament=t, abbrev="RL", league_type="rescue")
-    poster, _ = seed_item(se, "poster")
-    seed_item(se, "video")
+    poster = DocumentFactory(league=se, name="Poster", requirement="required")
+    DocumentFactory(league=se, name="Short-form video")
     done = TeamFactory(league=se, name="Done")
     gap = TeamFactory(league=se, name="Gap")
     other = TeamFactory(league=sl, name="Lightweight")
@@ -40,11 +39,9 @@ def world():
     for team, kind in ((done, "mentor"), (gap, "mentor"), (gap, "member"), (other, "mentor")):
         TeamContact.objects.create(team=team, email=f"{kind}.{team.pk}@x.test", kind=kind)
     TeamContact.objects.create(team=rescue_team, email="r@x.test", kind="mentor")
-    RescueTeamDocumentFactory(
-        profile=RescueTeamProfileFactory(team=done), config=poster, submitted_at=timezone.now()
-    )
+    SubmissionFactory(team=done, document=poster, submitted_at=timezone.now())
     # "video" is optional: handed in by nobody, so both SE teams "still have" it
-    ref = RefereeFactory(tournament=t, login_email="ref@x.test")
+    ref = RefereeFactory(tournament=t, person__email="ref@x.test")
     RefereeLeagueEligibility.objects.create(referee=ref, league=se)
     host = UserFactory(email="chris@x.test")
     return dict(t=t, se=se, sl=sl, rl=rl, done=done, gap=gap, other=other, ref=ref, host=host)
@@ -124,20 +121,14 @@ def test_excluded_teams_are_left_out(world):
 
 def test_other_sections_resolve_and_deduplicate(world):
     t = world["t"]
-    se_vol = VolunteerFactory(tournament=t, email="v1@x.test")
-    VolunteerAssignmentFactory(
-        volunteer=se_vol, role=VolunteerRoleFactory(tournament=t, league=world["se"])
-    )
-    general = VolunteerFactory(tournament=t, email="gen@x.test")
-    VolunteerAssignmentFactory(
-        volunteer=general, role=VolunteerRoleFactory(tournament=t, league=None)
-    )
-    twin = VolunteerFactory(tournament=t, email="ref@x.test")  # same address as the referee
-    VolunteerAssignmentFactory(
-        volunteer=twin, role=VolunteerRoleFactory(tournament=t, league=world["se"])
-    )
+    se_vol = PersonFactory(tournament=t, email="v1@x.test")
+    RoleAssignmentFactory(person=se_vol, role=RoleFactory(tournament=t, league=world["se"]))
+    general = PersonFactory(tournament=t, email="gen@x.test")
+    RoleAssignmentFactory(person=general, role=RoleFactory(tournament=t, league=None))
+    twin = t.referees.get().person  # the referee's person, with a role too
+    RoleAssignmentFactory(person=twin, role=RoleFactory(tournament=t, league=world["se"]))
     committee = UserFactory(email="comm@x.test")
-    StaffGrantFactory(user=committee, tournament=t, role="soccer.committee")
+    give_permission(committee, t, "soccer.committee")
     audience = {
         "sections": [
             {"kind": "referees", "discipline": "soccer", "leagues": [world["se"].pk]},

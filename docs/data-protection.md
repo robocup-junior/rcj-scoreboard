@@ -9,7 +9,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   emails stay in the entries written before the deletion. Decided 2026-10-29: kept for now,
   to be revisited (see Open).
 - **Team contacts' Discord/WhatsApp data** ([#384](https://github.com/robocup-junior/rcj-scoreboard/issues/384)):
-  - **Who sees it:** organizers, committees, admins and scorekeepers. Never public, never in exports.
+  - **Who sees it:** organizers, committees (the Soccer committee runs the results desk) and
+    admins. A referee does not, not even for their own matches (2026-11-22). Never public, never
+    in exports.
   - **Consent:** two flags on the contact. `consent_at` (with `consent_by` and
     `consent_source`) records consent to store the Discord handle and phone at all; a database
     constraint refuses a handle or phone without it. `keep_after_archive` is a separate
@@ -31,9 +33,32 @@ open. Add an entry (with its date) whenever a decision is made or changed.
 - **Inspection photos** ([#380](https://github.com/robocup-junior/rcj-scoreboard/issues/380))
   are kept at their original resolution.
 - **Masked fields in the audit log.** The log records that a value was set, changed or
-  cleared, never what it was, for: referee notes, a volunteer's personal fields (gender, age,
-  country, notes, preferences) and `Volunteer.external_id`. Other audited fields are stored
-  as written.
+  cleared, never what it was, for: referee notes, a person's personal fields (gender, age,
+  country, notes, preferences, languages, application note) and `Person.external_id`. A
+  person's days available, T-shirt size and application status are stored as written. Other
+  audited fields are stored as written.
+- **Gender and age stay on Person.** Decided 2026-11-20 by the user: `Person.gender` and
+  `Person.age` are kept (both optional, host-only, masked in the audit log); the volunteer form
+  asks for them.
+- **One Person per human per tournament, and the volunteer application.** Decided 2026-11-21
+  (people phase 1): the former volunteer, volunteer request and staff grant records of one
+  human merge into one `Person` row per tournament (the referee hangs on it). The volunteer
+  form stores on that row what the volunteer sends: names, gender and age (both kept, see
+  2026-11-20), up to three ranked wishes, `days_available`, `tshirt_size`, `languages` and
+  `application_note`, plus `wishes_changed_at` (when an approved person last changed their
+  wishes). All of it is optional except the names and (without a join link) the first wish. The
+  Volunteer applications page is for organizers and committee members only (`staff.grant`): it
+  shows the applicant's e-mail, days, T-shirt size, languages and note (never gender or age).
+  Organizers see every application; a committee member sees only the applications for their
+  sports (the wished leagues' and roles' sports and the join link's disciplines) plus those with
+  no wishes and no join-link discipline (one wishing only for roles of no sport is the
+  organizers' alone), and the peer-deciding switch never widens that page or its badge. Other
+  volunteers or referees who may decide (where the organizers allow it) decide only on the
+  tournament dashboard, which shows the name, the referee offer, the wished leagues and a note
+  excerpt of up to 80 characters. In the audit log gender, age, languages and the note are masked;
+  days, T-shirt size and `wishes_changed_at` are stored as written. The fields are kept with the
+  tournament like the rest of the person. A person's notes are for organizers only: the people
+  form and the referee form show them to organizers alone.
 - **Mail open and click tracking continues on archived tournaments.** Decided 2026-10-29:
   opens and clicks of mails sent for a tournament are still recorded after it is archived
   (the links are tracking links anyway). May change later (see Open).
@@ -46,12 +71,19 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   block them, and a missing open proves nothing. No "delivered" signal exists without a
   provider callback; none is wired up. Open and click data of mails sent for an archived
   tournament keep being recorded, as for composed mail (see above).
+- **Review digest mail** (reviewing design, 2026-11-13). A document reviewer gets one message
+  at 23:59 tournament time when teams handed in newer versions of documents they review since
+  their previous digest and they have not looked at them since, listing team, document and
+  time. It goes to the account's address because of the
+  reviewer role, not an opt-in: it ignores the schedule notification switches and has no
+  unsubscribe link (the role is the grant; organizers remove it). It is tracked and says so,
+  like other notification mail, and shows in the organizer-only delivery log.
 - **Schedule-email consent** ([#184](https://github.com/robocup-junior/rcj-scoreboard/issues/184)).
   Decided 2026-10-29: an organizer may opt a team contact in on their behalf, minors included. The
   team form needs a second tick ("the contact, or their guardian for a minor, agreed"), and
   the record keeps the source, who recorded it, a note and the time. Each such address gets
   one welcome mail with a one-click opt-out when notifications are switched on. People can
-  also opt in or out themselves (My teams, My matches) and through the link in every mail.
+  also opt in or out themselves (team portal, My matches) and through the link in every mail.
   The opt-in is keyed by address and survives a contact re-import. Its secret manage token is
   never written to the audit log; opt-outs through the link are logged without an actor and
   marked `via: manage_link`. Withdrawing consent works on archived tournaments; switching it
@@ -82,7 +114,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - *Links are bearer secrets.* Anyone with a link sees those times. The token is random,
     unique, revocable and rotatable at once, never put in a mail, never written to the audit
     log or to the application logs. The time a link was last used is stored (at most once an
-    hour). Team links are created by the team's own contacts from My teams; organizers can list
+    hour). Team links are created by the team's own contacts from the team portal; organizers can list
     them to hand out, never referee links.
   - *Imported calendars* read only the title, start and end, place, category and recurrence of
     each entry. Descriptions, attendees, organisers, attachments and links are dropped on

@@ -11,7 +11,7 @@ import datetime
 import django.db.models.deletion
 from django.db import migrations, models
 
-from core import migration_audit
+from core.activity import migration_audit
 
 
 def mark_decided_days(apps, schema_editor):

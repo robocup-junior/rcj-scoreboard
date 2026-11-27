@@ -58,7 +58,7 @@ def test_catigoal_refresh_says_what_it_replaces(host_client, tournament):
     MatchFactory(stage=stage, external_ref={"catigoal": {"id": 2}})
     MatchFactory(stage=stage)
     html = _dashboard(host_client, tournament)
-    assert "Times, tables and teams of 2 imported matches that are still scheduled" in html
+    assert "Times, fields and teams of 2 imported matches that are still scheduled" in html
     assert "0 played or closed imported matches and 1 match added here are not touched" in html
 
 
@@ -80,8 +80,8 @@ def test_the_publish_table_marks_state_for_the_replace_warning(client, tournamen
     assert 'data-state="internal"' in html and "data-label=" in html
 
 
-@pytest.mark.parametrize("name", ["setup/inspection.html", "materials/hub.html"])
-def test_host_help_on_checklists_and_rubrics_says_defaults_are_pending_review(name):
+def test_host_help_on_checklists_says_defaults_are_pending_review():
+    name = "inspection/setup.html"
     from pathlib import Path
 
     from django.conf import settings

@@ -1,0 +1,21 @@
+{# The hand-in filters of Documents -> Status, inside templates/_saved_filter_bar.html. #}
+<div>{% include "_league_filter.html" with filter_id="sub-league" %}</div>
+<div>
+  <label for="f-item">Document</label>
+  <select class="form-select form-select-sm{% if item %} set{% endif %}" id="f-item" name="item">
+    <option value="">All documents</option>
+    {% for name in item_names %}<option value="{{ name }}"{% if name == item %} selected{% endif %}>{{ name }}</option>{% endfor %}
+  </select>
+</div>
+<div>
+  <label for="f-status">Status</label>
+  <select class="form-select form-select-sm{% if status %} set{% endif %}" id="f-status" name="status">
+    <option value="">All</option>
+    {% for chip in status_chips %}<option value="{{ chip.key }}"{% if chip.on %} selected{% endif %}>{{ chip.label }}</option>{% endfor %}
+  </select>
+</div>
+<div>
+  <label for="f-q">Team</label>
+  <input class="form-control form-control-sm{% if q %} set{% endif %}" id="f-q" type="search" name="q" value="{{ q }}" placeholder="Search by name" autocomplete="off">
+</div>
+<div class="fbar-cats"><label><input class="form-check-input" type="checkbox" name="required" value="1"{% if required %} checked{% endif %}> Required documents only</label></div>

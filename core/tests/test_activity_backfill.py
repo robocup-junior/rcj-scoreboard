@@ -9,11 +9,12 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.urls import reverse
 
-from core.activity_tags import TAG_VERSION
-from core.audit import audit_context, log_change
+from core.activity.audit import audit_context, log_change
+from core.activity.tags import TAG_VERSION
 from core.models import Team
 from core.tests import factories
 from core.tests.test_activity_tags import CREATE, DELETE, UPDATE, _latest, _scheduled_match
+from inspection.tests import factories as isf
 from soccer.models import Match
 from soccer.tests import factories as soccer_factories
 
@@ -58,7 +59,7 @@ def world(stage, scorer_client, scorer):
     body = {"home_goals": 2, "away_goals": 1, "version": match.version}
     response = scorer_client.post(url, data=json.dumps(body), content_type="application/json")
     assert response.status_code == 200
-    soccer_factories.InspectionFactory(robot__team=match.home_team)
+    isf.InspectionFactory(robot__team=match.home_team)
     return match
 
 
@@ -194,7 +195,7 @@ def test_it_writes_even_for_an_archived_tournament(tournament, league):
 def test_an_entry_the_backfill_cannot_tag_stops_counting_as_pending(world):
     from django.contrib.contenttypes.models import ContentType
 
-    from core.activity_backfill import pending
+    from core.activity.backfill import pending
 
     tournament_id = world.stage.league.tournament_id
     team_ct = ContentType.objects.get_for_model(Team)

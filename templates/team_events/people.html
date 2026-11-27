@@ -18,7 +18,7 @@
           <td>{% if not row.on %}<input type="checkbox" name="consent_{{ row.user.pk }}" aria-label="{{ row.user.email }} agreed">{% else %}recorded{% endif %}</td>
         </tr>
       {% empty %}
-        <tr><td colspan="3" class="text-muted">No staff or volunteer accounts yet.</td></tr>
+        <tr><td colspan="3" class="text-muted">No staff or volunteers with an account yet.</td></tr>
       {% endfor %}
     </tbody>
   </table>

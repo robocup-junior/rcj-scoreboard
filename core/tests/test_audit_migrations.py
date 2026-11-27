@@ -1,11 +1,11 @@
 """Guard for data migrations: each one that changes what a host or the public sees writes its
-summary audit entry (``core.migration_audit.summary``), or is listed here with its reason.
+summary audit entry (``core.activity.migration_audit.summary``), or is listed here with its reason.
 
 Historical models do not fire auditlog, so a ``RunPython`` / ``RunSQL`` migration is invisible
 to the audit log unless it writes an entry itself. This test scans every migration file:
 
 - migrations already on ``origin/main`` (``PRE_STACK``, frozen once) are not judged;
-- every other one that runs data code must call ``summary`` from ``core.migration_audit``, or be
+- every other one that runs data code must call ``summary`` from ``core.activity.migration_audit``, or be
   in ``EXEMPT_DATA_MIGRATIONS`` with a reason (re-encodings of a value that mean the same thing,
   models auditlog does not watch, schema-only steps, derived data).
 
@@ -37,6 +37,10 @@ PRE_STACK = frozenset(
 
 #: Stack data migrations that write no summary entry, each with its reason.
 EXEMPT_DATA_MIGRATIONS = {
+    "core/migrations/0079_drop_classic_calendar_filters.py": (
+        "drops personal filter preferences only the removed classic calendar read; nothing a "
+        "host or the public sees changes"
+    ),
     # Re-encodings: the same host decision, stored another way (audit B7-B10 and kin).
     "core/migrations/0031_region_slugs_in_code.py": "re-encodes each region FK as its slug",
     "core/migrations/0045_eventblock_leagues.py": "re-encodes a league FK as a many-to-many",
@@ -62,6 +66,9 @@ EXEMPT_DATA_MIGRATIONS = {
     "soccer/migrations/0036_soccerstageconfig_third_place_match.py": (
         "records per stage what the tournament flag said or what was generated"
     ),
+    "core/migrations/0074_system_mail_template_drop_surveys.py": (
+        "rewords the site-wide system template (tournament=None): no tournament to log against"
+    ),
     "soccer/migrations/0041_slot_length.py": (
         "upstream in collected/2026-11, so never edited: it rewrites the stored slot lengths "
         "(template, league and match durations plus the break), every effective gap unchanged; "
@@ -86,24 +93,21 @@ EXEMPT_DATA_MIGRATIONS = {
 }
 
 
+helper = "core.activity.migration_audit"
+
+
 def _data_migrations():
     """``{relative path: calls summary}`` for every migration that runs data code."""
     found = {}
     for path in sorted(ROOT.glob("*/migrations/0*.py")):
-        source = path.read_text()
+        source = path.read_text(encoding="utf-8")
         if "RunPython" not in source and "RunSQL" not in source:
             continue
         tree = ast.parse(source)
-        # ``from core.migration_audit import summary`` or ``from core import migration_audit``.
+        # ``from core.activity.migration_audit import summary`` or ``from core.activity import migration_audit``.
         imports_helper = any(
             isinstance(node, ast.ImportFrom)
-            and (
-                node.module == "core.migration_audit"
-                or (
-                    node.module == "core"
-                    and any(alias.name == "migration_audit" for alias in node.names)
-                )
-            )
+            and any(helper in (node.module, f"{node.module}.{alias.name}") for alias in node.names)
             for node in ast.walk(tree)
         )
         calls = any(
@@ -114,7 +118,7 @@ def _data_migrations():
             )
             for node in ast.walk(tree)
         )
-        found[str(path.relative_to(ROOT))] = imports_helper and calls
+        found[path.relative_to(ROOT).as_posix()] = imports_helper and calls
     return found
 
 
@@ -125,7 +129,7 @@ def test_every_stack_data_migration_writes_a_summary_entry_or_is_exempt_with_a_r
         if path not in PRE_STACK and not audited and path not in EXEMPT_DATA_MIGRATIONS
     ]
     assert not unaudited, (
-        "Data migrations with no summary audit entry (call core.migration_audit.summary per "
+        "Data migrations with no summary audit entry (call core.activity.migration_audit.summary per "
         "tournament; do not exempt a migration that changes what an organizer or the public sees): "
         + ", ".join(unaudited)
     )

@@ -7,15 +7,13 @@ import datetime
 import pytest
 
 from core.models import TeamEvent
-from core.team_events import (
-    TeamEventNeedsConfirmation,
-    conflict_count,
-    save_team_event,
-)
+from core.team_events.overlaps import conflict_count
+from core.team_events.service import TeamEventNeedsConfirmation
+from core.team_events.writes import save_team_event
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, make_event_block
-from soccer import schedule_problems
 from soccer.models import Match
-from soccer.scheduling import autoplace_stage
+from soccer.schedule import problems as schedule_problems
+from soccer.schedule.autoplace import autoplace_stage
 from soccer.tests.factories import MatchFactory
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, slot_25
 
@@ -71,7 +69,6 @@ def data(tournament, **extra):
         "kind": "briefing",
         "starts_at": at(tournament, 10),
         "ends_at": at(tournament, 10, 15),
-        "place": "Hall",
         "fields": [],
         "disciplines": [],
         "leagues": [],
@@ -173,7 +170,6 @@ def test_auto_place_avoids_a_scoped_event_and_ignores_an_info_only_one(tournamen
         kind="briefing",
         starts_at=at(tournament, 9),
         ends_at=at(tournament, 9, 50),
-        place="Hall",
     )
     league_event.leagues.set([league])
     autoplace_stage(stage, n_referees_per_match=0)
@@ -215,7 +211,7 @@ def test_a_discipline_scoped_blocked_period_blocks_only_that_disciplines_leagues
 
 
 def test_a_soccer_event_warns_on_soccer_leagues_not_on_rescue_or_onstage(tournament, world):
-    from core.team_events import audience_team_ids
+    from core.team_events.service import audience_team_ids
 
     onstage = LeagueFactory(tournament=tournament, abbrev="OS", league_type="onstage")
     o1 = TeamFactory(league=onstage, name="O1")

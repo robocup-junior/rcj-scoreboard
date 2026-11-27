@@ -11,7 +11,7 @@ banned, as are the retired words of WD-01 listed in that table. Two checks:
   - string constants of ``core/**/*.py`` and ``soccer/**/*.py`` (not tests, migrations or
     docstrings), so labels, help texts, messages and returned warning texts are all covered;
   - string literals in ``static/js/*.js``;
-  - every string value of ``core/setup_templates/*.json``.
+  - every string value of ``core/setup/setup_templates/*.json``.
 * ``test_no_banned_word_in_rendered_pages`` renders about 25 pages as a host and checks
   the HTML text nodes and the same user-facing attributes.
 
@@ -41,7 +41,7 @@ GLOSSARY = ROOT / "docs" / "GLOSSARY.md"
 # (pattern, globs) -> reason. Needs the user's OK to grow. "Event category" is no longer here:
 # it is "Calendar item category" now (TERMINOLOGY-RULINGS, 2026-11-07).
 ALLOWED: dict[tuple[str, tuple[str, ...]], str] = {
-    (r"audit event", ("core/activity_tags.py",)): (
+    (r"audit event", ("core/activity/tags.py",)): (
         "an audit-log marker in a developer error, not a calendar item"
     ),
     (
@@ -57,10 +57,6 @@ ALLOWED: dict[tuple[str, tuple[str, ...]], str] = {
     ),
     (r"Rewrite links", ("core/views/outgoing_mails.py",)): (
         "the confirmation of the backlogged action; RUL-26 removed its button, the view stays"
-    ),
-    (r"Only staff can see this page", ("templates/soccer/award_ranking.html",)): (
-        "shown only while the awards are internal, when only staff with ranking.view_undisclosed "
-        "can open the page"
     ),
 }
 
@@ -417,8 +413,9 @@ def source_files() -> list[tuple[Path, str]]:
     for p in sorted((ROOT / "static" / "js").glob("*.js")):
         if not p.name.endswith(".min.js") and not p.name.startswith("rescue_"):  # Rescue-only
             files.append((p, "js"))
-    for p in sorted((ROOT / "core" / "setup_templates").glob("*.json")):
-        files.append((p, "json"))
+    templates = sorted((ROOT / "core" / "setup" / "setup_templates").glob("*.json"))
+    assert templates, "no setup template JSON found: has the directory moved?"
+    files += [(p, "json") for p in templates]
     return files
 
 
@@ -485,8 +482,8 @@ def test_open_templates_are_derived_from_the_views():
         assert name in found, name
     for name in (
         "templates/setup/modules.html",
-        "templates/volunteer/setup.html",
-        "templates/staff/roles.html",
+        "templates/people/setup.html",
+        "templates/people/list.html",
     ):
         assert name not in found, name
 
@@ -533,21 +530,22 @@ PAGES = [
     "tournament:setup_people",
     "tournament:setup_review",
     "tournament:ical_links",
-    "tournament:volunteer_setup",
+    "tournament:roles",
     "tournament:league_create",
     "tournament:league_detail",
-    "soccer:inspection_dashboard",
     "tournament:league_list",
     "tournament:calendar",
     "tournament:team_event_list",
     "tournament:team_list_all",
-    "tournament:staff_roles",
+    "tournament:join_links",
+    "tournament:applications",
+    "tournament:person_create",
     "tournament:activity",
     "tournament:mail_outgoing",
     "tournament:mail_drafts",
     "tournament:mail_compose",
-    "tournament:field_list_all",
-    "tournament:volunteer_list",
+    "tournament:locations",
+    "tournament:people",
     "tournament:referee_list",
     "tournament:event_categories",
     "tournament:notification_settings",
@@ -555,7 +553,7 @@ PAGES = [
 ]
 
 
-LEAGUE_PAGES = {"tournament:league_detail", "soccer:inspection_dashboard"}
+LEAGUE_PAGES = {"tournament:league_detail"}
 
 
 class _RenderedText(HTMLParser):

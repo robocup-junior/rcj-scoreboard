@@ -15,8 +15,7 @@ from dataclasses import dataclass, field
 from django.utils import timezone
 
 from core.models import TeamEvent
-from core.team_events import venue_events
-from soccer.conflicts import conflict_map
+from core.team_events.service import venue_events
 from soccer.importance import ImportanceContext, match_importance
 from soccer.models import (
     Match,
@@ -27,8 +26,9 @@ from soccer.models import (
     RefereePlanDraft,
     RefereePlanSettings,
 )
+from soccer.referees.conflicts import conflict_map
 from soccer.refplan.model import LunchWindow, PlanInput, PMatch, PRef, Weights
-from soccer.scheduling import effective_match_duration, referee_staffing_for
+from soccer.schedule.timing import effective_match_duration, referee_staffing_for
 
 SCOPE_ALL, SCOPE_DAY, SCOPE_STAGE = "all", "day", "stage"
 SKIPPED_STATUSES = [Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT]
@@ -125,7 +125,9 @@ def build_snapshot(tournament, scope: dict, mode: str) -> Snapshot:
     tz = zoneinfo.ZoneInfo(tournament.timezone)
 
     rows = list(
-        MatchReferee.objects.filter(match_id__in=match_ids).select_related("referee").order_by("pk")
+        MatchReferee.objects.filter(match_id__in=match_ids)
+        .select_related("referee__person")
+        .order_by("pk")
     )
     rows_by_match: dict[int, list] = {}
     for row in rows:
@@ -154,7 +156,10 @@ def build_snapshot(tournament, scope: dict, mode: str) -> Snapshot:
     spans = {pm.id: (pm.start, pm.end) for pm in p_matches}
 
     # Referees: active ones, plus anyone whose existing row must stay.
-    referees = {r.pk: r for r in Referee.objects.filter(tournament=tournament, active=True)}
+    referees = {
+        r.pk: r
+        for r in Referee.objects.filter(tournament=tournament, active=True).select_related("person")
+    }
     team_ids = {t for m in matches for t in (m.home_team_id, m.away_team_id) if t}
     conflicts = conflict_map(list(referees), team_ids, tournament_id=tournament.pk)
     eligible: dict[int, set[int]] = {}

@@ -1,5 +1,5 @@
-"""Regression tests for the Mail slice (core/mail_models.py,
-core/mail_views.py) -- compose/send, sent log, template manager,
+"""Regression tests for the Mail slice (core/mail/models.py and its view
+modules views.py, compose_views.py, template_views.py) -- compose/send, sent log, template manager,
 click/open tracking. Mirrors rescue/tests/test_documents.py's structure
 and rigor.
 """
@@ -14,7 +14,7 @@ from django.core.mail import EmailMultiAlternatives, get_connection
 from django.core.mail.backends.base import BaseEmailBackend
 from django.urls import reverse
 
-from core.mail_views import render_template
+from core.mail.views import render_template
 from core.models import MailTemplate, OutboundEmail
 from core.tests.factories import (
     LeagueFactory,
@@ -25,8 +25,7 @@ from core.tests.factories import (
 from core.tests.factories import (
     TeamFactory as LegacyTeamFactory,
 )
-from rescue.models import RescueTeamProfile
-from tests.helpers import make_caller
+from tests.helpers import give_permission, make_caller
 
 
 def TeamFactory(**kwargs):
@@ -135,8 +134,8 @@ def test_compose_post_escapes_team_name_in_html_body_only(host_client, tournamen
 # ---------------------------------------------------------------------------
 
 
-def test_compose_scorer_forbidden(scorer_client, tournament):
-    resp = scorer_client.get(_compose_url(tournament))
+def test_compose_referee_forbidden(client_for, tournament):
+    resp = client_for("referee").get(_compose_url(tournament))
     assert resp.status_code == 403
 
 
@@ -206,7 +205,7 @@ def test_compose_post_sends_to_each_selected_team_with_email(host_client, tourna
         assert row.status == OutboundEmail.Status.SENT
         assert row.events[-1]["event"] == "sent"
     # One Mailing groups the rows of the send.
-    from core.mail_models import Mailing
+    from core.mail.models import Mailing
 
     mailing = Mailing.objects.get(tournament=tournament)
     assert mailing.status == "sent" and mailing.fixed and len(mailing.fixed_recipients) == 2
@@ -284,8 +283,7 @@ def test_compose_post_portal_url_variable_is_click_tracked(host_client, tourname
     assert row.click_map  # one entry minted
     assert "/mail/click/" in row.html_body
     link_key, raw_url = next(iter(row.click_map.items()))
-    assert raw_url.startswith("http") and team.portal_token in raw_url
-    assert not RescueTeamProfile.objects.filter(team=team).exists()  # no profile row is needed
+    assert raw_url.startswith("http") and raw_url.endswith(f"/team/{team.pk}/")
     assert _click_url(row.tracking_token, link_key) in row.html_body
     # The actual sent HTML alternative carries the tracked link too.
     sent = mail.outbox[0]
@@ -304,7 +302,6 @@ def test_compose_post_omits_portal_url_tracking_when_not_referenced(host_client,
 
     row = OutboundEmail.objects.get(team=team)
     assert row.click_map == {}
-    assert not RescueTeamProfile.objects.filter(team=team).exists()
 
 
 def test_compose_post_smtp_failure_for_one_recipient_does_not_abort_others(
@@ -415,7 +412,7 @@ def test_compose_stops_at_batch_deadline_and_reports_unsent_teams(
 ):
     settings.MAIL_BATCH_SECONDS = 5
     clock = iter(range(0, 1000, 4))  # deadline at t=0+5; checks at t=4, 8, 12
-    monkeypatch.setattr("core.mail_views.time.monotonic", lambda: next(clock))
+    monkeypatch.setattr("core.mail.compose_views.time.monotonic", lambda: next(clock))
     league = LeagueFactory(tournament=tournament)
     teams = [
         TeamFactory(league=league, name=f"T{i}", mentor_email=f"t{i}@example.test")
@@ -440,8 +437,8 @@ def test_compose_stops_at_batch_deadline_and_reports_unsent_teams(
 # ---------------------------------------------------------------------------
 
 
-def test_sent_log_scorer_forbidden(scorer_client, tournament):
-    resp = scorer_client.get(_sent_log_url(tournament))
+def test_sent_log_referee_forbidden(client_for, tournament):
+    resp = client_for("referee").get(_sent_log_url(tournament))
     assert resp.status_code == 403
 
 
@@ -587,9 +584,10 @@ def test_template_delete_view_blocks_system_template(
     assert MailTemplate.objects.filter(pk=system_template.pk).exists()
 
 
-def test_template_views_scorer_forbidden(scorer_client, tournament):
-    assert scorer_client.get(_template_list_url(tournament)).status_code == 403
-    assert scorer_client.get(_template_create_url(tournament)).status_code == 403
+def test_template_views_referee_forbidden(client_for, tournament):
+    referee = client_for("referee")
+    assert referee.get(_template_list_url(tournament)).status_code == 403
+    assert referee.get(_template_create_url(tournament)).status_code == 403
 
 
 # ---------------------------------------------------------------------------
@@ -727,10 +725,9 @@ def two_sports():
 
 
 def _committee(tournament, role_key):
-    from core.models import StaffGrant
 
     user = UserFactory()
-    StaffGrant.objects.create(user=user, tournament=tournament, role=role_key)
+    give_permission(user, tournament, role_key)
     return user
 
 
@@ -974,12 +971,12 @@ def test_compose_blank_plain_body_sends_text_part_with_link_url(host_client, tou
 def test_a_composed_mail_in_test_mode_is_marked_sent_and_not_delivered(host_client, tournament):
     from django.test import override_settings
 
-    from core.mail_models import TEST_MODE_REASON
+    from core.mail.models import TEST_MODE_REASON
 
     row = OutboundEmail.objects.create(
         tournament=tournament, to_email="a@example.test", subject="Hi", html_body="<p>Hi</p>"
     )
-    from core.mail_views import send_outbound_email
+    from core.mail.views import send_outbound_email
 
     with override_settings(MAIL_TEST_MODE=True):
         send_outbound_email(row)

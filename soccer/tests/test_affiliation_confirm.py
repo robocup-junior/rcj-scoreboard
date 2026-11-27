@@ -108,8 +108,8 @@ def test_the_switch_off_means_no_question(host_client, assigned, tournament):
 def _referee_post(referee, **extra):
     return {
         "leagues": [referee.tournament.leagues.first().pk],
-        "first_name": referee.first_name,
-        "last_name": referee.last_name,
+        "first_name": referee.person.first_name,
+        "last_name": referee.person.last_name,
         "active": "on",
         "organizations": "Ada School",
         **extra,
@@ -217,7 +217,7 @@ def test_v1_14_a_rescue_team_edit_takes_no_tournament_lock(host_client, monkeypa
 
 
 def test_v1_19_the_import_preview_only_reads_the_assignments_of_the_rows_in_the_file(assigned):
-    from soccer.assignments import affiliation_conflicts_if
+    from soccer.referees.assignments import affiliation_conflicts_if
 
     match, _referee = assigned
     team = match.home_team

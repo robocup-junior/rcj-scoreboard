@@ -1,0 +1,47 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load ui %}
+{# Volunteer applications, Settings tab (organizers): who may decide applications, and the past tournaments a volunteer can tick. #}
+
+{% block tournament_content %}
+{% include "_back_link.html" %}
+<h2 class="h4 mb-3">Volunteer applications</h2>
+{% page_tabs tabs label="Volunteer applications" %}
+
+{% card title="Who may decide applications" id="applications-deciders" %}
+  <form method="post" action="{% url 'tournament:join_link_settings' slug=tournament.slug %}">
+    {% csrf_token %}
+    <input type="hidden" name="fields" value="volunteers_may_decide_requests">
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <p class="form-text mt-0">Organizers and the committees of the wished leagues' sports always may.</p>
+    <div class="form-check"><input class="form-check-input" type="checkbox" id="decide-peers" name="volunteers_may_decide_requests" aria-describedby="decide-peers-help"{% if tournament.volunteers_may_decide_requests %} checked{% endif %}><label class="form-check-label" for="decide-peers">Other volunteers may accept or decline volunteer requests</label></div>
+    <p class="form-text mt-0 ms-4 mb-2" id="decide-peers-help">Only for applications of their own sport: a volunteer holding a role of a sport (a referee: soccer) decides the applications for that sport and gives only roles of it they hold themselves.</p>
+    <button class="btn btn-sm" type="submit">Save</button>
+  </form>
+{% endcard %}
+
+{% card title="Past tournaments" count=volunteer_events|length id="past-tournaments" flush=True %}
+  {% card_actions %}<a class="btn btn-sm btn-primary" href="{% url 'tournament:past_event_create' slug=tournament.slug %}">Create past tournament</a>{% endcard_actions %}
+  <p class="card-intro">Earlier tournaments a volunteer can say they worked at.</p>
+  {% if volunteer_events %}
+    <table class="table table-sm table-borderless mb-0 align-middle stack">
+      <thead><tr><th scope="col">Past tournament</th><th scope="col">Year</th><th scope="col" class="text-end">Actions</th></tr></thead>
+      <tbody>
+        {% for event in volunteer_events %}
+          <tr>
+            <td data-label="Past tournament">{{ event.name }}</td>
+            <td data-label="Year">{{ event.year }}</td>
+            <td class="text-end stack-actions" data-label="">
+              <span class="row-actions">
+                <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:past_event_edit' slug=tournament.slug pk=event.pk %}">Edit</a>
+                <a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:past_event_delete' slug=tournament.slug pk=event.pk %}">Delete</a>
+              </span>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    {% card_empty "No past tournaments yet." %}
+  {% endif %}
+{% endcard %}
+{% endblock %}

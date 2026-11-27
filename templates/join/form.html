@@ -10,7 +10,7 @@
 {% block content %}
 <div class="main-head">
   <div>
-    <div class="eyebrow">{% if link.enlists_referee %}join as referee{% else %}Join{% endif %}</div>
+    <div class="eyebrow">{% if link.approves_at_once and not link.gives_referee or not link.enlists_referee %}Join{% else %}join as referee{% endif %}</div>
     <h1>{{ join_tournament.name }}</h1>
     <div class="sub">
       {{ join_tournament.start_date|date:"Y-m-d" }} → {{ join_tournament.end_date|date:"Y-m-d" }}
@@ -23,15 +23,24 @@
   <p>
     You are joining as <strong>{{ request.user.email }}</strong>{% if link.label %} through
     the link <strong>{{ link.label }}</strong>{% endif %}.
-    {% if not link.enlists_referee %}
-      {% if link.approves_at_once %}You join with the roles on this link.{% else %}This sends a request for approval.{% endif %}
-    {% elif link.approves_at_once %}
+    {% if link.approves_at_once and link.gives_referee %}
       You are added to the referee list at once and can be assigned to matches.
+    {% elif link.approves_at_once %}
+      You join with the roles on this link.
+    {% elif not link.enlists_referee %}
+      This sends a request for approval.
     {% else %}
       This sends a request. Once someone approves it you are on the referee list and can be
       assigned to matches, and you get an email.
     {% endif %}
   </p>
+  {% if link_roles %}
+    <p>
+      {% if link.approves_at_once %}Your roles{% else %}The roles you ask for{% endif %}:
+      {% for role in link_roles %}<strong>{{ role }}</strong>{% if not forloop.last %}, {% endif %}{% endfor %}.
+      {% if not link.approves_at_once %}You can add wishes of your own below, best first.{% endif %}
+    </p>
+  {% endif %}
   <form method="post" novalidate>
     {% csrf_token %}
 
@@ -41,10 +50,12 @@
 
     {% for field in form %}
       {% include "tournament/_form_field.html" with field=field %}
+      {% if field.name == form.review_after %}{% include "people/_review_counts.html" %}{% endif %}
     {% endfor %}
+    {% if not form.review_after %}{% include "people/_review_counts.html" %}{% endif %}
 
     <div class="d-flex gap-2">
-      <button type="submit" class="btn btn-primary">{% if link.approves_at_once %}{% if link.enlists_referee %}Join as referee{% else %}Join{% endif %}{% else %}Send request{% endif %}</button>
+      <button type="submit" class="btn btn-primary">{% if link.approves_at_once %}{% if link.gives_referee %}Join as referee{% else %}Join{% endif %}{% else %}Send request{% endif %}</button>
       <a href="/" class="btn btn-outline-secondary">Cancel</a>
     </div>
   </form>

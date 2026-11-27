@@ -32,7 +32,9 @@ def _queued(world, client, ordinary=""):
         if ordinary == "contact":
             world.team.contacts.create(email=EMAIL, kind="mentor")
         else:
-            RefereeFactory(tournament=world.tournament, login_email=EMAIL, user=None, active=True)
+            RefereeFactory(
+                tournament=world.tournament, person__email=EMAIL, person__user=None, active=True
+            )
         personal = optins.record_optin(world.tournament, EMAIL, source="self")[0]
     MatchFactory(
         stage=StageFactory(league=world.league, status="open"),

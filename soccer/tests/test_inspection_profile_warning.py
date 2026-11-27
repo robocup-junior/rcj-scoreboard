@@ -7,13 +7,14 @@ from django.contrib.messages import get_messages
 from django.urls import reverse
 
 from core.tests.factories import TeamFactory
-from soccer.models import Inspection, LeagueInspectionProfile
-from soccer.tests.factories import (
+from inspection.models import Inspection, LeagueInspection
+from inspection.tests.factories import (
     InspectionFactory,
-    LeagueInspectionProfileFactory,
-    MatchFactory,
+    LeagueInspectionFactory,
     RobotFactory,
 )
+from soccer.inspection_gate import KIND
+from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -34,14 +35,14 @@ def _matches(stage, count, **extra):
 
 def _add(host_client, league, moment):
     """Add a point to ``league`` on the Inspection settings page."""
-    from soccer.inspection_checklists import seed_league_checklist
-    from soccer.models import InspectionChecklist
+    from inspection.checklists import seed_league_checklist
+    from inspection.models import ChecklistTemplate
 
-    checklist = InspectionChecklist.objects.filter(
+    checklist = ChecklistTemplate.objects.filter(
         tournament=league.tournament, name=f"{league.name} checklist"
     ).first() or seed_league_checklist(league, "infrared")
     return host_client.post(
-        reverse("tournament:setup_inspection", kwargs={"slug": league.tournament.slug}),
+        reverse("inspection:setup", kwargs={"slug": league.tournament.slug}),
         {
             "action": "add_point",
             "league": league.abbrev,
@@ -59,37 +60,35 @@ def _texts(resp):
 
 def test_adding_a_point_before_each_match_warns_with_the_count(host_client, league, stage):
     _matches(stage, 2)
-    resp = _add(host_client, league, "before_each_match")
+    resp = _add(host_client, league, "before_each")
     assert "2 matches today will need a pre-game inspection." in _texts(resp)
 
 
 def test_one_match_reads_singular(host_client, league, stage):
     _matches(stage, 1)
     assert "1 match today needs a pre-game inspection." in _texts(
-        _add(host_client, league, "before_each_match")
+        _add(host_client, league, "before_each")
     )
 
 
 def test_other_moments_do_not_warn(host_client, league, stage):
     _matches(stage, 3)
-    for moment in ("check_in", "each_morning"):
+    for moment in ("once", "daily"):
         assert not [t for t in _texts(_add(host_client, league, moment)) if "pre-game" in t]
 
 
 def test_no_warning_without_matches(host_client, league, stage):
-    assert not [
-        t for t in _texts(_add(host_client, league, "before_each_match")) if "pre-game" in t
-    ]
-    assert LeagueInspectionProfile.objects.get(league=league).mode == "every_game"
+    assert not [t for t in _texts(_add(host_client, league, "before_each")) if "pre-game" in t]
+    assert LeagueInspection.objects.get(league=league).mode == "every_game"
 
 
 def test_matches_already_inspected_or_not_today_are_not_counted(host_client, league, stage):
-    LeagueInspectionProfileFactory(league=league, mode=None, robots_per_team=1)
+    LeagueInspectionFactory(league=league, mode=None, robots_per_team=1)
     inspected, _other = _matches(stage, 2)
     for team in (inspected.home_team, inspected.away_team):
         robot = RobotFactory(team=team, number=1)
-        InspectionFactory(robot=robot, for_match=inspected)
-    assert Inspection.objects.filter(for_match=inspected).count() == 2
+        InspectionFactory(robot=robot, occasion=KIND.key(inspected))
+    assert Inspection.objects.filter(occasion=KIND.key(inspected)).count() == 2
     MatchFactory(
         stage=stage,
         home_team=TeamFactory(league=league),
@@ -97,5 +96,5 @@ def test_matches_already_inspected_or_not_today_are_not_counted(host_client, lea
         scheduled_start=dt.datetime.now(dt.UTC) + dt.timedelta(days=3),
     )
     assert "1 match today needs a pre-game inspection." in _texts(
-        _add(host_client, league, "before_each_match")
+        _add(host_client, league, "before_each")
     )

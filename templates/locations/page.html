@@ -1,0 +1,69 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static %}
+{% comment %}
+  The Fields & rooms page (core.views.locations.LocationsView): the calendar in venue-only mode
+  (location columns and venue-wide calendar items) and, below it, the edit card of the location
+  whose column header was clicked ("+ Add fields" is its own page, locations/add.html).
+  static/js/locations_page.js fills the card from #loc-data.
+{% endcomment %}
+{% block page_title %}Fields &amp; rooms · {% endblock %}
+{% block tournament_heading %}Fields &amp; rooms{% endblock %}
+
+{% block tournament_content %}
+<link rel="stylesheet" href="{% static 'css/locations.css' %}">
+<div class="loc-stack" data-loc-page>
+  {% include "calendar/_component.html" %}
+  <section class="panel item-card loc-card" data-loc-panel aria-labelledby="loc-panel-title" hidden>
+    <form method="post" action="{{ page_url }}" data-loc-form novalidate>
+      {% csrf_token %}
+      <input type="hidden" name="action" value="save" data-loc-action>
+      <input type="hidden" name="pk" value="" data-loc-pk>
+      <input type="hidden" name="sport" value="{{ show }}" data-loc-keep="sport">
+      <input type="hidden" name="show" value="{{ request.GET.show }}" data-loc-keep="show">
+      <input type="hidden" name="day" value="{{ day }}" data-loc-keep="day">
+      <div class="panel-head"><h2 class="panel-title" id="loc-panel-title" data-loc-title>Field</h2></div>
+      <div class="panel-body loc-body">
+        <div class="alert alert-danger" role="alert" data-loc-error hidden></div>
+
+        <div class="mb-3">
+          <label class="form-label" for="loc-name">Name</label>
+          <input class="form-control" id="loc-name" name="name" maxlength="120" data-loc-name>
+        </div>
+
+        <div class="mb-3" data-loc-type-row>
+          <label class="form-label" for="loc-type">Type</label>
+          <select class="form-select" id="loc-type" name="table_type" data-loc-type></select>
+          {% if can_types %}<p class="form-text mb-0"><a href="{% url 'tournament:field_types' slug=tournament.slug %}">Field types</a> are added and renamed on their own page.</p>{% endif %}
+        </div>
+
+        {% include "locations/_leagues.html" with sport="soccer" choices=soccer_leagues id="loc-leagues-soccer" reset=True only %}
+        {% include "locations/_leagues.html" with sport="rescue" choices=rescue_leagues id="loc-leagues-rescue" only %}
+
+        <div class="mb-3">
+          <div class="form-label mb-1">Open &amp; closed times</div>
+          <p class="mb-1" data-loc-hours></p>
+          <p class="form-text mb-0" data-loc-paint>Drag over this column on the calendar to paint when it is open or closed; each stroke is saved at once.</p>
+        </div>
+
+        <details class="mb-1" data-loc-more>
+          <summary class="form-label">More</summary>
+          <label class="form-label mt-1" for="loc-short">Short name</label>
+          <input class="form-control" id="loc-short" name="short_name" maxlength="20" data-loc-short>
+          <p class="form-text">Shown on the calendar's column header.</p>
+          <label class="form-check" data-loc-typed-only><input class="form-check-input" type="checkbox" name="is_test" value="on" data-loc-test> Test field <span class="form-text">(automatic scheduling never uses it)</span></label>
+          <label class="form-check" data-loc-soccer-only><input class="form-check-input" type="checkbox" name="feature_table" value="on" data-loc-feature> Feature field <span class="form-text">(a Swiss round's top match is placed here)</span></label>
+        </details>
+      </div>
+      <div class="loc-card-actions" data-loc-actions>
+        <button type="submit" class="btn btn-primary" data-loc-save>Save</button>
+        <button type="button" class="btn btn-outline-secondary" data-loc-cancel>Cancel</button>
+        <button type="submit" class="btn btn-outline-danger loc-danger" formnovalidate
+                data-loc-delete data-confirm-button="" data-confirm-label="Delete" data-confirm-danger>Delete</button>
+      </div>
+    </form>
+  </section>
+</div>
+{{ panel_data|json_script:"loc-data" }}
+<script src="{% static 'js/locations_leagues.js' %}" defer></script>
+<script src="{% static 'js/locations_page.js' %}" defer></script>
+{% endblock %}

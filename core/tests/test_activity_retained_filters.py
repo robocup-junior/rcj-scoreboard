@@ -8,8 +8,8 @@ import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
 
-from core.activity import SOURCE_LABELS, ActivityFilter
-from core.activity_tags import SOURCES
+from core.activity.page import SOURCE_LABELS, ActivityFilter
+from core.activity.tags import SOURCES
 from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory, TournamentFactory
 from soccer.tests.factories import RefereeFactory
 
@@ -52,7 +52,7 @@ def make_object(kind, tournament, label):
     if kind == "team":
         return TeamFactory(league__tournament=tournament, name=label)
     if kind == "referee":
-        return RefereeFactory(tournament=tournament, first_name=label)
+        return RefereeFactory(tournament=tournament, person__first_name=label)
     return FieldFactory(tournament=tournament, name=label)
 
 

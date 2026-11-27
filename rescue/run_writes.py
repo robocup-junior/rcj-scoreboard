@@ -17,7 +17,7 @@ from rescue.models import RescueRun
 #: happened. RUNNING/READY/PENDING/SCORED stay open, since re-judging (e.g. to
 #: fix a mis-tap) is legitimate right up to sign-off. The judge views
 #: soft-reject (``messages.error`` + redirect) rather than 403, like
-#: ``rescue.views._map_has_locked_runs``.
+#: ``rescue.views.maps._map_has_locked_runs``.
 LOCKED_JUDGE_RUN_STATUSES = (RescueRun.Status.SIGNED, RescueRun.Status.CANCELLED)
 
 
@@ -55,7 +55,7 @@ def lock_run_for_judging(stage, run_pk):
     return run
 
 
-def run_version(run):
-    """Exact version token of a run for the edit form's stale check: the
-    full-microsecond ``updated_at`` (``auto_now``, bumped by every save)."""
-    return run.updated_at.isoformat()
+def run_version(run) -> str:
+    """The run's one stale token (``RescueRun.version``, bumped by every save) as the edit form
+    carries it; the calendar sends the same number."""
+    return str(run.version)

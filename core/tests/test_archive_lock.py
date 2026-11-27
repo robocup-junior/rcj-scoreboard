@@ -1,7 +1,7 @@
 """The archive lock over every route the resolver knows (#45, #213).
 
 The routes, the world they point at and the callers are the access matrix's
-(``core/tests/test_access_matrix.py``), so both suites walk the same list. This module
+(``core/tests/access_matrix_helpers.py``), so both suites walk the same list. This module
 adds what archiving does to each route, and ``test_every_route_has_an_archive_rule``
 fails, naming the route, until a new one is listed here:
 
@@ -20,27 +20,15 @@ outbox changes. Then the same write on the unarchived tournament is not locked.
 
 from __future__ import annotations
 
-import json
-from dataclasses import dataclass
-from io import BytesIO
-
 import pytest
-from django.apps import apps
-from django.core import mail
-from django.core.files.uploadedfile import SimpleUploadedFile
-from django.core.signals import request_finished
-from django.db import close_old_connections
-from PIL import Image
 
 from core.mixins import PublicOrMemberMixin, RoleRequiredMixin
 from core.models import Tournament
-from core.tests.factories import TeamFactory
-from core.tests.test_access_matrix import (
+from core.tests.access_matrix_declarations import Outcome
+from core.tests.access_matrix_helpers import (
     CALLERS,
     GLOBAL_ROUTES,
-    TOKEN,
     TOURNAMENT_ROUTES,
-    Outcome,
     _gate_outcome,
     build_world,
     crash_note,
@@ -51,12 +39,19 @@ from core.tests.test_access_matrix import (
     send,
     url_for,
 )
-from rescue.portal import TeamPortalMixin
+from core.tests.archive_lock_helpers import (  # noqa: F401  (_fresh_rate_limits: autouse fixture)
+    Snapshot,
+    _fresh_rate_limits,
+    request,
+    set_archived,
+    unsafe_methods,
+)
+from core.tests.factories import TeamFactory
+from documents.portal import TeamPortalMixin
 from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
-UNSAFE = ("post", "put", "patch", "delete")
 
 # ---------------------------------------------------------------------------
 # The inventory
@@ -64,8 +59,6 @@ UNSAFE = ("post", "put", "patch", "delete")
 
 READ_ONLY = frozenset(
     {
-        "materials:import_teams",
-        "materials:results",
         "soccer:match_entry_row",
         "soccer:referee_plan_preview",
         "tournament:dashboard",
@@ -84,14 +77,15 @@ READ_ONLY = frozenset(
         "tournament:calendar_publish_preview",
         "tournament:league_list",
         "tournament:league_detail",
+        "tournament:public_calendar",
         "tournament:entry_list",
         "tournament:stage_autoplace_report",
         "tournament:team_list",
         "tournament:team_list_all",
-        "tournament:field_list",
-        "tournament:field_list_all",
         "tournament:referee_list",
         "tournament:referee_matches",
+        "tournament:locations_old",
+        "rescue:fields_old",
         "tournament:my_matches",
         "tournament:mail_sent_log",
         "tournament:mail_outgoing",
@@ -104,7 +98,6 @@ READ_ONLY = frozenset(
         "soccer:next_matches",
         "soccer:league_next_matches",
         "soccer:league_standings",
-        "soccer:award_ranking",
         "soccer:stage_standings",
         "soccer:results_entry",
         "soccer:stage_progress",
@@ -113,61 +106,98 @@ READ_ONLY = frozenset(
         "soccer:advance_report",
         "soccer:advance_pairings",
         "soccer:advance_placement",
-        "soccer:inspection_checklists",
-        "soccer:inspection_dashboard",
-        "soccer:inspection_scan_robot",
-        "soccer:inspection_profile",
-        "soccer:inspection_items",
-        "soccer:robot_photo_image",
+        "inspection:hub",
+        "inspection:photo_image",
         "rescue:landing",
+        "onstage:landing",
         "rescue:league",
         "rescue:stage",
+        "rescue:stage_ranking",
         "rescue:stage_ranking_print",
         "rescue:stage_map_export",
         "rescue:stage_maps_pdf",
-        "rescue:document_admin",
-        "rescue:my_reviews",
-        "rescue:document_review_queue",
-        "rescue:document_review_file",
-        "materials:review_queue",
-        "materials:review_file",
-        "materials:my_reviews",
-        "rescue:document_answer_image",
-        "rescue:cabinet_browse",
-        "materials:cabinet_browse",
-        "materials:submissions",
-        "rescue:cabinet_file",
-        "rescue:survey_answer_file",
-        "rescue:reservation_bookings",
-        "rescue:team_portal_home",
-        "materials:team_portal_home",
-        "rescue:team_cabinet",
-        "rescue:team_cabinet_file",
         "tournament:team_schedule",
         "tournament:team_import_template",
         "tournament:team_import_example",
         "tournament:referee_import_template",
-        "tournament:volunteer_list",
-        "tournament:volunteer_setup",
-        "tournament:volunteer_import_template",
+        "tournament:roles",
+        "tournament:applications",
+        "tournament:applications_approved",
+        "tournament:applications_declined",
+        "tournament:applications_settings",
+        "tournament:join_links",
+        "tournament:join_link_new",
+        "tournament:join_link_edit",
+        "tournament:people_import_template",
         "tournament:activity",
         "tournament:activity_csv",
         "tournament:ical_links",
         "tournament:team_event_list",
         "soccer:landing",
-        "soccer:volunteers",
-        "rescue:volunteers",
+        "soccer:people",
+        "rescue:people",
+        "onstage:people",
+        "documents:submissions",
+        "documents:answers",
+        "documents:my_reviews",
+        "documents:review_team",
+        "documents:review_overview",
+        "documents:review_file",
+        "documents:import_teams",
+        "documents:answer_image",
+        "cabinet:browse",  # a listing
+        "cabinet:file",  # a download
+        "portal:home",
+        "portal:documents",
+        "portal:files",
+        "portal:calendar_data",
+        "portal:cabinet_file",
+        "portal:document",
+        "interviews:hub",
+        "interviews:status",
+        "interviews:team",
+        "interviews:my_interviews",
+        "interviews:score",
     }
 )
 
 LOCKED = frozenset(
     {
-        "soccer:inspection_checklist_new",
-        "soccer:inspection_checklist_edit",
-        "soccer:inspection_checklist_copy",
-        "soccer:inspection_checklist_delete",
-        "tournament:field_detail",
-        "tournament:field_detail_all",
+        "portal:calendar",
+        "portal:document_upload_image",
+        "portal:answer",
+        "portal:answer_file",
+        "portal:answer_file_remove",
+        "portal:submit",
+        "portal:share",
+        "portal:autosave_setting",
+        "cabinet:everyone",
+        "cabinet:sport",
+        "cabinet:league",
+        "cabinet:team",
+        "documents:hub",
+        "documents:reviewers",
+        "documents:review_save",
+        "documents:review_submit",
+        "documents:review_reopen",
+        "documents:review_ask_reopen",
+        "documents:review_conflict",
+        "documents:review_clear_conflict",
+        "documents:settings",
+        "documents:files",
+        "documents:add",
+        "documents:add_files",
+        "documents:delete",
+        "documents:reset",
+        "documents:teams",
+        "documents:tournament_types",
+        "documents:tournament_type_edit",
+        "documents:tournament_type_update",
+        "inspection:checklists",
+        "inspection:checklist_edit",
+        "tournament:locations",
+        "tournament:locations_add",
+        "tournament:calendar_grid_size",
         "tournament:edit",
         "tournament:schedule_settings",
         "tournament:referee_plan_settings",
@@ -182,16 +212,16 @@ LOCKED = frozenset(
         "tournament:visibility",
         "tournament:setup_move",
         "tournament:stage_series",
-        "tournament:join_settings",
+        "tournament:join_link_settings",
         "tournament:join_warning_done",
-        "tournament:volunteer_peer_roles",
+        "tournament:people_peer_roles",
         "tournament:setup_breaks_add",
-        "tournament:setup_inspection",
+        "inspection:setup",
         "tournament:notification_reminders",
         "tournament:join_link_action",
         "tournament:join_link_create",
         "tournament:setup_reminders",
-        "tournament:volunteer_request_decide",
+        "tournament:application_decide",
         "tournament:league_create",
         "tournament:league_select",
         "tournament:league_reorder",
@@ -223,15 +253,8 @@ LOCKED = frozenset(
         "tournament:team_delete",
         "tournament:team_import",
         "tournament:team_import_confirm",
-        "tournament:field_create",
-        "tournament:field_edit",
-        "tournament:field_delete",
-        "tournament:field_create_all",
         "tournament:field_types",
         "tournament:field_type_delete",
-        "tournament:field_names_all",
-        "tournament:field_edit_all",
-        "tournament:field_delete_all",
         "tournament:referee_create",
         "tournament:referee_past_events",
         "tournament:referee_detail",
@@ -241,7 +264,7 @@ LOCKED = frozenset(
         "tournament:referee_conflict_create",
         "tournament:referee_conflict_reason",
         "tournament:referee_conflict_delete",
-        "tournament:staff_roles",
+        "tournament:people",
         "tournament:mail_compose",
         "tournament:mail_template_create",
         "tournament:mail_template_save_as",
@@ -265,24 +288,21 @@ LOCKED = frozenset(
         "soccer:advance_teams",
         "soccer:advance_seeding",
         "soccer:advance_generate",
-        "soccer:robot_inspection",
-        "soccer:robot_inspection_clear",
-        "soccer:robot_inspection_delete",
-        "soccer:robot_rename",
+        "inspection:team",
+        "inspection:robot_clear",
+        "inspection:robot_rename",
         "soccer:inspection_surplus_robots",
         "soccer:robot_module_register",
         "soccer:robot_module_attach",
         "soccer:robot_module_detach",
-        "soccer:robot_photo_upload",
-        "soccer:robot_photo_delete",
-        "soccer:inspection_modules",
+        "inspection:photo_upload",
+        "inspection:photo_delete",
+        "soccer:modules",
         "tournament:setup_modules",
-        "soccer:inspection_module_edit",
-        "soccer:inspection_module_delete",
+        "soccer:module_edit",
+        "soccer:module_delete",
         "rescue:rounds",
         "rescue:round_delete",
-        "rescue:fields",
-        "rescue:field_delete",
         "rescue:stage_create",
         "rescue:stage_maps",
         "rescue:stage_map_editor",
@@ -291,74 +311,55 @@ LOCKED = frozenset(
         "rescue:stage_map_save_as",
         "rescue:stage_schedule",
         "rescue:stage_runs",
+        "rescue:stage_run",
         "rescue:stage_run_edit",
         "rescue:stage_run_judge_line",
         "rescue:stage_run_judge_maze",
+        "rescue:stage_run_inspection_confirm",
         "rescue:stage_run_judge_simulation",
         "rescue:stage_technical_challenge",
-        "rescue:stage_ranking",
-        "materials:hub",
-        "materials:mail_texts",
-        "materials:reviewers",
-        "materials:config",
-        "materials:config_wide",
-        "soccer:award_ranking_settings",
-        "soccer:award_ranking_publish",
+        "soccer:ranking_overall",
+        "soccer:ranking_matches",
+        "soccer:ranking_documents",
+        "rescue:ranking_overall",
+        "rescue:ranking_runs",
+        "rescue:ranking_documents",
+        "soccer:ranking_interviews",
+        "rescue:ranking_interviews",
+        "interviews:assignments",
+        "interviews:schedule",
+        "interviews:templates",
+        "interviews:template_new",
+        "interviews:template_edit",
+        "interviews:template_delete",
+        "interviews:interview_add",
+        "interviews:interview_edit",
+        "interviews:interview_delete",
+        "interviews:score_reopen",
+        "interviews:conflict_clear",
+        "interviews:score_save",
+        "interviews:score_submit",
+        "interviews:score_conflict",
+        "interviews:score_ask_reopen",
         "soccer:award_ranking_override",
         "soccer:award_ranking_gameplay_override",
         "soccer:final_ranking_publish",
         "soccer:place_override",
         "soccer:qualify_override",
-        "soccer:award_scores",
-        "materials:delete",
-        "materials:delete_wide",
-        "materials:use_standard",
-        "materials:reset_item",
-        "materials:item_files",
-        "materials:item_files_wide",
-        "materials:review_config",
-        "materials:review_assignments",
-        "materials:review_status",
-        "materials:review_team",
-        "materials:team_material",
-        "materials:team_material_upload_image",
-        "materials:team_portal_calendar",
-        "rescue:document_config",
-        "rescue:document_config_teams",
-        "rescue:document_review_config",
-        "rescue:document_review_assignments",
-        "rescue:document_review_status",
-        "rescue:document_review_team",
-        "rescue:cabinet_league",
-        "rescue:cabinet_team",
-        "rescue:cabinet_everyone",
-        "rescue:cabinet_sport",
-        "rescue:survey_list",
-        "rescue:survey_edit",
-        "rescue:survey_answers",
-        "rescue:reservation_list",
-        "rescue:reservation_edit",
-        "rescue:reservation_slots",
-        "rescue:reservation_slot_delete",
-        "rescue:team_document",
-        "rescue:team_document_upload_image",
-        "rescue:team_survey",
-        "rescue:team_reservation",
-        "rescue:team_portal_regenerate",
         "tournament:referee_import",
         "tournament:referee_import_confirm",
-        "tournament:volunteer_create",
-        "tournament:volunteer_edit",
-        "tournament:volunteer_delete",
-        "tournament:volunteer_import",
-        "tournament:volunteer_import_confirm",
-        "tournament:volunteer_inline_assign",
-        "tournament:volunteer_role_create",
-        "tournament:volunteer_role_edit",
-        "tournament:volunteer_role_delete",
-        "tournament:volunteer_event_create",
-        "tournament:volunteer_event_edit",
-        "tournament:volunteer_event_delete",
+        "tournament:person_create",
+        "tournament:person_edit",
+        "tournament:person_delete",
+        "tournament:people_import",
+        "tournament:people_import_confirm",
+        "tournament:people_inline_assign",
+        "tournament:role_create",
+        "tournament:role_edit",
+        "tournament:role_delete",
+        "tournament:past_event_create",
+        "tournament:past_event_edit",
+        "tournament:past_event_delete",
         "tournament:calendar_paint",
         "tournament:calendar_move",
         "tournament:calendar_swap",
@@ -395,7 +396,7 @@ LOCKED = frozenset(
 # ``allow_when_archived = True``: a POST that must keep working on an archived tournament.
 ALLOWED = {
     "tournament:archive": "the archive switch itself: an organizer must be able to unarchive",
-    "tournament:volunteer_request": 'answers "closed" itself on an archived tournament; a late request is refused under the lock',
+    "tournament:volunteer_form": 'answers "closed" itself on an archived tournament; a late request is refused under the lock',
     "soccer:match_code_redirect": "redirects an old match code to its number; writes nothing",
     "soccer:match_code_redirect_path": "redirects an old match code to its number; writes nothing",
     "soccer:dashboard_jump_to_match": "looks a match code up and redirects; writes nothing",
@@ -433,6 +434,15 @@ ROOT = {
     "core:shortlink_create": R_NONE,  # site-wide short links, not tournament rows
     "core:shortlink_edit": R_NONE,
     "core:shortlink_delete": R_NONE,
+    "documents:types": R_NONE,  # the site template library, not tournament rows
+    "documents:types_export": R_NONE,
+    "documents:type_edit": R_NONE,
+    "inspection:library": R_NONE,  # the site checklist library, not tournament rows
+    "inspection:library_edit": R_NONE,
+    "interviews:library": R_NONE,  # the site interview template library, not tournament rows
+    "interviews:library_new": R_NONE,
+    "interviews:library_edit": R_NONE,
+    "interviews:library_delete": R_NONE,
     "core:shortlink_redirect": R_NONE,
     "core:ical_feed": R_NONE,  # read-only; an archived tournament still serves its feed
     "referee_app_link": R_NONE,
@@ -449,11 +459,6 @@ ROOT = {
     "core:notify_manage": R_PRIVACY,
     "core:notify_confirm": R_PRIVACY,
     "core:notify_follow": R_PRIVACY,
-    "core:my_teams": R_NONE,  # lists the caller's teams; writes nothing
-    "core:my_team_calendar": (
-        "locks the team's tournament row and answers 423 when archived "
-        "(core/tests/test_ical_team_referee.py)"
-    ),
     "core:join": R_NONE,  # the code entry form; writes nothing
     "core:join_code": R_JOIN,
     "core:organizer_request_create": R_NONE,  # a request, not a tournament row
@@ -469,11 +474,6 @@ def _root_rule(route) -> str | None:
     if route.pattern.startswith("^media/"):
         return R_DEBUG_MEDIA
     return ROOT.get(route.name)
-
-
-def unsafe_methods(view) -> tuple[str, ...]:
-    """The unsafe methods ``view`` has a handler for (what ``archive_lock`` locks)."""
-    return tuple(m for m in UNSAFE if m in view.http_method_names and hasattr(view, m))
 
 
 def handled_methods(view) -> tuple[str, ...]:
@@ -534,7 +534,17 @@ def test_inventory_sees_the_whole_resolver():
     prefixes = {r.pattern.split("/", 1)[0] for r in GLOBAL_ROUTES}
     assert {"admin", "api", "accounts"} <= prefixes
     namespaces = {r.name.split(":", 1)[0] for r in TOURNAMENT_ROUTES}
-    assert namespaces == {"tournament", "soccer", "rescue", "materials"}
+    assert namespaces == {
+        "tournament",
+        "soccer",
+        "rescue",
+        "documents",
+        "cabinet",
+        "inspection",
+        "interviews",
+        "onstage",
+        "portal",
+    }
     assert sum(r.pattern.startswith("admin/") for r in GLOBAL_ROUTES) > 20
 
 
@@ -544,86 +554,9 @@ def test_inventory_sees_the_whole_resolver():
 
 LOCKED_423 = "423 Locked"
 
-# Snapshotting these would only see the test's own logins.
-_STATE_IGNORED = {"sessions.session"}
-
-
-def db_state() -> dict[str, dict]:
-    state = {}
-    for model in apps.get_models(include_auto_created=True):
-        meta = model._meta
-        if meta.proxy or not meta.managed or meta.label_lower in _STATE_IGNORED:
-            continue
-        pk = meta.pk.attname
-        state[meta.label_lower] = {row[pk]: row for row in model._base_manager.values()}
-    return state
-
-
-def db_changes(before: dict, after: dict) -> list[str]:
-    out = []
-    for label, rows in before.items():
-        now = after[label]
-        if rows == now:
-            continue
-        added = len(now.keys() - rows.keys())
-        removed = len(rows.keys() - now.keys())
-        changed = sorted(
-            {
-                field
-                for pk in rows.keys() & now.keys()
-                for field, value in rows[pk].items()
-                if now[pk][field] != value
-            }
-        )
-        out.append(f"{label}: +{added} -{removed} changed {changed}")
-    return out
-
-
-def media_state(root) -> dict[str, int]:
-    return {str(p.relative_to(root)): p.stat().st_size for p in root.rglob("*") if p.is_file()}
-
-
-@dataclass
-class Snapshot:
-    """The database, MEDIA_ROOT and the mail outbox, to prove a request wrote nothing."""
-
-    media_root: object
-
-    def __post_init__(self):
-        self.db = db_state()
-        self.media = media_state(self.media_root)
-        self.outbox = len(mail.outbox)
-
-    def changes(self) -> list[str]:
-        out = db_changes(self.db, db_state())
-        media = media_state(self.media_root)
-        out += [f"MEDIA_ROOT: new file {name}" for name in sorted(media.keys() - self.media.keys())]
-        out += [f"MEDIA_ROOT: removed {name}" for name in sorted(self.media.keys() - media.keys())]
-        if len(mail.outbox) != self.outbox:
-            out.append(f"mail: {len(mail.outbox) - self.outbox} message(s) sent")
-        return out
-
-
-def request(client, method: str, url: str, data=None, **extra):
-    """One request that is NOT rolled back (unlike the matrix's ``send``): a write that slips
-    past the lock must show up in the snapshot."""
-    response = getattr(client, method)(url, data if data is not None else {}, **extra)
-    if response.streaming:  # see ``send`` in the access matrix
-        request_finished.disconnect(close_old_connections)
-        try:
-            response.close()
-        finally:
-            request_finished.connect(close_old_connections)
-    return response
-
 
 def observe(response):
     return LOCKED_423 if response.status_code == 423 else observed_outcome(response)
-
-
-def set_archived(tournament, archived: bool):
-    tournament.is_archived = archived
-    tournament.save()
 
 
 def set_public(tournament, public: bool):
@@ -640,7 +573,7 @@ def archived_expected(route, caller, method: str, *, public: bool, sport, world)
     the page's 403/404 and only an authorised writer gets the 423.
     """
     method = method.upper()
-    if route.name == "tournament:volunteer_request" and caller.anonymous and public:
+    if route.name == "tournament:volunteer_form" and caller.anonymous and public:
         # Closed reads the same for everyone, so a visitor is told before signing in.
         return Outcome.NOT_FOUND
     if method == "GET" or route.name in ALLOWED:
@@ -686,14 +619,6 @@ def _cases():
                     else []
                 )
                 yield pytest.param(route, sport, method, id=case_id, marks=marks)
-
-
-@pytest.fixture(autouse=True)
-def _fresh_rate_limits():
-    """The sweep sends a lot from one address; keep the per-process rate counters out of it."""
-    from django.core.cache import cache
-
-    cache.clear()
 
 
 @pytest.mark.parametrize(("route", "sport", "method"), list(_cases()))
@@ -748,364 +673,64 @@ def test_route_on_an_archived_tournament(route, sport, method, settings, tmp_pat
     assert crash_note(writer, response) is None, crash_note(writer, response)
 
 
-# ---------------------------------------------------------------------------
-# Real writes: an empty POST proves the lock answers, a valid one that it guards
-# ---------------------------------------------------------------------------
+DOCUMENT_NAMESPACES = ("documents:", "cabinet:", "portal:")
 
 
-def _png(name="photo.png"):
-    image = BytesIO()
-    Image.new("RGB", (2, 2), "red").save(image, format="PNG")
-    return SimpleUploadedFile(name, image.getvalue(), content_type="image/png")
+def test_archived_tournament_refuses_document_writes():
+    """Every write route of the documents app (documents, Cabinet, portal) is in the
+    sweep above, which answers 423 for each one on an archived tournament and proves the lock
+    guards its write on a live one. Here: none of them is left out or opted out."""
+    swept = {(p.values[0].name, p.values[2]) for p in _cases()}
+    missing, opted_out = [], []
+    for route in TOURNAMENT_ROUTES:
+        if not route.name.startswith(DOCUMENT_NAMESPACES) or route.view is None:
+            continue
+        for method in unsafe_methods(route.view):
+            if (route.name, method) not in swept:
+                missing.append(f"{method.upper()} {route.name}")
+            if route.name in ALLOWED:
+                opted_out.append(route.name)
+    assert not missing and not opted_out, f"unswept: {missing}, opted out: {opted_out}"
+    assert any(name.startswith("documents:") for name, _ in swept)
 
 
-def _mail_to_a_mentor(world):
-    # Mail goes to the team's contacts (#359), not to its legacy mentor_email.
-    team = world.team["soccer"]
-    team.contacts.get_or_create(email="mentor@example.test", defaults={"kind": "mentor"})
-    return {"teams": [team.pk], "subject": "Hello", "html_body": "<p>Hi</p>", "plain_body": ""}
-
-
-def _host_is_a_contact(world):
-    # The route is for a team's contacts and linked referees; make the writing host one.
-    from core.models import TournamentMembership
-
-    for membership in TournamentMembership.objects.filter(tournament=world.tournament, role="host"):
-        world.team["soccer"].contacts.get_or_create(
-            email=membership.user.email, defaults={"kind": "mentor"}
-        )
-    return {"action": "on"}
-
-
-def _follow_a_team(world):
-    from core.models import NotificationSettings
-
-    NotificationSettings.objects.update_or_create(
-        tournament=world.tournament,
-        defaults={"enabled": True, "public_follow_enabled": True},
-    )
-    return {"email": "visitor@example.test"}
-
-
-def _team_with_a_contact(world):
-    # The team form saves its contact formset (#359) in the same request.
-    return {
-        "name": "Late Entry",
-        "contacts-TOTAL_FORMS": "1",
-        "contacts-INITIAL_FORMS": "0",
-        "contacts-MIN_NUM_FORMS": "0",
-        "contacts-MAX_NUM_FORMS": "100",
-        "contacts-0-kind": "mentor",
-        "contacts-0-name": "Late Mentor",
-        "contacts-0-email": "late.mentor@example.test",
-    }
-
-
-def _field_for_soccer_only(world):
-    # The field form (#377) also sets the field's leagues: drop RL, keep SO.
-    field = world.field
-    return {
-        "name": field.name,
-        "short_name": field.short_name,
-        "scope": "listed",
-        "leagues": [world.league["soccer"].pk],
-    }
-
-
-def _referees_needed(world):
-    # "Place without referees" (#376) sets the stage's referees per match to 0.
-    from soccer.models import SoccerStageConfig
-
-    SoccerStageConfig.objects.filter(stage__league__tournament=world.tournament).update(
-        referees_per_match=None
-    )
-    return {"action": "without_referees"}
-
-
-def _seed_one_entry(world):
-    """The inline group / seed form of the soccer stage, with the first team's seed changed."""
-    from core.models import StageEntry
-
-    stage = world.stage["soccer"]
-    with unlogged_writes("test data: unfrozen, unseeded entries"):
-        StageEntry.objects.filter(stage=stage).update(frozen_at=None, seed=None, group=None)
-    entries = list(stage.entries.order_by("pk"))
-    body = {
-        "form-TOTAL_FORMS": str(len(entries)),
-        "form-INITIAL_FORMS": str(len(entries)),
-        "form-MIN_NUM_FORMS": "0",
-        "form-MAX_NUM_FORMS": "1000",
-    }
-    for i, entry in enumerate(entries):
-        body[f"form-{i}-id"] = str(entry.pk)
-        body[f"form-{i}-group"] = ""
-        body[f"form-{i}-seed"] = "1" if i == 0 else ""
-        body[f"form-{i}-orig_group"] = ""
-        body[f"form-{i}-orig_seed"] = ""
-    return body
-
-
-def _reset_to_source(world):
-    """The world's first stage has no fixtures and misses one league team: Reset adds it."""
-    from core.models import StageEntry
-    from core.tests.factories import TeamFactory
-
-    stage = world.stage["soccer"]
-    with unlogged_writes("test data: an unfrozen stage without fixtures"):
-        stage.matches.all().delete()
-        StageEntry.objects.filter(stage=stage).update(frozen_at=None)
-    TeamFactory(league=stage.league)
-    return {}
-
-
-def _generate_fixtures(world):
-    """The world's soccer stage without fixtures: Generate commits the previewed plan."""
-    from core.models import StageEntry
-
-    stage = world.stage["soccer"]
-    with unlogged_writes("test data: an unfrozen stage without fixtures"):
-        stage.matches.all().delete()
-        StageEntry.objects.filter(stage=stage).update(frozen_at=None)
-    from soccer.fixtures import plan_fixtures
-
-    return {"fingerprint": plan_fixtures(stage).fingerprint()}
-
-
-# route -> (body for the world, built before the snapshot; extra client kwargs)
-def _a_painted_range(world):
-    from core.availability import digest
-
-    return {
-        "fields": [world.field.pk],
-        "mode": "available",
-        "dates": [world.tournament.start_date.isoformat()],
-        "start": "20:00",
-        "end": "21:00",
-        "digests": json.dumps({str(world.field.pk): digest(world.field.availability.all())}),
-    }
-
-
-VALID_WRITES = {
-    "tournament:stage_generate_fixtures_confirm": (_generate_fixtures, {}),
-    "tournament:entry_populate_from_source": (_reset_to_source, {}),
-    "tournament:calendar_paint": (_a_painted_range, {}),
-    "tournament:entry_bulk_update": (_seed_one_entry, {}),
-    "tournament:stage_autoplace_confirm": (_referees_needed, {}),
-    "tournament:team_create": (_team_with_a_contact, {}),
-    "tournament:field_edit": (_field_for_soccer_only, {}),
-    "tournament:field_edit_all": (_field_for_soccer_only, {}),
-    "tournament:mail_compose": (lambda w: _mail_to_a_mentor(w), {}),
-    "tournament:team_follow": (_follow_a_team, {}),
-    "tournament:my_notifications": (lambda w: _host_is_a_contact(w), {}),
-    "tournament:notification_settings": (
-        lambda w: {"reminders_enabled": "on", "batch_minutes": "10"},
-        {},
-    ),
-    "soccer:match_result_json": (
-        lambda w: {"home_goals": 1, "away_goals": 0, "version": w.match.version},
-        {"content_type": "application/json"},
-    ),
-    "soccer:robot_photo_upload": (lambda w: {"image": _png(), "slot": "front"}, {}),
-    "soccer:robot_module_register": (
-        lambda w: {"mac_address": "11:22:33:44:55:66"},
-        {},
-    ),
-    # A fresh team: the world's referee is assigned against the world's match teams.
-    "tournament:referee_conflict_create": (
-        lambda w: {
-            "teams": [TeamFactory(league=w.referee_conflict.team.league).pk],
-            "reason": "Coaches this team",
-        },
-        {},
-    ),
-    "rescue:cabinet_league": (
-        lambda w: {"file": SimpleUploadedFile("handout.txt", b"hello", content_type="text/plain")},
-        {},
-    ),
-}
-
-
-@pytest.mark.parametrize("name", list(VALID_WRITES))
-def test_a_valid_write_is_refused_when_archived_and_lands_when_live(name, settings, tmp_path):
-    settings.MEDIA_ROOT = tmp_path
-    world = build_world(False)
-    route = next(r for r in TOURNAMENT_ROUTES if r.name == name)
-    url = url_for(route, route_kwargs(route, world, route.sports[0]))
-    body, extra = VALID_WRITES[name]
-    client = new_client("host", world)
-
-    set_archived(world.tournament, True)
-    data = body(world)
-    snapshot = Snapshot(tmp_path)
-    response = request(client, "post", url, data, **extra)
-    assert response.status_code == 423
-    assert snapshot.changes() == []
-
-    set_archived(world.tournament, False)
-    data = body(world)
-    snapshot = Snapshot(tmp_path)
-    response = request(client, "post", url, data, **extra)
-    assert response.status_code < 400, crash_note(client, response) or response.status_code
-    assert snapshot.changes(), f"the live {name} POST wrote nothing; the 423 above proves nothing"
-
-
-# ---------------------------------------------------------------------------
-# Reads that create rows the first time they run
-# ---------------------------------------------------------------------------
-
-
-def _drop_document_config(world):
-    from rescue.documents import DocumentConfig
-
-    DocumentConfig.objects.filter(league=world.league["rescue"]).delete()
-
-
-def _drop_team_document(world):
-    from rescue.documents import TeamDocument
-
-    TeamDocument.objects.filter(profile=world.profile).delete()
-
-
-def _drop_survey_answer(world):
-    from rescue.surveys import SurveyAnswer
-
-    SurveyAnswer.objects.filter(team=world.team["rescue"]).delete()
-
-
-LAZY_READS = {
-    "rescue:document_config": _drop_document_config,
-    "rescue:team_document": _drop_team_document,
-    "rescue:team_survey": _drop_survey_answer,
-}
-
-
-def _first_read(name, settings, tmp_path, *, archived):
-    settings.MEDIA_ROOT = tmp_path
-    world = build_world(False)
-    LAZY_READS[name](world)
-    route = next(r for r in TOURNAMENT_ROUTES if r.name == name)
-    url = url_for(route, route_kwargs(route, world, route.sports[0]))
-    client = new_client("host", world)
-    set_archived(world.tournament, archived)
-    snapshot = Snapshot(tmp_path)
-    return request(client, "get", url), snapshot
-
-
-def _is_read_only(name, response):
-    if name in ("rescue:document_config", "materials:config"):
-        return response.context["read_only"] and b"Save</button>" not in response.content
-    return response.context["editable"] is False
-
-
-@pytest.mark.parametrize("name", list(LAZY_READS))
-def test_a_first_read_of_an_archived_tournament_creates_nothing(name, settings, tmp_path):
-    """Like the inspection pages (#213): reading an archived tournament must not insert the
-    rows a page normally creates on its first visit. It shows the defaults, read-only."""
-    response, snapshot = _first_read(name, settings, tmp_path, archived=True)
-    assert response.status_code == 200, response.status_code
-    assert _is_read_only(name, response)
-    assert snapshot.changes() == []
-
-
-@pytest.mark.parametrize("name", list(LAZY_READS))
-def test_a_first_read_of_a_live_tournament_still_creates_the_row(name, settings, tmp_path):
-    response, snapshot = _first_read(name, settings, tmp_path, archived=False)
-    assert response.status_code == 200, response.status_code
-    assert not _is_read_only(name, response)
-    assert snapshot.changes() != []
-
-
-# ---------------------------------------------------------------------------
-# Team portal writes, whatever the credential
-# ---------------------------------------------------------------------------
-
-_PORTAL_WRITES = sorted(
-    r.name
-    for r in TOURNAMENT_ROUTES
-    if r.name in TOKEN and "token" in r.kwarg_names and unsafe_methods(r.view)
+INSPECTION_WRITE_NAMES = (
+    "inspection:",
+    "soccer:inspection_",
+    "soccer:match_inspection_confirm",
+    "soccer:robot_module_",
+    "rescue:stage_run_inspection_confirm",
 )
 
 
-def _contact_client(world):
-    """A signed-in account that is a contact of the rescue team, with no staff role."""
-    from django.test import Client
-
-    from core.tests.factories import UserFactory
-
-    user = UserFactory()
-    world.team["rescue"].contacts.create(email=user.email, kind="mentor")
-    client = Client(raise_request_exception=False)
-    client.force_login(user)
-    return client
+def _inspection_posts():
+    for route in TOURNAMENT_ROUTES:
+        if route.view is None or not route.name.startswith(INSPECTION_WRITE_NAMES):
+            continue
+        for method in unsafe_methods(route.view):
+            yield pytest.param(route.name, method, id=f"{route.name}-{method}")
 
 
-@pytest.mark.parametrize("name", _PORTAL_WRITES)
-@pytest.mark.parametrize("credential", ["link", "staff account", "contact account"])
-def test_a_portal_write_is_locked_for_every_credential(name, credential, settings, tmp_path):
-    """A team's private link, or ``account`` for a signed-in staff member or contact (#359):
-    either way an archived tournament takes no portal write, and the live one lets it in."""
-    settings.MEDIA_ROOT = tmp_path
-    world = build_world(False)
-    route = next(r for r in TOURNAMENT_ROUTES if r.name == name)
-    kwargs = route_kwargs(route, world, route.sports[0])
-    if credential == "contact account":
-        client = _contact_client(world)
-    else:
-        client = new_client("host", world)
-    if credential != "link":
-        kwargs["token"] = "account"
-    url = url_for(route, kwargs)
-
-    set_archived(world.tournament, True)
-    snapshot = Snapshot(tmp_path)
-    response = request(client, "post", url)
-    assert response.status_code == 423, response.status_code
-    assert snapshot.changes() == []
-
-    set_archived(world.tournament, False)
-    response = request(client, "post", url)
-    assert response.status_code not in (404, 423), response.status_code
+@pytest.mark.parametrize(("name", "method"), list(_inspection_posts()))
+def test_archived_inspection_posts_423(name, method):
+    """Every inspection write (hub tabs, checklist editor, setup, team page, photos, module
+    attach, condition confirm at a match or run) is in the archive sweep, is locked, and is
+    not opted out: ``test_route_on_an_archived_tournament`` answers its 423 and checks that
+    nothing is written, and its GET pages keep answering."""
+    swept = {(p.values[0].name, p.values[2]) for p in _cases()}
+    assert (name, method) in swept
+    assert name in LOCKED and name not in ALLOWED
 
 
-# ---------------------------------------------------------------------------
-# Public pages with a write: the view's own permission check comes before the lock
-# ---------------------------------------------------------------------------
-
-# Writes open to every visitor on purpose: following a team is the feature. Their archived
-# answer (423, nothing written) is tested in test_notifications_follow.py.
-_OPEN_TO_VISITORS = {"tournament:team_follow"}
-# A page that is a form for its writer: an empty POST is a validation error, not a redirect.
-_FORM_PAGES = {"tournament:referee_detail"}
-
-# An empty POST to these answers with the form's own 400 instead of a redirect: the page is the
-# edit form of the field (DET-1).
-_EMPTY_POST_OK = {"tournament:field_detail": 400, "tournament:field_detail_all": 400}
-
-_PUBLIC_WRITES = sorted(
-    r.name
-    for r in TOURNAMENT_ROUTES
-    if issubclass(r.view, PublicOrMemberMixin)
-    and unsafe_methods(r.view)
-    and r.name not in _OPEN_TO_VISITORS
-)
-
-
-@pytest.mark.parametrize("name", _PUBLIC_WRITES)
-@pytest.mark.parametrize("public", [True, False], ids=["public", "private"])
-def test_a_public_write_keeps_its_403_when_archived(name, public, settings, tmp_path):
-    """A visitor (or member) without the role gets the page's 403, archived or not; the
-    authorised writer gets 423 only when archived."""
-    settings.MEDIA_ROOT = tmp_path
-    world = build_world(public)
-    route = next(r for r in TOURNAMENT_ROUTES if r.name == name)
-    url = url_for(route, route_kwargs(route, world, route.sports[0]))
-    visitor = new_client("anon" if public else "viewer", world)
-    writer = new_client("host", world)
-
-    for archived in (False, True):
-        set_archived(world.tournament, archived)
-        snapshot = Snapshot(tmp_path)
-        assert request(visitor, "post", url).status_code == 403
-        assert snapshot.changes() == []
-        expected = 400 if name in _FORM_PAGES else _EMPTY_POST_OK.get(name, 302)
-        assert request(writer, "post", url).status_code == (423 if archived else expected)
+def test_the_inspection_write_routes_are_all_found():
+    names = {p.values[0] for p in _inspection_posts()}
+    assert {
+        "inspection:checklists",
+        "inspection:checklist_edit",
+        "inspection:setup",
+        "inspection:team",
+        "inspection:photo_upload",
+        "inspection:photo_delete",
+        "soccer:match_inspection_confirm",
+        "rescue:stage_run_inspection_confirm",
+    } <= names

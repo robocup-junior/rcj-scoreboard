@@ -3,9 +3,9 @@
 from django.shortcuts import render
 from django.urls import reverse
 
-from core.context_processors import scoped_slug
 from core.mixins import NotGrantableDenied, RegionAdminDenied, SiteAdminDenied
 from core.scopes import tournaments_visible_to
+from core.web.context_processors import scoped_slug
 
 
 def _grant_advice(exception) -> str:
@@ -24,7 +24,7 @@ def _grant_advice(exception) -> str:
 
 def permission_denied(request, exception):
     slug = scoped_slug(request)
-    # A private tournament's dashboard is a 404 for anonymous callers: send them home instead.
+    # A tournament the caller can't see has no dashboard for them: send them home instead.
     if slug is not None and tournaments_visible_to(request.user).filter(slug=slug).exists():
         back_url, back_label = reverse("tournament:dashboard", kwargs={"slug": slug}), "tournament"
     else:

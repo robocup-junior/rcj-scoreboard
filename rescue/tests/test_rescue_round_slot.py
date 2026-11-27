@@ -9,7 +9,7 @@ from core.models import TournamentMembership
 from core.tests.factories import TeamFactory, TournamentFactory
 from rescue.models import RescueRound
 from rescue.tests.factories import RescueMapFactory, RescueRoundFactory, RescueRunFactory
-from rescue.tests.test_views import _member, _run_stage
+from rescue.tests.views_helpers import _member, _run_stage
 
 pytestmark = pytest.mark.django_db
 

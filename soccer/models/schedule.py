@@ -38,7 +38,7 @@ class FieldAvailability(models.Model):
 class FieldHoursDay(models.Model):
     """The mark "this table's hours on this day are decided": only its stored windows count.
 
-    Without a mark (and without windows) a day follows the live default of ``core.hours``: the
+    Without a mark (and without windows) a day follows the live default of ``core.calendar.hours``: the
     union of the daily hours of the leagues that may use the table. With the mark and no
     windows the table is closed that day.
     """

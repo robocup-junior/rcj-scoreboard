@@ -16,7 +16,7 @@ from django.db import connection, transaction
 from soccer.fixtures import proposal
 from soccer.fixtures.single_elim import generate_single_elim, plan_single_elim
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
-from soccer.scheduling import autoplace_stage
+from soccer.schedule.autoplace import autoplace_stage
 from soccer.tests.factories import make_soccer_stage
 from soccer.tests.scheduling_helpers import eligible_referee, open_field, slot_25
 

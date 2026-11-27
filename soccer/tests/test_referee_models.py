@@ -114,7 +114,9 @@ def test_availability_str_is_in_tournament_time_zone():
     from auditlog.models import LogEntry
 
     tournament = TournamentFactory(timezone="Europe/London", start_date=datetime.date(2026, 6, 27))
-    ref = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
+    ref = RefereeFactory(
+        tournament=tournament, person__first_name="Mia", person__last_name="Schulz"
+    )
     tz = zoneinfo.ZoneInfo("Europe/London")
     start = datetime.datetime(2026, 6, 27, 9, 0, tzinfo=tz)
     window = RefereeAvailability.objects.create(
@@ -224,3 +226,43 @@ class TestFillAvailabilityFromTimeWindow:
         assert [w.starts_at for w in created] == [at(1, 9), at(2, 9)]
         assert fill_availability_from_time_window(ref, []) == []
         assert ref.availability.count() == 4
+
+
+def test_a_referees_person_cannot_be_deleted_alone():
+    from django.db.models import RestrictedError
+
+    referee = RefereeFactory()
+    with pytest.raises(RestrictedError):
+        referee.person.delete()
+
+
+def test_deleting_a_tournament_sweeps_its_referees_and_their_people():
+    """RESTRICT, not PROTECT: the tournament cascade removes the person and the referee."""
+    from core.models import Person
+    from soccer.models import Referee
+
+    referee = RefereeFactory()
+    referee.tournament.delete()
+    assert not Referee.objects.exists()
+    assert not Person.objects.filter(pk=referee.person_id).exists()
+
+
+@pytest.mark.parametrize("status", ["applied", "declined"])
+def test_a_referee_whose_person_is_not_approved_gets_no_access(status):
+    from core.scopes import is_linked_referee
+    from core.tests.factories import UserFactory
+    from soccer.permissions import can_edit_match
+    from soccer.tests.factories import MatchRefereeFactory
+
+    user = UserFactory()
+    assignment = MatchRefereeFactory()
+    referee = assignment.referee
+    referee.person.user, referee.person.status = user, status
+    referee.person.save()
+    assert not can_edit_match(user, assignment.match)
+    assert not is_linked_referee(user, referee.tournament.slug)
+    referee.person.status = "approved"
+    referee.person.save()
+    user.__dict__.pop("_linked_referee", None)
+    assert can_edit_match(user, assignment.match)
+    assert is_linked_referee(user, referee.tournament.slug)

@@ -18,9 +18,11 @@ from django.views.generic import View
 
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
 from core.roles import Cap
+from inspection.rules import block_message
+from rescue.inspection_gate import KIND
 from rescue.models import RescueRun
 from rescue.run_writes import LOCKED_JUDGE_RUN_STATUSES, JudgeRunLocked, lock_run_for_judging
-from rescue.views import _require_rescue_stage
+from rescue.views.guards import _require_rescue_stage
 
 
 def _map_count(value):
@@ -33,7 +35,7 @@ def _map_count(value):
 class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
     """Shared GET/POST plumbing of the Line, Maze and Simulation judge views.
 
-    Same permission/scoping as :class:`rescue.views.RescueRunEditView`
+    Same permission/scoping as :class:`rescue.views.runs.RescueRunEditView`
     (``Cap.RESULTS_ENTER`` + ``StageScopedMixin``, run looked up
     scoped to the resolved stage) plus the ``LOCKED_JUDGE_RUN_STATUSES``
     guard of :mod:`rescue.run_writes`, checked under a row lock on POST.
@@ -71,6 +73,10 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
         try:
             with transaction.atomic():
                 run = lock_run_for_judging(stage, self.kwargs["run_pk"])
+                blocks = [b for b in KIND.block(run) if b.blocked]
+                if blocks:
+                    messages.error(request, f"Inspection: {block_message(blocks)}")
+                    return self._judge_redirect(stage, run)
                 return self._score(request, stage, run)
         except JudgeRunLocked as locked:
             return self._locked_response(request, stage, locked.run)
@@ -109,5 +115,6 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
             "stage": stage,
             "run": run,
             "locked": run.status in LOCKED_JUDGE_RUN_STATUSES,
+            **KIND.panel(run, self.staff.caps(stage.league), next_url=self.request.path),
             **extra,
         }

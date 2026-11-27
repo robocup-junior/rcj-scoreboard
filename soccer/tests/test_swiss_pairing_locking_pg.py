@@ -16,7 +16,7 @@ from django.db import connection, transaction
 from core.models import StageRound
 from soccer.fixtures import generate_swiss_round, proposal
 from soccer.models import STAGE_TYPE_SWISS, Match
-from soccer.scheduling import autoplace_stage
+from soccer.schedule.autoplace import autoplace_stage
 from soccer.tests.factories import make_soccer_stage
 from soccer.tests.scheduling_helpers import eligible_referee, open_field, slot_25
 from soccer.tests.test_swiss_fixtures import _play

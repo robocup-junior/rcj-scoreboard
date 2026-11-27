@@ -8,7 +8,6 @@ or the previous stage when no source was linked). Read-only: nothing here writes
 from dataclasses import dataclass
 
 from core.models import League, Stage, StageEntry, StageRound
-from soccer.intake import take
 from soccer.models import STAGE_TYPE_SWISS, Match
 from soccer.services.auto_seed import (
     AutoSeedError,
@@ -18,6 +17,7 @@ from soccer.services.auto_seed import (
     source_played_matches,
     source_ranking,
 )
+from soccer.stages.intake import take
 
 
 @dataclass(frozen=True)

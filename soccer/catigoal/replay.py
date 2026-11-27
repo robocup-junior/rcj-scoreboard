@@ -30,7 +30,7 @@ from django.core.validators import MaxValueValidator
 from django.db import transaction
 from django.db.models import Q
 
-from core.audit import audit_context, created_changes, log_bulk
+from core.activity.audit import audit_context, created_changes, log_bulk
 from core.models import (
     Field,
     League,
@@ -41,8 +41,8 @@ from core.models import (
     TournamentMembership,
     default_tiebreak_order,
 )
+from core.people.service import referee_by_name
 from core.regions import region_for_country
-from soccer import ranking, standings
 from soccer.catigoal.replay_input import FORMAT
 from soccer.fixtures import FixtureGenerationError, generate_fixtures
 from soccer.fixtures.swiss import _dfs_pair, select_bye
@@ -54,13 +54,14 @@ from soccer.models import (
     STAGE_TYPE_SWISS,
     FieldAvailability,
     Match,
-    Referee,
     RefereeAvailability,
     RefereeLeagueEligibility,
     SoccerStageConfig,
 )
-from soccer.publishing import publish_quietly
-from soccer.scheduling import autoplace_stage
+from soccer.publish.matches import publish_quietly
+from soccer.results import stage_ranking as ranking
+from soccer.results import standings
+from soccer.schedule.autoplace import autoplace_stage
 from soccer.services.auto_seed import AutoSeedError, AutoSeedTieAtCut, auto_seed_from_source
 from soccer.services.match_writes import (
     SCHEDULED_WITH_TEAMS,
@@ -293,21 +294,18 @@ class Replay:
 
         self.referees = {}
         for spec in self.data["referees"]:
-            ref = Referee.objects.create(
-                tournament=self.tournament,
-                first_name=spec["first_name"][:100] or "?",
-                last_name=spec["last_name"][:100],
-                active=True,
+            ref = referee_by_name(
+                self.tournament, spec["first_name"][:100] or "?", spec["last_name"][:100]
             )
             self.referees[spec["key"]] = ref
             for abbrev in spec["leagues"]:
                 if abbrev in self.leagues:
-                    RefereeLeagueEligibility.objects.create(
+                    RefereeLeagueEligibility.objects.get_or_create(
                         referee=ref, league=self.leagues[abbrev].league
                     )
             for day in days:
                 date = datetime.date.fromisoformat(day["date"])
-                RefereeAvailability.objects.create(
+                RefereeAvailability.objects.get_or_create(
                     referee=ref,
                     starts_at=datetime.datetime.combine(
                         date, datetime.time.fromisoformat(day["starts"]), tzinfo=self.tz

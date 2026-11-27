@@ -1,12 +1,12 @@
 import datetime as dt
 
 import pytest
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.test import RequestFactory
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import StaffGrant
+from core.models import RoleAssignment
 from soccer.api.auth import authenticate_capability_token
 from soccer.api.views import MatchDetailAPIView, MatchResultAPIView
 from soccer.models import ResultSubmission
@@ -40,7 +40,8 @@ def test_result_submission_unique_per_token_and_key(minted):
     ResultSubmission.objects.create(
         token=token, idempotency_key="k1", request_hash="h", response_status=200, response_body={}
     )
-    with pytest.raises(IntegrityError):
+    # A savepoint keeps the test's transaction usable: the audit guard queries after the test.
+    with pytest.raises(IntegrityError), transaction.atomic():
         ResultSubmission.objects.create(
             token=token,
             idempotency_key="k1",
@@ -90,7 +91,7 @@ def test_expired_or_revoked_token_fails(minted, field, value):
 
 def test_minter_losing_scoring_rights_fails(minted):
     _token, raw, scorer = minted
-    StaffGrant.objects.filter(user=scorer).delete()
+    RoleAssignment.objects.filter(person__user=scorer).delete()
     assert _auth(f"Bearer {raw}") is None
 
 

@@ -14,11 +14,13 @@ pytestmark = pytest.mark.django_db
 T = datetime.time
 
 
-def cal(tournament, **query):
-    base = reverse("tournament:calendar", kwargs={"slug": tournament.slug})
-    # These tests are about the classic renderer (the new page is tested in test_calendar_app.py).
-    query = {"classic": 1, **query}
-    return base + "?" + "&".join(f"{k}={v}" for k, v in query.items())
+def data(client, tournament):
+    """The calendar page's data, as the caller's page gets it."""
+    return client.get(reverse("tournament:calendar_data", kwargs={"slug": tournament.slug})).json()
+
+
+def links(got):
+    return {e["url"] for e in got["events"]}
 
 
 def make(tournament, **kwargs):
@@ -90,37 +92,37 @@ def test_a_foreign_next_is_ignored(host_client, tournament):
     assert "evil.example" not in response["Location"]
 
 
-def test_the_calendar_links_blocks_the_caller_may_edit(client_for, tournament, league):
+def test_the_calendar_links_blocks_the_caller_may_edit(
+    client_for, schedule_viewer_for, tournament, league
+):
     other = LeagueFactory(tournament=tournament, abbrev="OTH", league_type="soccer")
     global_block = make(tournament, name="Global")
     own = make(tournament, name="Mine", league=league, starts_at=T(15), ends_at=T(15, 20))
     foreign = make(tournament, name="Theirs", league=other, starts_at=T(16), ends_at=T(16, 20))
-    target = cal(tournament, view="day", date=tournament.start_date)
 
     def edit(block):
         return reverse(
             "tournament:team_event_edit", kwargs={"slug": tournament.slug, "pk": block.pk}
         )
 
-    host = client_for("host").get(target).content.decode()
-    assert all(edit(b) in host for b in (global_block, own, foreign))
-    assert "Add a calendar item" in host
+    host = data(client_for("host"), tournament)
+    assert all(edit(b) in links(host) for b in (global_block, own, foreign))
+    assert host["canAdd"]
 
-    committee = client_for("soccer.committee").get(target).content.decode()
+    committee = links(data(client_for("soccer.committee"), tournament))
     assert edit(global_block) not in committee  # a whole-competition event is hosts only
     assert edit(own) in committee and edit(foreign) in committee  # any league: C-CAL-1
-    scorer = client_for("soccer.scorekeeper").get(target).content.decode()
-    assert not any(edit(b) in scorer for b in (global_block, own, foreign))
-    assert "Add a calendar item" not in scorer
+    scorer = data(schedule_viewer_for(tournament), tournament)
+    assert not any(edit(b) in links(scorer) for b in (global_block, own, foreign))
+    assert not scorer["canAdd"]
 
 
 def test_an_archived_tournament_offers_no_block_editing(host_client, tournament):
     block = make(tournament)
     tournament.is_archived = True
     tournament.save()
-    html = host_client.get(cal(tournament, view="day", date=tournament.start_date)).content.decode()
-    assert "Add a calendar item" not in html
-    assert (
-        reverse("tournament:team_event_edit", kwargs={"slug": tournament.slug, "pk": block.pk})
-        not in html
-    )
+    got = data(host_client, tournament)
+    assert not got["canAdd"]
+    assert reverse(
+        "tournament:team_event_edit", kwargs={"slug": tournament.slug, "pk": block.pk}
+    ) not in links(got)

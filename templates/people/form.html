@@ -1,0 +1,38 @@
+{% extends "crud/form.html" %}
+{% comment %}
+  Same page as crud/form.html, but the proxy fields (experience, preferences, assigned
+  roles, account) are grouped under their own headings below the profile columns.
+{% endcomment %}
+
+{% block tournament_actions %}
+  {% if object.pk %}<a class="btn btn-outline-danger btn-sm" href="{% url 'tournament:person_delete' slug=tournament.slug pk=object.pk %}">Delete</a>{% endif %}
+{% endblock %}
+
+{% block form_fields %}
+  {% for field in form.profile_fields %}
+    {% include "tournament/_form_field.html" with field=field %}
+  {% endfor %}
+
+  <h3 class="h6 mt-4">RoboCup experience</h3>
+  {% include "tournament/_form_field.html" with field=form.experience %}
+
+  <h3 class="h6 mt-4">Preferences</h3>
+  {% include "tournament/_form_field.html" with field=form.preferences %}
+  {% if "disciplines" in form.fields %}{% include "tournament/_form_field.html" with field=form.disciplines %}{% endif %}
+
+  <h3 class="h6 mt-4">Assigned roles</h3>
+  {% include "tournament/_form_field.html" with field=form.assigned_roles %}
+
+  {% if form.review_documents %}
+    <h3 class="h6 mt-4">Documents they can review</h3>
+    <p class="form-text mt-0">How many teams' hand-ins of each document they can review. Auto-assign gives them no more than that, and none of a document left blank.</p>
+    <ul class="review-counts-list mb-3">
+      {% for doc, field in form.review_rows %}{% include "people/_review_count_row.html" %}{% endfor %}
+    </ul>
+  {% endif %}
+
+  <h3 class="h6 mt-4">Permissions</h3>
+  {% include "tournament/_form_field.html" with field=form.link_account %}
+  {% if form.confirm_reviews.errors or form.confirm_reviews.value %}{% include "tournament/_form_field.html" with field=form.confirm_reviews %}{% endif %}
+  {% if known_accounts %}{% include "people/_known_accounts.html" %}{% endif %}
+{% endblock %}

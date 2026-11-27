@@ -1,0 +1,11 @@
+<li class="ranker-item" data-order="{{ item.order }}" data-name="{{ item.label }}">
+  <span class="ranker-rank" aria-hidden="true"></span>
+  <input class="form-control form-control-sm ranker-input" type="number" min="1" inputmode="numeric" name="{{ widget.name }}_{{ item.value }}" id="{{ item.id }}" value="{{ item.rank|default:'' }}">
+  <label class="ranker-label" for="{{ item.id }}">{{ item.label }}<span class="visually-hidden" data-ranker-rank-text></span></label>
+  <span class="ranker-buttons">
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-ranker="up" aria-label="Move {{ item.label }} up">&uarr;</button>
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-ranker="down" aria-label="Move {{ item.label }} down">&darr;</button>
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-ranker="remove" aria-label="Remove {{ item.label }}">Remove</button>
+    <button type="button" class="btn btn-sm btn-outline-primary" data-ranker="add" aria-label="Add {{ item.label }}">Add</button>
+  </span>
+</li>

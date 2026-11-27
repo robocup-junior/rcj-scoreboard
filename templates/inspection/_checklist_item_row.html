@@ -1,0 +1,21 @@
+{# One row of the checklist editor: form is an ItemForm (form.item is the saved item, None for a new row). Rows are edited in place; the script moves and removes them, nothing is posted until Save. #}
+<tr data-item-row{% if form.item and not form.item.active %} class="text-muted"{% endif %}>
+  <td>
+    {{ form.pk }}{{ form.position }}<span hidden>{{ form.DELETE }}</span>
+    {{ form.label }}
+    {% for error in form.label.errors %}<div class="text-danger small" role="alert">{{ error }}</div>{% endfor %}
+    {% for error in form.non_field_errors %}<div class="text-danger small" role="alert">{{ error }}</div>{% endfor %}
+  </td>
+  <td>{% if form.item %}{{ form.item.get_kind_display }}{% else %}{{ form.kind }}{% endif %}</td>
+  <td>{% if not form.item or form.item.kind != "notice" %}{{ form.rule }}{% endif %}</td>
+  <td class="text-nowrap">
+    {% if not form.item or form.item.kind == "number" or form.item.kind == "battery" %}{{ form.limit }} {{ form.unit }}{% endif %}
+    {% for error in form.limit.errors %}<div class="text-danger small" role="alert">{{ error }}</div>{% endfor %}
+  </td>
+  <td>{{ form.active }}</td>
+  <td class="text-nowrap">
+    <button type="button" class="btn btn-outline-secondary btn-sm" data-move="-1" aria-label="Move up">↑</button>
+    <button type="button" class="btn btn-outline-secondary btn-sm" data-move="1" aria-label="Move down">↓</button>
+    <button type="button" class="btn btn-outline-danger btn-sm" data-remove aria-label="Remove item">Remove</button>
+  </td>
+</tr>

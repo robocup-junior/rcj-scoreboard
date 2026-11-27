@@ -12,10 +12,10 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
 )
+from inspection.models import LeagueInspection
+from inspection.tests.factories import LeagueInspectionFactory
 from soccer.models import (
-    LeagueInspectionProfile,
     Match,
-    Referee,
     RefereeTeamConflict,
     ScheduleTemplate,
     SoccerStageConfig,
@@ -58,7 +58,7 @@ def test_admin_pages_render(admin_client, model, factory):
     [
         (SoccerStageConfig, "stage", factories.SoccerStageConfigFactory),
         (ScheduleTemplate, "tournament", _schedule_template),
-        (LeagueInspectionProfile, "league", factories.LeagueInspectionProfileFactory),
+        (LeagueInspection, "league", LeagueInspectionFactory),
     ],
 )
 def test_one_to_one_target_is_frozen_after_creation(model, field, factory):
@@ -121,10 +121,6 @@ def test_stage_autocomplete_filters_by_term_and_league_app(admin_client, field_n
     assert not {other_term.pk, other_app.pk} & ids
 
 
-def _new_referee(tournament, text):
-    return Referee(tournament=tournament, first_name="Ada", last_name="Lovelace", notes=text)
-
-
 def _new_conflict(tournament, text):
     return RefereeTeamConflict(
         referee=factories.RefereeFactory(tournament=tournament),
@@ -133,7 +129,8 @@ def _new_conflict(tournament, text):
     )
 
 
-HOST_ONLY = {"notes": (Referee, _new_referee), "reason": (RefereeTeamConflict, _new_conflict)}
+# A referee's notes are its person's now (Person has no admin); the conflict reason stays.
+HOST_ONLY = {"reason": (RefereeTeamConflict, _new_conflict)}
 
 
 def _staff_request(who, tournament):

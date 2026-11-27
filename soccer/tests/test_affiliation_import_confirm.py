@@ -24,14 +24,16 @@ def assigned(tournament, stage):
     match = MatchFactory(
         stage=stage, scheduled_start=start, duration=datetime.timedelta(minutes=25)
     )
-    referee = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
+    referee = RefereeFactory(
+        tournament=tournament, person__first_name="Mia", person__last_name="Schulz"
+    )
     MatchRefereeFactory(match=match, referee=referee)
     return match, referee
 
 
 def _upload_referees(client, tournament, organizations):
     tournament_league = tournament.leagues.first().abbrev
-    from core.referee_import import COLUMNS
+    from core.referees.csv_import import COLUMNS
 
     row = {
         "first_name": "Mia",
@@ -61,7 +63,7 @@ def _confirm_referees(client, tournament, **data):
 
 
 def _upload_teams(client, league, team, organizations):
-    from core.csv_import import COLUMNS
+    from core.teams.csv_import import COLUMNS
 
     row = {
         "name": team.name,

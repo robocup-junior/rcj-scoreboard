@@ -7,8 +7,10 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.db.models import Q
 
-from soccer.inspection import MAC_PATTERN, normalize_mac, robots_per_team
-from soccer.models import Module, ResultSubmission, Robot
+from inspection.models import Robot
+from inspection.service import robots_per_team
+from soccer.models import Module, ResultSubmission
+from soccer.modules import MAC_PATTERN, normalize_mac
 
 # Kept on the API view's logger name so existing log filters and alerts still match.
 logger = logging.getLogger("soccer.api.views")
@@ -141,7 +143,7 @@ def _side_skip_reason(match, team):
         return "skipped_missing_team", None
     if _has_later_team_submission(team, match):
         return "skipped_stale_report", None
-    profile = getattr(team.league, "inspection_profile", None)
+    profile = getattr(team.league, "inspection_setup", None)
     return ("skipped_no_profile" if profile is None else None), profile
 
 

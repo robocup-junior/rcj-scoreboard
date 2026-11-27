@@ -7,6 +7,7 @@ import pytest
 from django.urls import reverse
 from playwright.sync_api import expect
 
+from core.fields.locations import room
 from core.models import TeamEvent
 
 pytestmark = pytest.mark.ledger("GAP-team_event_cancel", "GAP-team_event_delete", "DW7-L58")
@@ -22,8 +23,8 @@ def item(smoke):
         name="Opening ceremony",
         starts_at=start,
         ends_at=start + datetime.timedelta(minutes=30),
-        place="Main hall",
     )
+    ev.fields.set([room(t, "Main hall")])
     ev.leagues.set([smoke.league])
     return ev
 
@@ -57,6 +58,37 @@ def test_ck_calitem_01_05_cancel_then_reinstate(host_page, smoke, item, screensh
     expect(page.get_by_role("link", name="Cancel the calendar item")).to_be_visible()
     item.refresh_from_db()
     assert item.status == "scheduled"
+
+
+def test_the_status_line_follows_the_server_after_each_command(host_page, smoke, item):
+    """A published item: Cancel and Reinstate each swap in the server's status line in place
+    (its state, the Cancelled marker), without a reload."""
+    from core.publish import state as publish_state
+    from core.team_events.writes import publish_events
+
+    publish_events(smoke.tournament, [item])
+    page = host_page
+    edit(page, smoke, item)
+    page.evaluate("window.__noReload = true")
+    line = page.locator("[data-status-line]")
+    dialog = page.locator(".rcj-dialog")
+
+    page.get_by_role("link", name="Cancel the calendar item").click()
+    dialog.locator('[data-rcj="action"]').click()
+    expect(page.get_by_role("button", name="Reinstate the calendar item")).to_be_visible()
+    item.refresh_from_db()
+    assert item.status == "cancelled"
+    expect(line).to_have_attribute("data-state", publish_state.state(item))
+    expect(line.locator("[data-status-cancelled]")).to_be_visible()
+
+    page.get_by_role("button", name="Reinstate the calendar item").click()
+    dialog.locator('[data-rcj="action"]').click()
+    expect(page.get_by_role("link", name="Cancel the calendar item")).to_be_visible()
+    item.refresh_from_db()
+    assert item.status == "scheduled"
+    expect(line).to_have_attribute("data-state", publish_state.state(item))
+    expect(line.locator("[data-status-cancelled]")).to_be_hidden()
+    assert page.evaluate("window.__noReload") is True
 
 
 def test_ck_calitem_07_escape_and_red_delete_enter_only_closes(host_page, smoke, item):
@@ -102,7 +134,7 @@ def test_ck_calitem_10_11_cancelled_item_is_faded_in_grid_and_list(
     assert card.get_attribute("draggable") != "true"
     assert float(card.evaluate("e => getComputedStyle(e).opacity")) < 1
     screenshot("CK-CALITEM-10", card)
-    page.get_by_role("button", name="Whole tournament", exact=True).click()
+    page.locator("[data-day-select]").select_option("tour")
     expect(card).to_contain_text("Cancelled")
     card.dblclick()
     page.wait_for_url(f"**/team-events/{item.pk}/edit/**")
@@ -124,7 +156,7 @@ def test_a_stale_cancel_keeps_what_is_typed_and_updates_the_page_in_place(host_p
     name = page.locator('input[name="name"]')
     name.fill("My typed name")
     other = TeamEvent.objects.get(pk=item.pk)
-    other.place = "Somewhere else"
+    other.staff = "Changed elsewhere"
     other.save()
     page.evaluate("window.__noReload = true")
     page.get_by_role("link", name="Cancel the calendar item").click()

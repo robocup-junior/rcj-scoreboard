@@ -1,0 +1,20 @@
+{% load picklist_tags %}{# What Show by adds under the toolbar: the People filters or the Team note. The page and the data endpoint (a change of Show by in place) render it. #}
+{% if by == "people" and params %}
+<form method="get" class="cal2-bar cal2-people" aria-label="People filters" data-people-form>
+  <input type="hidden" name="by" value="people"><input type="hidden" name="day" value="{{ day }}">
+  <div class="cal2-seg" role="group" aria-label="Display">
+    <button name="mode" value="per" aria-pressed="{% if params.mode == 'per' %}true{% else %}false{% endif %}">Per person</button>
+    <button name="mode" value="count" aria-pressed="{% if params.mode == 'count' %}true{% else %}false{% endif %}">How many referees are available</button>
+  </div>
+  <span class="cal2-small">Referees:</span>
+  {% picklist "league" league_choices|league_choices selected=params.league_ids popover="Leagues" noun="leagues" id="ref-league" %}
+  <select name="experience" class="form-select form-select-sm cal2-auto" aria-label="Experience">
+    {% for value, label in experience_choices %}<option value="{{ value }}"{% if params.experience == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+  {% picklist "referee" referee_groups selected=referee_selected popover="Referees" noun="referees" id="ref-name" %}
+  {% if params.q %}<input type="hidden" name="q" value="{{ params.q }}">{% endif %}
+  <button class="btn btn-sm" type="submit">Show</button>
+  <span class="cal2-muted">{% if params.mode == 'per' %}Naming referees shows only them. Open &amp; closed times&hellip; paints a referee green (available) or red (not available).{% else %}A block's number is how many referees have hours then; referees on a shift still count.{% endif %}</span>
+</form>
+{% endif %}
+{% if data.teamNote %}<p class="cal2-note" data-team-note>{{ data.teamNote }}</p>{% endif %}

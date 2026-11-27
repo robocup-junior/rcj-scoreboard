@@ -1,4 +1,4 @@
-"""Team events on the team schedule, the public dashboard and a linked referee's page (#435 E2)."""
+"""Team events on the team schedule, the public calendar and a linked referee's page (#435 E2)."""
 
 import datetime
 import zoneinfo
@@ -7,9 +7,10 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
+from core.fields.locations import room
 from core.models import TeamEvent
-from core.team_events import publish_events
-from core.team_schedule import team_schedule
+from core.team_events.writes import publish_events
+from core.teams.schedule import team_schedule
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
 from soccer.tests.factories import RefereeFactory
 from tests.helpers import make_caller
@@ -26,12 +27,12 @@ def make(tournament, *, teams=(), leagues=(), hour=10, **fields):
         "name": "Interview",
         "starts_at": datetime.datetime.combine(day, datetime.time(hour), tzinfo=tz),
         "ends_at": datetime.datetime.combine(day, datetime.time(hour, 15), tzinfo=tz),
-        "place": "Room B",
         "published_at": timezone.now(),
         "public": True,
         "staff": SECRET,
     }
     row = TeamEvent.objects.create(tournament=tournament, **{**defaults, **fields})
+    row.fields.set([room(tournament, "Room B")])
     row.teams.set(teams)
     row.leagues.set(leagues)
     return row
@@ -75,7 +76,9 @@ def test_staff_text_and_linked_staff_never_reach_a_team_or_public_page(
 ):
     tournament.is_public = True
     tournament.save(update_fields=["is_public"])
-    referee = RefereeFactory(tournament=tournament, first_name="Hidden", last_name="Referee")
+    referee = RefereeFactory(
+        tournament=tournament, person__first_name="Hidden", person__last_name="Referee"
+    )
     row = make(tournament, teams=[team], name="Presentation")
     row.staff_referees.add(referee)
     pages = [
@@ -83,7 +86,7 @@ def test_staff_text_and_linked_staff_never_reach_a_team_or_public_page(
             "tournament:team_schedule",
             kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "team_pk": team.pk},
         ),
-        reverse("tournament:dashboard", kwargs={"slug": tournament.slug}),
+        reverse("tournament:public_calendar", kwargs={"slug": tournament.slug}),
     ]
     for page in pages:
         html = client.get(page).content.decode()
@@ -91,7 +94,7 @@ def test_staff_text_and_linked_staff_never_reach_a_team_or_public_page(
         assert SECRET not in html and "Hidden Referee" not in html
 
 
-def test_dashboard_lists_only_public_scheduled_events_with_a_flat_query_count(
+def test_the_public_calendar_lists_only_public_scheduled_events_with_a_flat_query_count(
     client, tournament, league, team, django_assert_max_num_queries
 ):
     tournament.is_public = True
@@ -99,11 +102,11 @@ def test_dashboard_lists_only_public_scheduled_events_with_a_flat_query_count(
     make(tournament, leagues=[league], name="Ceremony", kind="award")
     make(tournament, teams=[team], name="Teams only", public=False)
     make(tournament, teams=[team], name="Cancelled", status="cancelled")
-    page = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+    page = reverse("tournament:public_calendar", kwargs={"slug": tournament.slug})
     client.get(page)
     with django_assert_max_num_queries(25):
-        html = client.get(page).content.decode()
-    assert "Ceremony" in html and "Teams only" not in html and "Cancelled" not in html
+        data = client.get(page).json()
+    assert [e["name"] for e in data["events"]] == ["Ceremony"]
     for index in range(15):
         make(tournament, teams=[team], name=f"More {index}")
     with django_assert_max_num_queries(25):
@@ -112,7 +115,7 @@ def test_dashboard_lists_only_public_scheduled_events_with_a_flat_query_count(
 
 def test_linked_referee_sees_the_event_on_their_own_schedule(client, tournament, team):
     user = UserFactory()
-    referee = RefereeFactory(tournament=tournament, user=user)
+    referee = RefereeFactory(tournament=tournament, person__user=user)
     row = make(tournament, teams=[team], name="Jury slot", published_at=None)
     row.staff_referees.add(referee)
     other = RefereeFactory(tournament=tournament)
@@ -137,7 +140,7 @@ def test_linked_referee_sees_the_event_on_their_own_schedule(client, tournament,
 
 def test_linked_account_sees_events_it_runs(client, tournament, team):
     user = UserFactory()
-    referee = RefereeFactory(tournament=tournament, user=user)
+    referee = RefereeFactory(tournament=tournament, person__user=user)
     row = make(tournament, teams=[team], name="Award desk", public=False)
     row.staff_users.add(user)
     client.force_login(user)
@@ -177,8 +180,8 @@ def test_a_mixed_league_and_sport_event_shows_on_every_audience_team_once(
         )
         assert b"Joint recap" in client.get(page).content
     assert "Joint recap" not in titles(team_schedule(bystander))
-    dashboard = client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
-    assert dashboard.content.decode().count("Joint recap") == 1
+    calendar = client.get(reverse("tournament:public_calendar", kwargs={"slug": tournament.slug}))
+    assert [e["name"] for e in calendar.json()["events"]] == ["Joint recap"]
 
 
 def test_team_schedule_follows_the_scope_whole_competition_discipline_league_team(

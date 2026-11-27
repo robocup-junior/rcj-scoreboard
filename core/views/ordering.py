@@ -13,8 +13,8 @@ from django.db import transaction
 from django.db.models import Max
 from django.http import HttpResponse, JsonResponse
 
+from core.activity.audit import log_bulk, updated_changes
 from core.archive import lock_tournament
-from core.audit import log_bulk, updated_changes
 
 
 def _lock_parent(view) -> None:

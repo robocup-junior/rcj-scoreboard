@@ -5,13 +5,12 @@ from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.core.exceptions import ValidationError
 
 from core.archive import TournamentArchived, lock_tournament
-from core.contact_retention import purge_unconsented_messaging
-from core.forms.team import TeamContactForm, check_unique_contact_emails
-from core.forms.tournament import (
+from core.forms.league import (
     TiebreakOrderField,
     clean_league_type_scoring,
     rescue_subleague_field,
 )
+from core.forms.team import TeamContactForm, check_unique_contact_emails
 from core.models import (
     Field,
     League,
@@ -23,9 +22,9 @@ from core.models import (
     TeamContact,
     Tournament,
     TournamentMembership,
-    VolunteerRequest,
     _leagues_error,
 )
+from core.teams.contact_retention import purge_unconsented_messaging
 
 User = get_user_model()
 
@@ -141,16 +140,6 @@ class _LeagueAdminForm(forms.ModelForm):
             instance=self.instance,
             add_error=self.add_error,
         )
-
-
-@admin.register(VolunteerRequest)
-class VolunteerRequestModelAdmin(admin.ModelAdmin):
-    list_display = ("user", "tournament", "status", "created_at")
-    list_filter = ("status",)
-    list_select_related = ("user", "tournament")
-    search_fields = ("user__email", "first_name", "last_name", "tournament__name")
-    autocomplete_fields = ("tournament", "user", "decided_by", "leagues")
-    readonly_fields = ("created_at",)
 
 
 @admin.register(League)
@@ -348,3 +337,15 @@ class StageEntryModelAdmin(admin.ModelAdmin):
     search_fields = ("team__name", "stage__name", "stage__league__name")
     autocomplete_fields = ("stage", "team")
     readonly_fields = ("entered_at",)
+
+
+class FrozenOneToOneMixin:
+    """Read-only OneToOne target on change: moving it collides with or strands a config row."""
+
+    frozen_field = ""
+
+    def get_readonly_fields(self, request, obj=None):
+        readonly = tuple(super().get_readonly_fields(request, obj))
+        if obj is None or self.frozen_field in readonly:
+            return readonly
+        return (*readonly, self.frozen_field)

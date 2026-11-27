@@ -214,6 +214,44 @@ def test_payload_text_is_escaped_in_the_html(tourney):
     assert "<script>" not in html and "&lt;script&gt;" in html
 
 
+def test_a_review_digest_is_rendered_from_its_payload_and_ignores_the_notification_switch(tourney):
+    conf = NotificationSettings.objects.get(tournament=tourney)
+    conf.enabled = False  # reviewers never opted in: the schedule switches do not apply
+    conf.save()
+    delivery = OutboundEmail.objects.create(
+        tournament=tourney,
+        to_email="r@example.test",
+        kind=OutboundEmail.Kind.REVIEW_DIGEST,
+        subject="Changed documents to review",
+        send_after=timezone.now(),
+        payload={
+            "heading": "Newer versions handed in on Sat 14 Mar",
+            "lines": ["Alpha <b>· TDP · 14:05"],
+            "link_path": "/t/x/documents/my-reviews/",
+            "link_label": "Open My reviews",
+            "why": "you review documents in this tournament",
+        },
+    )
+    assert OutboundEmail.Kind.REVIEW_DIGEST in OutboundEmail.NOTIFICATION_KINDS
+
+    assert outbox.drain().sent == 1
+
+    delivery.refresh_from_db()
+    assert delivery.status == "sent" and delivery.subject == "Changed documents to review"
+    message = mail.outbox[0]
+    assert message.to == ["r@example.test"]
+    assert "Newer versions handed in on Sat 14 Mar" in message.body
+    assert (
+        "Open My reviews:" in message.body
+        and "you review documents in this tournament" in message.body
+    )
+    assert "Open the schedule" not in message.body and "stop these emails" not in message.body
+    html = message.alternatives[0][0]
+    assert "Alpha &lt;b&gt;· TDP · 14:05" in html and "<b>" not in html
+    (link_key,) = delivery.click_map
+    assert delivery.click_map[link_key] == f"{BASE}/t/x/documents/my-reviews/"
+
+
 def test_sent_opened_mail_still_counts_against_the_send_limits(tourney, client):
     first = queue(tourney)
     outbox.drain()

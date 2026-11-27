@@ -3,7 +3,7 @@
 The map editor's PNG export (``static/js/rescue_map_editor.js``'s
 ``downloadPng()`` / ``static/js/rescue_maze_map_editor.js``'s
 ``downloadPng()``) only runs in a browser canvas. The stage-wide PDF
-scoresheet export (``rescue.views.RescueStageMapsPdfView``) needs the same
+scoresheet export (``rescue.views.maps.RescueStageMapsPdfView``) needs the same
 rendering server-side with no browser involved, so this module ports both
 canvas algorithms to Pillow, pixel-metric-for-pixel-metric (same cell
 sizes, colors, wall thickness) where practical.
@@ -52,7 +52,7 @@ def _tile_image(filename):
     """Load+cache one Line tile PNG asset. Returns ``None`` for a missing
     or unreadable asset so a bad/legacy tile name degrades to a blank cell
     instead of raising -- the editor's own canvas renderer degrades the
-    same way when ``img.decode()`` fails (rescue_map_editor.js:1607)."""
+    same way when ``img.decode()`` fails (rescue_map_editor.js ``downloadPng()``)."""
     path = _LINE_TILE_DIR / (filename or "tile-0.png")
     if not path.is_file():
         return None

@@ -1,0 +1,17 @@
+{% comment %}
+  Per-row league type, shared by the table and the grid. The blank option means "not
+  set": the person helps with no particular sport yet.
+  Context: person, filter_league_types, is_host. A committee sees it read-only: moving a
+  person to another sport is the organizers' call. people.js reads the disabled select's
+  value; a disabled select is not submitted, so the hidden copy carries it for the no-JS
+  "Save" fallback.
+{% endcomment %}
+<select class="form-select form-select-sm" data-row-type
+        name="row_type_{{ person.pk }}"
+        aria-label="What this person helps with: {{ person.full_name }}"{% if not is_host %} disabled title="Only organizers can change the league"{% endif %}>
+  <option value="">— not set —</option>
+  {% for value, label in filter_league_types %}
+    <option value="{{ value }}" {% if value == person.league_type %}selected{% endif %}>{{ label }}</option>
+  {% endfor %}
+</select>
+{% if not is_host %}<input type="hidden" name="row_type_{{ person.pk }}" value="{{ person.league_type }}">{% endif %}

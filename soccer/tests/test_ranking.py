@@ -11,7 +11,7 @@ from soccer.fixtures import (
     resolve_downstream_placeholders,
 )
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, Match
-from soccer.ranking import final_ranking, stage_ranking
+from soccer.results.stage_ranking import final_ranking, stage_ranking
 from soccer.tests.factories import SoccerStageConfigFactory, make_soccer_stage, report_match
 from tests.audit_guard import unlogged_writes
 

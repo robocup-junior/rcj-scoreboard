@@ -1,0 +1,15 @@
+{# The filters of the Checklists tab and the site library, inside templates/_saved_filter_bar.html. A tournament has a League pick list (the checklists its leagues use); the site library, which has no leagues, has a Sport select. #}
+{% if type_scope %}<div>{% include "_league_filter.html" with filter_id="checklists-league" %}</div>{% endif %}
+<div>
+  <label for="f-checklist-q">Name</label>
+  <input class="form-control form-control-sm{% if state.values.q %} set{% endif %}" id="f-checklist-q" type="search" name="q" value="{{ state.values.q }}" placeholder="Search by name" autocomplete="off">
+</div>
+{% if not type_scope %}
+<div>
+  <label for="f-checklist-sport">Sport</label>
+  <select class="form-select form-select-sm{% if state.values.sport %} set{% endif %}" id="f-checklist-sport" name="sport">
+    <option value="">All</option>
+    {% for value, label in sport_choices %}<option value="{{ value }}"{% if value == state.values.sport %} selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+</div>
+{% endif %}

@@ -15,18 +15,14 @@ from django.views import View
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.models import Field
 from core.roles import Cap
-from soccer import schedule_problems
-from soccer import warnings as registry
 from soccer.models import Match
-from soccer.rest_resolution import rest_clashes
-from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, change_schedule
-from soccer.scheduling import (
-    _build_preload,
-    _pick_referees,
-    _ref_eligible_for_slot,
-    effective_match_duration,
-    referees_per_match_for,
-)
+from soccer.schedule import problems as schedule_problems
+from soccer.schedule import warnings as registry
+from soccer.schedule.autoplace import _pick_referees
+from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
+from soccer.schedule.occupancy import _build_preload, _ref_eligible_for_slot
+from soccer.schedule.rest_resolution import rest_clashes
+from soccer.schedule.timing import effective_match_duration, referees_per_match_for
 from soccer.services.match_writes import parse_version
 from soccer.views.schedule import schedule_url
 
@@ -115,7 +111,7 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
         except ValueError:
             start = None
         pitch = Field.objects.filter(
-            pk=request.POST.get("field") or 0, tournament=self.tournament
+            pk=request.POST.get("field") or 0, tournament=self.tournament, group=Field.Group.SOCCER
         ).first()
         if version is None or start is None or start.tzinfo is None or pitch is None:
             return self.render_page(errors=["Reload this page before trying again."], status=400)
@@ -131,7 +127,7 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
             count = referees_per_match_for(self.stage)[0]
             # Referees already on the match stay; a machine pick only fills what is missing,
             # and it is not pinned, so "Re-plan unpinned" can still move it.
-            kept = [row.referee for row in match.match_referees.select_related("referee")]
+            kept = [row.referee for row in match.match_referees.select_related("referee__person")]
             kept_ids = {ref.pk for ref in kept}
             picks = [ref for ref, _ in _pick_referees(match, start, state, count)]
             fill = [ref for ref in picks if ref.pk not in kept_ids][: max(count - len(kept), 0)]

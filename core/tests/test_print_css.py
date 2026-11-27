@@ -1,11 +1,10 @@
 """Print stylesheet: schedule and standings print as plain tables without the app chrome."""
 
-import pathlib
 import re
 
-from django.contrib.staticfiles import finders
+from core.tests.theme_css import theme_css
 
-CSS = pathlib.Path(finders.find("css/rcj-theme.css")).read_text()
+CSS = theme_css()
 
 
 def print_block():

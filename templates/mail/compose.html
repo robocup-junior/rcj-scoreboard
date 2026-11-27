@@ -29,6 +29,7 @@
   {% include "_error_summary.html" %}
   {{ form.purpose }}
   <input type="hidden" name="teams_shown" value="1">
+  {% if review_scope %}{% for league in review_scope.leagues %}<input type="hidden" name="review_league" value="{{ league }}">{% endfor %}{% if review_scope.item %}<input type="hidden" name="review_item" value="{{ review_scope.item }}">{% endif %}{% endif %}
   {% if draft %}<input type="hidden" name="draft" value="{{ draft.pk }}">{% endif %}
 
   <div class="compose-grid">

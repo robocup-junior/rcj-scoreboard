@@ -10,8 +10,8 @@ from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 
-from core.activity import change_rows, snapshot_rows
-from core.audit import created_changes, log_change
+from core.activity.audit import created_changes, log_change
+from core.activity.page import change_rows, snapshot_rows
 from core.models import Team
 from core.tests.factories import (
     LeagueFactory,
@@ -79,11 +79,8 @@ def test_access_matrix(client_for, public_tournament):
         assert_access(client_for, url, host=200, scorer=403, viewer=403, anon="login")
 
 
-def test_private_tournament_hides_the_page_from_anonymous_and_refuses_viewers(
-    client_for, tournament
-):
-    # Private means "login required": a signed-in account without a role gets the 403.
-    assert_access(client_for, activity_url(tournament), host=200, viewer=403, anon=404)
+def test_private_tournament_hides_the_page_from_anonymous_and_strangers(client_for, tournament):
+    assert_access(client_for, activity_url(tournament), host=200, viewer=404, anon="login")
 
 
 def test_filters_by_actor_kind_and_dates(host_client, tournament, team, host):
@@ -449,13 +446,15 @@ def test_created_row_summarises_values_and_deleted_row_shows_dash(host_client, t
 
 
 def test_created_referee_summary_skips_tournament(host_client, tournament):
+    from core.tests.factories import PersonFactory
     from soccer.models import Referee
 
+    person = PersonFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
     LogEntry.objects.all().delete()
-    Referee.objects.create(tournament=tournament, first_name="Mia", last_name="Schulz")
+    Referee.objects.create(tournament=tournament, person=person)
 
     (row,) = host_client.get(activity_url(tournament)).context["rows"]
-    assert row["summary"] == [("first name", "Mia"), ("last name", "Schulz"), ("active", "True")]
+    assert row["summary"] == [("person", "Schulz, Mia"), ("active", "True")]
 
 
 def test_update_rows_leave_out_auto_timestamps(host_client, tournament, league, stage):

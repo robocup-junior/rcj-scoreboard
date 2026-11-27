@@ -1,12 +1,13 @@
-"""W3-E1: staff navigation is absent for applicants and team contacts."""
+"""W3-E1: staff navigation is absent for applicants and team contacts; below committee the
+sidebar keeps only the Dashboard (own entries)."""
 
 import pytest
 from django.conf import settings
 from django.test import Client
 from playwright.sync_api import expect
 
-from core.models import TeamContact, VolunteerRequest
-from core.tests.factories import TeamFactory, UserFactory
+from core.models import TeamContact
+from core.tests.factories import TeamFactory, UserFactory, make_applicant
 from tests.helpers import make_caller
 
 
@@ -18,7 +19,7 @@ def test_ck_vol_51_sidebar_for_each_role(page, context, live_server, smoke, role
     if role in {"applicant", "mentor", "member"}:
         user = UserFactory()
         if role == "applicant":
-            VolunteerRequest.objects.create(
+            make_applicant(
                 tournament=smoke.tournament, user=user, first_name="Ada", last_name="Applicant"
             )
         else:
@@ -40,7 +41,8 @@ def test_ck_vol_51_sidebar_for_each_role(page, context, live_server, smoke, role
     )
     page.goto(f"/t/{smoke.tournament.slug}/")
     sidebar = page.get_by_role("complementary", name="Primary navigation")
-    for name in ("Dashboard", "Leagues", "Teams", "Fields", "Volunteer Accounts"):
+    expect(sidebar.get_by_role("link", name="Dashboard", exact=False).first).to_be_visible()
+    for name in ("Leagues", "Teams", "Fields", "People"):
         link = sidebar.get_by_role("link", name=name, exact=False)
         if role == "host":
             expect(link.first).to_be_visible()

@@ -43,6 +43,9 @@ INSTALLED_APPS = [
     "core.apps.CoreConfig",
     "soccer.apps.SoccerConfig",
     "rescue.apps.RescueConfig",
+    "documents.apps.DocumentsConfig",
+    "inspection.apps.InspectionConfig",
+    "interviews.apps.InterviewsConfig",
 ]
 
 MIDDLEWARE = [
@@ -58,8 +61,10 @@ MIDDLEWARE = [
     "auditlog.middleware.AuditlogMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    # Answers ``core.sign_in.SignInRequired`` with the sign-in page (or a 401 for fetch).
+    "core.sign_in.SignInRequiredMiddleware",
     # Innermost, so it sees the messages a view queued (the wizard's background save).
-    "core.wizard_middleware.WizardSaveMiddleware",
+    "core.setup.middleware.WizardSaveMiddleware",
 ]
 
 ROOT_URLCONF = "rcj_scoreboard.urls"
@@ -74,18 +79,23 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
-                "core.context_processors.nav",
-                "core.context_processors.pending_toasts",
-                "core.context_processors.deployment_metadata",
-                "core.context_processors.mail_test_mode",
+                "core.web.context_processors.nav",
+                "core.web.context_processors.pending_toasts",
+                "core.web.context_processors.deployment_metadata",
+                "core.web.context_processors.mail_test_mode",
             ],
         },
     },
 ]
 
-FORM_RENDERER = "core.forms_rendering.RcjFormRenderer"
+FORM_RENDERER = "core.web.forms_rendering.RcjFormRenderer"
 
 DATABASES = {"default": env.db("DATABASE_URL", default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}")}
+if DATABASES["default"]["ENGINE"] == "django.db.backends.sqlite3":
+    # A file instead of SQLite's default in-memory test database, so pytest's --reuse-db keeps
+    # the migrated schema between runs instead of replaying every migration each time
+    # (pytest-django adds a _gw<N> suffix per xdist worker). Run with --create-db to rebuild.
+    DATABASES["default"]["TEST"] = {"NAME": str(BASE_DIR / "test_db.sqlite3")}
 
 # Rate-limit counters live here, so the cache must be shared across workers and survive
 # redeploys (the DEBUG=False tripwire below rejects process-local backends). dbcache://<table>
@@ -151,7 +161,7 @@ STATICFILES_DIRS = [BASE_DIR / "static"]
 # - DATA_UPLOAD_MAX_MEMORY_SIZE bounds a request body apart from its files (form fields,
 #   JSON posts); past it Django answers 400.
 # - FILE_UPLOAD_MAX_MEMORY_SIZE is where an upload moves from memory to a temp file, so a
-#   10 MB robot photo (RobotPhotoForm.MAX_IMAGE_BYTES) or a 500 MB document is spooled
+#   10 MB robot photo (inspection.photos.ROBOT_PHOTO_MAX_BYTES) or a 500 MB document is spooled
 #   to disk instead of held in a worker's memory.
 # File sizes are capped by each form's own limit and by the proxy's client_max_body_size
 # (docs/deploy.md).
@@ -259,6 +269,10 @@ REFEREE_APP_DEEPLINK_SCHEME = env("REFEREE_APP_DEEPLINK_SCHEME", default="rcjref
 # Absolute site URL without a trailing slash (also read by #184's mails). iCal export UIDs use
 # its host.
 PUBLIC_BASE_URL = env("PUBLIC_BASE_URL", default="").rstrip("/")
+
+# Where volunteers apply for a tournament whose people come from the slot manager. Empty: the
+# pages say so without a link (no slot manager API is called yet).
+SLOT_MANAGER_URL = env("SLOT_MANAGER_URL", default="")
 
 # iCal export (#411).
 ICAL_EXPORT_MAX_EVENTS = env.int("ICAL_EXPORT_MAX_EVENTS", default=5000)

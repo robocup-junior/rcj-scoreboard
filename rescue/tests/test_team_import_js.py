@@ -1,13 +1,10 @@
 """P-M12: the logic of the "Import teams..." dialog (static/js/team_import.js, run with node)."""
 
 import json
-import shutil
-import subprocess
 
-import pytest
 from django.conf import settings
 
-pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+from tests.helpers import run_node
 
 TEAMS = (
     [
@@ -40,8 +37,7 @@ def run_js(expression: str):
         f"const TEAMS = {json.dumps(TEAMS)};"
         f"console.log(JSON.stringify({expression}));"
     )
-    out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True)
-    return json.loads(out.stdout)
+    return run_node(script)
 
 
 def test_se_and_sl_filters_give_twenty_options():

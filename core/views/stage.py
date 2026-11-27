@@ -12,11 +12,10 @@ from django.urls import reverse
 from django.views import View
 from django.views.generic.edit import CreateView, UpdateView
 
+from core.activity.audit import created_changes, log_bulk
 from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
-from core.audit import created_changes, log_bulk
-from core.crud import ConfirmDeleteView, FormPageMixin
-from core.forms.tournament import StageForm
+from core.forms.stage import StageForm
 from core.mixins import (
     CapabilityRequiredMixin,
     LeagueScopedMixin,
@@ -25,20 +24,21 @@ from core.mixins import (
     archived_response,
 )
 from core.models import League, Stage, StageEntry
-from core.nav import NextUrlMixin
 from core.roles import Cap
 from core.stage_summary import fixture_summaries, next_stage_ready
 from core.views.league import format_suggestion_inputs
 from core.views.ordering import AppendOrderMixin, ReorderMixin
-from soccer import stage_series as series
-from soccer import standings
+from core.web.crud import ConfirmDeleteView, FormPageMixin
+from core.web.nav import NextUrlMixin
 from soccer.fixtures.swiss import discard_unpaired_rounds
-from soccer.format_suggestions import suggest_formats
-from soccer.intake import capacity as intake_capacity
-from soccer.intake import places_label
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, SoccerStageConfig
+from soccer.results import standings
 from soccer.services import AutoSeedError, auto_seed_from_source, candidate_rows
-from soccer.stage_plan import create_stage_plan
+from soccer.stages import series
+from soccer.stages.format_suggestions import suggest_formats
+from soccer.stages.intake import capacity as intake_capacity
+from soccer.stages.intake import places_label
+from soccer.stages.plan import create_stage_plan
 
 
 class _StageOrderMixin:
@@ -490,14 +490,23 @@ class StageApplySuggestionView(
                 )
                 return redirect(_league_url(self))
             stages = create_suggested_stages(self.league, suggestion)
-        messages.success(request, _applied_message(stages[0], suggestion))
+            entries = StageEntry.objects.bulk_create(
+                StageEntry(stage=stages[0], team=team) for team in self.league.teams.all()
+            )
+            log_bulk(
+                entries,
+                action=LogEntry.Action.CREATE,
+                actor=request.user,
+                changes_for=created_changes,
+            )
+        messages.success(request, _applied_message(stages[0], suggestion, len(entries)))
         return redirect(_league_url(self))
 
 
-def _applied_message(first, suggestion) -> str:
+def _applied_message(first, suggestion, teams: int) -> str:
     names = " → ".join(spec.name for spec in suggestion.stages)
-    next_step = f"Next: add the teams to {first.name}"
+    entered = f"Entered {teams} team{'s' if teams != 1 else ''} in {first.name}"
     groups = suggestion.stages[0].group_sizes
     if groups:
-        next_step += f" and give each one a group number from 1 to {len(groups)}"
-    return f"Created {names}. {next_step}, then generate its fixtures."
+        entered += f"; give each one a group number from 1 to {len(groups)}"
+    return f"Created {names}. {entered}, then generate its fixtures."

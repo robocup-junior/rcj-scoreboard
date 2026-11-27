@@ -3,7 +3,10 @@ import zoneinfo
 
 from django.db import migrations, models
 
-import soccer.models.inspection
+
+def robot_photo_thumb_path(instance, filename):
+    team = instance.robot.team
+    return f"robots/{team.league.tournament_id}/{team.pk}/thumbs/{filename}"
 
 
 def backfill_photo_date(apps, schema_editor):
@@ -45,7 +48,7 @@ class Migration(migrations.Migration):
             model_name="robotphoto",
             name="thumbnail",
             field=models.ImageField(
-                blank=True, upload_to=soccer.models.inspection.robot_photo_thumb_path
+                blank=True, upload_to=robot_photo_thumb_path
             ),
         ),
         migrations.AddField(

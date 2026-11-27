@@ -42,7 +42,7 @@ from django.urls import URLPattern, URLResolver, get_resolver
 
 pytestmark = pytest.mark.django_db
 
-_APPS = ("core", "soccer", "rescue")
+_APPS = ("core", "soccer", "rescue", "inspection", "interviews")
 
 # ---------------------------------------------------------------------------
 # The registries
@@ -52,9 +52,7 @@ _APPS = ("core", "soccer", "rescue")
 #: helper it calls). Reviewed by hand against the sweep; the test checks the name still exists.
 WRITERS: dict[str, str] = {
     "core.User": "accounts:verify",  # first sign-in by e-mail link creates the account
-    "core.TournamentMembership": "tournament:staff_roles",
-    "core.StaffGrant": "tournament:staff_roles",
-    "core.VolunteerRequest": "tournament:volunteer_request",
+    "core.TournamentMembership": "tournament:people",  # Everyone: add organizer
     "core.StageRound": "tournament:stage_next_round",
     "core.TodoDismissal": "tournament:todo_dismiss",
     "core.PlaceOverride": "soccer:place_override",
@@ -71,18 +69,24 @@ WRITERS: dict[str, str] = {
     "core.ContactKind": "tournament:contact_kinds",
     "core.FieldType": "tournament:field_types",
     "core.TeamEvent": "tournament:team_event_create",
-    "core.PendingToast": "tournament:volunteer_request_decide",  # tells the requester the outcome
-    "core.UserPreference": "tournament:referee_list",  # list filters are saved by core.saved_filters._save
-    "soccer.AwardScore": "soccer:award_scores",
+    "core.TeamEventReferee": "tournament:team_event_create",  # the People rows of the form
+    "core.TeamEventUser": "tournament:team_event_create",
+    "core.PendingToast": "tournament:application_decide",  # tells the requester the outcome
+    "core.UserPreference": "tournament:referee_list",  # list filters are saved by core.web.saved_filters._save
+    "soccer.AwardScore": "soccer:ranking_overall",
     "soccer.SoccerStageConfig": "tournament:stage_create",
-    "soccer.LeagueInspectionProfile": "tournament:setup_inspection",  # robots per team
-    "soccer.InspectionPoint": "tournament:setup_inspection",
-    "soccer.InspectionChecklist": "soccer:inspection_checklist_new",
-    "soccer.InspectionChecklistItem": "soccer:inspection_checklist_edit",
-    "soccer.Robot": "soccer:robot_inspection",
-    "soccer.Inspection": "soccer:robot_inspection",
-    "soccer.InspectionCondition": "soccer:robot_inspection",
-    "soccer.InspectionMeasurement": "soccer:robot_inspection",
+    "inspection.LeagueInspection": "inspection:setup",  # robots per team
+    "inspection.InspectionPoint": "inspection:setup",
+    "inspection.ChecklistTemplate": "inspection:checklists",
+    "inspection.ChecklistItem": "inspection:checklist_edit",
+    "inspection.Robot": "inspection:team",
+    "inspection.Inspection": "inspection:team",
+    "inspection.InspectionCondition": "inspection:team",
+    "inspection.InspectionResult": "inspection:team",
+    "interviews.InterviewBlock": "interviews:interview_edit",
+    "interviews.InterviewQuestion": "interviews:interview_edit",
+    "interviews.InterviewAssignment": "interviews:assignments",
+    "interviews.InterviewScore": "interviews:score_save",
     "soccer.RefereeAvailability": "tournament:calendar_referees_paint",
     "soccer.RefereeLeagueEligibility": "tournament:referee_edit",
     "soccer.MatchReferee": "soccer:match_referee_assign",
@@ -91,34 +95,21 @@ WRITERS: dict[str, str] = {
     "soccer.FieldAvailability": "tournament:calendar_paint",
     "soccer.FieldHoursDay": "tournament:calendar_paint",
     "soccer.LeagueScheduleOverrides": "tournament:league_edit",
-    "rescue.RescueTeamProfile": "rescue:team_document",  # the document POST creates its profile via TeamPortalMixin
     "rescue.RescueLeagueConfig": "tournament:league_create",  # provisioning of a Rescue league
-    "rescue.CabinetFile": "rescue:cabinet_league",
-    "rescue.MaterialsSeeded": "materials:hub",  # marks that the standard items were created once
-    "rescue.TeamDocumentVersion": "rescue:team_document",  # a copy of each hand-in save
-    "rescue.DocumentFile": "rescue:team_document",
-    "rescue.DocumentAnswerImage": "rescue:team_document_upload_image",
-    "rescue.DocumentReviewer": "tournament:staff_roles",  # mirrors the reviewer grant
-    "rescue.DocumentReview": "rescue:document_review_team",
-    "rescue.ReviewBlock": "rescue:document_review_config",
-    "rescue.ReviewQuestion": "rescue:document_review_config",
-    "rescue.ReviewAssignment": "rescue:document_review_assignments",
-    "rescue.SurveyAnswer": "rescue:team_survey",
-    "rescue.SurveyFileAnswer": "rescue:team_survey",
-    "rescue.RescueReservationBooking": "rescue:team_reservation",
     "rescue.RescueTechnicalChallengeScore": "rescue:stage_technical_challenge",
+    "rescue.RunPerson": "rescue:stage_run",  # the run page's Judge picker
+    "rescue.RescuePublishedRound": "rescue:ranking_runs",
 }
 
 #: DBONLY.md (a), "Intended or bookkeeping (listed, not a problem)": no screen is wanted.
 #: ``core.ShortLink`` (also listed there) has a ``ModelForm``, so it needs no entry here.
 ADMIN_ONLY: dict[str, str] = {
-    "soccer.InspectionCustomItem": "legacy rows retained for recorded custom criterion keys; migrated into editable checklist items by soccer.0063",
     "core.NotifierStatus": "single-row heartbeat of the notification sender; read on the notifications page",
     "soccer.MatchCapabilityToken": "minted by the match page for the referee app; revoked from there",
     "core.JoinLink": "minted by JoinLink.create_for when a tournament is made; shown and rotated on the join settings page",
-    "core.VolunteerAssignment": "synced from the roles a volunteer holds (builtin_roles.sync); shown on the volunteer pages",
+    "core.RoleAssignment": "given and taken through core.people.service (assign_role, assign_roles); shown on the volunteer pages",
     "core.RegionAdmin": "granted in Django admin by site admins (VA-09 a); a page is backlog NB-37",
-    "soccer.InspectionChecklistVersion": "immutable snapshot written when an inspection is recorded; needs no screen of its own",
+    "inspection.ChecklistVersion": "immutable snapshot written when an inspection is recorded; needs no screen of its own",
 }
 
 #: DBONLY.md (a) "Should have a screen": model -> (ledger rows, the wave-3 task that removes the
@@ -131,7 +122,7 @@ SHOWN_FIELDS = (
     "Inspection.checklist_version",
     "InspectionCondition.met_by",
     "InspectionCondition.met_via",
-    "InspectionCondition.met_match",
+    "InspectionCondition.met_occasion",
     "Inspection.cleared_by",
 )
 
@@ -279,7 +270,7 @@ def _template_text() -> str:
 SHOWN_AS = {
     "InspectionCondition.met_by": r"condition\.met_text",
     "InspectionCondition.met_via": r"condition\.met_text",
-    "InspectionCondition.met_match": r"condition\.met_text",
+    "InspectionCondition.met_occasion": r"condition\.met_text",
     # robot_readonly.html: "Checked against {{ entry.version.checklist.name }} v{{ ... }}"
     "Inspection.checklist_version": r"entry\.version\.checklist",
 }

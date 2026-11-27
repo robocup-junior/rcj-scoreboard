@@ -3,14 +3,14 @@
 from django.urls import include, path
 
 from core.models import League
+from core.views.people import SoccerPeopleListView
 from core.views.sport import SportOverviewView
-from core.views.volunteer import SoccerVolunteerListView
+from soccer.results import ranking_page
 from soccer.views import (
     advance,
     award_ranking,
     display,
     inspection,
-    inspection_checklists,
     match_edit,
     overall_results,
     progress,
@@ -65,8 +65,8 @@ match_patterns = [
 
 # Numbers are told apart from the old stage-local codes by being digits only.
 
+# The robot's modules: the soccer part of a robot's team page (the page itself is inspection:team).
 robot_patterns = [
-    path("", inspection.RobotInspectionView.as_view(), name="robot_inspection"),
     path(
         "modules/register/",
         inspection.RobotModuleRegisterView.as_view(),
@@ -77,28 +77,6 @@ robot_patterns = [
         "modules/<int:module_pk>/detach/",
         inspection.RobotModuleDetachView.as_view(),
         name="robot_module_detach",
-    ),
-    path("rename/", inspection.RobotRenameView.as_view(), name="robot_rename"),
-    path(
-        "inspection/delete/",
-        inspection.RobotInspectionDeleteView.as_view(),
-        name="robot_inspection_delete",
-    ),
-    path(
-        "inspection/clear/",
-        inspection.RobotInspectionClearView.as_view(),
-        name="robot_inspection_clear",
-    ),
-    path("photos/", inspection.RobotPhotoUploadView.as_view(), name="robot_photo_upload"),
-    path(
-        "photos/<int:photo_pk>/image/",
-        inspection.RobotPhotoServeView.as_view(),
-        name="robot_photo_image",
-    ),
-    path(
-        "photos/<int:photo_pk>/delete/",
-        inspection.RobotPhotoDeleteView.as_view(),
-        name="robot_photo_delete",
     ),
 ]
 
@@ -111,46 +89,15 @@ league_patterns = [
         name="stage_rest_clashes",
     ),
     path(
-        "inspection/",
-        inspection.LeagueInspectionDashboardView.as_view(),
-        name="inspection_dashboard",
-    ),
-    path(
-        "inspection/profile/",
-        inspection._InspectionSettingsRedirect.as_view(),
-        name="inspection_profile",
-    ),
-    path(
-        "inspection/items/",
-        inspection._InspectionSettingsRedirect.as_view(),
-        name="inspection_items",
-    ),
-    path(
         "inspection/surplus-robots/",
         inspection.InspectionSurplusRobotsView.as_view(),
         name="inspection_surplus_robots",
     ),
-    path(
-        "inspection/scan/",
-        inspection.InspectionScanRobotView.as_view(),
-        name="inspection_scan_robot",
-    ),
     path("inspection/teams/<int:team_pk>/robots/<int:number>/", include(robot_patterns)),
     path("display/", display.LeagueNextMatchesView.as_view(), name="league_next_matches"),
-    path("standings/", standings.LeagueStandingsRedirectView.as_view(), name="league_standings"),
+    path("standings/", standings.LeagueStandingsView.as_view(), name="league_standings"),
     path(
         "stages/<int:pk>/standings/", standings.StageStandingsView.as_view(), name="stage_standings"
-    ),
-    path("award-ranking/", award_ranking.AwardRankingView.as_view(), name="award_ranking"),
-    path(
-        "award-ranking/scores/",
-        award_ranking.AwardScoreEntryView.as_view(),
-        name="award_scores",
-    ),
-    path(
-        "award-ranking/settings/",
-        award_ranking.AwardRankingSettingsView.as_view(),
-        name="award_ranking_settings",
     ),
     path(
         "stages/<int:pk>/standings/override/",
@@ -176,11 +123,6 @@ league_patterns = [
         "award-ranking/override/",
         award_ranking.AwardOverrideView.as_view(),
         name="award_ranking_override",
-    ),
-    path(
-        "award-ranking/publish/",
-        overall_results.AwardsPublishView.as_view(),
-        name="award_ranking_publish",
     ),
     path("stages/<int:pk>/progress/", progress.StageProgressView.as_view(), name="stage_progress"),
     path("stages/<int:pk>/publish/", publish.StagePublishView.as_view(), name="stage_publish"),
@@ -222,10 +164,20 @@ league_patterns = [
 
 urlpatterns = [
     path("soccer/", SportOverviewView.as_view(sport=League.Type.SOCCER), name="landing"),
+    path("soccer/ranking/", ranking_page.OverallView.as_view(), name="ranking_overall"),
+    path("soccer/ranking/matches/", ranking_page.MatchesView.as_view(), name="ranking_matches"),
     path(
-        "soccer/volunteers/",
-        SoccerVolunteerListView.as_view(),
-        name="volunteers",
+        "soccer/ranking/documents/", ranking_page.DocumentsView.as_view(), name="ranking_documents"
+    ),
+    path(
+        "soccer/ranking/interviews/",
+        ranking_page.InterviewsView.as_view(),
+        name="ranking_interviews",
+    ),
+    path(
+        "soccer/people/",
+        SoccerPeopleListView.as_view(),
+        name="people",
     ),
     path("referees/plan/", refplan.RefereePlanView.as_view(), name="referee_plan"),
     path(
@@ -265,40 +217,7 @@ urlpatterns = [
         name="dashboard_jump_to_match",
     ),
     path("leagues/<str:abbrev>/", include(league_patterns)),
-    path("inspection/modules/", inspection.ModuleRegistryView.as_view(), name="inspection_modules"),
-    path(
-        "inspection/checklists/",
-        inspection_checklists.ChecklistListView.as_view(),
-        name="inspection_checklists",
-    ),
-    path(
-        "inspection/checklists/new/<str:kind>/",
-        inspection_checklists.ChecklistCreateView.as_view(),
-        name="inspection_checklist_new",
-    ),
-    path(
-        "inspection/checklists/<int:pk>/",
-        inspection_checklists.ChecklistEditView.as_view(),
-        name="inspection_checklist_edit",
-    ),
-    path(
-        "inspection/checklists/<int:pk>/copy/",
-        inspection_checklists.ChecklistCopyView.as_view(),
-        name="inspection_checklist_copy",
-    ),
-    path(
-        "inspection/checklists/<int:pk>/delete/",
-        inspection_checklists.ChecklistDeleteView.as_view(),
-        name="inspection_checklist_delete",
-    ),
-    path(
-        "inspection/modules/<int:pk>/edit/",
-        inspection.ModuleEditView.as_view(),
-        name="inspection_module_edit",
-    ),
-    path(
-        "inspection/modules/<int:pk>/delete/",
-        inspection.ModuleDeleteView.as_view(),
-        name="inspection_module_delete",
-    ),
+    path("modules/", inspection.ModuleRegistryView.as_view(), name="modules"),
+    path("modules/<int:pk>/edit/", inspection.ModuleEditView.as_view(), name="module_edit"),
+    path("modules/<int:pk>/delete/", inspection.ModuleDeleteView.as_view(), name="module_delete"),
 ]

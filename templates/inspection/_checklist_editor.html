@@ -1,0 +1,83 @@
+{# The checklist editor: one form (name, photos and every item row), one Save bar. A tournament's own checklist (inspection/checklist_edit.html) or a site library row (inspection/library_edit.html, ``library`` set). Needs checklist, editor (ChecklistEditor), can_change, cancel_url; users and update_source on the tournament page. Same shape as documents/editor.html. #}
+{% load ui static %}
+{% if not can_change %}<p class="text-muted">You can read and copy this checklist. Changing it requires permission to configure every league using it.</p>{% endif %}
+<form method="post" id="checklist-form" data-checklist-editor novalidate>
+  {% csrf_token %}
+  <fieldset class="border-0 p-0 m-0"{% if not can_change %} disabled{% endif %}>
+  {% card title="General" %}
+    <p class="card-intro">{% if library %}A library checklist is a starting point. Changes here reach tournaments only when they copy it again; copies already made keep their items.{% else %}{% if users|length > 1 %}Changes reach {{ users|join:", " }}. {% elif users %}Used by {{ users.0 }}. {% else %}Used by no league. {% endif %}Inspections already recorded keep the checklist as it was; the next one uses what you save here.{% endif %}</p>
+    <div class="d-flex flex-wrap gap-3 align-items-end">
+      <div>
+        <label class="form-label" for="checklist-name">Name</label>
+        <input type="text" class="form-control{% if editor.name_error %} is-invalid{% endif %}" id="checklist-name" name="name" value="{{ editor.name }}" maxlength="100">
+        {% if editor.name_error %}<div class="text-danger small" role="alert">{{ editor.name_error }}</div>{% endif %}
+      </div>
+      <div>
+        <span class="form-label d-block">Sport</span>
+        <span>{{ checklist.get_sport_display }}</span>
+      </div>
+      {% if update_source and can_change %}
+      <div>
+        <button type="button" class="btn btn-outline-secondary" data-open-dialog="update-from-library">Update from the library</button>
+      </div>
+      {% endif %}
+    </div>
+    {% if update_source and can_change %}<p class="muted mt-3 mb-0">Update from the library replaces the items and the photos with the current ones of {{ update_source.name }}.</p>{% endif %}
+
+    <h3 class="insp-sub">Photos</h3>
+    <p class="muted">Each robot gets one photo for every robot photo listed here; the team photo is one for the whole team. "Other photos" is always there besides. A required photo must be taken that day before an inspection can be saved.</p>
+    <div class="form-check mb-3">
+      <input type="checkbox" class="form-check-input" id="team-photo" name="team_photo"{% if editor.team_photo %} checked{% endif %}>
+      <label class="form-check-label" for="team-photo">Team photo</label>
+    </div>
+    {{ editor.slot_formset.management_form }}
+    {% if editor.slot_formset.non_form_errors %}<div class="alert alert-danger" role="alert">{{ editor.slot_formset.non_form_errors }}</div>{% endif %}
+    <div class="table-wrap">
+      <table class="table table-sm table-borderless align-middle mb-0" aria-label="Robot photos">
+        <thead><tr><th scope="col">Robot photo</th><th scope="col">Required</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+        <tbody data-slot-rows>
+          {% for form in editor.slot_formset %}{% include "inspection/_checklist_slot_row.html" %}{% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="mt-2 mb-0"><button type="button" class="btn btn-outline-secondary btn-sm" data-add-slot>Add robot photo</button></p>
+  {% endcard %}
+
+  {% card title="Items" count=editor.formset.total_form_count flush=True %}
+    {{ editor.formset.management_form }}
+    {% if editor.formset.non_form_errors %}<div class="alert alert-danger m-3" role="alert">{{ editor.formset.non_form_errors }}</div>{% endif %}
+    {% if editor.stale %}<div class="alert alert-danger m-3" role="alert">An item on this page was changed or deleted by someone else. Reload the page and make your changes again.</div>{% endif %}
+    <div class="table-wrap">
+      <table class="table table-sm table-borderless align-middle mb-0" aria-label="Checklist items">
+        <thead><tr><th scope="col">Item</th><th scope="col">Kind</th><th scope="col">Rule</th><th scope="col">Limit</th><th scope="col">On</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+        <tbody data-item-rows>
+          {% for form in editor.formset %}{% include "inspection/_checklist_item_row.html" %}{% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="m-3"><button type="button" class="btn btn-outline-secondary btn-sm" data-add-item>Add item</button></p>
+  {% endcard %}
+
+  {% if can_change %}
+  <div class="d-flex flex-wrap gap-2 align-items-center mt-3">
+    <button type="submit" class="btn btn-primary">Save</button>
+    <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>
+  </div>
+  {% endif %}
+  </fieldset>
+</form>
+<template id="item-row-template">{% with form=editor.formset.empty_form %}{% include "inspection/_checklist_item_row.html" %}{% endwith %}</template>
+<template id="slot-row-template">{% with form=editor.slot_formset.empty_form %}{% include "inspection/_checklist_slot_row.html" %}{% endwith %}</template>
+{% if update_source and can_change %}
+<dialog id="update-from-library" aria-labelledby="update-from-library-title">
+  <form method="post" class="p-3">{% csrf_token %}
+    <input type="hidden" name="action" value="update_from_library">
+    <h2 class="h5" id="update-from-library-title">Update {{ checklist.name }} from the library?</h2>
+    <div class="alert alert-danger">Every item and photo of this checklist is replaced by the library's {{ update_source.name }}: your changes to the items and photos are lost and items you added are removed. The name and the leagues that use it stay. Inspections already recorded keep the checklist as it was.</div>
+    <button type="submit" class="btn btn-danger">Update from the library</button>
+    <button type="button" class="btn btn-outline-secondary" data-close-dialog>Cancel</button>
+  </form>
+</dialog>
+<script src="{% static 'js/dialogs.js' %}"></script>
+{% endif %}
+<script src="{% static 'js/checklist_editor.js' %}" defer></script>

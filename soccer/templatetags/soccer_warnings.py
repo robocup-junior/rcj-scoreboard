@@ -2,7 +2,7 @@
 
 from django import template
 
-from soccer import warnings as registry
+from soccer.schedule import warnings as registry
 
 register = template.Library()
 

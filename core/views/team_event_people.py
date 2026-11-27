@@ -20,7 +20,7 @@ class TeamEventPeopleView(TournamentLockedPostMixin, CapabilityRequiredMixin, Te
 
     def rows(self):
         from core.notifications import optin
-        from core.team_events_notify import notifiable_users
+        from core.team_events.notify import notifiable_users
 
         return [
             {"user": user, "on": optin.has_active_optin(self.tournament, user.email)}

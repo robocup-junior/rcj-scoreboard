@@ -20,17 +20,17 @@ from django.views.generic import TemplateView, UpdateView
 from django_ratelimit.core import is_ratelimited
 from django_ratelimit.decorators import ratelimit
 
-from core import reminders
+from core.activity.audit import audit_context
 from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
-from core.audit import audit_context
-from core.crud import FormPageMixin
-from core.mail_views import _MailScopeMixin
+from core.ids import parse_pk
+from core.mail.views import _MailScopeMixin
 from core.mixins import (
     CapabilityRequiredMixin,
     LeagueScopedMixin,
     LoginRequiredVisibleMixin,
     PublicOrMemberMixin,
+    archived_response,
 )
 from core.models import (
     NotificationOptIn,
@@ -42,12 +42,15 @@ from core.models import (
     TeamFollow,
 )
 from core.notifications import optin as optins
+from core.notifications import reminders
 from core.notifications.audience import audience, enable_counts, follows_on, has_extra_role
 from core.notifications.forms import NotificationSettingsForm
 from core.notifications.preview import Preview, preview
+from core.people.models import Person
 from core.ratelimit import client_ip
 from core.roles import Cap
-from core.team_contacts import linked_teams
+from core.teams.contacts import linked_teams
+from core.web.crud import FormPageMixin
 
 CONFIRM_FIELD = "confirm_enable"
 DUE_FIELD = "confirm_due"
@@ -172,7 +175,8 @@ class WelcomeEmailView(TournamentLockedPostMixin, CapabilityRequiredMixin, Templ
 
     def _chosen(self):
         raw = self.request.POST.get("optin") or self.request.GET.get("optin") or ""
-        return {int(raw)} if raw.isdigit() else None
+        pk = parse_pk(raw)
+        return {pk} if pk is not None else None
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -222,7 +226,9 @@ class MyNotificationsView(TournamentLockedPostMixin, LoginRequiredVisibleMixin, 
     def has_required_role(self, user, tournament) -> bool:
         return (
             linked_teams(user).filter(league__tournament=tournament).exists()
-            or tournament.referees.filter(user=user, active=True).exists()
+            or tournament.referees.filter(
+                person__user=user, person__status=Person.Status.APPROVED, active=True
+            ).exists()
             or has_extra_role(user, tournament)
         )
 
@@ -344,8 +350,11 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
         teams = self.mail_teams().filter(contacts__email__iexact=email).distinct()
         referees = (
             self.tournament.referees.filter(active=True).filter(
-                Q(user__email__iexact=email)
-                | ((Q(user__isnull=True) | Q(user__email="")) & Q(login_email__iexact=email))
+                Q(person__user__email__iexact=email)
+                | (
+                    (Q(person__user__isnull=True) | Q(person__user__email=""))
+                    & Q(person__email__iexact=email)
+                )
             )
             if self.sees_referees()
             else []
@@ -452,6 +461,8 @@ class TeamFollowView(PublicOrMemberMixin, LeagueScopedMixin, View):
         if not follows_on(self.tournament):  # off: same answer, nothing happens
             messages.info(request, FOLLOW_NEUTRAL)
             return redirect(back)
+        if request.user.is_authenticated and "email" not in request.POST:
+            return self._account_follow(team, request) or redirect(back)
         email = (request.POST.get("email") or "").strip().lower()
         try:
             validate_email(email)
@@ -475,6 +486,43 @@ class TeamFollowView(PublicOrMemberMixin, LeagueScopedMixin, View):
             self._queue_confirmation(team, email)
         messages.info(request, FOLLOW_NEUTRAL)
         return redirect(back)
+
+    def _account_follow(self, team, request):
+        """A signed-in person follows (or stops following) with their account address.
+
+        Signing in proved the address, so the click is the consent: no confirmation mail.
+        Returns the archived answer when an archive landed first, else None.
+        """
+        email = (request.user.email or "").strip().lower()
+        if not email:
+            messages.error(request, "Your account has no email address.")
+            return
+        stop = request.POST.get("action") == "stop"
+        with transaction.atomic():
+            try:
+                lock_tournament(self.tournament.pk)
+            except TournamentArchived as exc:
+                return archived_response(request, exc.tournament)
+            follow = TeamFollow.objects.filter(team=team, email__iexact=email).first()
+            if stop:
+                if follow is not None and follow.unsubscribed_at is None:
+                    follow.unsubscribed_at = timezone.now()
+                    follow.record("unsubscribed by signed-in account")
+                    follow.save()
+                messages.info(request, f"You no longer get notifications for {team.name}.")
+                return
+            if follow is not None and follow.active:
+                return
+            was_reachable = email in audience(self.tournament)
+            if follow is None:
+                follow = TeamFollow(tournament=self.tournament, team=team, email=email)
+            follow.unsubscribed_at = None
+            follow.confirmed_at = timezone.now()
+            follow.record("confirmed by signed-in account")
+            follow.save()
+            if not was_reachable:
+                optins.forget_pending_for_address(self.tournament.pk, email)
+        messages.success(request, f"You get notifications for {team.name}.")
 
     def _queue_confirmation(self, team, email):
         import secrets
@@ -710,7 +758,7 @@ class NotificationRemindersView(TournamentLockedPostMixin, CapabilityRequiredMix
 
 
 def reminder_defaults() -> dict:
-    """The suggested reminders (the seed of ``core.reminders``), with no fixed times."""
+    """The suggested reminders (the seed of ``core.notifications.reminders``), with no fixed times."""
     return {
         "offsets": {kind: list(before) for kind, (before, _floor) in reminders.SEED.items()},
         "minimum": {
@@ -722,7 +770,7 @@ def reminder_defaults() -> dict:
 
 def _listed_events(tournament):
     """The one-off events the editor lists (at most 40): no series, venue or briefing."""
-    from core.team_event_models import VENUE_KINDS, TeamEvent
+    from core.team_events.models import VENUE_KINDS, TeamEvent
 
     return (
         TeamEvent.objects.filter(tournament=tournament, series="")
@@ -812,8 +860,8 @@ def reminder_context(tournament, conf=None) -> dict:
     """What the Reminders panel shows (P-S13b'): the event categories (Match first), the
     ``mode="where"`` tree of the levels, and whether anything is saved yet. Before anything is
     saved the panel shows the suggested reminders."""
-    from core import reminders_describe
     from core.forms.audience import AudienceField
+    from core.notifications import reminders_describe
 
     unset = not _tournament_rules(tournament)
     field = AudienceField(mode="where", required=False)

@@ -1,0 +1,23 @@
+{% load static %}
+{% comment %} core.web.widgets.RankedPicker: the picked choices best first, then the available ones.
+  Each row has a number input <name>_<value> (its rank, blank when not picked); without
+  static/js/ranked_picker.js the person types the numbers. The script hides the inputs, moves
+  rows between the lists with Add / Remove / Up / Down and keeps the numbers in step. {% endcomment %}
+<div class="ranker" data-ranked-picker>
+  <p class="ranker-nojs form-text mt-0">Number the ones you want: 1 for your first choice, 2 for the next, and leave the others blank.</p>
+  <div class="ranker-col">
+    <h3 class="ranker-title">{{ widget.picked_label }} <span class="text-muted fw-normal">(best first)</span></h3>
+    <ol class="ranker-list" data-ranker-picked>
+      {% for item in widget.selected %}{% include "widgets/_ranked_picker_item.html" %}{% endfor %}
+    </ol>
+    <p class="ranker-empty muted">Nothing picked yet. Use <strong>Add</strong> on the right.</p>
+  </div>
+  <div class="ranker-col">
+    <h3 class="ranker-title">{{ widget.available_label }}</h3>
+    <ul class="ranker-list" data-ranker-available>
+      {% for item in widget.available %}{% include "widgets/_ranked_picker_item.html" %}{% endfor %}
+    </ul>
+  </div>
+  <p class="visually-hidden" aria-live="polite" data-ranker-live></p>
+<script src="{% static 'js/ranked_picker.js' %}" defer></script>
+</div>

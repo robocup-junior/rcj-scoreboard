@@ -1,0 +1,20 @@
+{# The filters of Documents -> Answers, inside templates/_saved_filter_bar.html. #}
+<div>{% include "_league_filter.html" with filter_id="ans-league" %}</div>
+<div>
+  <label for="ans-document">Document</label>
+  <select class="form-select form-select-sm{% if document %} set{% endif %}" id="ans-document" name="document">
+    <option value="">All documents</option>
+    {% for name in document_names %}<option value="{{ name }}"{% if name == document %} selected{% endif %}>{{ name }}</option>{% endfor %}
+  </select>
+</div>
+<div>
+  <label for="ans-block">Block</label>
+  <select class="form-select form-select-sm{% if block %} set{% endif %}" id="ans-block" name="block">
+    <option value="">All blocks</option>
+    {% for name in block_names %}<option value="{{ name }}"{% if name == block %} selected{% endif %}>{{ name }}</option>{% endfor %}
+  </select>
+</div>
+<div>
+  <label for="ans-q">Question</label>
+  <input class="form-control form-control-sm{% if q %} set{% endif %}" id="ans-q" type="search" name="q" value="{{ q }}" placeholder="Search the question text" autocomplete="off">
+</div>

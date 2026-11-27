@@ -1,8 +1,8 @@
 import pytest
 from django.utils import timezone
 
-from soccer import schedule_problems as problems
 from soccer.models import Match
+from soccer.schedule import problems
 from soccer.tests.scheduling_helpers import at, open_field, scheduled_match, slot_25
 
 pytestmark = pytest.mark.django_db
@@ -55,7 +55,6 @@ def test_v3_12_an_event_for_both_teams_of_a_match_is_one_problem(tournament, sta
         kind="interview",
         starts_at=at(tournament, 9),
         ends_at=at(tournament, 9, 15),
-        place="Hall",
         published_at=timezone.now(),
     )
     event.teams.set([match.home_team, match.away_team])

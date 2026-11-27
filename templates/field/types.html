@@ -3,33 +3,38 @@
 {% block tournament_heading %}Field types{% endblock %}
 
 {% block tournament_content %}
-<p class="text-muted">The kinds of field this tournament plays on. A field has one type, and a league can name the type it plays on: new fields of that type start with the league ticked. "Other" is always there. The standard league list uses the types 1v1 and 2v2 by name; if you delete one and add a standard league, it comes back.</p>
+<p class="text-muted">The kinds of field this tournament plays on. Soccer fields and rescue fields each have one type of their own group; rooms and other locations have none. A league can name the type it plays on: new fields of that type start with the league ticked. Soccer 1v1, Soccer 2v2, Line, Maze and "Other" (soccer) are built in: they are always there and keep their name. Add your own types for anything else.</p>
 {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
 <form method="post">
   {% csrf_token %}
   <div class="table-responsive">
   <table class="table table-sm align-middle" aria-label="Field types">
-    <thead><tr><th>Name</th><th class="text-end">Fields</th><th class="text-end">Leagues</th><th></th></tr></thead>
+    <thead><tr><th>Name</th><th class="d-none d-sm-table-cell">Group</th><th>In use</th><th></th></tr></thead>
     <tbody>
-      {% for row in rows %}
-        <tr id="field-type-{{ row.t.code }}">
-          <td>{% if can_edit %}<input class="form-control form-control-sm" name="name_{{ row.t.pk }}" value="{{ row.t.name }}" maxlength="60" aria-label="Name of {{ row.t.name }}">{% else %}{{ row.t.name }}{% endif %}</td>
-          <td class="text-end">{{ row.use.fields }}</td>
-          <td class="text-end">{{ row.use.leagues }}</td>
-          <td>{% if can_edit and row.t.pk %}<a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:field_type_delete' slug=tournament.slug pk=row.t.pk %}">Delete</a>{% endif %}</td>
-        </tr>
-      {% endfor %}
-      <tr><td><span class="text-muted">Other</span> <span class="pill mute">built in</span></td><td></td><td></td><td></td></tr>
       {% if can_edit %}
-        <tr class="table-light">
-          <td><input class="form-control form-control-sm" name="new_name" value="{{ new_name }}" maxlength="60" placeholder="Add a field type, e.g. Rescue line arena" aria-label="New field type"></td>
-          <td></td><td></td><td></td>
+        <tr class="table-light" data-type-add>
+          <td colspan="2"><div class="d-flex flex-wrap gap-2"><input class="form-control form-control-sm" style="min-width:8rem;flex:1 1 12rem" name="new_name" value="{{ new_name }}" maxlength="60" placeholder="Add a field type, e.g. Arena" aria-label="New field type"><select class="form-select form-select-sm" style="width:auto;min-width:7rem" name="new_group" aria-label="Group of the new field type">{% for value, label in groups %}<option value="{{ value }}"{% if value == new_group %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div></td>
+          <td></td><td></td>
         </tr>
       {% endif %}
+      {% for row in rows %}
+        {% if not row.t %}
+        <tr id="field-type-other"><td>Other <span class="pill mute">built in</span><div class="small text-muted d-sm-none">Soccer</div></td><td class="d-none d-sm-table-cell">Soccer</td><td></td><td></td></tr>
+        {% else %}
+        <tr id="field-type-{{ row.t.code }}">
+          <td>{% if row.built_in %}{{ row.t.name }} <span class="pill mute">built in</span>{% elif can_edit %}<input class="form-control form-control-sm" style="min-width:8rem" name="name_{{ row.t.pk }}" value="{{ row.t.name }}" maxlength="60" aria-label="Name of {{ row.t.name }}">{% else %}{{ row.t.name }}{% endif %}<div class="small text-muted d-sm-none">{{ row.t.get_group_display }}</div></td>
+          <td class="d-none d-sm-table-cell">{{ row.t.get_group_display }}</td>
+          <td>{% if row.use %}{{ row.use.sentence }}{% else %}<span class="text-muted">&ndash;</span>{% endif %}</td>
+          <td class="text-end">{% if can_edit and row.t.pk and not row.built_in %}<a class="btn btn-sm btn-outline-danger" style="color:#b3261e;border-color:#b3261e" href="{% url 'tournament:field_type_delete' slug=tournament.slug pk=row.t.pk %}">Delete</a>{% endif %}</td>
+        </tr>
+        {% endif %}
+      {% endfor %}
     </tbody>
   </table>
   </div>
-  {% if can_edit %}<button class="btn btn-primary" type="submit">Save</button>{% endif %}
-  <a class="btn btn-outline-secondary" href="{% url 'tournament:field_list_all' slug=tournament.slug %}">Back to Fields</a>
+  <div class="d-flex flex-wrap gap-2 mt-4">
+    {% if can_edit %}<button class="btn btn-primary" type="submit">Save</button>{% endif %}
+    <a class="btn btn-outline-secondary" href="{% url 'tournament:locations' slug=tournament.slug %}">Back to Fields &amp; rooms</a>
+  </div>
 </form>
 {% endblock %}

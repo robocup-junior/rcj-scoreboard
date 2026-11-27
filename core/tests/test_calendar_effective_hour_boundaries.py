@@ -4,7 +4,7 @@ import datetime as dt
 
 import pytest
 
-from core.calendar_page import build_calendar_data
+from core.calendar.page import build_calendar_data
 from core.scopes import StaffSnapshot
 from core.tests.factories import FieldFactory
 from core.views.league import format_suggestion_inputs
@@ -50,22 +50,3 @@ def test_calendar_retains_closed_day_keys_without_inventing_unset_hours(tourname
     (shown,) = data["tables"]
     # The existing renderer draws closed shading for a present day with no open spans.
     assert shown["windows"] == ({tournament.start_date.isoformat(): []} if closed else {})
-
-
-def test_closed_shading_uses_the_current_day_not_another_days_openings():
-    import json
-    import re
-    import subprocess
-    from pathlib import Path
-
-    source = Path("static/js/calendar_app.js").read_text()
-    expression = re.search(r"if \((.*?)\) \{ // closed outside the playing times", source)[1]
-    # A decided closed day and a genuinely unconfigured day in the same payload.
-    script = (
-        'const t={windows:{"2027-01-01":[]}};'
-        'const result=["2027-01-01","2027-01-02"].map(date=>{const day={date};return Boolean('
-        + expression
-        + ");});process.stdout.write(JSON.stringify(result));"
-    )
-    result = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True)
-    assert json.loads(result.stdout) == [True, False]

@@ -10,8 +10,8 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TeamFactory
-from soccer import publishing
 from soccer.models import Match
+from soccer.publish import matches as publishing
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
@@ -49,27 +49,24 @@ def auckland(public_tournament):
     return public_tournament
 
 
-def test_url_pattern(tournament):
-    assert schedule_url(tournament) == f"/t/{tournament.slug}/schedule/"
-
-
 def test_public_to_everyone(client_for, public_tournament):
     url = schedule_url(public_tournament)
     assert_access(client_for, url, anon=200, viewer=200, scorer=200, host=200)
 
 
-def test_private_tournament_404s_and_leaks_nothing(client, tournament, stage):
+def test_private_tournament_signs_in_anonymous_and_leaks_nothing(client, tournament, stage):
     MatchFactory(stage=stage, home_team=TeamFactory(league=stage.league, name="Secret Home"))
     response = client.get(schedule_url(tournament))
-    assert response.status_code == 404
+    assert response.status_code == 302
+    assert response["Location"] == f"/accounts/login/?next={schedule_url(tournament)}"
     assert b"Secret" not in response.content
     assert tournament.name.encode() not in response.content
 
 
-def test_private_tournament_visible_to_signed_in_accounts(client_for, tournament, stage):
+def test_private_tournament_visible_to_its_people_only(client_for, tournament, stage):
     MatchFactory(stage=stage, home_team=TeamFactory(league=stage.league, name="Signed In"))
-    assert_access(client_for, schedule_url(tournament), anon=404, viewer=200, scorer=200)
-    assert "Signed In" in get_html(client_for("viewer"), schedule_url(tournament))
+    assert_access(client_for, schedule_url(tournament), anon="login", viewer=404, scorer=200)
+    assert "Signed In" in get_html(client_for("scorer"), schedule_url(tournament))
 
 
 @pytest.mark.audit_unlogged("test setup: a reported result skips the write path")
@@ -86,11 +83,16 @@ def test_row_shows_code_teams_kickoff_field_referees_and_score(client, auckland,
         away_team=TeamFactory(league=stage.league, name="Away Bots"),
     )
     MatchRefereeFactory(
-        match=match, referee=RefereeFactory(tournament=auckland, first_name="Ada", last_name="Ng")
+        match=match,
+        referee=RefereeFactory(
+            tournament=auckland, person__first_name="Ada", person__last_name="Ng"
+        ),
     )
     MatchRefereeFactory(
         match=match,
-        referee=RefereeFactory(tournament=auckland, first_name="Bo", last_name="Li"),
+        referee=RefereeFactory(
+            tournament=auckland, person__first_name="Bo", person__last_name="Li"
+        ),
         role="assistant",
     )
     # Past the referee checks: the reported-result invariants are not under test here.
@@ -115,7 +117,9 @@ def test_referees_are_listed_main_then_assistant_then_reserve(client, public_tou
     match = MatchFactory(stage=stage, scheduled_start=local(12, 9))
     # Created reserve-first so referee-id order would be the reverse of role order.
     for role, name in (("reserve", "Rae"), ("assistant", "Asa"), ("main", "Max")):
-        referee = RefereeFactory(tournament=public_tournament, first_name=name, last_name="Ref")
+        referee = RefereeFactory(
+            tournament=public_tournament, person__first_name=name, person__last_name="Ref"
+        )
         MatchRefereeFactory(match=match, referee=referee, role=role)
 
     html = get_html(client, schedule_url(public_tournament))
@@ -220,8 +224,20 @@ class TestFilters:
         assert self.shown(client, schedule_url(auckland, **params)) == set(self.CODES)
 
     def test_no_match_shows_empty_state(self, client, auckland, matches):
-        html = get_html(client, schedule_url(auckland, league="NOPE"))
+        html = get_html(client, schedule_url(auckland, league="VIS", date="2026-06-13"))
         assert "No matches match these filters." in html
+
+    def test_bar_counts_and_remembers_a_members_choice_only(
+        self, client, client_for, auckland, matches
+    ):
+        html = get_html(client, schedule_url(auckland, league="VIS"))
+        assert "2 of 4 matches" in html and "Clear filters" in html
+        assert self.shown(client, schedule_url(auckland)) == set(self.CODES)
+        viewer = client_for("viewer")
+        get_html(viewer, schedule_url(auckland, league="VIS"))
+        html = get_html(viewer, schedule_url(auckland))
+        assert "Showing your saved filter" in html
+        assert {code for code in self.CODES if code in html} == {"VIS-D1", "VIS-TBD"}
 
     def test_pick_lists_list_options_and_tick_the_active_ones(self, client, auckland, matches):
         url = schedule_url(auckland, league="VIS", date="2026-06-13", field=matches["f1"].pk)
@@ -234,7 +250,7 @@ class TestFilters:
 
         assert ticked("league", "VIS") and not ticked("league", auckland.leagues.first().abbrev)
         assert ticked("field", matches["f1"].pk) and not ticked("field", matches["f2"].pk)
-        assert re.search(r'<input type="date" name="date"[^>]*value="2026-06-13"', html)
+        assert re.search(r'<input[^>]*name="date"[^>]*value="2026-06-13"', html)
 
     def test_several_leagues_and_fields_combine(self, client, auckland, matches):
         f1, f2 = matches["f1"].pk, matches["f2"].pk
@@ -259,7 +275,10 @@ def test_never_renders_member_pii_or_referee_private_fields(client, public_tourn
     )
     match = MatchFactory(stage=stage, home_team=team, scheduled_start=local(12, 9))
     referee = RefereeFactory(
-        tournament=public_tournament, first_name="Ref", last_name="Public", notes="Note Secret"
+        tournament=public_tournament,
+        person__first_name="Ref",
+        person__last_name="Public",
+        person__notes="Note Secret",
     )
     RefereeTeamConflictFactory(referee=referee, team=TeamFactory(league=stage.league), reason="Why")
     MatchRefereeFactory(match=match, referee=referee)
@@ -312,16 +331,18 @@ def test_query_count_does_not_grow_per_match(client, auckland, stage):
     assert len(many) == len(one)
 
 
-def test_dashboard_links_to_schedule_for_anonymous(client, public_tournament):
-    html = get_html(
-        client, reverse("tournament:dashboard", kwargs={"slug": public_tournament.slug})
-    )
-    assert f'href="{schedule_url(public_tournament)}"' in html
+def test_the_dashboard_shows_the_calendar_instead_of_the_schedule_link(client, public_tournament):
+    dashboard = reverse("tournament:dashboard", kwargs={"slug": public_tournament.slug})
+    LeagueFactory(tournament=public_tournament, abbrev="SO", league_type="soccer")
+    html = get_html(client, dashboard)
+    assert 'id="tournament-calendar"' in html
+    assert f'href="{schedule_url(public_tournament)}"' not in html
 
 
 def test_soccer_tools_link_to_schedule_and_mark_it_active(client_for, public_tournament, stage):
-    # The sidebar is staff-only; visitors reach the page from the dashboard button.
-    html = get_html(client_for("scorer"), schedule_url(public_tournament))
+    # The leagues tree is for the committee and up; the others reach the page from a league
+    # page's Up next.
+    html = get_html(client_for("soccer.committee"), schedule_url(public_tournament))
     assert re.search(
         rf'class="side-tool active" href="{re.escape(schedule_url(public_tournament))}"', html
     )
@@ -338,6 +359,15 @@ def test_league_up_next_links_to_its_filtered_schedule(client, public_tournament
     )
 
 
+def test_offers_only_soccer_leagues_and_names_the_page_once(client, public_tournament, stage):
+    MatchFactory(stage=stage, code="SO-1")
+    LeagueFactory(tournament=public_tournament, abbrev="RL", league_type="rescue")
+    html = get_html(client, schedule_url(public_tournament, league="RL"))
+    assert 'value="RL"' not in html and f'value="{stage.league.abbrev}"' in html
+    assert "SO-1" in html  # the foreign league is ignored, not an empty filter
+    assert html.count('<span class="cur">Schedule</span>') == 1
+
+
 def test_heading_names_the_active_filters_for_print(client, auckland, stage):
     field = FieldFactory(tournament=auckland, name="Field 05", short_name="F05")
     MatchFactory(stage=stage, scheduled_start=local(12, 9), field=field)
@@ -347,14 +377,14 @@ def test_heading_names_the_active_filters_for_print(client, auckland, stage):
         assert text in heading
 
 
-# --- Publishing (soccer.published): the public sees published matches, as published ----------
+# --- Publishing (soccer.publish.snapshot): the public sees published matches, as published ----------
 
 
 def test_internal_matches_are_for_schedule_editors_only(client_for, public_tournament, stage):
     MatchFactory(stage=stage, code="PUB-1", scheduled_start=local(12, 9))
     MatchFactory(stage=stage, code="INT-1", scheduled_start=local(12, 10), visibility="internal")
     url = schedule_url(public_tournament)
-    for role in ("anon", "viewer", "scorer"):
+    for role in ("anon", "viewer", "referee"):
         html = get_html(client_for(role), url)
         assert "PUB-1" in html and "INT-1" not in html, role
         assert 'data-publish-state="internal"' not in html, role
@@ -387,6 +417,29 @@ def test_unpublished_move_does_not_leak_into_rows_or_filters(
 
     staff = get_html(client_for("host"), schedule_url(auckland))
     assert "15:00" in staff and "Saturday 13 June" in staff
+
+
+def test_unpublished_referee_swap_does_not_leak(client_for, auckland, stage):
+    match = MatchFactory(stage=stage, code="REFSWAP", scheduled_start=local(12, 9))
+    alpha = RefereeFactory(tournament=auckland, person__first_name="Alpha", person__last_name="Old")
+    MatchRefereeFactory(match=match, referee=alpha)
+    publishing.set_visibility(auckland, [match.pk], publishing.PUBLISH)
+    match.match_referees.all().delete()
+    MatchRefereeFactory(
+        match=match,
+        referee=RefereeFactory(
+            tournament=auckland, person__first_name="Bravo", person__last_name="New"
+        ),
+    )
+
+    public = get_html(client_for("anon"), schedule_url(auckland))
+    assert "Alpha Old (Main)" in public and "Bravo New" not in public
+    staff = get_html(client_for("host"), schedule_url(auckland))
+    assert "Bravo New (Main)" in staff and "Alpha Old" not in staff
+
+    publishing.publish_changes(auckland)
+    public = get_html(client_for("anon"), schedule_url(auckland))
+    assert "Bravo New (Main)" in public and "Alpha Old" not in public
 
 
 def test_hidden_placeholders_read_opponent_to_be_decided(client_for, public_tournament, stage):

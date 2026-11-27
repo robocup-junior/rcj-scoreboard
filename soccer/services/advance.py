@@ -18,8 +18,6 @@ from soccer.fixtures.common import actor_context
 from soccer.fixtures.single_elim import is_planned_row
 from soccer.fixtures.swiss import discard_unpaired_rounds
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
-from soccer.run_state import CutInfo
-from soccer.run_state import IneligibilityReason as Reason
 from soccer.services.auto_seed import (
     AutoSeedError,
     ConfirmedCutSnapshot,
@@ -30,6 +28,8 @@ from soccer.services.auto_seed import (
     source_played_matches,
     source_ranking,
 )
+from soccer.stages.run_state import CutInfo
+from soccer.stages.run_state import IneligibilityReason as Reason
 
 
 @dataclass

@@ -1,6 +1,6 @@
 import datetime
 
-from soccer.breaks import assess, free_gaps, has_lunch, keeps_lunch
+from soccer.schedule.breaks import assess, free_gaps, has_lunch, keeps_lunch
 
 D = datetime.datetime(2026, 11, 28, tzinfo=datetime.UTC)
 SLOT = datetime.timedelta(minutes=30)

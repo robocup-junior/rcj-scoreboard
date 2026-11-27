@@ -12,31 +12,33 @@ from django.utils import timezone
 from django.views.generic import ListView, TemplateView, View
 from django.views.generic.edit import CreateView, UpdateView
 
-from core import contact_kinds, reminders
 from core.archive import lock_tournament
 from core.archive_views import TournamentLockedPostMixin
-from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.team import TeamContactFormSet, TeamForm
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
-from core.models import League, ReminderRule, Team
+from core.models import League, ReminderRule, Team, TeamFollow
+from core.notifications import reminders
 from core.notifications.audience import follows_on
 from core.regions import REGIONS
 from core.roles import Cap
-from core.saved_filters import (
+from core.teams import contact_kinds
+from core.teams.schedule import team_schedule
+from core.web.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
+from core.web.nav import NextUrlMixin
+from core.web.saved_filters import (
     FilterSpec,
     clean_text,
     filter_bar_context,
     leagues_cleaner,
     resolve_filters,
 )
-from core.team_schedule import team_schedule
-from soccer.assignments import (
+from inspection.service import team_inspection_statuses
+from soccer.models import Match
+from soccer.referees.assignments import (
     AffiliationNeedsConfirmation,
     conflicted_assignments,
     settle_affiliation_conflicts,
 )
-from soccer.inspection import team_inspection_statuses
-from soccer.models import Match
 
 
 class TeamListView(PublicOrMemberMixin, LeagueScopedMixin, ListView):
@@ -98,12 +100,12 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
         return [slug for slug in REGIONS if slug in used]
 
     def inspection_applies(self, league) -> bool:
-        """The inspection filter is for inspectors, on one soccer league with an inspection profile."""
+        """The inspection filter is for inspectors, on one league with active inspection points."""
         return (
             league is not None
-            and league.league_type == League.Type.SOCCER
-            and hasattr(league, "inspection_profile")
-            and Cap.SOCCER_INSPECT in self.staff.caps(league)
+            and hasattr(league, "inspection_setup")
+            and league.inspection_setup.mode is not None
+            and Cap.INSPECTION_RECORD in self.staff.caps(league)
         )
 
     @cached_property
@@ -171,7 +173,7 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
         if show_inspection:
             tz = zoneinfo.ZoneInfo(self.tournament.timezone)
             today = timezone.now().astimezone(tz).date()
-            profile = picked.inspection_profile
+            profile = picked.inspection_setup
             pairs = {(t.pk, today) for t in teams}
             raw = team_inspection_statuses(pairs, {t.pk: profile for t in teams}) if pairs else {}
             statuses = {team_id: status for (team_id, _), status in raw.items()}
@@ -301,7 +303,7 @@ def _team_match_target(team) -> reminders.Target:
     )
 
 
-#: ``core.reminders.specificity`` of a team's own match rule.
+#: ``core.notifications.reminders.specificity`` of a team's own match rule.
 _TEAM_RULE = (0, 1, 0, 0, 1)
 
 
@@ -472,7 +474,11 @@ class TeamUpdateView(TournamentLockedPostMixin, _TeamFormMixin, UpdateView):
         return f"Edit team: {self.object.name}"
 
 
-class TeamDeleteView(_TeamMixin, ConfirmDeleteView):
+class TeamDeleteView(NextUrlMixin, _TeamMixin, ConfirmDeleteView):
+    def get_success_url(self):
+        # ``next``: opened from the Teams overview, the user goes back to it, filters kept.
+        return self.get_next_url() or super().get_success_url()
+
     def counts(self):
         matches = Match.objects.filter(Q(home_team=self.object) | Q(away_team=self.object))
         return self.object.stage_entries.count(), matches.count()
@@ -526,9 +532,20 @@ class TeamScheduleView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         team = get_object_or_404(Team, pk=self.kwargs["team_pk"], league=self.league)
+        follow_enabled = not self.tournament.is_archived and follows_on(self.tournament)
+        user = self.request.user
+        following = (
+            follow_enabled
+            and user.is_authenticated
+            and bool(user.email)
+            and any(
+                f.active for f in TeamFollow.objects.filter(team=team, email__iexact=user.email)
+            )
+        )
         ctx.update(
             team=team,
             schedule=team_schedule(team, public=True),
-            follow_enabled=not self.tournament.is_archived and follows_on(self.tournament),
+            follow_enabled=follow_enabled,
+            following=following,
         )
         return ctx

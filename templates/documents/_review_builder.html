@@ -1,0 +1,70 @@
+{# The rubric builder: the Rubric panel of the document and template editors, inside their form. #}
+{# Needs: seed, raw_rubric_json, points. review_builder.js writes rubric_json on that form's submit. #}
+{{ seed|json_script:"review-blocks-data" }}
+
+<div class="panel" data-review-block-builder{% if raw_rubric_json is not None %} data-start-json{% endif %}>
+  <div class="panel-head">
+    <div class="panel-title">Review blocks &amp; rubrics</div>
+    <div class="d-flex gap-2">
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-toggle-json>Edit as JSON</button>
+      <button type="button" class="btn btn-sm btn-primary" data-add-block>+ Add block</button>
+    </div>
+  </div>
+  <div class="panel-body">
+    {# Set on submit by review_builder.js: "json" when saved from the raw editor. #}
+    <input type="hidden" name="rubric_editor" value="visual" data-rubric-editor-mode>
+    {% if points %}<p class="muted">{{ points }}</p>{% endif %}
+    <div data-blocks-list></div>
+    <div data-json-fallback style="display:none;">
+      <label class="form-label">Blocks (raw JSON)</label>
+      <textarea name="rubric_json" class="form-control font-monospace" rows="20" spellcheck="false" data-json-textarea>
+{% if raw_rubric_json is not None %}{{ raw_rubric_json }}{% endif %}</textarea>
+      <div class="form-text">
+        A JSON array of blocks: [{"client_key": "...", "title": "...", "weight": 1, "questions":
+        [{"client_key": "...", "title": "...", "description": "...", "scale_least": 1, "scale_most": 6, "required": true, "levels": [{"points": 3, "to": 4, "description": "..."}]}]}].
+      </div>
+    </div>
+  </div>
+</div>
+
+<template data-review-question-template>
+  <div class="review-question-card border rounded p-3 mb-2">
+    <div class="d-flex gap-1 align-items-center mb-1">
+      <label class="form-check mb-0 me-auto">
+        <input class="form-check-input" type="checkbox" data-question-required>
+        <span class="form-check-label">Required</span>
+      </label>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-move-question="-1" title="Move up">&uarr;</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-move-question="1" title="Move down">&darr;</button>
+      <button type="button" class="btn btn-sm btn-outline-danger" data-remove-question title="Remove">&times;</button>
+    </div>
+    <div class="row g-2 align-items-end">
+      <div class="col-md-8">
+        <label class="form-label">Rubric question title</label>
+        <input type="text" class="form-control form-control-sm" data-question-title>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label">Least (min)</label>
+        <input type="number" class="form-control form-control-sm" data-scale-least>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label">Most (max)</label>
+        <input type="number" class="form-control form-control-sm" data-scale-most>
+      </div>
+    </div>
+    <div class="mt-2" data-rubric-levels-box hidden>
+      <div>
+        <label class="form-label">Levels: ranges of points with a description, shown to the reviewer above the score bar (none = plain scale)</label>
+        <div data-levels-list></div>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-add-level>+ Add level</button>
+      </div>
+    </div>
+    <div class="mt-2">
+      <label class="form-label">Rubric description (shown to the reviewer)</label>
+      <textarea class="form-control form-control-sm" rows="2" data-question-description></textarea>
+    </div>
+  </div>
+</template>
+
+{% include "documents/_builder_block.html" with template_attr="data-review-block-template" add_label="+ Add rubric question" %}
+

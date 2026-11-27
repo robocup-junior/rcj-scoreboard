@@ -10,11 +10,11 @@ import pytest
 from django.urls import reverse
 
 from core.models import StageRound
-from soccer import scheduling
 from soccer.fixtures import commit_proposal, generate_fixtures, plan_fixtures, review_fixtures
 from soccer.fixtures.edits import FixtureEdits
 from soccer.fixtures.single_elim import plan_single_elim
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match, MatchReferee
+from soccer.schedule import autoplace as scheduling
 from soccer.tests.factories import make_soccer_stage
 from soccer.tests.scheduling_helpers import eligible_referee, open_field, slot_25
 from soccer.tests.test_swiss_fixtures import _play

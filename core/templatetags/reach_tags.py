@@ -1,13 +1,13 @@
 """``{% team_reach team %}``: the "Reach team" details for staff (#384).
 
 Renders nothing unless the page's ``caps`` hold ``teams.reach.view``. List pages call
-``core.team_reach.attach_reach`` first so rows do not query one by one.
+``core.teams.reach.attach_reach`` first so rows do not query one by one.
 """
 
 from django import template
 
 from core.roles import Cap
-from core.team_reach import reach_contacts
+from core.teams.reach import reach_contacts
 
 register = template.Library()
 

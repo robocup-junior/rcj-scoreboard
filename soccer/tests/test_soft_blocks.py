@@ -8,10 +8,11 @@ from django.core.exceptions import ValidationError
 from django.utils import timezone
 
 from core.tests.factories import make_event_block
-from soccer import schedule_problems as problems
 from soccer.models import Match
-from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, change_schedule
-from soccer.scheduling import UnplacedReason, autoplace_stage, predict_autoplace
+from soccer.schedule import problems
+from soccer.schedule.autoplace import autoplace_stage, predict_autoplace
+from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
+from soccer.schedule.report import UnplacedReason
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, scheduled_match
 
 pytestmark = pytest.mark.django_db
@@ -229,7 +230,7 @@ def test_v3_11_the_problem_scan_ignores_an_info_only_soft_block(tournament, stag
 
 
 def test_a_soft_block_is_not_a_lunch_window(tournament, league, stage):
-    from soccer.scheduling import _build_preload
+    from soccer.schedule.occupancy import _build_preload
 
     soft(tournament, T(12), T(13), name="Lunch")
     state = _build_preload(stage)
@@ -290,7 +291,7 @@ def test_v3_5_auto_place_keeps_out_of_an_overnight_block_that_ends_on_the_day(
 
 
 def test_v3_5_a_block_covers_every_day_it_spans_and_soft_ones_too(tournament, league, stage):
-    from soccer.scheduling import _build_preload, _day_blocks, _day_soft_blocks
+    from soccer.schedule.occupancy import _build_preload, _day_blocks, _day_soft_blocks
 
     _long_block(tournament, (-1, T(22)), (1, T(8)))
     _long_block(tournament, (0, T(20)), (2, T(0)), kind="soft")  # ends at midnight: not day 3

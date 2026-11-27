@@ -3,7 +3,7 @@
 import pytest
 from django.urls import reverse
 
-from core import wizard
+from core.setup import wizard
 from core.tests.factories import LeagueFactory
 
 pytestmark = pytest.mark.django_db
@@ -20,7 +20,7 @@ def _get(client, name, tournament, **kwargs):
     ("name", "kwargs"),
     [
         ("edit", {}),
-        ("field_list_all", {}),
+        ("locations", {}),
         ("referee_list", {}),
         ("calendar", {}),
         ("league_create", {}),

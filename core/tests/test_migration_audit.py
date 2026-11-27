@@ -1,13 +1,13 @@
-"""``core.migration_audit.summary``: the entry a data migration writes per tournament."""
+"""``core.activity.migration_audit.summary``: the entry a data migration writes per tournament."""
 
 import pytest
 from auditlog.models import LogEntry
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 
-from core.activity import tournament_entries
-from core.activity_tags import SOURCES, check_markers
-from core.migration_audit import summary
+from core.activity.migration_audit import summary
+from core.activity.page import tournament_entries
+from core.activity.tags import SOURCES, check_markers
 from core.tests.factories import TournamentFactory
 
 pytestmark = pytest.mark.django_db

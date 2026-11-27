@@ -1,0 +1,121 @@
+"""The hub's per-point status and the gate's clearance are one rule: they must agree.
+
+``status.point_status`` is what the Inspections tab shows for a robot and a point;
+``inspection.rules`` is what lets the robot onto the field. Same inputs (once / daily / before
+each, a pass, fail or open conditional, today or before, an occasion earlier or later than the
+asked one) must give the same answer ("pregame", the gate's word for a missing record for the
+occasion, is "missing" on the hub).
+"""
+
+import datetime
+
+import pytest
+
+from core.models import tournament_tz
+from core.tests.factories import TeamFactory
+from inspection import status
+from inspection.rules import day_clearances
+from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
+from soccer.inspection_gate import KIND
+from soccer.models import Match
+from soccer.tests.factories import MatchFactory
+
+pytestmark = pytest.mark.django_db
+
+NOW = datetime.datetime(2026, 6, 10, 8, 0, tzinfo=datetime.UTC)
+DAY = datetime.timedelta(days=1)
+
+PASS, FAIL, COND = "pass", "fail", "conditional"
+# A record: (result, "today" | "before", occasion: None | "A" | "B")
+DAY_CASES = {
+    "nothing": [],
+    "pass today": [(PASS, "today", None)],
+    "pass before": [(PASS, "before", None)],
+    "fail today": [(FAIL, "today", None)],
+    "fail before": [(FAIL, "before", None)],
+    "cond today": [(COND, "today", None)],
+    "cond before": [(COND, "before", None)],
+    "fail then pass today": [(FAIL, "before", None), (PASS, "today", None)],
+    "pass then fail today": [(PASS, "before", None), (FAIL, "today", None)],
+    "cond then pass today": [(COND, "before", None), (PASS, "today", None)],
+    "pass before then cond today": [(PASS, "before", None), (COND, "today", None)],
+}
+OCCASION_CASES = {
+    "nothing": [],
+    "pass for it": [(PASS, "today", "A")],
+    "fail for it": [(FAIL, "today", "A")],
+    "cond for it": [(COND, "today", "A")],
+    "pass for a later one": [(PASS, "today", "B")],
+    "fail for a later one": [(FAIL, "today", "B")],
+    "cond for a later one": [(COND, "today", "B")],
+    "pass for it, cond for a later one": [(PASS, "today", "A"), (COND, "today", "B")],
+    "pass for a later one, cond for it": [(PASS, "today", "B"), (COND, "today", "A")],
+    "pass earlier": [(PASS, "before", None)],
+    "cond earlier": [(COND, "before", None)],
+    # An older open Conditional and a newer record for the asked occasion, in both orders of
+    # recording (the date, not the order of saving, decides which is newer).
+    "older cond, then pass for it": [(COND, "before", None), (PASS, "today", "A")],
+    "pass for it, then older cond": [(PASS, "today", "A"), (COND, "before", None)],
+    "older cond, then fail for it": [(COND, "before", None), (FAIL, "today", "A")],
+    "fail for it, then older cond": [(FAIL, "today", "A"), (COND, "before", None)],
+    "older cond, then cond for it": [(COND, "before", None), (COND, "today", "A")],
+    "cond for it, then older cond": [(COND, "today", "A"), (COND, "before", None)],
+}
+
+
+def _world(stage, mode):
+    league = stage.league
+    LeagueInspectionFactory(league=league, mode=mode, robots_per_team=1)
+    team = TeamFactory(league=league)
+    robot = RobotFactory(team=team, number=1)
+    return league, team, robot
+
+
+def _record(robot, spec, day, matches):
+    result, when, occasion = spec
+    return InspectionFactory(
+        robot=robot,
+        result=result,
+        inspection_date=day if when == "today" else day - DAY,
+        occasion=f"match:{matches[occasion].pk}" if occasion else "",
+    )
+
+
+def _hub(tournament, league, team):
+    row = next(r for r in status.rows(tournament, [league], now=NOW) if r.team == team)
+    return row.status
+
+
+def _gate(clearance):
+    state = clearance.robots[0].status
+    return "missing" if state == "pregame" else state
+
+
+@pytest.mark.parametrize("mode", ["once", "daily"])
+@pytest.mark.parametrize("name", DAY_CASES)
+def test_once_and_daily_agree(tournament, stage, mode, name):
+    league, team, robot = _world(stage, mode)
+    day = NOW.astimezone(tournament_tz(tournament)).date()
+    for spec in DAY_CASES[name]:
+        _record(robot, spec, day, {})
+    gate = day_clearances([team], league.inspection_setup, day)[team.pk]
+    assert _hub(tournament, league, team) == _gate(gate)
+
+
+@pytest.mark.parametrize("first_played", [False, True], ids=["asked: first", "asked: second"])
+@pytest.mark.parametrize("name", OCCASION_CASES)
+def test_before_each_agrees_with_the_gate(tournament, stage, first_played, name):
+    league, team, robot = _world(stage, "every_game")
+    day = NOW.astimezone(tournament_tz(tournament)).date()
+    a = MatchFactory(stage=stage, home_team=team, scheduled_start=NOW + datetime.timedelta(hours=1))
+    b = MatchFactory(stage=stage, home_team=team, scheduled_start=NOW + datetime.timedelta(hours=3))
+    if first_played:
+        a.status = Match.Status.CANCELLED
+        a.save()
+    asked, other = (b, a) if first_played else (a, b)
+    # "A" is always the asked occasion, "B" the other one
+    matches = {"A": asked, "B": other}
+    for spec in OCCASION_CASES[name]:
+        _record(robot, spec, day, matches)
+    gate = KIND.clearances([asked], today=day)[(asked.pk, "home")]
+    assert _hub(tournament, league, team) == _gate(gate)

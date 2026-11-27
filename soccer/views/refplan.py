@@ -14,12 +14,12 @@ from django.views import View
 from core.mixins import CapabilityRequiredMixin
 from core.models import Stage
 from core.roles import Cap, Sport
-from soccer import warnings as registry
 from soccer.models import RefereePlanDraft
 from soccer.refplan import quick_solver_status, solver_status
 from soccer.refplan.apply import MovesNeedConfirmation, apply_draft
 from soccer.refplan.snapshot import SCOPE_DAY, SCOPE_STAGE, default_plan_day
 from soccer.refplan.solve import MAX_SCOPE_MATCHES, PlanBusy, PlanTooBig, run_plan
+from soccer.schedule import warnings as registry
 
 
 class PlanForm(forms.Form):

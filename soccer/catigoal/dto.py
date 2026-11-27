@@ -4,7 +4,7 @@ import datetime
 import zoneinfo
 from dataclasses import dataclass
 
-from .client import CatigoalError
+from soccer.catigoal.client import CatigoalError
 
 
 def parse_duration(value):

@@ -6,11 +6,12 @@ import json
 import pytest
 from django.urls import reverse
 
-from core import availability
-from core.hours import TournamentHours, effective_windows, league_window
+from core.calendar import availability
+from core.calendar.hours import TournamentHours, effective_windows, league_window
 from core.tests.factories import FieldFactory, LeagueFactory
-from soccer import scheduling
 from soccer.models import FieldAvailability, FieldHoursDay
+from soccer.schedule import autoplace as scheduling
+from soccer.schedule.occupancy import _build_preload
 from soccer.tests.factories import FieldAvailabilityFactory, FieldHoursDayFactory
 from soccer.tests.scheduling_helpers import at, pending_match, slot_25
 
@@ -130,7 +131,7 @@ def test_a_new_table_is_scheduled_during_its_leagues_hours_with_no_rows(tourname
     table = FieldFactory(tournament=tournament)
     stage = _stage(se)
     match = pending_match(stage)
-    state = scheduling._build_preload(stage)
+    state = _build_preload(stage)
     ((pitch, windows),) = state.eligible_fields
     assert pitch == table
     assert windows[0] == (at(tournament, 8), at(tournament, 12))
@@ -141,14 +142,12 @@ def test_an_se_match_is_never_placed_at_14_on_a_table_for_se_and_sl(tournament, 
     slot_25(tournament)
     FieldFactory(tournament=tournament)
     stage = _stage(se)
-    state = scheduling._build_preload(stage)
+    state = _build_preload(stage)
     spans = {(w[0].hour, w[1].hour) for _, ws in state.eligible_fields for w in ws}
     assert (13, 18) not in spans and (8, 12) in spans
     stage_sl = _stage(sl)
     spans_sl = {
-        (w[0].hour, w[1].hour)
-        for _, ws in scheduling._build_preload(stage_sl).eligible_fields
-        for w in ws
+        (w[0].hour, w[1].hour) for _, ws in _build_preload(stage_sl).eligible_fields for w in ws
     }
     assert (13, 18) in spans_sl and (8, 12) not in spans_sl
 
@@ -158,7 +157,7 @@ def test_a_painted_table_open_beyond_every_league_does_not_widen_a_league(tourna
     table = FieldFactory(tournament=tournament)
     FieldAvailabilityFactory(field=table, date=tournament.start_date, starts_at=T(6), ends_at=T(22))
     stage = _stage(se)
-    state = scheduling._build_preload(stage)
+    state = _build_preload(stage)
     first = state.eligible_fields[0][1][0]
     assert first == (at(tournament, 8), at(tournament, 12))
 

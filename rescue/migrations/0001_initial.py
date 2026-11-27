@@ -2,13 +2,23 @@
 
 import django.core.validators
 import django.db.models.deletion
-import rescue.cabinet
-import rescue.documents
 import rescue.models
-import rescue.surveys
 from decimal import Decimal
 from django.conf import settings
 from django.db import migrations, models
+
+
+# The upload paths and key default of the document, Cabinet and survey models lived in modules
+# that are gone (the models moved to the ``documents`` app). The tables are dropped again by
+# ``0017_drop_documents``; these stand-ins only keep this migration importable.
+def _upload_path(instance, filename):
+    return filename
+
+
+def _generate_answer_image_key():
+    import secrets
+
+    return secrets.token_urlsafe(32)
 
 
 class Migration(migrations.Migration):
@@ -237,7 +247,7 @@ class Migration(migrations.Migration):
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
                 ('question_id', models.CharField(max_length=64)),
-                ('file', models.FileField(upload_to=rescue.documents.rescue_document_file_path)),
+                ('file', models.FileField(upload_to=_upload_path)),
                 ('original_name', models.CharField(max_length=255)),
                 ('uploaded_at', models.DateTimeField(auto_now=True)),
                 ('document', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='files', to='rescue.rescueteamdocument')),
@@ -248,8 +258,8 @@ class Migration(migrations.Migration):
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
                 ('question_id', models.CharField(max_length=64)),
-                ('file', models.ImageField(upload_to=rescue.documents.rescue_document_answer_image_path)),
-                ('access_key', models.CharField(default=rescue.documents._generate_answer_image_key, editable=False, max_length=43, unique=True)),
+                ('file', models.ImageField(upload_to=_upload_path)),
+                ('access_key', models.CharField(default=_generate_answer_image_key, editable=False, max_length=43, unique=True)),
                 ('uploaded_at', models.DateTimeField(auto_now_add=True)),
                 ('document', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='answer_images', to='rescue.rescueteamdocument')),
             ],
@@ -313,7 +323,7 @@ class Migration(migrations.Migration):
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
                 ('question_id', models.CharField(max_length=64)),
-                ('file', models.FileField(upload_to=rescue.surveys.survey_answer_file_path)),
+                ('file', models.FileField(upload_to=_upload_path)),
                 ('original_name', models.CharField(max_length=255)),
                 ('uploaded_at', models.DateTimeField(auto_now=True)),
                 ('answer', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='files', to='rescue.surveyanswer')),
@@ -323,7 +333,7 @@ class Migration(migrations.Migration):
             name='CabinetFile',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('file', models.FileField(upload_to=rescue.cabinet.cabinet_file_path)),
+                ('file', models.FileField(upload_to=_upload_path)),
                 ('original_name', models.CharField(max_length=255)),
                 ('content_type', models.CharField(blank=True, default='', max_length=100)),
                 ('size', models.PositiveBigIntegerField(default=0)),

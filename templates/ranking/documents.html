@@ -1,0 +1,78 @@
+{% extends "ranking/base.html" %}
+{% load ui %}{# The Documents tab of a Ranking page: per league the switch and the team x document table. #}
+
+{% block ranking_title %}Documents{% endblock %}
+
+{% block ranking_content %}
+{% for card in ranked %}
+{% with pk=card.league.pk|stringformat:"s" part=card.part %}
+{% card title=card.league.abbrev subtitle=card.league.name id="rank-docs-"|add:pk collapsible=True remember=True %}
+  {% card_pills %}{% for problem in part.problems %}<span class="pill warn">{{ problem }}</span> {% endfor %}{% endcard_pills %}
+  {% if forloop.first %}<p class="card-intro">How the documents that count toward the ranking become one number per team. <strong>Weighted:</strong> each document is a percent of its rubric maximum (or of the best team), the weights add up to 100%. <strong>Sum of points:</strong> the rubric points are added up.</p>{% endif %}
+  <form method="post" id="rank-docs-form-{{ pk }}" class="rank-settings mb-3" data-rank-form aria-label="Documents settings of {{ card.league.abbrev }}">{% csrf_token %}
+    <input type="hidden" name="action" value="save_documents">
+    <input type="hidden" name="league" value="{{ card.league.pk }}">
+    <fieldset class="border-0 p-0 m-0"{% if tournament.is_archived %} disabled{% endif %}>
+      <div class="d-flex flex-wrap gap-3 align-items-end">
+        <fieldset class="border-0 p-0 m-0">
+          <legend class="form-label fs-6 mb-1">Documents count as</legend>
+          <label class="me-3"><input type="radio" name="mode" value="weighted"{% if part.weighted %} checked{% endif %}> Weighted</label>
+          <label><input type="radio" name="mode" value="sum"{% if not part.weighted %} checked{% endif %}> Sum of points</label>
+        </fieldset>
+        <div data-weighted-only{% if not part.weighted %} hidden{% endif %}>
+          <label class="d-flex align-items-center gap-1 mb-0"><input type="checkbox" name="normalize"{% if part.normalize %} checked{% endif %}> Normalize to the best team</label>
+        </div>
+        {% if card.documents_max is not None %}
+        <div data-weighted-only{% if not part.weighted %} hidden{% endif %}>
+          <label class="form-label" for="rank-max-{{ pk }}">Weighted part is worth up to (points)</label>
+          <input class="form-control form-control-sm" id="rank-max-{{ pk }}" type="number" step="0.01" min="0.01" max="1000" name="max_documents" value="{{ card.documents_max|floatformat:'-2u' }}">
+        </div>
+        {% endif %}
+      </div>
+      <div class="mt-2" data-weighted-only{% if not part.weighted %} hidden{% endif %}>
+        <div class="d-flex flex-wrap gap-3 align-items-end">
+          {% for item in card.weights %}
+          <div>
+            <label class="form-label" for="rank-weight-{{ pk }}-{{ item.document.pk }}">{{ item.document.name }} (%)</label>
+            <input class="form-control form-control-sm doc-weight rank-weight" id="rank-weight-{{ pk }}-{{ item.document.pk }}" type="number" step="0.01" min="0" max="100" name="weight_{{ item.document.pk }}" value="{{ item.weight|floatformat:'2u' }}">
+          </div>
+          {% endfor %}
+          <span class="pill {% if part.problems %}warn{% else %}ok{% endif %}" data-weights-sum role="status">{% if part.problems %}{{ part.problems|join:" " }}{% else %}Weights: 100% &#10003;{% endif %}</span>
+        </div>
+      </div>
+      {% if not tournament.is_archived %}<noscript><button type="submit" class="btn btn-sm btn-outline-secondary mt-2">Save</button></noscript>{% endif %}
+    </fieldset>
+  </form>
+  {% if card.rows %}
+  <div class="table-responsive">
+    <table class="table table-sm" data-sortable id="rank-docs-{{ card.league.abbrev|slugify }}" aria-label="Documents of {{ card.league.abbrev }}">
+      <thead><tr>
+        <th scope="col" data-sort-type="text">Team</th>
+        {% for document in part.documents %}<th scope="col" class="text-end">{{ document.name }}</th>{% endfor %}
+        <th scope="col" class="text-end">{% if part.weighted %}Total (0&ndash;100){% else %}Total (points){% endif %}</th>
+      </tr></thead>
+      <tbody>
+      {% for row in card.rows %}
+        <tr>
+          <th scope="row">{{ row.team.name }}</th>
+          {% for cell in row.cells %}<td class="text-end" data-sort-value="{{ cell.points|floatformat:'4u' }}">{{ cell.points|floatformat:"-2" }} <span class="muted">/ {{ cell.maximum|floatformat:"-2" }}{% if part.weighted %} &middot; {{ cell.percent|floatformat:1 }}%{% endif %}</span></td>{% endfor %}
+          <td class="text-end" data-sort-value="{{ row.value|floatformat:'4u' }}"><strong>{{ row.value|floatformat:2 }}{% if part.weighted %}%{% endif %}</strong>{% if not row.scored %} <span class="pill warn">incomplete</span>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    {% card_empty "This league has no teams." %}
+  {% endif %}
+{% endcard %}
+{% endwith %}
+{% endfor %}
+
+{# Leagues with no counting document share one compact card instead of a big empty one each. #}
+{% if unranked %}
+{% card title="No counting document" count=unranked|length muted=True %}
+  <p class="mb-0">No document counts toward the ranking in: {% for card in unranked %}<strong>{{ card.league.abbrev }}</strong> <span class="muted">{{ card.league.name }}</span>{% if not forloop.last %} &middot; {% endif %}{% endfor %}. Set <em>Counts toward ranking</em> on a document or template.</p>
+{% endcard %}
+{% endif %}
+{% endblock %}

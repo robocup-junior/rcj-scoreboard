@@ -17,8 +17,8 @@ This command is read-only against Mongo (never writes back). It writes
 ``core.Tournament`` (provenance stamp only), ``core.League`` (new leagues
 only, provisioned through ``rescue.league_provisioning.provision_rescue_league``
 exactly like a hand-created league, so they get ``rescue.RescueLeagueConfig``
-plus the Main competition and Technical Challenge stages), ``core.Team``,
-``rescue.RescueRound``, ``rescue.RescueField``, ``rescue.RescueMap``,
+plus the Main competition stage), ``core.Team``,
+``rescue.RescueRound``, ``core.Field`` (rescue fields), ``rescue.RescueMap``,
 ``rescue.RescueRun`` and ``rescue.RescueRankingConfig``. An existing
 same-name league is reused only if it is already a Rescue league of the
 same subleague; it is never converted or renamed, and its stages are
@@ -70,9 +70,9 @@ from django.db.models import Max
 from django_countries import countries
 from pymongo.errors import ConfigurationError, PyMongoError
 
+from core.activity.audit import import_context
 from core.archive import TournamentArchived, lock_tournament
-from core.audit import import_context
-from core.models import League, Stage, Team, Tournament
+from core.models import Field, League, Stage, Team, Tournament
 from core.regions import region_for_country
 from rescue.constants import RESCUE_APP_LABEL
 from rescue.forms import normalize_line_map_definition, normalize_maze_map_definition
@@ -82,7 +82,6 @@ from rescue.league_provisioning import (
     provision_rescue_league,
 )
 from rescue.models import (
-    RescueField,
     RescueLeagueConfig,
     RescueMap,
     RescueRankingConfig,
@@ -106,14 +105,12 @@ _CMS_LEAGUE_INFO = {
     "MazeNL": (RescueLeagueConfig.Subleague.MAZE_ENTRY, "Rescue Maze Entry"),
 }
 
-# CMS ranking modes scoreboard doesn't support yet (they need per-team
-# document/technical-challenge scores -- see
-# rescue/models.py::RescueRankingConfig's docstring). A league using one
-# of these is skipped-and-reported at the ranking-config level only; its
-# league/stage/teams/maps/runs still import normally.
-_SUPPORTED_RANKING_MODES = {
-    RescueRankingConfig.Mode.SUM_OF_BEST_N_GAMES,
-    RescueRankingConfig.Mode.MEAN_OF_NORMALIZED_BEST_N_GAMES,
+# CMS ranking modes that are a way of counting runs. A league using another mode is
+# skipped-and-reported at the ranking-config level only; its league/stage/teams/maps/runs still
+# import normally.
+_CMS_COUNT_MODES = {
+    "SUM_OF_BEST_N_GAMES": RescueRankingConfig.Counting.SUM,
+    "MEAN_OF_NORMALIZED_BEST_N_GAMES": RescueRankingConfig.Counting.MEAN,
 }
 
 # Whole Mongo collections this command never queries -- either nothing on
@@ -123,14 +120,14 @@ _SUPPORTED_RANKING_MODES = {
 # "never silently drop a collection" requirement.
 _SKIPPED_COLLECTIONS = {
     "signages": "Signage/sponsor-board config -- no scoreboard-side model.",
-    "technicalchallenges": "Technical Challenge scores -- imported leagues get a Technical Challenge stage, but CMS scores are not imported into rescue.technical_challenge.RescueTechnicalChallengeScore; enter them in scoreboard.",
-    "reviews": "Document review/reviewer assignments -- rescue/review.py exists but is out of this command's scope.",
-    "surveys": "Survey/questionnaire definitions -- rescue/surveys.py exists but is out of this command's scope.",
+    "technicalchallenges": "Technical Challenge scores -- not imported into rescue.technical_challenge.RescueTechnicalChallengeScore; add the league's Technical Challenge stage and enter them in scoreboard.",
+    "reviews": "Document review/reviewer assignments -- not imported; set reviewers up in Documents.",
+    "surveys": "Survey/questionnaire definitions -- the scoreboard has no surveys; a document covers them.",
     "surveyanswers": "Survey answers -- see 'surveys' above.",
-    "mails": "Outbound CMS mail log -- superseded by core.mail_models, not backfilled.",
+    "mails": "Outbound CMS mail log -- superseded by core.mail.models, not backfilled.",
     "mailauths": "CMS mail-auth tokens -- not applicable to scoreboard's auth model.",
     "shorturls": "CMS short-link redirects -- not backfilled into core.shorturl.",
-    "reservations": "Equipment/table reservation bookings -- rescue/reservations.py exists but is out of this command's scope.",
+    "reservations": "Equipment/table reservation bookings -- the scoreboard has no reservations.",
     "simruns": "Rescue Simulation (Erebus) runs -- scoreboard supports Simulation stages, but this command does not import Simulation leagues/runs.",
     "users": "CMS operator accounts/passwords -- not imported; grant scoreboard access via TournamentMembership.",
 }
@@ -183,7 +180,7 @@ def _record_upsert(stats, entity, created):
 
 def _league_abbrev(code):
     """League.abbrev must match ``^[A-Z0-9]+$`` and fit 10 chars
-    (core/models.py League.abbrev) -- derive it from the CMS league id
+    (core/models/league.py League.abbrev) -- derive it from the CMS league id
     itself (e.g. "LineNL" -> "LINENL") rather than inventing a new code."""
     return re.sub(r"[^A-Z0-9]", "", code.upper())[:10] or "LEAGUE"
 
@@ -278,7 +275,7 @@ def _import_leagues(competition_doc, tournament, stats, *, strict):
     league, a Rescue league of another subleague) is a row error -- the
     import never converts or renames a league a host already owns. New
     leagues go through ``provision_rescue_league``, the same path as
-    LeagueCreateView, so they also get the Technical Challenge stage.
+    LeagueCreateView, so they get the same Main competition stage.
 
     Returns ``(leagues_by_code, created_codes)``.
     """
@@ -393,20 +390,22 @@ def _import_stages(leagues_by_code, created_codes, stats, *, strict):
 
 
 def _import_ranking_configs(competition_doc, stages_by_code, stats):
-    """competition.leagues[].{num,mode,disclose} -> RescueRankingConfig,
-    one row per Stage (OneToOne, so update_or_create is always safe)."""
+    """competition.leagues[].{num,mode} -> RescueRankingConfig (the CMS ``disclose`` key is
+    ignored: nothing is public until the committee publishes), one row per Stage (OneToOne,
+    so update_or_create is always safe)."""
     for entry in competition_doc.get("leagues", []):
         code = entry.get("league")
         stage_obj = stages_by_code.get(code)
         if stage_obj is None:
             continue  # league itself already skipped+reported by _import_leagues
-        mode = entry.get("mode") or RescueRankingConfig.Mode.SUM_OF_BEST_N_GAMES
-        if mode not in _SUPPORTED_RANKING_MODES:
+        mode = entry.get("mode") or "SUM_OF_BEST_N_GAMES"
+        count_mode = _CMS_COUNT_MODES.get(mode)
+        if count_mode is None:
             _record_skip(
                 stats,
                 "ranking_config",
-                f"{code}: CMS ranking mode {mode!r} needs the document/technical-challenge "
-                "scoring slice (not migrated yet); left at scoreboard's default ranking config.",
+                f"{code}: CMS ranking mode {mode!r} is not imported. "
+                "The stage is left at the default run counting.",
             )
             continue
         try:
@@ -415,26 +414,36 @@ def _import_ranking_configs(competition_doc, stages_by_code, stats):
             best_n = 20
         _config, created = RescueRankingConfig.objects.update_or_create(
             stage=stage_obj,
-            defaults={
-                "mode": mode,
-                "best_n": best_n,
-                "disclose": bool(entry.get("disclose", False)),
-            },
+            defaults={"count_mode": count_mode, "best_n": best_n},
         )
         _record_upsert(stats, "ranking_config", created)
 
 
-def _import_named(collection, model, entity, competition_id, tournament, stats, *, strict):
+def _import_named(
+    collection, model, entity, competition_id, tournament, stats, *, strict, group=None
+):
     """CMS ``Round``/``Field`` (competition.js roundSchema/fieldSchema) ->
-    RescueRound/RescueField. Tournament-scoped, no league -- matches the
-    source exactly."""
+    RescueRound/rescue-group core.Field. Tournament-scoped, no league -- matches the
+    source exactly. With ``group`` (fields) the row is looked up in that group only; a name
+    already used by a location of another group stops the import."""
     objs_by_id = {}
     for doc in collection.find({"competition": competition_id}):
         name = (doc.get("name") or "").strip()
         if not name:
             _handle_row_error(stats, strict, entity, f"{entity} {doc['_id']}: blank/missing name.")
             continue
-        obj, created = model.objects.update_or_create(tournament=tournament, name=name)
+        lookup, defaults = {"tournament": tournament, "name": name}, {}
+        if group is not None:
+            clash = model.objects.filter(**lookup).exclude(group=group).first()
+            if clash is not None:
+                raise CommandError(
+                    f"[{entity}] CMS field {name!r} has the name of a location in "
+                    f"{clash.get_group_display()}; rename that location on "
+                    f"{clash.rename_page} and import again."
+                )
+            lookup["group"] = group
+            defaults["short_name"] = model.free_short_name(tournament.pk, name)
+        obj, created = model.objects.get_or_create(**lookup, defaults=defaults)
         _record_upsert(stats, entity, created)
         objs_by_id[doc["_id"]] = obj
     return objs_by_id
@@ -451,7 +460,7 @@ def _import_teams(db, competition_id, tournament, leagues_by_code, stats, *, str
 
     Idempotency key: ``external_ref["cms_team_id"]`` (core.Team already
     carries a JSON ``external_ref`` bag for exactly this purpose --
-    core/models.py:454, "a JSON bag for future ecosystem-sync IDs").
+    core/models/team.py, "a JSON bag for future ecosystem-sync IDs").
     """
     teams_by_id = {}
     for doc in db.teams.find({"competition": competition_id}):
@@ -839,7 +848,14 @@ class Command(BaseCommand):
                 db.rounds, RescueRound, "round", competition_id, tournament, stats, strict=strict
             )
             fields_by_id = _import_named(
-                db.fields, RescueField, "field", competition_id, tournament, stats, strict=strict
+                db.fields,
+                Field,
+                "field",
+                competition_id,
+                tournament,
+                stats,
+                strict=strict,
+                group=Field.Group.RESCUE,
             )
             teams_by_id = _import_teams(
                 db, competition_id, tournament, leagues_by_code, stats, strict=strict

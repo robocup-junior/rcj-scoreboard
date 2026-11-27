@@ -4,27 +4,19 @@ from datetime import datetime
 
 from django.contrib import messages
 from django.db import IntegrityError, transaction
-from django.http import Http404, HttpResponseBadRequest
+from django.db.models import Count
+from django.http import Http404, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse
 from django.utils import timezone
 from django.views.generic import TemplateView, View
 from django.views.generic.edit import FormView, UpdateView
 
-from core import setup_templates, wizard
 from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
-from core.contact_retention import archive_tournament, contacts_to_purge
-from core.crud import (
-    ConfirmDeleteView,
-    FailedSaveStatusMixin,
-    FormPageMixin,
-    UniqueRaceMixin,
-)
-from core.forms.tournament import (
-    ScheduleTemplateForm,
-    TournamentCreateForm,
-    TournamentUpdateForm,
-)
+from core.calendar.public import page_context, public_data
+from core.forms.schedule_template import ScheduleTemplateForm
+from core.forms.tournament import TournamentCreateForm, TournamentUpdateForm
 from core.mixins import (
     CapabilityRequiredMixin,
     PublicOrMemberMixin,
@@ -36,62 +28,95 @@ from core.models import (
     Team,
     Tournament,
     TournamentMembership,
-    VolunteerRequest,
     tournament_tz,
 )
-from core.nav import NextUrlMixin
 from core.notifications.archive import purge_for_archive as purge_notifications_for_archive
+from core.people.applications import decidable_requests
+from core.people.models import Person
+from core.people.peers import may_manage_peers, peer_rows, viewer_columns
+from core.referees.schedule import (
+    partition_assignments,
+    published_assignments,
+    referee_assignments_qs,
+)
 from core.roles import Cap
-from core.schedule import partition_assignments, published_assignments, referee_assignments_qs
 from core.scopes import (
     can_create_tournaments,
+    is_below_committee,
     reviewable_requests,
     tournaments_editable_by,
-    tournaments_visible_to,
 )
-from core.setup_apply import apply_template
-from core.setup_copy import copy_setup
-from core.team_contacts import linked_teams
-from core.todo import TodoContext, build_panel, tournament_todo
+from core.setup import setup_templates, wizard
+from core.setup.apply_template import apply_template
+from core.setup.copy_tournament import copy_setup
+from core.setup.todo import TodoContext, build_panel, tournament_todo
+from core.sports import SPORTS_BY_KEY
+from core.teams.contact_retention import archive_tournament, contacts_to_purge
+from core.teams.contacts import linked_teams
 from core.views.join import join_links
-from core.views.volunteer_request import volunteer_link
-from core.volunteer_peers import may_manage_peers, peer_rows, viewer_columns
-from core.volunteer_requests import decidable_requests
+from core.views.volunteer_form import volunteer_link
+from core.web.crud import (
+    ConfirmDeleteView,
+    FailedSaveStatusMixin,
+    FormPageMixin,
+    UniqueRaceMixin,
+)
+from core.web.landing import (
+    interview_todo_lines,
+    review_todo_lines,
+    team_cards,
+    tournament_cards,
+    tournament_status,
+)
+from core.web.nav import NextUrlMixin
 
 
 class HomeView(TemplateView):
-    """``/``: the caller's visible tournaments, upcoming referee duties and a create button."""
+    """``/``: the caller's tasks, then the visible tournaments as cards in two groups."""
 
     template_name = "home.html"
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         user = self.request.user
-        ctx["visible_tournaments"] = tournaments_visible_to(user).order_by("-start_date")[:20]
+        ctx["cards"] = tournament_cards(user)
         ctx["can_create_tournament"] = can_create_tournaments(user)
-        if user.is_authenticated:
-            if ctx["can_create_tournament"]:
-                ctx["requests_to_review"] = reviewable_requests(user).count()
-            else:
-                ctx["has_organizer_requests"] = user.organizer_requests.exists()
-        ctx["my_upcoming"] = []
-        ctx["pending_requests"] = []
-        ctx["has_my_teams"] = linked_teams(user).exists()
-        if user.is_authenticated:
-            # A request someone has not decided yet stays visible here (W-24).
-            ctx["pending_requests"] = list(
-                user.volunteer_requests.filter(status=VolunteerRequest.Status.PENDING)
-                .select_related("tournament", "join_link")
-                .order_by("-created_at")
+        if not user.is_authenticated:
+            return ctx
+        if ctx["can_create_tournament"]:
+            ctx["requests_to_review"] = reviewable_requests(user).count()
+        else:
+            ctx["has_organizer_requests"] = user.organizer_requests.exists()
+        ctx["team_cards"] = team_cards(user)
+        ctx["review_todo"] = review_todo_lines(user)
+        ctx["interview_todo"] = interview_todo_lines(user)
+        # A request someone has not decided yet stays visible here (W-24).
+        ctx["pending_requests"] = list(
+            user.person_records.filter(status=Person.Status.APPLIED)
+            .select_related("tournament")
+            .order_by("-applied_at")
+        )
+        referee_ids = list(
+            user.person_records.filter(referee__isnull=False).values_list("referee", flat=True)
+        )
+        if referee_ids:
+            upcoming, _unscheduled, _past = partition_assignments(
+                published_assignments(list(referee_assignments_qs(referee_ids)))
             )
-            ctx["pending_tournament_ids"] = {r.tournament_id for r in ctx["pending_requests"]}
-            referee_ids = list(user.referee_records.values_list("pk", flat=True))
-            if referee_ids:
-                upcoming, _unscheduled, _past = partition_assignments(
-                    published_assignments(list(referee_assignments_qs(referee_ids)))
-                )
-                ctx["my_upcoming"] = upcoming
+            ctx["next_match"] = upcoming[0] if upcoming else None
+            ctx["upcoming_count"] = len(upcoming)
         return ctx
+
+
+class PublicCalendarDataView(PublicOrMemberMixin, View):
+    """GET JSON: the read-only tournament calendar as the public sees it (``core.calendar.public``),
+    the same for every caller; ``?league=<abbrev>`` cuts it to that league's items."""
+
+    def get(self, request, *args, **kwargs):
+        league = None
+        if abbrev := request.GET.get("league"):
+            league = get_object_or_404(self.tournament.leagues, abbrev=abbrev.upper())
+        return JsonResponse(public_data(self.tournament, league=league))
 
 
 class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
@@ -115,19 +140,32 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["leagues"] = self.tournament.leagues.order_by("order", "name")
-        # Staff reach a team's schedule from the Teams lists and the team page (#384);
-        # the finder is for teams and visitors. ``?team=`` still redirects for everyone.
+        user = self.request.user
+        # Visitors and people below the committee get the public page (hero, team finder,
+        # league cards); committee and above keep the workspace.
+        public_view = not user.is_authenticated or is_below_committee(self.staff)
+        ctx["public_view"] = public_view
+        # Committee and hosts reach a team's schedule from the Teams lists and the team page
+        # (#384). ``?team=`` still redirects for everyone.
         ctx["schedule_teams"] = (
-            Team.objects.none()
-            if self.has_staff_role
-            else Team.objects.filter(league__tournament=self.tournament)
+            Team.objects.filter(league__tournament=self.tournament)
             .select_related("league")
-            .order_by("league__order", "name")
+            .order_by("name", "league__order")
+            if public_view
+            else Team.objects.none()
         )
+        if public_view:
+            ctx.update(self._public_context())
+            # The tournament calendar card replaces the "Other calendar items" list (#178).
+            ctx["public_calendar"] = page_context(
+                self.tournament, self.url("tournament:public_calendar")
+            )
+            if user.is_authenticated:
+                ctx["my_tasks"] = self._my_tasks()
         ctx["todo_groups"] = self._todo_groups() if self.has_staff_role else []
-        from core.team_events import public_events
+        from core.team_events.display import public_events
 
-        ctx["other_events"] = list(public_events(self.tournament))
+        ctx["other_events"] = [] if public_view else list(public_events(self.tournament))
         # A past event (a rerun, or a copy with last year's dates): every dated task is overdue.
         ctx["dates_in_past"] = (
             self.tournament.end_date < datetime.now(tournament_tz(self.tournament)).date()
@@ -156,11 +194,71 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         ctx["notify"] = self.staff_notify_toggle()
         return ctx
 
+    def _public_context(self):
+        """The hero's status and sport chips, and the league cards with their public page."""
+        tournament = self.tournament
+        today = datetime.now(tournament_tz(tournament)).date()
+        status, days = tournament_status(tournament, today)
+        if status == "live":
+            hero_status = ("ok", "Live now")
+        elif status == "upcoming":
+            hero_status = (
+                "accent",
+                "Upcoming · tomorrow" if days == 1 else f"Upcoming · in {days} days",
+            )
+        else:
+            hero_status = ("mute", "Finished")
+        leagues = list(
+            tournament.leagues.annotate(team_count=Count("teams")).order_by("order", "name")
+        )
+        chips: dict[str, int] = {}
+        for league in leagues:
+            league.sport = SPORTS_BY_KEY.get(league.league_type)
+            league.public_url = _league_public_url(tournament.slug, league)
+            chips[league.league_type] = chips.get(league.league_type, 0) + 1
+        return {
+            "hero_status": hero_status,
+            "sport_chips": [
+                (SPORTS_BY_KEY[key], count) for key, count in chips.items() if key in SPORTS_BY_KEY
+            ],
+            "league_cards": leagues,
+            "team_total": sum(league.team_count for league in leagues),
+            # "Help at this tournament" is for people who hold no role or link here yet.
+            "show_help": self.public_caller,
+        }
+
+    def _my_tasks(self):
+        """The "Your tasks here" lines of a signed-in person below the committee."""
+        from documents.review_todo import todo_count
+
+        user, tournament = self.request.user, self.tournament
+        tasks = {}
+        referee_ids = list(
+            tournament.referees.filter(person__user=user).values_list("pk", flat=True)
+        )
+        if referee_ids:
+            upcoming, _unscheduled, _past = partition_assignments(
+                published_assignments(list(referee_assignments_qs(referee_ids)))
+            )
+            tasks["next_match"] = upcoming[0] if upcoming else None
+            tasks["upcoming_count"] = len(upcoming)
+        if self.staff.reviewed:
+            tasks["review_count"], _changed = todo_count(user, tournament)
+        tasks["teams"] = list(
+            linked_teams(user).filter(league__tournament=tournament).order_by("name")
+        )
+        tasks["pending_request"] = user.person_records.filter(
+            tournament=tournament, status=Person.Status.APPLIED
+        ).exists()
+        return tasks
+
     def _member_join_links(self):
-        """Any staff member or referee may recruit referees, if the hosts allow it; never public."""
+        """Any staff member or referee may recruit referees, if the hosts allow it; never public.
+        None when the tournament's people come from the slot manager: it serves no join links."""
         tournament, user = self.tournament, self.request.user
         if (
             not tournament.show_join_link_to_members
+            or tournament.uses_slot_manager
             or tournament.is_archived
             or not user.is_authenticated
             or not self.has_staff_role
@@ -219,6 +317,13 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         return own_toggle(user, self.tournament) if has_extra_role(user, self.tournament) else None
 
 
+def _league_public_url(slug, league) -> str | None:
+    """The league's results for visitors: its full standings page; else none."""
+    if league.league_type in ("soccer", "rescue"):
+        return reverse("soccer:league_standings", kwargs={"slug": slug, "abbrev": league.abbrev})
+    return None
+
+
 def catigoal_refresh_note_for(tournament, slug) -> str:
     """What the dashboard's "Refresh from CatiGoal" replaces, in numbers (D-V1-15): only
     matches that came from CatiGoal and are still scheduled are overwritten from the feed."""
@@ -230,7 +335,7 @@ def catigoal_refresh_note_for(tournament, slug) -> str:
     played = imported.exclude(status=Match.Status.SCHEDULED).count()
     own = matches.exclude(external_ref__has_key="catigoal").count()
     return (
-        f"Refresh from CatiGoal ({slug})? Times, tables and teams of {overwritable} "
+        f"Refresh from CatiGoal ({slug})? Times, fields and teams of {overwritable} "
         f"imported match{'es' if overwritable != 1 else ''} that are still scheduled are replaced "
         f"with the current CatiGoal values. {played} played or closed imported "
         f"match{'es' if played != 1 else ''} and {own} match{'es' if own != 1 else ''} added here "
@@ -258,7 +363,8 @@ class TournamentVisibilityView(CapabilityRequiredMixin, View):
             request,
             "The tournament is now public: anyone with the link can see it."
             if make_public
-            else "The tournament is now private: only signed-in people can see it.",
+            else "The tournament is now private: only people with a role, team or request at it, "
+            "and admins, can see it.",
         )
         return redirect("tournament:dashboard", slug=self.tournament.slug)
 
@@ -274,6 +380,7 @@ def create_tournament(form: TournamentCreateForm, host) -> Tournament:
     it and race at the UNIQUE constraint.
     """
     with transaction.atomic():
+        # Its built-in roles come with the row (``core.models``); the form stores its ticks.
         tournament = form.save()
         if host is not None:
             TournamentMembership.objects.create(
@@ -381,7 +488,7 @@ class ScheduleSettingsView(CapabilityRequiredMixin, NextUrlMixin, FormPageMixin,
         response = super().form_valid(form)
         if any(name in form.changed_data for name in form.CONFLICT_RULE_FIELDS):
             # Switching a conflict rule on can put assigned referees in conflict (D-V1-14).
-            from soccer.conflict_alerts import notify_new_conflicts
+            from soccer.referees.conflict_alerts import notify_new_conflicts
 
             notify_new_conflicts(self.tournament)
         return response

@@ -85,7 +85,8 @@
       ++requestNumber;
       timer = setTimeout(preview, 300);
     });
-    form.querySelector('[data-preview-button]')?.addEventListener('click', (event) => {
+    // The button may sit in an action row outside the form (form="…"): it is one of its elements.
+    [...form.elements].find((el) => el.matches('[data-preview-button]'))?.addEventListener('click', (event) => {
       event.preventDefault();
       clearTimeout(timer);
       preview();

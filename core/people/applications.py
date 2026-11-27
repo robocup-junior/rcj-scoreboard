@@ -1,0 +1,520 @@
+"""Volunteer applications: who may decide one, which ones a person may decide, and the roles
+they may give with the decision (#221, #354).
+
+An application is a ``Person`` who applied (``applied_at``): waiting with status ``applied``, then
+``approved`` or ``declined``. Hosts decide any. A committee member decides applications for their
+own sport (``Person.wished_sports``: the wished leagues' and roles' sports and the join link's
+disciplines), and any with no wishes and no link discipline; one wishing only for roles of no
+sport is the organizers' alone (Ruling AM). If the tournament allows it
+(``volunteers_may_decide_requests``, on by default), an approved volunteer of the tournament
+decides the applications of their own sport too: those whose wished sports include a sport of a
+role they hold (a referee holds the Referee role, so soccer), and gives only roles of that sport
+they hold themselves (Ruling AW). Nobody decides their own application.
+
+An approved person who sends the form again or follows another join link stays approved with
+their roles (Ruling G); when their wishes or join link change, ``wishes_changed_at`` is set, so the
+change waits for a decider (:func:`wishes_changed`) on the Approved tab and counts in the badge
+until one saves the roles they asked for (which clears it).
+"""
+
+from functools import cache
+
+from django.db.models import F, Q
+from django.utils import timezone
+
+from core.models import Tournament
+from core.people.default_roles import (
+    RoleTick,
+    assignable_keys,
+    default_roles_for,
+    in_role_order,
+    is_committee,
+)
+from core.people.models import REFEREE_WISH, Person, Role, share_leagues
+from core.people.service import assignable_roles, set_account
+from core.roles import ROLES, Cap, Sport
+
+HOST_OR_COMMITTEE = "host_or_committee"
+PEER = "peer"
+
+#: Approved, and their wishes or join link changed since the last decision.
+CHANGED = Q(status=Person.Status.APPROVED, wishes_changed_at__isnull=False) & (
+    Q(decided_at__isnull=True) | Q(wishes_changed_at__gt=F("decided_at"))
+)
+#: Every application a decider still has to act on (the sidebar badge).
+AWAITING = Q(status=Person.Status.APPLIED) | CHANGED
+
+
+def wishes_changed(person) -> bool:
+    """:data:`CHANGED` for one person."""
+    return (
+        person.status == Person.Status.APPROVED
+        and person.wishes_changed_at is not None
+        and (person.decided_at is None or person.wishes_changed_at > person.decided_at)
+    )
+
+
+def awaits_decision(person) -> bool:
+    """:data:`AWAITING` for one person."""
+    return person.status == Person.Status.APPLIED or wishes_changed(person)
+
+
+def decider_kind(user, tournament, staff, applicant, *, peer=None) -> str | None:
+    """``HOST_OR_COMMITTEE``, ``PEER`` or ``None``: how ``user`` may decide ``applicant``.
+    ``peer`` answers :func:`peer_sports` when a caller deciding many asks it once (a callable)."""
+    if not user.is_authenticated or user.pk == applicant.user_id:
+        return None
+    if Cap.TOURNAMENT_SETTINGS in staff.caps() or _committee_decides(staff, applicant):
+        return HOST_OR_COMMITTEE
+    sports = peer() if peer is not None else peer_sports(user, tournament)
+    if sports & applicant.wished_sports():
+        return PEER
+    return None
+
+
+def _committee_decides(staff, applicant) -> bool:
+    sports = applicant.wished_sports()
+    if not sports:
+        if applicant.preferred_roles:
+            return False  # only roles of no sport: the organizers decide (Ruling AM)
+        sports = Sport  # no wishes and no link discipline: any committee
+    return any(Cap.VOLUNTEERS_MANAGE in staff.caps(None, sport) for sport in sports)
+
+
+def peer_roles(user, tournament):
+    """The roles of a sport ``user`` holds as an approved volunteer of ``tournament``, when the
+    tournament lets volunteers decide: what they decide for and may give (Ruling AW)."""
+    if not user.is_authenticated or not tournament.volunteers_may_decide_requests:
+        return Role.objects.none()
+    return (
+        Role.objects.filter(
+            tournament=tournament,
+            assignments__person__user=user,
+            assignments__person__status=Person.Status.APPROVED,
+        )
+        .filter(~Q(sport="") | Q(league__isnull=False))
+        .select_related("league")
+    )
+
+
+def peer_sports(user, tournament) -> frozenset[str]:
+    """The sports whose applications ``user`` decides as a fellow volunteer (Ruling AW)."""
+    return frozenset(role.sport or role.league.league_type for role in peer_roles(user, tournament))
+
+
+def decidable_count(user, slug, staff, where=AWAITING) -> int:
+    """How many of the tournament's applications matching ``where`` (default :data:`AWAITING`:
+    the sidebar badge) ``user`` may decide, without building the rows. Keyed by slug so an
+    organizer's badge costs one query; an unknown slug counts none."""
+    if not user.is_authenticated:
+        return 0
+    awaiting = Person.objects.filter(where, tournament__slug=slug).exclude(user=user)
+    if Cap.TOURNAMENT_SETTINGS in staff.caps():
+        return awaiting.count()
+    tournament = Tournament.objects.filter(slug=slug).first()
+    if tournament is None:
+        return 0
+    people = share_leagues(
+        awaiting.select_related("join_link").prefetch_related("join_link__roles"), tournament
+    )
+    sports = cache(lambda: peer_sports(user, tournament))
+    return sum(
+        decider_kind(user, tournament, staff, person, peer=sports) is not None for person in people
+    )
+
+
+def decidable_applications(user, tournament, staff, people) -> list[Person]:
+    """The applications among ``people`` (a queryset of the tournament's people) that ``user``
+    may decide, in the queryset's order. Each gets ``wishes_changed`` and ``awaits_decision``;
+    one awaiting a decision also gets ``role_picks`` (:func:`add_role_picks`)."""
+    people = share_leagues(
+        people.select_related("user", "join_link", "decided_by").prefetch_related(
+            "join_link__roles"
+        ),
+        tournament,
+    )
+    peer = cache(lambda: peer_sports(user, tournament))  # asked once, if at all
+    kinds = {
+        person.pk: decider_kind(user, tournament, staff, person, peer=peer) for person in people
+    }
+    people = [person for person in people if kinds[person.pk]]
+    for person in people:
+        person.wishes_changed = wishes_changed(person)
+        person.awaits_decision = awaits_decision(person)
+    add_role_picks(user, tournament, [person for person in people if person.awaits_decision], kinds)
+    return people
+
+
+def decidable_requests(user, tournament, staff) -> list[Person]:
+    """The tournament's waiting applications ``user`` may decide, oldest first."""
+    return decidable_applications(
+        user,
+        tournament,
+        staff,
+        tournament.people.filter(status=Person.Status.APPLIED).order_by("applied_at", "id"),
+    )
+
+
+def offered_roles(user, tournament, kind, applicant=None) -> list[Role]:
+    """The roles ``user`` may give with a decision of ``kind``: what they may assign on the
+    People pages (organizers every role, a committee its sports' roles), and the permission
+    roles they may pass on (:func:`core.people.default_roles.assignable_keys`: those they hold). A
+    fellow volunteer (``PEER``) gives only the roles they hold themselves
+    (:func:`peer_roles`) of the sports ``applicant`` wishes, never a committee role (Ruling AW).
+    """
+    if kind == PEER:
+        sports = applicant.wished_sports() if applicant is not None else set()
+        return [
+            role
+            for role in in_role_order(peer_roles(user, tournament).distinct())
+            if not is_committee(role) and (role.sport or role.league.league_type) in sports
+        ]
+    wanted = Q(pk__in=assignable_roles(user, tournament).values("pk")) | Q(
+        permission__in=assignable_keys(user, tournament)
+    )
+    return in_role_order(
+        Role.objects.filter(wanted, tournament=tournament).select_related("league")
+    )
+
+
+def _wish_role(wish, roles) -> Role | None:
+    """The role of ``roles`` that one wish names: by name (a Referee wish: the referee role) in
+    the wished league, else the one of no league."""
+    name, league = wish["role_name"], (wish["league"] or "").strip().casefold()
+    if name == REFEREE_WISH:
+        named = [role for role in roles if role.is_referee]
+    else:
+        named = [role for role in roles if role.name.casefold() == name.strip().casefold()]
+    in_league = [role for role in named if role.league_id and role.league.name.casefold() == league]
+    general = [role for role in named if not role.league_id]
+    return next(iter(in_league or general), None)
+
+
+def _ranked(person) -> list[dict]:
+    return sorted(person.preferred_roles or [], key=lambda wish: wish["rank"])
+
+
+def wished_role(person, roles) -> Role | None:
+    """The role of ``roles`` that ``person``'s first wish names (:func:`_wish_role`)."""
+    wishes = _ranked(person)
+    return _wish_role(wishes[0], roles) if wishes else None
+
+
+def wished_roles(person, roles) -> list[Role]:
+    """The roles of ``roles`` that ``person``'s wishes name, best first; a league pick without
+    an offer to referee (a Volunteer wish) names none."""
+    found = (_wish_role(wish, roles) for wish in _ranked(person))
+    return list(dict.fromkeys(role for role in found if role is not None))
+
+
+def role_wish(role) -> dict:
+    """A wish for ``role`` as ``Person.preferred_roles`` stores it, rank aside: a referee role is
+    a Referee wish, which is the offer to referee (Ruling A)."""
+    return {
+        "role_name": REFEREE_WISH if role.is_referee else role.name,
+        "league": role.league.name if role.league_id else None,
+    }
+
+
+def rename_role_wishes(role, old_name: str, old_league: str | None, *, to=None) -> None:
+    """Point the tournament's wishes for ``role`` under its ``old_name`` (in ``old_league``, the
+    name of the league it had, or None) at its new name, or at the role ``to`` that replaces it:
+    a wish names its role by name (:func:`role_wish`), so a rename or replacement would otherwise
+    orphan it. A league role takes the wishes in its league; a general role those of no league,
+    or of a league without a role of that name (:func:`_wish_role`). A Referee wish names no
+    role name."""
+    old = old_name.strip().casefold()
+    new_name = role_wish(to or role)["role_name"]
+    if role.is_referee or old == new_name.strip().casefold():
+        return
+    own_league = old_league.strip().casefold() if old_league else None
+    league_roles = Role.objects.filter(
+        tournament=role.tournament_id, league__isnull=False, name__iexact=old_name.strip()
+    ).values_list("league__name", flat=True)
+    still_named = {name.strip().casefold() for name in league_roles}
+    for person in Person.objects.filter(tournament=role.tournament_id).exclude(preferred_roles=[]):
+        wishes = []
+        for wish in person.preferred_roles or []:
+            league = (wish["league"] or "").strip().casefold() or None
+            ours = league == own_league if own_league else league not in still_named
+            if wish["role_name"].strip().casefold() == old and ours:
+                wish = {**wish, "role_name": new_name}
+            wishes.append(wish)
+        if wishes != person.preferred_roles:
+            person.preferred_roles = wishes
+            person.save(update_fields=["preferred_roles"])
+
+
+def prefilled_roles(person, roles, defaults) -> list[Role]:
+    """The roles of ``roles`` the picker starts with for ``person``: the role of their first
+    wish unless it carries a permission (an applicant never pre-ticks permissions for the
+    decider; the referee role has none, so a Referee wish pre-ticks it, Ruling AO), plus
+    the roles of the join link they came by, never a committee role (the decider ticks one by
+    hand). A new application without a link starts from ``defaults``
+    (:func:`decision_defaults`); wishes changed after approval only from what they asked for."""
+    if person.join_link_id:
+        base = list(person.join_link.roles.all())
+    elif wishes_changed(person):
+        base = []
+    else:
+        base = defaults
+    ids = {role.pk for role in base}
+    wished = wished_role(person, roles)
+    if wished is not None and not wished.permission:
+        ids.add(wished.pk)
+    return [role for role in roles if role.pk in ids and not is_committee(role)]
+
+
+def decision_defaults(tournament, kind) -> list[Role]:
+    """The tournament's default roles for a decision of ``kind``: none for a peer's when the
+    tournament switched defaults off for people added by other volunteers."""
+    return default_roles_for(tournament, self_added=kind == PEER)
+
+
+def picked_roles(posted, roles) -> list[Role]:
+    """The roles of ``roles`` (what the decider is offered) whose ids were posted: a crafted
+    post cannot add one the picker did not offer."""
+    ids = {int(value) for value in posted if str(value).isdecimal()}
+    return [role for role in roles if role.pk in ids]
+
+
+def add_role_picks(user, tournament, people, kinds) -> list[Person]:
+    """Give each of ``people`` ``role_picks`` (``RoleTick`` rows keyed by role id, for
+    ``_role_ticks.html``): the roles ``user`` may give (:func:`offered_roles`), pre-ticked by
+    :func:`prefilled_roles`; and ``role_idp``, the ids' prefix. ``kinds`` maps each person's pk
+    to how ``user`` decides it; a peer's offer also depends on the person's wished sports."""
+    offered, defaults = {}, {}
+    for person in people:
+        kind = kinds[person.pk]
+        key = (kind, frozenset(person.wished_sports())) if kind == PEER else kind
+        if key not in offered:
+            offered[key] = offered_roles(user, tournament, kind, person)
+        if kind not in defaults:
+            defaults[kind] = decision_defaults(tournament, kind)
+        roles = offered[key]
+        ticked = {role.pk for role in prefilled_roles(person, roles, defaults[kind])}
+        person.role_picks = [
+            RoleTick(
+                key=str(role.pk),
+                label=role.label,
+                summary=ROLES[role.permission].summary if role.permission in ROLES else "",
+                checked=role.pk in ticked,
+                disabled=False,
+            )
+            for role in roles
+        ]
+        person.role_idp = f"application-{person.pk}-role"
+    return list(people)
+
+
+#: The application fields a volunteer fills in besides names and wishes, stored as sent.
+DETAILS = ("gender", "age", "days_available", "tshirt_size", "languages", "application_note")
+
+
+def record_application(
+    tournament,
+    user,
+    *,
+    first_name,
+    last_name,
+    wishes=(),
+    leagues=(),
+    referee=False,
+    join_link=None,
+    details=None,
+    review_counts=None,
+) -> Person:
+    """``user``'s person at ``tournament``, now waiting with this application (``applied``).
+
+    Found by account, then as an unlinked person with their e-mail (linked now), else created.
+    ``wishes`` are the roles they wish for, best first (:func:`role_wish`: a wish of the referee
+    role is the offer to referee). ``leagues`` are the leagues a join link that enlists referees
+    asked for, ranked after those: Referee wishes when they offer to referee (``referee``,
+    ``Person.offers_to_referee``), else Volunteer wishes. ``details`` maps fields of
+    :data:`DETAILS` to what they sent; ``review_counts`` maps documents to how many of each
+    they can review, or None (``documents.review_offers``).
+
+    A declined person is back to ``applied`` with what they sent now. An approved person stays
+    approved, with name, decision, ``applied_at`` and roles unchanged: the application only adds
+    to their wishes and replaces the details and review numbers they filled in (a blank one
+    keeps the stored value, so a review number is withdrawn by entering 0); when that changes
+    their wishes or join link, ``wishes_changed_at`` marks it for a decider
+    (:func:`wishes_changed`, Rulings G and AE). The caller holds the tournament lock.
+    """
+    from documents.review_offers import save_offers
+
+    picks = [role_wish(role) for role in wishes]
+    offer = referee or any(pick["role_name"] == REFEREE_WISH for pick in picks)
+    details = details or {}
+    person = tournament.people.filter(user=user).first()
+    email = (user.email or "").strip().lower()
+    if person is None and email:
+        person = tournament.people.filter(email__iexact=email, user=None).first()
+    if person is None:
+        # The address may belong to another account's person here: then this one has none.
+        taken = bool(email) and tournament.people.filter(email__iexact=email).exists()
+        person = Person(
+            tournament=tournament,
+            user=user,
+            email="" if taken else email,
+            status=Person.Status.APPLIED,
+        )
+    if person.status == Person.Status.APPROVED:
+        before = list(person.preferred_roles or [])
+        person.add_wishes(picks)
+        person.add_referee_wishes(leagues, offer=referee)
+        for name, value in details.items():
+            if value not in (None, "", []):
+                setattr(person, name, value)
+        new_link = join_link is not None and join_link.pk != person.join_link_id
+        # Offering to referee without an active referee add-on (one whose seat was taken away)
+        # is new even when the wishes read the same.
+        re_offer = offer and not tournament.referees.filter(person=person, active=True).exists()
+        if new_link or re_offer or person.preferred_roles != before:
+            person.wishes_changed_at = timezone.now()
+    else:
+        person.first_name, person.last_name = first_name, last_name
+        person.status = Person.Status.APPLIED
+        person.decided_by = person.decided_at = person.wishes_changed_at = None
+        person.applied_at = timezone.now()
+        person.preferred_roles = [{**pick, "rank": n} for n, pick in enumerate(picks, start=1)]
+        if leagues or referee:
+            person.set_referee_wishes(leagues, offer=referee)
+        for name, value in details.items():
+            setattr(person, name, value)
+    person.join_link = join_link
+    person.save()
+    set_account(person, user)  # an unlinked person found by their e-mail is linked now
+    approved = person.status == Person.Status.APPROVED
+    counts = review_counts or {}
+    if approved:
+        counts = {doc: count for doc, count in counts.items() if count is not None}
+    save_offers(person, counts, replace=not approved)
+    return person
+
+
+# -- "What this means right now" (the People approvals box, CONCEPT-3) ----------------
+
+#: One sentence per rule and state. ``{link}`` and ``{roles}`` are filled per join link. The panel
+#: embeds this dict as JSON so ``static/js/join_panel.js`` says exactly the same words live.
+SENTENCES = {
+    "v2v_on": (
+        "Volunteers with an account can accept people from the wait list who apply for their own "
+        "sport, into the roles of that sport they hold themselves (a referee: soccer). "
+        "Organizers and committees always can."
+    ),
+    "v2v_off": "Only organizers and committee members accept people from the wait list.",
+    "form_on": "Anyone can apply on the tournament page; they land on the wait list.",
+    "form_private": (
+        "The application form is hidden because the tournament is private: nobody can apply "
+        "until it is made public."
+    ),
+    "form_off": "The application form is off: nobody can put themselves on the wait list.",
+    "link_at_once": (
+        "Whoever opens {link} (link or QR code) is added at once as {roles}. Nobody approves."
+    ),
+    "link_waits": "Whoever opens {link} lands on the wait list with {roles} pre-ticked.",
+    "link_waits_no_roles": (
+        "Whoever opens {link} lands on the wait list. It has no roles, so it never adds people "
+        "at once and gives them nothing to do."
+    ),
+    "links_none": "No join link is on.",
+    "shown_on": (
+        "Organizers, staff, referees and volunteers see these links and QR codes on the tournament "
+        "page, so they can show them to someone who turns up."
+    ),
+    "shown_on_no_link": "Members would see the join links on the tournament page, but none is on.",
+    "shown_off": "Only organizers see the join links (under People).",
+    "warning": (
+        "Volunteer-to-volunteer approval is on, but there is nothing for volunteers to approve "
+        "and nothing they can show: the application form is off (or the tournament is private) "
+        "and no join link is shown to members. Switch on the application form, or switch on a "
+        "join link and show it to members."
+    ),
+    "warning_hidden_link": (
+        "A link that adds people at once exists ({links}) but is not shown to members, so "
+        "volunteers cannot pass it on; if you distribute it yourself, mark this as done."
+    ),
+    "note": "Nobody can apply or join by link right now; organizers add people by hand.",
+}
+
+
+def _role_names(link) -> str:
+    return ", ".join(role.label for role in in_role_order(link.roles.all()))
+
+
+def _role_fingerprint(link) -> tuple:
+    """The link's roles as the to-do key sees them: permission keys (as stored before roles
+    existed, so a dismissal survives the cutover), else the role id."""
+    return tuple(role.permission or f"role:{role.pk}" for role in in_role_order(link.roles.all()))
+
+
+def join_summary(tournament, links, *, overrides=None) -> dict:
+    """The lines, warning and note of the Approvals box for the tournament's current switches.
+
+    ``links`` are the tournament's join links (deactivated ones are ignored). ``overrides`` maps a
+    switch name to a value, for a state not saved yet. Returns ``lines``, ``warning`` ("" when
+    none), ``note``, ``warning_key`` (changes with every switch or link that matters, for the
+    "mark as done" to-do) and ``dismissed_key``.
+    """
+    import hashlib
+
+    state = {
+        "volunteers_may_decide_requests": tournament.volunteers_may_decide_requests,
+        "accept_volunteer_requests": tournament.accept_volunteer_requests,
+        "is_public": tournament.is_public,
+        "is_archived": tournament.is_archived,
+        "show_join_link_to_members": tournament.show_join_link_to_members,
+        **(overrides or {}),
+    }
+    live = [lk for lk in links if lk.active and not lk.is_revoked]
+    form_open = (
+        state["accept_volunteer_requests"] and state["is_public"] and not state["is_archived"]
+    )
+    S = SENTENCES
+    lines = [
+        S["v2v_on"] if state["volunteers_may_decide_requests"] else S["v2v_off"],
+    ]
+    if form_open:
+        lines.append(S["form_on"])
+    elif state["accept_volunteer_requests"]:
+        lines.append(S["form_private"])
+    else:
+        lines.append(S["form_off"])
+    for link in live:
+        if link.approves_at_once:
+            lines.append(S["link_at_once"].format(link=link.label, roles=_role_names(link)))
+        elif link.roles.all():
+            lines.append(S["link_waits"].format(link=link.label, roles=_role_names(link)))
+        else:
+            lines.append(S["link_waits_no_roles"].format(link=link.label))
+    if not live:
+        lines.append(S["links_none"])
+    if state["show_join_link_to_members"]:
+        lines.append(S["shown_on"] if live else S["shown_on_no_link"])
+    else:
+        lines.append(S["shown_off"])
+
+    wait_source = form_open or any(not lk.approves_at_once for lk in live)
+    direct_join = state["show_join_link_to_members"] and any(lk.approves_at_once for lk in live)
+    warning = note = ""
+    if state["volunteers_may_decide_requests"] and not wait_source and not direct_join:
+        warning = S["warning"]
+        hidden = [lk.label for lk in live if lk.approves_at_once]
+        if hidden:  # VOL-3: the link exists but members are not shown it
+            warning += " " + S["warning_hidden_link"].format(links=", ".join(hidden))
+    elif not state["volunteers_may_decide_requests"] and not wait_source and not direct_join:
+        note = S["note"]
+    fingerprint = repr(
+        (
+            sorted(state.items()),
+            [(lk.pk, lk.label, lk.approves_at_once, _role_fingerprint(lk)) for lk in live],
+        )
+    )
+    digest = hashlib.sha1(fingerprint.encode()).hexdigest()[:12]
+    return {
+        "lines": lines,
+        "warning": warning,
+        "note": note,
+        "dismissed_key": f"volunteers:direct_join:{digest}",
+    }

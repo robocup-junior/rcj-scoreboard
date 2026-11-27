@@ -9,9 +9,9 @@ import datetime
 import pytest
 from playwright.sync_api import expect
 
-from core import wizard
 from core.models import Tournament
-from core.tests.factories import FieldFactory, LeagueFactory
+from core.setup import wizard
+from core.tests.factories import LeagueFactory
 from tests.helpers import make_caller
 
 
@@ -124,7 +124,7 @@ def test_ck_setup3_17_the_volunteer_switches_are_not_in_the_setup_options(host_p
     for text in ("join link", "volunteer application", "accept or decline"):
         expect(section.get_by_text(text)).to_have_count(0)
     roles = section.locator("[data-opt-group] .pl-title")
-    assert roles.all_inner_texts()[:2] == ["Rescue", "Soccer"]
+    assert roles.all_inner_texts()[:3] == ["Rescue", "OnStage", "Soccer"]
 
 
 @pytest.mark.ledger("LF-03", "DW7-L36")
@@ -207,24 +207,3 @@ def test_ck_setup3_69_grid_start_sits_with_the_hours(host_page, smoke):
     host_page.select_option("select[name=league_type]", "rescue") if host_page.locator(
         "select[name=league_type]:not([disabled])"
     ).count() else None
-
-
-@pytest.mark.ledger("LF-05")
-def test_ck_setup3_47_field_edit_can_reset_to_the_types_leagues(host_page, smoke):
-    from core.models import Field, League
-
-    other = LeagueFactory(
-        tournament=smoke.tournament, abbrev="SL", league_type="soccer", table_type="2v2"
-    )
-    smoke.league.table_type = "1v1"
-    smoke.league.save()
-    field = FieldFactory(tournament=smoke.tournament, name="Table 7", table_type="2v2")
-    field.leagues.set([smoke.league])
-    host_page.goto(f"/t/{smoke.tournament.slug}/fields/{field.pk}/")
-    reset = host_page.get_by_role("button", name="Reset to the type's leagues")
-    expect(reset).to_contain_text("SL")
-    reset.click()
-    expect(host_page.locator("dialog[open]")).to_have_count(0)
-    expect(host_page.locator('input[name="leagues"]:checked')).to_have_count(1)
-    expect(host_page.locator(f'input[name="leagues"][value="{other.pk}"]')).to_be_checked()
-    assert League.objects.count() and Field.objects.count()

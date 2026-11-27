@@ -7,7 +7,7 @@ from django.db import IntegrityError
 
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE
-from rescue.models import RescueField, RescueMap, RescueRound, RescueRun
+from rescue.models import RescueMap, RescueRound, RescueRun
 from rescue.tests.factories import RescueFieldFactory, RescueMapFactory, RescueRoundFactory
 
 pytestmark = pytest.mark.django_db
@@ -40,14 +40,6 @@ class TestRescueRound:
         maze_stage = _run_stage(tournament, RESCUE_STAGE_TYPE_MAZE)
         assert round_.tournament_id == line_stage.league.tournament_id
         assert round_.tournament_id == maze_stage.league.tournament_id
-
-
-class TestRescueField:
-    def test_unique_per_tournament(self):
-        tournament = TournamentFactory()
-        RescueField.objects.create(tournament=tournament, name="F1")
-        with pytest.raises(IntegrityError):
-            RescueField.objects.create(tournament=tournament, name="F1")
 
 
 class TestRescueMap:

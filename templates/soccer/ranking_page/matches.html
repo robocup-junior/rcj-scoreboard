@@ -1,0 +1,63 @@
+{% extends "ranking/base.html" %}
+{% load ui %}{# The Matches tab of the Soccer Ranking page: the gameplay place and its Table 1 points. #}
+
+{% block ranking_title %}Matches{% endblock %}
+
+{% block ranking_content %}
+{% card title="Table 1" id="rank-table1" collapsible=True remember=True %}
+  <p class="card-intro">The gameplay points of the final place: the first places score the listed points, a later place scores a number minus its place. The same for every league of the tournament.</p>
+  <form method="post" class="rank-settings" data-rank-form aria-label="Table 1">{% csrf_token %}
+    <input type="hidden" name="action" value="save_table1">
+    <fieldset class="border-0 p-0 m-0"{% if tournament.is_archived %} disabled{% endif %}>
+      <div class="d-flex flex-wrap gap-3 align-items-end">
+        <div>
+          <label class="form-label" for="rank-top-points">Points of the first places, in order</label>
+          <input class="form-control form-control-sm" id="rank-top-points" type="text" name="top_points" value="{{ top_points_text }}">
+        </div>
+        <div>
+          <label class="form-label" for="rank-base">Later places score this number minus the place</label>
+          <input class="form-control form-control-sm doc-weight" id="rank-base" type="number" step="any" min="0" name="base" value="{{ scoring.base|floatformat:'-2u' }}">
+        </div>
+        {% if not tournament.is_archived %}<noscript><button type="submit" class="btn btn-sm btn-outline-secondary">Save</button></noscript>{% endif %}
+      </div>
+    </fieldset>
+  </form>
+{% endcard %}
+
+{% for card in cards %}
+{% with pk=card.league.pk|stringformat:"s" ranking=card.ranking %}
+{% card title=card.league.abbrev subtitle=card.league.name id="rank-matches-"|add:pk collapsible=True remember=True flush=True %}
+  {% if not ranking.has_gameplay %}<p class="card-intro">No stage is finished yet, so no place and no gameplay points.</p>{% endif %}
+  <div class="table-responsive">
+    <table class="table table-sm" data-sortable id="rank-matches-{{ card.league.abbrev|slugify }}" aria-label="Gameplay of {{ card.league.abbrev }}">
+      <thead><tr><th scope="col" class="text-end">Place</th><th scope="col" data-sort-type="text">Team</th><th scope="col" class="text-end">Table 1 points</th></tr></thead>
+      <tbody>
+      {% for row in ranking.rows %}
+        <tr>
+          <td class="text-end" data-sort-value="{{ row.place|default:9999 }}">{{ row.place|default:"&mdash;" }}</td>
+          <th scope="row">{{ row.team.name }}</th>
+          <td class="text-end" data-sort-value="{{ row.gameplay|floatformat:'4u' }}">{{ row.gameplay|floatformat:"-2" }}
+            {% if row.place is None %}<span class="pill warn">incomplete</span>{% endif %}
+            {% if row.gameplay_reason %}<span class="pill warn" data-gameplay-overridden>overridden</span><div class="small text-muted">Computed {{ row.computed_gameplay|floatformat:"-2" }}. Reason: {{ row.gameplay_reason }}</div>{% endif %}
+            {% if not tournament.is_archived %}
+              <details><summary class="small">{% if row.gameplay_reason %}Change or reset{% else %}Override{% endif %}</summary>
+                <form method="post" action="{% url 'soccer:award_ranking_gameplay_override' slug=tournament.slug abbrev=card.league.abbrev %}" class="d-flex flex-wrap gap-1">
+                  {% csrf_token %}<input type="hidden" name="team" value="{{ row.team.pk }}"><input type="hidden" name="next" value="{{ request.get_full_path }}">
+                  <input type="number" step="any" min="0" name="points" aria-label="Gameplay points for {{ row.team.name }}" value="{{ row.gameplay|floatformat:'-2u' }}" required>
+                  <input type="text" name="reason" maxlength="200" placeholder="Reason (required)" aria-label="Reason" value="{{ row.gameplay_reason }}" required>
+                  <button class="btn btn-sm" type="submit" name="action" value="set">Override</button>
+                  {% if row.gameplay_reason %}<button class="btn btn-sm" type="submit" name="action" value="reset" formnovalidate>Reset to computed</button>{% endif %}
+                </form></details>
+            {% endif %}
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="3" class="muted">This league has no teams.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endcard %}
+{% endwith %}
+{% endfor %}
+{% endblock %}

@@ -11,8 +11,6 @@ import pytest
 from django.urls import reverse
 
 from core.models import StageRound, Team
-from soccer import scheduling
-from soccer.assignments import assign_referee
 from soccer.fixtures import (
     FixtureGenerationError,
     StaleProposal,
@@ -22,6 +20,8 @@ from soccer.fixtures import (
 )
 from soccer.fixtures.single_elim import plan_single_elim
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match, MatchReferee
+from soccer.referees.assignments import assign_referee
+from soccer.schedule import autoplace as scheduling
 from soccer.tests.factories import RefereeFactory, RefereeTeamConflictFactory, make_soccer_stage
 from soccer.tests.scheduling_helpers import eligible_referee, open_field, slot_25
 from soccer.tests.test_swiss_fixtures import _play
@@ -299,7 +299,7 @@ class TestSwissWithPlannedRoundsThroughTheProposal:
         rows = _rows(stage, 2)
         surplus = rows[-1]
         kept_slots = {m.pk: _kept(m) for m in rows}
-        referee = RefereeFactory(tournament=stage.league.tournament, last_name="Conflicted")
+        referee = RefereeFactory(tournament=stage.league.tournament, person__last_name="Conflicted")
         for team in Team.objects.filter(league=stage.league):
             RefereeTeamConflictFactory(referee=referee, team=team, reason="Private")
         for match in rows:

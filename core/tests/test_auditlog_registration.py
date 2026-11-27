@@ -72,7 +72,7 @@ def test_field_edits_and_league_links_are_audited():
 
 
 def test_link_entries_list_only_the_members_a_write_really_changes():
-    from core.audit import LINKS_EXACT
+    from core.activity.audit import LINKS_EXACT
 
     field = factories.FieldFactory()
     member, other = (factories.LeagueFactory(tournament=field.tournament) for _ in range(2))
@@ -100,7 +100,7 @@ def test_link_entries_list_only_the_members_a_write_really_changes():
 def test_link_entries_respect_disabled_auditlog_and_the_flag_is_not_a_marker():
     from auditlog.context import disable_auditlog
 
-    from core.audit import LINKS_EXACT, AuditScopeError, audit_context
+    from core.activity.audit import LINKS_EXACT, AuditScopeError, audit_context
 
     field = factories.FieldFactory()
     league = factories.LeagueFactory(tournament=field.tournament)

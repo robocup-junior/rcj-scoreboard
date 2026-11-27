@@ -1,0 +1,22 @@
+{% load static %}
+{% comment %} How many of each document a Document reviewer can review, on the volunteer form
+  (core.forms.join.VolunteerForm, documents.review_offers): one number per document of the leagues
+  of the Document reviewer roles they can wish (or the join link gives). static/js/review_counts.js
+  shows only the rows of the roles picked, and the section only while one is; without it every
+  row shows, with a note. Needs ``form``. {% endcomment %}
+{% if form.review_documents %}
+<fieldset class="mb-3 review-counts" id="review-counts" data-review-counts
+          data-picker="{% if form.review_after %}{{ form.wish_roles.html_name }}{% endif %}"
+          data-always="{{ form.review_always|join:' ' }}">
+  <legend class="form-label">Documents you can review</legend>
+  <p class="form-text mt-0">
+    A Document reviewer scores teams' documents with a rubric. For each document, enter how many
+    teams' hand-ins of it you can review (each takes about 30 minutes): at least {{ form.review_min }} in total.
+  </p>
+  <p class="form-text review-counts-nojs">Only if you wish a Document reviewer role; otherwise leave these blank.</p>
+  <ul class="review-counts-list">
+    {% for doc, field in form.review_rows %}{% include "people/_review_count_row.html" %}{% endfor %}
+  </ul>
+</fieldset>
+<script src="{% static 'js/review_counts.js' %}" defer></script>
+{% endif %}

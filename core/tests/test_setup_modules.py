@@ -3,8 +3,8 @@
 import pytest
 from django.urls import reverse
 
-from core import setup_templates, wizard
-from core.setup_apply import apply_template
+from core.setup import setup_templates, wizard
+from core.setup.apply_template import apply_template
 from core.tests.factories import LeagueFactory, TeamFactory
 from soccer.models import Module
 
@@ -77,10 +77,10 @@ def test_a_duplicate_mac_is_refused(host_client, started):
 def test_access(client_for, tournament):
     LeagueFactory(tournament=tournament, league_type="soccer")
     assert client_for("anon").get(_url(tournament)).status_code in (302, 404)
-    assert client_for("viewer").get(_url(tournament)).status_code == 403
+    assert client_for("viewer").get(_url(tournament)).status_code == 404
     assert client_for("host").get(_url(tournament)).status_code == 200
     assert (
-        client_for("scorer")
+        client_for("referee")
         .post(_url(tournament), {"mac_address": "AA:BB:CC:DD:EE:03"})
         .status_code
         == 403

@@ -10,9 +10,9 @@ from django.db import IntegrityError, transaction
 from django.urls import reverse
 from django.utils import timezone
 
-from core.forms.tournament import ScheduleTemplateForm
+from core.forms.schedule_template import ScheduleTemplateForm
 from soccer.models import MatchReferee, RefereePlanSettings, SoccerStageConfig
-from soccer.scheduling import referee_staffing_for
+from soccer.schedule.timing import referee_staffing_for
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
@@ -222,6 +222,6 @@ def test_pin_and_unpin_are_audited_and_visible(host_client, match, tournament):
 
 def test_only_referee_managers_can_pin(client_for, match, tournament):
     row = MatchRefereeFactory(match=match, referee=RefereeFactory(tournament=tournament))
-    assert client_for("scorer").post(_pin_url(match, row), {"pinned": "on"}).status_code == 403
+    assert client_for("referee").post(_pin_url(match, row), {"pinned": "on"}).status_code == 403
     row.refresh_from_db()
     assert row.pinned is False

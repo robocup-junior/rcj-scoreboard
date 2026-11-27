@@ -2,14 +2,11 @@ from django import forms
 from django.contrib import admin
 from django.db import models
 
+from core.admin import FrozenOneToOneMixin
 from core.models import TournamentMembership
-from soccer.assignments import scheduled_assignments_against
 from soccer.models import (
     AwardScore,
     FieldAvailability,
-    Inspection,
-    InspectionMeasurement,
-    LeagueInspectionProfile,
     LeagueScheduleOverrides,
     Match,
     MatchReferee,
@@ -18,23 +15,10 @@ from soccer.models import (
     RefereeAvailability,
     RefereeLeagueEligibility,
     RefereeTeamConflict,
-    Robot,
-    RobotPhoto,
     ScheduleTemplate,
     SoccerStageConfig,
 )
-
-
-class FrozenOneToOneMixin:
-    """Read-only OneToOne target on change: moving it collides with or strands a config row."""
-
-    frozen_field = ""
-
-    def get_readonly_fields(self, request, obj=None):
-        readonly = tuple(super().get_readonly_fields(request, obj))
-        if obj is None or self.frozen_field in readonly:
-            return readonly
-        return (*readonly, self.frozen_field)
+from soccer.referees.assignments import scheduled_assignments_against
 
 
 class HostOnlyFieldMixin:
@@ -148,18 +132,18 @@ class MatchAdmin(admin.ModelAdmin):
 
 
 @admin.register(Referee)
-class RefereeAdmin(HostOnlyFieldMixin, admin.ModelAdmin):
-    host_only_field = "notes"
-    list_display = ("last_name", "first_name", "tournament", "experience_level", "active")
+class RefereeAdmin(admin.ModelAdmin):
+    list_display = ("__str__", "tournament", "experience_level", "active")
     list_filter = ("tournament", "active")
-    list_select_related = ("tournament",)
-    search_fields = ("last_name", "first_name")  # never `notes`: host-only
+    list_select_related = ("tournament", "person")
+    search_fields = ("person__last_name", "person__first_name")  # never `notes`: host-only
     autocomplete_fields = ("tournament",)
+    raw_id_fields = ("person",)
     readonly_fields = ("created_at",)
     ordering = (
         models.F("experience_level").desc(nulls_last=True),
-        "last_name",
-        "first_name",
+        "person__last_name",
+        "person__first_name",
         "id",
     )
 
@@ -169,7 +153,7 @@ class RefereeAvailabilityAdmin(admin.ModelAdmin):
     list_display = ("referee", "starts_at", "ends_at")
     list_filter = ("referee__tournament",)
     list_select_related = ("referee__tournament",)
-    search_fields = ("referee__last_name", "referee__first_name")
+    search_fields = ("referee__person__last_name", "referee__person__first_name")
     autocomplete_fields = ("referee",)
     readonly_fields = ("created_at",)
 
@@ -179,7 +163,7 @@ class RefereeLeagueEligibilityAdmin(admin.ModelAdmin):
     list_display = ("referee", "league")
     list_filter = ("league__tournament", "league")
     list_select_related = ("referee", "league__tournament")
-    search_fields = ("referee__last_name", "referee__first_name", "league__name")
+    search_fields = ("referee__person__last_name", "referee__person__first_name", "league__name")
     autocomplete_fields = ("referee", "league")
     readonly_fields = ("created_at",)
 
@@ -209,7 +193,7 @@ class RefereeTeamConflictAdminForm(forms.ModelForm):
         if matches:
             codes = ", ".join(match.code for match in matches)
             raise forms.ValidationError(
-                f"{referee.first_name} {referee.last_name} is still assigned to {codes} with "
+                f"{referee.person.full_name} is still assigned to {codes} with "
                 f"{team.name}. Unassign those matches first (or add the conflict on the "
                 "referee page, which offers to unassign them)."
             )
@@ -223,7 +207,7 @@ class RefereeTeamConflictAdmin(HostOnlyFieldMixin, admin.ModelAdmin):
     list_display = ("referee", "team")
     list_filter = ("team__league__tournament",)
     list_select_related = ("referee", "team__league__tournament")
-    search_fields = ("referee__last_name", "referee__first_name", "team__name")
+    search_fields = ("referee__person__last_name", "referee__person__first_name", "team__name")
     autocomplete_fields = ("referee", "team")
     readonly_fields = ("created_at",)
 
@@ -236,7 +220,7 @@ class MatchRefereeAdmin(admin.ModelAdmin):
     list_display = ("match", "referee", "role", "pinned", "assigned_at")
     list_filter = ("role", "match__stage__league__tournament", "match__stage")
     list_select_related = ("match__stage__league__tournament", "referee")
-    search_fields = ("match__code", "referee__last_name", "referee__first_name")
+    search_fields = ("match__code", "referee__person__last_name", "referee__person__first_name")
     autocomplete_fields = ("match", "referee")
     readonly_fields = ("assigned_at",)
 
@@ -271,56 +255,12 @@ class LeagueScheduleOverridesAdmin(FrozenOneToOneMixin, admin.ModelAdmin):
     autocomplete_fields = ("league",)
 
 
-@admin.register(LeagueInspectionProfile)
-class LeagueInspectionProfileAdmin(FrozenOneToOneMixin, admin.ModelAdmin):
-    frozen_field = "league"
-    list_display = ("league", "robots_per_team", "created_at")
-    list_filter = ("league__tournament",)
-    list_select_related = ("league__tournament",)
-
-
-@admin.register(Robot)
-class RobotAdmin(admin.ModelAdmin):  # no longer the only place: see the inspection pages
-    list_display = ("team", "number", "name", "created_at")
-    list_filter = ("team__league__tournament",)
-    list_select_related = ("team",)
-    search_fields = ("team__name", "name")
-
-
 @admin.register(Module)
 class ModuleAdmin(admin.ModelAdmin):
     list_display = ("mac_address", "label", "tournament", "robot")
     list_filter = ("tournament",)
     list_select_related = ("tournament", "robot__team")
     search_fields = ("mac_address", "label")
-
-
-@admin.register(Inspection)
-class InspectionAdmin(admin.ModelAdmin):
-    list_display = ("robot", "inspection_date", "result", "inspected_by")
-    list_filter = ("result", "robot__team__league__tournament")
-    list_select_related = ("robot__team", "inspected_by")
-    date_hierarchy = "inspection_date"
-
-
-@admin.register(InspectionMeasurement)
-class InspectionMeasurementAdmin(admin.ModelAdmin):
-    list_display = (
-        "inspection",
-        "criterion_key",
-        "value_number",
-        "value_bool",
-        "value_choice",
-        "passed",
-    )
-    list_filter = ("passed", "criterion_key")
-    list_select_related = ("inspection__robot__team",)
-
-
-@admin.register(RobotPhoto)
-class RobotPhotoAdmin(admin.ModelAdmin):
-    list_display = ("robot", "caption", "inspection", "uploaded_by", "created_at")
-    list_select_related = ("robot__team", "inspection", "uploaded_by")
 
 
 @admin.register(AwardScore)

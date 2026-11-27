@@ -8,7 +8,7 @@ from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 
-from core.models import League, StaffGrant, StageEntry, StageRound
+from core.models import League, StageEntry, StageRound
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
@@ -18,12 +18,12 @@ from core.tests.factories import (
     UserFactory,
 )
 from core.views import stage_entry as stage_entry_views
-from soccer import publishing
 from soccer.fixtures import generate_round_robin, generate_swiss_round
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match, SoccerStageConfig
+from soccer.publish import matches as publishing
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from tests.audit_guard import unlogged_writes
-from tests.helpers import assert_access
+from tests.helpers import assert_access, give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -86,16 +86,17 @@ def frozen_entry(stage):
 )
 def test_host_only_endpoints(client_for, public_tournament, entry, name, method, per_entry):
     url = _url(name, entry.stage, entry if per_entry else None)
-    assert_access(client_for, url, method=method, anon="login", viewer=403, scorer=403)
+    assert_access(client_for, url, method=method, anon="login", viewer=403, referee=403)
     entry.refresh_from_db()
     assert entry.status == StageEntry.Status.ACTIVE
 
 
 def test_list_visibility(client_for, entry):
-    assert_access(client_for, _url("entry_list", entry.stage), anon=404, viewer=200, scorer=200)
+    assert_access(client_for, _url("entry_list", entry.stage), anon="login", viewer=404, scorer=200)
 
 
-@pytest.mark.parametrize(("role", "chrome"), [("anon", False), ("scorer", False), ("host", True)])
+# Not a public page (core.mixins.PUBLIC_PAGES): a linked referee is the low role.
+@pytest.mark.parametrize(("role", "chrome"), [("referee", False), ("host", True)])
 def test_list_shows_entries_and_host_chrome(client_for, public_tournament, entry, role, chrome):
     body = client_for(role).get(_url("entry_list", entry.stage)).content
     assert b"Entered" in body
@@ -117,7 +118,7 @@ def test_stage_actions_are_offered_only_on_soccer_stages(client, tournament, app
     with unlogged_writes("test data: a match in a non-soccer league"):
         Match.objects.bulk_create([Match(stage=stage, sequence=1, status=Match.Status.SCHEDULED)])
     committee = UserFactory()
-    StaffGrant.objects.create(user=committee, tournament=tournament, role=f"{app}.committee")
+    give_permission(committee, tournament, f"{app}.committee")
     client.force_login(committee)
 
     body = client.get(_url("entry_list", stage)).content.decode()
@@ -132,20 +133,20 @@ def test_stage_actions_are_offered_only_on_soccer_stages(client, tournament, app
             assert _url("stage_generate_fixtures_confirm", stage) not in body
 
 
-def test_list_empty_state_uses_team_wording(client, public_tournament, stage):
-    body = client.get(_url("entry_list", stage)).content
+def test_list_empty_state_uses_team_wording(client_for, public_tournament, stage):
+    body = client_for("referee").get(_url("entry_list", stage)).content
     assert b"Fixtures \xe2\x80\x94 " in body
     assert b"Teams &amp; fixtures" not in body
     assert b"No teams yet." in body
 
 
-def test_stage_of_another_league_404s(client, public_tournament, league):
+def test_stage_of_another_league_404s(client_for, public_tournament, league):
     foreign = StageFactory(league=LeagueFactory(tournament=public_tournament, abbrev="VIS"))
     url = reverse(
         "tournament:entry_list",
         kwargs={"slug": public_tournament.slug, "abbrev": league.abbrev, "pk": foreign.pk},
     )
-    assert client.get(url).status_code == 404
+    assert client_for("referee").get(url).status_code == 404
 
 
 @pytest.mark.parametrize(
@@ -230,7 +231,7 @@ def test_list_shows_inline_group_and_seed_inputs_to_hosts_only(client_for, entry
     assert 'form="bulk-form" class="btn">Save<' in host_body
     assert 'name="form-0-group"' in host_body
     assert _url("entry_bulk_update", entry.stage) in host_body
-    scorer_body = client_for("scorer").get(_url("entry_list", entry.stage)).content.decode()
+    scorer_body = client_for("referee").get(_url("entry_list", entry.stage)).content.decode()
     assert 'form="bulk-form" class="btn">Save<' not in scorer_body
     assert 'name="form-0-group"' not in scorer_body
 
@@ -595,7 +596,7 @@ def test_reset_button_and_source_notice_shown_to_host_for_a_seeded_stage(client_
 
 
 def test_reset_button_hidden_from_a_scorer(client_for, se_target):
-    body = client_for("scorer").get(_url("entry_list", se_target)).content
+    body = client_for("referee").get(_url("entry_list", se_target)).content
     assert _url("entry_populate_from_source", se_target).encode() not in body
     assert b"source-notice" not in body
 
@@ -626,7 +627,7 @@ def test_frozen_stage_shows_a_disabled_add_with_reason(client_for, frozen_entry)
     [
         ("host", 4, False, True),
         ("host", 1, True, False),
-        ("scorer", 4, False, False),
+        ("referee", 4, False, False),
         ("host", 0, False, False),
     ],
 )
@@ -683,7 +684,7 @@ def test_list_fixtures_hide_host_links_from_the_public(client_for, swiss_stage, 
         Match.objects.filter(stage=swiss_stage).values_list("pk", flat=True),
         "publish",
     )
-    body = client_for("anon").get(_url("entry_list", swiss_stage)).content.decode()
+    body = client_for("referee").get(_url("entry_list", swiss_stage)).content.decode()
     assert "Fixtures · 2 matches" in body
     assert "Not scheduled yet" in body
     assert _url("stage_autoplace_confirm", swiss_stage) not in body
@@ -704,12 +705,12 @@ def test_list_fixtures_leak_no_internal_match_to_the_public(
         second.save()
     publishing.set_visibility(public_tournament, [first.pk], "publish")
     kept_name = second.home_team.name
-    for client in (client_for("anon"), client_for("viewer")):
-        body = client.get(_url("entry_list", swiss_stage)).content.decode()
-        assert "Fixtures · 1 match" in body
-        assert second.code not in body.split('id="fixtures"')[1]
-        assert "SECRET1" not in body
-        assert "Opponent to be decided" in body
+    # The public gets a 404 here (core.mixins.PUBLIC_PAGES); a linked referee sees its panel.
+    body = client_for("referee").get(_url("entry_list", swiss_stage)).content.decode()
+    assert "Fixtures · 1 match" in body
+    assert second.code not in body.split('id="fixtures"')[1]
+    assert "SECRET1" not in body
+    assert "Opponent to be decided" in body
     # The host still sees both, with the working values.
     host = client_for("host").get(_url("entry_list", swiss_stage)).content.decode()
     assert second.code in host and kept_name in host

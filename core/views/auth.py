@@ -29,9 +29,10 @@ from django_ratelimit.core import is_ratelimited
 from django_ratelimit.decorators import ratelimit
 from sesame.utils import get_query_string, get_user
 
-from core.nav import safe_next_url
+from core.people.service import link_people
 from core.ratelimit import client_ip
-from soccer.referee_link import link_referees
+from core.web.landing import post_login_url
+from core.web.nav import safe_next_url
 
 User = get_user_model()
 logger = logging.getLogger(__name__)
@@ -220,8 +221,8 @@ def verify_view(request):
     # Popped before login(), which flushes the session when switching users.
     next_url = request.session.pop(SESSION_NEXT_KEY, None)
     login(request, user)
-    link_referees(user, request)
-    return HttpResponseRedirect(next_url or settings.LOGIN_REDIRECT_URL)
+    link_people(user)
+    return HttpResponseRedirect(next_url or post_login_url(user))
 
 
 @require_http_methods(["POST"])

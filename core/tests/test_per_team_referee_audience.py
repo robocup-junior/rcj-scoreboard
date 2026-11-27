@@ -5,10 +5,11 @@ import json
 import pytest
 from django.urls import reverse
 
-from core import audience, contact_kinds
+from core import audience
 from core.models import TeamEvent
-from core.team_events import publish_events
-from core.team_events_notify import team_event_items
+from core.team_events.notify import team_event_items
+from core.team_events.writes import publish_events
+from core.teams import contact_kinds
 from core.tests.factories import TeamFactory
 
 pytestmark = pytest.mark.django_db
@@ -24,9 +25,10 @@ def test_referee_only_audience_does_not_add_custom_contacts(host_client, tournam
         reverse("tournament:team_event_create", kwargs={"slug": tournament.slug}),
         {
             "name": "Referee briefing",
-            "kind": "interview",
-            "place": "Interview room",
+            "categories": ["interview"],
+            "new_room": "Interview room",
             "when": "per_team",
+            "slot_teams": [team.pk],
             "length": 10,
             "audience": ["s:referees:soccer"],
             "items_json": json.dumps(
@@ -36,7 +38,6 @@ def test_referee_only_audience_does_not_add_custom_contacts(host_client, tournam
                         "end": f"{day}T10:10",
                         "tables": [],
                         "team": team.pk,
-                        "place": "Interview room",
                     }
                 ]
             ),

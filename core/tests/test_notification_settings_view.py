@@ -129,7 +129,7 @@ def test_the_test_mode_strip_is_not_shown_to_visitors(client):
 def test_the_context_processor_needs_a_signed_in_user(rf):
     from django.contrib.auth.models import AnonymousUser
 
-    from core.context_processors import mail_test_mode
+    from core.web.context_processors import mail_test_mode
 
     request = rf.get("/")
     request.user = AnonymousUser()

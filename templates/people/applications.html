@@ -1,0 +1,45 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load ui %}
+{# Volunteer applications: three tabs (each its own URL, core.people.nav), one saved filter for all three. #}
+
+{% block tournament_content %}
+{% include "_back_link.html" %}
+<h2 class="h4 mb-3">Volunteer applications</h2>
+{% page_tabs tabs label="Volunteer applications" %}
+{% if tab == "waiting" and changed_count %}
+  <p class="small mb-2">{{ changed_count }} approved {{ changed_count|pluralize:"person,people" }} changed their wishes: <a href="{% url 'tournament:applications_approved' slug=tournament.slug %}">see Approved</a>.</p>
+{% endif %}
+
+{# The filter bar stays visible on an empty result, or a bad filter cannot be cleared. #}
+{% include "_saved_filter_bar.html" with controls="people/_application_filters.html" live=1 %}
+
+{% if people %}
+<div class="table-wrap">
+  <table class="table table-sm align-middle stack">
+    <thead>
+      <tr>
+        <th scope="col">Name</th>
+        <th scope="col">Wishes <span class="muted">(best first)</span></th>
+        <th scope="col">Days available</th>
+        <th scope="col">T-shirt size</th>
+        <th scope="col">Languages</th>
+        <th scope="col">Note</th>
+        <th scope="col">Assigned roles</th>
+        <th scope="col" class="text-end">Decision</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for person in people %}{% include "people/_application_row.html" %}{% endfor %}
+    </tbody>
+  </table>
+</div>
+{% elif state.values %}
+  <p class="text-muted">No application matches this filter.</p>
+{% elif tab == "waiting" %}
+  <p class="text-muted">Nobody is waiting for approval.</p>
+{% elif tab == "approved" %}
+  <p class="text-muted">No approved applications.</p>
+{% else %}
+  <p class="text-muted">No declined applications.</p>
+{% endif %}
+{% endblock %}

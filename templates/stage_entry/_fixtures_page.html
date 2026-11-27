@@ -1,5 +1,5 @@
 {% load static %}
-{# The stage fixtures page of a soccer stage (soccer/stage_fixtures_page.py): step cards, Teams, Fixtures with Generate, the calendar. #}
+{# The stage fixtures page of a soccer stage (soccer/stages/fixtures_page.py): step cards, Teams, Fixtures with Generate, the calendar. #}
 <link rel="stylesheet" href="{% static 'css/stage_fixtures.css' %}">
 {% url 'tournament:stage_generate_fixtures_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk as generate_url %}
 {% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk as autoplace_url %}

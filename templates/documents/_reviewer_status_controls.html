@@ -1,0 +1,20 @@
+{# The reviewer filters of Documents -> Status, inside templates/_saved_filter_bar.html. #}
+<div>{% include "_league_filter.html" with field="r_league" selected=r_selected_leagues filter_id="rev-league" %}</div>
+<div>
+  <label for="r-document">Document</label>
+  <select class="form-select form-select-sm{% if r_document %} set{% endif %}" id="r-document" name="r_document">
+    <option value="">All documents</option>
+    {% for name in r_item_names %}<option value="{{ name }}"{% if name == r_document %} selected{% endif %}>{{ name }}</option>{% endfor %}
+  </select>
+</div>
+<div>
+  <label for="r-status">Status</label>
+  <select class="form-select form-select-sm{% if r_state %} set{% endif %}" id="r-status" name="r_status">
+    <option value="">All</option>
+    {% for key, label in review_states %}<option value="{{ key }}"{% if key == r_state %} selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+</div>
+<div>
+  <label for="r-q">Volunteer</label>
+  <input class="form-control form-control-sm{% if r_q %} set{% endif %}" id="r-q" type="search" name="r_q" value="{{ r_q }}" placeholder="Search by name or email" autocomplete="off">
+</div>

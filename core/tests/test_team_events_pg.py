@@ -30,11 +30,9 @@ def test_event_save_refuses_an_archive_that_commits_while_it_waits(host_client, 
         "kind": "interview",
         "when": "once",
         "length": 15,
-        "place": "Room B",
+        "new_room": "Room B",
         "teams": [team.pk],
-        "items_json": json.dumps(
-            [{"start": f"{day}T10:00", "end": f"{day}T10:15", "tables": [], "place": "Room B"}]
-        ),
+        "items_json": json.dumps([{"start": f"{day}T10:00", "end": f"{day}T10:15", "tables": []}]),
     }
     payload = legacy_audience(payload)  # the Who tree's POST (P-C20)
     response = race(tournament, lambda: host_client.post(url, payload))
@@ -43,30 +41,29 @@ def test_event_save_refuses_an_archive_that_commits_while_it_waits(host_client, 
 
 
 def test_adding_several_events_refuses_a_late_archive(host_client, tournament, league):
-    team = TeamFactory(league=league)
+    team, other = TeamFactory(league=league), TeamFactory(league=league)
     day = tournament.start_date.isoformat()
     url = reverse("tournament:team_event_create", kwargs={"slug": tournament.slug})
     payload = {
         "name": "Interview",
-        "kind": "interview",
+        "categories": ["interview"],
         "when": "per_team",
         "length": 15,
-        "teams": [team.pk],
+        "teams": [team.pk, other.pk],
+        "slot_teams": [team.pk, other.pk],
         "items_json": json.dumps(
             [
                 {
                     "start": f"{day}T10:00",
                     "end": f"{day}T10:15",
                     "tables": [],
-                    "place": "Room B",
                     "team": team.pk,
                 },
                 {
                     "start": f"{day}T10:15",
                     "end": f"{day}T10:30",
                     "tables": [],
-                    "place": "Room B",
-                    "team": team.pk,
+                    "team": other.pk,
                 },
             ]
         ),

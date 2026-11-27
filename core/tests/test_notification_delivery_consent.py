@@ -8,11 +8,10 @@ from django.core import mail
 from django.core.cache import cache
 from django.urls import reverse
 
-from core import reminders
 from core.models import NotificationOptIn, NotificationSettings, OutboundEmail, ReminderRule
 from core.notifications import audience as audience_module
 from core.notifications import optin as optins
-from core.notifications import outbox
+from core.notifications import outbox, reminders
 from core.notifications.planner import plan_tournament
 from core.tests.factories import (
     FieldFactory,
@@ -65,7 +64,7 @@ def _world(monkeypatch, role="contact"):
     if role == "contact":
         member = team.contacts.create(email=email, kind="mentor")
     elif role == "referee":
-        member = RefereeFactory(tournament=tournament, login_email=email, active=True)
+        member = RefereeFactory(tournament=tournament, person__email=email, active=True)
         MatchRefereeFactory(match=match, referee=member)
     else:
         member = team

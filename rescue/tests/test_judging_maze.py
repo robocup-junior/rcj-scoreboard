@@ -21,7 +21,7 @@ from core.tests.factories import TournamentFactory
 from rescue.models import RescueRun
 from rescue.tests.factories import RescueMazeMapFactory, RescueRunFactory
 from rescue.tests.test_maze_map_editor import _cms_maze_map_definition, _maze_stage
-from rescue.tests.test_views import _member, _staff
+from rescue.tests.views_helpers import _member, _staff
 
 pytestmark = pytest.mark.django_db
 
@@ -220,7 +220,7 @@ def test_judge_maze_get_rejected_for_line_stage():
     from django.test import Client
 
     from rescue.tests.factories import RescueMapFactory
-    from rescue.tests.test_views import _run_stage, _staff
+    from rescue.tests.views_helpers import _run_stage, _staff
 
     tournament = TournamentFactory(is_public=False)
     line_stage = _run_stage(tournament)

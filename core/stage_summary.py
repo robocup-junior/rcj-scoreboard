@@ -1,6 +1,6 @@
 """What each stage's fixtures look like: counts, Swiss rounds, what is scored.
 
-Read by the league page, the stage views and the to-do engine (``core.todo``).
+Read by the league page, the stage views and the to-do engine (``core.setup.todo``).
 """
 
 from collections import defaultdict
@@ -18,7 +18,7 @@ from soccer.models import (
     Match,
     MatchReferee,
 )
-from soccer.published import row_has_changes
+from soccer.publish.snapshot import row_has_changes
 
 
 @dataclass
@@ -26,7 +26,7 @@ class FixtureSummary:
     match_count: int
     #: Total rounds the stage runs: ``swiss_rounds`` for Swiss, bracket rounds for knockout.
     round_count: int | None
-    # Counted like soccer.run_state's Progress header: byes excluded,
+    # Counted like soccer.stages.run_state's Progress header: byes excluded,
     # cancelled matches in neither bucket.
     reported_count: int = 0
     outstanding_count: int = 0

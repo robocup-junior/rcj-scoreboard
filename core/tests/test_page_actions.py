@@ -8,13 +8,14 @@ from django.conf import settings
 from django.urls import reverse
 
 from core.tests.factories import StageFactory, TeamFactory
+from core.tests.theme_css import theme_css
 from soccer.tests.factories import SoccerStageConfigFactory
 
 pytestmark = pytest.mark.django_db
 
 ROOT = Path(settings.BASE_DIR)
 BAR = re.compile(r'<div class="page-actions[^"]*".*?(?=</main>)', re.S)
-CSS = (ROOT / "static/css/rcj-theme.css").read_text()
+CSS = theme_css()
 
 
 def _bar(response):

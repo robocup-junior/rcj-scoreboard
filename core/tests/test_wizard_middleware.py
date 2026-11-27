@@ -36,7 +36,7 @@ def test_a_session_timeout_is_not_a_saved_page():
     from django.http import HttpResponseRedirect
     from django.test import RequestFactory
 
-    from core.wizard_middleware import WizardSaveMiddleware
+    from core.setup.middleware import WizardSaveMiddleware
 
     login = reverse("accounts:login")
     middleware = WizardSaveMiddleware(lambda request: HttpResponseRedirect(f"{login}?next=/x/"))

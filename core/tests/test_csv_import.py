@@ -2,7 +2,7 @@ import io
 
 import pytest
 
-from core.csv_import import parse_teams_csv
+from core.teams.csv_import import parse_teams_csv
 from core.tests.factories import LeagueFactory, TeamFactory
 
 pytestmark = pytest.mark.django_db

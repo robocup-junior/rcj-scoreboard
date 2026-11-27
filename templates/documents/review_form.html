@@ -1,0 +1,103 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static tz document_tags %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <a href="{{ back_url }}">{{ back_label }}</a>
+  <span class="sep">/</span>
+  <span class="cur">{{ team.name }}</span>
+{% endblock %}
+
+{% block tournament_heading %}Review &middot; {{ team.name }}{% endblock %}
+
+{% block tournament_actions %}{% if is_reviewer %}<button type="button" class="btn btn-sm btn-outline-danger" data-open-dialog="conflict-dialog">I have a conflict with this team</button>{% endif %}{% endblock %}
+
+{% block tournament_content %}
+{% if is_reviewer %}
+<dialog class="wizard-dialog" id="conflict-dialog" aria-labelledby="conflict-dialog-title">
+  <form method="post" action="{{ conflict_url }}">
+    {% csrf_token %}
+    <h2 class="h6" id="conflict-dialog-title">I have a conflict with {{ team.name }}</h2>
+    <p>You cannot undo this yourself. An organizer can clear it, and then this team returns to your list with your earlier scores.</p>
+    <label class="form-label" for="conflict-reason">Why? (organizers see this)</label>
+    <textarea class="form-control mb-2" id="conflict-reason" name="reason" rows="3" maxlength="300" required></textarea>
+    <div class="wizard-dialog-actions">
+      <button type="button" class="btn" data-close-dialog>Cancel</button>
+      <button type="submit" class="btn btn-danger">Declare conflict</button>
+    </div>
+  </form>
+</dialog>
+{% endif %}
+{% if review.submitted_at %}
+  {# Plain .alert (neutral): this is information, and the theme's #}
+  {# .alert-info reads like an error under the green "Review submitted." #}
+  <div class="alert">
+    You submitted this review on {% timezone tournament.timezone %}{{ review.submitted_at|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }}). A submitted review can no longer be changed.
+    {% if is_reviewer %}
+      {% if review.reopen_requested_at %}
+        <span class="pill warn">Reopen requested</span> The organizers were told.
+      {% else %}
+        <form method="post" action="{{ ask_reopen_url }}" class="d-inline">{% csrf_token %}<button type="submit" class="btn btn-sm">Need a change? Ask an organizer to reopen it</button></form>
+      {% endif %}
+    {% endif %}
+  </div>
+{% endif %}
+{% if changed %}
+  <div class="alert" role="status">
+    The team handed in a newer version{% if newest_late %} (<span class="pill mute">submitted late</span>){% endif %}.{% if changed_count %} The sections marked <span class="pill accent">Changed</span> have different answers than the version you reviewed.{% endif %} Your scores and comments are kept: check them, then submit again.
+  </div>
+{% endif %}
+
+
+
+<div class="review-panes{% if answer_blocks is not None %} has-doc{% endif %}" data-review-panes>
+{% if answer_blocks is not None %}
+<div class="review-tabs" role="tablist" aria-label="Review sections">
+  <button type="button" role="tab" class="review-tab" data-tab="document" id="review-tab-document" aria-controls="review-pane-document" aria-selected="true">Document</button>
+  <button type="button" role="tab" class="review-tab" data-tab="scores" id="review-tab-scores" aria-controls="review-pane-scores" aria-selected="false" tabindex="-1">Scores</button>
+</div>
+<div class="review-pane" data-pane="document" id="review-pane-document" role="tabpanel" aria-labelledby="review-tab-document">
+{# The team's submission, read-only -- mirrors document_portal.html's #}
+{# read-only branch; files link to the authorized review download view. #}
+<link rel="stylesheet" href="{% static 'css/quill.snow.min.css' %}">
+{% if outline %}
+<nav class="review-outline" data-outline aria-label="Sections of the document">
+  {% for item in outline %}<a href="#block-{{ item.id }}"{% if item.changed %} class="is-changed"{% endif %}>{{ item.title|default:"Untitled section" }}{% if item.changed %} <span class="visually-hidden">(changed)</span>{% endif %}</a>{% endfor %}
+</nav>
+{% endif %}
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">Submission{% if newest_late %} <span class="pill mute">submitted late</span>{% endif %}</div>
+  </div>
+  <div class="panel-body">
+    {% include "documents/_review_submission_blocks.html" with blocks=answer_blocks %}
+  </div>
+</div>
+</div>
+<div class="review-divider" data-divider role="separator" aria-orientation="vertical" aria-label="Resize the document and scores panes" tabindex="0"></div>
+{% endif %}
+<div class="review-pane" data-pane="scores" id="review-pane-scores"{% if answer_blocks is not None %} role="tabpanel" aria-labelledby="review-tab-scores"{% endif %}>
+{% url 'documents:review_save' slug=tournament.slug abbrev=league.abbrev pk=document.pk team_pk=team.pk as save_url %}
+{% url 'documents:review_submit' slug=tournament.slug abbrev=league.abbrev pk=document.pk team_pk=team.pk as submit_url %}
+{% include "documents/_review_scores.html" with save_url=save_url submit_url=submit_url %}
+</div>
+</div>
+<div class="review-bar" data-review-bar>
+  <span class="review-nav">
+    {% if prev_url %}<a class="btn" href="{{ prev_url }}" rel="prev">Previous team</a>{% else %}<button type="button" class="btn" disabled>Previous team</button>{% endif %}
+    {% if next_url %}<a class="btn" href="{{ next_url }}" rel="next">Next team</a>{% else %}<button type="button" class="btn" disabled>Next team</button>{% endif %}
+  </span>
+  <span class="review-progress" data-review-progress>{{ scored }} of {{ total_questions }} scored</span>
+  {% if not review.submitted_at and not tournament.is_archived %}
+  <span class="muted small" data-autosave-status aria-live="polite">Every score is saved as you click it.</span>
+  <span class="review-submit">
+    <button type="button" class="btn{% if not next_unfinished_url %} btn-primary{% endif %}" data-review-submit>Submit</button>
+    {% if next_unfinished_url %}<button type="button" class="btn btn-primary" data-review-submit data-and-next>Submit and next team</button>{% endif %}
+  </span>
+  {% endif %}
+</div>
+<script src="{% static 'js/autosave.js' %}"></script>
+<script src="{% static 'js/review_form.js' %}"></script>
+<script src="{% static 'js/review_layout.js' %}"></script>
+<script src="{% static 'js/dialogs.js' %}"></script>
+{% endblock %}

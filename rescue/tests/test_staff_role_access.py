@@ -3,8 +3,7 @@
 import pytest
 from django.urls import reverse
 
-from core.models import League, StaffGrant
-from core.roles import REVIEWER_ROLE
+from core.models import League
 from core.tests.factories import (
     LeagueFactory,
     StageFactory,
@@ -12,8 +11,8 @@ from core.tests.factories import (
     UserFactory,
 )
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE
-from rescue.documents import DocumentReviewer, sync_reviewer_rows
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -29,7 +28,7 @@ def stage():
 
 def _login(client, stage, role):
     user = UserFactory()
-    StaffGrant.objects.create(user=user, tournament=stage.league.tournament, role=role)
+    give_permission(user, stage.league.tournament, role)
     client.force_login(user)
 
 
@@ -58,33 +57,6 @@ def test_soccer_committee_cannot_open_rescue_maps(client, stage):
     assert client.get(reverse("rescue:stage_maps", kwargs=_kwargs(stage))).status_code == 403
 
 
-def test_reviewer_rows_mirror_grants_and_revoke_only_mirrored(stage):
-    tournament = stage.league.tournament
-    mirrored, manual = UserFactory(), UserFactory()
-    other = LeagueFactory(tournament=tournament, abbrev="RM", league_type=League.Type.RESCUE)
-    DocumentReviewer.objects.create(user=manual, league=stage.league)
-
-    sync_reviewer_rows(tournament)  # no grants: nothing happens
-    assert not DocumentReviewer.objects.filter(user=mirrored).exists()
-
-    for user in (mirrored, manual):
-        StaffGrant.objects.create(user=user, tournament=tournament, role=REVIEWER_ROLE)
-    sync_reviewer_rows(tournament)
-    sync_reviewer_rows(tournament)  # idempotent
-    assert DocumentReviewer.objects.filter(user=mirrored, via_grant=True).count() == 2
-    assert DocumentReviewer.objects.get(user=manual, league=stage.league).via_grant is False
-    assert DocumentReviewer.objects.get(user=manual, league=other).via_grant is True
-
-    for user in (mirrored, manual):
-        grant = StaffGrant.objects.get(user=user, tournament=tournament, role=REVIEWER_ROLE)
-        grant.delete()
-        sync_reviewer_rows(tournament, revoked=grant)
-    assert not DocumentReviewer.objects.filter(user=mirrored).exists()
-    assert list(DocumentReviewer.objects.filter(user=manual)) == [
-        DocumentReviewer.objects.get(user=manual, league=stage.league)
-    ]
-
-
 def test_judge_has_no_rescue_pages(client, stage):
     run = RescueRunFactory(stage=stage)
     _login(client, stage, "rescue.judge")
@@ -93,7 +65,7 @@ def test_judge_has_no_rescue_pages(client, stage):
 
     urls = [
         reverse("rescue:stage_maps", kwargs=kwargs),
-        reverse("rescue:fields", kwargs={"slug": stage.league.tournament.slug}),
+        reverse("tournament:locations", kwargs={"slug": stage.league.tournament.slug}),
         reverse("rescue:stage_runs", kwargs=kwargs),
         reverse("rescue:stage_schedule", kwargs=kwargs),
         reverse("rescue:stage_run_edit", kwargs=run_kwargs),

@@ -7,9 +7,7 @@ import pytest
 from django.urls import reverse
 
 from core import audience
-from core.team_events import (
-    save_team_event,
-)
+from core.team_events.writes import save_team_event
 from core.tests.factories import FieldFactory, TeamFactory
 
 pytestmark = pytest.mark.django_db
@@ -27,7 +25,6 @@ def test_clearing_fields_overrides_stale_proposed_item(host_client, tournament, 
     data = {
         "name": "Interview",
         "kind": "interview",
-        "place": "Room B",
         "starts_at": at(tournament, 10),
         "ends_at": at(tournament, 10, 20),
         "fields": [field],
@@ -39,7 +36,6 @@ def test_clearing_fields_overrides_stale_proposed_item(host_client, tournament, 
         {
             "name": event.name,
             "kind": event.kind,
-            "place": event.place,
             "scheduling": event.scheduling,
             "audience": [f"t:{team.pk}"],
             "tables": [],

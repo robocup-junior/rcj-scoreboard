@@ -134,8 +134,8 @@ def test_lookup_hides_roles_outside_the_committees_scope(client, world):
 
 def test_a_viewer_is_refused(client, world):
     login(client, "viewer", world)
-    assert client.get(world.log).status_code == 403
-    assert client.get(world.lookup).status_code == 403
+    assert client.get(world.log).status_code == 404
+    assert client.get(world.lookup).status_code == 404
 
 
 def test_a_notification_about_teams_of_several_sports_opens_for_each_committee(client, world):

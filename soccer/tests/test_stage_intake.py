@@ -12,7 +12,6 @@ from core.tests.factories import (
     TeamFactory,
     UserFactory,
 )
-from soccer.intake import capacity, cut_for, places_label, second_cut_for
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
@@ -20,10 +19,11 @@ from soccer.models import (
     Match,
     SoccerStageConfig,
 )
-from soccer.run_state import get_stage_run_state
+from soccer.results.standings import compute
 from soccer.services.advance import advance_state
 from soccer.services.auto_seed import auto_seed_from_source, selection_plan
-from soccer.standings import compute
+from soccer.stages.intake import capacity, cut_for, places_label, second_cut_for
+from soccer.stages.run_state import get_stage_run_state
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 
 pytestmark = pytest.mark.django_db

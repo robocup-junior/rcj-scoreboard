@@ -5,11 +5,12 @@ import datetime as dt
 import pytest
 
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory
-from soccer import calendar_moves, schedule_problems
+from soccer.calendar import moves as calendar_moves
 from soccer.models import FieldHoursDay
-from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, change_schedule
+from soccer.schedule import problems as schedule_problems
+from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
+from soccer.schedule.warnings import OUTSIDE_WINDOW
 from soccer.tests.scheduling_helpers import at, open_field, scheduled_match
-from soccer.warnings import OUTSIDE_WINDOW
 
 pytestmark = pytest.mark.django_db
 

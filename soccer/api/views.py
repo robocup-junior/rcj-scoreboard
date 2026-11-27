@@ -13,15 +13,19 @@ from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 from django_ratelimit.decorators import ratelimit
 
+from core.activity.audit import audit_context
 from core.archive import TournamentArchived, lock_tournament
-from core.audit import audit_context
 from core.ratelimit import client_ip
-from soccer.inspection import confirm_conditions, robots_per_team
-from soccer.inspection_notices import notices_for_league
-from soccer.inspection_rules import block_message, match_block, match_clearances
+from inspection.notices import notices_for_league
+from inspection.rules import block_message
+from inspection.service import robots_per_team
+from soccer.api.auth import authenticate_capability_token
+from soccer.api.ratelimit import ADDRESS_RATE, capability_token_key
+from soccer.api.reconcile import parse_actual_modules, side_team, try_reconcile_actual_modules
+from soccer.inspection_gate import KIND
 from soccer.models import Match, MatchCapabilityToken, Module, ResultSubmission
-from soccer.scheduling import effective_match_timing
-from soccer.scoring import result_warnings
+from soccer.results.scoring import result_warnings
+from soccer.schedule.timing import effective_match_timing
 from soccer.services.match_writes import (
     SCHEDULED_WITH_TEAMS,
     commit_match_result_cas,
@@ -36,10 +40,6 @@ from soccer.services.match_writes import (
     shadow_validate_match_payload,
 )
 from soccer.services.swiss_auto_pair import auto_pair_next_round
-
-from .auth import authenticate_capability_token
-from .ratelimit import ADDRESS_RATE, capability_token_key
-from .reconcile import parse_actual_modules, side_team, try_reconcile_actual_modules
 
 
 class _TokenRefused(Exception):
@@ -195,7 +195,7 @@ class _Submission:
 
 def _team_module_macs(team):
     """MAC of each fielded robot's comm module, indexed by robot number (``""`` for none)."""
-    profile = getattr(team.league, "inspection_profile", None)
+    profile = getattr(team.league, "inspection_setup", None)
     if profile is None:
         return []
     by_robot = {}
@@ -217,9 +217,9 @@ def _checklist_payload(inspection):
     return {"name": version.checklist.name, "version": version.number}
 
 
-def _block_payload(match):
+def _block_payload(match, clearances=None):
     """The pre-kick-off block as the app reads it (``blocked`` only when no robot can play)."""
-    blocks = match_block(match)
+    blocks = KIND.block(match, clearances=clearances)
     payload = {
         "home_inspection_conditions": [],
         "away_inspection_conditions": [],
@@ -238,7 +238,7 @@ def _block_payload(match):
 def _match_payload(match):
     tournament = match.stage.league.tournament
     timing = effective_match_timing(match)
-    clearances = match_clearances([match])
+    clearances = KIND.clearances([match])
     payload = {"match_code": match.code, "match_number": match.number}
     mode = None
     # Every per-side key is always present; an unresolved placeholder side is empty/"missing".
@@ -260,7 +260,9 @@ def _match_payload(match):
                     "robot": r.number,
                     "status": r.status,
                     "note": r.note,
-                    "can_play": r.can_play,
+                    # Follows the league's missing-inspection setting like ``{side}_can_play``;
+                    # ``status`` still says whether the robot is cleared.
+                    "can_play": r.can_play or clearance.on_missing != "block",
                     "needs": [str(need) for need in r.needs],
                     "pregame_inspected": r.pregame_inspected,
                     "checklist": _checklist_payload(r.inspection),
@@ -270,10 +272,10 @@ def _match_payload(match):
             if clearance
             else []
         )
-        payload[f"{side}_can_play"] = clearance.can_play if clearance else True
+        payload[f"{side}_can_play"] = not clearance.blocked if clearance else True
     payload["inspection_mode"] = mode
     payload["inspection_notices"] = notices_for_league(match.stage.league)
-    payload.update(_block_payload(match))
+    payload.update(_block_payload(match, clearances))
     payload.update(
         field=match.field.short_name if match.field_id else None,
         # Deprecated alias of ``field``: soccer-referee-app still reads ``venue``.
@@ -336,7 +338,7 @@ class MatchConditionsAPIView(View):
                 match.refresh_from_db()
                 if match.status != Match.Status.SCHEDULED:
                     return _json(409, ok=False, reason="terminal")
-                confirmed = confirm_conditions(match, ids, user=token.created_by, via="app")
+                confirmed = KIND.confirm_conditions(match, ids, user=token.created_by, via="app")
         except TournamentArchived:
             return _json(423, ok=False, reason="archived")
         return _json(200, ok=True, confirmed=confirmed, **_block_payload(match))
@@ -393,7 +395,7 @@ class MatchResultAPIView(View):
 
         match = token.match
         # Informational only: the app may still send a score for a blocked robot's team.
-        warning = block_message(match_block(match))
+        warning = block_message(KIND.block(match))
         payload = completion_payload(
             match,
             sub.home,

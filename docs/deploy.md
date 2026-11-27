@@ -4,7 +4,7 @@ The production stack (issue #37, design spec §15) is
 `docker-compose.portainer.yml`: a `web` container (gunicorn, non-root,
 WhiteNoise-compressed static files) and a `db` container (Postgres 16),
 with named volumes for the database and for uploaded files (robot photos,
-Rescue cabinet/document/survey uploads).
+Cabinet and document uploads).
 House style matches `rcj-slot-manager`.
 
 ## One-time setup
@@ -67,10 +67,11 @@ House style matches `rcj-slot-manager`.
      | Route (under `/t/<slug>/`) | Largest file (form limit) | Proxy cap |
      |---|---|---|
      | everything else (answer images 5 MB) | 10 MB | `12m` |
-     | `leagues/<abbrev>/inspection/teams/<pk>/robots/<n>/photos/` (robot photos, kept as originals) | 20 MB | `25m` |
-     | `rescue/team/<pk>/<token>/survey/<pk>/` (survey file) | 20 MB | `25m` |
-     | `rescue/cabinet/league/<abbrev>/`, `rescue/cabinet/team/<pk>/` (host Cabinet) | 100 MB | `105m` |
-     | `rescue/team/<pk>/<token>/document/` (document portal: picture 5, pdf 20, zip 50, movie 500 MB) | 500 MB | `520m` |
+     | `inspection/teams/<pk>/photos/` (robot and team photos, kept as originals) | 20 MB | `25m` |
+     | `cabinet/everyone/`, `cabinet/sport/<sport>/`, `cabinet/league/<abbrev>/`, `cabinet/team/<pk>/` (host Cabinet uploads) | 100 MB | `105m` |
+     | `leagues/<abbrev>/documents/<pk>/files/` (Cabinet picker upload in the description editor) | 100 MB | `105m` |
+     | `team/<pk>/documents/<pk>/answer-file/` (portal file answer, one file per request: picture 5, pdf 20, zip 50, movie 500 MB) | 500 MB | `520m` |
+     | `team/<pk>/documents/<pk>/upload-image/` (answer images) | 5 MB | default |
 
      Each cap is the largest file on that route plus headroom for the
      multipart encoding and the form's text fields. Django's own limits in
@@ -80,29 +81,25 @@ House style matches `rcj-slot-manager`.
      (2.5 MiB) only decides when an upload is spooled to a temp file, so a
      10 MB robot photo passes Django and must also fit the proxy's
      `client_max_body_size`. If you lower a proxy cap below a form's limit,
-     uploads that size get a 413 from the proxy. The document portal
-     posts every file question in one request, so a team uploading
-     several large files at once can exceed `520m`; they get an nginx
-     413 and should save the files one at a time (already uploaded files
-     are kept when a later save leaves that input empty). nginx example:
+     uploads that size get a 413 from the proxy. The document portal uploads each file question in its own request, so a single file is the most `520m` has to hold. nginx example:
 
      ```nginx
      client_max_body_size 12m;
 
-     location ~ ^/t/[^/]+/rescue/team/\d+/[^/]+/document/$ {
+     location ~ ^/t/[^/]+/team/\d+/documents/\d+/answer-file/$ {
          client_max_body_size 520m;
          proxy_pass http://127.0.0.1:8000;   # same proxy_* headers as below
      }
-     location ~ ^/t/[^/]+/rescue/cabinet/(league/[^/]+|team/\d+)/$ {
+     location ~ ^/t/[^/]+/cabinet/(everyone|sport/[^/]+|league/[^/]+|team/\d+)/$ {
          client_max_body_size 105m;
          proxy_pass http://127.0.0.1:8000;
      }
-     location ~ ^/t/[^/]+/rescue/team/\d+/[^/]+/survey/\d+/$ {
-         client_max_body_size 25m;
+     location ~ ^/t/[^/]+/leagues/[^/]+/documents/\d+/files/$ {
+         client_max_body_size 105m;       # Cabinet picker upload
          proxy_pass http://127.0.0.1:8000;
      }
-     location ~ ^/t/[^/]+/leagues/[^/]+/inspection/teams/\d+/robots/\d+/photos/$ {
-         client_max_body_size 25m;       # robot photos: 20 MB limit in the app
+     location ~ ^/t/[^/]+/inspection/teams/\d+/photos/$ {
+         client_max_body_size 25m;       # robot and team photos: 20 MB limit in the app
          proxy_pass http://127.0.0.1:8000;
      }
      location / {
@@ -111,28 +108,14 @@ House style matches `rcj-slot-manager`.
      ```
 
      Robot photos are stored as the originals (JPEG/PNG/WebP, up to 20 MB
-     each, EXIF kept) with a 480 px thumbnail beside them; the pages show
-     the thumbnails. Files above `FILE_UPLOAD_MAX_MEMORY_SIZE` (set
-     explicitly since #407) are spooled to a temp file by Django, which is
-     fine. Plan the `MEDIA_ROOT` volume and its backups for 3-12 MB per
-     photo. Thumbnails for photos uploaded before the thumbnail feature
-     are made automatically on each start (`backfill_robot_photo_thumbnails`
-     in `scripts/start-web.sh`, backgrounded); no manual step is needed.
-
-     Robot photo originals uploaded before EXIF/GPS stripping existed are
-     cleaned once, in the background, by `python manage.py
-     strip_robot_photo_metadata` from `scripts/start-web.sh`. It reads every
-     original, so it is guarded by a marker file on the media volume,
-     `$MEDIA_ROOT/.photo-metadata-stripped-v1`. The marker is written only
-     after the run succeeded (no failed photos); while it exists the step is
-     skipped. A failure is logged (`WARNING: maintenance step
-     strip_robot_photo_metadata failed`) and never blocks startup; with no
-     marker it is retried on the next start. The command is idempotent. To
-     run it again, delete the marker, or run it by hand (`--dry-run` first to
-     count).
+     each, EXIF/GPS stripped on upload) with a 480 px thumbnail beside them;
+     the pages show the thumbnails. Files above `FILE_UPLOAD_MAX_MEMORY_SIZE`
+     (set explicitly since #407) are spooled to a temp file by Django, which
+     is fine. Plan the `MEDIA_ROOT` volume and its backups for 3-12 MB per
+     photo.
 
      After a deploy that raises the Activity tag version (`TAG_VERSION` in
-     `core/activity_tags.py`; #399), run
+     `core/activity/tags.py`; #399), run
      `python manage.py backfill_activity_tags` (a dry run that counts), then
      `python manage.py backfill_activity_tags --apply` once. It can run in
      the background, for example `docker exec -d <web> python manage.py
@@ -159,11 +142,7 @@ House style matches `rcj-slot-manager`.
   `collectstatic` happen at build time, off the startup critical path)
   and recreates the containers.
 - `scripts/start-web.sh` waits for Postgres, runs
-  `manage.py migrate --noinput` and `createcachetable`, starts
-  `backfill_robot_photo_thumbnails` and then, once, `strip_robot_photo_metadata --once`
-  (skipped when `$MEDIA_ROOT/.photo-metadata-stripped-v1` exists) in one
-  background job (a failure is logged as a `WARNING` and never stops startup),
-  then execs gunicorn.
+  `manage.py migrate --noinput` and `createcachetable`, then execs gunicorn.
   Other one-off commands are not run on start; see the manual list below.
 - Health: Docker probes `/healthz/` (200 = DB reachable, 503
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
@@ -191,6 +170,29 @@ House style matches `rcj-slot-manager`.
   Expected build time is seconds for tens of thousands of entries. After deploy run
   `python manage.py backfill_activity_tags --apply` to tag old entries.
 
+## Notes for the people release (migrations core 0083, 0084, soccer 0070)
+
+- **People start fresh:** core `0083` deletes every staff grant, volunteer, volunteer request,
+  volunteer role and assignment, documents reviewer row with its review assignments and confirmed conflicts (submitted
+  reviews stay, marked as no longer covered) and soccer referee, and with each
+  referee its match assignments, availability, eligibility, team conflicts, team-event duties
+  and referee calendar feeds. Nothing is copied over and the reverse does nothing. After deploy
+  organizers set up again, per tournament: people and their roles (or a slot-manager sync),
+  referees and their match assignments, document reviewers and their review assignments. Referee calendar URLs stop
+  working; referees subscribe to new ones. Each tournament's Activity shows what it lost.
+- **Kept:** core `0084` gives every tournament the built-in roles. The default roles keep the
+  host's exclusions, and each join link keeps the roles of its old keys; a link with a soccer
+  key also gets Referee, as it made referees before.
+- **Result API tokens** check their creator's rights on every call. A token keeps working only
+  once its creator holds a scoring role again.
+
+## Notes for the rescue publishing release (migration rescue 0019)
+
+- **Rescue publishing:** rescue `0019` drops `RescueRankingConfig.disclose` and adds the
+  per-league publishing settings and published rounds. A stage ranking that was disclosed is no
+  longer public after deploy: the committee ticks the rounds to publish on the Ranking page's
+  Runs tab and publishes the Overall ranking on its Overall tab.
+
 ## Operational notes
 
 - **Logs** are structured JSON on stdout (`docker logs`-friendly;
@@ -205,7 +207,7 @@ House style matches `rcj-slot-manager`.
   ends well inside gunicorn's 30 s worker timeout. Under load the same input can return a
   different, equally good plan, because the search stops on the clock. Whole-event planning
   waits for the background worker (#184).
-- **Uploaded files** (robot photos, Rescue cabinet, document and survey
+- **Uploaded files** (robot photos, Cabinet, document
   uploads) live in the `media_data` volume mounted at `/data/media`
   (`MEDIA_ROOT`). They are private tournament content served through
   authorization-checked Django views — the proxy must NOT serve `/media/`

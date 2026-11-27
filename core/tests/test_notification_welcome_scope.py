@@ -29,15 +29,15 @@ def _welcome(case):
     account = None if case == "unlinked" else UserFactory(email="old@example.test")
     referee = RefereeFactory(
         tournament=tournament,
-        login_email="old@example.test",
-        user=account,
+        person__email="old@example.test",
+        person__user=account,
         active=case != "inactive",
     )
     if case in ("stale", "current", "blank_account"):
         account.email = "" if case == "blank_account" else "current@example.test"
         account.save(update_fields=["email"])
-        referee.refresh_from_db()
-        assert referee.login_email == "old@example.test"
+        referee.person.refresh_from_db()
+        assert referee.person.email == "old@example.test"
     email = "current@example.test" if case == "current" else "old@example.test"
     rescue_team.contacts.create(email=email, kind="mentor")
     optin, _ = optins.record_optin(tournament, email, source="host")

@@ -7,11 +7,12 @@ import zoneinfo
 import pytest
 from django.urls import reverse
 
-from core import breaks_setup, setup_templates, wizard
 from core.models import TeamEvent
-from core.setup_apply import apply_template
+from core.setup import breaks as breaks_setup
+from core.setup import setup_templates, wizard
+from core.setup.apply_template import apply_template
 from core.tests.factories import LeagueFactory, StageFactory
-from soccer.models import LeagueInspectionProfile
+from inspection.models import LeagueInspection
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
@@ -19,6 +20,10 @@ pytestmark = pytest.mark.django_db
 
 def _url(name, tournament, **kwargs):
     return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
+
+
+def _setup_inspection_url(tournament):
+    return reverse("inspection:setup", kwargs={"slug": tournament.slug})
 
 
 @pytest.fixture
@@ -42,12 +47,12 @@ def _local(tournament, moment):
 # -- the step list --------------------------------------------------------------------------------
 
 
-def test_there_are_eleven_steps_and_inspection_and_hand_ins_are_two_of_them():
+def test_there_are_twelve_steps_and_inspection_and_hand_ins_are_two_of_them():
     assert len(wizard.STEPS) == 12
     keys = list(wizard.KEYS)
     assert keys.index("inspect") + 1 == keys.index("handin") < keys.index("remind")
-    assert wizard.step_for_page("materials:hub") == "handin"
-    assert wizard.step_for_page("soccer:inspection_profile") == "inspect"
+    assert wizard.step_for_page("documents:hub") == "handin"
+    assert wizard.step_for_page("inspection:setup") == "inspect"
     assert wizard.step_for_page("tournament:calendar") == "breaks"
     assert wizard.step_for_page("tournament:entry_list") == "stages"
     assert wizard.step_for_page("tournament:notification_settings") == "remind"
@@ -159,8 +164,8 @@ def test_adding_the_lines_is_for_hosts_only(client_for, started):
         _url("setup_breaks_add", started),
         method="post",
         data={"line": ["lunch"]},
-        anon=404,
-        viewer=403,
+        anon="login",
+        viewer=404,
         scorer=403,
     )
 
@@ -200,14 +205,14 @@ def two(started):
 
 
 def _checklist(tournament, name="Entry checklist", template="vision"):
-    from soccer.inspection_checklists import seed_checklist
+    from inspection.checklists import seed_checklist
 
     return seed_checklist(tournament, template, name)
 
 
-def _add_point(host_client, tournament, league, checklist, name="Check-in", moment="check_in"):
+def _add_point(host_client, tournament, league, checklist, name="Check-in", moment="once"):
     return host_client.post(
-        _url("setup_inspection", tournament),
+        _setup_inspection_url(tournament),
         {
             "action": "add_point",
             "league": league.abbrev,
@@ -220,7 +225,7 @@ def _add_point(host_client, tournament, league, checklist, name="Check-in", mome
 
 def test_every_league_gets_a_block_with_an_add_button_rescue_included(host_client, started, two):
     _at(started, "inspect")
-    response = host_client.get(_url("setup_inspection", started))
+    response = host_client.get(_setup_inspection_url(started))
     html = response.content.decode()
     assert "Step 9 of 12: Inspection" in html
     blocks = {b["league"].abbrev: b for b in response.context["blocks"]}
@@ -235,10 +240,10 @@ def test_adding_a_point_makes_the_leagues_profile(host_client, started, two):
     sv, rl = two
     checklist = _checklist(started)
     _add_point(host_client, started, sv, checklist)
-    _add_point(host_client, started, rl, _checklist(started, "Rescue checklist", "rescue"))
-    profile = LeagueInspectionProfile.objects.get(league=sv)
+    _add_point(host_client, started, rl, _checklist(started, "Rescue checklist", "rescue_line"))
+    profile = LeagueInspection.objects.get(league=sv)
     assert (profile.mode, profile.robots_per_team) == ("once", 2)
-    assert LeagueInspectionProfile.objects.get(league=rl).robots_per_team == 1
+    assert LeagueInspection.objects.get(league=rl).robots_per_team == 1
 
 
 def test_removing_the_last_point_switches_inspection_off(host_client, started, two):
@@ -246,83 +251,58 @@ def test_removing_the_last_point_switches_inspection_off(host_client, started, t
     _add_point(host_client, started, sv, _checklist(started))
     point = sv.inspection_points.get()
     host_client.post(
-        _url("setup_inspection", started),
+        _setup_inspection_url(started),
         {"action": "remove_point", "league": "SV", "point": point.pk},
     )
-    assert not LeagueInspectionProfile.objects.filter(league=sv).exists()  # V5-19
+    assert not LeagueInspection.objects.filter(league=sv).exists()  # V5-19
     assert not sv.inspection_points.exists()
-
-
-def test_the_old_profile_page_goes_to_the_step(host_client, started, two):
-    _at(started, "inspect")
-    url = reverse("soccer:inspection_profile", kwargs={"slug": started.slug, "abbrev": "SV"})
-    response = host_client.get(url)
-    assert response.status_code == 302
-    assert response["Location"] == _url("setup_inspection", started) + "#insp-SV"
 
 
 def test_inspection_warns_when_leagues_were_skipped(host_client, started):
     wizard.mark(started, "leagues", wizard.SKIPPED)
     _at(started, "inspect")
-    html = host_client.get(_url("setup_inspection", started)).content.decode()
+    html = host_client.get(_setup_inspection_url(started)).content.decode()
     assert "wizard-warning" in html and "was skipped" in html
 
 
 def test_the_inspection_page_is_for_those_who_configure_leagues(client_for, started):
     assert_access(
-        client_for, _url("setup_inspection", started), anon=404, viewer=403, scorer=403, host=200
+        client_for, _setup_inspection_url(started), anon="login", viewer=404, referee=403, host=200
     )
 
 
-# -- hand-in materials (S15) -----------------------------------------------------------------------
+# -- hand-in documents (S15) -----------------------------------------------------------------------
 
 
-def test_the_hand_in_step_is_the_materials_page_with_no_frame_of_its_own(host_client, started, two):
-    url = reverse("materials:hub", kwargs={"slug": started.slug})
+def test_the_hand_in_step_is_the_documents_hub_with_the_wizard_bar(host_client, started, two):
+    url = reverse("documents:hub", kwargs={"slug": started.slug})
     _at(started, "handin")
-    html = host_client.get(url).content.decode()
-    # The wizard shows the same view with its header prompts (MAT-C b): no guide above it.
-    assert "Step 10 of 12: Documents" in html
-    assert "data-handin-guide" not in html and "in five parts" not in html
-    assert "Add item" in html  # the page's own item rows are there
-    assert 'aria-label="Documents"' in html  # and its tab bar
+    response = host_client.get(url)
+    html = response.content.decode()
+    assert response.status_code == 200
+    assert "data-wizard-bar" in html and "Step 10 of 12: Documents" in html
+    assert wizard.BY_KEY["handin"].url_name == "documents:hub"
+    assert wizard.page_url(started, wizard.Position("handin")) == url
 
 
-def test_the_hand_in_step_still_links_each_material_to_its_settings(host_client, started, two):
+def test_the_hand_in_step_bar_is_on_a_documents_settings_page(host_client, started, two):
+    from documents.tests.factories import DocumentFactory
+
     sv, _ = two
-    from rescue.documents import DocumentConfig
-    from rescue.materials import use_standard_items
-
-    use_standard_items(sv)  # the "Use the standard items" button (P-M1'): no seeding on a visit
-    url = reverse("materials:hub", kwargs={"slug": started.slug})
+    document = DocumentFactory(league=sv, name="Poster")
     _at(started, "handin")
-    html = host_client.get(url).content.decode()
-
-    item = DocumentConfig.objects.get(
-        league__tournament=started, league__abbrev="SV", template_key="tdp"
+    url = reverse(
+        "documents:settings",
+        kwargs={"slug": started.slug, "abbrev": "SV", "pk": document.pk},
     )
-    config = reverse(
-        "materials:config", kwargs={"slug": started.slug, "abbrev": "SV", "pk": item.pk}
-    )
-    assert config in html
-    assert "No deadline" in html
-
-
-def test_a_wide_item_page_carries_the_hand_in_step_bar(host_client, started, two):
-    # An item for everyone has no league in its URL (P-M3); its page is part of the step too.
-    from rescue.materials import seed_wide_item
-
-    item = seed_wide_item(started, "community_award")[0]
-    _at(started, "handin")
-    url = reverse("materials:config_wide", kwargs={"slug": started.slug, "pk": item.pk})
     html = host_client.get(url).content.decode()
     assert "Step 10 of 12: Documents" in html
 
 
 def test_hand_ins_warn_without_leagues_and_skipping_never_blocks(host_client, started):
     _at(started, "handin")
-    html = host_client.get(reverse("materials:hub", kwargs={"slug": started.slug})).content.decode()
-    assert "no league is ticked" in html
+    url = reverse("documents:hub", kwargs={"slug": started.slug})
+    assert "no league is ticked" in host_client.get(url).content.decode()
     response = host_client.post(
         _url("setup_move", started), {"action": "skip", "step": "handin", "league": ""}
     )
@@ -363,16 +343,21 @@ def test_added_stage_rows_count_as_unsaved_and_enter_saves(host_client, started)
     assert _first_submit(form).group(1) == "Save"
 
 
-def test_a_refused_rename_shows_the_editor_again_with_save_first(host_client, started):
+def test_a_refused_rename_shows_the_panel_again_with_save_first(host_client, started):
     from core.tests.factories import FieldFactory
 
     _at(started, "fields")
     table = FieldFactory(tournament=started, name="Table 1", short_name="T1")
-    response = host_client.post(_url("field_names_all", started), {f"existing_{table.pk}": "Pitch"})
+    response = host_client.post(
+        _url("locations", started),
+        {"action": "save", "pk": table.pk, "name": "Pitch", "table_type": "other"},
+    )
+    assert response.status_code == 400
+    panel = response.context["panel_data"]["panel"]
+    assert "must contain a number" in panel["error"]
+    assert panel["values"]["name"] == "Pitch"  # what was typed stays
     html = response.content.decode()
-    assert "data-field-names" in html and "must contain a number" in html
-    assert 'value="Pitch"' in html  # what was typed stays
-    assert html.index(">Save<") < html.index("data-add-fields")
+    assert html.index("data-loc-save") < html.index("data-loc-delete")
 
 
 def test_reminders_that_are_only_suggested_count_as_unsaved(host_client, started):
@@ -436,13 +421,13 @@ def test_a_refused_inspection_save_is_not_reported_as_saved_to_the_wizard(
     sv, _ = two
     _add_point(host_client, started, sv, _checklist(started))
     response = host_client.post(
-        _url("setup_inspection", started),
+        _setup_inspection_url(started),
         {"action": "save_robots", "robots__SV": "11"},
         HTTP_X_REQUESTED_WITH="wizard",
     )
     assert response["X-Wizard-Saved"] == "0"
-    assert response["X-Wizard-Location"] == _url("setup_inspection", started)
-    assert LeagueInspectionProfile.objects.get(league=sv).robots_per_team == 2
+    assert response["X-Wizard-Location"] == _setup_inspection_url(started)
+    assert LeagueInspection.objects.get(league=sv).robots_per_team == 2
 
 
 def test_the_lines_have_editable_lengths(host_client, started):

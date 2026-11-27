@@ -11,7 +11,7 @@ from django import forms
 from django.core.exceptions import ValidationError
 
 from core.regions import REGIONS, region_choices
-from core.widgets import PickList
+from core.web.widgets import PickList
 
 MAX_ORGANIZATIONS = 10
 ORGANIZATION_MAX_LENGTH = 120

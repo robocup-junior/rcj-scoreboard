@@ -5,24 +5,18 @@ import zoneinfo
 from decimal import Decimal
 
 from auditlog.models import LogEntry
-from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.core.validators import (
-    MaxLengthValidator,
-    MaxValueValidator,
-    MinValueValidator,
-)
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
-from django.db.models.functions import Lower
 from django.db.models.signals import m2m_changed
 from django.dispatch import receiver
 from django.utils import timezone as dj_timezone
 
+from core.activity.audit import created_changes, log_bulk, not_yet_logged
 from core.affiliation import home_region, validate_organizations, validate_regions
-from core.audit import created_changes, log_bulk, not_yet_logged
 from soccer.models.match import Match
 
-#: The default "experienced" level. The live value is per tournament: ``soccer.experience``.
+#: The default "experienced" level. The live value is per tournament: ``soccer.referees.experience``.
 EXPERIENCED_LEVEL = Decimal("3.0")
 #: 4.0 and up counts as very experienced (#382). A constant for now, to be tuned on real events.
 VERY_EXPERIENCED_LEVEL = Decimal("4.0")
@@ -37,13 +31,14 @@ def format_window(start: datetime.datetime, end: datetime.datetime, tz) -> str:
 
 
 class Referee(models.Model):
-    """``notes`` is host-only free text; keep it out of list/search views."""
+    """The soccer add-on of a person (``core.Person``): their refereeing data and matches. The
+    name, e-mail, sign-in account and notes are the person's."""
 
     tournament = models.ForeignKey(
         "core.Tournament", on_delete=models.CASCADE, related_name="referees"
     )
-    first_name = models.CharField(max_length=100)
-    last_name = models.CharField(max_length=100)
+    # RESTRICT, not PROTECT: deleting the person alone is refused, a tournament delete sweeps both.
+    person = models.OneToOneField("core.Person", on_delete=models.RESTRICT, related_name="referee")
     active = models.BooleanField(default=True)
     experience_level = models.DecimalField(
         max_digits=3,
@@ -81,52 +76,14 @@ class Referee(models.Model):
             "never shown publicly."
         ),
     )
-    notes = models.TextField(
-        blank=True,
-        default="",
-        max_length=1000,
-        validators=[MaxLengthValidator(1000)],
-        help_text=(
-            "Internal notes for organizers. Don't enter ID or passport numbers, "
-            "health or emergency-contact data."
-        ),
-    )
     created_at = models.DateTimeField(auto_now_add=True)
-    login_email = models.EmailField(
-        blank=True,
-        default="",
-        help_text=(
-            "Email the referee signs in with. The account is linked (``user``) when "
-            "they first sign in with it; an existing account is linked at once."
-        ),
-    )
-    login_roles = models.JSONField(
-        null=True,
-        blank=True,
-        default=None,
-        help_text=(
-            "Staff role keys an organizer ticked for this person; granted when the sign-in email "
-            "links to an account. Empty (null) means the tournament's default roles."
-        ),
-    )
-    user = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="referee_records",
-        help_text=(
-            "Sign-in account for this referee, used to show them their own "
-            "match schedule. Optional; linked from ``login_email`` at first sign-in."
-        ),
-    )
 
     class Meta:
         # nulls_last pinned explicitly so SQLite and PostgreSQL order alike.
         ordering = [
             models.F("experience_level").desc(nulls_last=True),
-            "last_name",
-            "first_name",
+            "person__last_name",
+            "person__first_name",
             "id",
         ]
         constraints = [
@@ -135,23 +92,19 @@ class Referee(models.Model):
                 | models.Q(experience_level__gte=0, experience_level__lte=5),
                 name="referee_experience_level_0_to_5",
             ),
-            models.UniqueConstraint(
-                fields=["tournament", "user"],
-                condition=models.Q(user__isnull=False),
-                name="referee_one_account_per_tournament",
-            ),
-            # link_referees links one referee per login and skips the rest, so two
-            # referees in a tournament must not share a login email (any case).
-            models.UniqueConstraint(
-                models.F("tournament"),
-                Lower("login_email"),
-                condition=~models.Q(login_email=""),
-                name="referee_one_login_email_per_tournament",
-            ),
         ]
 
     def __str__(self):
-        return f"{self.last_name}, {self.first_name}"
+        return str(self.person)
+
+    def clean(self):
+        super().clean()
+        if (
+            self.person_id is not None
+            and self.tournament_id is not None
+            and self.person.tournament_id != self.tournament_id
+        ):
+            raise ValidationError({"person": "Person must belong to the same tournament."})
 
     @property
     def home_region(self) -> str:
@@ -160,7 +113,7 @@ class Referee(models.Model):
 
     @property
     def is_experienced(self) -> bool:
-        from soccer.experience import is_experienced
+        from soccer.referees.experience import is_experienced
 
         return is_experienced(self.experience_level, self.tournament)
 
@@ -308,7 +261,7 @@ class RefereeTeamConflict(models.Model):
 class MatchReferee(models.Model):
     """``clean()`` also runs from ``save()`` and the M2M ``pre_add`` signal.
 
-    ``soccer.scheduling._ref_eligible_for_slot`` mirrors its rules.
+    ``soccer.schedule.occupancy._ref_eligible_for_slot`` mirrors its rules.
     """
 
     class Role(models.TextChoices):
@@ -382,7 +335,7 @@ class MatchReferee(models.Model):
                 f"match tournament={match_tournament_id})."
             )
         if not has_covering_availability(referee, match):
-            from soccer.scheduling import effective_match_duration
+            from soccer.schedule.timing import effective_match_duration
 
             end = match.scheduled_start + effective_match_duration(match)
             return "referee", (
@@ -399,7 +352,7 @@ class MatchReferee(models.Model):
 
 def has_covering_availability(referee, match) -> bool:
     """True if one availability window spans the whole (scheduled) match."""
-    from soccer.scheduling import effective_match_duration
+    from soccer.schedule.timing import effective_match_duration
 
     end = match.scheduled_start + effective_match_duration(match)
     return referee.availability.filter(
@@ -408,16 +361,17 @@ def has_covering_availability(referee, match) -> bool:
 
 
 def conflict_of_interest_label(match, conflicted) -> str | None:
-    """The one wording of the conflict rule; see :func:`soccer.conflicts.label`."""
-    from soccer.conflicts import label
+    """The one wording of the conflict rule; see :func:`soccer.referees.conflicts.label`."""
+    from soccer.referees.conflicts import label
 
     return label(match, conflicted)
 
 
 def fill_availability_from_time_window(
-    referee, leagues, *, actor=None
+    referee, leagues, *, actor=None, days=None
 ) -> list[RefereeAvailability]:
-    """Give ``referee`` one availability window per tournament day from the daily hours.
+    """Give ``referee`` one availability window per tournament day from the daily hours
+    (only on ``days``, ISO dates, when given).
 
     The window runs from the earliest start to the latest end of the chosen
     ``leagues``' time windows (each a league's own, else the tournament's), or is
@@ -441,6 +395,8 @@ def fill_availability_from_time_window(
     new = []
     for offset in range((tournament.end_date - tournament.start_date).days + 1):
         day = tournament.start_date + datetime.timedelta(days=offset)
+        if days and day.isoformat() not in days:
+            continue
         start = datetime.datetime.combine(day, starts_at, tzinfo=tz)
         end = datetime.datetime.combine(day, ends_at, tzinfo=tz)
         if any(s < end and e > start for s, e in taken):
@@ -453,7 +409,7 @@ def fill_availability_from_time_window(
 
 def team_conflict_message(referee, match) -> str | None:
     """Why ``referee`` may not take ``match`` (recorded, same organization or same region)."""
-    from soccer.conflicts import conflict_map
+    from soccer.referees.conflicts import conflict_map
 
     team_ids = [tid for tid in (match.home_team_id, match.away_team_id) if tid is not None]
     found = conflict_map(

@@ -82,7 +82,7 @@
       credentials: 'same-origin',
       headers: { 'X-Requested-With': 'wizard' }
     }).then(function (response) {
-      // The server answers a background save with a verdict (core.wizard_middleware): saved,
+      // The server answers a background save with a verdict (core.setup.middleware): saved,
       // or refused with the page to open to see why (an error, a login after a timeout).
       var saved = response.headers.get('X-Wizard-Saved');
       if (saved === '1') {

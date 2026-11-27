@@ -1,0 +1,2 @@
+{# Suggestions for an organizer's e-mail field (list="known-accounts"): accounts that already work in this tournament or its region (core.views.people.known_accounts). #}
+<datalist id="known-accounts">{% for account in known_accounts %}<option value="{{ account.email }}">{% if account.get_full_name %}{{ account.get_full_name }}{% endif %}</option>{% endfor %}</datalist>

@@ -1,6 +1,45 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static %}
+{% load static tz %}
 {% block content %}
 <link rel="stylesheet" href="{% static 'css/team-workspace.css' %}">
-<div class="team-ui team-workspace team-public-schedule"><header class="team-page-heading"><p class="team-event-name">{{ tournament.name }}</p><h1>{{ team.name }}</h1><p>{{ team.league.name }}</p></header>{% include "team/_schedule.html" %}{% if follow_enabled %}<section class="team-follow" aria-labelledby="follow-title"><h2 id="follow-title">Follow this team by email</h2><p>Get a reminder before each match and a note when it moves. We send one confirmation link first, and every message has a stop link. We record when these emails are sent and opened.</p><form method="post" action="{% url 'tournament:team_follow' slug=tournament.slug abbrev=team.league.abbrev team_pk=team.pk %}">{% csrf_token %}<label for="follow-email">Your email address</label> <input id="follow-email" type="email" name="email" required autocomplete="email"> <button class="btn btn-outline-primary" type="submit">Send confirmation</button></form></section>{% endif %}</div>
+<div class="team-ui team-workspace team-public-schedule">
+  <header class="team-public-hero">
+    <p class="team-event-name"><a href="{% url 'tournament:dashboard' slug=tournament.slug %}">{{ tournament.name }}</a></p>
+    <h1>{{ team.name }}</h1>
+    <p class="team-public-league"><span class="pill">{{ team.league.name }}</span></p>
+    {% with next=schedule.upcoming.0 %}{% if next %}
+    <div class="team-public-next">
+      <span class="team-next-label">Next up</span>
+      <strong>{% if next.when %}{% timezone tournament.timezone %}{{ next.when|date:"D j M, H:i" }}{% endtimezone %}{% else %}Time not set{% endif %}</strong>
+      <span>{{ next.title }}{% if next.venue %} · {{ next.venue }}{% endif %}</span>
+    </div>
+    {% endif %}{% endwith %}
+  </header>
+  <div class="team-public-layout">
+    <div class="team-public-main">{% include "team/_schedule.html" %}</div>
+    {% if follow_enabled %}
+    <aside class="team-follow" aria-labelledby="follow-title">
+      <h2 id="follow-title">Follow this team</h2>
+      <p>Get an email before each match and when times change.</p>
+      <form method="post" action="{% url 'tournament:team_follow' slug=tournament.slug abbrev=team.league.abbrev team_pk=team.pk %}">{% csrf_token %}
+        {% if user.is_authenticated %}
+          {% if following %}
+            <p class="team-follow-on">You get notifications for this team</p>
+            <button class="btn btn-sm btn-outline-secondary" type="submit" name="action" value="stop">Stop</button>
+          {% else %}
+            <button class="btn btn-primary w-100" type="submit" name="action" value="follow">Notify me about this team</button>
+          {% endif %}
+        {% else %}
+          <label class="visually-hidden" for="follow-email">Your email address</label>
+          <div class="team-follow-row">
+            <input id="follow-email" class="form-control" type="email" name="email" required autocomplete="email" placeholder="you@example.com">
+            <button class="btn btn-primary" type="submit">Follow</button>
+          </div>
+        {% endif %}
+      </form>
+      <p class="team-follow-note">{% if user.is_authenticated %}Sent to {{ user.email }}. {% else %}We send one confirmation link first. {% endif %}Every message has a stop link. We record when these emails are sent and opened.</p>
+    </aside>
+    {% endif %}
+  </div>
+</div>
 {% endblock %}

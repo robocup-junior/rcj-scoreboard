@@ -92,7 +92,7 @@ def test_inputs_read_the_schedule_template(league):
 # --- panel ---------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(("role", "shown"), [("anon", False), ("scorer", False), ("host", True)])
+@pytest.mark.parametrize(("role", "shown"), [("anon", False), ("referee", False), ("host", True)])
 def test_panel_is_host_only(client_for, public_tournament, league, role, shown):
     _teams(league, 6)
     body = client_for(role).get(_detail_url(league)).content
@@ -155,7 +155,7 @@ def test_apply_access(client_for, public_tournament, league):
         data={"key": "rr1"},
         anon="login",
         viewer=403,
-        scorer=403,
+        referee=403,
     )
     assert not league.stages.exists()
 
@@ -163,7 +163,7 @@ def test_apply_access(client_for, public_tournament, league):
 def test_apply_hides_a_private_tournament(client_for, league):
     _teams(league, 4)
     assert_access(
-        client_for, _apply_url(league), method="post", data={"key": "rr1"}, anon=404, viewer=403
+        client_for, _apply_url(league), method="post", data={"key": "rr1"}, anon="login", viewer=404
     )
 
 
@@ -186,8 +186,9 @@ def test_apply_round_robin(host_client, league):
         None,
     )
     assert _messages(response) == [
-        "Created Round robin. Next: add the teams to Round robin, then generate its fixtures."
+        "Created Round robin. Entered 5 teams in Round robin, then generate its fixtures."
     ]
+    assert stage.entries.count() == 5
 
 
 def test_apply_groups_and_knockout_links_the_seeding(host_client, league):

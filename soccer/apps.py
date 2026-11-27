@@ -5,9 +5,14 @@ class SoccerConfig(AppConfig):
     name = "soccer"
 
     def ready(self):
-        from soccer import (
-            calendar,  # noqa: F401  (registers the soccer calendar provider)
-            conflict_alerts,
+        from inspection.sports import register
+        from soccer import inspection_gate
+        from soccer.calendar import (
+            feed,  # noqa: F401  (registers the matches provider)
+            mover,  # noqa: F401  (registers the matches' calendar mover)
         )
+        from soccer.referees import conflict_alerts
 
         conflict_alerts.register()
+        register("soccer", inspection_gate.KIND)
+        inspection_gate.KIND.connect_signals()

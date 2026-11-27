@@ -14,8 +14,8 @@ from django.db.models import F
 from django.http import JsonResponse
 from django.utils import timezone
 
+from core.activity.audit import log_change
 from core.archive import TournamentArchived, lock_tournament
-from core.audit import log_change
 from core.models import Stage
 from soccer.fixtures import resolve_downstream_placeholders
 from soccer.models import Match
@@ -148,7 +148,7 @@ def commit_match_result_cas(
 
     Raises ``core.archive.TournamentArchived`` when the tournament, read under its row
     lock, is archived: the view's dispatch check ran before that lock (#213).
-    Markers for the log entry come from the caller's ``core.audit.audit_context``.
+    Markers for the log entry come from the caller's ``core.activity.audit.audit_context``.
     """
     before = snapshot(match)
     filters = {"pk": match.pk, "version": submitted_version, **(extra_filters or {})}

@@ -4,8 +4,8 @@ import pytest
 from django.urls import reverse
 from playwright.sync_api import expect
 
-from core import event_categories as cats
-from core.mail_models import MailTemplate
+from core.mail.models import MailTemplate
+from core.team_events import categories as cats
 
 pytestmark = pytest.mark.ledger("FE-05", "CA-17", "CA-09", "DW7-L22")
 

@@ -1,0 +1,144 @@
+"""Rescue round publishing: what the committee ticks on the Ranking page's Runs tab and Overall
+tab is what the league's public full standings page shows, nothing else."""
+
+from datetime import UTC, datetime
+
+import pytest
+from django.urls import reverse
+
+from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
+from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE
+from rescue.models import RescueRun
+from rescue.ranking import compute_ranking
+from rescue.tests.factories import RescueRoundFactory, RescueRunFactory
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def world(public_tournament):
+    league = LeagueFactory(tournament=public_tournament, abbrev="RL", league_type="rescue")
+    stage = StageFactory(
+        league=league, league_app=RESCUE_APP_LABEL, stage_type=RESCUE_STAGE_TYPE_LINE
+    )
+    r1, r2 = (RescueRoundFactory(tournament=public_tournament, name=n) for n in ("R1", "R2"))
+    return {"league": league, "stage": stage, "r1": r1, "r2": r2, "slug": public_tournament.slug}
+
+
+def _run(world, team, round_, score, **kwargs):
+    kwargs.setdefault("status", RescueRun.Status.SCORED)
+    return RescueRunFactory(stage=world["stage"], team=team, round=round_, score=score, **kwargs)
+
+
+def _standings(client, world):
+    url = reverse("soccer:league_standings", kwargs={"slug": world["slug"], "abbrev": "RL"})
+    return client.get(url).content.decode()
+
+
+def _post(client, world, tab, **data):
+    url = reverse(f"rescue:ranking_{tab}", kwargs={"slug": world["slug"]})
+    return client.post(url, {"league": world["league"].pk, **data})
+
+
+def _publish_rounds(client, world, *rounds):
+    stage = world["stage"]
+    return _post(
+        client,
+        world,
+        "runs",
+        action="save_runs",
+        stage=stage.pk,
+        **{f"stage-{stage.pk}-count_mode": "sum", f"stage-{stage.pk}-best_n": 20},
+        published_rounds=[r.pk for r in rounds],
+    )
+
+
+def test_ticked_round_shows_its_scores_with_team_names_and_unticked_rounds_stay_hidden(
+    client, client_for, world
+):
+    alpha, beta = (
+        TeamFactory(league=world["league"], name="Alpha"),
+        TeamFactory(league=world["league"], name="beta"),
+    )
+    _run(world, beta, world["r1"], 110)
+    _run(world, alpha, world["r1"], 90)
+    _run(world, alpha, world["r2"], 777)
+    assert "Alpha" not in _standings(client, world)
+
+    _publish_rounds(client_for("rescue.committee"), world, world["r1"])
+
+    html = _standings(client, world)
+    assert html.index("Alpha") < html.index("beta")
+    assert ">R1<" in html and ">110<" in html and ">90<" in html
+    assert ">R2<" not in html and "777" not in html
+
+    _publish_rounds(client_for("rescue.committee"), world)
+    assert "Alpha" not in _standings(client, world)
+
+
+def test_rerun_rule_decides_which_run_of_a_round_shows_and_counts(client, client_for, world):
+    team = TeamFactory(league=world["league"], name="Alpha")
+    _run(world, team, world["r1"], 100, start_time=datetime(2026, 1, 1, 9, tzinfo=UTC))
+    _run(world, team, world["r1"], 60, start_time=datetime(2026, 1, 1, 10, tzinfo=UTC))
+    committee = client_for("rescue.committee")
+    _publish_rounds(committee, world, world["r1"])
+    assert ">100<" in _standings(client, world) and ">60<" not in _standings(client, world)
+
+    _post(
+        committee,
+        world,
+        "runs",
+        action="save_publishing",
+        **{
+            f"publish-{world['league'].pk}-score_display": "points",
+            f"publish-{world['league'].pk}-rerun_rule": "last",
+        },
+    )
+
+    assert ">60<" in _standings(client, world) and ">100<" not in _standings(client, world)
+    assert compute_ranking(world["stage"])[0][0].final_score == 60
+
+
+def test_normalized_display_shows_the_share_of_the_groups_best_run(client, client_for, world):
+    for name, score in (("Alpha", 100), ("Beta", 50)):
+        team = TeamFactory(league=world["league"], name=name)
+        _run(world, team, world["r1"], score, normalization_group="A")
+    committee = client_for("rescue.committee")
+    _publish_rounds(committee, world, world["r1"])
+    _post(
+        committee,
+        world,
+        "runs",
+        action="save_publishing",
+        **{
+            f"publish-{world['league'].pk}-score_display": "normalized",
+            f"publish-{world['league'].pk}-rerun_rule": "best",
+        },
+    )
+
+    html = _standings(client, world)
+    assert ">1.00<" in html and ">0.50<" in html and ">100<" not in html
+
+
+def test_overall_ranking_is_public_only_once_published(client, client_for, world):
+    team = TeamFactory(league=world["league"], name="Alpha")
+    _run(world, team, world["r1"], 100)
+    overall = "Overall ranking"
+    assert overall not in _standings(client, world)
+
+    _post(client_for("rescue.committee"), world, "overall", action="publish_overall")
+    html = _standings(client, world)
+    assert overall in html and "Alpha" in html
+
+    _post(client_for("rescue.committee"), world, "overall", action="unpublish_overall")
+    assert overall not in _standings(client, world)
+
+
+def test_a_user_without_rights_in_the_league_cannot_publish(client_for, world):
+    judge = client_for("rescue.judge")
+
+    assert _post(judge, world, "overall", action="publish_overall").status_code in (403, 404)
+    assert _publish_rounds(judge, world, world["r1"]).status_code in (403, 404)
+    world["league"].refresh_from_db()
+    assert world["league"].final_ranking_published_at is None
+    assert not world["stage"].rescue_published_rounds.exists()

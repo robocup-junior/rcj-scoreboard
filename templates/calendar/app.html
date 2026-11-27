@@ -3,13 +3,6 @@
 
 {% block title %}Calendar · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 {% block tournament_heading %}Calendar{% endblock %}
-{% block tournament_actions %}
-  {% if data.canAdd %}
-    <a class="btn btn-primary" href="{{ data.urls.eventNew }}?next={{ return_to|urlencode }}">Add calendar items</a>
-  {% endif %}
-  <a class="btn" href="{% url 'tournament:event_categories' slug=tournament.slug %}">Calendar item categories</a>
-  <a class="btn" href="{% url 'tournament:ical_links' slug=tournament.slug %}">Calendar links</a>
-{% endblock %}
 
 {% block tournament_content %}
 {% if breaks_lines %}{% include "calendar/_wizard_breaks.html" %}{% endif %}

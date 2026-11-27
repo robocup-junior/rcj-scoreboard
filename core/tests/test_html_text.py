@@ -1,8 +1,8 @@
-"""Plain-text alternative derived from HTML mail bodies (core/html_text.py)."""
+"""Plain-text alternative derived from HTML mail bodies (core/mail/html_text.py)."""
 
 from django.core import mail
 
-from core.html_text import html_to_text
+from core.mail.html_text import html_to_text
 from core.models import OutboundEmail
 
 
@@ -26,7 +26,7 @@ def test_html_to_text_empty():
 
 
 def test_send_outbound_email_derives_text_when_row_has_no_plain_body(tournament):
-    from core.mail_views import send_outbound_email
+    from core.mail.views import send_outbound_email
 
     row = OutboundEmail.objects.create(
         tournament=tournament,

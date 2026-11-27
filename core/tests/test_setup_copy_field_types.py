@@ -2,10 +2,10 @@
 
 import pytest
 
-from core import field_types
-from core.forms.tournament import LeagueForm
+from core.fields import types as field_types
+from core.forms.league import LeagueForm
 from core.models import FieldType
-from core.setup_copy import copy_setup
+from core.setup.copy_tournament import copy_setup
 from core.tests.factories import FieldFactory, LeagueFactory, TournamentFactory
 
 pytestmark = pytest.mark.django_db
@@ -13,7 +13,7 @@ pytestmark = pytest.mark.django_db
 
 def test_copy_preserves_custom_catalog_labels_order_and_removed_seeds():
     source, target = TournamentFactory(), TournamentFactory()
-    source.field_types.get(code="2v2").delete()
+    source.field_types.filter(code__in=["2v2", "line", "maze"]).delete()
     renamed = source.field_types.get(code="1v1")
     renamed.name, renamed.order = "Small arena", 30
     renamed.save()

@@ -9,9 +9,9 @@ from auditlog.models import LogEntry
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
-from core.csv_import import COLUMNS as TEAM_COLUMNS
 from core.models import Team
-from core.referee_import import COLUMNS as REFEREE_COLUMNS
+from core.referees.csv_import import COLUMNS as REFEREE_COLUMNS
+from core.teams.csv_import import COLUMNS as TEAM_COLUMNS
 from core.tests.factories import TeamFactory
 from soccer.models import Referee
 from soccer.tests.factories import RefereeFactory
@@ -55,10 +55,9 @@ def team(league):
 @pytest.mark.parametrize(
     "role, sees",
     [
-        ("anon", False),
-        ("viewer", False),
+        # The team lists are not public (core.mixins.PUBLIC_PAGES): a linked referee is the low role.
+        ("referee", False),
         ("soccer.inspector", False),
-        ("soccer.scorekeeper", True),
         ("soccer.committee", True),
         ("host", True),
         ("superuser", True),
@@ -79,7 +78,7 @@ def test_team_lists_show_school_and_region_only_to_staff(
         assert ("School / region" in body) is sees, (role, url)
 
 
-@pytest.mark.parametrize("role", ["anon", "viewer", "soccer.scorekeeper", "host"])
+@pytest.mark.parametrize("role", ["anon", "viewer", "soccer.committee", "host"])
 def test_team_schedule_page_never_shows_school_or_region(
     client_for, public_tournament, league, team, role
 ):
@@ -105,9 +104,7 @@ def test_public_tournament_pages_do_not_show_the_affiliation(
 @pytest.mark.parametrize(
     "role, sees",
     [
-        ("anon", False),
-        ("viewer", False),
-        ("soccer.scorekeeper", False),
+        ("referee", False),
         ("soccer.committee", True),
         ("host", True),
     ],
@@ -117,8 +114,8 @@ def test_referee_pages_show_school_and_region_only_to_referee_managers(
 ):
     referee = RefereeFactory(
         tournament=public_tournament,
-        first_name="Mia",
-        last_name="Schulz",
+        person__first_name="Mia",
+        person__last_name="Schulz",
         organizations=[SCHOOL, OTHER_SCHOOL],
         regions=["slovakia", "japan"],
     )
@@ -305,8 +302,8 @@ def test_referee_import_round_trips_several_organizations_and_regions(host_clien
     row = f'Mia,Schulz,"{SCHOOL}; {OTHER_SCHOOL}; {SCHOOL.lower()}","Slovakia; germany"'
     _ref_upload(host_client, tournament, row, "Tim,Roth,,", header=header)
     _ref_confirm(host_client, tournament)
-    mia = Referee.objects.get(tournament=tournament, first_name="Mia")
-    tim = Referee.objects.get(tournament=tournament, first_name="Tim")
+    mia = Referee.objects.get(tournament=tournament, person__first_name="Mia")
+    tim = Referee.objects.get(tournament=tournament, person__first_name="Tim")
     assert (mia.organizations, mia.regions) == ([SCHOOL, OTHER_SCHOOL], ["slovakia", "germany"])
     assert (tim.organizations, tim.regions) == ([], [])
 
@@ -318,8 +315,8 @@ def test_referee_import_round_trips_several_organizations_and_regions(host_clien
 def test_referee_import_update_shows_before_and_after(host_client, tournament):
     RefereeFactory(
         tournament=tournament,
-        first_name="Mia",
-        last_name="Schulz",
+        person__first_name="Mia",
+        person__last_name="Schulz",
         organizations=[SCHOOL],
         regions=["germany"],
     )
@@ -333,7 +330,7 @@ def test_referee_import_update_shows_before_and_after(host_client, tournament):
     assert f"organizations {SCHOOL} → {SCHOOL}; {OTHER_SCHOOL}" in html
     assert "regions Germany → Japan; Germany" in html
     _ref_confirm(host_client, tournament, confirm_overwrite="on")
-    mia = Referee.objects.get(tournament=tournament, first_name="Mia")
+    mia = Referee.objects.get(tournament=tournament, person__first_name="Mia")
     assert (mia.organizations, mia.regions) == ([SCHOOL, OTHER_SCHOOL], ["japan", "germany"])
     entry = LogEntry.objects.get_for_object(mia).filter(action=LogEntry.Action.UPDATE).first()
     assert set(entry.changes) >= {"organizations", "regions"}
@@ -342,8 +339,8 @@ def test_referee_import_update_shows_before_and_after(host_client, tournament):
 def test_referee_import_absent_columns_leave_the_affiliation_alone(host_client, tournament):
     mia = RefereeFactory(
         tournament=tournament,
-        first_name="Mia",
-        last_name="Schulz",
+        person__first_name="Mia",
+        person__last_name="Schulz",
         organizations=[SCHOOL],
         regions=["germany", "austria"],
     )

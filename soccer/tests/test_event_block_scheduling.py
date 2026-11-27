@@ -7,11 +7,11 @@ from auditlog.models import LogEntry
 from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, StageFactory, make_event_block
-from soccer.grid import Block, Grid
 from soccer.models import Match
-from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, change_schedule
-from soccer.schedule_problems import BLOCKED_PERIOD, TEAM_REST
-from soccer.scheduling import autoplace_stage
+from soccer.schedule.autoplace import autoplace_stage
+from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
+from soccer.schedule.grid import Block, Grid
+from soccer.schedule.problems import BLOCKED_PERIOD, TEAM_REST
 from soccer.tests.scheduling_helpers import (
     at,
     open_field,

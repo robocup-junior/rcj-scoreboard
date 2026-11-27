@@ -16,21 +16,22 @@ from django.views.generic import View
 
 from core.mixins import CapabilityRequiredMixin
 from core.models import League, tournament_tz
-from core.nav import safe_next_url
 from core.numbering import natural_name_key
 from core.roles import Cap, Sport
-from core.scopes import leagues_with
-from core.team_reach import attach_reach
-from core.todo import TodoContext, league_todo, tournament_next_step
-from core.widgets import league_label
-from soccer.inspection import (
+from core.scopes import leagues_for
+from core.setup.todo import TodoContext, league_todo, tournament_next_step
+from core.teams.reach import attach_reach
+from core.web.nav import safe_next_url
+from core.web.widgets import league_label
+from inspection.rules import block_message
+from inspection.service import (
     day_bounds,
     tournament_today,
 )
-from soccer.inspection_rules import block_message, match_block, match_clearances
+from soccer.inspection_gate import KIND
 from soccer.match_numbers import find_match
 from soccer.models import Match
-from soccer.scoring import result_text, result_warnings, unconfirmed
+from soccer.results.scoring import result_text, result_warnings, unconfirmed
 from soccer.services.match_writes import (
     SCHEDULED_WITH_TEAMS,
     commit_match_result_cas,
@@ -59,7 +60,7 @@ def annotate_entry_rows(tournament, rows, tz):
     ``row_state`` is ``enterable`` (scheduled, both teams), ``waiting`` (scheduled, a team
     still a placeholder) or ``scored`` (anything reported).
 
-    Only profiled leagues are flagged, through the one resolver (``soccer.inspection_rules``).
+    Only profiled leagues are flagged, through the one resolver (``inspection.rules``).
     In daily mode a future day is not flagged: recording is today-only, so it could never be
     cleared ahead of time.
     """
@@ -78,7 +79,7 @@ def annotate_entry_rows(tournament, rows, tz):
         local = m.scheduled_start.astimezone(tz) if m.scheduled_start else None
         m.time_label = local.strftime("%H:%M") if local else "Unscheduled"
     submittable = [m for m in rows if m.is_submittable]
-    clearances = match_clearances(submittable, today=today)
+    clearances = KIND.clearances(submittable, today=today)
     # The pre-kick-off gate, per robot: the marker links to the match page's panel.
     for m in rows:
         m.home_block = m.away_block = None
@@ -166,7 +167,7 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
     def get(self, request, *args, **kwargs):
         tournament = self.tournament
         tz = tournament_tz(tournament)
-        entry_leagues = leagues_with(request.user, tournament, Cap.RESULTS_ENTER)
+        entry_leagues = leagues_for(request.user, tournament, Cap.RESULTS_ENTER)
         listed = Match.objects.filter(stage__league__in=entry_leagues, is_bye=False).exclude(
             status=Match.Status.CANCELLED
         )
@@ -203,7 +204,7 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
             total_count=total_count,
             remaining_count=remaining_count,
             leagues=entry_leagues.order_by("order", "name"),
-            fields=sorted(tournament.fields.all(), key=natural_name_key),
+            fields=sorted(tournament.fields.filter(group="soccer"), key=natural_name_key),
             filter_league=filters["league"],
             filter_field=filters["field_id"],
             filter_leagues=filters["leagues"],
@@ -216,7 +217,8 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
                 (lg.abbrev, league_label(lg)) for lg in entry_leagues.order_by("order", "name")
             ],
             field_pick=[
-                (v.pk, v.name) for v in sorted(tournament.fields.all(), key=natural_name_key)
+                (v.pk, v.name)
+                for v in sorted(tournament.fields.filter(group="soccer"), key=natural_name_key)
             ],
             filter_date=filters["date"].isoformat() if filters["date"] else "all",
             filter_unscored=filters["unscored"],
@@ -308,7 +310,7 @@ class MatchResultJSONView(MatchMixin, CapabilityRequiredMixin, View):
 
         # Informational only: a score is never refused for an inspection (a team that cannot
         # meet its conditions forfeits instead).
-        blocks = match_block(match)
+        blocks = KIND.block(match)
         payload = completion_payload(
             match,
             home,
@@ -359,7 +361,7 @@ class MatchResultJSONView(MatchMixin, CapabilityRequiredMixin, View):
             return []
         allowed = set(
             Match.objects.filter(
-                stage__league__in=leagues_with(user, self.tournament, Cap.RESULTS_ENTER),
+                stage__league__in=leagues_for(user, self.tournament, Cap.RESULTS_ENTER),
                 code__in=codes,
             ).values_list("code", flat=True)
         )

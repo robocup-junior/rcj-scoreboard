@@ -1,0 +1,103 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static ui %}
+{% comment %}
+  The inspection form (inspection.team_views.TeamView, ?robot=N&new=1), one column for a phone:
+  the photos on top, a big Pass / Fail per yes-no item, numbers with the limit shown (red when
+  exceeded) and a sticky bar with the result and Save. static/js/inspection_form.js checks the
+  limits, prefills the result and holds Save until every photo upload has ended.
+{% endcomment %}
+{% block page_title %}{{ team.name }} · Inspect · {% endblock %}
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <a href="{{ back_url }}">{{ team.name }}</a>
+  <span class="sep">/</span>
+  <span class="cur">New inspection</span>
+{% endblock %}
+{% block tournament_heading %}<span class="lg-code">{{ league.abbrev }}</span> {{ team.name }} · {% if single %}the robot{% else %}Robot {{ robot.number }}{% if robot.name %} · {{ robot.name }}{% endif %}{% endif %}{% endblock %}
+
+{% block tournament_content %}
+<div class="insp-form-page">
+  {% card title="Photos" id="insp-photos" %}
+    <div class="insp-photo-grid">
+      {% for block in slot_blocks %}
+        {% include "inspection/_team_photos.html" with photos=block.photos robot=robot label=block.slot.label slot=block.slot required=block.slot.required missing=block.missing can_write=True %}
+      {% endfor %}
+      {% include "inspection/_team_photos.html" with photos=other_photos robot=robot label=other_label slot=None required=False missing=False can_write=True %}
+      {% if team_photos %}
+        {% include "inspection/_team_photos.html" with photos=team_photos robot=None label="Team photo" slot=None required=False missing=False can_write=True %}
+      {% endif %}
+    </div>
+  {% endcard %}
+
+  <form id="insp-form" method="post" novalidate class="insp-form" data-inspection-form
+        action="{% url 'inspection:team' slug=tournament.slug team_pk=team.pk %}">
+    {% csrf_token %}
+    <input type="hidden" name="robot" value="{{ robot.number }}">
+    <input type="hidden" name="occasion" value="{{ occasion }}">
+    <input type="hidden" name="date" value="{{ today|date:'Y-m-d' }}">
+    {% include "_error_summary.html" %}
+    {% if occasion %}<p class="muted">Before {{ occasion_words }}.</p>{% elif point %}<input type="hidden" name="point" value="{{ point.pk }}"><p class="muted">{{ point.name }}</p>{% endif %}
+    {% if form.notices %}
+      <div class="notice-list mb-3" role="note">
+        <div class="mre-toolbar-label">Tell the team</div>
+        <ul class="mb-0">{% for notice in form.notices %}<li>{{ notice.label }}</li>{% endfor %}</ul>
+      </div>
+    {% endif %}
+    {% if form.switched_off %}
+      <p class="muted">Switched off (not checked): {% for crit in form.switched_off %}{{ crit.label }}{% if not forloop.last %}; {% endif %}{% endfor %}</p>
+    {% endif %}
+
+    {% for row in form.rows %}
+      {% with crit=row.crit %}
+      <div class="insp-item" data-item data-kind="{{ crit.kind }}" data-key="{{ crit.key }}"{% if crit.limit is not None %} data-limit="{{ crit.limit|stringformat:'g' }}"{% endif %}>
+        {% if crit.kind == "bool" %}
+          <div class="insp-label" id="lbl-{{ row.field.auto_id }}">{{ crit.label }}</div>
+          {% if crit.rule %}<div class="insp-rule muted">{{ crit.rule }}</div>{% endif %}
+          <div class="insp-pf" role="radiogroup" aria-labelledby="lbl-{{ row.field.auto_id }}">
+            <label class="insp-pass"><input type="radio" name="{{ row.field.html_name }}" value="{{ row.pass_value }}" data-answer="pass"{% if row.chosen == "pass" %} checked{% endif %}><span>Pass</span></label>
+            <label class="insp-fail"><input type="radio" name="{{ row.field.html_name }}" value="{{ row.fail_value }}" data-answer="fail"{% if row.chosen == "fail" %} checked{% endif %}><span>Fail</span></label>
+          </div>
+          {% for err in row.field.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}
+        {% elif crit.kind == "number" %}
+          <label class="insp-label" for="{{ row.field.id_for_label }}">{{ crit.label }}</label>
+          {% if crit.rule %}<div class="insp-rule muted">{{ crit.rule }}</div>{% endif %}
+          <div class="insp-num">
+            {{ row.field }}
+            {% if crit.unit %}<span class="insp-unit">{{ crit.unit }}</span>{% endif %}
+            {% if crit.limit is not None %}<span class="insp-limit" data-limit-text>≤ {{ crit.limit|floatformat:"-2" }}{% if crit.unit %} {{ crit.unit }}{% endif %}</span>{% endif %}
+          </div>
+          {% for err in row.field.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}
+        {% elif crit.kind == "choice" %}
+          <label class="insp-label" for="{{ row.field.id_for_label }}">{{ crit.label }}</label>
+          {% if crit.rule %}<div class="insp-rule muted">{{ crit.rule }}</div>{% endif %}
+          {{ row.field }}
+          {% for err in row.field.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}
+        {% else %}
+          <div class="insp-label">{{ crit.label }}</div>
+          {% if crit.limit is not None %}<div class="insp-limit" data-limit-text>≤ {{ crit.limit|floatformat:"-2" }}{% if crit.unit %} {{ crit.unit }}{% endif %}</div>{% endif %}
+          {% for field in row.fields %}{% include "tournament/_form_field.html" with field=field %}{% endfor %}
+        {% endif %}
+      </div>
+      {% endwith %}
+    {% endfor %}
+
+    <div class="insp-item" data-conditions>
+      {% include "tournament/_form_field.html" with field=form.conditions %}
+    </div>
+    <div class="insp-item">
+      {% include "tournament/_form_field.html" with field=form.notes %}
+    </div>
+  </form>
+</div>
+<script src="{% static 'js/inspection_form.js' %}" defer></script>
+{% endblock %}
+
+{% block page_actions %}
+  <div class="page-actions insp-bar" role="group" aria-label="Page actions">
+    <a class="btn btn-outline-secondary page-actions-back" href="{{ back_url }}">Cancel</a>
+    <label class="visually-hidden" for="{{ form.result.id_for_label }}">Result</label>
+    {{ form.result }}
+    <span class="page-actions-status" data-save-status aria-live="polite"></span>
+    <button type="submit" class="btn btn-primary page-actions-primary" form="insp-form" data-save>Save</button>
+  </div>
+{% endblock %}

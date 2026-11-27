@@ -9,7 +9,6 @@ from django.contrib.messages import get_messages
 from django.urls import reverse
 
 from core.models import StageRound
-from soccer import scheduling
 from soccer.fixtures import (
     DELETED_ROW_COUNT_ATTR,
     NEEDS_SLOT_COUNT_ATTR,
@@ -21,6 +20,7 @@ from soccer.fixtures import (
     previous_round_status,
 )
 from soccer.models import STAGE_TYPE_SWISS, Match, MatchReferee
+from soccer.schedule import autoplace as scheduling
 from soccer.tests.factories import (
     MatchRefereeFactory,
     RefereeTeamConflictFactory,

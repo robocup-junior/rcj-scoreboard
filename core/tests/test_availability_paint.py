@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from core.availability import diff, digest, merge, paint
+from core.calendar.availability import diff, digest, merge, paint
 
 T = datetime.time
 

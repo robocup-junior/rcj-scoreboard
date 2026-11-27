@@ -167,7 +167,7 @@ class Match(models.Model):
     )
 
     # Publication is per match (2026-11-03). Publishing a round or stage is a bulk action
-    # (``soccer.publishing``). ``published_at`` doubles as the change marker: it is set on
+    # (``soccer.publish.matches``). ``published_at`` doubles as the change marker: it is set on
     # publish and on republish and cleared on unpublish. Neither bumps ``version``.
     visibility = models.CharField(
         max_length=10, choices=Visibility.choices, default=Visibility.INTERNAL
@@ -181,9 +181,9 @@ class Match(models.Model):
         ),
     )
     # Set when a match was added to a round whose other matches are all published: the host
-    # is asked "Publish this one too?" (see ``soccer.publishing``) until they answer.
+    # is asked "Publish this one too?" (see ``soccer.publish.matches``) until they answer.
     publish_prompt_pending = models.BooleanField(default=False)
-    # What teams and the public see (``soccer.published``): written on publish, cleared on
+    # What teams and the public see (``soccer.publish.snapshot``): written on publish, cleared on
     # unpublish. Staff can change the working values without touching it.
     published_snapshot = models.JSONField(null=True, blank=True)
 
@@ -309,20 +309,20 @@ class Match(models.Model):
     @property
     def publish_state(self) -> str:
         """``internal``, ``published`` or ``changed`` (published, with unpublished changes)."""
-        from soccer.published import publish_state
+        from soccer.publish.snapshot import publish_state
 
         return publish_state(self)
 
     @property
     def publish_state_label(self) -> str:
-        from soccer.published import STATE_LABELS
+        from soccer.publish.snapshot import STATE_LABELS
 
         return STATE_LABELS[self.publish_state]
 
     @property
     def unpublished_changes(self) -> list[str]:
         """Names of the working values that differ from what is published."""
-        from soccer.published import differences
+        from soccer.publish.snapshot import differences
 
         return differences(self)
 
@@ -371,7 +371,7 @@ class Match(models.Model):
     @property
     def capped_goals(self):
         """Counted ``(home, away)`` when the league's goal-difference cap cut the game down."""
-        from soccer.scoring import match_counted_goals
+        from soccer.results.scoring import match_counted_goals
 
         counted = match_counted_goals(self, self.stage.league.goal_diff_cap)
         if counted is None or counted == (self.home_goals, self.away_goals):

@@ -22,11 +22,10 @@ created the same Host-only way as a Line/Maze/Simulation "Main
 competition" stage) so it shows up in the league's Stages list and reuses
 the existing stage-scoped URL/permission plumbing -- but the model itself
 stays ``(stage, team)``-scoped, mirroring ``RescueRun``, not folded into
-``core.Team`` or a league-singleton config row. A league is expected to
-have at most one such stage in practice (mirroring the source's one
-technicalChallenge screen per competition); if a host creates more than
-one, scores are summed per team across all of them when blended into
-ranking, and each stage keeps its own independent score-entry table.
+``core.Team`` or a league-singleton config row. A league may have several
+such stages (the league page numbers them: "Technical Challenge 2"); each
+keeps its own score-entry table and is its own part of the Overall ranking
+(``rescue.ranking_overall``), with its own weight.
 
 Unlike the source, there is no auto-created ``score: 0`` row per team --
 a missing row is treated as raw score 0 for normalization purposes
@@ -106,24 +105,6 @@ def compute_technical_challenge_scores(stage):
         team_id: {"raw": raw, "score": Decimal(1) if max_score == 0 else raw / max_score}
         for team_id, raw in raws.items()
     }
-
-
-def compute_league_technical_challenge_scores(league):
-    """Return ``{team_id: {"raw": Decimal, "score": Decimal}}`` summed
-    across every Technical challenge stage in ``league`` (normally at most
-    one). ``score`` is 0..1 normalized per stage, ready to blend into
-    ``GAMES_DOCUMENT_CHALLENGE``; a league without such a stage yields
-    an empty dict."""
-    stages = league.stages.filter(
-        league_app=RESCUE_APP_LABEL, stage_type=RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE
-    )
-    totals = {}
-    for stage in stages:
-        for team_id, entry in compute_technical_challenge_scores(stage).items():
-            total = totals.setdefault(team_id, {"raw": Decimal(0), "score": Decimal(0)})
-            total["raw"] += entry["raw"]
-            total["score"] += entry["score"]
-    return totals
 
 
 class RescueTechnicalChallengeScoreForm(forms.Form):

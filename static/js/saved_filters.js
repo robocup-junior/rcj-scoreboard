@@ -8,7 +8,7 @@
 (function () {
   "use strict";
 
-  var form = document.querySelector("form[data-saved-filter]");
+  var form = document.querySelector("form[data-saved-filter]:not([data-auto-submit])");
   if (!form) return;
 
   var button = form.querySelector("[data-filter-submit]");

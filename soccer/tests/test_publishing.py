@@ -15,15 +15,15 @@ from django.urls import reverse
 from core.models import NotificationSettings, OutboundEmail, StageRound, TeamContact
 from core.notifications import optin as optins
 from core.notifications.items import soccer_team_items
-from core.team_schedule import team_schedule
+from core.teams.schedule import team_schedule
 from core.tests.factories import (
     LeagueFactory,
     StageFactory,
     TeamFactory,
     UserFactory,
 )
-from soccer import publishing
 from soccer.models import Match
+from soccer.publish import matches as publishing
 from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db
@@ -254,10 +254,11 @@ def test_teams_do_not_see_internal_matches_anywhere(world):
     seen = lambda public: {  # noqa: E731
         r.key for part in team_schedule(world.mine, public=public).values() for r in part
     }
-    # The team portal and My teams (public=False) and the public page alike.
+    # The team portal (public=False) and the public page alike.
     assert seen(False) == {f"match-{published.pk}"}
     assert seen(True) == {f"match-{published.pk}"}
-    portal = _contact_client(world.mine).get(reverse("core:my_teams")).content.decode()
+    home = reverse("portal:home", kwargs={"slug": world.t.slug, "team_pk": world.mine.pk})
+    portal = _contact_client(world.mine).get(home).content.decode()
     assert "Soccer vs Rival" in portal and "Hidden Rival" not in portal
     keys = {i.key for i in soccer_team_items(world.t)}
     assert keys == {
@@ -294,10 +295,7 @@ def test_standings_and_results_are_public_whatever_the_visibility(world, client)
 
     row = world.match(1, home_team=world.mine, away_team=world.rival)
     report_match(row, 2, 1)
-    page = reverse(
-        "soccer:stage_standings",
-        kwargs={"slug": world.t.slug, "abbrev": "SO", "pk": world.stage.pk},
-    )
+    page = reverse("soccer:league_standings", kwargs={"slug": world.t.slug, "abbrev": "SO"})
     assert client.get(page).status_code == 200  # no visibility gate
     row.refresh_from_db()
     assert not row.is_published
@@ -508,7 +506,7 @@ def test_the_host_team_page_says_when_matches_are_not_published(host_client, wor
 
 def test_the_todo_list_links_unpublished_matches_to_the_publish_table(world):
     from core.scopes import StaffSnapshot
-    from core.todo import TodoContext, league_todo
+    from core.setup.todo import TodoContext, league_todo
 
     world.match(1, home_team=world.mine, away_team=world.rival)
     world.match(2, home_team=world.mine, away_team=world.rival)

@@ -9,8 +9,8 @@ from django.db import IntegrityError, transaction
 from django.urls import reverse
 from django.utils.timezone import now
 
-from core import contact_retention
 from core.models import TeamContact, normalize_discord, normalize_phone
+from core.teams import contact_retention
 from core.tests.factories import LeagueFactory, TeamFactory
 
 pytestmark = pytest.mark.django_db
@@ -157,7 +157,7 @@ def test_form_inputs_are_labelled_and_phone_is_tel(host_client, team):
     body = host_client.get(_edit_url(team)).content.decode()
     assert 'type="tel"' in body and 'autocomplete="tel"' in body
     assert "Discord handle (optional)" in body
-    assert "scorekeepers" in body
+    assert "admins and referees" in body
 
 
 def test_audit_log_never_holds_the_values(host_client, team):

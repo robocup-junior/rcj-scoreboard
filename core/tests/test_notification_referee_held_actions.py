@@ -25,7 +25,7 @@ REF_EMAIL = "referee@example.test"
 def _referee_change(world):
     LeagueFactory(tournament=world.tournament, league_type="rescue")
     referee = RefereeFactory(
-        tournament=world.tournament, login_email=REF_EMAIL, user=None, active=True
+        tournament=world.tournament, person__email=REF_EMAIL, person__user=None, active=True
     )
     assignment = MatchRefereeFactory(match=world.match, referee=referee)
     optins.record_optin(world.tournament, REF_EMAIL, source="self")
@@ -73,8 +73,8 @@ def test_old_referee_roles_do_not_authorize_held_actions(world, role_state, acti
         referee.active = False
         referee.save(update_fields=["active"])
     else:
-        referee.user = UserFactory(email="new-login@example.test")
-        referee.save(update_fields=["user"])
+        referee.person.user = UserFactory(email="new-login@example.test")
+        referee.person.save(update_fields=["user"])
     world.client.force_login(make_caller("soccer.committee", world.tournament))
     before = list(NotifiedItemState.objects.filter(email=REF_EMAIL).values())
 

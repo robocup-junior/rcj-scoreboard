@@ -1,0 +1,76 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static %}
+{% comment %}
+  Add fields (core.views.locations.FieldsAddView): one column of cards. What to add (group, type,
+  name start, how many, leagues, and the edit card's More options, applied to every new field),
+  then the venue calendar of the chosen day with the new columns drawn dashed next to their
+  group's (static/js/locations_add.js). One action row at the bottom left.
+{% endcomment %}
+{% block page_title %}Add fields &middot; {% endblock %}
+{% block tournament_heading %}Add fields{% endblock %}
+
+{% block tournament_content %}
+<link rel="stylesheet" href="{% static 'css/locations.css' %}">
+<div class="item-page loc-add" data-loc-add>
+  <div class="item-main">
+    <section class="panel item-card" aria-labelledby="card-add">
+      <div class="panel-head"><h2 class="panel-title" id="card-add">What to add</h2></div>
+      <div class="panel-body">
+        <form method="post" id="loc-add-form" novalidate data-loc-add-form>
+          {% csrf_token %}
+          <input type="hidden" name="sport" value="{{ show }}">
+          <input type="hidden" name="show" value="{{ request.GET.show }}">
+          <input type="hidden" name="day" value="{{ day }}" data-loc-day>
+          {% if error %}<div class="alert alert-danger" role="alert" data-loc-error>{{ error }}</div>{% endif %}
+          <div class="row g-2 mb-2">
+            <div class="col-sm-6">
+              <label class="form-label" for="loc-group">Group</label>
+              <select class="form-select" id="loc-group" name="group" data-loc-group>
+                {% for g in add_groups %}<option value="{{ g.group }}"{% if g.group == values.group %} selected{% endif %}>{{ g.label }}s</option>{% endfor %}
+              </select>
+            </div>
+            <div class="col-sm-6" data-loc-type-row>
+              <label class="form-label" for="loc-type">Type</label>
+              <select class="form-select" id="loc-type" name="table_type" data-loc-type></select>
+            </div>
+          </div>
+          <div class="row g-2 mb-2">
+            <div class="col-8 col-sm-6">
+              <label class="form-label" for="loc-prefix">Name start</label>
+              <input class="form-control" id="loc-prefix" name="prefix" maxlength="100" value="{{ values.prefix|default:'' }}" data-loc-prefix>
+            </div>
+            <div class="col-4 col-sm-6">
+              <label class="form-label" for="loc-count">How many</label>
+              <input class="form-control" id="loc-count" name="count" type="number" min="1" max="{{ max_bulk }}" value="{{ values.count|default:'1' }}" data-loc-count>
+            </div>
+          </div>
+          {% include "locations/_leagues.html" with sport="soccer" choices=soccer_leagues id="loc-leagues-soccer" note="Choosing a type ticks the leagues set to it." only %}
+          {% include "locations/_leagues.html" with sport="rescue" choices=rescue_leagues id="loc-leagues-rescue" only %}
+          <details class="mb-2" data-loc-more{% if values.is_test or values.feature_table %} open{% endif %}>
+            <summary class="form-label">More</summary>
+            <p class="form-text mt-1">Short names are made from the names (Field 3 &rarr; F3); change one later on the field's card.</p>
+            <label class="form-check" data-loc-typed-only><input class="form-check-input" type="checkbox" name="is_test" value="on" data-loc-test{% if values.is_test %} checked{% endif %}> Test field <span class="form-text">(automatic scheduling never uses it)</span></label>
+            <label class="form-check" data-loc-soccer-only><input class="form-check-input" type="checkbox" name="feature_table" value="on" data-loc-feature{% if values.feature_table %} checked{% endif %}> Feature field <span class="form-text">(a Swiss round's top match is placed here)</span></label>
+          </details>
+          <p class="loc-preview mb-0" data-loc-preview aria-live="polite"></p>
+        </form>
+      </div>
+    </section>
+
+    <section class="panel item-card" aria-labelledby="card-preview">
+      <div class="panel-head"><h2 class="panel-title" id="card-preview">Preview</h2></div>
+      <div class="panel-body">
+        <p class="form-text mt-0">The new columns are dashed, next to the existing ones of their group. Nothing is saved yet.</p>
+        {% include "calendar/_component.html" %}
+      </div>
+    </section>
+  </div>
+  <div class="item-actions">
+    <button type="submit" class="btn btn-primary" form="loc-add-form" data-loc-save>Save</button>
+    <a class="btn btn-outline-secondary" href="{{ cancel_url }}" data-loc-cancel>Cancel</a>
+  </div>
+</div>
+{{ add_data|json_script:"loc-add-data" }}
+<script src="{% static 'js/locations_leagues.js' %}" defer></script>
+<script src="{% static 'js/locations_add.js' %}" defer></script>
+{% endblock %}

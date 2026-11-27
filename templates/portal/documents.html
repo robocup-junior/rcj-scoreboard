@@ -1,0 +1,23 @@
+{% extends "portal/base.html" %}
+{% load ui document_tags %}
+
+{% block portal_title %}Submissions · {% endblock %}
+{% block portal_content %}
+{% card title="Submissions" count=rows|length flush=True %}
+  {% if rows %}
+    <div class="team-task-list team-task-grid">
+      {% for row in rows %}
+        <a class="team-task" href="{{ row.url }}">
+          <div>
+            <h3>{{ row.config.name }} <span class="pill {% if row.required %}accent{% else %}ok{% endif %}">{{ row.config.get_requirement_display }}</span></h3>
+            <p><span class="pill {{ row.pill }}">{{ row.label }}</span>{% if row.status.total %} {{ row.status.answered }} of {{ row.status.total }} question{{ row.status.total|pluralize }} answered.{% endif %}{% if row.deadline %} Due {% deadline_label row.deadline row.config tournament %}{% if row.overdue %}{% if row.closed %} (closed){% elif row.status.key == 'missing' %} (overdue, late hand-ins are accepted){% elif row.status.key == 'submitted' %} (deadline passed; changes are marked late){% endif %}{% endif %}{% endif %}</p>
+          </div>
+          <span class="team-task-action">{{ row.action }}</span>
+        </a>
+      {% endfor %}
+    </div>
+  {% else %}
+    {% card_empty "Nothing to submit yet. The organizers will add it here when it is ready." %}
+  {% endif %}
+{% endcard %}
+{% endblock %}

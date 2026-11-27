@@ -90,12 +90,12 @@ def audience(tournament, *, conf=None) -> dict[str, Audience]:
     ).values_list("team_id", "email"):
         if (aud := result.get(email.lower())) is not None:
             aud.team_ids.add(team_id)
-    # A referee is reached at the linked account's address, or at the login email a host
+    # A referee is reached at the linked account's address, or at the person's email a host
     # recorded (no need to have logged in yet).
-    for referee_id, user_email, login_email in Referee.objects.filter(
+    for referee_id, user_email, email in Referee.objects.filter(
         tournament=tournament, active=True
-    ).values_list("pk", "user__email", "login_email"):
-        if (aud := result.get((user_email or login_email or "").lower())) is not None:
+    ).values_list("pk", "person__user__email", "person__email"):
+        if (aud := result.get((user_email or email or "").lower())) is not None:
             aud.referee_ids.add(referee_id)
     for source in AUDIENCE_SOURCES:
         for email, scope in source(tournament):

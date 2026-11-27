@@ -4,7 +4,7 @@ import pytest
 from django.core.validators import validate_email
 from django.utils import timezone
 
-from core.mail_models import Mailing, OutboundEmail
+from core.mail.models import Mailing, OutboundEmail
 from core.notifications import outbox
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 

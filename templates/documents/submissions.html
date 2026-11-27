@@ -1,0 +1,90 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load tz document_tags ui %}
+
+{% block page_title %}Status · Documents · {% endblock %}
+{% block tournament_heading %}Documents{% endblock %}
+
+{% block tournament_content %}
+{% page_tabs tabs label="Documents" %}
+
+{% include "_saved_filter_bar.html" with controls="documents/_status_controls.html" other_raw=other_raw live=1 %}
+
+{% card title="Hand-ins" count=rows|length flush=True %}
+  {% if can_mail and not tournament.is_archived %}{% card_actions %}<button type="submit" form="status-form" class="btn btn-sm btn-outline-secondary">Message the selected teams</button>{% endcard_actions %}{% endif %}
+  <p class="card-intro">One row per team and document, including the ones not handed in yet. Tick teams to message them; a team with only a draft counts as not handed in, so a reminder reaches it.</p>
+  <form id="status-form" method="get" action="{% url 'tournament:mail_compose' slug=tournament.slug %}">
+    <input type="hidden" name="purpose" value="handin_reminder">
+  </form>
+  {% if rows %}
+  <div class="table-responsive">
+    <table class="table table-sm" data-sortable id="status-hand-ins" aria-label="Hand-ins">
+      <thead><tr><th scope="col" data-sort="none"><input type="checkbox" data-select-rows="teams" aria-label="Select every team shown"></th><th scope="col" data-sort-type="text">Team</th><th scope="col" data-sort-type="text">League</th><th scope="col" data-sort-type="text">Document</th><th scope="col">Status</th><th scope="col" data-sort="none">Reviewers</th><th scope="col" class="text-end">Points</th><th scope="col">Deadline</th><th scope="col" data-sort="none"><span class="visually-hidden">Open</span></th></tr></thead>
+      <tbody>
+      {% for row in rows %}
+        <tr>
+          <td><input type="checkbox" name="teams" value="{{ row.team.pk }}" form="status-form" aria-label="Message {{ row.team.name }}"></td>
+          <td>{{ row.team.name }}</td>
+          <td>{{ row.team.league.abbrev }}</td>
+          <td>{{ row.config.name }}{% if row.config.requirement == "required" %} <span class="pill accent">Required</span>{% endif %}</td>
+          <td data-sort-value="{% if row.status == "missing" %}0{% elif row.status == "draft" %}1{% elif row.status == "late" %}3{% elif row.status == "reviewed" %}4{% else %}2{% endif %}">{% if row.status == "missing" %}<span class="pill mute">Missing</span>{% elif row.status == "draft" %}<span class="pill warn">Draft &middot; {{ row.draft_progress.0 }} of {{ row.draft_progress.1 }} answered</span>{% elif row.status == "reviewed" %}<span class="pill ok">Reviewed</span>{% elif row.status == "late" %}<span class="pill accent">Late</span>{% else %}<span class="pill ok">Handed in</span>{% endif %}{% if row.unsubmitted_changes %} <span class="pill warn">Changes not submitted</span>{% endif %}{% if row.handed_in_at %} <span class="muted">{% timezone tournament.timezone %}{{ row.handed_in_at|date:"j M H:i" }}{% endtimezone %}</span>{% endif %}</td>
+          <td>
+            {% if not row.handed_in %}<span class="muted">&mdash;</span>
+            {% elif not row.reviewers %}<span class="muted">No reviewer assigned</span>
+            {% else %}
+            <div class="small">
+              {% if row.reviewers_missing %}<span class="pill warn">{% else %}<span class="pill ok">{% endif %}{{ row.reviewers_done }} of {{ row.reviewers_expected }} done</span>
+            </div>
+            <ul class="list-unstyled mb-0">
+              {% for p in row.reviewers %}
+              <li{% if p.missing %} class="fw-semibold"{% endif %}>{{ p.reviewer.get_full_name|default:p.reviewer.email }} &middot; {% include "documents/_review_line.html" %}{% if p.state == "conflict_declared" and p.conflict_reason %} <span class="muted">&middot; {{ p.conflict_reason }}</span>{% endif %} {% include "documents/_review_actions.html" with team=row.team config=row.config %}{% if p.conflict %} <span class="muted">&middot; conflict: {{ p.conflict }}{% if p.conflict_confirmed %} (confirmed by a host){% endif %}</span>{% endif %}{% include "documents/_review_comments.html" %}</li>
+              {% endfor %}
+            </ul>
+            {% endif %}
+          </td>
+          <td class="text-end text-nowrap"{% if row.points is not None %} data-sort-value="{{ row.points|floatformat:"4u" }}"{% endif %}>{% if not row.max_points %}<span class="muted">&mdash;</span>{% elif row.points is None %}<span class="muted">&mdash; / {{ row.max_points|floatformat:"-1" }}</span>{% else %}<span title="From {{ row.reviews_counted }} counted review{{ row.reviews_counted|pluralize }}{% if row.trimmed %}; highest and lowest dropped{% endif %}{% if row.penalty_percent %}; {{ row.raw_points|floatformat:"-1" }} before the {{ row.penalty_percent }}% late penalty{% endif %}"><strong>{{ row.points|floatformat:"-1" }}</strong> / {{ row.max_points|floatformat:"-1" }}</span>{% endif %}</td>
+          <td class="muted"{% if row.deadline %} data-sort-value="{{ row.deadline|date:"U" }}"{% endif %}>{% if row.deadline %}{% deadline_label row.deadline row.config tournament %}{% else %}No deadline{% endif %}</td>
+          <td class="text-end text-nowrap">{% if row.open_url %}<a class="btn btn-sm" href="{{ row.open_url }}" aria-label="Open {{ row.team.name }}, {{ row.config.name }}">Open</a>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    {% card_empty "No rows match these filters." %}
+  {% endif %}
+{% endcard %}
+
+{% include "_saved_filter_bar.html" with controls="documents/_reviewer_status_controls.html" state=r_bar.state chips=r_bar.chips count_label=r_bar.count_label other_raw=r_other_raw live=1 %}
+
+{% card title="Reviewers" count=reviewer_table|length flush=True %}
+  {% if remind_reviewers_url and not tournament.is_archived %}{% card_actions %}<a class="btn btn-sm btn-outline-secondary" href="{{ remind_reviewers_url }}">Remind reviewers</a>{% endcard_actions %}{% endif %}
+  <p class="card-intro">What each reviewer is to review, from the teams that have handed in. An assignment for all teams covers every team of the league that has handed in.</p>
+  {% if reviewer_table %}
+  <div class="table-responsive">
+    <table class="table table-sm" data-sortable id="reviewer-status" aria-label="Reviewer completion status">
+      <thead>
+        <tr><th scope="col" data-sort-type="text">Reviewer</th><th scope="col">Assigned</th><th scope="col">Done</th><th scope="col" data-sort="none">Reviews</th></tr>
+      </thead>
+      <tbody>
+        {% for entry in reviewer_table %}
+          <tr>
+            <td>{{ entry.reviewer.get_full_name|default:entry.reviewer.email }}{% if entry.reviewer.get_full_name %}<div class="muted small">{{ entry.reviewer.email }}</div>{% endif %}</td>
+            <td data-sort-value="{{ entry.total }}"><span class="pill ok">{{ entry.total }}</span></td>
+            <td data-sort-value="{{ entry.done }}">{% if entry.left == 0 %}<span class="pill ok">Done</span>{% else %}<span class="pill accent">{{ entry.done }} of {{ entry.total }} done</span>{% endif %}</td>
+            <td>
+              <ul class="mb-0">
+                {% for line in entry.lines %}
+                  <li>{{ line.row.team.name }} &middot; {{ line.row.config.name }} {% with p=line.progress %}{% include "documents/_review_line.html" %} {% include "documents/_review_actions.html" with team=line.row.team config=line.row.config %}{% endwith %}</li>
+                {% endfor %}
+              </ul>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    {% card_empty "No reviewers match these filters." %}
+  {% endif %}
+{% endcard %}
+{% endblock %}

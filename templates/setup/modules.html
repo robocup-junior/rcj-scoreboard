@@ -47,8 +47,8 @@
             {% if "soccer.modules.manage" in caps %}
             <td class="text-end">
               <span class="row-actions">
-                <a class="btn btn-outline-secondary btn-sm" href="{% url_back_here 'soccer:inspection_module_edit' slug=tournament.slug pk=module.pk %}">Edit</a>
-                <form method="post" action="{% url 'soccer:inspection_module_delete' slug=tournament.slug pk=module.pk %}">
+                <a class="btn btn-outline-secondary btn-sm" href="{% url_back_here 'soccer:module_edit' slug=tournament.slug pk=module.pk %}">Edit</a>
+                <form method="post" action="{% url 'soccer:module_delete' slug=tournament.slug pk=module.pk %}">
                   {% csrf_token %}
                   <button type="submit" class="btn btn-outline-danger btn-sm">Delete</button>
                 </form>

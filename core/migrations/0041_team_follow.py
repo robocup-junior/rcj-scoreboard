@@ -4,7 +4,7 @@ import django.db.models.deletion
 import django.db.models.functions.text
 from django.db import migrations, models
 
-import core.notification_models
+import core.notifications.models
 
 
 class Migration(migrations.Migration):
@@ -26,7 +26,7 @@ class Migration(migrations.Migration):
                 (
                     "token",
                     models.CharField(
-                        default=core.notification_models._new_manage_token,
+                        default=core.notifications.models._new_manage_token,
                         editable=False,
                         max_length=43,
                         unique=True,

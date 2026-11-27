@@ -1,13 +1,14 @@
 """W3-D1: setup options with default / changed markers, the volunteer switches only on
-Volunteer Accounts, the one default playing time, the league form's Grid start and Hours."""
+Join links, the one default playing time, the league form's Grid start and Hours."""
 
 import datetime
 
 import pytest
 from django.urls import reverse
 
-from core.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
-from core.forms.tournament import LeagueForm, TournamentCreateForm, TournamentUpdateForm
+from core.calendar.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
+from core.forms.league import LeagueForm
+from core.forms.tournament import TournamentCreateForm, TournamentUpdateForm
 from core.tests.factories import LeagueFactory, UserFactory
 
 pytestmark = pytest.mark.django_db
@@ -16,11 +17,10 @@ VOLUNTEER_SWITCHES = (
     "show_join_link_to_members",
     "accept_volunteer_requests",
     "volunteers_may_decide_requests",
-    "referees_may_decide_requests",
 )
 
 
-def test_the_four_volunteer_switches_leave_the_settings_form(tournament):
+def test_the_three_volunteer_switches_leave_the_settings_form(tournament):
     for form in (
         TournamentUpdateForm(instance=tournament),
         TournamentCreateForm(user=UserFactory(is_superuser=True)),
@@ -30,9 +30,15 @@ def test_the_four_volunteer_switches_leave_the_settings_form(tournament):
         assert not set(VOLUNTEER_SWITCHES) & set(names)
 
 
-def test_the_four_volunteer_switches_stay_on_volunteer_accounts(host_client, tournament):
-    page = reverse("tournament:staff_roles", kwargs={"slug": tournament.slug})
-    html = host_client.get(page).content.decode()
+def test_the_volunteer_switches_stay_on_join_links_and_applications_settings(
+    host_client, tournament
+):
+    html = "".join(
+        host_client.get(
+            reverse(f"tournament:{name}", kwargs={"slug": tournament.slug})
+        ).content.decode()
+        for name in ("join_links", "applications_settings")
+    )
     for name in VOLUNTEER_SWITCHES:
         assert f'name="{name}"' in html
     assert "Show the join links to members" in html  # FU2-Q2 a
@@ -51,10 +57,10 @@ def test_setup_options_show_their_start_state_and_the_reset_button(host_client, 
     assert "Hide the setup checklist" not in html
 
 
-def test_the_default_roles_list_runs_rescue_then_soccer(tournament):
+def test_the_default_roles_list_runs_rescue_onstage_then_soccer(tournament):
     form = TournamentUpdateForm(instance=tournament)
     groups = [label for label, _choices in form.fields["default_roles"].choices]
-    assert groups == ["Rescue", "Soccer"]
+    assert groups == ["Rescue", "OnStage", "Soccer"]
 
 
 def test_the_create_form_shows_the_one_default_playing_time_filled_in(tournament):
@@ -94,7 +100,7 @@ def test_grid_start_sits_in_the_hours_block_of_the_league_form(host_client, tour
 
 
 def test_the_setup_template_has_one_ceremony_at_15_00_and_a_15_minute_transition():
-    from core import setup_templates
+    from core.setup import setup_templates
 
     template = setup_templates.load("rcj-standard")
     names = [block.name for block in template.blocks]

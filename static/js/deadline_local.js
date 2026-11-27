@@ -8,6 +8,8 @@
   "use strict";
   function init() {
     document.querySelectorAll(".deadline[data-deadline]").forEach(function (node) {
+      if (node.dataset.localized) return; // a page swapped in later scans the document again
+      node.dataset.localized = "1";
       var when = new Date(node.dataset.deadline);
       if (isNaN(when.getTime())) return;
       var shown = parseInt(node.dataset.zoneOffset, 10);
@@ -20,4 +22,5 @@
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
   else init();
+  document.addEventListener("content:swapped", init); // a page swapped in by tab_swap.js
 })();

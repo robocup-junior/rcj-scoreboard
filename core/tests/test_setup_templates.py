@@ -8,9 +8,9 @@ from pathlib import Path
 import pytest
 from auditlog.models import LogEntry
 
-from core import setup_templates
-from core.setup_apply import apply_template
-from core.setup_templates import TemplateError, day_numbers, parse
+from core.setup import setup_templates
+from core.setup.apply_template import apply_template
+from core.setup.setup_templates import TemplateError, day_numbers, parse
 from core.tests.factories import TournamentFactory
 
 STANDARD = Path(setup_templates.__file__).with_name("rcj-standard.json")

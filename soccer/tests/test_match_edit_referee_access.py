@@ -36,7 +36,7 @@ def private_match():
 
 def _assigned_user(match, role="main"):
     user = UserFactory()
-    referee = RefereeFactory(tournament=match.stage.league.tournament, user=user)
+    referee = RefereeFactory(tournament=match.stage.league.tournament, person__user=user)
     MatchRefereeFactory(match=match, referee=referee, role=role)
     return user
 
@@ -50,7 +50,7 @@ def _make_user(kind, match):
         return _assigned_user(match)
     if kind == "unassigned_referee":
         user = UserFactory()
-        RefereeFactory(tournament=tournament, user=user)
+        RefereeFactory(tournament=tournament, person__user=user)
         return user
     if kind == "other_match_referee":
         return _assigned_user(_scheduled_match(tournament))
@@ -61,7 +61,7 @@ def _make_user(kind, match):
 
 def _withdraw(user):
     with unlogged_writes("test data: a withdrawn referee"):
-        Referee.objects.filter(user=user).update(active=False)
+        Referee.objects.filter(person__user=user).update(active=False)
 
 
 def _deactivate(user):
@@ -137,13 +137,16 @@ def test_assigned_referee_reaches_private_match(client, private_match):
     assert MatchCapabilityToken.objects.filter(match=private_match).exists()
 
 
-def test_private_match_is_404_for_anonymous(client, private_match):
-    assert client.get(_edit_url(private_match)).status_code == 404
+def test_private_match_signs_in_anonymous(client, private_match):
+    url = _edit_url(private_match)
+    response = client.get(url)
+    assert response.status_code == 302
+    assert response["Location"] == f"/accounts/login/?next={url}"
 
 
-def test_signed_in_plain_user_is_denied_on_a_private_match(client, private_match):
+def test_signed_in_plain_user_gets_404_on_a_private_match(client, private_match):
     client.force_login(_make_user("plain", private_match))
-    assert client.get(_edit_url(private_match)).status_code == 403
+    assert client.get(_edit_url(private_match)).status_code == 404
 
 
 def test_unassigned_referee_sees_the_private_tournament_but_not_the_match(client, private_match):
@@ -152,7 +155,7 @@ def test_unassigned_referee_sees_the_private_tournament_but_not_the_match(client
 
 
 def _delete_assignment(user):
-    MatchReferee.objects.filter(referee__user=user).delete()
+    MatchReferee.objects.filter(referee__person__user=user).delete()
 
 
 @pytest.mark.parametrize(

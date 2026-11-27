@@ -24,10 +24,10 @@ PUB, PRIV, BOTH = ("public",), ("private",), ("public", "private")
 MATRIX = {
     "superuser": (BOTH, BOTH, True),
     "region_admin": (BOTH, PRIV, True),
-    "foreign_admin": (BOTH, (), False),
+    "foreign_admin": (PUB, (), False),
     "host": (BOTH, PRIV, False),
     "scorer": (BOTH, (), False),
-    "viewer": (BOTH, (), False),
+    "viewer": (PUB, (), False),
     "inactive_host": (PUB, (), False),
     "inactive_superuser": (PUB, (), False),
     "anon": (PUB, (), False),

@@ -32,7 +32,7 @@ def _who(*ticks):
 
 _TEAMS = ("teams", "mentors")
 _ALL = ("teams", "mentors", "referees", "volunteers")
-#: key, label, default_who, scheduling, public, built_in (a frozen copy of core.event_categories.SEED).
+#: key, label, default_who, scheduling, public, built_in (a frozen copy of core.team_events.categories.SEED).
 _SEED = (
     ("match", "Match", _who(*_TEAMS), "", True, True),
     ("shift", "Shift", _who("referees"), "", False, True),
@@ -76,7 +76,7 @@ def seed_categories(apps, schema_editor):
         event.categories = [event.kind]
         event.save(update_fields=["categories"])
     # The seed and the kinds are written outside the audit layer: one entry per tournament.
-    from core import migration_audit
+    from core.activity import migration_audit
 
     for tournament_id in Tournament.objects.values_list("pk", flat=True):
         migration_audit.summary(

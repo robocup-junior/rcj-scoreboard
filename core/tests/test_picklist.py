@@ -1,4 +1,4 @@
-"""The pick list (core.widgets.PickList, static/js/picklist.js): markup and POST round-trip.
+"""The pick list (core.web.widgets.PickList, static/js/picklist.js): markup and POST round-trip.
 
 The script itself is not unit-tested; these tests cover the markup it works on and the form shapes.
 """
@@ -15,7 +15,7 @@ from core.forms.referee import RefereeConflictAddForm, RefereeForm
 from core.forms.team import TeamForm
 from core.models import Team
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
-from core.widgets import PickGroup, PickList
+from core.web.widgets import PickGroup, PickList
 from soccer.tests.factories import RefereeFactory
 
 pytestmark = pytest.mark.django_db
@@ -171,17 +171,12 @@ def test_bench_and_bring_in_lists_opt_in():
 
 
 def test_rescue_team_lists_are_pick_lists(tour):
-    from rescue.forms import RescueScheduleGeneratorForm, RescueSurveyBuilderForm
-    from rescue.reservations import RescueReservationBuilderForm
+    from rescue.forms import RescueScheduleGeneratorForm
 
     league = LeagueFactory(tournament=tour, league_type="rescue", name="Rescue Line", abbrev="RL")
     TeamFactory(league=league, name="Rescuers")
     stage = StageFactory(league=league)
-    for form in (
-        RescueSurveyBuilderForm(tournament=tour),
-        RescueReservationBuilderForm(tournament=tour),
-        RescueScheduleGeneratorForm(stage=stage),
-    ):
+    for form in (RescueScheduleGeneratorForm(stage=stage),):
         assert isinstance(form.fields["teams"].widget, PickList)
         html = str(form["teams"])
         assert "data-picklist" in html and "Rescuers" in html
@@ -201,8 +196,10 @@ def test_event_forms_offer_the_audience_tree_and_a_pick_list_of_tables(tour):
 
 
 def test_join_link_leagues_are_a_pick_list(tour):
-    from core.views.join import JoinForm
+    from core.forms.join import VolunteerForm
+    from core.models import JoinLink
 
     LeagueFactory(tournament=tour, name="Lightweight")
-    html = str(JoinForm(tournament=tour)["leagues"])
+    link = JoinLink.create_for(tour)
+    html = str(VolunteerForm(tournament=tour, join_link=link)["leagues"])
     assert "data-picklist" in html and "Lightweight" in html

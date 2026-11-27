@@ -14,7 +14,8 @@ from core.mixins import (
 )
 from core.models import League
 from core.roles import Cap
-from soccer import overall_results, place_overrides
+from soccer.results import overall as overall_results
+from soccer.results import place_overrides
 
 
 class _PublishView(CapabilityRequiredMixin, LeagueScopedMixin, View):
@@ -50,29 +51,6 @@ class FinalRankingPublishView(_PublishView):
                 if publish
                 else f"The final ranking of {league.name} is internal again: the public sees the "
                 "live standings only.",
-            )
-        else:
-            messages.info(request, "Nothing changed: it was already like that.")
-        return self._back()
-
-
-class AwardsPublishView(_PublishView):
-    required_caps = Cap.DOCS_CONFIGURE
-
-    def _default_back(self):
-        return self.url("soccer:award_ranking")
-
-    @locks_tournament
-    def post(self, request, *args, **kwargs):
-        if self.league.league_type != League.Type.SOCCER:
-            raise Http404
-        publish = self._wants_published()
-        if overall_results.set_awards_published(self.tournament, publish):
-            messages.success(
-                request,
-                "The award ranking is now public (every league of this tournament)."
-                if publish
-                else "The award ranking is internal again.",
             )
         else:
             messages.info(request, "Nothing changed: it was already like that.")

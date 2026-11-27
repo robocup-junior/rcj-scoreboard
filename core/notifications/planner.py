@@ -37,7 +37,6 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
-from core import reminders
 from core.archive import TournamentArchived, lock_tournament
 from core.models import (
     NotificationRecipientState,
@@ -49,6 +48,7 @@ from core.models import (
     tournament_tz,
 )
 from core.notifications import optin as optins
+from core.notifications import reminders
 from core.notifications.audience import Audience, FollowerPrefs, audience
 from core.notifications.items import Item, all_items
 from core.notifications.passes import register_planner
@@ -98,7 +98,7 @@ def is_urgent(item, now, conf) -> bool:
 
 
 def reminder_points(item, rules) -> list[tuple[str, datetime.datetime]]:
-    """``[(key, when)]``: every reminder of one item, from the rules of ``core.reminders``.
+    """``[(key, when)]``: every reminder of one item, from the rules of ``core.notifications.reminders``.
 
     An event's own reminders are an item rule (``event:<pk>``) like any other.
     """
@@ -182,7 +182,7 @@ def _describe_change(state: NotifiedItemState, tz: ZoneInfo) -> str:
         return f"No longer on your schedule: {title} (was {fmt_when(old.get('start'), tz)})."
     when = fmt_when(new.get("start"), tz)
     place = f", {new['field']}" if new.get("field") else ""
-    word = "place" if state.item_key.startswith("event:") else "field"
+    word = "location" if state.item_key.startswith("event:") else "field"
     if old is None:
         return f"New: {title}, {when}{place}."
     if new.get("status") == "cancelled" and old.get("status") != "cancelled":

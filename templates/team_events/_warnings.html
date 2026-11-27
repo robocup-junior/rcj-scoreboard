@@ -1,4 +1,4 @@
-{# The overlap panel. Needs warnings (display lines). Words and levels come from soccer/warnings.py through the shared include. The confirm button sits in the form's action row, next to the save button. #}
+{# The overlap panel. Needs warnings (display lines). Words and levels come from soccer/schedule/warnings.py through the shared include. The confirm button sits in the form's action row, next to the save button. #}
 {% if warnings %}
   {% include "soccer/_warning_confirm.html" with part="banner" errors=warnings needs_confirm=True level="amber" verb_phrase="save it" change_phrase="Change the time or the people" %}
 {% endif %}

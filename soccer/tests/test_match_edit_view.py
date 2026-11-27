@@ -17,10 +17,15 @@ from core.tests.factories import (
     TournamentFactory,
     UserFactory,
 )
-from soccer import publishing
 from soccer.fixtures import FixtureGenerationError, generate_single_elim
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
-from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
+from soccer.publish import matches as publishing
+from soccer.tests.factories import (
+    MatchFactory,
+    MatchRefereeFactory,
+    RefereeFactory,
+    SoccerStageConfigFactory,
+)
 from tests.audit_guard import unlogged_writes
 from tests.helpers import assert_access, make_scorer
 
@@ -139,8 +144,8 @@ def test_get_scheduled_match_hides_confirmation(scorer_client, match):
 
 
 def test_private_tournament_access_matrix(client_for, match):
-    # Private slugs 404 (never a login redirect) so their existence does not leak.
-    assert_access(client_for, _url(match), anon=404, viewer=403, scorer=200, host=200)
+    # Signed-out callers are sent to sign in; signed-in unlinked callers get a 404.
+    assert_access(client_for, _url(match), anon="login", viewer=404, scorer=200, host=200)
 
 
 def test_match_is_scoped_to_url_tournament(client, match):
@@ -200,18 +205,25 @@ def test_cancel_clears_result_fields(scorer_client, match):
     assert match.home_points is match.away_points is None
 
 
-def test_cancelling_a_published_match_reminds_the_host_to_publish_in_the_page(scorer_client, stage):
-    published = MatchFactory(stage=stage, visibility="internal")
+def test_cancelling_a_published_match_reminds_the_host_to_publish_in_the_page(
+    client, stage, tournament
+):
+    published = MatchFactory(stage=stage, visibility="internal", scheduled_start=timezone.now())
     publishing.publish_quietly(Match.objects.filter(pk=published.pk))  # with its snapshot
     published.refresh_from_db()
-    response = _post(scorer_client, published, status="cancelled", home_goals="", away_goals="")
-    page = scorer_client.get(response["Location"]).content.decode()
+    user = UserFactory()
+    MatchRefereeFactory(
+        match=published, referee=RefereeFactory(tournament=tournament, person__user=user)
+    )
+    client.force_login(user)
+    response = _post(client, published, status="cancelled", home_goals="", away_goals="")
+    page = client.get(response["Location"]).content.decode()
     assert "Remember to publish this change so teams get notified." in page
     # An in-page dialog, not a flash message; shown once; no link for someone who cannot publish.
     assert '<dialog id="publish-reminder"' in page
     assert page.count("Remember to publish this change") == 1  # not also a flash message
     assert "data-publish-reminder-go" not in page
-    assert "publish-reminder" not in scorer_client.get(response["Location"]).content.decode()
+    assert "publish-reminder" not in client.get(response["Location"]).content.decode()
     published.refresh_from_db()
     assert published.status == Match.Status.CANCELLED
 

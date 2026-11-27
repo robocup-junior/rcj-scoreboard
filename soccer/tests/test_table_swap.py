@@ -7,7 +7,7 @@ from auditlog.models import LogEntry
 
 from core.tests.factories import FieldFactory, make_event_block
 from soccer.models import FieldAvailability, Match
-from soccer.table_swap import (
+from soccer.schedule.table_swap import (
     MOVED,
     NEEDS_CONFIRM,
     REFUSED,

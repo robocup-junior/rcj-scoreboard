@@ -6,8 +6,8 @@ import pytest
 from django.utils import timezone
 
 from core.scopes import StaffSnapshot
+from core.setup.todo import TodoContext, league_todo
 from core.tests.factories import LeagueFactory, StageFactory
-from core.todo import TodoContext, league_todo
 from soccer.tests.factories import MatchFactory, report_match
 
 pytestmark = pytest.mark.django_db

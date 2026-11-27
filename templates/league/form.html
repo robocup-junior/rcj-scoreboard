@@ -66,7 +66,7 @@
   <fieldset class="setup-section" data-league-type-rescue-config>
     <legend>Rescue league</legend>
     {% if form.rescue_subleague %}
-      <p class="setup-intro">Choose which Rescue league. This creates its Main competition and Technical Challenge stages. The choice cannot be changed later.</p>
+      <p class="setup-intro">Choose which Rescue league. This creates its Main competition stage; Technical Challenges are added from the league page. The choice cannot be changed later.</p>
       {% include "soccer/_setup_field.html" with field=form.rescue_subleague %}
     {% elif object.rescue_config %}
       <p class="setup-intro">Competes in <strong>{{ object.rescue_config.get_subleague_display }}</strong>. This choice was fixed when the league was created.</p>

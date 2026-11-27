@@ -1,6 +1,6 @@
 """Interactive tile-by-tile judge scoring view for Rescue Line runs.
 
-Alternative, richer entry point next to :class:`rescue.views.RescueRunEditView`'s
+Alternative, richer entry point next to :class:`rescue.views.runs.RescueRunEditView`'s
 plain manual score form -- not a replacement. The manual form remains for
 corrections/edge cases, exactly like the source CMS keeps quick admin score
 edits (``routes/api/runs.js``) alongside its judge UI

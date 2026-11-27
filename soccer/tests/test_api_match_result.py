@@ -12,16 +12,12 @@ from django.utils import timezone
 
 from core.models import League, Tournament
 from core.tests.factories import TeamFactory, UserFactory
+from inspection.tests.factories import LeagueInspectionFactory, RobotFactory
 from soccer.api import reconcile
 from soccer.api import views as api_views
 from soccer.api.views import MatchResultAPIView, _legacy_request_hash, _request_hash
 from soccer.models import Match, MatchCapabilityToken, ResultSubmission
-from soccer.tests.factories import (
-    LeagueInspectionProfileFactory,
-    MatchFactory,
-    ModuleFactory,
-    RobotFactory,
-)
+from soccer.tests.factories import MatchFactory, ModuleFactory
 from soccer.tests.referee_api_helpers import mint_scorer_token
 from soccer.views import match_edit
 from tests.audit_guard import unlogged_writes
@@ -480,7 +476,7 @@ def test_cas_miss_rechecks_a_concurrent_same_key_winner(submit, token, monkeypat
 def modules(match):
     """Profile fielding two robots; robot 1 on each side has one comm module."""
     tournament = match.stage.league.tournament
-    LeagueInspectionProfileFactory(league=match.stage.league, robots_per_team=2)
+    LeagueInspectionFactory(league=match.stage.league, robots_per_team=2)
     home = ModuleFactory(
         tournament=tournament,
         robot=RobotFactory(team=match.home_team, number=1),

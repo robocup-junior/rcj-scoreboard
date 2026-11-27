@@ -7,9 +7,9 @@ from dataclasses import dataclass
 from django.db.models import Count, Min, Q
 from django.urls import reverse
 
-from core.models import League
+from core.models import Field, League
 from core.roles import Cap
-from core.todo import (
+from core.setup.todo import (
     PHASE_SETUP,
     PHASE_STAGE_STEP,
     PHASE_STAGES,
@@ -17,11 +17,9 @@ from core.todo import (
     TodoItem,
     TodoSport,
 )
-from rescue.documents import DocumentConfig
 from rescue.models import (
     MAP_STAGE_TYPES,
     RUN_STAGE_TYPES,
-    RescueField,
     RescueMap,
     RescueRankingConfig,
     RescueRound,
@@ -46,8 +44,6 @@ class RescueData:
     rounds: int
     finished_maps: set[int]  # stage ids with a finished map
     ranking_configs: set[int]  # stage ids with ranking settings
-    #: ``{league_id: default_deadline or None}`` for leagues with a document setup row.
-    documents: dict[int, object]
     runs: dict[int, RunStats]
 
 
@@ -77,7 +73,7 @@ def load(ctx: TodoContext) -> RescueData:
             row["total"], row["unscored_past"], row["oldest_unscored"], row["first_start"]
         )
     return RescueData(
-        fields=RescueField.objects.filter(tournament=ctx.tournament).count(),
+        fields=Field.objects.filter(tournament=ctx.tournament, group=Field.Group.RESCUE).count(),
         rounds=RescueRound.objects.filter(tournament=ctx.tournament).count(),
         finished_maps=set(
             RescueMap.objects.filter(stage_id__in=stage_ids, is_finished=True).values_list(
@@ -87,11 +83,6 @@ def load(ctx: TodoContext) -> RescueData:
         ranking_configs=set(
             RescueRankingConfig.objects.filter(stage_id__in=stage_ids).values_list(
                 "stage_id", flat=True
-            )
-        ),
-        documents=dict(
-            DocumentConfig.objects.filter(league__in=leagues).values_list(
-                "league_id", "default_deadline"
             )
         ),
         runs=runs,
@@ -116,8 +107,8 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
         phase=PHASE_SETUP,
         title="Rescue fields",
         hint=f"{data.fields} field{'s' if data.fields != 1 else ''} so far.",
-        url=reverse("rescue:fields", kwargs={"slug": slug}),
-        cap=Cap.TOURNAMENT_SETTINGS,  # host-only here: other sports' committees get a 403 there
+        url=reverse("tournament:locations", kwargs={"slug": slug}) + "?sport=rescue",
+        cap=Cap.TOURNAMENT_SETTINGS,  # a host's to-do; the committee has Fields & rooms in its sidebar
         required=True,
         due=ctx.event_start,
         done=data.fields > 0,
@@ -150,24 +141,6 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
         due=ctx.event_start,
         done=team_count > 0,
         step="teams",
-    )
-    deadline = data.documents.get(league.pk)
-    add(
-        key=f"league:{league.pk}:documents",
-        stage=None,
-        phase=PHASE_SETUP + 3,
-        title="Team documents",
-        hint=(
-            "Teams hand in their documents by the deadline."
-            if deadline
-            else "Set a deadline for the teams' documents."
-        ),
-        url=reverse("rescue:document_config", kwargs=league_kw),
-        cap=Cap.DOCS_CONFIGURE,
-        required=True,
-        due=deadline,
-        done=deadline is not None and deadline < ctx.now,
-        step="documents",
     )
     for index, stage in enumerate(run_stages):
         kw = {**league_kw, "pk": stage.pk}
@@ -250,7 +223,7 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
                 title="Ranking",
                 hint="Open the ranking." if ready else "When every run has a score.",
                 url=reverse("rescue:stage_ranking", kwargs={**league_kw, "pk": last.pk}),
-                cap=Cap.RANKING_VIEW_UNDISCLOSED,  # the page answers 404 without it until disclosed
+                cap=Cap.RANKING_VIEW,
                 required=True,
                 due=ctx.now if ready else None,
                 done=False,

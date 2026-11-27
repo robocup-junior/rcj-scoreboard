@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from core.ical.export import ExportItem, ExportRequest
 from core.models import TeamEvent
-from core.team_events import events_for_staff, events_for_team
+from core.team_events.display import events_for_staff, events_for_team
 
 
 def _item(event: TeamEvent, *categories: str) -> ExportItem:
@@ -34,7 +34,7 @@ def export_items(request: ExportRequest) -> list[ExportItem]:
         events = events_for_staff(
             request.tournament,
             referee_ids=[referee.pk],
-            user=referee.user,
+            user=referee.person.user,
             include_draft=False,
         )
         return [_item(e, "Referee") for e in events if not e.is_cancelled]

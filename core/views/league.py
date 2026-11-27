@@ -6,6 +6,7 @@ from collections import Counter
 from dataclasses import dataclass
 from fractions import Fraction
 from itertools import pairwise
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.db import IntegrityError, transaction
@@ -16,14 +17,12 @@ from django.views import View
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, UpdateView
 
-from core import setup_templates, wizard
 from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
-from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
-from core.forms.tournament import LeagueForm
-from core.hours import TournamentHours, tournament_days
+from core.calendar.hours import TournamentHours, tournament_days
+from core.calendar.public import page_context
+from core.forms.league import LeagueForm
 from core.league_catalog import BY_KEY, CATALOG, CatalogLeague, catalog_entry_by_name
-from core.league_setup import create_catalog_leagues
 from core.mixins import (
     CapabilityRequiredMixin,
     LeagueScopedMixin,
@@ -32,21 +31,29 @@ from core.mixins import (
 )
 from core.models import Field, League, StageEntry
 from core.roles import Cap
+from core.setup import setup_templates, wizard
+from core.setup.leagues import create_catalog_leagues
+from core.setup.todo import TodoContext, build_panel, league_todo, next_step, stage_step
+from core.sports import SPORTS_BY_KEY, league_tool_links
 from core.stage_summary import fixture_summaries
-from core.todo import TodoContext, build_panel, league_todo, next_step, stage_step
 from core.views.ordering import AppendOrderMixin, ReorderMixin
-from rescue.league_provisioning import provision_rescue_league
-from soccer import place_overrides, ranking, standings
-from soccer.format_suggestions import format_minutes, suggest_formats
+from core.web.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
+from core.web.nav import NextUrlMixin
+from rescue.league_provisioning import ADDABLE_STAGES, free_stage_name, provision_rescue_league
+from rescue.publishing import overall_published, published_stages
 from soccer.models import (
     STAGE_TYPE_SINGLE_ELIM,
     Match,
     ScheduleTemplate,
 )
-from soccer.overall_results import final_ranking_context
-from soccer.published import published_view
-from soccer.scoring import counted_note_context
+from soccer.publish.snapshot import published_view
+from soccer.results import place_overrides, standings
+from soccer.results import stage_ranking as ranking
+from soccer.results.overall import final_ranking_context, final_ranking_published
+from soccer.results.scoring import counted_note_context
 from soccer.services.advance import advance_state
+from soccer.stages import run_state
+from soccer.stages.format_suggestions import format_minutes, suggest_formats
 
 #: How many upcoming matches the league-detail "Up next" panel shows.
 UPCOMING_MATCHES_LIMIT = 6
@@ -140,6 +147,14 @@ class LeagueCreateView(
     def get_form_title(self):
         return "New league"
 
+    def get_form_kwargs(self):
+        # ``?sport=``: opened from that sport's overview, the new league plays it.
+        sport = self.request.GET.get("sport")
+        return {
+            **super().get_form_kwargs(),
+            "sport": sport if sport in League.Type.values else None,
+        }
+
     def form_valid(self, form):
         form.instance.tournament = self.tournament
         with transaction.atomic():
@@ -147,11 +162,6 @@ class LeagueCreateView(
             if self.object is not None and self.object.league_type == League.Type.RESCUE:
                 # A Rescue league's subleague fully determines the stages it needs.
                 provision_rescue_league(self.object, form.cleaned_data["rescue_subleague"])
-            elif self.object is not None:
-                # Reviewer grants cover the sport's leagues created later.
-                from rescue.documents import sync_reviewer_rows
-
-                sync_reviewer_rows(self.tournament)
         if self.object is not None and wizard.on_step(self.request, self.tournament, "leagues"):
             # In the wizard, a new league counts as the Leagues step's save: carry on, as
             # Continue does (W-14).
@@ -164,6 +174,16 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
+        # Visitors and people below the committee first see the league's schedule and its
+        # published results; this league's committee, hosts and admins keep the workspace.
+        # Judged by capabilities in THIS league: another sport's committee gets the public view.
+        ctx["public_view"] = Cap.LEAGUE_CONFIGURE not in self.staff.caps(self.league)
+        if ctx["public_view"]:
+            # The Schedule panel: the league's items on the read-only calendar (#178).
+            url = reverse("tournament:public_calendar", kwargs={"slug": self.tournament.slug})
+            ctx["public_calendar"] = page_context(
+                self.tournament, f"{url}?{urlencode({'league': self.league.abbrev})}"
+            )
         # EXISTS annotation gates the per-stage Unfreeze button without N+1 queries.
         stages = list(
             self.league.stages.select_related("soccer_config")
@@ -182,7 +202,14 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             else fixture_summaries(stages, with_changes=False)
         )
         can_schedule_edit = Cap.SCHEDULE_EDIT in self.staff.caps(self.league)
-        ctx["can_cabinet"] = Cap.TEAM_RESOURCES in self.staff.caps(self.league)
+        ctx["tools"] = league_tool_links(
+            SPORTS_BY_KEY[self.league.league_type],
+            self.staff.caps(self.league),
+            slug=self.tournament.slug,
+            league=self.league,
+            # The public view keeps its schedule and standings panels, not the open tools.
+            open_tools=not ctx["public_view"],
+        )
         for stage in stages:
             stage.fixture_summary = summaries.get(stage.id)
             stage.advance_state = None
@@ -206,6 +233,10 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
         if last is not None and last.league_app == "soccer" and last.fixture_summary is not None:
             last.can_add_after = last.fixture_summary.is_complete
         ctx["stages"] = stages
+        names = {stage.name for stage in stages}
+        ctx["rescue_stage_picks"] = [
+            (stage_type, free_stage_name(name, names)) for stage_type, name in ADDABLE_STAGES
+        ]
         # Suggested formats are soccer stage plans; Rescue provisions its own stages.
         if (
             Cap.LEAGUE_CONFIGURE in self.staff.caps(self.league)
@@ -215,8 +246,13 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             ctx.update(self._format_suggestions_context())
         self._add_todo(ctx, todo_ctx, todo_items)
 
-        # Standings panel for the latest stage that has matches.
-        featured = next((s for s in reversed(stages) if s.fixture_summary), None)
+        # The standings panel: for visitors and people below the committee the stage being
+        # played (else the last completed one), published only; for staff the latest stage
+        # that has matches.
+        if ctx["public_view"]:
+            featured = self._public_featured(stages, ctx)
+        else:
+            featured = next((s for s in reversed(stages) if s.fixture_summary), None)
         if featured is not None:
             ctx["featured_stage"] = featured
             if featured.stage_type == STAGE_TYPE_SINGLE_ELIM:
@@ -290,6 +326,39 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             ctx["upcoming_total"] = len(public_queue)
         return ctx
 
+    def _public_featured(self, stages, ctx):
+        """The soccer stage whose table the public league page shows: the last stage once the
+        final ranking is published and that stage is fully reported, else the stage being
+        played when it has a reported match, else the last one that has (standings are never
+        gated by visibility, ``core.visibility``); a rescue league only says whether it has
+        published rounds or an Overall ranking, for the link to its full standings."""
+        if self.league.league_type == League.Type.RESCUE:
+            ctx["rescue_published"] = overall_published(self.league) or bool(
+                published_stages([self.league])[self.league.pk]
+            )
+            return None
+        # A stage added after the final ranking was published is not the final ranking: as on
+        # the full standings page, the last stage must be played out (every Swiss round too).
+        last = stages[-1] if stages else None
+        if (
+            last is not None
+            and last.fixture_summary is not None
+            and last.fixture_summary.is_complete
+            and final_ranking_published(self.league)
+        ):
+            ctx["final_ranking_shown"] = True
+            return last
+        reported_ids = set(
+            Match.objects.filter(
+                stage__league=self.league, is_bye=False, status__in=Match.REPORTED_STATUSES
+            ).values_list("stage_id", flat=True)
+        )
+        shown = [s for s in stages if s.pk in reported_ids]
+        current = run_state.current_stage_for_league(self.league)
+        if current is not None and current.pk in reported_ids:
+            return next(s for s in shown if s.pk == current.pk)
+        return shown[-1] if shown else None
+
     def _format_suggestions_context(self) -> dict:
         inputs = format_suggestion_inputs(self.league)
         if inputs["n_teams"] < 2:
@@ -321,7 +390,9 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             ctx["todo_next"] = next_step(todo_items, self.staff)
 
 
-class LeagueUpdateView(CapabilityRequiredMixin, LeagueScopedMixin, _LeagueFormMixin, UpdateView):
+class LeagueUpdateView(
+    NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin, _LeagueFormMixin, UpdateView
+):
     required_caps = Cap.LEAGUE_CONFIGURE
 
     def get_object(self, queryset=None):
@@ -340,11 +411,22 @@ class LeagueUpdateView(CapabilityRequiredMixin, LeagueScopedMixin, _LeagueFormMi
             return redirect(wizard.page_url(self.tournament, wizard.advance(self.tournament)))
         return response
 
+    def get_success_url(self):
+        # A changed code moves the league page: ``next`` may point at the old one.
+        if self.object.abbrev == self._opened_abbrev and (next_url := self.get_next_url()):
+            return next_url
+        return super().get_success_url()
+
+    def get_cancel_url(self):
+        return self.get_next_url() or self.url(
+            "tournament:league_detail", abbrev=self._opened_abbrev
+        )
+
     def get_form_title(self):
         return f"Edit {self.object.abbrev}"
 
 
-class LeagueDeleteView(CapabilityRequiredMixin, LeagueScopedMixin, ConfirmDeleteView):
+class LeagueDeleteView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin, ConfirmDeleteView):
     required_caps = Cap.TOURNAMENT_LEAGUES_MANAGE
     confirm_field = "confirm_abbrev"
     submit_label = "Delete league"
@@ -379,10 +461,13 @@ class LeagueDeleteView(CapabilityRequiredMixin, LeagueScopedMixin, ConfirmDelete
         return None
 
     def get_success_url(self):
-        return reverse("tournament:league_list", kwargs={"slug": self.tournament.slug})
+        # ``next``: opened from a sport overview, the user goes back there.
+        return self.get_next_url() or reverse(
+            "tournament:league_list", kwargs={"slug": self.tournament.slug}
+        )
 
     def get_cancel_url(self):
-        return self.url("tournament:league_detail")
+        return self.get_next_url() or self.url("tournament:league_detail")
 
 
 class LeagueReorderView(
@@ -449,11 +534,10 @@ _SETUP_PARTS = [
     ("stages", "stage", "stages"),
     ("fields", "field", "fields"),
     ("referee_eligibilities", "referee eligibility", "referee eligibilities"),
-    ("inspection_custom_items", "custom inspection item", "custom inspection items"),
     ("schedule_overrides", "schedule override", "schedule overrides"),
-    ("volunteer_roles", "volunteer role", "volunteer roles"),
+    ("roles", "role", "roles"),
     ("team_events", "calendar item", "calendar items"),
-    ("document_configs", "document setting", "document settings"),
+    ("documents", "document", "documents"),
     ("cabinet_files", "cabinet file", "cabinet files"),
 ]
 

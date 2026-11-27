@@ -2,7 +2,7 @@
 
 import pytest
 
-from core.forms.tournament import StageForm
+from core.forms.stage import StageForm
 from core.models import Stage
 from core.tests.factories import StageEntryFactory, StageFactory
 from soccer.models import (

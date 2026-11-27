@@ -1,0 +1,75 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static tz %}
+{% block title %}{% if run.team %}{{ run.team.name }}{% else %}Run {{ run.pk }}{% endif %} · {{ league.abbrev }} run · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <a href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Runs</a>
+  <span class="sep">/</span>
+  <span class="cur">Run {{ run.pk }}</span>
+{% endblock %}
+{% block tournament_heading %}<span class="run-kicker">{{ league.abbrev }} · {{ stage.name }}{% if run.round %} · Round {{ run.round.name }}{% endif %}</span>{% if run.team %}{{ run.team.name }}{% else %}No team{% endif %} <span class="pill big {{ status_pill }} item-state" data-run-status>{{ run.get_status_display }}</span>{% endblock %}
+
+{% block tournament_content %}
+<link rel="stylesheet" href="{% static 'css/soccer-scheduling.css' %}">
+{# The run page (rescue.run_page): one column of cards. The run card holds the time, field, map and judge and the small calendar (calendar/_mini.html, following the Time and Field inputs; a drag there fills them); the team's day below; the action row at the bottom left. Saving runs the calendar's run move check. #}
+{% if errors or ask %}
+<div class="soccer-error-summary" role="alert" tabindex="-1" data-run-errors data-level="{% if ask %}{% if ask.strong %}red{% else %}amber{% endif %}{% else %}refused{% endif %}">
+  <h2>{% if stale %}This run has changed{% elif ask.strong %}This needs a stronger confirmation{% elif ask %}This needs your confirmation{% else %}The run could not be saved{% endif %}</h2>
+  <p>Nothing has been saved. {% if stale %}Reload to see the run as it is now; your edits are kept below until you do.{% elif ask %}Change the time, field or judge, or save anyway.{% else %}Change the time, field or judge, then save again.{% endif %}</p>
+  <ul>{% for line in errors %}<li>{{ line }}</li>{% endfor %}{% for line in ask.lines %}<li>{{ line }}</li>{% endfor %}</ul>
+  {% if stale %}<a class="btn" href="{{ request.get_full_path }}">Reload</a>{% endif %}
+</div>
+{% endif %}
+<form method="post" id="run-form" class="item-page run-page" novalidate>
+  {% csrf_token %}
+  {{ form.version }}
+  {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+  <div class="item-main">
+    <section class="panel item-card" aria-labelledby="card-run">
+      <div class="panel-head"><h2 class="panel-title" id="card-run">Run {{ run.pk }}</h2></div>
+      <div class="panel-body">
+        <fieldset{% if not can_edit %} disabled{% endif %} class="run-fields">
+          {% include "tournament/_form_field.html" with field=form.start_time %}
+          {% include "tournament/_form_field.html" with field=form.field %}
+          {% if form.map %}{% include "tournament/_form_field.html" with field=form.map %}{% endif %}
+          <div class="mb-3">
+            <label for="{{ form.judge.id_for_label }}" class="form-label">Judge {% if not form.judge.value %}<span class="pill warn" title="No judge yet" data-judge-missing>?</span>{% endif %}</label>
+            {{ form.judge }}
+            <div class="form-text">{{ form.judge.help_text }}</div>
+          </div>
+        </fieldset>
+        <div hidden data-mini-bind data-start="#{{ form.start_time.id_for_label }}" data-location="#{{ form.field.id_for_label }}" data-default-length="{{ run_minutes }}" data-name="{% if run.team %}{{ run.team.name }}{% else %}Run {{ run.pk }}{% endif %}"></div>
+        {% include "calendar/_mini.html" %}
+      </div>
+    </section>
+    <section class="panel item-card" aria-labelledby="card-day">
+      <div class="panel-head"><h2 class="panel-title" id="card-day">{% if run.team %}{{ run.team.name }}{% else %}The team{% endif %} that day</h2></div>
+      <div class="panel-body">
+        {% if day %}
+        <ol class="run-day" data-team-day>
+          {% for row in day %}
+          <li class="run-day-row{% if row.current %} is-current{% endif %}{% if row.cancelled %} is-cancelled{% endif %}"{% if row.current %} aria-current="true"{% endif %}>
+            <span class="run-day-time">{% timezone tournament.timezone %}{{ row.start|date:"H:i" }}–{{ row.end|date:"H:i" }}{% endtimezone %}</span>
+            <span class="run-day-what">{% if row.url and not row.current %}<a href="{{ row.url }}">{{ row.title }}</a>{% else %}{{ row.title }}{% endif %}{% if row.where %} <span class="text-muted">· {{ row.where }}</span>{% endif %}</span>
+            <span class="run-day-tags"><span class="pill mute">{{ row.kind }}</span>{% if row.current %} <span class="pill accent">This run</span>{% endif %}{% if row.staff_only %} <span class="pill warn">Staff only</span>{% endif %}{% if row.cancelled %} <span class="pill danger">Cancelled</span>{% endif %}</span>
+          </li>
+          {% endfor %}
+        </ol>
+        {% elif not run.team %}<p class="text-muted mb-0">This run has no team yet.</p>
+        {% else %}<p class="text-muted mb-0">Give the run a time to see the team's day.</p>{% endif %}
+      </div>
+    </section>
+  </div>
+  <div class="item-actions run-actions">
+    {% if can_edit %}
+    <button class="btn btn-primary" type="submit"{% if stale %} disabled{% endif %}>Save</button>
+    {% if ask %}
+      {% for kind in ask_kinds %}<input type="hidden" name="confirm_kinds" value="{{ kind }}">{% endfor %}
+      {% if ask.strong %}<button class="btn btn-outline-danger" type="submit" name="confirm_red" value="1">Save anyway: the run is being or was played</button>
+      {% else %}<button class="btn btn-warning" type="submit" name="confirm_blocked" value="1">Save anyway</button>{% endif %}
+    {% endif %}
+    {% endif %}
+    <a class="btn btn-outline-secondary" href="{{ return_url }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

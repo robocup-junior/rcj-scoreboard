@@ -1,16 +1,17 @@
 from django import forms
 from django.utils.timezone import now
 
-from core import contact_kinds
 from core.affiliation import (
     ORGANIZATIONS_HELP,
     OrganizationsField,
     add_regions_fields,
     clean_regions_fields,
 )
-from core.csv_import import MAX_ROWS
+from core.ids import parse_pk
 from core.models import ContactKind, Team, TeamContact, normalize_discord, normalize_phone
 from core.notifications import optin
+from core.teams import contact_kinds
+from core.teams.csv_import import MAX_ROWS
 
 
 class PinnedParentUniqueMixin:
@@ -37,8 +38,7 @@ class PinnedParentUniqueMixin:
 class TeamForm(PinnedParentUniqueMixin, forms.ModelForm):
     pinned_field = "league"
     organizations = OrganizationsField(
-        help_text=ORGANIZATIONS_HELP
-        + " Staff only: organizers, committees and scorekeepers see it."
+        help_text=ORGANIZATIONS_HELP + " Staff only: organizers, committees and referees see it."
     )
 
     class Meta:
@@ -70,7 +70,7 @@ class TeamForm(PinnedParentUniqueMixin, forms.ModelForm):
         if not self.is_bound:
             return set()
         raws = self.data.getlist("unassign_matches") if hasattr(self.data, "getlist") else []
-        return {int(part) for raw in raws for part in raw.split(",") if part.strip().isdigit()}
+        return {pk for raw in raws for part in raw.split(",") if (pk := parse_pk(part)) is not None}
 
     def ask_affiliation(self, exc):
         self.affiliation_rows = exc.rows
@@ -326,7 +326,7 @@ TeamContactFormSet = forms.inlineformset_factory(
 
 
 class CsvUploadForm(forms.Form):
-    """Validates the upload only; the row cap is enforced by ``core.csv_import.read_csv``."""
+    """Validates the upload only; the row cap is enforced by ``core.teams.csv_import.read_csv``."""
 
     csv_file = forms.FileField(
         label="CSV file",

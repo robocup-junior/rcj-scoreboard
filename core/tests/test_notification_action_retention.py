@@ -40,7 +40,7 @@ def test_archive_preserves_action_trail_without_retaining_visitor_address(
     )
     if ordinary == "referee":
         referee = RefereeFactory(
-            tournament=world.tournament, login_email=email, user=None, active=True
+            tournament=world.tournament, person__email=email, person__user=None, active=True
         )
         MatchRefereeFactory(match=match, referee=referee)
     plan_tournament(world.tournament, world.clock.now)

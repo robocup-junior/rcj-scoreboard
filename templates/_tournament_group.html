@@ -1,0 +1,16 @@
+{# A titled grid of cards (core.web.landing._group); older past ones behind a disclosure. #}
+{# ``card_template`` and ``past_label`` default to tournament cards. #}
+<section class="home-group" aria-labelledby="home-group-{{ gid }}">
+  <h2 class="home-section-title" id="home-group-{{ gid }}">{{ title }} <span class="muted">· {{ group.count }}</span></h2>
+  <div class="t-grid">
+    {% for card in group.shown %}{% include card_template|default:"_tournament_card.html" %}{% endfor %}
+  </div>
+  {% if group.more_past %}
+    <details class="home-more">
+      <summary>{{ past_label|default:"Show past tournaments" }} <span class="muted">· {{ group.more_past|length }} more</span></summary>
+      <div class="t-grid">
+        {% for card in group.more_past %}{% include card_template|default:"_tournament_card.html" %}{% endfor %}
+      </div>
+    </details>
+  {% endif %}
+</section>

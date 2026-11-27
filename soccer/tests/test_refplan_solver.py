@@ -1,42 +1,58 @@
-"""S0 of the referee planner (#382): OR-Tools is installed and the switch works."""
+"""S0 of the referee planner (#382): the plan page offers the planner, or says why it cannot."""
 
 import builtins
+import importlib.util
 
-from soccer.refplan import solver_status
+import pytest
+from django.urls import reverse
 
+pytestmark = pytest.mark.django_db
 
-def test_cp_sat_solves_a_tiny_model():
-    from ortools.sat.python import cp_model
-
-    model = cp_model.CpModel()
-    x, y = model.new_bool_var("x"), model.new_bool_var("y")
-    model.add(x + y <= 1)
-    model.maximize(x + 2 * y)
-    solver = cp_model.CpSolver()
-    solver.parameters.num_workers = 1
-    assert solver.solve(model) == cp_model.OPTIMAL
-    assert (solver.value(x), solver.value(y)) == (0, 1)
+OFFERED = "The planner proposes referees for matches that already have a time."
+UNAVAILABLE = "The referee planner is not available."
 
 
-def test_the_planner_is_available_by_default():
-    status = solver_status()
-    assert status.available and status.reason == "" and status.version
+def _missing_ortools(monkeypatch):
+    """An install without the optional OR-Tools package."""
+    real_import, real_find_spec = builtins.__import__, importlib.util.find_spec
 
-
-def test_the_switch_hides_the_planner_with_a_reason(settings):
-    settings.REFEREE_SOLVER_ENABLED = False
-    status = solver_status()
-    assert not status.available and "switched off" in status.reason
-
-
-def test_a_failed_import_hides_the_planner_with_the_reason(monkeypatch):
-    real_import = builtins.__import__
-
-    def failing(name, *args, **kwargs):
+    def failing_import(name, *args, **kwargs):
         if name.startswith("ortools"):
-            raise ImportError("libortools.so: wrong ELF class")
+            raise ImportError("No module named 'ortools'")
         return real_import(name, *args, **kwargs)
 
-    monkeypatch.setattr(builtins, "__import__", failing)
-    status = solver_status()
-    assert not status.available and "wrong ELF class" in status.reason
+    monkeypatch.setattr(builtins, "__import__", failing_import)
+    monkeypatch.setattr(
+        importlib.util,
+        "find_spec",
+        lambda name, *a, **k: None if name.startswith("ortools") else real_find_spec(name, *a, **k),
+    )
+
+
+def _switched_off(monkeypatch, settings):
+    settings.REFEREE_SOLVER_ENABLED = False
+
+
+@pytest.mark.parametrize(
+    "setup, reason",
+    [
+        (None, None),
+        (_switched_off, "switched off"),
+        (_missing_ortools, "No module named &#x27;ortools&#x27;"),
+    ],
+)
+def test_the_plan_page_offers_the_planner_or_says_why_not(
+    host_client, tournament, monkeypatch, settings, setup, reason
+):
+    if setup is _switched_off:
+        setup(monkeypatch, settings)
+    elif setup:
+        setup(monkeypatch)
+    response = host_client.get(reverse("soccer:referee_plan", kwargs={"slug": tournament.slug}))
+    html = response.content.decode()
+    assert response.status_code == 200
+    if reason is None:
+        assert OFFERED in html and UNAVAILABLE not in html
+    else:
+        assert UNAVAILABLE in html and reason in html
+        assert OFFERED not in html

@@ -6,7 +6,7 @@ from auditlog.models import LogEntry
 from django.db import transaction
 from django.db.models.signals import pre_save
 
-from core.audit import AuditScopeError, audit_context, log_change
+from core.activity.audit import AuditScopeError, audit_context, log_change
 from core.tests.factories import TeamFactory, UserFactory
 from soccer.fixtures.common import actor_context
 from soccer.services.match_writes import log_result_change, snapshot

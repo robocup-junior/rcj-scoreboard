@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 import pytest
 from django.urls import reverse
 
-from core.models import League, StaffGrant, TournamentMembership
+from core.models import League, TournamentMembership
 from core.tests.factories import (
     LeagueFactory,
     StageFactory,
@@ -28,7 +28,7 @@ from rescue.constants import (
 )
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
-from tests.helpers import make_scorer
+from tests.helpers import give_permission, make_scorer
 
 pytestmark = pytest.mark.django_db
 
@@ -67,7 +67,7 @@ def world():
 def _grant(role):
     def make(world):
         user = UserFactory()
-        StaffGrant.objects.create(user=user, tournament=world["tournament"], role=role)
+        give_permission(user, world["tournament"], role)
         return user
 
     return make
@@ -83,17 +83,16 @@ def _host(world):
 
 def _reviewer(world):
     """A rescue-wide reviewer grant, mirrored into per-league reviewer rows."""
-    from rescue.documents import sync_reviewer_rows
 
     user = UserFactory()
-    StaffGrant.objects.create(user=user, tournament=world["tournament"], role="rescue.reviewer")
-    sync_reviewer_rows(world["tournament"])
+    give_permission(user, world["tournament"], "rescue.reviewer")
+
     return user
 
 
 def _referee(world):
     user = UserFactory()
-    referee = RefereeFactory(tournament=world["tournament"], user=user)
+    referee = RefereeFactory(tournament=world["tournament"], person__user=user)
     MatchRefereeFactory(match=world["match"], referee=referee)
     return user
 
@@ -102,12 +101,11 @@ CALLERS = {
     "rescue.committee": _grant("rescue.committee"),
     "rescue.judge": _grant("rescue.judge"),
     "soccer.committee": _grant("soccer.committee"),
-    "soccer.scorekeeper": _grant("soccer.scorekeeper"),
     "soccer.inspector": _grant("soccer.inspector"),
     "reviewer": _reviewer,
     "referee": _referee,
     "host": _host,
-    "former editor (judge + scorekeeper)": lambda world: make_scorer(world["tournament"]),
+    "results desk (judge + committee)": lambda world: make_scorer(world["tournament"]),
     "signed-in, no role": lambda world: UserFactory(),
 }
 
@@ -151,9 +149,9 @@ def test_no_link_leads_a_role_to_a_refusal(client, world, caller):
     assert _crawl(client, world["tournament"]) == []
 
 
-@pytest.mark.parametrize("caller", list(CALLERS))
+# An account without a link gets a 404 on a private tournament (test_private_tournament.py).
+@pytest.mark.parametrize("caller", [c for c in CALLERS if c != "signed-in, no role"])
 def test_no_link_leads_a_role_to_a_refusal_in_a_private_tournament(client, world, caller):
-    # Private means "login required": a signed-in account sees what a visitor sees in a public one.
     tournament = world["tournament"]
     tournament.is_public = False
     tournament.save(update_fields=["is_public"])

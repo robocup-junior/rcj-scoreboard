@@ -42,12 +42,12 @@ def test_reimport_waits_for_a_hand_edit_then_leaves_the_edited_event_alone():
     tournament = event.tournament
 
     def hand_edit():
-        event.place = "Room Z"  # the editor's write, inside the lock the main thread holds
+        event.name = "Hand edited"  # the editor's write, inside the lock the main thread holds
         event.save()
 
     result = race(
         tournament, lambda: _import(edit_matches=_republish), archive=False, while_blocked=hand_edit
     )
     event.refresh_from_db()
-    assert event.place == "Room Z"
+    assert event.name == "Hand edited"
     assert any(w.kind == "event_hand_edited" for w in result.warnings)

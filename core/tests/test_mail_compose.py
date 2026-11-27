@@ -9,7 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.audience import to_values
-from core.mail_models import Mailing, MailTemplate, OutboundEmail
+from core.mail.models import Mailing, MailTemplate, OutboundEmail
 from core.models import TeamContact, TournamentMembership
 from core.notifications import outbox
 from core.tests.factories import (
@@ -19,8 +19,7 @@ from core.tests.factories import (
     TournamentFactory,
     UserFactory,
 )
-from rescue.materials import seed_item
-from rescue.tests.factories import RescueTeamDocumentFactory, RescueTeamProfileFactory
+from documents.tests.factories import DocumentFactory, SubmissionFactory
 from soccer.models import RefereeLeagueEligibility
 from soccer.tests.factories import RefereeFactory
 
@@ -32,16 +31,14 @@ def world(client):
     t = TournamentFactory(timezone="Europe/Berlin")
     se = LeagueFactory(tournament=t, abbrev="SE", league_type="soccer")
     rl = LeagueFactory(tournament=t, abbrev="RL", league_type="rescue")
-    poster, _ = seed_item(se, "poster")
+    poster = DocumentFactory(league=se, name="Poster", requirement="required")
     done, gap = TeamFactory(league=se, name="Done"), TeamFactory(league=se, name="Gap")
     rescuers = TeamFactory(league=rl, name="Rescuers")
     for team in (done, gap, rescuers):
         TeamContact.objects.create(team=team, email=f"m{team.pk}@x.test", kind="mentor")
     TeamContact.objects.create(team=gap, email="mem@x.test", kind="member")
-    RescueTeamDocumentFactory(
-        profile=RescueTeamProfileFactory(team=done), config=poster, submitted_at=timezone.now()
-    )
-    ref = RefereeFactory(tournament=t, login_email="ref@x.test")
+    SubmissionFactory(team=done, document=poster, submitted_at=timezone.now())
+    ref = RefereeFactory(tournament=t, person__email="ref@x.test")
     RefereeLeagueEligibility.objects.create(referee=ref, league=se)
     host = UserFactory()
     TournamentMembership.objects.create(user=host, tournament=t, role="host")
@@ -128,11 +125,13 @@ def test_entry_points_prefill_the_rule(world):
         world.se.pk
     ]
     assert reminder.context["form"].initial["purpose"] == "handin_reminder"
-    link = world.c.get(
-        _url(world), {"purpose": "handin_link", "league": world.se.pk, "teams": [world.gap.pk]}
+    picked = world.c.get(
+        _url(world),
+        {"purpose": "handin_reminder", "league": world.se.pk, "teams": [world.done.pk]},
     )
-    rule = json.loads(link.context["rule_json"])
-    assert rule["handin"] == "any" and rule["audience"]["sections"][0]["teams"] == [world.gap.pk]
+    rule = json.loads(picked.context["rule_json"])
+    # Listed teams are reached whether or not they handed in.
+    assert rule["handin"] == "any" and rule["audience"]["sections"][0]["teams"] == [world.done.pk]
 
 
 def test_the_recipients_block_lists_matching_teams_and_counts_the_unticked(world):
@@ -222,11 +221,7 @@ def test_a_rule_send_is_worked_out_again_at_the_time(world):
     assert mailing.recipient_rule["scope"]["referees"] is True
     assert "Gap" not in mailing.who and "SE" in mailing.who
     # Gap hands in before the time: the list is checked again and Gap is left out
-    RescueTeamDocumentFactory(
-        profile=RescueTeamProfileFactory(team=world.gap),
-        config=world.poster,
-        submitted_at=timezone.now(),
-    )
+    SubmissionFactory(team=world.gap, document=world.poster, submitted_at=timezone.now())
     mailing.send_at = timezone.now() - dt.timedelta(minutes=1)
     mailing.save()
     assert outbox.expand_due_mailings(timezone.now()) == 0
@@ -265,7 +260,7 @@ def test_a_post_without_who_is_refused_and_the_older_team_list_still_works(world
 
 
 def test_a_committee_without_referee_rights_cannot_reach_referees_or_people(world):
-    from core.mail_recipients import evaluate
+    from core.mail.recipients import evaluate
 
     rule = {
         "audience": {
@@ -310,7 +305,7 @@ def test_compose_renders_the_same_tree_markup_as_the_event_form(world):
 
 
 def test_the_old_tree_helper_is_gone():
-    import core.mail_recipients as module
+    import core.mail.recipients as module
 
     assert not hasattr(module, "audience_tree")
 
@@ -351,7 +346,7 @@ def test_a_draft_saved_before_the_swap_opens_with_the_same_ticks(world):
     } <= ticked
     assert "c:soccer:mentor" not in ticked
     # Posting what the page shows keeps the rule's meaning.
-    from core.mail_recipients import evaluate, rule_from_post
+    from core.mail.recipients import evaluate, rule_from_post
 
     class Post(dict):
         def getlist(self, key):

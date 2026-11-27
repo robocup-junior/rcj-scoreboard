@@ -1,4 +1,4 @@
-"""The Breaks and ceremonies step's pre-create list (``core.breaks_setup``): the editable lines
+"""The Breaks and ceremonies step's pre-create list (``core.setup.breaks``): the editable lines
 (H-N42) and the award ceremony default (SRC-WIZ-2)."""
 
 import datetime
@@ -7,9 +7,10 @@ import zoneinfo
 import pytest
 from django.urls import reverse
 
-from core import breaks_setup, setup_templates, wizard
 from core.models import TeamEvent
-from core.setup_apply import apply_template
+from core.setup import breaks as breaks_setup
+from core.setup import setup_templates, wizard
+from core.setup.apply_template import apply_template
 from core.tests.factories import LeagueFactory
 
 pytestmark = pytest.mark.django_db
@@ -72,7 +73,7 @@ def test_creating_the_award_line_makes_one_event_on_the_last_day(host_client, st
 def test_the_award_ceremony_cuts_the_last_days_hours_once_and_later_moves_leave_them(started):
     from auditlog.models import LogEntry
 
-    from core.hours import effective_windows
+    from core.calendar.hours import effective_windows
     from core.tests.factories import FieldFactory
     from soccer.models import FieldAvailability, FieldHoursDay
 
@@ -103,7 +104,7 @@ def test_the_award_ceremony_cuts_the_last_days_hours_once_and_later_moves_leave_
 def test_the_ceremony_cut_keeps_a_day_decided_by_rows_alone_closed(started):
     # A table whose last day has rows only after the ceremony and no mark: the cut empties the
     # day and marks it, so it stays closed instead of falling back to the default hours.
-    from core.hours import effective_windows
+    from core.calendar.hours import effective_windows
     from core.tests.factories import FieldFactory
     from soccer.models import FieldAvailability, FieldHoursDay
 
@@ -121,7 +122,7 @@ def test_the_ceremony_cut_keeps_a_day_decided_by_rows_alone_closed(started):
 def test_a_lunch_over_an_avoid_period_warns_and_writes_nothing_until_add_anyway(
     host_client, started
 ):
-    from core.team_events import TeamEventNeedsConfirmation
+    from core.team_events.service import TeamEventNeedsConfirmation
 
     day = started.start_date
     tz = zoneinfo.ZoneInfo(started.timezone)
@@ -190,7 +191,7 @@ def test_an_award_ceremony_from_an_earlier_version_still_counts_as_there(started
 
 
 def test_the_opening_ceremony_cuts_the_first_days_hours_to_start_at_its_end(started):
-    from core.hours import effective_windows
+    from core.calendar.hours import effective_windows
     from core.tests.factories import FieldFactory
 
     LeagueFactory(tournament=started, abbrev="SV", league_type="soccer")

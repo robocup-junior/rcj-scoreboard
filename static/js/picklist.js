@@ -1,4 +1,4 @@
-// The pick list (core.widgets.PickList): the one multi-select of the app.
+// The pick list (core.web.widgets.PickList): the one multi-select of the app.
 //
 // Markup it works on: a container [data-picklist] with rows [data-pl-row] (each holds one
 // checkbox) and, optionally, nested groups [data-pl-group] > [data-pl-head] (a heading with an
@@ -10,7 +10,8 @@
 //   all    ticks every row of the group that the search leaves shown (heading tick = filter "all SE teams")
 //   value  the heading checkbox is itself a value (it carries a name); rows below a ticked
 //          heading are greyed "via <heading>" and keep whatever they stored
-// Options: data-pl-no-clear (hide Clear), data-noun ("selected" by default).
+// Options: data-pl-no-clear (hide Clear), data-noun ("selected" by default), data-noun-one (the
+// same for one: "team selected"; default data-noun).
 //
 // Events (bubbling from the container):
 //   picklist:change  detail {root, name, values, count}   once after any tick, group tick, Clear, set()
@@ -27,12 +28,14 @@
     if (root.picklist) return root.picklist;
     var mode = root.getAttribute("data-group") || "all";
     var noun = root.getAttribute("data-noun") || "selected";
+    var nounOne = root.getAttribute("data-noun-one") || noun;
     var rows = Array.prototype.slice.call(root.querySelectorAll("[data-pl-row]")).filter(boxOf);
     var groups = Array.prototype.slice.call(root.querySelectorAll("[data-pl-group]"));
     if (!rows.length) return null;
 
-    // Tools go above the list (above the table-wrap when the rows are a table body).
-    var table = root.closest("table");
+    // Tools go above the list (above the table-wrap when the rows are a table body); a popover
+    // in a table cell keeps them in its panel.
+    var table = root.closest("[data-pl-popover]") ? null : root.closest("table");
     var anchor = table ? table.closest(".table-wrap") || table : root;
     var tools = document.createElement("div");
     tools.className = "pl-tools";
@@ -133,7 +136,7 @@
       }
       var total = rows.filter(function (r) { return boxOf(r).checked; }).length;
       var hiddenTicked = rows.filter(function (r) { return r.hidden && boxOf(r).checked; }).length;
-      count.textContent = total + " " + noun + (hiddenTicked ? " · " + hiddenTicked + " hidden by the search" : "");
+      count.textContent = total + " " + (total === 1 ? nounOne : noun) + (hiddenTicked ? " · " + hiddenTicked + " hidden by the search" : "");
       if (clear) clear.disabled = values().length === 0 && total === 0;
     }
 
@@ -213,7 +216,8 @@
 
 // Popover mode (filter bars): [data-pl-popover] wraps a button and a panel holding a pick list.
 // The button reads "Label: all | A, B | n selected". The panel opens under the button; closing it
-// (click outside, Esc, Apply) submits the enclosing form when the selection changed.
+// (click outside, Esc, Apply) submits the enclosing form when the selection changed; in a
+// [data-auto-submit="live"] GET form a tick submits at once (debounced) and there is no Apply.
 (function () {
   "use strict";
 
@@ -226,7 +230,7 @@
       var m = /\(([^)]+)\)\s*$/.exec(text);
       names.push(m ? m[1] : text);
     });
-    var what = names.length === 0 ? "all" : names.length <= 2 ? names.join(", ") : names.length + " selected";
+    var what = names.length === 0 ? pop.getAttribute("data-empty") || "all" : names.length <= 2 ? names.join(", ") : names.length + " selected";
     return label + ": " + what;
   }
 
@@ -250,23 +254,32 @@
       var search = pop.querySelector(".pl-search");
       if (search) search.focus();
     }
-    function close(submit) {
+    pop.plOpen = open; // tab_swap.js reopens a popover that was open when its form was swapped
+    // A pick list in a [data-auto-submit="live"] GET form applies on tick (debounced) and has no Apply
+    // link; the submit is caught by tab_swap.js, which updates the page in place.
+    var gform = pop.closest('form[data-auto-submit="live"]');
+    var auto = !!gform && (gform.getAttribute("method") || "get").toLowerCase() === "get";
+    var timer = null;
+    if (auto && apply) { (apply.closest(".pl-pop-foot") || apply).remove(); apply = null; }
+    function submitForm() {
+      var form = pop.closest("form");
+      if (form && !pop.closest("[data-pl-no-submit]")) { form.requestSubmit(); }
+    }
+    pop.plClose = function (submit) {
       if (panel.hidden) return;
       panel.hidden = true;
       btn.setAttribute("aria-expanded", "false");
       refreshLabel();
-      if (submit && key() !== openValues) {
-        var form = pop.closest("form");
-        if (form && !pop.closest("[data-pl-no-submit]")) { if (form.requestSubmit) form.requestSubmit(); else form.submit(); }
-      }
-    }
-    btn.addEventListener("click", function () { if (panel.hidden) open(); else close(true); });
-    if (apply) apply.addEventListener("click", function (e) { e.preventDefault(); close(true); btn.focus(); });
-    document.addEventListener("click", function (e) { if (!panel.hidden && !pop.contains(e.target)) close(true); });
-    pop.addEventListener("keydown", function (e) {
-      if (e.key === "Escape" && !panel.hidden) { close(true); btn.focus(); }
+      if (submit && !auto && key() !== openValues) submitForm();
+    };
+    btn.addEventListener("click", function () { if (panel.hidden) open(); else pop.plClose(true); });
+    if (apply) apply.addEventListener("click", function (e) { e.preventDefault(); pop.plClose(true); btn.focus(); });
+    list.addEventListener("picklist:change", function () {
+      refreshLabel();
+      if (!auto) return;
+      clearTimeout(timer);
+      timer = setTimeout(submitForm, 300);
     });
-    list.addEventListener("picklist:change", refreshLabel);
     panel.hidden = true;
     btn.hidden = false;
     pop.dataset.plPopReady = "1";
@@ -276,6 +289,21 @@
   function initPops(scope) {
     (scope || document).querySelectorAll("[data-pl-popover]").forEach(setupPop);
   }
+  // One outside-click and one Esc handler for every popover, so a swapped-in page adds none.
+  document.addEventListener("click", function (e) {
+    document.querySelectorAll("[data-pl-popover]").forEach(function (pop) {
+      if (pop.plClose && !pop.contains(e.target)) pop.plClose(true);
+    });
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape") return;
+    var pop = e.target.closest && e.target.closest("[data-pl-popover]");
+    if (!pop || !pop.plClose) return;
+    pop.plClose(true);
+    var btn = pop.querySelector("[data-pl-pop-btn]");
+    if (btn) btn.focus();
+  });
+
   var prev = window.RCJPickList.init;
   window.RCJPickList.init = function (scope) { prev(scope); initPops(scope); };
   if (document.readyState === "loading") {
@@ -283,4 +311,8 @@
   } else {
     initPops(document);
   }
+  // A page swapped in by tab_swap.js carries new lists.
+  document.addEventListener("content:swapped", function () {
+    window.RCJPickList.init(document);
+  });
 })();

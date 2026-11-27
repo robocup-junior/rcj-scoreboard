@@ -1,0 +1,11 @@
+{# Shortcut buttons for a hand-in deadline. Needs: tournament, zone_id, and either input_id (one datetime-local input) or date_id and time_id. They fill the fields with 23:59 Anywhere on Earth and set the zone picker (static/js/deadline_shortcuts.js, which the page loads); the date can still be changed by hand. A shortcut already past says so. #}
+{% load document_tags %}
+{% deadline_shortcuts tournament as shortcuts %}
+<div class="deadline-shortcuts mt-1" role="group" aria-label="Deadline shortcuts">
+  {% for shortcut in shortcuts %}
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-deadline-shortcut="{{ shortcut.key }}" data-value="{{ shortcut.value }}" data-zone="{{ shortcut.zone }}" data-zone-id="{{ zone_id }}"{% if input_id %} data-input-id="{{ input_id }}"{% else %} data-date-id="{{ date_id }}" data-time-id="{{ time_id }}"{% endif %}>{{ shortcut.label }}{% if shortcut.past %} (already past){% endif %}</button>
+  {% endfor %}
+</div>
+{% for shortcut in shortcuts %}{% if shortcut.past and forloop.first %}
+  <p class="form-text text-warning-emphasis mb-0 w-100">A shortcut marked &ldquo;already past&rdquo; fills in a date that has gone by, because the tournament starts on {{ tournament.start_date|date:"j M Y" }}. Teams would be late at once: pick a later date, or change the tournament's dates first.</p>
+{% endif %}{% endfor %}

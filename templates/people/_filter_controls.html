@@ -1,0 +1,29 @@
+{# The Everyone filters, inside templates/_saved_filter_bar.html. Needs state, leagues, discipline_pick, role_pick and sport (a sport's page has no Sport filter). #}
+{% load picklist_tags %}
+<div>
+  <label for="fbar-q">Name or e-mail</label>
+  <input id="fbar-q" name="q" type="search" class="form-control form-control-sm{% if 'q' in state.values %} set{% endif %}"
+         placeholder="Search name, e-mail or preferences" value="{{ state.values.q|default:'' }}" autocomplete="off"{% if request.GET.focus == "q" %} autofocus{% endif %}>
+</div>
+<div>
+  <label>League</label>
+  {% picklist "league" leagues|league_choices selected=state.values.league|pks popover="Leagues" id="fbar-league" %}
+</div>
+{% if not sport %}
+<div>
+  <label>Sport</label>
+  {% picklist "league_type" discipline_pick selected=state.values.league_type popover="Sports" id="fbar-sport" %}
+</div>
+{% endif %}
+<div>
+  <label>Role</label>
+  {% picklist "role" role_pick selected=state.values.role popover="Roles" id="fbar-role" %}
+</div>
+<div>
+  {# The hidden empty value makes an unticked box a cleared filter, not a missing one. #}
+  <input type="hidden" name="unassigned" value="">
+  <label class="form-check mb-0">
+    <input class="form-check-input" type="checkbox" name="unassigned" value="1"{% if 'unassigned' in state.values %} checked{% endif %}>
+    <span class="form-check-label">Without roles</span>
+  </label>
+</div>

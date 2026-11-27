@@ -48,7 +48,10 @@ def host(client, public_tournament):
 def test_final_ranking_is_internal_until_a_host_publishes(client, public_tournament, league, host):
     stage = _finished_stage(public_tournament, league)
     page, publish = _urls(stage)
-    assert "Final ranking" not in client.get(page).content.decode()
+    full = reverse(
+        "soccer:league_standings", kwargs={"slug": public_tournament.slug, "abbrev": league.abbrev}
+    )
+    assert "Final ranking" not in client.get(full).content.decode()
 
     client.force_login(host)
     html = client.get(page).content.decode()
@@ -58,7 +61,7 @@ def test_final_ranking_is_internal_until_a_host_publishes(client, public_tournam
     assert league.final_ranking_published_at is not None
 
     client.logout()
-    html = client.get(page).content.decode()
+    html = client.get(full).content.decode()
     assert "Final ranking" in html and "Publish final ranking" not in html
 
     client.force_login(host)
@@ -85,7 +88,7 @@ def test_next_url_must_be_local(client, public_tournament, league, host):
 
 def _items(league):
     from core.scopes import StaffSnapshot
-    from core.todo import TodoContext, league_todo
+    from core.setup.todo import TodoContext, league_todo
 
     ctx = TodoContext.load(
         league.tournament, staff=StaffSnapshot(everything=True), leagues=[league]
@@ -93,18 +96,15 @@ def _items(league):
     return {i.step: i for i in league_todo(league, ctx=ctx)}
 
 
-def test_todo_items_remind_to_publish_final_ranking_and_awards(public_tournament, league):
+def test_todo_items_remind_to_publish_the_final_ranking_only(public_tournament, league):
     stage = _finished_stage(public_tournament, league)
     steps = _items(league)
     assert steps["publish_final_ranking"].done is False
     assert steps["publish_final_ranking"].ready is True
-    assert steps["publish_awards"].done is False
+    assert "publish_awards" not in steps  # the awards are staff only: nothing to publish
     league.final_ranking_published_at = timezone.now()
     league.save(update_fields=["final_ranking_published_at"])
-    public_tournament.award_scoring = {"disclosed": True}
-    public_tournament.save(update_fields=["award_scoring"])
-    steps = _items(league)
-    assert steps["publish_final_ranking"].done and steps["publish_awards"].done
+    assert _items(league)["publish_final_ranking"].done
     assert stage.league_id == league.pk
 
 
@@ -125,7 +125,7 @@ def test_publish_next_round_todo_is_there_even_without_times(public_tournament, 
     item = _items(league)["publish_next_round"]
     assert item.done is False and item.title == "Publish the next round (Round 1)"
     assert "to be scheduled" in item.hint
-    from soccer.publishing import publish_quietly
+    from soccer.publish.matches import publish_quietly
 
     publish_quietly(Match.objects.filter(stage=stage))
     item = _items(league)["publish_next_round"]

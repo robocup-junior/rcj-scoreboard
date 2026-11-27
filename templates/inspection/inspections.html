@@ -1,0 +1,52 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load ui static %}
+
+{% block page_title %}Inspection · {% endblock %}
+{% block tournament_heading %}Inspection{% endblock %}
+
+{% block tournament_content %}
+{% page_tabs tabs label="Inspection" %}
+
+{% include "_saved_filter_bar.html" with controls="inspection/_inspections_filter_controls.html" live=1 %}
+
+{% card title="Inspections" count=rows|length flush=True %}
+  {% if rows %}
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless" aria-label="Inspections">
+      <thead><tr><th>Team</th><th>Point</th><th>Robots</th><th>Status</th><th>Next</th><th></th></tr></thead>
+      <tbody>
+        {% for row in rows %}
+        <tr data-team="{{ row.team.pk }}" data-point="{{ row.point.pk }}"{% if row.due %} data-due{% endif %}>
+          <td>{{ row.team.name }} <span class="pill mute">{{ row.league.abbrev }}</span></td>
+          <td title="{{ row.point.get_moment_display }}">{{ row.point.name }}</td>
+          <td>
+            {% for cell in row.robots %}
+              {% if cell.url %}<a href="{{ cell.url }}">{% if row.single_robot %}Robot{% else %}Robot {{ cell.number }}{% endif %}</a>{% else %}{% if row.single_robot %}Robot{% else %}Robot {{ cell.number }}{% endif %}{% endif %}
+              <span class="inspection-marker inspection-{{ cell.status }}" title="{{ cell.status|capfirst }}">{{ cell.marker }}</span>{% if not forloop.last %} <span class="sep">·</span> {% endif %}
+            {% endfor %}
+          </td>
+          <td>
+            <span class="pill {% if row.status == 'ok' %}ok{% elif row.status == 'missing' %}mute{% else %}warn{% endif %}" data-row-status="{{ row.status }}">{% if row.status == 'ok' %}passed{% else %}{{ row.status }}{% endif %}</span>
+          </td>
+          <td>{% if row.next_occasion %}{{ row.next_occasion.label }}{% else %}<span class="muted">—</span>{% endif %}</td>
+          <td>
+            {% if row.inspect_url %}<a class="btn btn-sm btn-outline-primary" href="{{ row.inspect_url }}">Inspect</a>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% elif not has_leagues %}
+    {% card_empty "No league has inspection points yet. Add them on the Setup tab." %}
+  {% elif scan_error %}
+    {% card_empty scan_error %}
+  {% else %}
+    {% card_empty "No teams match." %}
+  {% endif %}
+{% endcard %}
+
+{% if can_scan %}
+{% include "inspection/_scan_scripts.html" %}
+{% endif %}
+{% endblock %}

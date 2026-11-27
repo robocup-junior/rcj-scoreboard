@@ -1,0 +1,14 @@
+{# One robot photo slot of the checklist editor: form is a SlotForm. Rows are edited in place; the script moves and removes them, nothing is posted until Save. #}
+<tr data-slot-row>
+  <td>
+    {{ form.key }}{{ form.position }}<span hidden>{{ form.DELETE }}</span>
+    {{ form.label }}
+    {% for error in form.label.errors %}<div class="text-danger small" role="alert">{{ error }}</div>{% endfor %}
+  </td>
+  <td>{{ form.required }}</td>
+  <td class="text-nowrap">
+    <button type="button" class="btn btn-outline-secondary btn-sm" data-move="-1" aria-label="Move photo up">↑</button>
+    <button type="button" class="btn btn-outline-secondary btn-sm" data-move="1" aria-label="Move photo down">↓</button>
+    <button type="button" class="btn btn-outline-danger btn-sm" data-remove aria-label="Remove photo">Remove</button>
+  </td>
+</tr>
