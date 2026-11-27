@@ -9,6 +9,7 @@ from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.generic import TemplateView, View
 from django.views.generic.edit import FormView, UpdateView
 
@@ -62,6 +63,7 @@ from core.web.crud import (
     UniqueRaceMixin,
 )
 from core.web.landing import (
+    active_tournament_url,
     interview_todo_lines,
     review_todo_lines,
     team_cards,
@@ -70,11 +72,30 @@ from core.web.landing import (
 )
 from core.web.nav import NextUrlMixin
 
+# Set once ``/`` has sent this session to the active tournament; Home then stays reachable.
+SESSION_LANDED_KEY = "landed_on_active_tournament"
+
 
 class HomeView(TemplateView):
-    """``/``: the caller's tasks, then the visible tournaments as cards in two groups."""
+    """``/``: the caller's tasks, then the visible tournaments as cards in two groups.
+
+    While a tournament is active (``active_tournament``), the first ``/`` of a session that
+    does not come from a page of this site goes to its dashboard instead."""
 
     template_name = "home.html"
+
+    def get(self, request, *args, **kwargs):
+        from_inside = url_has_allowed_host_and_scheme(
+            request.headers.get("referer"), allowed_hosts={request.get_host()}
+        )
+        if (
+            not from_inside
+            and not request.session.get(SESSION_LANDED_KEY)
+            and (url := active_tournament_url(request.user))
+        ):
+            request.session[SESSION_LANDED_KEY] = True
+            return redirect(url)
+        return super().get(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)

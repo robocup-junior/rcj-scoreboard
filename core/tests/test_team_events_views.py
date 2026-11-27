@@ -259,11 +259,11 @@ def test_the_calendar_query_count_is_flat(
     # the items and the referees each match needs); +2 for the matches and runs on the items'
     # locations or with their people (core.calendar.busy), all constant in the number of items. The
     # user's preferences (sidebar filter dots, the grid's size) are read once a request.
-    with django_assert_max_num_queries(65):
+    with django_assert_max_num_queries(66):  # + the running-tournaments banner
         host_client.get(page)
     for index in range(20):
         event(tournament, teams=teams, name=f"F{index}")
-    with django_assert_max_num_queries(65):
+    with django_assert_max_num_queries(66):
         host_client.get(page)
 
 

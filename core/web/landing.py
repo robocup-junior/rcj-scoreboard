@@ -1,6 +1,6 @@
 """Where a user lands after signing in with no page asked for."""
 
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 
 from django.conf import settings
 from django.urls import reverse
@@ -50,12 +50,55 @@ def member_portal_url(user) -> str | None:
     return portal_url(team, tournament)
 
 
+def live_tournaments(user) -> list:
+    """The active tournaments ``user`` may see: happening today on their own calendar and not
+    archived; public ones, plus private ones the user is linked to (``linked_tournaments``;
+    admin rights alone don't count). Ordered by start date, then name."""
+    from django.db.models import Q
+
+    from core.models import Tournament, tournament_tz
+    from core.scopes import linked_tournaments
+
+    utc_today = datetime.now(UTC).date()
+    # Every zone's today lies within a day of UTC's; the exact check is per tournament below.
+    nearby = Tournament.objects.filter(
+        Q(is_public=True) | Q(pk__in=linked_tournaments(user)),
+        is_archived=False,
+        start_date__lte=utc_today + timedelta(days=1),
+        end_date__gte=utc_today - timedelta(days=1),
+    ).order_by("start_date", "name")
+    return [
+        t
+        for t in nearby
+        if tournament_status(t, datetime.now(tournament_tz(t)).date())[0] == "live"
+    ]
+
+
+def active_tournament(user):
+    """The user's active tournament (``live_tournaments``), else None. Several live: the
+    user's own (linked) one; still not exactly one: None, the caller stays on Home."""
+    from core.scopes import linked_tournaments
+
+    live = live_tournaments(user)
+    if len(live) > 1:
+        own = set(linked_tournaments(user).values_list("pk", flat=True))
+        live = [t for t in live if t.pk in own]
+    return live[0] if len(live) == 1 else None
+
+
+def active_tournament_url(user) -> str | None:
+    """The dashboard of ``active_tournament(user)``, or None."""
+    tournament = active_tournament(user)
+    return reverse("tournament:dashboard", kwargs={"slug": tournament.slug}) if tournament else None
+
+
 def post_login_url(user) -> str:
     """The team portal for a member of exactly one team with no other role
     (``member_portal_url``); My reviews when the user's only role is document reviewer in
     exactly one tournament, My interviews when it is interviewer there (a user who is also a
     host, staff, team contact, referee or admin, or both reviewer and interviewer, keeps the home
-    page, which lists everything); else ``settings.LOGIN_REDIRECT_URL``."""
+    page, which lists everything); else the active tournament's dashboard
+    (``active_tournament``); else ``settings.LOGIN_REDIRECT_URL``."""
     from documents.models import Reviewer
 
     if url := member_portal_url(user):
@@ -80,7 +123,7 @@ def post_login_url(user) -> str:
         or linked_teams(user).exists()
         or user.person_records.filter(referee__isnull=False).exists()
     ):
-        return settings.LOGIN_REDIRECT_URL
+        return active_tournament_url(user) or settings.LOGIN_REDIRECT_URL
     page = "documents:my_reviews" if reviewing else "interviews:my_interviews"
     return reverse(page, kwargs={"slug": next(iter(tournaments))})
 

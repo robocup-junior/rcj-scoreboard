@@ -52,3 +52,20 @@ def tournament_timezone(parser, token):
     nodelist = parser.parse(("end_tournament_timezone",))
     parser.delete_first_token()
     return _TournamentTimezoneNode(nodelist)
+
+
+@register.inclusion_tag("tournament/_running_banner.html", takes_context=True)
+def running_banner(context, tournament):
+    """Names the other active tournaments (``live_tournaments``) the caller may see, so they
+    notice working in the wrong one. None in an archived tournament: it is read-only."""
+    from datetime import datetime
+
+    from core.models import tournament_tz
+    from core.web.landing import live_tournaments, tournament_status
+
+    if tournament.is_archived:
+        return {}
+    others = [t for t in live_tournaments(context["request"].user) if t.pk != tournament.pk]
+    today = datetime.now(tournament_tz(tournament)).date()
+    here_live = tournament_status(tournament, today)[0] == "live"
+    return {"tournament": tournament, "others": others, "here_live": here_live}

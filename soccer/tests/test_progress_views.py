@@ -262,7 +262,7 @@ def test_query_count_does_not_grow_per_match(scorer_client, stage, django_assert
     # plus 1: the items without a deadline (P-M6'),
     # plus 1: withdrawn teams with open matches (P-D4),
     # plus 8: the committee's own to-do items (the results desk is a committee member).
-    with django_assert_max_num_queries(55):
+    with django_assert_max_num_queries(56):  # + the running-tournaments banner
         scorer_client.get(progress_url(stage))
 
 

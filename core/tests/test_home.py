@@ -98,4 +98,6 @@ def test_a_current_team_card_shows_its_next_published_item(client):
         name="Team interview",
     )
     client.force_login(user)
-    assert "Next: Team interview" in " ".join(client.get("/").content.decode().split())
+    # From a page of the site: Home, not the active tournament (test_active_tournament.py).
+    home = client.get("/", headers={"referer": "http://testserver/"})
+    assert "Next: Team interview" in " ".join(home.content.decode().split())
