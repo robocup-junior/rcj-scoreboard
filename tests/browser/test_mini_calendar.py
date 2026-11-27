@@ -88,6 +88,7 @@ def test_a_check_answering_mid_drag_keeps_the_drag(host_page, smoke, item):
     # The answer to an earlier check redraws the items while the button is still down.
     page.evaluate("(items) => RCJCalendar.setProposed(items)", before)
     page.mouse.move(box["x"] + 10, box["y"] + 5 + 90, steps=6)  # 60 minutes down
+    page.evaluate("(items) => RCJCalendar.setProposed(items)", before)  # and once more, at release
     page.mouse.up()
     expect(page.locator("[data-item-from]")).to_have_value("11:00")
     expect(page.locator("[data-item-to]")).to_have_value("11:30")
