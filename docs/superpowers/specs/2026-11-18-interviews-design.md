@@ -214,7 +214,8 @@ Rulings made while the user was away (open to review):
   roles, like the other non-committee ones); new tournaments get them from `ROLES`.
 - **Taking the role away removes the assignments.** Removing a person's last interviewer role of a
   sport (however the `RoleAssignment` goes) deletes their interview assignments in that sport's
-  leagues, in the same transaction (`post_delete` receiver in `interviews/models.py`); their
+  leagues, in the same transaction (`post_delete` receiver in `interviews/models.py`); declining
+  the person (`set_status`) or unlinking their account (`set_account`) does the same. Their
   scores stay stored but no longer count. A committee member assigned by hand who loses the
   committee role is still tagged "no Interviewer role" on the Interviewers tab.
 - **No review-offer equivalent.** Volunteers' wishes (`review_offers`) have no interview

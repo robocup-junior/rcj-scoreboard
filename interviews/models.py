@@ -238,6 +238,28 @@ for _model, _path, _unscoped in (
     audit_register(_model, tournament=_path, unscoped_rows=_unscoped)
 
 
+def drop_lost_interview_assignments(person, user_id=None) -> None:
+    """Delete the interview assignments ``person``'s account (or ``user_id``) holds in the
+    leagues of each sport whose interviewer role the person no longer carries (role taken
+    back, person declined, or account unlinked when ``user_id`` is the old account)."""
+    user_id = user_id or person.user_id
+    if user_id is None:
+        return
+    held = set()
+    if user_id == person.user_id:
+        held = set(
+            held_permissions(person=person, role__permission__in=INTERVIEWER_ROLE_KEYS).values_list(
+                "role__permission", flat=True
+            )
+        )
+    lost = [ROLES[key].sport for key in INTERVIEWER_ROLE_KEYS - held]
+    InterviewAssignment.objects.filter(
+        interviewer_id=user_id,
+        interview__league__tournament_id=person.tournament_id,
+        interview__league__league_type__in=lost,
+    ).delete()
+
+
 @receiver(post_delete, sender="core.RoleAssignment")
 def _taken_role_loses_interview_assignments(sender, instance, **kwargs):
     """An interviewer role taken back (however its assignment goes) takes the person's interview
@@ -247,14 +269,5 @@ def _taken_role_loses_interview_assignments(sender, instance, **kwargs):
 
     role = Role.objects.filter(pk=instance.role_id).first()
     person = Person.objects.filter(pk=instance.person_id).first()
-    if role is None or person is None or person.user_id is None:
-        return
-    if role.permission not in INTERVIEWER_ROLE_KEYS:
-        return
-    if held_permissions(person=person, role__permission=role.permission).exists():
-        return
-    InterviewAssignment.objects.filter(
-        interviewer_id=person.user_id,
-        interview__league__tournament_id=person.tournament_id,
-        interview__league__league_type=ROLES[role.permission].sport,
-    ).delete()
+    if role is not None and person is not None and role.permission in INTERVIEWER_ROLE_KEYS:
+        drop_lost_interview_assignments(person)

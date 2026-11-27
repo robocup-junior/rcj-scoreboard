@@ -98,6 +98,15 @@ def _sync_reviewer_rows_of(person) -> None:
         sync_reviewer_rows(person, role, revoked=revoked)
 
 
+def _sync_interview_assignments_of(person, old_user_id=None) -> None:
+    """Drop interview assignments ``person`` (or their old account) no longer may hold."""
+    from interviews.models import drop_lost_interview_assignments
+
+    if old_user_id:
+        drop_lost_interview_assignments(person, old_user_id)
+    drop_lost_interview_assignments(person)
+
+
 def set_status(person, status: str, *, by) -> None:
     """Approve or decline ``person`` (or send them back to ``applied``), recording who decided
     and when; their reviewer rows follow. Setting the status they have changes nothing."""
@@ -108,6 +117,7 @@ def set_status(person, status: str, *, by) -> None:
     person.decided_at = timezone.now()
     person.save(update_fields=["status", "decided_by", "decided_at"])
     _sync_reviewer_rows_of(person)
+    _sync_interview_assignments_of(person)
 
 
 def person_for(user, tournament, *, by=None) -> Person:
@@ -179,9 +189,11 @@ def set_account(person, user) -> None:
         drop_reviewer_rows(person)
     else:
         move_reviewer_rows(person, user)
+    old_user_id = person.user_id
     person.user = user
     person.save(update_fields=["user"])
     _sync_reviewer_rows_of(person)
+    _sync_interview_assignments_of(person, old_user_id)
 
 
 def review_drop_warning(person) -> str:

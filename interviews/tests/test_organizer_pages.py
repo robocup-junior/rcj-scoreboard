@@ -212,6 +212,21 @@ def test_add_interview_from_a_template_is_named_after_it_and_made_free(
     assert 'value="Poster talk (2)"' in organizer_client.get(add).content.decode()
 
 
+def test_declining_or_unlinking_an_interviewer_drops_their_assignments(tournament, interview):
+    from core.models import Person
+    from core.people import set_account, set_status
+
+    team = TeamFactory(league=interview.league)
+    declined, unlinked = interviewer_user(tournament), interviewer_user(tournament)
+    for user in (declined, unlinked):
+        InterviewAssignment.objects.create(interview=interview, team=team, interviewer=user)
+
+    set_status(Person.objects.get(user=declined), Person.Status.DECLINED, by=None)
+    set_account(Person.objects.get(user=unlinked), None)
+
+    assert not InterviewAssignment.objects.exists()
+
+
 def test_a_template_deleted_before_save_gives_a_form_error_and_keeps_the_input(
     organizer_client, tournament, league
 ):
