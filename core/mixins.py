@@ -218,6 +218,7 @@ PUBLIC_PAGES = frozenset(
         "tournament:team_follow",  # the team schedule's Follow form
         "soccer:landing",
         "rescue:landing",
+        "onstage:landing",
         "soccer:schedule",
         "soccer:league_standings",
         "soccer:next_matches",

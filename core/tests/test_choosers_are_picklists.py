@@ -110,6 +110,7 @@ ALLOWED_TEXT: dict[str, str] = {
             "tournament:person_create",
             "soccer:people",
             "rescue:people",
+            "onstage:people",
         )
     },
     "tpl:templates/rescue/map_editor.html:search": "map tiles, not an entity (search over the tile palette)",
@@ -267,6 +268,7 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         "route:tournament:people.q",
         "route:soccer:people.q",
         "route:rescue:people.q",
+        "route:onstage:people.q",
         "route:tournament:applications.q",
         "route:tournament:applications_approved.q",
         "route:tournament:applications_declined.q",

@@ -109,6 +109,8 @@
                   {% if "league.configure" in league_caps %}
                     <a class="btn btn-sm btn-outline-secondary"
                        href="{% url 'tournament:team_edit' slug=tournament.slug abbrev=league.abbrev pk=team.pk %}">Edit</a>
+                    <a class="btn btn-sm btn-outline-danger"
+                       href="{% url 'tournament:team_delete' slug=tournament.slug abbrev=league.abbrev pk=team.pk %}?next={{ request.get_full_path|urlencode }}">Delete</a>
                   {% endif %}
                   {% team_portal_actions team %}
                 </span>

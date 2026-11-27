@@ -277,10 +277,7 @@ def test_a_rescue_league_is_provisioned_and_keeps_its_ranking_settings():
     copy_setup(src, target)
     copy = target.leagues.get()
     assert RescueLeagueConfig.objects.get(league=copy).subleague == "line"
-    assert sorted(copy.stages.values_list("name", flat=True)) == [
-        "Main competition",
-        "Technical Challenge",
-    ]
+    assert sorted(copy.stages.values_list("name", flat=True)) == ["Main competition"]
     ranking = copy.stages.get(name="Main competition").rescue_ranking_config
     assert (ranking.best_n, ranking.count_mode) == (7, "mean")
     publishing = RescuePublishing.objects.get(league=copy)
@@ -295,7 +292,13 @@ def test_the_ranking_settings_of_every_league_are_copied_with_their_stage_weight
     rescue = LeagueFactory(tournament=src, league_type="rescue", abbrev="LINE", name="Rescue Line")
     provision_rescue_league(rescue, "line")
     main = rescue.stages.get(name="Main competition")
-    challenge = rescue.stages.get(name="Technical Challenge")
+    challenge = StageFactory(
+        league=rescue,
+        name="Technical Challenge",
+        league_app="rescue",
+        stage_type="technical_challenge",
+        order=2,
+    )
     RankingSettings.objects.create(
         league=rescue,
         documents_mode="sum",
@@ -521,10 +524,7 @@ def test_a_rescue_tournament_made_from_the_catalog_is_copied_whole():
     assert copies["RME"].rescue_config.subleague == "maze_entry"
     assert copies["RL"].rescue_config.subleague == "line"
     for copy in copies.values():
-        assert sorted(copy.stages.values_list("name", flat=True)) == [
-            "Main competition",
-            "Technical Challenge",
-        ]
+        assert sorted(copy.stages.values_list("name", flat=True)) == ["Main competition"]
     ranking = copies["RME"].stages.get(name="Main competition").rescue_ranking_config
     assert ranking.best_n == 3
     assert RescueRound.objects.filter(tournament=target, name="Round 1").exists()
@@ -532,7 +532,7 @@ def test_a_rescue_tournament_made_from_the_catalog_is_copied_whole():
     assert report.counts["leagues"] == 2
     # The copy is its own: the source keeps its league, stages and config.
     assert RescueLeagueConfig.objects.filter(league__tournament=src).count() == 2
-    assert Stage.objects.filter(league__tournament=src).count() == 4
+    assert Stage.objects.filter(league__tournament=src).count() == 2
 
 
 def test_setup_template_holds_a_copy_of_the_longest_slug():

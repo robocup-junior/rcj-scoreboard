@@ -275,6 +275,9 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(VOLUNTEERS_MANAGE; sport=rescue)": {
         "rescue:people",
     },
+    "CapabilityRequiredMixin(VOLUNTEERS_MANAGE; sport=onstage)": {
+        "onstage:people",
+    },
     "CapabilityRequiredMixin(VOLUNTEERS_MANAGE; sport=soccer)": {
         "soccer:people",
     },
@@ -435,6 +438,7 @@ EXPECTED_GATES = {
         "tournament:team_schedule",
         "tournament:team_follow",
         "rescue:landing",
+        "onstage:landing",
         "soccer:landing",
         "rescue:league",
         "rescue:stage",
