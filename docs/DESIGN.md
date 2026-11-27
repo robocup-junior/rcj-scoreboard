@@ -324,6 +324,7 @@ One calendar for every sport (`templates/calendar/_component.html`, `static/js/c
 - **Filters** update the calendar in place (no page reload); the URL, the back button and the saved filter state stay right.
 - **Publish** is one button with a menu, not a row of buttons.
 - **Small calendar** (`templates/calendar/_mini.html`, `static/js/mini_calendar.js`): on a match's, run's or calendar item's page, a window of the day around the item with its own location columns (a calendar items lane when it has none); dragging in it sets From-to.
+- **Read-only calendar** (`templates/calendar/_readonly.html`, `data-readonly`, data from `core/public_calendar.py`): the public dashboard, a league's public page and the team portal's Overview. Day and Calendar | List only; nothing drags, selects or writes the URL; a click, Enter or Space opens the item's pop-up; phones open on the list.
 - **Responsive cards**: cards sit side by side only when they fit; on narrow screens and phones they stack below each other.
 - **Action row**: at the bottom left of the page, Save first, destructive actions last and red. No action buttons in the page's top right except navigation that already lives in the breadcrumb.
 
