@@ -63,7 +63,14 @@ def _upload_photo(page, tmp_path):
     block.locator(
         '[data-photo-upload] input[type="file"][capture="environment"]'
     ).first.set_input_files(str(_png(tmp_path)))
-    expect(block.locator("[data-photo-newest] img").first).to_be_visible()
+    thumb = block.locator("[data-photo-newest] img").first
+    expect(thumb).to_be_visible()
+    # Wait for the thumbnail itself, not only its <img> box. A thumbnail request still running
+    # when the test ends meets the teardown's flush: its session is gone, SessionMiddleware
+    # answers 400 instead of the FileResponse, and the photo file stays open until some later
+    # garbage collection, which fails whichever test is running then (filterwarnings=error).
+    expect(thumb).to_have_js_property("complete", True)
+    expect(thumb).not_to_have_js_property("naturalWidth", 0)
     assert Photo.objects.count() == 1
 
 
