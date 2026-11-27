@@ -70,6 +70,10 @@
     nextSeq: function () { return ++seqCounter; },
     // Is this the newest answer for its key? Answers that arrive out of order are dropped by the caller.
     isLatest: function (answer) { return !answer.key || lastSent[answer.key] === answer.seq; },
+    // A signed-out fetch (401 from core.sign_in): the sign-in page, back to this page afterwards.
+    signIn: function (body) {
+      root.location.assign(body.login_url + "?next=" + encodeURIComponent(root.location.pathname + root.location.search));
+    },
   };
   function send(method, url, payload, options) {
     options = options || {};
@@ -97,6 +101,8 @@
         answer.seq = seq;
         answer.key = key;
         answer.latest = !key || lastSent[key] === seq;
+        // Only a read leaves: a refused write keeps the page and its draft, and says so.
+        if (method === "GET" && answer.status === 401 && answer.body.login_url) rcj.api.signIn(answer.body);
         return answer;
       });
   }

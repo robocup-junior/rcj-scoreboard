@@ -23,7 +23,7 @@
   // straight on the open column.
   const VENUE = !!root.dataset.venue;
   // A sport's sidebar entry (?sport=): its fields plus the shared rooms and other locations.
-  const SHOW_GROUPS = { soccer: ['soccer', 'room', 'other'], rescue: ['rescue', 'room', 'other'], rooms: ['room', 'other'] };
+  const SHOW_GROUPS = { soccer: ['soccer', 'room', 'other'], rescue: ['rescue', 'room', 'other'], onstage: ['room', 'other'], rooms: ['room', 'other'] };
   // The small calendar (calendar/_mini.html, mini_calendar.js): one day, a window of hours and a
   // few columns ({day, from, to, tables, lane}, set by setWindow), the same cards, nothing to
   // select or drag but the page's own item (the proposed layer). HIDE: that item's real card.
@@ -246,7 +246,8 @@
       q.forEach((v, k) => url.searchParams.append(k, v));
       url.searchParams.set('next', location.pathname + '?' + q.toString());
       const r = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
-      // A sign-in redirect answers HTML: that is a failure too.
+      if (r.status === 401) { rcj.api.signIn(await r.json()); return null; }
+      // Any other HTML answer (a proxy's page) is a failure too.
       if (r.ok && (r.headers.get('Content-Type') || '').includes('json')) { fresh = await r.json(); ok = true; }
     } catch (e) { /* keep what we have */ }
     if (mine !== reloads) return null;
@@ -1235,7 +1236,7 @@
       return sendHours(fd);
     }
     if (!r.ok || !j.ok) {
-      toast((j.errors && j.errors.join(' ')) || 'That did not work. Nothing was changed.', 'bad');
+      toast((j.errors && j.errors.join(' ')) || j.error || 'That did not work. Nothing was changed.', 'bad');
       if (r.status === 409 || r.status === 423) await reload();
       return null;
     }

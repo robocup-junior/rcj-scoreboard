@@ -200,9 +200,10 @@ The People and Messages groups fold like the sport groups below
 ### Sports: sidebar tree and overview page
 `core/sports.py` holds one entry per sport: its overview URL and the tools
 every league of the sport shares (Rescue: Rounds, Fields, Documents, Cabinet,
-People; Soccer: Enter results, Referees, Inspection
-modules, People), each gated on one `Cap`. Two consumers read it, so a new
-sport-wide page is one `Tool(...)` line, not template edits:
+People; OnStage: Teams, Schedule, Fields & rooms, People, Documents, Cabinet;
+Soccer: Enter results, Referees, Inspection modules, People), each gated on
+one `Cap`. The sidebar, the overview page and the league page's squares read
+it, so a new sport-wide page is one `Tool(...)` line, not template edits:
 
 - **Sidebar** (`_sidebar.html`): one `.side-group` per sport the tournament
   has, its tools as a `.side-tools` row, then one `.side-league` per league
@@ -214,12 +215,12 @@ sport-wide page is one `Tool(...)` line, not template edits:
   follows them to every tournament and device. A tournament without some
   sport leaves that sport's slot alone (`core.sports.reorder_sports`).
 - **Overview page** (`core.views.sport.SportOverviewView`,
-  `templates/sport/overview.html`): the same view for `rescue:landing` and
-  `soccer:landing`. Tool cards (`.card-link-grid`), then one `.sport-league`
+  `templates/sport/overview.html`): the same view for `rescue:landing`,
+  `onstage:landing` and `soccer:landing`. Tool cards (`.card-link-grid`), then one `.sport-league`
   row per league with its stage pills.
 
 A sport's People tool is the People list fixed to that league type
-(`RescuePeopleListView`, `SoccerPeopleListView`), open to organizers and to holders of
+(`RescuePeopleListView`, `OnStagePeopleListView`, `SoccerPeopleListView`), open to organizers and to holders of
 `volunteers.manage` in that sport (its committee). It shows and saves only that
 sport's and the general roles; the person keeps the rest.
 
@@ -372,7 +373,9 @@ Every filtered list and every table behaves the same way:
 - **Saved filter bar.** A filter is the saved-filter bar (`templates/_saved_filter_bar.html`,
   `core/saved_filters.py`): saved per user as soon as it is used, restored on the next visit
   with a "Showing your saved filter" note, removable chips and a "Clear filters" link. A list
-  that exists per sport (`?sport=`) keeps one saved filter per sport (`sport_key`).
+  that exists per sport (`?sport=`) keeps one saved filter per sport (`sport_key`). A link that
+  opens a list on a league from elsewhere (a league or sport square) adds `?once=1`: the list
+  shows that league for the one visit and the saved filter stays.
 - **A list's own actions sit in its filter bar**, after the count (`bar_actions=` a template name,
   e.g. `people/_list_actions.html`: Add person, Import CSV), not as buttons at the top right.
 - **No Filter or Apply buttons.** Controls apply on change: selects, checkboxes and dates at

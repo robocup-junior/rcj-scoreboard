@@ -293,6 +293,16 @@ UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
         ("onstage.committee-private", "onstage.committee-public"),
         "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
     ),
+    # The OnStage overview and its People tool: linked from the sidebar's OnStage group and the
+    # topbar trail of an OnStage league's pages; the world has no OnStage league.
+    **{
+        name: (
+            tuple(f"{kind}-{world}" for kind in CALLERS for world in ("public", "private")),
+            "the world has no OnStage league, and the OnStage group and trail (the only links) "
+            "exist only with one",
+        )
+        for name in ("onstage:landing", "onstage:people")
+    },
 }
 
 

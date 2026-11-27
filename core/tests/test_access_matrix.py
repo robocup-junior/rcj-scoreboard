@@ -14,7 +14,8 @@ The URL resolver is walked, so a new route cannot ship without a decision:
 POSTs send an empty body, and every request runs in a rolled-back savepoint, so a permitted delete
 leaves the world intact for the next request. Only allow-vs-deny is checked: allowed means "not a
 403, a 404 or a bounce to the login page"; a denial is the exact status the caller should see
-(private tournaments answer a visitor with 404, a public one with the login page).
+(a hidden tournament or a closed page answers a signed-in caller with 404, a visitor with the
+login page, the same for a missing slug, #570).
 """
 
 from __future__ import annotations
@@ -461,6 +462,7 @@ CAPABILITIES = {
     "soccer:module_delete": CapabilityRule(Cap.SOCCER_MODULES_MANAGE, SOCCER),
     "soccer:people": CapabilityRule(Cap.VOLUNTEERS_MANAGE, SOCCER),
     "rescue:people": CapabilityRule(Cap.VOLUNTEERS_MANAGE, RESCUE),
+    "onstage:people": CapabilityRule(Cap.VOLUNTEERS_MANAGE, ONSTAGE),
     "rescue:rounds": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:round_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "cabinet:browse": CapabilityRule(Cap.TEAM_RESOURCES, None),
@@ -531,6 +533,7 @@ PUBLIC = frozenset(
         "soccer:schedule",
         "soccer:league_standings",
         "rescue:landing",
+        "onstage:landing",
         "soccer:landing",
     }
 )
@@ -1375,9 +1378,10 @@ def _gate_outcome(
             return Outcome.ALLOW
         return Outcome.NOT_FOUND
     if not caller.sees(public):
-        return Outcome.NOT_FOUND
+        return Outcome.LOGIN if caller.anonymous else Outcome.NOT_FOUND
     if klass == "member" and not caller.linked:
-        return Outcome.NOT_FOUND  # closed to the public, on a public tournament too
+        # closed to the public, on a public tournament too
+        return Outcome.LOGIN if caller.anonymous else Outcome.NOT_FOUND
     if (
         klass == "member"
         and issubclass(route.view, LeagueScopedMixin)
@@ -1584,9 +1588,9 @@ _WRONG_ABBREV_HANDLER_STATUS = {
 def _wrong_abbrev_expected(route, caller, method, *, public, sport):
     """Exact gate denial, otherwise the independently reviewed handler response."""
     if not caller.sees(public):
-        return Outcome.NOT_FOUND
+        return Outcome.LOGIN if caller.anonymous else Outcome.NOT_FOUND
     if route.name in MEMBERS and not caller.linked:
-        return Outcome.NOT_FOUND
+        return Outcome.LOGIN if caller.anonymous else Outcome.NOT_FOUND
     if route.name in PUBLIC | MEMBERS:
         return _WRONG_ABBREV_HANDLER_STATUS.get(route.name, {}).get(method, 404)
     if caller.anonymous:
@@ -1689,7 +1693,9 @@ def test_soccer_standings_rejects_a_rescue_stage(kind, settings, tmp_path):
     client = new_client(kind, world)
     route = next(route for route in TOURNAMENT_ROUTES if route.name == "soccer:stage_standings")
     kwargs = route_kwargs(route, world, RESCUE)
-    assert send(client, "get", url_for(route, kwargs)).status_code == 404
+    # A members-only page: a visitor is sent to sign in before the stage is looked up (#570).
+    status = 302 if CALLERS[kind].anonymous else 404
+    assert send(client, "get", url_for(route, kwargs)).status_code == status
 
 
 # 405 as well: a view with no handler for the method answers before it looks anything up.
@@ -1697,7 +1703,7 @@ _NOTHING_THERE = (404, 405)
 
 
 @pytest.mark.parametrize("kind", ["anon", "host", "superuser"])
-def test_an_unknown_tournament_is_a_404_everywhere(kind, settings, tmp_path):
+def test_an_unknown_tournament_is_a_404_or_a_sign_in_everywhere(kind, settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
     world = build_world(True)
     client = new_client(kind, world)
@@ -1707,9 +1713,9 @@ def test_an_unknown_tournament_is_a_404_everywhere(kind, settings, tmp_path):
             kwargs = {**route_kwargs(route, world, sport), "slug": "no-such-tournament"}
             for method in ("get", "post"):
                 response = send(client, method, url_for(route, kwargs))
-                if kind == "anon" and route.name.startswith("portal:"):
-                    # The team portal sends a stranger to sign in before any lookup, so a
-                    # missing tournament is not told apart from an existing one.
+                if kind == "anon" and route.name not in TOKEN:
+                    # A stranger is sent to sign in before any lookup (#570), so a missing
+                    # tournament is not told apart from an existing one.
                     if response.status_code != 302 or "/accounts/" not in response["Location"]:
                         wrong.append(
                             f"{method.upper()} {route.label}: {response.status_code} "

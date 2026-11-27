@@ -317,7 +317,7 @@ def test_a_committee_reads_other_locations_but_cannot_change_them(
 
 
 def test_page_access(client_for, tournament, league):
-    assert_access(client_for, _page(tournament), anon=404, viewer=404, scorer=200, host=200)
+    assert_access(client_for, _page(tournament), anon="login", viewer=404, scorer=200, host=200)
 
 
 @pytest.mark.parametrize(

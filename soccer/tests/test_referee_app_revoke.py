@@ -79,7 +79,7 @@ def test_revoke_is_idempotent(scorer_client, match):
 def test_revoke_access(client_for, match):
     mint_scorer_token(match)
     url = _url("match_referee_app_revoke", match)
-    assert_access(client_for, url, method="post", anon=404, viewer=404, scorer=302, host=302)
+    assert_access(client_for, url, method="post", anon="login", viewer=404, scorer=302, host=302)
     assert_access(client_for, url, method="get", scorer=405)
 
 

@@ -86,6 +86,26 @@ def test_post_sends_csrf_json_and_the_fetch_marker_and_get_adds_a_query():
     assert out[1] == ["/g/?q=a%20b&n=2", "GET", None, "fetch", None]
 
 
+def test_a_signed_out_read_opens_sign_in_but_a_signed_out_write_stays_on_the_page():
+    out = run_js(
+        """const went = [];
+        globalThis.location = { pathname: '/t/x/calendar/', search: '?view=week', assign: (u) => went.push(u) };
+        const body = { ok: false, reason: 'signed_out', error: 'You are signed out.', login_url: '/accounts/login/' };
+        __script.push([401, body], [401, body]);
+        const w = await rcj.api.post('/p/', {});
+        const sentWrite = went.length;
+        const r = await rcj.api.get('/g/');
+        return [w.kind, w.message, sentWrite, r.kind, went];"""
+    )
+    assert out == [
+        "error",
+        "You are signed out.",
+        0,
+        "error",
+        ["/accounts/login/?next=%2Ft%2Fx%2Fcalendar%2F%3Fview%3Dweek"],
+    ]
+
+
 def test_sequence_numbers_increase_and_an_older_answer_is_not_latest():
     out = run_js(
         """__script.push([200, {ok: true, n: 'slow'}, 40], [200, {ok: true, n: 'fast'}, 0]);

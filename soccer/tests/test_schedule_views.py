@@ -54,17 +54,18 @@ def test_public_to_everyone(client_for, public_tournament):
     assert_access(client_for, url, anon=200, viewer=200, scorer=200, host=200)
 
 
-def test_private_tournament_404s_and_leaks_nothing(client, tournament, stage):
+def test_private_tournament_signs_in_anonymous_and_leaks_nothing(client, tournament, stage):
     MatchFactory(stage=stage, home_team=TeamFactory(league=stage.league, name="Secret Home"))
     response = client.get(schedule_url(tournament))
-    assert response.status_code == 404
+    assert response.status_code == 302
+    assert response["Location"] == f"/accounts/login/?next={schedule_url(tournament)}"
     assert b"Secret" not in response.content
     assert tournament.name.encode() not in response.content
 
 
 def test_private_tournament_visible_to_its_people_only(client_for, tournament, stage):
     MatchFactory(stage=stage, home_team=TeamFactory(league=stage.league, name="Signed In"))
-    assert_access(client_for, schedule_url(tournament), anon=404, viewer=404, scorer=200)
+    assert_access(client_for, schedule_url(tournament), anon="login", viewer=404, scorer=200)
     assert "Signed In" in get_html(client_for("scorer"), schedule_url(tournament))
 
 

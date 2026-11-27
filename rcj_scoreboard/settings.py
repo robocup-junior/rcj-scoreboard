@@ -60,6 +60,8 @@ MIDDLEWARE = [
     "auditlog.middleware.AuditlogMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    # Answers ``core.sign_in.SignInRequired`` with the sign-in page (or a 401 for fetch).
+    "core.sign_in.SignInRequiredMiddleware",
     # Innermost, so it sees the messages a view queued (the wizard's background save).
     "core.wizard_middleware.WizardSaveMiddleware",
 ]

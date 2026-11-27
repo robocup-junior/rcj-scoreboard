@@ -416,7 +416,7 @@ def rescue_subleague_field():
         required=False,
         help_text=(
             "Rescue only: which of the five source leagues this competes in. A Main "
-            "competition stage and a Technical Challenge stage are created automatically. "
+            "competition stage is created automatically. "
             "Cannot be changed later."
         ),
     )
@@ -635,8 +635,14 @@ class LeagueForm(forms.ModelForm):
         labels = _DAY_WINDOW_LABELS
         widgets = _DAY_WINDOW_WIDGETS
 
-    def __init__(self, *args, tournament=None, **kwargs):
+    def __init__(self, *args, tournament=None, sport=None, **kwargs):
+        """``sport``: a new league opened from that sport's overview plays it, no other."""
         super().__init__(*args, **kwargs)
+        if sport and not self.instance.pk:
+            field = self.fields["league_type"]
+            field.choices = [(key, label) for key, label in field.choices if key == sport]
+            self.initial["league_type"] = sport  # the model default (soccer) would win otherwise
+            field.help_text = "Cannot be changed after the league is created."
         value = getattr(getattr(self.instance, "schedule_overrides", None), "match_duration", None)
         self.initial.setdefault("match_duration_minutes", self._override_minutes(value))
         self.initial.setdefault(

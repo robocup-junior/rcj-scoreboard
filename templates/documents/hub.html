@@ -6,6 +6,9 @@
 
 {% block tournament_content %}
 {% page_tabs tabs label="Documents" %}
+{% if league_groups %}
+  {% include "_saved_filter_bar.html" with controls="documents/_hub_controls.html" live=1 %}
+{% endif %}
 {% if rows and not tournament.is_archived %}
 <form method="post" id="deadline-bar" class="panel doc-bar p-3 mb-3" aria-label="Set a deadline on several documents">{% csrf_token %}
   <input type="hidden" name="action" value="bulk_deadline">

@@ -66,7 +66,7 @@ def _create_url(tournament):
 
 
 def test_list_of_a_private_tournament_is_hidden_from_strangers(client_for, league):
-    assert_access(client_for, _list_url(league.tournament), anon=404, viewer=404, scorer=200)
+    assert_access(client_for, _list_url(league.tournament), anon="login", viewer=404, scorer=200)
 
 
 # The league list is for linked people only (core.mixins.PUBLIC_PAGES): a referee is the low role.
@@ -150,7 +150,7 @@ def test_create_rescue_league_requires_subleague(host_client, tournament):
         ("simulation", "simulation"),
     ],
 )
-def test_create_rescue_league_provisions_main_and_tc_stages(
+def test_create_rescue_league_provisions_the_main_stage(
     host_client, tournament, subleague, main_type
 ):
     assert host_client.post(_create_url(tournament), _rescue(subleague)).status_code == 302
@@ -158,10 +158,7 @@ def test_create_rescue_league_provisions_main_and_tc_stages(
     assert league.rescue_config.subleague == subleague
     assert list(
         league.stages.order_by("order").values_list("name", "stage_type", "league_app")
-    ) == [
-        ("Main competition", main_type, "rescue"),
-        ("Technical Challenge", "technical_challenge", "rescue"),
-    ]
+    ) == [("Main competition", main_type, "rescue")]
 
 
 def test_create_soccer_league_provisions_no_stages(host_client, tournament):
@@ -240,7 +237,7 @@ def test_delete_rejects_http_delete(host_client, league):
 
 def test_detail_visibility(client_for, league):
     url = _league_url("league_detail", league)
-    assert_access(client_for, url, anon=404, scorer=200)
+    assert_access(client_for, url, anon="login", scorer=200)
     assert (
         client_for("referee").get(_league_url("league_detail", league, "NOPE")).status_code == 404
     )
@@ -845,10 +842,3 @@ def test_detail_type_pill_names_a_non_bracket_knockout(
     )
     body = host_client.get(_league_url("league_detail", fixture_league)).content.decode()
     assert (pill in body) if pill else ("Knockout ·" not in body)
-
-
-def test_league_page_links_its_cabinet_for_a_host(host_client, league):
-    cabinet = reverse(
-        "cabinet:league", kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev}
-    )
-    assert cabinet in host_client.get(_league_url("league_detail", league)).content.decode()
