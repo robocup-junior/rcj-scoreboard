@@ -163,7 +163,7 @@ class ItemSettingsView(DocumentScopedMixin, TemplateView):
             points=points_line(document_max_points(config) if saved else payload_max_points(seed)),
             name=config.name,
             heading=f"{config.name} \u00b7 {self.league.abbrev}",
-            tabs_url=settings_path(self.tournament, config) if saved else self.add_tabs_url(),
+            tabs_url=self.tabs_url(),
             tabs_label="Document editor",
             cancel_url=self.return_url(),
             is_document=True,
@@ -174,14 +174,16 @@ class ItemSettingsView(DocumentScopedMixin, TemplateView):
             read_only=self.tournament.is_archived,
             type_name=config.type.name if saved and config.type_id else "",
             update_parts=[(part, PART_NAMES[part]) for part in PARTS],
-            picker_url=self.item_url("files")
-            if saved
-            else reverse("documents:add_files", kwargs=self.url_kwargs()),
+            picker_url=self.item_url("files") if saved else self.url("documents:add_files"),
             hub_url=reverse("documents:hub", kwargs={"slug": slug})
             + f"?sport={self.league.league_type}",
             teams_url=self.item_url("teams") if saved else "",
             import_teams_url=reverse("documents:import_teams", kwargs={"slug": slug}),
         )
+
+    def tabs_url(self) -> str:
+        """The page the General/Blocks/Rubric tab links point at."""
+        return settings_path(self.tournament, self.config)
 
 
 class DocumentAddView(ItemSettingsView):
@@ -199,7 +201,7 @@ class DocumentAddView(ItemSettingsView):
             raise Http404  # a template that is not on offer
         return new_document(self.league, doc_type, self.chosen_name() or None)
 
-    def add_tabs_url(self) -> str:
+    def tabs_url(self) -> str:
         """This page with its query (type, name, next) but no ``tab``, for the tab links."""
         query = {k: v for k, v in self.request.GET.items() if k != "tab"}
         return f"{self.request.path}?{urlencode(query)}"
@@ -211,7 +213,7 @@ class DocumentAddView(ItemSettingsView):
         hub = reverse("documents:hub", kwargs={"slug": self.tournament.slug})
         return safe_next_url(self.request) or f"{hub}#league-{self.league.pk}"
 
-    def _unnamed(self, request):
+    def _refuse_unnamed(self, request):
         """An empty document needs ``?name=`` (its default questions are titled after it): back
         to the hub card, saying so; None when there is a name or a template."""
         if self.config.type_id is None and not self.chosen_name():
@@ -220,7 +222,7 @@ class DocumentAddView(ItemSettingsView):
         return None
 
     def get(self, request, *args, **kwargs):
-        if refused := self._unnamed(request):
+        if refused := self._refuse_unnamed(request):
             return refused
         name = self.chosen_name()
         if name and name_taken(self.league, name):
@@ -230,7 +232,7 @@ class DocumentAddView(ItemSettingsView):
 
     @locks_tournament
     def post(self, request, *args, **kwargs):
-        return self._unnamed(request) or self._save(request)
+        return self._refuse_unnamed(request) or self._save(request)
 
     def after_form(self, saved):
         super().after_form(saved)
