@@ -28,14 +28,14 @@ def _rescue_league(**overrides):
     )
 
 
-def test_provisions_technical_challenge_stage():
+def test_provisions_only_the_main_stage_once():
     league = _rescue_league()
     provision_rescue_league(league, Subleague.LINE)
+    provision_rescue_league(league, Subleague.LINE)
 
-    tc = league.stages.get(name="Technical Challenge")
-    assert tc.stage_type == "technical_challenge"
-    assert tc.league_app == "rescue"
-    assert tc.order == 2
+    assert list(league.stages.values_list("name", "stage_type", "league_app", "order")) == [
+        ("Main competition", "line", "rescue", 1)
+    ]
 
 
 def test_refuses_to_change_the_subleague():

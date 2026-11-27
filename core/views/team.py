@@ -24,6 +24,7 @@ from core.roles import Cap
 from core.teams import contact_kinds
 from core.teams.schedule import team_schedule
 from core.web.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
+from core.web.nav import NextUrlMixin
 from core.web.saved_filters import (
     FilterSpec,
     clean_text,
@@ -473,7 +474,11 @@ class TeamUpdateView(TournamentLockedPostMixin, _TeamFormMixin, UpdateView):
         return f"Edit team: {self.object.name}"
 
 
-class TeamDeleteView(_TeamMixin, ConfirmDeleteView):
+class TeamDeleteView(NextUrlMixin, _TeamMixin, ConfirmDeleteView):
+    def get_success_url(self):
+        # ``next``: opened from the Teams overview, the user goes back to it, filters kept.
+        return self.get_next_url() or super().get_success_url()
+
     def counts(self):
         matches = Match.objects.filter(Q(home_team=self.object) | Q(away_team=self.object))
         return self.object.stage_entries.count(), matches.count()

@@ -2,7 +2,9 @@
 
 A list view declares a ``FilterSpec`` and calls ``resolve_filters``. A request carrying any
 of the spec's fields is a deliberate choice and is saved; a bare request restores the last
-saved choice; ``?clear=1`` forgets it. Anonymous users get the GET values and nothing else.
+saved choice; ``?clear=1`` forgets it. ``?once=1`` (``ONCE_PARAM``: a link from elsewhere, such
+as a league square) applies the request's fields to that visit alone and keeps the saved choice.
+Anonymous users get the GET values and nothing else.
 
 Rows store the raw strings GET would carry, not cleaned objects, so a restore re-runs the
 cleaners and a value that stopped being valid (a deleted league, a hidden team) is dropped.
@@ -16,6 +18,9 @@ from urllib.parse import urlencode
 from core.ids import parse_pk
 from core.models import League, UserPreference
 from core.web.nav import safe_next_url
+
+#: Marks a link's filter as one-off: shown on this visit, never saved over the list's own.
+ONCE_PARAM = "once"
 
 
 @dataclass(frozen=True)
@@ -93,7 +98,7 @@ def resolve_filters(request, tournament, spec: FilterSpec) -> FilterState:
     if any(name in request.GET for name in spec.fields):
         state.values, raws = _clean(spec, request.GET)
         state.raw = raws
-        if authenticated:
+        if authenticated and not request.GET.get(ONCE_PARAM):
             _save(user, tournament, spec, raws)
         return state
 

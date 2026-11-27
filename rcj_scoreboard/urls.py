@@ -20,6 +20,7 @@ urlpatterns = [
     path("t/<slug:slug>/", include("core.tournament_urls")),
     path("t/<slug:slug>/", include("soccer.urls")),
     path("t/<slug:slug>/", include("rescue.urls")),
+    path("t/<slug:slug>/", include("core.onstage_urls")),
     *(
         path("", include((patterns, namespace)))
         for namespace, patterns in (

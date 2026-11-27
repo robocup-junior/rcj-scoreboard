@@ -23,7 +23,7 @@
   // straight on the open column.
   const VENUE = !!root.dataset.venue;
   // A sport's sidebar entry (?sport=): its fields plus the shared rooms and other locations.
-  const SHOW_GROUPS = { soccer: ['soccer', 'room', 'other'], rescue: ['rescue', 'room', 'other'], rooms: ['room', 'other'] };
+  const SHOW_GROUPS = { soccer: ['soccer', 'room', 'other'], rescue: ['rescue', 'room', 'other'], onstage: ['room', 'other'], rooms: ['room', 'other'] };
   // The small calendar (calendar/_mini.html, mini_calendar.js): one day, a window of hours and a
   // few columns ({day, from, to, tables, lane}, set by setWindow), the same cards, nothing to
   // select or drag but the page's own item (the proposed layer). HIDE: that item's real card.

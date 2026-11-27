@@ -108,6 +108,7 @@ READ_ONLY = frozenset(
         "inspection:hub",
         "inspection:photo_image",
         "rescue:landing",
+        "onstage:landing",
         "rescue:league",
         "rescue:stage",
         "rescue:stage_ranking",
@@ -134,6 +135,7 @@ READ_ONLY = frozenset(
         "soccer:landing",
         "soccer:people",
         "rescue:people",
+        "onstage:people",
         "documents:submissions",
         "documents:answers",
         "documents:my_reviews",
@@ -511,6 +513,7 @@ def test_inventory_sees_the_whole_resolver():
         "cabinet",
         "inspection",
         "portal",
+        "onstage",
     }
     assert sum(r.pattern.startswith("admin/") for r in GLOBAL_ROUTES) > 20
 

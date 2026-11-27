@@ -32,10 +32,12 @@ from core.roles import Cap
 from core.setup import setup_templates, wizard
 from core.setup.leagues import create_catalog_leagues
 from core.setup.todo import TodoContext, build_panel, league_todo, next_step, stage_step
+from core.sports import SPORTS_BY_KEY, league_tool_links
 from core.stage_summary import fixture_summaries
 from core.views.ordering import AppendOrderMixin, ReorderMixin
 from core.web.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
-from rescue.league_provisioning import provision_rescue_league
+from core.web.nav import NextUrlMixin
+from rescue.league_provisioning import ADDABLE_STAGES, free_stage_name, provision_rescue_league
 from rescue.publishing import overall_published, published_stages
 from soccer.models import (
     STAGE_TYPE_SINGLE_ELIM,
@@ -143,6 +145,14 @@ class LeagueCreateView(
     def get_form_title(self):
         return "New league"
 
+    def get_form_kwargs(self):
+        # ``?sport=``: opened from that sport's overview, the new league plays it.
+        sport = self.request.GET.get("sport")
+        return {
+            **super().get_form_kwargs(),
+            "sport": sport if sport in League.Type.values else None,
+        }
+
     def form_valid(self, form):
         form.instance.tournament = self.tournament
         with transaction.atomic():
@@ -184,7 +194,14 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             else fixture_summaries(stages, with_changes=False)
         )
         can_schedule_edit = Cap.SCHEDULE_EDIT in self.staff.caps(self.league)
-        ctx["can_cabinet"] = Cap.TEAM_RESOURCES in self.staff.caps(self.league)
+        ctx["tools"] = league_tool_links(
+            SPORTS_BY_KEY[self.league.league_type],
+            self.staff.caps(self.league),
+            slug=self.tournament.slug,
+            league=self.league,
+            # The public view keeps its schedule and standings panels, not the open tools.
+            open_tools=not ctx["public_view"],
+        )
         for stage in stages:
             stage.fixture_summary = summaries.get(stage.id)
             stage.advance_state = None
@@ -208,6 +225,10 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
         if last is not None and last.league_app == "soccer" and last.fixture_summary is not None:
             last.can_add_after = last.fixture_summary.is_complete
         ctx["stages"] = stages
+        names = {stage.name for stage in stages}
+        ctx["rescue_stage_picks"] = [
+            (stage_type, free_stage_name(name, names)) for stage_type, name in ADDABLE_STAGES
+        ]
         # Suggested formats are soccer stage plans; Rescue provisions its own stages.
         if (
             Cap.LEAGUE_CONFIGURE in self.staff.caps(self.league)
@@ -361,7 +382,9 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             ctx["todo_next"] = next_step(todo_items, self.staff)
 
 
-class LeagueUpdateView(CapabilityRequiredMixin, LeagueScopedMixin, _LeagueFormMixin, UpdateView):
+class LeagueUpdateView(
+    NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin, _LeagueFormMixin, UpdateView
+):
     required_caps = Cap.LEAGUE_CONFIGURE
 
     def get_object(self, queryset=None):
@@ -380,11 +403,22 @@ class LeagueUpdateView(CapabilityRequiredMixin, LeagueScopedMixin, _LeagueFormMi
             return redirect(wizard.page_url(self.tournament, wizard.advance(self.tournament)))
         return response
 
+    def get_success_url(self):
+        # A changed code moves the league page: ``next`` may point at the old one.
+        if self.object.abbrev == self._opened_abbrev and (next_url := self.get_next_url()):
+            return next_url
+        return super().get_success_url()
+
+    def get_cancel_url(self):
+        return self.get_next_url() or self.url(
+            "tournament:league_detail", abbrev=self._opened_abbrev
+        )
+
     def get_form_title(self):
         return f"Edit {self.object.abbrev}"
 
 
-class LeagueDeleteView(CapabilityRequiredMixin, LeagueScopedMixin, ConfirmDeleteView):
+class LeagueDeleteView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin, ConfirmDeleteView):
     required_caps = Cap.TOURNAMENT_LEAGUES_MANAGE
     confirm_field = "confirm_abbrev"
     submit_label = "Delete league"
@@ -419,10 +453,13 @@ class LeagueDeleteView(CapabilityRequiredMixin, LeagueScopedMixin, ConfirmDelete
         return None
 
     def get_success_url(self):
-        return reverse("tournament:league_list", kwargs={"slug": self.tournament.slug})
+        # ``next``: opened from a sport overview, the user goes back there.
+        return self.get_next_url() or reverse(
+            "tournament:league_list", kwargs={"slug": self.tournament.slug}
+        )
 
     def get_cancel_url(self):
-        return self.url("tournament:league_detail")
+        return self.get_next_url() or self.url("tournament:league_detail")
 
 
 class LeagueReorderView(

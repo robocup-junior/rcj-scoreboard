@@ -4,17 +4,16 @@ A Rescue league is not an arbitrary bag of stages the host assembles by
 hand: the source CMS's own catalogue (`leagues.json`) is exactly five
 leagues (Line, Line Entry, Maze, Maze Entry, Simulation/Erebus), each
 tied to precisely one run discipline. Creating a Rescue league records
-that choice in `RescueLeagueConfig` and provisions the two stages every
-such league needs (Main competition + Technical Challenge).
+that choice in `RescueLeagueConfig` and provisions its Main competition
+stage. Technical Challenges (any number) are added from the league page.
 
 The subleague is fixed at creation: changing it later would leave the
 provisioned stages, maps and runs on the old discipline, so the league
 forms refuse it after creation.
 
 Scope: provisioning only. Stage CRUD itself (`RescueStageCreateView` and
-friends) is unchanged -- a host can still add further stages by hand
-(e.g. a second Simulation heat, a practice stage) after the deterministic
-two are created.
+friends) is unchanged -- a host adds further stages by hand (the league
+page offers `ADDABLE_STAGES`, the form any Rescue stage type).
 """
 
 from core.models import League, Stage
@@ -44,12 +43,25 @@ SUBLEAGUE_STAGE_TYPES = {
 #: Same canonical name on the manual-creation and CMS-import paths.
 MAIN_STAGE_NAME = "Main competition"
 TECHNICAL_CHALLENGE_STAGE_NAME = "Technical Challenge"
+#: The stages the league page's add-stage menu creates in one click: (stage type, base name).
+#: A league may have several of each; ``free_stage_name`` numbers the next one.
+#: shortcut: no SuperTeam Challenge stage type exists yet; add it here once it does.
+ADDABLE_STAGES = ((RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE, TECHNICAL_CHALLENGE_STAGE_NAME),)
+
+
+def free_stage_name(name: str, taken) -> str:
+    """``name``, else ``name 2``, ``name 3``, ...: the first that is not in ``taken``."""
+    candidate, n = name, 1
+    while candidate in taken:
+        n += 1
+        candidate = f"{name} {n}"
+    return candidate
 
 
 def provision_rescue_league(league, subleague):
     """Record `subleague` for the Rescue `league` and create its Main
-    competition + Technical Challenge stages. Idempotent: the config and
-    each stage are keyed so a retry creates no duplicates. Raises
+    competition stage. Idempotent: the config and the stage are keyed so a
+    retry creates no duplicates. Raises
     `ValueError` if the league is not Rescue or already has a different
     subleague -- the subleague is immutable once set.
 
@@ -70,14 +82,5 @@ def provision_rescue_league(league, subleague):
         league=league,
         name=MAIN_STAGE_NAME,
         defaults={"league_app": RESCUE_APP_LABEL, "stage_type": stage_type, "order": 1},
-    )
-    Stage.objects.get_or_create(
-        league=league,
-        name=TECHNICAL_CHALLENGE_STAGE_NAME,
-        defaults={
-            "league_app": RESCUE_APP_LABEL,
-            "stage_type": RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE,
-            "order": 2,
-        },
     )
     return config

@@ -101,7 +101,7 @@ def test_sections_follow_the_sport(client, world):
     tournament, _rescue, _soccer = world
     assert resolve_section("documents:hub").key == "documents"
     assert resolve_section("documents:hub", "rescue").key == "rescue"
-    assert resolve_section("documents:hub", "onstage").key == "documents"
+    assert resolve_section("documents:hub", "onstage").key == "onstage"
     client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
     for url, key in [
         (_url("documents:hub", tournament), "documents"),

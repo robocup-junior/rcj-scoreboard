@@ -137,6 +137,7 @@ class _PersonScopedMixin(_PeopleManagerMixin):
 SPORT_LIST_URLS = {
     League.Type.RESCUE: "rescue:people",
     League.Type.SOCCER: "soccer:people",
+    League.Type.ONSTAGE: "onstage:people",
 }
 
 
@@ -480,6 +481,10 @@ class RescuePeopleListView(_SportPeopleListView):
 
 class SoccerPeopleListView(_SportPeopleListView):
     fixed_sport = capability_sport = League.Type.SOCCER
+
+
+class OnStagePeopleListView(_SportPeopleListView):
+    fixed_sport = capability_sport = League.Type.ONSTAGE
 
 
 def grid_groups(leagues, options, *, league_type="", people=()) -> list:
