@@ -5,7 +5,7 @@ from collections import Counter
 import pytest
 from django.db.models.deletion import RestrictedError
 
-import soccer.standings
+import soccer.results.standings
 from core.models import StageEntry, StageRound
 from core.tests.factories import StageRoundFactory
 from soccer.fixtures import (
@@ -175,8 +175,8 @@ class TestFailuresRollBack:
 
     def test_standings_losing_an_active_team(self, monkeypatch):
         stage, _ = _swiss(4)
-        real_compute = soccer.standings.compute
-        monkeypatch.setattr(soccer.standings, "compute", lambda s: real_compute(s)[:-1])
+        real_compute = soccer.results.standings.compute
+        monkeypatch.setattr(soccer.results.standings, "compute", lambda s: real_compute(s)[:-1])
         with pytest.raises(FixtureGenerationError, match="disagrees with standings"):
             generate_swiss_round(stage)
         _assert_nothing_written(stage, rounds=0, matches=0)

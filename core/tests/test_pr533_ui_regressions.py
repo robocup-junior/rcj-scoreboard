@@ -6,7 +6,8 @@ import re
 import pytest
 from django.urls import reverse
 
-from core.team_events import events_for_team, publish_events, set_cancelled
+from core.team_events.display import events_for_team
+from core.team_events.writes import publish_events, set_cancelled
 from core.tests import test_team_events_notify as base
 from tests.helpers import make_caller
 
@@ -89,7 +90,7 @@ def test_plain_publish_refuses_stale_event(host_client, world):
 
 
 def test_match_deep_link_fallback_publishes_only_that_match(host_client, world):
-    from soccer.published import INTERNAL
+    from soccer.publish.snapshot import INTERNAL
     from soccer.tests.factories import MatchFactory, StageFactory
 
     stage = StageFactory(league=world.league)
@@ -112,9 +113,9 @@ def test_match_deep_link_fallback_publishes_only_that_match(host_client, world):
 
 
 def test_publishable_respects_editable_league_scope(world):
-    from core.calendar_feed import FeedContext
+    from core.calendar.feed import FeedContext
     from core.roles import Cap
-    from core.team_events_feed import TeamEventsFeed
+    from core.team_events.feed import TeamEventsFeed
     from core.tests.factories import LeagueFactory, TeamFactory
 
     other = LeagueFactory(tournament=world.tournament, league_type="soccer")
@@ -199,10 +200,10 @@ def test_calendar_publish_scope_uses_prefetched_rows_without_per_event_queries(w
     from django.db import connection
     from django.test.utils import CaptureQueriesContext
 
-    from core.calendar_feed import FeedContext
+    from core.calendar.feed import FeedContext
     from core.roles import Cap
-    from core.team_events import event_league_ids
-    from core.team_events_feed import TeamEventsFeed
+    from core.team_events.feed import TeamEventsFeed
+    from core.team_events.service import event_league_ids
 
     for _ in range(4):
         base.make(world, published=False)
@@ -225,7 +226,7 @@ def test_calendar_publish_scope_uses_prefetched_rows_without_per_event_queries(w
         calls.append(len(queries))
         return result
 
-    with patch("core.team_events_feed.event_league_ids", side_effect=measured):
+    with patch("core.team_events.feed.event_league_ids", side_effect=measured):
         result = TeamEventsFeed().items(ctx)
     assert len(result) == 4
     assert len(calls) == 4
@@ -233,7 +234,7 @@ def test_calendar_publish_scope_uses_prefetched_rows_without_per_event_queries(w
 
 
 def test_cached_publish_scope_keeps_people_only_distinct_from_everyone(world):
-    from core.team_events import event_league_ids, scope_league_ids
+    from core.team_events.service import event_league_ids, scope_league_ids
 
     event = base.make(world, published=False)
     event.teams.clear()
@@ -316,7 +317,7 @@ def test_committee_cannot_publish_a_cancelled_draft(client, world):
 
 
 def test_publish_service_rejects_cancelled_draft_without_partial_batch(world):
-    from core.team_events import TeamEventError
+    from core.team_events.service import TeamEventError
 
     valid = base.make(world, published=False)
     cancelled = set_cancelled(world.tournament, base.make(world, published=False), cancelled=True)

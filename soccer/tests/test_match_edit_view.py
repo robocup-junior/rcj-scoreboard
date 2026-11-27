@@ -17,9 +17,9 @@ from core.tests.factories import (
     TournamentFactory,
     UserFactory,
 )
-from soccer import publishing
 from soccer.fixtures import FixtureGenerationError, generate_single_elim
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
+from soccer.publish import matches as publishing
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,

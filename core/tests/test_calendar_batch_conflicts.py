@@ -6,11 +6,8 @@ import pytest
 
 from core import audience
 from core.models import TeamEvent
-from core.team_events import (
-    TeamEventNeedsConfirmation,
-    probe_items,
-    save_team_events,
-)
+from core.team_events.service import TeamEventNeedsConfirmation
+from core.team_events.writes import probe_items, save_team_events
 from core.tests.factories import FieldFactory, TeamFactory, UserFactory
 
 pytestmark = pytest.mark.django_db

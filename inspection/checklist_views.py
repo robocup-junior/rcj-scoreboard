@@ -15,8 +15,8 @@ from django.views.generic import TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
 from core.ids import parse_pk
-from core.picklists import league_filter_groups
-from core.saved_filters import (
+from core.web.picklists import league_filter_groups
+from core.web.saved_filters import (
     FilterSpec,
     clean_text,
     filter_bar_context,

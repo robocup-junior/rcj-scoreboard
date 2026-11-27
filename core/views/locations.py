@@ -2,7 +2,7 @@
 
 The calendar shows the locations as columns and only the venue-wide calendar items (ceremonies,
 lunch, avoid and try-to-avoid blocks); no matches, runs or team items
-(``core.calendar_page.venue_only``); its grid keeps its own per-user size (``grid_size``
+(``core.calendar.page.venue_only``); its grid keeps its own per-user size (``grid_size``
 "venue"). A click on a column header opens that location's edit card below the grid (name,
 type, leagues, open and closed times, More, Save / Cancel / Delete). The toolbar's Show is a
 grouped pick list (``?show=``: leagues of the soccer and rescue fields, Rooms, Other locations).
@@ -30,18 +30,18 @@ from django.urls import reverse
 from django.views import View
 from django.views.generic import TemplateView
 
-from core import field_types
 from core.archive_views import TournamentLockedPostMixin
-from core.calendar_component import app_page_context
-from core.calendar_page import build_calendar_data, venue_only
-from core.field_setup import DEFAULT_PREFIX, MAX_BULK, NamesError, add_fields
+from core.calendar.component import app_page_context
+from core.calendar.hours import TournamentHours
+from core.calendar.page import build_calendar_data, venue_only
+from core.fields import types as field_types
+from core.fields.setup import DEFAULT_PREFIX, MAX_BULK, NamesError, add_fields
 from core.forms.field import ANY_LEAGUE, LISTED_LEAGUES, FieldForm
-from core.hours import TournamentHours
 from core.mixins import CapabilityRequiredMixin
 from core.models import Field, League
 from core.roles import Cap
 from core.views.calendar import grid_size, may_write_field
-from core.widgets import PickGroup
+from core.web.widgets import PickGroup
 
 #: A sport's sidebar entry (``?sport=``): the groups shown. The shared venue spaces (rooms and
 #: other locations) are always there.
@@ -99,7 +99,7 @@ def _span(windows) -> str:
 
 def hours_note(hours: TournamentHours, field, tournament) -> str:
     """Where the location's hours come from: painted on the calendar, its leagues', or the
-    tournament's (``core.hours``: a day nobody painted follows the default)."""
+    tournament's (``core.calendar.hours``: a day nobody painted follows the default)."""
     painted = len(hours.decided_days(field))
     if painted:
         return f"Painted on the calendar for {painted} day{pluralize(painted)}."

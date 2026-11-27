@@ -4,7 +4,7 @@ import json
 import django.db.models.deletion
 from django.db import migrations, models
 
-from core import migration_audit
+from core.activity import migration_audit
 
 MIGRATION = "soccer.0062_inspection_points"
 

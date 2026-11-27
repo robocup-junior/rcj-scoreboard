@@ -7,11 +7,7 @@ from django.urls import reverse
 
 from core import audience
 from core.models import TeamEvent
-from core.team_events import (
-    publish_events,
-    save_team_event,
-    set_cancelled,
-)
+from core.team_events.writes import publish_events, save_team_event, set_cancelled
 from core.tests.factories import TeamFactory
 from tests.helpers import publish_items
 

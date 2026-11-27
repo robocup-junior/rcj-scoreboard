@@ -140,7 +140,7 @@ def test_changing_the_email_before_login_links_the_new_address(tour, client):
 
 
 def test_login_does_not_link_a_second_person_of_the_same_tournament(tour):
-    from core.people import link_people
+    from core.people.service import link_people
 
     user = UserFactory(email="ref@example.com")
     first = RefereeFactory(tournament=tour, person__user=user)
@@ -155,7 +155,7 @@ def test_login_does_not_link_a_second_person_of_the_same_tournament(tour):
 def test_changing_the_email_moves_the_account_and_its_reviewer_rows(tour):
     """The person keeps their roles; the account follows the new e-mail, and the reviewer rows
     of the old account go to the new one."""
-    from core.people import give_role, permission_role
+    from core.people.service import give_role, permission_role
     from documents.models import Reviewer
 
     league = LeagueFactory(tournament=tour, league_type="soccer")
@@ -178,7 +178,7 @@ def test_changing_the_email_moves_the_account_and_its_reviewer_rows(tour):
 def test_changing_the_email_to_one_without_an_account_drops_reviewer_rows_only_when_confirmed(
     tour,
 ):
-    from core.people import give_role, permission_role
+    from core.people.service import give_role, permission_role
     from documents.models import Reviewer
 
     LeagueFactory(tournament=tour, league_type="soccer")
@@ -240,7 +240,7 @@ def _reviewing(tour, user, league):
 
 
 def test_clearing_the_email_of_a_reviewer_counts_the_reviews_it_drops(tour):
-    from core.people import give_role, permission_role
+    from core.people.service import give_role, permission_role
 
     league = LeagueFactory(tournament=tour, league_type="soccer")
     old = UserFactory(email="old@example.com")
@@ -264,7 +264,7 @@ def test_clearing_the_email_of_a_reviewer_counts_the_reviews_it_drops(tour):
 def test_moving_to_another_account_keeps_the_assignments_and_the_reviews(tour):
     """Ruling AL: the reviewer rows are re-pointed, so the assignments stay, and the old
     account's reviews go along and keep counting."""
-    from core.people import give_role, permission_role
+    from core.people.service import give_role, permission_role
     from documents.coverage import counting_reviews
     from documents.models import Review, ReviewAssignment
 
@@ -285,7 +285,7 @@ def test_moving_to_another_account_keeps_the_assignments_and_the_reviews(tour):
 
 
 def test_moving_to_an_account_that_reviews_there_already_merges_the_assignments(tour):
-    from core.people import give_role, permission_role, set_account
+    from core.people.service import give_role, permission_role, set_account
     from documents.models import ReviewAssignment, Reviewer
     from documents.tests.factories import ReviewerFactory
 

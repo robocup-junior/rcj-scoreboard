@@ -1,7 +1,7 @@
 """The tournament calendar page (#370, #553) and painting the locations' hours on it.
 
-The page is the calendar component (``core.calendar_component``) over the data of
-``core.calendar_page``; this view adds Show by (``?by=location|people|team``) and the wizard's
+The page is the calendar component (``core.calendar.component``) over the data of
+``core.calendar.page``; this view adds Show by (``?by=location|people|team``) and the wizard's
 Breaks panel.
 """
 
@@ -20,21 +20,22 @@ from django.urls import reverse
 from django.views import View
 from django.views.generic import TemplateView
 
-from core import breaks_setup, wizard
-from core import referee_calendar as rc
+from core.activity.audit import created_changes, log_bulk
 from core.archive_views import TournamentLockedPostMixin
-from core.audit import created_changes, log_bulk
-from core.availability import diff, paint
-from core.calendar_component import app_page_context
-from core.calendar_filters import parse
-from core.calendar_page import build_calendar_data, team_view
+from core.calendar.availability import diff, paint
+from core.calendar.component import app_page_context
+from core.calendar.filters import parse
+from core.calendar.hours import TournamentHours, tournament_days
+from core.calendar.page import build_calendar_data, team_view
 from core.forms.calendar import RESTORE, CalendarPaintForm
-from core.hours import TournamentHours, tournament_days
 from core.mixins import CapabilityRequiredMixin
 from core.models import Field, UserPreference
-from core.nav import safe_next_url
+from core.referees import calendar as rc
 from core.roles import Cap, Sport
-from core.saved_filters import preferences
+from core.setup import breaks as breaks_setup
+from core.setup import wizard
+from core.web.nav import safe_next_url
+from core.web.saved_filters import preferences
 
 #: Show by: the columns of the calendar.
 SHOW_BY = ("location", "people", "team")
@@ -42,7 +43,7 @@ SHOW_BY = ("location", "people", "team")
 
 def show_by(tournament, staff, get) -> tuple[dict, dict, dict]:
     """``(data, list data, context)`` of the calendar for ``?by=`` in ``get``. Location is the
-    page's own data; People (``core.referee_calendar``) and Team (``core.calendar_page``) show
+    page's own data; People (``core.referees.calendar``) and Team (``core.calendar.page``) show
     the same items in other columns, read only, while the list keeps the items once each."""
     by = get.get("by") if get.get("by") in SHOW_BY else "location"
     base = build_calendar_data(tournament, staff)
@@ -375,7 +376,7 @@ class _PaintWriter(View):
 
     def _stranded(self, field) -> int:
         """Scheduled matches and runs on the location that no longer fit one of its windows."""
-        from core.busy import holds
+        from core.calendar.busy import holds
 
         windows = self._windows(field)
         runs = [
@@ -402,7 +403,7 @@ class _PaintWriter(View):
     def _stranded_matches(self, field, windows=None) -> list:
         """Scheduled matches on the table that no longer fit one of its windows."""
         from soccer.models import Match
-        from soccer.scheduling import effective_match_duration
+        from soccer.schedule.timing import effective_match_duration
 
         windows = self._windows(field) if windows is None else windows
         matches = Match.objects.filter(

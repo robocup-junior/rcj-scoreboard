@@ -1,4 +1,4 @@
-/* The small calendar (calendar/_mini.html, core.calendar_component.mini_context): the calendar
+/* The small calendar (calendar/_mini.html, core.calendar.component.mini_context): the calendar
  * component in window mode around the page's own item.
  *
  * RCJMini.show(items) draws the items ({id, name, day, start, end, tables, level, reasons}; minutes)

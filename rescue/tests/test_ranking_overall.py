@@ -15,7 +15,7 @@ from rescue.models import RescueRankingConfig, RescueRun
 from rescue.ranking_overall import compute_overall, parts_of, save_weights
 from rescue.technical_challenge import RescueTechnicalChallengeScore
 from rescue.tests.factories import RescueRunFactory
-from rescue.tests.test_views import _member, _staff
+from rescue.tests.views_helpers import _member, _staff
 
 pytestmark = pytest.mark.django_db
 

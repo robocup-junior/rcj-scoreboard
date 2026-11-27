@@ -59,8 +59,8 @@ def set_rule(
     item_key="",
 ):
     """Write the rule of one level (the same selectors replace it)."""
-    from core import reminders
     from core.models import ReminderRule
+    from core.notifications import reminders
 
     rule, _ = ReminderRule.objects.update_or_create(
         tournament=tournament,

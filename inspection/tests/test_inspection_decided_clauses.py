@@ -4,7 +4,7 @@ import pytest
 from django.urls import reverse
 
 from core.league_catalog import BY_KEY
-from core.league_setup import create_catalog_leagues
+from core.setup.leagues import create_catalog_leagues
 from inspection.models import ChecklistTemplate, InspectionPoint
 from inspection.tests.factories import (
     criteria_for,

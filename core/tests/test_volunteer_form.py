@@ -15,10 +15,10 @@ from django.urls import reverse
 from django.utils import timezone
 from sesame.utils import get_query_string
 
-from core.applications import record_application
 from core.models import JoinLink, PendingToast
-from core.models_people import Person, RoleAssignment
-from core.people import permission_role, referee_role
+from core.people.applications import record_application
+from core.people.models import Person, RoleAssignment
+from core.people.service import permission_role, referee_role
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,

@@ -7,7 +7,7 @@ import zoneinfo
 import pytest
 from django.urls import reverse
 
-from core import referee_calendar as rc
+from core.referees import calendar as rc
 from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory
 from soccer.models import MatchReferee, Referee, RefereeAvailability, RefereeLeagueEligibility
 from soccer.tests.factories import MatchFactory, RefereeFactory, StageFactory
@@ -330,7 +330,7 @@ def test_a_kept_shift_shows_the_existing_availability_warning(host_client, tourn
     )
     assert shift()["problem"] == ""
     assert paint(host_client, tournament, [refs["anna"]], keep="1").status_code == 200
-    from soccer import warnings
+    from soccer.schedule import warnings
 
     assert shift()["problem"] == warnings.sentence(warnings.REFEREE_OVERLAP, referee="Anna Berg")
     assert "cannot take this match at this time" in shift()["problem"]

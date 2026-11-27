@@ -13,16 +13,19 @@ from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 from django_ratelimit.decorators import ratelimit
 
+from core.activity.audit import audit_context
 from core.archive import TournamentArchived, lock_tournament
-from core.audit import audit_context
 from core.ratelimit import client_ip
 from inspection.notices import notices_for_league
 from inspection.rules import block_message
 from inspection.service import robots_per_team
+from soccer.api.auth import authenticate_capability_token
+from soccer.api.ratelimit import ADDRESS_RATE, capability_token_key
+from soccer.api.reconcile import parse_actual_modules, side_team, try_reconcile_actual_modules
 from soccer.inspection_gate import KIND
 from soccer.models import Match, MatchCapabilityToken, Module, ResultSubmission
-from soccer.scheduling import effective_match_timing
-from soccer.scoring import result_warnings
+from soccer.results.scoring import result_warnings
+from soccer.schedule.timing import effective_match_timing
 from soccer.services.match_writes import (
     SCHEDULED_WITH_TEAMS,
     commit_match_result_cas,
@@ -37,10 +40,6 @@ from soccer.services.match_writes import (
     shadow_validate_match_payload,
 )
 from soccer.services.swiss_auto_pair import auto_pair_next_round
-
-from .auth import authenticate_capability_token
-from .ratelimit import ADDRESS_RATE, capability_token_key
-from .reconcile import parse_actual_modules, side_team, try_reconcile_actual_modules
 
 
 class _TokenRefused(Exception):

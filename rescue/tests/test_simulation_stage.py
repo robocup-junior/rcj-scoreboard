@@ -5,7 +5,7 @@ concept the source CMS never had for Simulation
 
 Companion to ``rescue/tests/test_models.py`` (map/run model validation),
 ``rescue/tests/test_schedule_generator.py`` (pure generator function), and
-``rescue/tests/test_views.py`` (map/schedule/run views) -- this file covers
+``rescue/tests/test_views_*.py`` (map/schedule/run views) -- this file covers
 the specific Simulation cross-cuts those files' Line/Maze-focused fixtures
 don't exercise.
 """
@@ -23,7 +23,7 @@ from rescue.models import RescueMap, RescueRun
 from rescue.run_writes import run_version
 from rescue.schedule_generator import generate_schedule
 from rescue.tests.factories import RescueFieldFactory, RescueRoundFactory
-from rescue.tests.test_views import _run_stage, _staff
+from rescue.tests.views_helpers import _run_stage, _staff
 
 pytestmark = pytest.mark.django_db
 

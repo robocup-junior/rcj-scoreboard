@@ -7,9 +7,8 @@ import pytest
 from django.test import RequestFactory
 from django.urls import get_resolver, resolve, reverse
 
-from core.context_processors import _TOURNAMENT_SCOPED_NAMESPACES, nav
 from core.models import League
-from core.people import give_role, referee_role
+from core.people.service import give_role, referee_role
 from core.roles import Cap
 from core.tests.factories import (
     LeagueFactory,
@@ -21,6 +20,7 @@ from core.tests.factories import (
     UserFactory,
     make_applicant,
 )
+from core.web.context_processors import _TOURNAMENT_SCOPED_NAMESPACES, nav
 from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
@@ -92,7 +92,7 @@ def test_a_referee_with_a_staff_role_is_labelled_a_referee_too(public_tournament
     referee = RefereeFactory(tournament=public_tournament, person__user=user)
     assert nav_for(user, dashboard(public_tournament)).get("role_label") == "Referee"
     give_permission(user, public_tournament, "soccer.inspector")
-    # The staff role by its name here (core.people.role_names).
+    # The staff role by its name here (core.people.service.role_names).
     label = nav_for(user, dashboard(public_tournament))["role_label"]
     assert label == "Referee, Soccer: Robot inspector"
     # The referee role says referee itself: never twice.

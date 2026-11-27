@@ -21,23 +21,22 @@ from django.utils.http import content_disposition_header
 from django.views import View
 from django.views.generic.edit import FormView
 
+from core.activity.audit import import_context
 from core.affiliation import region_name
 from core.archive import TournamentArchived, lock_tournament
-from core.audit import import_context
-from core.crud import FormPageMixin
 from core.csv_safe import csv_safe
-from core.default_roles import (
+from core.forms.referee import RefereeImportUploadForm
+from core.mixins import CapabilityRequiredMixin, archived_response
+from core.models import League, Person, Team
+from core.notifications import optin
+from core.people.default_roles import (
     chosen_roles,
     grant_default_roles,
     may_move_account,
     role_ticks,
     send_outbox,
 )
-from core.forms.referee import RefereeImportUploadForm
-from core.mixins import CapabilityRequiredMixin, archived_response
-from core.models import League, Person, Team
-from core.notifications import optin
-from core.people import (
+from core.people.service import (
     give_referee_role,
     person_without_referee,
     referee_email_holder,
@@ -45,7 +44,7 @@ from core.people import (
     set_account,
     set_status,
 )
-from core.referee_import import (
+from core.referees.csv_import import (
     COLUMNS,
     assignment_problems,
     current_data,
@@ -56,7 +55,14 @@ from core.referee_import import (
     windows_from_iso,
 )
 from core.roles import Cap, Sport
-from soccer.assignments import (
+from core.web.crud import FormPageMixin
+from soccer.models import (
+    Referee,
+    RefereeAvailability,
+    RefereeLeagueEligibility,
+)
+from soccer.models.referee import check_window_in_tournament, format_window
+from soccer.referees.assignments import (
     ImportNeedsConfirmation,
     UnassignNeedsConfirmation,
     affiliation_conflicts_if,
@@ -64,12 +70,6 @@ from soccer.assignments import (
     settle_affiliation_conflicts,
     update_conflicts,
 )
-from soccer.models import (
-    Referee,
-    RefereeAvailability,
-    RefereeLeagueEligibility,
-)
-from soccer.models.referee import check_window_in_tournament, format_window
 
 logger = logging.getLogger(__name__)
 

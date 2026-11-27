@@ -14,7 +14,7 @@ def backfill(apps, schema_editor):
     Tournament = apps.get_model("core", "Tournament")
     for team_id in Team.objects.filter(portal_token__isnull=True).values_list("pk", flat=True):
         Team.objects.filter(pk=team_id).update(portal_token=secrets.token_urlsafe(32))
-    from core import migration_audit
+    from core.activity import migration_audit
 
     for tournament_id in Tournament.objects.values_list("pk", flat=True):
         count = Team.objects.filter(league__tournament_id=tournament_id).count()

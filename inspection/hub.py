@@ -10,9 +10,10 @@ from django.views.generic import TemplateView
 
 from core.mixins import CapabilityRequiredMixin
 from core.models import League
-from core.picklists import league_filter_groups
 from core.roles import Cap
-from core.saved_filters import (
+from core.scopes import leagues_for
+from core.web.picklists import league_filter_groups
+from core.web.saved_filters import (
     FilterSpec,
     clean_text,
     filter_bar_context,
@@ -20,8 +21,7 @@ from core.saved_filters import (
     resolve_filters,
     sport_key,
 )
-from core.scopes import leagues_for
-from core.ui import tab_items
+from core.web.ui import tab_items
 from inspection.nav import (
     HUB_CAPS,
     HUB_SPORTS,

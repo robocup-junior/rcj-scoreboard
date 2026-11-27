@@ -1,6 +1,6 @@
 """The to-do items of a league's documents: no deadline, no rubric, no reviewers.
 
-The same for every sport (a document belongs to one league), so ``core.todo`` calls this beside
+The same for every sport (a document belongs to one league), so ``core.setup.todo`` calls this beside
 the sport's own provider. Missing hand-ins are not a to-do here (they are the Status page's
 "Missing" filter); the weights are set on the Ranking page.
 """
@@ -14,7 +14,7 @@ from django.urls import reverse
 
 from core.models import League
 from core.roles import Cap
-from core.todo import PHASE_SETUP, TodoContext, TodoItem
+from core.setup.todo import PHASE_SETUP, TodoContext, TodoItem
 from documents.models import Document, ReviewBlock, Reviewer
 
 

@@ -6,7 +6,13 @@ import pytest
 
 from soccer.fixtures.round_robin import _berger_pairings_for_group
 from soccer.fixtures.single_elim import _bracket_plan
-from soccer.format_suggestions import (
+from soccer.models import (
+    STAGE_TYPE_ROUND_ROBIN,
+    STAGE_TYPE_SINGLE_ELIM,
+    STAGE_TYPE_SWISS,
+    max_rounds_for,
+)
+from soccer.stages.format_suggestions import (
     format_minutes,
     group_sizes_for,
     knockout_size_for,
@@ -15,12 +21,6 @@ from soccer.format_suggestions import (
     suggest_formats,
     swiss_matches,
     swiss_rounds_for,
-)
-from soccer.models import (
-    STAGE_TYPE_ROUND_ROBIN,
-    STAGE_TYPE_SINGLE_ELIM,
-    STAGE_TYPE_SWISS,
-    max_rounds_for,
 )
 
 

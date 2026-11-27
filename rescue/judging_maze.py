@@ -1,6 +1,6 @@
 """Interactive tile-by-tile judge scoring view for Rescue Maze runs.
 
-Alternative, richer entry point next to :class:`rescue.views.RescueRunEditView`'s
+Alternative, richer entry point next to :class:`rescue.views.runs.RescueRunEditView`'s
 plain manual score form -- not a replacement, exactly like
 :class:`rescue.judging_line.RescueRunJudgeLineView` for Rescue Line (see
 that module's docstring for the shared design rationale).

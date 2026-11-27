@@ -5,10 +5,11 @@ from django.urls import reverse
 
 from core.models import PendingToast
 from core.scopes import StaffSnapshot
+from core.setup.todo import TodoContext, league_todo
 from core.tests.factories import TournamentMembershipFactory, UserFactory
-from core.todo import TodoContext, league_todo
-from soccer import assignments
-from soccer.conflict_alerts import (
+from soccer.models import RefereeTeamConflict
+from soccer.referees import assignments
+from soccer.referees.conflict_alerts import (
     NOTICE,
     notify_new_conflicts,
     open_conflicts,
@@ -16,7 +17,6 @@ from soccer.conflict_alerts import (
     referee_managers,
     referee_notices,
 )
-from soccer.models import RefereeTeamConflict
 from soccer.tests.scheduling_helpers import eligible_referee, scheduled_match
 from tests.helpers import give_permission
 

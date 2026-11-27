@@ -7,11 +7,8 @@ import pytest
 from django.urls import reverse
 
 from core.models import TeamEvent
-from core.team_events import (
-    TeamEventError,
-    TeamEventNeedsConfirmation,
-    save_team_events,
-)
+from core.team_events.service import TeamEventError, TeamEventNeedsConfirmation
+from core.team_events.writes import save_team_events
 from core.tests.factories import FieldFactory, TeamFactory
 from tests.helpers import as_add_events
 

@@ -19,7 +19,7 @@ from core.tests.factories import (
 )
 from core.views import league as league_views
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
-from soccer.stage_plan import StageSpec, create_stage_plan, knockout_spec
+from soccer.stages.plan import StageSpec, create_stage_plan, knockout_spec
 from soccer.tests.factories import MatchFactory, RefereeFactory, RefereeLeagueEligibilityFactory
 from tests.helpers import assert_access
 

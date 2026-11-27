@@ -20,13 +20,13 @@ this table and the code disagree.
   page instead of that 404, and of the 404 of a private or unknown tournament, so a session that
   ended leads back to the page (#570); a fetch call gets a JSON 401 (`core.sign_in`).
 - **Per match.** `Match.visibility` and `Match.hide_placeholders`. Publishing or unpublishing a
-  round or a stage is a bulk action over its matches (`soccer.publishing`); nothing is stored
+  round or a stage is a bulk action over its matches (`soccer.publish.matches`); nothing is stored
   per round or stage. `Match.published_at` is the change marker (set on publish and republish,
   cleared on unpublish).
 - **Publishing with unpublished changes (2026-11-04).** Publishing stores a *snapshot* of what
   teams and the public see: start time, duration, table, the two teams or placeholders,
   `hide_placeholders`, whether the match is cancelled and the referee assignments
-  (`Match.published_snapshot`, `soccer.published`). Results and comments are not in it. The
+  (`Match.published_snapshot`, `soccer.publish.snapshot`). Results and comments are not in it. The
   referees' own notices and the full schedule (for people who cannot edit it) read the assigned
   referees from it: assigning or removing a referee on a published match is an unpublished
   change, and the referee is told when it is published.
@@ -71,15 +71,15 @@ editing it now.
 
 Columns, and the reader each one runs:
 
-- **Public schedule:** `core.team_schedule.team_schedule(public=True)`, the public team page.
+- **Public schedule:** `core.teams.schedule.team_schedule(public=True)`, the public team page.
 - **Team portal:** `team_schedule(public=False)`, the team portal and the Home team cards.
 - **Staff pages:** the schedule and publish pages and the league page's "Up next" for an organizer, the team-event list, the event-block
   list, the stage standings.
 - **Notifications:** the planner's providers (`core.notifications.items`,
-  `core.team_events_notify`). Notifications only ever concern published items.
+  `core.team_events.notify`). Notifications only ever concern published items.
 - **Team iCal:** the team's calendar feed (`core.ical.team`, `core.ical.team_events`,
   `core.ical.blocks`).
-- **Referee iCal:** a referee's own feed (`soccer.ical`, `core.ical.team_events`). It follows
+- **Referee iCal:** a referee's own feed (`soccer.calendar.ical`, `core.ical.team_events`). It follows
   the published version, `hide_placeholders` included (V8-9); the referee notices do the same.
 - **Public pages:** what an anonymous visitor sees of a public tournament: the league page's
   "Up next", the big-screen display, the public events list, standings.

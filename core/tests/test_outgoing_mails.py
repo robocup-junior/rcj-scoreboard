@@ -10,7 +10,7 @@ from django.test import override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from core.mail_models import Mailing
+from core.mail.models import Mailing
 from core.models import NotificationSettings, NotifiedItemState, OutboundEmail
 from core.notifications import optin as optins
 from core.notifications.planner import plan_tournament

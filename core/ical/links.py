@@ -15,7 +15,7 @@ from django.db import IntegrityError, transaction
 from django.urls import reverse
 from django.utils.timezone import now
 
-from core.ical_models import CalendarExportLink, new_token
+from core.ical.models import CalendarExportLink, new_token
 
 
 def active_link(tournament, scope, *, league=None, team=None, referee=None):

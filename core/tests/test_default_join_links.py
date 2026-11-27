@@ -3,8 +3,8 @@
 import pytest
 from django.urls import reverse
 
-from core.join_links import discipline_label, ensure_default_join_links
 from core.models import JoinLink
+from core.people.join_links import discipline_label, ensure_default_join_links
 from core.tests.factories import (
     LeagueFactory,
     TournamentFactory,

@@ -1,0 +1,471 @@
+"""Rescue map views: list, editor, import/export, save-as and the scoresheet PDF."""
+
+import copy
+import io
+import json
+
+from django.contrib import messages
+from django.core.exceptions import PermissionDenied
+from django.db import IntegrityError, transaction
+from django.db.models import Count, ProtectedError
+from django.http import Http404, HttpResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils.http import content_disposition_header
+from django.views.generic import TemplateView, View
+
+from core.activity.audit import import_context
+from core.archive import lock_tournament
+from core.mixins import CapabilityRequiredMixin, StageScopedMixin
+from core.models import Stage
+from core.roles import Cap
+from core.scopes import tournaments_editable_by
+from rescue.constants import RESCUE_APP_LABEL
+from rescue.forms import (
+    RescueMapCreateForm,
+    RescueMapEditorForm,
+    RescueMapImportForm,
+    RescueMazeMapEditorForm,
+    RescueMazeMapImportForm,
+    normalize_line_map_definition,
+    normalize_maze_map_definition,
+)
+from rescue.map_render import compose_scoresheet_page, render_line_map_png, render_maze_map_png
+from rescue.models import RescueMap, RescueRun
+from rescue.views.guards import (
+    _is_maze_stage,
+    _require_map_stage,
+    _require_rescue_league,
+    _require_rescue_stage,
+)
+
+LOCKED_MAP_RUN_STATUSES = (
+    RescueRun.Status.RUNNING,
+    RescueRun.Status.SCORED,
+    RescueRun.Status.SIGNED,
+)
+
+#: A run in one of these statuses has been played and carries a result
+#: (the same set the ranking counts), so the run overview's bulk delete
+#: skips it.
+PLAYED_RUN_STATUSES = LOCKED_MAP_RUN_STATUSES
+
+
+def _map_has_locked_runs(map_):
+    return map_.runs.filter(status__in=LOCKED_MAP_RUN_STATUSES).exists()
+
+
+def _unique_map_name(stage, base_name, exclude_pk=None):
+    def _taken(candidate):
+        qs = RescueMap.objects.filter(stage=stage, name=candidate)
+        if exclude_pk is not None:
+            qs = qs.exclude(pk=exclude_pk)
+        return qs.exists()
+
+    candidate = base_name
+    suffix = 2
+    while _taken(candidate):
+        candidate = f"{base_name} {suffix}"
+        suffix += 1
+    return candidate
+
+
+def _eligible_save_as_stages(user, rescue_type):
+    """Stages that may receive a "Save As" copy.
+
+    The caller must have edit rights on the owning tournament
+    (``scopes.tournaments_editable_by``), the stage must be a Rescue
+    run-stage of the *same* rescue_type as the source map (a Line map may
+    only land on a Line stage), and the stage must not have started
+    running yet -- ``_map_has_locked_runs`` applied stage-wide instead of
+    map-specific, since Save As always creates a brand new map row.
+
+    Source: rcj-rescue-cms-1's line_2026.pug:94 / maze_2026.pug:94
+    ``b_competitions`` select. The CMS picks a target *competition* and
+    keeps the league id fixed; Django's League belongs to exactly one
+    Tournament, so the equivalent flat picker here is a target *Stage*.
+    """
+    return (
+        Stage.objects.filter(
+            league__tournament__in=tournaments_editable_by(user),
+            league_app=RESCUE_APP_LABEL,
+            stage_type=rescue_type,
+        )
+        .exclude(rescue_runs__status__in=LOCKED_MAP_RUN_STATUSES)
+        .select_related("league", "league__tournament")
+        .order_by("league__tournament__name", "league__tournament_id", "league__abbrev", "order")
+    )
+
+
+class RescueMapListView(CapabilityRequiredMixin, StageScopedMixin, TemplateView):
+    required_caps = Cap.LEAGUE_CONFIGURE
+    template_name = "rescue/maps_list.html"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        stage = _require_map_stage(_require_rescue_stage(self.stage))
+        league = _require_rescue_league(self.league)
+        maps = list(stage.rescue_maps.annotate(run_count=Count("runs")).order_by("name"))
+        ctx.update(
+            {
+                "tournament": self.tournament,
+                "league": league,
+                "stage": stage,
+                "maps": maps,
+                "ready_count": sum(map_.is_finished for map_ in maps),
+                "create_form": kwargs.get("create_form") or RescueMapCreateForm(stage=stage),
+            }
+        )
+        return ctx
+
+    def post(self, request, *args, **kwargs):
+        stage = _require_map_stage(_require_rescue_stage(self.stage))
+        form = RescueMapCreateForm(request.POST, stage=stage)
+        if form.is_valid():
+            # Map creation is bound directly to the editor (migration plan
+            # Phase 3a-C): minting the row here only exists to redirect
+            # straight into the blank editor, never a standalone map form.
+            map_ = form.save()
+            return redirect(
+                "rescue:stage_map_editor",
+                slug=self.tournament.slug,
+                abbrev=stage.league.abbrev,
+                pk=stage.pk,
+                map_pk=map_.pk,
+            )
+        ctx = self.get_context_data(create_form=form)
+        return self.render_to_response(ctx, status=400)
+
+
+class RescueMapDeleteView(CapabilityRequiredMixin, StageScopedMixin, View):
+    required_caps = Cap.LEAGUE_CONFIGURE
+
+    def post(self, request, *args, **kwargs):
+        stage = _require_map_stage(_require_rescue_stage(self.stage))
+        map_ = get_object_or_404(RescueMap, pk=kwargs["map_pk"], stage=stage)
+        if _map_has_locked_runs(map_):
+            messages.error(request, "Maps cannot be deleted after a run has started.")
+            return redirect(
+                "rescue:stage_maps",
+                slug=self.tournament.slug,
+                abbrev=stage.league.abbrev,
+                pk=stage.pk,
+            )
+        try:
+            map_.delete()
+        except ProtectedError:
+            messages.error(request, "Maps used by a run cannot be deleted.")
+        else:
+            messages.success(request, "Map deleted.")
+        return redirect(
+            "rescue:stage_maps", slug=self.tournament.slug, abbrev=stage.league.abbrev, pk=stage.pk
+        )
+
+
+class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
+    """The tile grid editor. ``map_pk`` is optional: absent means editing
+    the map just minted by :class:`RescueMapListView`'s create form (there
+    is no separate "new map" blank state -- creation always lands here).
+
+    Dispatches to the Line tile-grid editor or the Maze cell/wall editor
+    based on ``stage.stage_type`` -- same URLs and model, different form
+    class, template, and JSON contract per the migration plan's D4 note."""
+
+    required_caps = Cap.LEAGUE_CONFIGURE
+
+    def _get_map(self, stage):
+        return get_object_or_404(RescueMap, pk=self.kwargs["map_pk"], stage=stage)
+
+    def _form_class(self, stage):
+        return RescueMazeMapEditorForm if _is_maze_stage(stage) else RescueMapEditorForm
+
+    def _template_name(self, stage):
+        return "rescue/maze_map_editor.html" if _is_maze_stage(stage) else "rescue/map_editor.html"
+
+    def get(self, request, *args, **kwargs):
+        stage = _require_map_stage(_require_rescue_stage(self.stage))
+        map_ = self._get_map(stage)
+        form = self._form_class(stage)(instance=map_)
+        return render(request, self._template_name(stage), self._context(stage, map_, form))
+
+    @transaction.atomic
+    def post(self, request, *args, **kwargs):
+        stage = _require_map_stage(_require_rescue_stage(self.stage))
+        lock_tournament(self.tournament.pk)  # re-checks the archive (#213)
+        map_ = get_object_or_404(
+            RescueMap.objects.select_for_update(), pk=kwargs["map_pk"], stage=stage
+        )
+        back_to_editor = redirect(
+            "rescue:stage_map_editor",
+            slug=self.tournament.slug,
+            abbrev=stage.league.abbrev,
+            pk=stage.pk,
+            map_pk=map_.pk,
+        )
+        if _map_has_locked_runs(map_):
+            messages.error(request, "Maps cannot be edited after a run has started.")
+            return back_to_editor
+        form = self._form_class(stage)(request.POST, instance=map_)
+        if form.is_valid():
+            if request.POST.get("action") == "duplicate":
+                duplicate = form.save(commit=False)
+                duplicate.pk = None
+                duplicate.stage = stage
+                duplicate.name = _unique_map_name(stage, f"{duplicate.name} copy")
+                duplicate.save()
+                messages.success(request, "Map duplicated.")
+                return redirect(
+                    "rescue:stage_map_editor",
+                    slug=self.tournament.slug,
+                    abbrev=stage.league.abbrev,
+                    pk=stage.pk,
+                    map_pk=duplicate.pk,
+                )
+            form.save()
+            messages.success(request, "Map saved.")
+            return back_to_editor
+        return render(
+            request, self._template_name(stage), self._context(stage, map_, form), status=400
+        )
+
+    def _context(self, stage, map_, form):
+        is_maze = _is_maze_stage(stage)
+        normalizer = normalize_maze_map_definition if is_maze else normalize_line_map_definition
+        import_form_class = RescueMazeMapImportForm if is_maze else RescueMapImportForm
+        caps = self.staff.caps(stage.league)
+        return {
+            "tournament": self.tournament,
+            "league": stage.league,
+            "stage": stage,
+            "map": map_,
+            "form": form,
+            "map_definition": normalizer(map_.definition or {}, instance=map_),
+            "import_form": import_form_class(instance=map_),
+            "caps": caps,
+            "save_as_stages": (
+                _eligible_save_as_stages(self.request.user, stage.stage_type)
+                if Cap.TOURNAMENT_MAPS_COPY in caps
+                else Stage.objects.none()
+            ),
+        }
+
+
+class RescueMapExportView(CapabilityRequiredMixin, StageScopedMixin, View):
+    """Download a map's tile/cell definition as JSON (mirrors the CMS
+    editor's "Export JSON" toolbar button)."""
+
+    required_caps = Cap.LEAGUE_CONFIGURE
+
+    def get(self, request, *args, **kwargs):
+        stage = _require_map_stage(_require_rescue_stage(self.stage))
+        map_ = get_object_or_404(RescueMap, pk=kwargs["map_pk"], stage=stage)
+        common = {
+            "name": map_.name,
+            "width": map_.width,
+            "length": map_.length,
+            "height": map_.height,
+            "duration": map_.duration_seconds,
+            "finished": map_.is_finished,
+        }
+        is_maze = _is_maze_stage(stage)
+        normalizer = normalize_maze_map_definition if is_maze else normalize_line_map_definition
+        payload = normalizer(map_.definition or {}, instance=map_)
+        payload.update(common)
+        if not is_maze:
+            payload["victims"] = {"live": map_.live_victims, "dead": map_.dead_victims}
+        response = HttpResponse(json.dumps(payload, indent=2), content_type="application/json")
+        # Host-typed names: the helper quotes or RFC 5987-encodes them, so quotes, line
+        # breaks and non-ASCII letters cannot break the header.
+        response["Content-Disposition"] = content_disposition_header(
+            as_attachment=True, filename=f"{map_.name}.json"
+        )
+        return response
+
+
+class RescueMapImportView(CapabilityRequiredMixin, StageScopedMixin, View):
+    """Import a previously exported map JSON into an existing map row
+    (mirrors the CMS editor's "Import JSON" toolbar button)."""
+
+    required_caps = Cap.LEAGUE_CONFIGURE
+
+    @transaction.atomic
+    def post(self, request, *args, **kwargs):
+        stage = _require_map_stage(_require_rescue_stage(self.stage))
+        lock_tournament(self.tournament.pk)  # re-checks the archive (#213)
+        map_ = get_object_or_404(
+            RescueMap.objects.select_for_update(), pk=kwargs["map_pk"], stage=stage
+        )
+        if _map_has_locked_runs(map_):
+            messages.error(request, "Maps cannot be imported after a run has started.")
+        else:
+            is_maze = _is_maze_stage(stage)
+            form_class = RescueMazeMapImportForm if is_maze else RescueMapImportForm
+            form = form_class(request.POST, request.FILES, instance=map_)
+            if not form.is_valid():
+                messages.error(request, "Could not import that file.")
+            else:
+                data = form.cleaned_data["file"]
+                imported_name = data.get("name") or map_.name
+                if imported_name != map_.name:
+                    unique_name = _unique_map_name(stage, imported_name, exclude_pk=map_.pk)
+                    if unique_name != imported_name:
+                        messages.info(
+                            request,
+                            f'A map named "{imported_name}" already exists in this stage; '
+                            f'imported as "{unique_name}".',
+                        )
+                    imported_name = unique_name
+                map_.name = imported_name
+                map_.width = int(data.get("width") or map_.width)
+                map_.length = int(data.get("length") or map_.length)
+                map_.height = int(data.get("height") or map_.height)
+                map_.duration_seconds = int(data.get("duration") or map_.duration_seconds)
+                map_.is_finished = bool(data.get("finished"))
+                if not is_maze:
+                    map_.live_victims = int(data.get("victims", {}).get("live", map_.live_victims))
+                    map_.dead_victims = int(data.get("victims", {}).get("dead", map_.dead_victims))
+                map_.definition = data
+                try:
+                    with import_context("rescue_map_json"), transaction.atomic():
+                        map_.save()
+                except IntegrityError:
+                    messages.error(
+                        request, f'A map named "{imported_name}" already exists in this stage.'
+                    )
+                else:
+                    messages.success(request, "Map imported.")
+        return redirect(
+            "rescue:stage_map_editor",
+            slug=self.tournament.slug,
+            abbrev=stage.league.abbrev,
+            pk=stage.pk,
+            map_pk=map_.pk,
+        )
+
+
+class RescueMapSaveAsView(CapabilityRequiredMixin, StageScopedMixin, View):
+    """ "Save As" toolbar action: deep-copies a map's full JSON definition
+    into a brand-new ``RescueMap`` row, optionally in a different
+    tournament's stage that the caller also administers.
+
+    Source: rcj-rescue-cms-1's line_2026.pug:60-100 / maze_2026.pug:55-100
+    "Save As" modal + line_2026.js:767-820 ``saveMapAs()``. The CMS scopes
+    the target picker to one flat "competition" select and keeps the
+    league id fixed across the copy; Django's League belongs to exactly
+    one Tournament, so the equivalent flat picker here is a target
+    *Stage* (see ``_eligible_save_as_stages``).
+
+    Gated by ``Cap.TOURNAMENT_MAPS_COPY`` on the *source* tournament (matches the
+    CMS's host-only mapEditor route). The *target* tournament additionally
+    needs its own edit-rights check below -- Save As can cross tournament
+    boundaries, and a host of tournament A must not be able to drop maps
+    into tournament B merely because A is unlocked.
+    """
+
+    required_caps = Cap.TOURNAMENT_MAPS_COPY
+
+    def post(self, request, *args, **kwargs):
+        stage = _require_map_stage(_require_rescue_stage(self.stage))
+        map_ = get_object_or_404(RescueMap, pk=kwargs["map_pk"], stage=stage)
+        back_to_editor = redirect(
+            "rescue:stage_map_editor",
+            slug=self.tournament.slug,
+            abbrev=stage.league.abbrev,
+            pk=stage.pk,
+            map_pk=map_.pk,
+        )
+        new_name = (request.POST.get("name") or "").strip()
+        if not new_name:
+            messages.error(request, "Enter a name for the new map.")
+            return back_to_editor
+        try:
+            target_stage = Stage.objects.select_related("league", "league__tournament").get(
+                pk=request.POST.get("target_stage")
+            )
+        except Stage.DoesNotExist, ValueError, TypeError:
+            messages.error(request, "Choose a target tournament/league/stage.")
+            return back_to_editor
+        # Permission check first (403), independent of eligibility (which
+        # would also reject a locked/wrong-type stage the caller *can*
+        # edit) -- callers without any edit right on the target tournament
+        # must never learn whether that stage exists or is eligible.
+        if (
+            not tournaments_editable_by(request.user)
+            .filter(pk=target_stage.league.tournament_id)
+            .exists()
+        ):
+            raise PermissionDenied(
+                "Only hosts of the target tournament, its region admins "
+                "and site admins can save maps there."
+            )
+        if (
+            not _eligible_save_as_stages(request.user, stage.stage_type)
+            .filter(pk=target_stage.pk)
+            .exists()
+        ):
+            messages.error(
+                request,
+                "That stage can't receive a copy right now "
+                "(wrong map type, or it already has runs).",
+            )
+            return back_to_editor
+        new_map = RescueMap.objects.create(
+            stage=target_stage,
+            name=_unique_map_name(target_stage, new_name),
+            width=map_.width,
+            length=map_.length,
+            height=map_.height,
+            duration_seconds=map_.duration_seconds,
+            is_finished=map_.is_finished,
+            live_victims=map_.live_victims,
+            dead_victims=map_.dead_victims,
+            definition=copy.deepcopy(map_.definition),
+        )
+        messages.success(request, f'Saved a copy as "{new_map.name}" in {target_stage}.')
+        return redirect(
+            "rescue:stage_map_editor",
+            slug=target_stage.league.tournament.slug,
+            abbrev=target_stage.league.abbrev,
+            pk=target_stage.pk,
+            map_pk=new_map.pk,
+        )
+
+
+class RescueStageMapsPdfView(CapabilityRequiredMixin, StageScopedMixin, View):
+    """One PDF page per map in the stage, each a rendered map image with a
+    small header strip (map / league / tournament identity).
+
+    A scoreboard-native port of the CMS's ``generateScoreSheetsFromMaps``
+    PDF variant (source: rcj-rescue-cms-1/helper/scoreSheetPDFLine2.js:58-96)
+    -- the map-only, page-per-map path used when there's no scheduled run
+    to pull a team/round/deadline header from. The fuller per-run
+    scoresheet booklet (one page per *run*, with that richer header) needs
+    a built schedule and is a separate, out-of-scope feature.
+
+    Draft maps (``is_finished`` unset) are left out unless ``?drafts=1``
+    asks for them, so a printed stack never carries an unfinished map.
+
+    No new PDF dependency: Pillow (already used for robot photo
+    processing, see inspection/photos.py) writes a list of Image
+    objects as one multi-page PDF directly.
+    """
+
+    required_caps = Cap.LEAGUE_CONFIGURE
+
+    def get(self, request, *args, **kwargs):
+        stage = _require_map_stage(_require_rescue_stage(self.stage))
+        league = self.league
+        maps = RescueMap.objects.filter(stage=stage).order_by("name")
+        if request.GET.get("drafts") != "1":
+            maps = maps.filter(is_finished=True)
+        maps = list(maps)
+        if not maps:
+            raise Http404
+        renderer = render_maze_map_png if _is_maze_stage(stage) else render_line_map_png
+        pages = [compose_scoresheet_page(renderer(map_), map_, stage) for map_ in maps]
+        buffer = io.BytesIO()
+        pages[0].save(buffer, format="PDF", save_all=True, append_images=pages[1:])
+        response = HttpResponse(buffer.getvalue(), content_type="application/pdf")
+        response["Content-Disposition"] = content_disposition_header(
+            as_attachment=True, filename=f"{league.abbrev}-{stage.name}-maps.pdf"
+        )
+        return response

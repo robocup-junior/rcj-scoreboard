@@ -72,7 +72,7 @@ WRITERS: dict[str, str] = {
     "core.TeamEventReferee": "tournament:team_event_create",  # the People rows of the form
     "core.TeamEventUser": "tournament:team_event_create",
     "core.PendingToast": "tournament:application_decide",  # tells the requester the outcome
-    "core.UserPreference": "tournament:referee_list",  # list filters are saved by core.saved_filters._save
+    "core.UserPreference": "tournament:referee_list",  # list filters are saved by core.web.saved_filters._save
     "soccer.AwardScore": "soccer:ranking_overall",
     "soccer.SoccerStageConfig": "tournament:stage_create",
     "inspection.LeagueInspection": "inspection:setup",  # robots per team
@@ -103,7 +103,7 @@ ADMIN_ONLY: dict[str, str] = {
     "core.NotifierStatus": "single-row heartbeat of the notification sender; read on the notifications page",
     "soccer.MatchCapabilityToken": "minted by the match page for the referee app; revoked from there",
     "core.JoinLink": "minted by JoinLink.create_for when a tournament is made; shown and rotated on the join settings page",
-    "core.RoleAssignment": "given and taken through core.people (assign_role, assign_roles); shown on the volunteer pages",
+    "core.RoleAssignment": "given and taken through core.people.service (assign_role, assign_roles); shown on the volunteer pages",
     "core.RegionAdmin": "granted in Django admin by site admins (VA-09 a); a page is backlog NB-37",
     "inspection.ChecklistVersion": "immutable snapshot written when an inspection is recorded; needs no screen of its own",
 }

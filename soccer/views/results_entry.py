@@ -16,13 +16,13 @@ from django.views.generic import View
 
 from core.mixins import CapabilityRequiredMixin
 from core.models import League, tournament_tz
-from core.nav import safe_next_url
 from core.numbering import natural_name_key
 from core.roles import Cap, Sport
 from core.scopes import leagues_for
-from core.team_reach import attach_reach
-from core.todo import TodoContext, league_todo, tournament_next_step
-from core.widgets import league_label
+from core.setup.todo import TodoContext, league_todo, tournament_next_step
+from core.teams.reach import attach_reach
+from core.web.nav import safe_next_url
+from core.web.widgets import league_label
 from inspection.rules import block_message
 from inspection.service import (
     day_bounds,
@@ -31,7 +31,7 @@ from inspection.service import (
 from soccer.inspection_gate import KIND
 from soccer.match_numbers import find_match
 from soccer.models import Match
-from soccer.scoring import result_text, result_warnings, unconfirmed
+from soccer.results.scoring import result_text, result_warnings, unconfirmed
 from soccer.services.match_writes import (
     SCHEDULED_WITH_TEAMS,
     commit_match_result_cas,

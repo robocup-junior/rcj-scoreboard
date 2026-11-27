@@ -4,7 +4,7 @@ matches."""
 from django import template
 
 from core.models import League
-from core.nav import append_next
+from core.web.nav import append_next
 from documents.portal import can_view_as_team, portal_url
 
 register = template.Library()

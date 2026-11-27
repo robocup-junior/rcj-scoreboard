@@ -11,9 +11,9 @@ from core.tests.factories import (
     UserFactory,
     add_staff,
 )
-from soccer import assignments
-from soccer.conflict_alerts import notify_new_conflicts, referee_managers
 from soccer.models import RefereeTeamConflict
+from soccer.referees import assignments
+from soccer.referees.conflict_alerts import notify_new_conflicts, referee_managers
 from soccer.tests.scheduling_helpers import eligible_referee, scheduled_match
 from tests.helpers import give_permission, permission_assignments
 

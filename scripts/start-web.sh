@@ -5,7 +5,7 @@ set -euo pipefail
 # CMD stays migration-free for one-off containers.
 
 # Portainer CE deletes .git and the image has no git, so ask the Portainer API for
-# the deployed commit (read by core.context_processors). Best-effort only.
+# the deployed commit (read by core.web.context_processors). Best-effort only.
 if [ -n "${PORTAINER_URL:-}" ] && [ -n "${PORTAINER_API_KEY:-}" ] && [ -n "${PORTAINER_STACK_ID:-}" ]; then
   export GIT_COMMIT="$(python -c "
 import urllib.request, json, os

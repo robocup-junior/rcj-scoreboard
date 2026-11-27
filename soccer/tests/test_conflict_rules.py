@@ -2,8 +2,9 @@
 
 import pytest
 
-from soccer import assignments, scheduling
-from soccer.conflicts import (
+from soccer.models import MatchReferee
+from soccer.referees import assignments
+from soccer.referees.conflicts import (
     KIND_ORGANIZATION,
     KIND_REGION,
     KIND_TEAM,
@@ -12,7 +13,7 @@ from soccer.conflicts import (
     conflict_map,
     conflicts_for_tournament,
 )
-from soccer.models import MatchReferee
+from soccer.schedule import autoplace as scheduling
 from soccer.tests.factories import RefereeFactory, RefereeTeamConflictFactory
 from soccer.tests.scheduling_helpers import (
     eligible_referee,

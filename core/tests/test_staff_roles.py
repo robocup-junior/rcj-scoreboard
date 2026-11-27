@@ -8,7 +8,7 @@ from django.urls import reverse
 from django.utils.html import escape
 
 from core.models import League, TournamentMembership
-from core.people import grantable_keys, take_role
+from core.people.service import grantable_keys, take_role
 from core.roles import CAP_LABELS, ROLES, TOURNAMENT_CAPS, Cap
 from core.scopes import can, leagues_for
 from core.tests.factories import (

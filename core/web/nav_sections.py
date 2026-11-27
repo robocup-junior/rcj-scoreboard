@@ -1,0 +1,127 @@
+"""Which sidebar section a tournament-scoped page belongs to.
+
+One table, read by ``core.web.context_processors.nav``, so the topbar crumb and the highlighted
+sidebar item agree on every nested page. ``landing`` must be reversible from the tournament
+slug alone; sections without such a page for everyone who reaches them (volunteer request)
+carry ``None`` and render as plain text. People lands on Everyone, which every caller of a
+People page may open (a sport's committee sees its own sport there).
+"""
+
+from typing import NamedTuple
+
+from inspection.sports import view_prefixes
+
+
+class Section(NamedTuple):
+    key: str
+    label: str
+    landing: str | None
+
+
+_DASHBOARD = Section("dashboard", "Dashboard", "tournament:dashboard")
+_LEAGUES = Section("leagues", "Leagues", "tournament:league_list")
+_TEAMS = Section("teams", "Teams", "tournament:team_list_all")
+_REFEREES = Section("referees", "Referees", "tournament:referee_list")
+_MY_MATCHES = Section("my_matches", "My matches", "tournament:my_matches")
+_MY_REVIEWS = Section("my_reviews", "My reviews", "documents:my_reviews")
+_PEOPLE = Section("people", "People", "tournament:people")
+_VOLUNTEER_FORM = Section("volunteer_form", "Volunteer", None)
+_RESCUE = Section("rescue", "Rescue", "rescue:landing")
+_SOCCER = Section("soccer", "Soccer", "soccer:landing")
+_ONSTAGE = Section("onstage", "OnStage", "onstage:landing")
+_DOCUMENTS = Section("documents", "Documents", "documents:hub")
+_CABINET = Section("cabinet", "Cabinet", "cabinet:browse")
+_MAIL = Section("mail", "Messages", "tournament:mail_outgoing")
+_ACTIVITY = Section("activity", "Activity", "tournament:activity")
+_FIELDS = Section("fields", "Fields & rooms", "tournament:locations")
+_INSPECTION = Section("inspection", "Inspection", "inspection:hub")
+_MODULES = Section("modules", "Modules", "soccer:modules")
+_RESULTS = Section("results", "Enter results", "soccer:results_entry")
+_SETTINGS = Section("settings", "Settings", "tournament:edit")
+_CALENDAR = Section("calendar", "Calendar", "tournament:calendar")
+
+# Exact names that their prefix would file under the wrong section.
+_EXACT: dict[str, Section] = {
+    "tournament:dashboard": _DASHBOARD,
+    "tournament:catigoal_refresh": _DASHBOARD,
+    "tournament:edit": _SETTINGS,
+    "tournament:delete": _SETTINGS,
+    "tournament:schedule_settings": _SETTINGS,
+    "tournament:my_matches": _MY_MATCHES,
+    "documents:my_reviews": _MY_REVIEWS,
+    "soccer:modules": _MODULES,
+    "soccer:module_edit": _MODULES,
+    "soccer:module_delete": _MODULES,
+    "tournament:volunteer_form": _VOLUNTEER_FORM,
+    "tournament:activity": _ACTIVITY,
+    "soccer:results_entry": _RESULTS,
+    "soccer:dashboard_jump_to_match": _RESULTS,
+    "soccer:landing": _SOCCER,
+    "soccer:schedule": _SOCCER,
+    "soccer:people": _SOCCER,
+    "tournament:join_links": _PEOPLE,
+    "tournament:join_link_settings": _PEOPLE,
+    "tournament:join_warning_done": _PEOPLE,
+    "soccer:match_schedule": _SOCCER,  # the Schedule tool's page of one match
+}
+
+# The longest matching prefix wins (``tournament:team_event_`` over ``tournament:team_``).
+_PREFIXES: tuple[tuple[str, Section], ...] = (
+    ("tournament:setup", _DASHBOARD),
+    ("tournament:league_", _LEAGUES),
+    ("tournament:stage_", _LEAGUES),
+    ("tournament:entry_", _LEAGUES),
+    ("tournament:team_event_", _CALENDAR),  # events are made on, and shown in, the Calendar (W-8)
+    ("tournament:team_", _TEAMS),
+    ("tournament:referee_", _REFEREES),
+    ("tournament:people", _PEOPLE),
+    ("tournament:person_", _PEOPLE),
+    ("tournament:role", _PEOPLE),
+    ("tournament:application", _PEOPLE),
+    ("tournament:past_event_", _PEOPLE),
+    ("tournament:mail_", _MAIL),
+    ("tournament:notification_", _MAIL),
+    ("tournament:calendar", _CALENDAR),
+    ("tournament:event_categor", _CALENDAR),
+    ("tournament:ical_", _CALENDAR),
+    ("rescue:", _RESCUE),
+    ("onstage:", _ONSTAGE),
+    ("tournament:field_", _FIELDS),
+    ("soccer:award_", _SOCCER),
+    ("soccer:ranking_", _SOCCER),
+    ("soccer:stage_", _LEAGUES),
+    ("soccer:league_", _LEAGUES),
+    ("soccer:advance_", _LEAGUES),
+    # A match page is the results desk's form for one match.
+    ("soccer:match_", _RESULTS),
+    ("soccer:next_matches", _LEAGUES),
+)
+
+
+# Pages every sport shares: they follow the sport (``?sport=`` or the page's league); without one
+# they belong to the tournament-level entry. ``SHARED_VIEWS`` are single shared pages of another
+# namespace (Fields & rooms: each sport's sidebar group opens it on its own fields).
+SHARED_NAMESPACES = ("documents", "cabinet", "inspection")
+SHARED_VIEWS = ("tournament:locations",)
+_SHARED: tuple[tuple[str, Section], ...] = (
+    ("documents:", _DOCUMENTS),
+    ("cabinet:", _CABINET),
+    ("inspection:", _INSPECTION),
+    ("tournament:locations", _FIELDS),
+)
+_BY_SPORT = {"rescue": _RESCUE, "soccer": _SOCCER, "onstage": _ONSTAGE}
+
+
+def resolve_section(view_name: str | None, sport: str | None = None) -> Section | None:
+    if not view_name:
+        return None
+    if view_name in _EXACT:
+        return _EXACT[view_name]
+    for prefix, section in _SHARED:
+        if view_name.startswith(prefix):
+            return _BY_SPORT.get(sport, section)
+    matching = [(p, s) for p, s in _PREFIXES if view_name.startswith(p)]
+    # The inspection pages a sport's own app provides (soccer's modules, surplus robots, robot
+    # module actions), read from its hooks: they register after this module is imported.
+    matching += [(p, _INSPECTION) for p in view_prefixes() if view_name.startswith(p)]
+    return max(matching, key=lambda pair: len(pair[0]))[1] if matching else None

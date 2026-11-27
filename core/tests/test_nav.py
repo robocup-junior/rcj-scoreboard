@@ -2,7 +2,7 @@ import pytest
 from django.template import Context, Template
 from django.test import RequestFactory
 
-from core.nav import safe_next_url
+from core.web.nav import safe_next_url
 
 
 @pytest.mark.parametrize(

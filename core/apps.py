@@ -7,16 +7,15 @@ class CoreConfig(AppConfig):
     name = "core"
 
     def ready(self):
-        from core.audit import connect_set_null_logging
+        from core.activity.audit import connect_set_null_logging
 
         connect_set_null_logging()
-        from core import (
-            contact_kinds,  # noqa: F401  (seeds a new tournament's contact kinds)
-            event_categories,  # noqa: F401  (seeds a new tournament's categories)
-            field_types,  # noqa: F401  (seeds a new tournament's field types)
-            team_events_feed,  # noqa: F401  (registers the calendar items provider)
-        )
+        # Imported for what they do on import, not for a name.
+        import core.fields.types  # seeds a new tournament's field types
+        import core.team_events.categories  # seeds a new tournament's categories
+        import core.team_events.feed  # registers the calendar items provider
+        import core.teams.contact_kinds  # seeds a new tournament's contact kinds
 
         # Register notification hooks only when the I dependency is installed.
         with contextlib.suppress(ImportError):
-            from core import team_events_notify  # noqa: F401
+            import core.team_events.notify  # noqa: F401

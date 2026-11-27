@@ -9,14 +9,12 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import TeamEvent
-from core.team_events import (
+from core.team_events.display import calendar_events, events_for_team, scope_q
+from core.team_events.service import (
     audience_team_ids,
     audiences,
-    calendar_events,
     event_league_ids,
-    events_for_team,
     scope_league_ids,
-    scope_q,
 )
 from core.tests.factories import LeagueFactory, TeamFactory
 from tests.helpers import as_add_events, as_edit_event, legacy_audience

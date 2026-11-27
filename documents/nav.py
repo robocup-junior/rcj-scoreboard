@@ -1,6 +1,6 @@
 """Names the Documents area shares: its saved-filter list keys and its tab bar."""
 
-# core.saved_filters list keys of the Documents tabs (one filter per sport each).
+# core.web.saved_filters list keys of the Documents tabs (one filter per sport each).
 STATUS_LIST = "documents_status"
 STATUS_REVIEWERS_LIST = "documents_status_reviewers"
 REVIEWERS_LIST = "documents_reviewers"

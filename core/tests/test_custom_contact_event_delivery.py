@@ -6,14 +6,15 @@ import json
 import pytest
 from django.urls import reverse
 
-from core import audience, contact_kinds
-from core.locations import room
+from core import audience
+from core.fields.locations import room
 from core.models import NotificationSettings, OutboundEmail, ReminderRule, TeamEvent
 from core.notifications import outbox
 from core.notifications.optin import record_optin
 from core.notifications.planner import plan_tournament
-from core.team_events import publish_events
-from core.team_events_notify import affected_recipients, team_event_items
+from core.team_events.notify import affected_recipients, team_event_items
+from core.team_events.writes import publish_events
+from core.teams import contact_kinds
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 
 pytestmark = pytest.mark.django_db

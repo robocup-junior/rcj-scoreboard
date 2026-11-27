@@ -3,8 +3,8 @@
 from django.db import transaction
 from django.urls import reverse
 
-from core.nav import safe_next_url
-from core.ui import tab_list
+from core.web.nav import safe_next_url
+from core.web.ui import tab_list
 from documents.blocks import builder_seed
 from documents.rubric import PostedRubric
 

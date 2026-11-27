@@ -16,7 +16,7 @@ from django.utils.functional import SimpleLazyObject
 
 from core.archive import TournamentArchived
 from core.models import League, RegionAdmin, Stage, Tournament
-from core.models_people import Person
+from core.people.models import Person
 from core.roles import ROLES, Cap
 from core.scopes import (
     StaffSnapshot,

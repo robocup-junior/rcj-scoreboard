@@ -8,11 +8,11 @@ import pytest
 from django.urls import reverse
 
 from core.models import TeamEvent
-from core.publish_state import set_published
+from core.publish.state import set_published
 from core.tests.factories import TeamFactory, UserFactory
 from rescue.models import RescueRun, RunPerson
 from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
-from rescue.tests.test_views import _rescue_league, _run_stage
+from rescue.tests.views_helpers import _rescue_league, _run_stage
 from soccer.tests.scheduling_helpers import at
 from tests.helpers import give_permission
 
@@ -232,7 +232,7 @@ def test_a_stale_page_is_refused(host_client, w):
 
 
 def test_the_calendar_and_the_runs_list_open_the_run_page(host_client, host, w):
-    from core.calendar_page import build_calendar_data
+    from core.calendar.page import build_calendar_data
     from core.mixins import staff_snapshot
 
     data = build_calendar_data(w.t, staff_snapshot(host, w.t))

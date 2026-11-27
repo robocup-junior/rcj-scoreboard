@@ -1,5 +1,5 @@
 """Forms for team events (#435). They validate and offer choices; every write is a service
-call in ``core.team_events`` (tournament lock, archive re-check, audit)."""
+call in ``core.team_events.writes`` (tournament lock, archive re-check, audit)."""
 
 import json
 import zoneinfo
@@ -7,15 +7,15 @@ import zoneinfo
 from django import forms
 from django.urls import reverse
 
-from core import audience as audience_module
-from core import people
-from core.event_categories import categories_of, default_scheduling
+from core import audience_readers
 from core.forms.audience import AudienceField
 from core.forms.datetime import TournamentDateTimeField
 from core.models import Field, Person, Team, TournamentMembership, User
 from core.numbering import natural_name_key
-from core.team_event_models import AVOID, VENUE_KINDS, TeamEvent
-from core.widgets import PickList, team_league_group
+from core.people import service as people
+from core.team_events.categories import categories_of, default_scheduling
+from core.team_events.models import AVOID, VENUE_KINDS, TeamEvent
+from core.web.widgets import PickList, team_league_group
 
 
 def staff_users_for(tournament):
@@ -91,7 +91,7 @@ def _check_scope_for(form, cleaned):
     if form.can_global or a is None or "audience" in form.errors:
         return
     leagues = list(form.tournament.leagues.all())
-    named = audience_module.league_ids_in(a, leagues)
+    named = audience_readers.league_ids_in(a, leagues)
     if named is None or not (named or any(sec.get("teams") for sec in a.get("sections", ()))):
         form.add_error(
             "audience",
@@ -346,7 +346,7 @@ class EditEventForm(_EventFields):
         kind = _set_categories(self, cleaned)
         _check_scope_for(self, cleaned)
         self._clean_people()
-        from core import event_plan
+        from core.team_events import plan as event_plan
 
         raw = cleaned.get("items_json") or ""
         try:
@@ -383,7 +383,7 @@ class EditEventForm(_EventFields):
         elif ends and cleaned["custom_start"] < ends:
             self.add_error("custom_start", "The grid cannot restart before the block ends.")
         if "reminders_present" in self.data:
-            from core import reminders, reminders_describe
+            from core.notifications import reminders, reminders_describe
 
             try:
                 befores = reminders.parse_rows(self.data, "evrem")
@@ -480,7 +480,7 @@ class AddEventsForm(_EventFields):
             parsed = json.loads(raw) if raw else []
         except ValueError:
             parsed = []
-        from core import event_plan
+        from core.team_events import plan as event_plan
 
         try:
             self.items = event_plan.items_from_json(self.tournament, parsed)

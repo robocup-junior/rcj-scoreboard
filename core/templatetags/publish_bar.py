@@ -24,8 +24,8 @@ def publish_bar(context):
         return ""
     # The shell already loaded the leagues and the caller's caps for each (nav_caps): no extra
     # lookups for people who may not publish.
-    from core import publish_bar as bars
     from core.models import Tournament
+    from core.publish import bar as bars
     from core.roles import Cap
 
     editable = [

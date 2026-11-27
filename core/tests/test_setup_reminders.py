@@ -5,9 +5,10 @@ import json
 import pytest
 from django.urls import reverse
 
-from core import reminders, reminders_describe, setup_templates, wizard
 from core.models import ReminderRule
-from core.setup_apply import apply_template
+from core.notifications import reminders, reminders_describe
+from core.setup import setup_templates, wizard
+from core.setup.apply_template import apply_template
 from core.tests.factories import LeagueFactory, TeamFactory
 
 pytestmark = pytest.mark.django_db

@@ -38,7 +38,7 @@ def token_to_profile(apps, schema_editor):
 
 
 def _log_preserved_links(apps, counts, *, reverse):
-    from core import migration_audit
+    from core.activity import migration_audit
 
     for tournament_id, count in counts.items():
         migration_audit.summary(

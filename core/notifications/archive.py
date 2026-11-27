@@ -10,7 +10,7 @@ from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.db.models import Q
 
-from core.audit import REDACTED, redact_for_audit
+from core.activity.audit import REDACTED, redact_for_audit
 from core.models import (
     NotificationOptIn,
     NotificationRecipientState,

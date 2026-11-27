@@ -1,8 +1,8 @@
 import pytest
 from auditlog.models import LogEntry
 
-from soccer import assignments
 from soccer.models import Match, MatchReferee, RefereeTeamConflict
+from soccer.referees import assignments
 from soccer.tests.factories import RefereeFactory, RefereeTeamConflictFactory
 from soccer.tests.scheduling_helpers import at, eligible_referee, scheduled_match
 from tests.audit_guard import unlogged_writes

@@ -3,9 +3,9 @@
 from django.shortcuts import render
 from django.urls import reverse
 
-from core.context_processors import scoped_slug
 from core.mixins import NotGrantableDenied, RegionAdminDenied, SiteAdminDenied
 from core.scopes import tournaments_visible_to
+from core.web.context_processors import scoped_slug
 
 
 def _grant_advice(exception) -> str:

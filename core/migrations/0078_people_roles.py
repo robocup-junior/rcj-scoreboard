@@ -12,7 +12,7 @@ import django.db.models.deletion
 from django.conf import settings
 from django.db import migrations, models
 
-from core.migration_audit import summary
+from core.activity.migration_audit import summary
 
 INTERVIEW_NEEDS = [{"role": "interviewer", "label": "Interviewer", "count": 2}]
 
@@ -49,7 +49,7 @@ class Migration(migrations.Migration):
                 blank=True,
                 default=list,
                 help_text='Who an item of this category needs, as [{"role", "label", "count"}] '
-                "(core.people): the role key, how it is shown, and how many.",
+                "(core.people.service): the role key, how it is shown, and how many.",
             ),
         ),
         migrations.RunPython(seed_interview_needs, migrations.RunPython.noop),

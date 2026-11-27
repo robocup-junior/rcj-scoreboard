@@ -16,7 +16,7 @@ from core.models import (
     TournamentMembership,
 )
 from core.roles import ROLES
-from core.setup_copy import copy_setup
+from core.setup.copy_tournament import copy_setup
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
@@ -332,7 +332,7 @@ def test_the_ranking_settings_of_every_league_are_copied_with_their_stage_weight
 
 
 def test_the_saved_mail_texts_are_copied_but_other_templates_are_not(source):
-    from core.mail_models import MailTemplate
+    from core.mail.models import MailTemplate
 
     MailTemplate.objects.create(
         tournament=source,
@@ -455,7 +455,7 @@ def test_the_create_form_copies_the_role_list_without_its_holders(client, source
 
 
 def test_a_renamed_builtin_role_is_not_copied_twice(client, source):
-    from core.people import permission_role, referee_role
+    from core.people.service import permission_role, referee_role
     from core.tests.factories import RegionAdminFactory
 
     for role, name in (
@@ -506,7 +506,7 @@ def test_an_archived_source_can_be_copied(client, source):
 def test_a_rescue_tournament_made_from_the_catalog_is_copied_whole():
     """Q3: leagues, stages, subleague, ranking, rounds and fields of a catalog Rescue league."""
     from core.league_catalog import BY_KEY
-    from core.league_setup import create_catalog_leagues
+    from core.setup.leagues import create_catalog_leagues
 
     src = TournamentFactory(start_date=D(2025, 7, 1), end_date=D(2025, 7, 2))
     maze, line = create_catalog_leagues(src, [BY_KEY["rescue_maze_entry"], BY_KEY["rescue_line"]])
@@ -545,7 +545,7 @@ def test_setup_template_holds_a_copy_of_the_longest_slug():
 
 def test_the_group_phase_counts_follow_the_copied_stages(source):
     # V5-18: the wizard's series memory is keyed by stage id; the copy has new ids.
-    from core import wizard
+    from core.setup import wizard
 
     swiss = source.leagues.get(abbrev="SIR").stages.get(name="Swiss")
     finals = source.leagues.get(abbrev="SIR").stages.get(name="Finals")

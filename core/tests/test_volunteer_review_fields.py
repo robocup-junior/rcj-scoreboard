@@ -4,7 +4,7 @@ accepts."""
 import pytest
 from django.core.exceptions import ValidationError
 
-from core.models_people import validate_preferred_roles
+from core.people.models import validate_preferred_roles
 from core.tests.factories import PersonFactory
 from documents.models import ReviewOffer
 from documents.tests.factories import DocumentFactory

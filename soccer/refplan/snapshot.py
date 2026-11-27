@@ -15,8 +15,7 @@ from dataclasses import dataclass, field
 from django.utils import timezone
 
 from core.models import TeamEvent
-from core.team_events import venue_events
-from soccer.conflicts import conflict_map
+from core.team_events.service import venue_events
 from soccer.importance import ImportanceContext, match_importance
 from soccer.models import (
     Match,
@@ -27,8 +26,9 @@ from soccer.models import (
     RefereePlanDraft,
     RefereePlanSettings,
 )
+from soccer.referees.conflicts import conflict_map
 from soccer.refplan.model import LunchWindow, PlanInput, PMatch, PRef, Weights
-from soccer.scheduling import effective_match_duration, referee_staffing_for
+from soccer.schedule.timing import effective_match_duration, referee_staffing_for
 
 SCOPE_ALL, SCOPE_DAY, SCOPE_STAGE = "all", "day", "stage"
 SKIPPED_STATUSES = [Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT]

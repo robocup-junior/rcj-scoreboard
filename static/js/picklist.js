@@ -1,4 +1,4 @@
-// The pick list (core.widgets.PickList): the one multi-select of the app.
+// The pick list (core.web.widgets.PickList): the one multi-select of the app.
 //
 // Markup it works on: a container [data-picklist] with rows [data-pl-row] (each holds one
 // checkbox) and, optionally, nested groups [data-pl-group] > [data-pl-head] (a heading with an

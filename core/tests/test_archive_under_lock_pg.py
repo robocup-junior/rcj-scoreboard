@@ -261,8 +261,8 @@ def test_contact_edit_cannot_restore_data_after_the_archive_purge(host_client, l
     # The archive purges under the lock; a contact edit that was already waiting refuses.
     from django.utils.timezone import now
 
-    from core.contact_retention import purge_unconsented_messaging
     from core.models import TeamContact
+    from core.teams.contact_retention import purge_unconsented_messaging
 
     team = TeamFactory(league=league, name="Wolves")
     contact = TeamContact.objects.create(

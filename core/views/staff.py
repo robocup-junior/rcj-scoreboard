@@ -9,25 +9,25 @@ from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect
 from django.views.generic import TemplateView, View
 
-from core.applications import SENTENCES, _role_names, join_summary
 from core.archive import TournamentArchived, lock_tournament
-from core.join_links import ensure_default_join_links
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import TodoDismissal
-from core.models_people import Person
-from core.nav import safe_next_url
+from core.people.applications import SENTENCES, _role_names, join_summary
+from core.people.join_links import ensure_default_join_links
+from core.people.models import Person
+from core.people.slot_manager import NoJoinLinksMixin
 from core.roles import Cap
-from core.slot_manager import NoJoinLinksMixin
 from core.views.join import join_link_context, join_links, link_role_groups
 from core.views.volunteer_form import volunteer_link
+from core.web.nav import safe_next_url
 
 
 class JoinLinksView(CapabilityRequiredMixin, NoJoinLinksMixin, TemplateView):
     """How people join (organizers): General (the volunteer form switch and link), the join
     links as a list (each row opens :class:`JoinLinkEditView`) and who approves. The wizard's
     People step is this page. The sidebar's Join links item has the same gate
-    (``core.context_processors.people_links``). When the tournament's people come from the slot
-    manager it only shows a notice pointing there (:class:`core.slot_manager.NoJoinLinksMixin`)."""
+    (``core.web.context_processors.people_links``). When the tournament's people come from the slot
+    manager it only shows a notice pointing there (:class:`core.people.slot_manager.NoJoinLinksMixin`)."""
 
     template_name = "people/join_links.html"
     required_caps = Cap.TOURNAMENT_SETTINGS

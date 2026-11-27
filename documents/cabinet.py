@@ -20,9 +20,11 @@ from core.archive import locks_tournament
 from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin
 from core.models import League, Team
-from core.picklists import league_filter_groups
 from core.roles import Cap
-from core.saved_filters import (
+from core.scopes import leagues_for
+from core.sports import CABINET_LIST
+from core.web.picklists import league_filter_groups
+from core.web.saved_filters import (
     FilterSpec,
     clean_text,
     filter_bar_context,
@@ -30,8 +32,6 @@ from core.saved_filters import (
     resolve_filters,
     sport_key,
 )
-from core.scopes import leagues_for
-from core.sports import CABINET_LIST
 from documents.forms import CabinetFileUploadForm
 from documents.models import CabinetFile
 from documents.portal import TeamPortalMixin, files_for_visitor, mark_files_seen

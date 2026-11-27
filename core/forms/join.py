@@ -3,11 +3,11 @@
 from django import forms
 from django.conf import global_settings
 
-from core.applications import DETAILS
-from core.hours import day_label, tournament_days
-from core.models_people import Person, Role
+from core.calendar.hours import day_label, tournament_days
+from core.people.applications import DETAILS
+from core.people.models import Person, Role
 from core.roles import ROLES
-from core.widgets import PickList, RankedChoiceField, RankedPicker
+from core.web.widgets import PickList, RankedChoiceField, RankedPicker
 from documents.review_offers import (
     MIN_TOTAL,
     TOO_FEW,

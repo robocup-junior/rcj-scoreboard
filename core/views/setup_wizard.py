@@ -4,7 +4,7 @@ The wizard has no configuration pages of its own: each step is a normal app page
 wizard bar (``templates/setup/_bar.html``). What is here is the POST that moves the cursor
 (``SetupMoveView``), the redirect from the old overview, and the redirects that keep the old
 ``setup/...`` addresses working.
-State and rules live in ``core.wizard``.
+State and rules live in ``core.setup.wizard``.
 """
 
 from django.db import transaction
@@ -13,11 +13,11 @@ from django.shortcuts import redirect
 from django.urls import reverse
 from django.views.generic import RedirectView, View
 
-from core import wizard
 from core.archive import TournamentArchived, lock_tournament
 from core.mixins import CapabilityRequiredMixin, archived_response
-from core.nav import safe_next_url
 from core.roles import Cap
+from core.setup import wizard
+from core.web.nav import safe_next_url
 
 
 class _SetupMixin(CapabilityRequiredMixin):

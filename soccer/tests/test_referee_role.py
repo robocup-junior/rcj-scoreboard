@@ -6,8 +6,8 @@ from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
-from core.models_people import Person, Role, RoleAssignment
-from core.people import assign_role, referee_role, unassign_role
+from core.people.models import Person, Role, RoleAssignment
+from core.people.service import assign_role, referee_role, unassign_role
 from core.tests.factories import LeagueFactory, PersonFactory, StageFactory, UserFactory
 from soccer.models import Referee
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory, report_match
@@ -395,7 +395,7 @@ def test_referee_import_with_an_unknown_email_takes_the_email_less_person_of_the
 
 def _organizer_by_name(tournament):
     """An e-mail-less, account-less person holding a role a soccer committee cannot give."""
-    from core.people import give_role, permission_role
+    from core.people.service import give_role, permission_role
 
     person = PersonFactory(tournament=tournament, first_name="Ada", last_name="Lovelace", email="")
     give_role(person, permission_role(tournament, "rescue.committee"))

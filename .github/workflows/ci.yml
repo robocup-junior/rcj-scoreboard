@@ -92,6 +92,9 @@ jobs:
       - name: ruff format --check
         run: uv run ruff format --check .
 
+      - name: file size limit
+        run: uv run python scripts/check_file_size.py
+
   tests:
     needs: tested-tree
     if: >-

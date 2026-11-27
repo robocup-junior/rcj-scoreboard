@@ -5,7 +5,7 @@ import pytest
 from django.core.management import CommandError, call_command
 
 from core.models import OrganizerRequest, Tournament, User
-from core.models_people import Person
+from core.people.models import Person
 from soccer.models import Referee, RefereeAvailability
 
 pytestmark = pytest.mark.django_db

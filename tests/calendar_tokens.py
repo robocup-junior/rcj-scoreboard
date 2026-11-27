@@ -7,7 +7,7 @@ Tests of missing/stale tokens send their payloads directly, without this conveni
 def displayed_tokens(user, tournament):
     """The tokens a page holds for ``user``: only what the calendar dataset carries, as
     ``calendar_app.js`` post() sends them. Cancelled and hidden internal matches are not in it."""
-    from core.calendar_page import build_calendar_data
+    from core.calendar.page import build_calendar_data
     from core.mixins import staff_snapshot
 
     data = build_calendar_data(tournament, staff_snapshot(user, tournament))

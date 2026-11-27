@@ -13,7 +13,7 @@ from collections import defaultdict
 import django.db.models.deletion
 from django.db import migrations, models
 
-from core.migration_audit import summary
+from core.activity.migration_audit import summary
 
 SHORT = 20
 OLD_NAME = 80  # RescueField.name

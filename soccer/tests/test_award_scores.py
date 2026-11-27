@@ -9,8 +9,8 @@ from django.urls import reverse
 
 from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
-from soccer import award_ranking as ar
 from soccer.models import AwardScore
+from soccer.results import award_ranking as ar
 from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
@@ -178,7 +178,7 @@ def test_archive_that_lands_after_dispatch_is_caught_on_the_locked_row(client, l
 
     _as(client, league, "soccer.committee")
     with mock.patch(
-        "soccer.ranking_page.lock_tournament",
+        "soccer.results.ranking_page.lock_tournament",
         side_effect=TournamentArchived(league.tournament),
     ):
         response = _save(client, league, teams, **{"0_interview": "3"})
@@ -189,7 +189,7 @@ def test_archive_that_lands_after_dispatch_is_caught_on_the_locked_row(client, l
 def test_lock_order_is_tournament_first(client, league, teams):
     from unittest import mock
 
-    from soccer import ranking_page as module
+    from soccer.results import ranking_page as module
 
     calls = []
     real = module.lock_tournament

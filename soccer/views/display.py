@@ -5,8 +5,8 @@ from django.views.generic import TemplateView
 
 from core.mixins import LeagueScopedMixin, PublicOrMemberMixin
 from soccer.models import Match
-from soccer.published import published_view
-from soccer.scheduling import effective_match_duration
+from soccer.publish.snapshot import published_view
+from soccer.schedule.timing import effective_match_duration
 
 PER_FIELD_LIMIT = 6
 FLAT_LIMIT = 12

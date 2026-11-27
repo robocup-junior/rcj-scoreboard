@@ -1,6 +1,6 @@
 """Match-scoped authorisation (``core.scopes`` stays tournament-wide and soccer-agnostic)."""
 
-from core.models_people import Person
+from core.people.models import Person
 from core.roles import Cap
 from core.scopes import can
 from soccer.models import MatchReferee

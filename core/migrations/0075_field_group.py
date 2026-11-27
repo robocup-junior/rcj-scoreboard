@@ -6,7 +6,7 @@ from collections import defaultdict
 
 from django.db import migrations, models
 
-from core.migration_audit import summary
+from core.activity.migration_audit import summary
 
 #: League type -> location group (``Field.LEAGUE_GROUPS``).
 GROUPS = {"soccer": "soccer", "rescue": "rescue", "onstage": "other"}

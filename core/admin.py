@@ -5,13 +5,12 @@ from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.core.exceptions import ValidationError
 
 from core.archive import TournamentArchived, lock_tournament
-from core.contact_retention import purge_unconsented_messaging
-from core.forms.team import TeamContactForm, check_unique_contact_emails
-from core.forms.tournament import (
+from core.forms.league import (
     TiebreakOrderField,
     clean_league_type_scoring,
     rescue_subleague_field,
 )
+from core.forms.team import TeamContactForm, check_unique_contact_emails
 from core.models import (
     Field,
     League,
@@ -25,6 +24,7 @@ from core.models import (
     TournamentMembership,
     _leagues_error,
 )
+from core.teams.contact_retention import purge_unconsented_messaging
 
 User = get_user_model()
 

@@ -13,7 +13,7 @@ from django.utils import timezone
 
 from core.ical import links
 from core.ical.export import ExportItem, build_calendar, etag_for
-from core.ical_models import CalendarExportLink
+from core.ical.models import CalendarExportLink
 from core.models import Stage
 from core.tests.factories import (
     LeagueFactory,

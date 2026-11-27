@@ -3,7 +3,7 @@ import io
 
 import pytest
 
-from core.csv_import_volunteer import (
+from core.people.csv_import import (
     COLUMN_ORDER,
     _name_key,
     csv_template,
@@ -186,7 +186,7 @@ def test_builtin_labels_resolve_to_builtin_tokens_case_insensitively(tournament,
 def test_referee_imports_as_the_referee_role_with_or_without_an_email(
     tournament, vocabulary, name, email
 ):
-    from core.people import referee_role
+    from core.people.service import referee_role
 
     parsed, row = _roles_cell(tournament, name, email=email)
     assert row.errors == {} and row.action == "create"
@@ -203,7 +203,7 @@ def test_the_former_scorekeeper_name_is_no_built_in_any_more(tournament, vocabul
 
 
 def test_a_renamed_built_in_imports_under_its_name_as_the_built_in(tournament, vocabulary):
-    from core.people import permission_role
+    from core.people.service import permission_role
 
     keeper = permission_role(tournament, "soccer.inspector")
     keeper.name = "Score desk"
@@ -399,7 +399,7 @@ def test_non_utf8_file_is_rejected(tournament):
 
 
 def test_row_cap_is_enforced(tournament, monkeypatch):
-    monkeypatch.setattr("core.csv_import.MAX_ROWS", 2)
+    monkeypatch.setattr("core.teams.csv_import.MAX_ROWS", 2)
     rows = [{"first_name": f"A{i}", "last_name": "B"} for i in range(3)]
     parsed = parse_volunteers_csv(_csv(*rows), tournament)
     assert parsed.rows == []
@@ -744,7 +744,7 @@ def test_the_template_parses_even_without_leagues_or_events(tournament):
 
 
 def test_a_league_qualified_referee_name_is_a_row_error(tournament, vocabulary):
-    from core.people import referee_role
+    from core.people.service import referee_role
 
     referee_role(tournament)
     _, row = _roles_cell(tournament, "SOC · Referee")

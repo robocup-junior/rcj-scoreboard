@@ -19,7 +19,7 @@ from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory, Rescu
 from rescue.tests.test_judging_line import _map_with_two_checkpoints
 from rescue.tests.test_judging_simulation import _judge_url, _simulation_run, _simulation_stage
 from rescue.tests.test_maze_map_editor import _cms_maze_map_definition, _maze_stage
-from rescue.tests.test_views import _member, _run_stage, _staff
+from rescue.tests.views_helpers import _member, _run_stage, _staff
 
 pytestmark = pytest.mark.django_db
 

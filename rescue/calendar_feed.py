@@ -1,4 +1,4 @@
-"""Rescue's runs on the calendar (#553): the ``"run"`` provider of ``core.calendar_feed``.
+"""Rescue's runs on the calendar (#553): the ``"run"`` provider of ``core.calendar.feed``.
 
 A run with a start shows to a caller who holds ``Cap.SCHEDULE_VIEW`` in its league, on its
 rescue field, opening its run page (``rescue.run_page``). Runs are movable (user decision
@@ -9,8 +9,8 @@ start waits in the tray.
 
 from __future__ import annotations
 
-from core import people
-from core.calendar_feed import FeedContext, minutes, register
+from core.calendar.feed import FeedContext, minutes, register
+from core.people import service as people
 from core.roles import Cap
 from rescue.models import RescueRun
 

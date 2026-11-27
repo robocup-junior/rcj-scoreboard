@@ -137,7 +137,7 @@ def test_the_zone_picker_lists_anywhere_on_earth_first_and_refuses_an_unknown_zo
 
 
 def test_the_deadline_variable_is_the_earliest_effective_deadline_of_open_documents(tournament):
-    from core.mail_views import _build_variables
+    from core.mail.views import _build_variables
     from core.tests.factories import LeagueFactory, TeamFactory
     from documents.deadlines import deadline_text
     from documents.models import Submission

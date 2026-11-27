@@ -92,7 +92,7 @@ def test_reviewer_rows_mirror_grants_and_revoke(tournament):
 @pytest.mark.parametrize("status", ["applied", "declined"])
 def test_an_applicant_with_a_reviewer_role_gets_no_reviewer_rows(tournament, status):
     from core.models import RoleAssignment
-    from core.people import permission_role
+    from core.people.service import permission_role
     from core.tests.factories import PersonFactory, UserFactory
     from documents.models import Reviewer, sync_reviewer_rows
 
@@ -107,7 +107,7 @@ def test_an_applicant_with_a_reviewer_role_gets_no_reviewer_rows(tournament, sta
 
 def test_a_person_without_an_account_gets_no_reviewer_rows(tournament):
     from core.models import RoleAssignment
-    from core.people import permission_role
+    from core.people.service import permission_role
     from core.tests.factories import PersonFactory
     from documents.models import Reviewer, sync_reviewer_rows
 

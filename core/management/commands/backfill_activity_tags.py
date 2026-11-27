@@ -2,8 +2,8 @@
 
 from django.core.management.base import BaseCommand, CommandError
 
-from core.activity_backfill import Report, batches, pending, retag_batch
-from core.activity_tags import TAG_VERSION
+from core.activity.backfill import Report, batches, pending, retag_batch
+from core.activity.tags import TAG_VERSION
 from core.models import Tournament
 
 

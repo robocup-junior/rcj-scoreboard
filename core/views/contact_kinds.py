@@ -10,10 +10,10 @@ from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect
 from django.views.generic import TemplateView
 
-from core import contact_kinds as kinds
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import ContactKind
 from core.roles import Cap
+from core.teams import contact_kinds as kinds
 
 
 class ContactKindsView(CapabilityRequiredMixin, TemplateView):

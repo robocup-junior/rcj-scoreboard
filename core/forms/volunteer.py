@@ -4,7 +4,7 @@
 assigned roles (built-in and custom, addressed by token), an opt-in login account and how many
 of each document they can review (``documents.review_offers``).
 The view pins ``tournament`` and calls :meth:`VolunteerForm.sync_related` after save,
-inside its transaction; assignments go through ``core.people.assign_roles``, which turns a
+inside its transaction; assignments go through ``core.people.service.assign_roles``, which turns a
 staff role into an assignment of the role carrying that permission.
 """
 
@@ -12,12 +12,12 @@ from auditlog.models import LogEntry
 from django import forms
 from django.contrib.auth import get_user_model
 
-from core.audit import created_changes, log_bulk
-from core.default_roles import default_keys_given_by, may_move_account
+from core.activity.audit import created_changes, log_bulk
 from core.forms.team import PinnedParentUniqueMixin
 from core.models import League, Person, Role, VolunteerEvent
-from core.models_people import next_external_id
-from core.people import (
+from core.people.default_roles import default_keys_given_by, may_move_account
+from core.people.models import next_external_id
+from core.people.service import (
     BUILTIN_BY_LABEL,
     account_for_email,
     assign_roles,
@@ -32,7 +32,7 @@ from core.people import (
     set_account,
 )
 from core.roles import ROLES
-from core.widgets import PickList
+from core.web.widgets import PickList
 from documents.review_offers import (
     ReviewCountsMixin,
     offer_counts,
@@ -66,7 +66,7 @@ class VolunteerRoleForm(_TournamentPinnedForm):
 
     A custom role that means one of the staff roles can be replaced by it
     (``merge_into``): its holders get the staff role and this role is deleted, applied
-    by the view through ``core.people.merge_into_builtin``. A built-in role (one carrying a
+    by the view through ``core.people.service.merge_into_builtin``. A built-in role (one carrying a
     permission, or the referee role) only gets a new name or position: what it carries
     (``permission``, ``is_referee``), its sport and league stay. Organizers only.
     """
@@ -357,7 +357,7 @@ class VolunteerForm(ReviewCountsMixin, _TournamentPinnedForm):
 
     def clean_email(self):
         """A new e-mail moves the person's sign-in to another account: only for whoever could
-        give every role they hold (``core.default_roles.may_move_account``, Ruling AA)."""
+        give every role they hold (``core.people.default_roles.may_move_account``, Ruling AA)."""
         email = self.cleaned_data.get("email") or ""
         if (
             self.instance.pk is not None
@@ -400,7 +400,7 @@ class VolunteerForm(ReviewCountsMixin, _TournamentPinnedForm):
 
     def _clean_unlink(self, cleaned) -> None:
         """Unlinking the account drops the review assignments their reviewer roles gave it
-        (``core.people.set_account``): only with ``confirm_reviews`` ticked."""
+        (``core.people.service.set_account``): only with ``confirm_reviews`` ticked."""
         person = self.instance
         if self.errors or person.pk is None or person.user_id is None:
             return
@@ -466,7 +466,7 @@ class VolunteerForm(ReviewCountsMixin, _TournamentPinnedForm):
     def sync_related(self, volunteer, *, granted_by) -> list[str]:
         """Write the proxy fields; called inside the view's transaction.
 
-        Returns the staff role keys newly granted (``core.people.assign_roles``).
+        Returns the staff role keys newly granted (``core.people.service.assign_roles``).
         """
         data = self.cleaned_data
         volunteer.experience.set(data["experience"])

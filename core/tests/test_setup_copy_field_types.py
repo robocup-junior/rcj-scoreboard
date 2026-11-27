@@ -2,10 +2,10 @@
 
 import pytest
 
-from core import field_types
-from core.forms.tournament import LeagueForm
+from core.fields import types as field_types
+from core.forms.league import LeagueForm
 from core.models import FieldType
-from core.setup_copy import copy_setup
+from core.setup.copy_tournament import copy_setup
 from core.tests.factories import FieldFactory, LeagueFactory, TournamentFactory
 
 pytestmark = pytest.mark.django_db

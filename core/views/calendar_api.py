@@ -6,8 +6,8 @@ log and the per-kind confirmations:
 
 * ``calendar/move/``, ``calendar/unplace/``, ``calendar/shift/``, ``calendar/swap/``,
   ``calendar/move-column/`` and the matches of ``calendar/publish/`` go to the mover the item's
-  app registered with ``core.calendar_feed`` (body ``kind``, default ``"match"``:
-  ``soccer.calendar_mover``, ``rescue.calendar_moves``); this module names no sport;
+  app registered with ``core.calendar.feed`` (body ``kind``, default ``"match"``:
+  ``soccer.calendar.mover``, ``rescue.calendar_moves``); this module names no sport;
 * ``calendar/event-move/`` moves an event through ``save_team_event``.
 
 Nothing is refused for a soft or hard clash (amber / red): the answer is ``409`` with
@@ -25,33 +25,35 @@ from django.db import transaction
 from django.http import Http404
 from django.views import View
 
-from core import calendar_feed, event_plan, publish_notice, reminders_describe
-from core.api_replies import (
+from core.archive import TournamentArchived, lock_tournament
+from core.calendar import feed as calendar_feed
+from core.calendar.api_replies import (
     BadRequest,
     StaleRefusal,
     json_reply,
     read_confirm,
     refuse,
 )
-from core.archive import TournamentArchived, lock_tournament
-from core.calendar_moves import event_marks, move_event
-from core.calendar_page import build_calendar_data, event_days
+from core.calendar.moves import event_marks, move_event
+from core.calendar.page import build_calendar_data, event_days
 from core.concurrency import Stale, check_token
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import Team
+from core.notifications import reminders_describe
+from core.publish import notice as publish_notice
 from core.roles import Cap
-from core.team_event_models import SEAT_ROWS, TeamEvent
-from core.team_events import (
+from core.team_events import plan as event_plan
+from core.team_events.models import SEAT_ROWS, TeamEvent
+from core.team_events.overlaps import summarise
+from core.team_events.service import (
     TeamEventError,
     TeamEventNeedsConfirmation,
     can_edit_event,
     editable_leagues,
-    event_can_publish,
     event_league_ids,
-    publish_events,
-    summarise,
     unschedulable_leagues,
 )
+from core.team_events.writes import event_can_publish, publish_events
 
 MAX_SHIFT_MINUTES = 14 * 1440  # a shift beyond two weeks is a typo, not a schedule change
 
@@ -127,20 +129,20 @@ class CalendarDataView(_Api):
     """The page's data again, for a refresh after a write or a change of Show by or the filters
     (``schedule.view``), with the page's query string: the same as the page opened with it, plus
     the list and the Show by bar as HTML. ``?venue=1`` is the Fields & rooms page's cut
-    (``core.calendar_page.venue_only``); ``?window=<day>`` the small calendar's
-    (``core.calendar_page.window_only``: the data only)."""
+    (``core.calendar.page.venue_only``); ``?window=<day>`` the small calendar's
+    (``core.calendar.page.window_only``: the data only)."""
 
     required_caps = Cap.SCHEDULE_VIEW
 
     def get(self, request, *args, **kwargs):
         from django.template.loader import render_to_string
 
-        from core.calendar_component import app_page_context, list_html
+        from core.calendar.component import app_page_context, list_html
         from core.views.calendar import show_by
 
         query = request.GET
         if query.get("window"):
-            from core.calendar_page import build_calendar_data, window_only
+            from core.calendar.page import build_calendar_data, window_only
 
             data = build_calendar_data(self.tournament, self.staff)
             return json_reply(window_only(data, query["window"]))
@@ -150,7 +152,7 @@ class CalendarDataView(_Api):
             query.pop("by", None)
         data, list_data, extra = show_by(self.tournament, self.staff, query)
         if query.get("venue"):
-            from core.calendar_page import venue_only
+            from core.calendar.page import venue_only
 
             data = list_data = venue_only(data)
         context = app_page_context(
@@ -454,7 +456,7 @@ class CalendarRemindersView(_Api):
 
     def get(self, request, *args, **kwargs):
         keys = self.keys(request.GET.get("items", ""))
-        from core.team_events import can_see_drafts
+        from core.team_events.service import can_see_drafts
 
         published_only = not can_see_drafts(
             self.staff, editable=editable_leagues(self.staff, self.tournament)

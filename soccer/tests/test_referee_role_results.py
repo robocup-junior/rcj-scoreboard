@@ -7,7 +7,7 @@ from django.urls import reverse
 from django.utils.timezone import now
 
 from core.models import TeamContact
-from core.people import assign_role, referee_role
+from core.people.service import assign_role, referee_role
 from core.roles import Cap
 from core.scopes import staff_snapshot
 from core.tests.factories import PersonFactory, UserFactory, make_applicant
