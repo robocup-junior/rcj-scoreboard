@@ -116,28 +116,24 @@ def free_name(league, name: str, *, exclude_pk=None) -> str:
     return candidate
 
 
-@transaction.atomic
-def add_document(league, type=None, name=None, *, deadline=None) -> Document:
-    """A new document in ``league``: a copy of ``type``'s settings and rubric, or an empty one
+def new_document(league, type=None, name=None, *, deadline=None) -> Document:
+    """An unsaved new document of ``league``: a copy of ``type``'s settings, or an empty one
     called ``name`` when there is no type. Unless ``name`` is given, a document from a type is
     named after it (``free_name`` when the league already has one of that name); the caller
     checks a given name is free (``documents.forms.name_taken``). ``deadline`` starts the
-    hand-in deadline."""
-    order = 1000 + Document.objects.filter(league=league).count()
+    hand-in deadline. The type's rubric is stored on Save (``DocumentAddView.after_form``) or
+    by the tests' ``add_document``."""
     if type is None:
         fields = _blank_fields(name)
     else:
         fields = {**_fields_of(type), "name": name or free_name(league, type.name)}
-    document = Document.objects.create(
+    return Document(
         league=league,
         tournament=league.tournament,
-        order=order,
+        order=1000 + Document.objects.filter(league=league).count(),
         default_deadline=deadline,
         **fields,
     )
-    if type is not None and type.rubric:
-        sync_review_blocks(document, deepcopy(type.rubric))
-    return document
 
 
 def templates_for_league(league):

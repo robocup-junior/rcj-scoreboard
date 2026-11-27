@@ -481,6 +481,8 @@ CAPABILITIES = {
     "documents:tournament_type_update": CapabilityRule(Cap.DOCS_CONFIGURE, None),
     "documents:settings": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "documents:files": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
+    "documents:add": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
+    "documents:add_files": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "documents:delete": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "documents:review_reopen": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "documents:review_overview": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
