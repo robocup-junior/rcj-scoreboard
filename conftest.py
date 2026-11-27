@@ -20,13 +20,15 @@ def pytest_configure():
 # The exhaustive route sweeps, the link crawls and the migration tests are slow, and check
 # routing, permissions, navigation and data migrations rather than features. `addopts`
 # deselects them (`-m "not sweep"`); the nightly `sweeps` workflow (`-m sweep`) runs them.
-_SWEEP_FILES = {
-    "test_archive_lock.py",
-    "test_access_matrix.py",
-    "test_reachability.py",
-    "test_role_link_crawl.py",
-    "test_choosers_are_picklists.py",
-}
+# The two route sweeps are split over several files, so files are matched by prefix
+# (test_access_matrix*.py, test_archive_lock*.py).
+_SWEEP_PREFIXES = (
+    "test_archive_lock",
+    "test_access_matrix",
+    "test_reachability",
+    "test_role_link_crawl",
+    "test_choosers_are_picklists",
+)
 _MIGRATION_FILE = re.compile(r"^test_migration_\d+_.*\.py$|_migration\.py$")
 
 
@@ -35,7 +37,11 @@ def pytest_collection_modifyitems(items):
     for item in items:
         name = item.path.name
         cls = item.cls.__name__ if item.cls else ""
-        if name in _SWEEP_FILES or _MIGRATION_FILE.search(name) or cls.startswith("TestMigration"):
+        if (
+            name.startswith(_SWEEP_PREFIXES)
+            or _MIGRATION_FILE.search(name)
+            or cls.startswith("TestMigration")
+        ):
             item.add_marker(pytest.mark.sweep)
 
 

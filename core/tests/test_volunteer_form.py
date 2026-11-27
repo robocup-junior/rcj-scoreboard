@@ -15,10 +15,10 @@ from django.urls import reverse
 from django.utils import timezone
 from sesame.utils import get_query_string
 
-from core.applications import record_application
 from core.models import JoinLink, PendingToast
-from core.models_people import Person, RoleAssignment
-from core.people import permission_role, referee_role
+from core.people.applications import record_application
+from core.people.models import Person, RoleAssignment
+from core.people.service import permission_role, referee_role
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
@@ -102,8 +102,8 @@ class TestAccess:
         assert b'name="wish_roles_' in client.get(url).content
 
     def test_private_tournament_is_hidden_from_strangers(self, client_for, tournament):
-        # Outsiders, signed in or not, cannot tell it exists.
-        assert_access(client_for, _url(tournament), anon=404, viewer=404, referee=302, host=404)
+        # Signed-in outsiders cannot tell it exists; anonymous callers are sent to sign in.
+        assert_access(client_for, _url(tournament), anon="login", viewer=404, referee=302, host=404)
 
     @pytest.mark.parametrize("state", ["setting_off", "archived"])
     @pytest.mark.parametrize("method", ["get", "post"])

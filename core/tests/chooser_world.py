@@ -15,19 +15,19 @@ import re
 from dataclasses import dataclass, field
 
 from core.models import Field, Person, Team
+from core.tests.access_matrix_helpers import (  # noqa: F401  (re-exported for the test)
+    CALLERS,
+    TOURNAMENT_ROUTES,
+    build_world,
+    new_client,
+    send,
+)
 from core.tests.factories import (
     FieldFactory,
     PersonFactory,
     RoleFactory,
     TeamFactory,
     UserFactory,
-)
-from core.tests.test_access_matrix import (  # noqa: F401  (re-exported for the test)
-    CALLERS,
-    TOURNAMENT_ROUTES,
-    build_world,
-    new_client,
-    send,
 )
 from rescue.tests.factories import RescueFieldFactory
 from soccer.models import Referee

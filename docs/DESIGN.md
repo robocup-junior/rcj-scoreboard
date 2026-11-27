@@ -2,7 +2,8 @@
 
 > Linear Light · RoboCup palette (cms.robocup.org).
 > Source-of-truth mockups: [`docs/redesign-mockups/v3/linear-light/`](redesign-mockups/v3/linear-light/).
-> All tokens and primitives live in `static/css/rcj-theme.css`.
+> All tokens and primitives live in `static/css/rcj-theme.css` and the parts linked after it
+> (`rcj-elements.css`, `rcj-pages.css`, `rcj-map-editors.css`, `rcj-components.css`).
 
 This document is the reference that keeps the UI coherent as new pages
 are added or existing ones rewritten. When you're not sure which
@@ -200,9 +201,10 @@ The People and Messages groups fold like the sport groups below
 ### Sports: sidebar tree and overview page
 `core/sports.py` holds one entry per sport: its overview URL and the tools
 every league of the sport shares (Rescue: Rounds, Fields, Documents, Cabinet,
-People; Soccer: Enter results, Referees, Inspection
-modules, People), each gated on one `Cap`. Two consumers read it, so a new
-sport-wide page is one `Tool(...)` line, not template edits:
+People; OnStage: Teams, Schedule, Fields & rooms, People, Documents, Cabinet;
+Soccer: Enter results, Referees, Inspection modules, People), each gated on
+one `Cap`. The sidebar, the overview page and the league page's squares read
+it, so a new sport-wide page is one `Tool(...)` line, not template edits:
 
 - **Sidebar** (`_sidebar.html`): one `.side-group` per sport the tournament
   has, its tools as a `.side-tools` row, then one `.side-league` per league
@@ -214,16 +216,16 @@ sport-wide page is one `Tool(...)` line, not template edits:
   follows them to every tournament and device. A tournament without some
   sport leaves that sport's slot alone (`core.sports.reorder_sports`).
 - **Overview page** (`core.views.sport.SportOverviewView`,
-  `templates/sport/overview.html`): the same view for `rescue:landing` and
-  `soccer:landing`. Tool cards (`.card-link-grid`), then one `.sport-league`
+  `templates/sport/overview.html`): the same view for `rescue:landing`,
+  `onstage:landing` and `soccer:landing`. Tool cards (`.card-link-grid`), then one `.sport-league`
   row per league with its stage pills.
 
 A sport's People tool is the People list fixed to that league type
-(`RescuePeopleListView`, `SoccerPeopleListView`), open to organizers and to holders of
+(`RescuePeopleListView`, `OnStagePeopleListView`, `SoccerPeopleListView`), open to organizers and to holders of
 `volunteers.manage` in that sport (its committee). It shows and saves only that
 sport's and the general roles; the person keeps the rest.
 
-**Topbar trail** (`core/crumbs.py`, `templates/_crumbs.html`): built the same way,
+**Topbar trail** (`core/web/crumbs.py`, `templates/_crumbs.html`): built the same way,
 so it always matches the sidebar: `Home / <tournament> / <Sport> / <tool> /
 <league> / <stage>`, each part only where the page sits in it; pages outside a
 sport show their section (`Mail`, `Teams`, …). A template's
@@ -236,7 +238,7 @@ pages.
 
 ## Page layout components
 
-One page shape for a section with several views: **page header, tab bar, filter bar, cards**. Documents and the Cabinet use it; **other sections should migrate to these components** instead of hand-writing `.panel` cards, tab bars or collapsibles. The tags live in `core/templatetags/ui.py` (`{% load ui %}`), the markup in `templates/components/`, the CSS in the "Components" section of `static/css/rcj-theme.css`.
+One page shape for a section with several views: **page header, tab bar, filter bar, cards**. Documents and the Cabinet use it; **other sections should migrate to these components** instead of hand-writing `.panel` cards, tab bars or collapsibles. The tags live in `core/templatetags/ui.py` (`{% load ui %}`), the markup in `templates/components/`, the CSS in the "Components" section of `static/css/rcj-components.css`.
 
 **Page header.** `_base_tournament.html` draws the eyebrow and the `<h1>`. A page with tabs uses the *area* as its heading (`{% block tournament_heading %}Documents{% endblock %}`) on every tab, and names the tab in the browser title (`{% block page_title %}Status · Documents · {% endblock %}`); the tab bar shows where you are. A page below a tab (an editor) uses the item's name.
 
@@ -250,7 +252,7 @@ One page shape for a section with several views: **page header, tab bar, filter 
 
 - `mode="pages"`: every tab is a page; `tab_swap.js` swaps the page in place (the base template needs `data-swap-root`, `_base_tournament.html` has it).
 - `mode="panels"`: every tab shows one panel of the same page (`editor_tabs.js`, which reads `data-tab`).
-- `tabs` are items `{key, label, url, active}`. Build them from a `(key, label, url_name)` list with `core.ui.tab_items`:
+- `tabs` are items `{key, label, url, active}`. Build them from a `(key, label, url_name)` list with `core.web.ui.tab_items`:
 
 ```python
 # documents/nav.py: the section declares its tabs once (an excerpt: the real tuple has six)
@@ -259,7 +261,7 @@ DOCUMENTS_TABS = (("items", "Documents", "documents:hub"), ("submissions", "Stat
 ctx["tabs"] = tab_items(request, DOCUMENTS_TABS, active_key, keep=("sport",), slug=tournament.slug)
 ```
 
-  `keep` names the GET parameters carried to every tab; the remaining keyword arguments are the URL kwargs. Items for URLs you build yourself: `core.ui.tab_list(active, [(key, label, url), …])`.
+  `keep` names the GET parameters carried to every tab; the remaining keyword arguments are the URL kwargs. Items for URLs you build yourself: `core.web.ui.tab_list(active, [(key, label, url), …])`.
 
 ### Filter bar
 
@@ -324,7 +326,7 @@ One calendar for every sport (`templates/calendar/_component.html`, `static/js/c
 - **Filters** update the calendar in place (no page reload); the URL, the back button and the saved filter state stay right.
 - **Publish** is one button with a menu, not a row of buttons.
 - **Small calendar** (`templates/calendar/_mini.html`, `static/js/mini_calendar.js`): on a match's, run's or calendar item's page, a window of the day around the item with its own location columns (a calendar items lane when it has none); dragging in it sets From-to.
-- **Read-only calendar** (`templates/calendar/_readonly.html`, `data-readonly`, data from `core/public_calendar.py`): the public dashboard, a league's public page and the team portal's Overview. Day and Calendar | List only; nothing drags, selects or writes the URL; a click, Enter or Space opens the item's pop-up; phones open on the list.
+- **Read-only calendar** (`templates/calendar/_readonly.html`, `data-readonly`, data from `core/calendar/public.py`): the public dashboard, a league's public page and the team portal's Overview. Day and Calendar | List only; nothing drags, selects or writes the URL; a click, Enter or Space opens the item's pop-up; phones open on the list.
 - **Responsive cards**: cards sit side by side only when they fit; on narrow screens and phones they stack below each other.
 - **Action row**: at the bottom left of the page, Save first, destructive actions last and red. No action buttons in the page's top right except navigation that already lives in the breadcrumb.
 
@@ -371,9 +373,11 @@ Dense by default. 13 px body text. Headers in Geist Mono uppercase 10.5 px.
 ### Filters and tables
 Every filtered list and every table behaves the same way:
 - **Saved filter bar.** A filter is the saved-filter bar (`templates/_saved_filter_bar.html`,
-  `core/saved_filters.py`): saved per user as soon as it is used, restored on the next visit
+  `core/web/saved_filters.py`): saved per user as soon as it is used, restored on the next visit
   with a "Showing your saved filter" note, removable chips and a "Clear filters" link. A list
-  that exists per sport (`?sport=`) keeps one saved filter per sport (`sport_key`).
+  that exists per sport (`?sport=`) keeps one saved filter per sport (`sport_key`). A link that
+  opens a list on a league from elsewhere (a league or sport square) adds `?once=1`: the list
+  shows that league for the one visit and the saved filter stays.
 - **A list's own actions sit in its filter bar**, after the count (`bar_actions=` a template name,
   e.g. `people/_list_actions.html`: Add person, Import CSV), not as buttons at the top right.
 - **No Filter or Apply buttons.** Controls apply on change: selects, checkboxes and dates at
@@ -386,7 +390,7 @@ Every filtered list and every table behaves the same way:
   `data-view-swap`: they fetch the same page in the other layout and swap only the
   `[data-swap-part]` element around the list, pushing the URL.
 - **The team-access table** (`documents/teams.html`) is the exception: it filters client-side with `static/js/team_access_filter.js`, because its rows are live forms a swapped page would lose. The count reads "x of y teams".
-- **Multi-select** is `_league_filter.html` (leagues) or the pick list (`core.widgets.PickList`,
+- **Multi-select** is `_league_filter.html` (leagues) or the pick list (`core.web.widgets.PickList`,
   `static/js/picklist.js`) inside a `data-auto-submit` form.
 - **The filter bar shows the number of matching rows** (`count_label`: "12 of 30 teams");
   no separate count under the table.
@@ -435,7 +439,7 @@ explicitly); submit buttons sit below the fields:
 </div>
 ```
 
-A ranked choice (the volunteer form's role wishes) is `core.widgets.RankedPicker` with
+A ranked choice (the volunteer form's role wishes) is `core.web.widgets.RankedPicker` with
 `RankedChoiceField`: two lists, `.ranker` (available, then picked in order of preference),
 driven by `static/js/ranked_picker.js`; without the script it is one rank input per choice.
 

@@ -1,25 +1,31 @@
 """One table of the sports: their overview page and the tools every league of a sport shares.
 
-The sidebar's Leagues tree and the sport overview page (``core.views.sport``) both read
-it, so a sport-wide page is added in one place and shows up in both. A tool shows only
-to callers holding its capability in that sport (hosts hold every capability).
+The sidebar's Leagues tree, the sport overview page (``core.views.sport``) and the league
+page's squares read it, so a sport-wide page is added in one place and shows up in all three.
+A tool shows only to callers holding its capability in that sport (hosts hold every
+capability). A square's league filter carries ``?once=1``: it never replaces the saved filter
+of the page it opens (``core.web.saved_filters``).
 """
 
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
+from urllib.parse import urlencode
 
 from django.db.models import Prefetch
 from django.urls import reverse
 
-from core.models import League, Stage
+from core.models import Field, League, Stage
 from core.roles import Cap
-from core.saved_filters import sport_key
+from core.web.saved_filters import ONCE_PARAM, sport_key
 from inspection.sports import view_prefixes
+from inspection.status import inspected_leagues
 from soccer.modules import MODULES_LIST
 
 # The Cabinet's team folders: one filter per sport (``sport_key``).
 CABINET_LIST = "cabinet"
+# The Documents tab's league cards: one filter per sport.
+DOCUMENTS_LIST = "documents_hub"
 # The Ranking pages: one filter per sport.
 RANKING_LIST = "ranking"
 
@@ -32,14 +38,30 @@ class Tool:
     url_name: str  # reversible from the tournament slug alone
     prefixes: tuple[str, ...]  # view names of the pages under the tool (highlights it)
     cap: Cap | None = None  # None: everyone
-    filter_key: str | None = None  # core.saved_filters list key: the sidebar dots a saved filter
+    filter_key: str | None = (
+        None  # core.web.saved_filters list key: the sidebar dots a saved filter
+    )
     query: str = ""  # appended to the link, for a page several sports share ("?sport=soccer")
     #: More view-name prefixes, read when asked: what a sport registers after this table is built.
     more_prefixes: Callable[[], tuple[str, ...]] | None = None
     tab_pages: bool = False  # the tool is one page with tabs: the topbar trail ends at the tool
+    #: The query that opens the tool's page on these leagues alone; None: no square on a league page.
+    league_query: Callable[[list[League]], str] | None = None
+    #: Whether the tool is set up for a league: its square on the league page shows only then.
+    available: Callable[[League], bool] = lambda league: True
+    by_league: bool = (
+        False  # the sport square lists the sport's leagues too (a page without ?sport=)
+    )
+    league_only: bool = False  # a page of one league (its abbrev in the URL): no sport square
+    league_cap: Cap | None = None  # another capability that opens the league square too
 
-    def url(self, slug: str) -> str:
-        return reverse(self.url_name, kwargs={"slug": slug}) + self.query
+    def url(self, slug: str, leagues=()) -> str:
+        query = _once(self.league_query(leagues)) if self.by_league else self.query
+        return reverse(self.url_name, kwargs={"slug": slug}) + query
+
+    def league_url(self, slug: str, league) -> str:
+        kwargs = {"slug": slug, "abbrev": league.abbrev} if self.league_only else {"slug": slug}
+        return reverse(self.url_name, kwargs=kwargs) + _once(self.league_query([league]))
 
     def reach(self, view_name: str, page_sport: str | None = None, sport: str | None = None) -> int:
         """How long the tool's longest prefix that ``view_name`` starts with is (0: the page is
@@ -67,7 +89,7 @@ class Sport:
     key: str
     icon: str
     landing: str | None  # the overview page; None: the sport has none yet
-    sections: frozenset[str]  # core.nav_sections keys filed under the sport
+    sections: frozenset[str]  # core.web.nav_sections keys filed under the sport
     tools: tuple[Tool, ...] = ()
 
     @property
@@ -76,6 +98,40 @@ class Sport:
 
     def url(self, slug: str) -> str | None:
         return reverse(self.landing, kwargs={"slug": slug}) if self.landing else None
+
+
+def _query(**params) -> str:
+    """``?a=1&b=2&b=3``: the non-empty ``params``, a list repeated."""
+    query = urlencode({key: value for key, value in params.items() if value}, doseq=True)
+    return f"?{query}" if query else ""
+
+
+def _once(query: str) -> str:
+    """A square's league filter: for that visit only, never saved over the page's own."""
+    return f"{query}&{ONCE_PARAM}=1" if query else query
+
+
+def _pks(leagues) -> list[int]:
+    return [league.pk for league in leagues]
+
+
+def _in_sport(sport: str) -> Callable[[list[League]], str]:
+    """The query of a page several sports share, on these leagues of ``sport``."""
+    return lambda leagues: _query(sport=sport, league=_pks(leagues))
+
+
+def _teams() -> Tool:
+    """The tournament's Teams page, filtered to the sport's leagues (it has no ``?sport=``)."""
+    return Tool(
+        "Teams",
+        "👥",
+        "Teams and their contacts; add teams or import them from a CSV.",
+        "tournament:team_list_all",
+        (),
+        Cap.SCHEDULE_VIEW,  # the Teams page is for staff, as the sidebar's Teams entry (VA-01)
+        league_query=lambda leagues: _query(league=_pks(leagues)),
+        by_league=True,
+    )
 
 
 def _document_tools(sport: str) -> tuple[Tool, ...]:
@@ -88,7 +144,10 @@ def _document_tools(sport: str) -> tuple[Tool, ...]:
             "documents:hub",
             ("documents:",),
             Cap.DOCS_CONFIGURE,
+            filter_key=sport_key(DOCUMENTS_LIST, sport),
             query=f"?sport={sport}",
+            league_query=_in_sport(sport),
+            available=lambda league: league.documents.exists(),
         ),
         Tool(
             "Cabinet",
@@ -99,6 +158,7 @@ def _document_tools(sport: str) -> tuple[Tool, ...]:
             Cap.TEAM_RESOURCES,
             filter_key=sport_key(CABINET_LIST, sport),
             query=f"?sport={sport}",
+            league_query=_in_sport(sport),
         ),
     )
 
@@ -116,6 +176,10 @@ def _inspection(sport: str) -> Tool:
         Cap.LEAGUE_CONFIGURE,
         query=f"?sport={sport}",
         more_prefixes=partial(view_prefixes, sport),
+        league_query=_in_sport(sport),
+        # The hub's own test: a setup with no active point is not offered there.
+        available=lambda league: bool(inspected_leagues([league])),
+        league_cap=Cap.INSPECTION_RECORD,  # inspectors open the hub on their league
     )
 
 
@@ -141,6 +205,7 @@ def _ranking(sport: str) -> Tool:
         Cap.LEAGUE_CONFIGURE,
         filter_key=sport_key(RANKING_LIST, sport),
         tab_pages=True,
+        league_query=lambda leagues: _query(league=_pks(leagues)),
     )
 
 
@@ -154,6 +219,10 @@ def _locations(sport: str) -> Tool:
         ("tournament:locations",),
         Cap.LEAGUE_CONFIGURE,
         query=f"?sport={sport}",
+        # The page's Show picks: the fields serving each league.
+        league_query=lambda leagues: _query(
+            sport=sport, show=",".join(f"{Field.group_for(lg)}:{lg.pk}" for lg in leagues)
+        ),
     )
 
 
@@ -165,6 +234,7 @@ SPORTS: tuple[Sport, ...] = (
         "rescue:landing",
         frozenset({"rescue"}),
         (
+            _teams(),
             Tool(
                 "Rounds",
                 "📌",
@@ -180,13 +250,44 @@ SPORTS: tuple[Sport, ...] = (
             _people(League.Type.RESCUE),
         ),
     ),
-    Sport(League.Type.ONSTAGE, "◇", None, frozenset(), _document_tools(League.Type.ONSTAGE)),
+    Sport(
+        League.Type.ONSTAGE,
+        "◇",
+        "onstage:landing",
+        frozenset({"onstage"}),
+        (
+            _teams(),
+            Tool(
+                "Schedule",
+                "▤",
+                "Every OnStage item on the calendar.",
+                "tournament:calendar",
+                (),
+                Cap.SCHEDULE_VIEW,
+                # The calendar's chips: the other sports hidden; ``?league=`` keeps one league.
+                query="?hide=d:rescue,d:soccer",
+                league_query=lambda leagues: _query(league=_pks(leagues)),
+            ),
+            Tool(
+                "Fields & rooms",
+                "📍",
+                "The rooms and other locations OnStage uses, on the calendar.",
+                "tournament:locations",
+                ("tournament:locations",),
+                Cap.LEAGUE_CONFIGURE,
+                query="?sport=onstage",
+            ),
+            _people(League.Type.ONSTAGE),
+            *_document_tools(League.Type.ONSTAGE),
+        ),
+    ),
     Sport(
         League.Type.SOCCER,
         "○",
         "soccer:landing",
         frozenset({"soccer", "referees", "results", "inspection", "modules"}),
         (
+            _teams(),
             Tool(
                 "Enter results",
                 "📝",
@@ -201,6 +302,17 @@ SPORTS: tuple[Sport, ...] = (
                 "Every soccer match by day, with fields and referees. Prints cleanly.",
                 "soccer:schedule",
                 ("soccer:schedule", "soccer:match_schedule"),
+                # The schedule filters by abbreviation.
+                league_query=lambda leagues: _query(league=[lg.abbrev for lg in leagues]),
+            ),
+            Tool(
+                "Standings",
+                "▦",
+                "The league's standings, stage by stage.",
+                "soccer:league_standings",
+                (),
+                league_query=lambda leagues: "",
+                league_only=True,
             ),
             _locations(League.Type.SOCCER),
             Tool(
@@ -259,25 +371,47 @@ class ToolLink:
 
 
 def tool_links(
-    sport: Sport, caps, *, slug: str, view_name: str = "", page_sport: str | None = None
+    sport: Sport,
+    caps,
+    *,
+    slug: str,
+    leagues=(),
+    view_name: str = "",
+    page_sport: str | None = None,
 ) -> list[ToolLink]:
-    """The sport's tools the caller may open, linked for this tournament."""
+    """The sport's tools the caller may open, linked for this tournament (``leagues``: the
+    sport's, for a tool filtered by league)."""
     owner = owning_tool(sport, view_name, page_sport)
     return [
         ToolLink(
             tool.label,
             tool.icon,
             tool.description,
-            tool.url(slug),
+            tool.url(slug, leagues),
             tool is owner,
             tool.filter_key,
         )
         for tool in sport.tools
-        if tool.cap is None or tool.cap in caps
+        if not tool.league_only
+        and (leagues or not tool.by_league)  # no leagues: no filter, so no Teams square
+        and (tool.cap is None or tool.cap in caps)
     ]
 
 
-# Section keys (core.nav_sections) that belong to a sport even without a league in the URL.
+def league_tool_links(sport: Sport, caps, *, slug: str, league, open_tools=True) -> list[ToolLink]:
+    """The squares of a league page: the sport's tools with a per-league page that the caller
+    may open (``caps``: theirs in the league; ``open_tools`` False drops the tools of everyone)
+    and that are set up for the league, each linked to its page filtered to the league."""
+    return [
+        ToolLink(tool.label, tool.icon, tool.description, tool.league_url(slug, league), False)
+        for tool in sport.tools
+        if tool.league_query is not None
+        and (tool.cap in caps or tool.league_cap in caps if tool.cap else open_tools)
+        and tool.available(league)
+    ]
+
+
+# Section keys (core.web.nav_sections) that belong to a sport even without a league in the URL.
 _SECTION_SPORT = {key: sport.key for sport in SPORTS for key in sport.sections}
 
 
@@ -362,6 +496,7 @@ def sport_tree(
             sport,
             caps_for(sport.key),
             slug=slug,
+            leagues=members,
             view_name=view_name if own_page else "",
             page_sport=page_sport,
         )

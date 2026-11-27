@@ -14,10 +14,10 @@ from dataclasses import dataclass, field
 from django.utils import timezone
 
 from core.models import StageRound
-from soccer.assignments import unassign_conflicted_referees
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.models import Match, MatchReferee
 from soccer.models.match import match_code
+from soccer.referees.assignments import unassign_conflicted_referees
 
 #: What the host reads when the preview they confirm is not the current one (stale or missing).
 OUTDATED_PREVIEW = "This preview is outdated, please review again."
@@ -353,7 +353,7 @@ def write_matches(stage, proposal: FixtureProposal) -> GeneratedBracket:
     if new_rows:
         # A match that joins a round whose other matches are all published asks the host
         # "Publish this one too?" (V2); it stays internal until answered.
-        from soccer.publishing import flag_added_matches
+        from soccer.publish.matches import flag_added_matches
 
         flag_added_matches(stage, new_rows)
     proposal.written_round = stage_round

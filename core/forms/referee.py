@@ -1,14 +1,13 @@
 from django import forms
 from django.contrib.auth import get_user_model
 
-from core import default_roles
 from core.affiliation import OrganizationsField, add_regions_fields, clean_regions_fields
-from core.csv_import import MAX_ROWS
-from core.default_roles import may_move_account, role_ticks
 from core.ids import parse_pk
 from core.models import League, Person, Team
 from core.notifications import optin
-from core.people import (
+from core.people import default_roles
+from core.people.default_roles import may_move_account, role_ticks
+from core.people.service import (
     may_edit_roles,
     person_without_referee,
     referee_email_holder,
@@ -16,19 +15,20 @@ from core.people import (
     set_account,
     set_status,
 )
-from core.widgets import PickList
-from soccer.assignments import (
-    conflicted_assignments,
-    settle_affiliation_conflicts,
-    update_conflicts,
-)
+from core.teams.csv_import import MAX_ROWS
+from core.web.widgets import PickList
 from soccer.models import (
     Referee,
     RefereeLeagueEligibility,
     RefereePlanSettings,
     RefereeTeamConflict,
 )
-from soccer.past_events import counts_for
+from soccer.referees.assignments import (
+    conflicted_assignments,
+    settle_affiliation_conflicts,
+    update_conflicts,
+)
+from soccer.referees.past_events import counts_for
 
 CONFLICT_HELP = (
     "Teams this referee must not officiate, e.g. their own school's or a relative's team. "
@@ -497,7 +497,7 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
     def _save_person(self) -> Person:
         """Write the person's fields. Never create an account here: an existing one is linked
         now (looked up again, it may have signed up since clean() ran); otherwise
-        ``core.people.link_people`` links the person at their first sign-in. A blank email
+        ``core.people.service.link_people`` links the person at their first sign-in. A blank email
         unlinks. A new referee whose e-mail matched nobody joins the person of their name
         (``person_without_referee``), who keeps their name: one without an e-mail or account
         when the referee has an e-mail (which they get), else anyone, keeping theirs."""

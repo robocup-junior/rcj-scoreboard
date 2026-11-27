@@ -5,7 +5,7 @@ import itertools
 import pytest
 from django.utils import timezone
 
-from core.mail_recipients import evaluate
+from core.mail.recipients import evaluate
 from core.models import TeamContact
 from core.tests.factories import (
     LeagueFactory,

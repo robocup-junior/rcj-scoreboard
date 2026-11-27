@@ -9,16 +9,16 @@ from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.urls import reverse
 
-from core import calendar_feed
-from core.calendar_page import build_calendar_data
+from core.calendar import feed as calendar_feed
+from core.calendar.page import build_calendar_data
 from core.mixins import staff_snapshot
 from core.models import EventCategory, TeamEvent
-from core.publish_state import set_published
-from core.team_event_models import TeamEventUser
+from core.publish.state import set_published
+from core.team_events.models import TeamEventUser
 from core.tests.factories import UserFactory
 from rescue.models import RunPerson
 from rescue.tests.factories import RescueRunFactory
-from rescue.tests.test_views import _run_stage
+from rescue.tests.views_helpers import _run_stage
 from soccer.tests.factories import MatchRefereeFactory
 from soccer.tests.scheduling_helpers import at, eligible_referee, open_field, scheduled_match
 

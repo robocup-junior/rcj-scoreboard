@@ -1,7 +1,7 @@
 """Field types become editable rows (LF-01, TP-10, TP-11).
 
 Every tournament gets the types 1v1 and 2v2 (one audit summary entry per tournament, through
-``core.migration_audit``). ``League.table_type`` and ``Field.table_type`` keep holding the type's
+``core.activity.migration_audit``). ``League.table_type`` and ``Field.table_type`` keep holding the type's
 code, so no row changes; they lose their fixed choice list and widen to fit a code an
 organizer's type name produces. The standard league list stays in the code (TP-10)."""
 
@@ -12,7 +12,7 @@ _SEED = (("1v1", "1v1"), ("2v2", "2v2"))
 
 
 def seed_types(apps, schema_editor):
-    from core import migration_audit
+    from core.activity import migration_audit
 
     Tournament = apps.get_model("core", "Tournament")
     FieldType = apps.get_model("core", "FieldType")

@@ -9,8 +9,8 @@ from core.models import League
 from core.tests.factories import LeagueFactory, UserFactory
 from documents.models import Document, DocumentType
 from documents.scoring import document_max_points
-from documents.tests.factories import ensure_site_library, login_host
-from documents.types import add_document, copy_to_tournament, update_from_template
+from documents.tests.factories import add_document, ensure_site_library, login_host
+from documents.types import copy_to_tournament, update_from_template
 from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db

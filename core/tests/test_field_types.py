@@ -4,7 +4,7 @@ import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
 
-from core import field_types
+from core.fields import types as field_types
 from core.models import Field, FieldType, League
 from core.tests.factories import FieldFactory, LeagueFactory, TournamentFactory
 
@@ -116,7 +116,7 @@ def test_the_panel_offers_the_tournament_types(host_client, tournament):
 
 def test_a_standard_league_brings_back_a_deleted_standard_type(tournament):
     from core.league_catalog import CATALOG
-    from core.league_setup import create_catalog_leagues
+    from core.setup.leagues import create_catalog_leagues
 
     FieldType.objects.get(tournament=tournament, code="2v2").delete()
     entry = next(e for e in CATALOG if e.table_type == "2v2")

@@ -6,9 +6,9 @@ changed when it flips, so switching back to "Entered here" makes the links work 
 import pytest
 from django.urls import reverse
 
-from core.join_links import ensure_default_join_links
 from core.models import JoinLink, Tournament
-from core.people import referee_role
+from core.people.join_links import ensure_default_join_links
+from core.people.service import referee_role
 from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
 from tests.helpers import roles
 

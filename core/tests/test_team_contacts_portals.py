@@ -15,9 +15,9 @@ from django.db import IntegrityError, connection, transaction
 from django.urls import reverse
 from django.utils import timezone
 
-from core.csv_import import parse_teams_csv
 from core.models import OutboundEmail, TeamContact
-from core.team_contacts import legacy_contacts, linked_teams, parse_contact_lines
+from core.teams.contacts import legacy_contacts, linked_teams, parse_contact_lines
+from core.teams.csv_import import parse_teams_csv
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, UserFactory
 from rescue.tests.factories import (
     RescueRunFactory,
@@ -391,7 +391,9 @@ def test_public_schedule_is_visibility_safe_and_in_tournament_timezone(client, p
     assert b"12:00" in response.content and run.field.name.encode() in response.content
     public_tournament.is_public = False
     public_tournament.save()
-    assert client.get(url).status_code == 404
+    response = client.get(url)  # signed out: sign in first (#570), nothing of the page
+    assert response.status_code == 302
+    assert response["Location"] == f"/accounts/login/?next={url}"
 
 
 def test_coming_up_orders_the_team_s_upcoming_matches(client, user, public_tournament):
@@ -513,7 +515,7 @@ def test_contact_form_race_rolls_back_team_update(
 
 
 def test_schedule_ignores_cross_league_bad_data_and_cancelled_public_events(public_tournament):
-    from core.team_schedule import team_schedule
+    from core.teams.schedule import team_schedule
     from soccer.models import Match
 
     team = TeamFactory(league=LeagueFactory(tournament=public_tournament))

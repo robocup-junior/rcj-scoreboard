@@ -3,8 +3,8 @@
 from django.db import transaction
 from django.urls import reverse
 
-from core.nav import safe_next_url
-from core.ui import tab_list
+from core.web.nav import safe_next_url
+from core.web.ui import tab_list
 from documents.blocks import builder_seed
 from documents.rubric import PostedRubric
 
@@ -33,13 +33,14 @@ def settings_path(tournament, config):
 
 def editor_tabs(url, active):
     """General, Blocks and Rubric are panels of one page, switched in the browser
-    (``editor_tabs.js``)."""
+    (``editor_tabs.js``). ``url`` may carry a query (the unsaved Add document editor)."""
+    sep = "&" if "?" in url else "?"
     return tab_list(
         active,
         [
             ("general", "General", url),
-            ("blocks", "Blocks", url + "?tab=blocks"),
-            ("rubric", "Rubric", url + "?tab=rubric"),
+            ("blocks", "Blocks", f"{url}{sep}tab=blocks"),
+            ("rubric", "Rubric", f"{url}{sep}tab=rubric"),
         ],
     )
 

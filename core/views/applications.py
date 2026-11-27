@@ -1,5 +1,5 @@
 """The Volunteer applications page (People): three tabs over the applications the caller may
-decide (``core.applications``), each its own URL, and the decision with its role picker.
+decide (``core.people.applications``), each its own URL, and the decision with its role picker.
 
 Approving gives the picked roles in the same step: the picker starts with the first wish's role
 (and the join link's roles, or the tournament's default roles); the server gives only roles the
@@ -20,7 +20,12 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.generic import TemplateView, View
 
-from core.applications import (
+from core.activity.audit import audit_context
+from core.archive import TournamentArchived, lock_tournament
+from core.calendar.hours import day_label, tournament_days
+from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin, archived_response
+from core.models import League, PendingToast
+from core.people.applications import (
     CHANGED,
     decidable_applications,
     decidable_count,
@@ -32,25 +37,20 @@ from core.applications import (
     prefilled_roles,
     wishes_changed,
 )
-from core.archive import TournamentArchived, lock_tournament
-from core.audit import audit_context
-from core.hours import day_label, tournament_days
-from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin, archived_response
-from core.models import League, PendingToast
-from core.models_people import REFEREE_WISH, VOLUNTEER_WISH, Person
-from core.people import give_role, notify_grant, set_status
-from core.people_nav import APPLICATION_TABS, APPLICATIONS_LIST
+from core.people.models import REFEREE_WISH, VOLUNTEER_WISH, Person
+from core.people.nav import APPLICATION_TABS, APPLICATIONS_LIST
+from core.people.service import give_role, notify_grant, set_status
+from core.people.slot_manager import SlotManagerNoticeMixin
 from core.roles import Cap, Sport
-from core.saved_filters import (
+from core.views.volunteer_form import _decision_toast_text, approve, make_referee
+from core.web.saved_filters import (
     FilterSpec,
     clean_text,
     filter_bar_context,
     multi_cleaner,
     resolve_filters,
 )
-from core.slot_manager import SlotManagerNoticeMixin
-from core.ui import tab_items
-from core.views.volunteer_form import _decision_toast_text, approve, make_referee
+from core.web.ui import tab_items
 from documents.review_offers import offer_labels
 
 logger = logging.getLogger(__name__)
@@ -236,7 +236,7 @@ def _notify_requester(person, *, level, text, subject, body):
 class _ApplicationDeciderMixin(RoleRequiredMixin):
     """Who may decide an application: organizers, the committees of the wished leagues' sports
     and, if the tournament allows it, its volunteers holding a role of a wished sport
-    (``core.applications.decider_kind``, Ruling AW)."""
+    (``core.people.applications.decider_kind``, Ruling AW)."""
 
     @cached_property
     def target(self) -> Person:

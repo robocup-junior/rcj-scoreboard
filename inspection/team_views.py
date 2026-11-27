@@ -25,8 +25,8 @@ from core.archive_views import TournamentLockedPostMixin
 from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin
 from core.models import Team, tournament_tz
-from core.nav import safe_next_url
 from core.roles import Cap
+from core.web.nav import safe_next_url
 from inspection.checklists import points_for
 from inspection.forms import PhotoForm, build_inspection_form_class
 from inspection.models import Inspection, InspectionPoint, InspectionResult, Photo, Robot

@@ -8,7 +8,7 @@ from core.forms import PICTURE_EXTENSIONS
 from core.forms.datetime import localize_datetime_fields
 from core.models import League, Team, tournament_tz
 from core.richtext import sanitize_host_html
-from core.widgets import PickList
+from core.web.widgets import PickList
 from documents.deadlines import (
     AOE_CHOICE,
     AOE_VALUE,
@@ -309,6 +309,8 @@ class DocumentForm(_SettingsForm):
         super().__init__(*args, **kwargs)
         self._tournament = tournament
         instance = self.instance
+        # Read before validation overwrites it; an unsaved (Add document) instance has one too.
+        self._previous_hand_in = instance.hand_in
         self.fields["default_deadline"].required = False
         localize_datetime_fields(self, tournament, "default_deadline")
         self.fields["name"].help_text += " Unique within the league."
@@ -345,9 +347,7 @@ class DocumentForm(_SettingsForm):
 
     def save(self, commit=True):
         instance = self.instance
-        previous_hand_in = (
-            Document.objects.filter(pk=instance.pk).values_list("hand_in", flat=True).first()
-        )
+        previous_hand_in = self._previous_hand_in
         unchanged_blocks = _question_shape(self.cleaned_data["blocks_json"]) == _question_shape(
             instance.blocks
         )

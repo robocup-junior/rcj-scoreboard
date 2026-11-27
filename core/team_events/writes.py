@@ -1,0 +1,742 @@
+"""Team events: every write (save, batch save, cancel, discard, delete, publish).
+
+Nothing here knows about views. Writers take the tournament row lock first (``lock_tournament``,
+as ``change_schedule`` and auto-place do), so an event save and a schedule write never
+interleave, and re-read ``is_archived`` on the locked row. A write that finds warnings (an
+overlap with a game, a Rescue run or another event) raises ``TeamEventNeedsConfirmation``
+unless ``confirm`` is set; a confirmed write is logged on the event.
+"""
+
+from __future__ import annotations
+
+import datetime
+import uuid
+import zoneinfo
+from collections import defaultdict
+from collections.abc import Iterable
+
+from auditlog.models import LogEntry
+from django.db import transaction
+from django.utils import timezone
+
+from core import audience as audience_module
+from core import audience_readers
+from core.activity.audit import log_change
+from core.archive import lock_tournament
+from core.models import Field, Team, Tournament
+from core.team_events.models import VENUE_KINDS, TeamEvent
+from core.team_events.overlaps import _clash, overlap_warnings, summarise
+from core.team_events.service import (
+    AVOID_BAND,
+    MANY_TABLES,
+    OUTSIDE_DATES,
+    TRY_BAND,
+    EventWarning,
+    Probe,
+    TeamEventError,
+    TeamEventNeedsConfirmation,
+    _team_rows,
+    labelled_events,
+    scope_league_ids,
+    scope_league_ids_of_data,
+    scope_team_ids,
+)
+
+#: Minutes a team needs between two of its items unless the schedule template says otherwise
+#: (``ScheduleTemplate.transition_minutes``, P-S16a).
+DEFAULT_TRANSITION_MINUTES = 15
+
+
+# --- The audience in a to-be-saved item ------------------------------------------------
+
+
+def with_audience(tournament, data: dict) -> dict:
+    """``data`` with the scope columns written from its ``audience`` (rows for ``disciplines``,
+    ``leagues``, ``teams``, ``staff_referees`` and ``staff_users``) and the shared directory
+    under ``_directory``. Data without an audience (an API call, a test) is returned as it is
+    and its audience is mirrored from its columns when it is written. Idempotent."""
+    a = data.get("audience")
+    if a is None or "_directory" in data:
+        return data
+    from core.models import User
+    from soccer.models import Referee
+
+    d = audience_module.Directory(tournament)
+    cols = audience_readers.scope_columns(a, d)
+    out = dict(data)
+    out["_directory"] = d
+    out["disciplines"] = cols["disciplines"]
+    out["leagues"] = [d.leagues[i] for i in cols["league_ids"]]
+    out["teams"] = (
+        list(Team.objects.filter(pk__in=cols["team_ids"]).select_related("league"))
+        if cols["team_ids"]
+        else []
+    )
+    out["staff_referees"] = (
+        list(
+            Referee.objects.filter(
+                pk__in=cols["referee_ids"], tournament=tournament
+            ).select_related("person")
+        )
+        if cols["referee_ids"]
+        else []
+    )
+    out["staff_users"] = (
+        list(User.objects.filter(pk__in=cols["user_ids"])) if cols["user_ids"] else []
+    )
+    return out
+
+
+def _directory_of(tournament, data):
+    d = data.get("_directory")
+    if d is None:
+        d = data["_directory"] = audience_module.Directory(tournament)
+    return d
+
+
+# --- Validation ------------------------------------------------------------------------
+
+_LINKS = ("leagues", "teams", "staff_referees", "staff_users", "fields")
+
+
+def _check(tournament, data, *, event=None) -> list[str]:
+    """Hard rules, checked under the lock against the rows as they are now."""
+    errors = []
+    starts, ends = data["starts_at"], data["ends_at"]
+    if starts is None or ends is None or timezone.is_naive(starts) or timezone.is_naive(ends):
+        errors.append("Enter a start and an end time.")
+    elif ends <= starts:
+        errors.append("The calendar item must end after it starts.")
+    pitches = list(data.get("fields", ()))
+    if any(p.tournament_id != tournament.pk for p in pitches):
+        errors.append("Choose a field of this tournament.")
+    for name, label in (("leagues", "league"), ("teams", "team")):
+        for row in data.get(name, ()):
+            owner = row.tournament_id if name == "leagues" else row.league.tournament_id
+            if owner != tournament.pk:
+                errors.append(f"A {label} outside this tournament cannot be added.")
+                break
+    for row in data.get("staff_referees", ()):
+        if row.tournament_id != tournament.pk:
+            errors.append("A referee outside this tournament cannot be added.")
+            break
+    kind = data.get("kind", getattr(event, "kind", TeamEvent.Kind.OTHER))
+    if kind in ("blocked", "lunch", "soft") and data.get("teams"):
+        errors.append(
+            "An Avoid or Try to avoid calendar item applies to the whole tournament, to Soccer, Rescue "
+            "or OnStage, or to a league, not to single teams."
+        )
+    for name in data.get("disciplines", ()):
+        if name not in TeamEvent.Discipline.values:
+            errors.append("Unknown choice of Soccer, Rescue or OnStage.")
+            break
+    if kind == TeamEvent.Kind.LUNCH and starts is not None and not timezone.is_naive(starts):
+        errors += _lunch_clash(tournament, data, event)
+    return errors
+
+
+def _lunch_clash(tournament, data, event) -> list[str]:
+    """Two lunch windows on one day clash when both cover every league or share a league."""
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    day = data["starts_at"].astimezone(tz).date()
+    leagues = list(tournament.leagues.all())
+    if data.get("audience") is not None:
+        found = audience_readers.league_ids_in(data["audience"], leagues, teams_only=True)
+        wanted_all = found is None
+        chosen = set(found or ())
+    else:
+        chosen = {lg.pk for lg in data.get("leagues", ())}
+        chosen |= {lg.pk for lg in leagues if lg.league_type in set(data.get("disciplines", ()))}
+        wanted_all = not (chosen or data.get("disciplines") or data.get("teams"))
+    others = TeamEvent.objects.filter(
+        tournament=tournament, kind=TeamEvent.Kind.LUNCH, status=TeamEvent.Status.SCHEDULED
+    ).prefetch_related("leagues")
+    if event is not None:
+        others = others.exclude(pk=event.pk)
+    for other in others:
+        if other.starts_at.astimezone(tz).date() != day:
+            continue
+        theirs = scope_league_ids(other, leagues)
+        shared = chosen & (theirs or set())
+        if (wanted_all and theirs is None) or shared:
+            where = (
+                ", ".join(sorted(lg.abbrev for lg in leagues if lg.pk in shared))
+                if shared
+                else "all leagues"
+            )
+            return [f"There is already a lunch window on this day for {where}."]
+    return []
+
+
+def date_warnings(tournament, starts_at, ends_at) -> list[EventWarning]:
+    """Setup days exist, so a day outside the tournament's dates is a warning, not an error."""
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    first, last = starts_at.astimezone(tz).date(), ends_at.astimezone(tz).date()
+    if first < tournament.start_date or last > tournament.end_date:
+        return [
+            EventWarning(
+                OUTSIDE_DATES,
+                f"This is outside the tournament's dates "
+                f"({tournament.start_date:%d %b} to {tournament.end_date:%d %b}).",
+            )
+        ]
+    return []
+
+
+def table_warnings(data) -> list[EventWarning]:
+    """Several tables: an event rarely spans tables, so say so (asks for the confirmation)."""
+    count = len(list(data.get("fields", ())))
+    if count > 1:
+        return [
+            EventWarning(MANY_TABLES, f"Calendar items rarely span fields: this one holds {count}.")
+        ]
+    return []
+
+
+def _probe(tournament, data, *, key=None, exclude_pk=None) -> Probe:
+    ids = set()
+    referees, users = (), ()
+    counts = data.get("kind") not in VENUE_KINDS and data.get("scheduling") != "info"
+    a = data.get("audience")
+    if a is not None:
+        if counts:
+            d = _directory_of(tournament, data)
+            ids = audience_readers.team_ids_in(a, _team_rows([tournament.pk]), tournament.pk)
+            referees = audience_readers.referee_ids(a, d, tournament)
+            users = audience_readers.user_ids(a, d, tournament)
+    else:
+        if counts:
+            ids = scope_team_ids(
+                _team_rows([tournament.pk]),
+                disciplines=data.get("disciplines", ()),
+                league_ids=[league.pk for league in data.get("leagues", ())],
+                team_ids=[team.pk for team in data.get("teams", ())],
+            )
+        referees = [r.pk for r in data.get("staff_referees", ())]
+        users = [u.pk for u in data.get("staff_users", ())]
+    pitches = list(data.get("fields", ()))
+    return Probe(
+        key=key,
+        starts_at=data["starts_at"],
+        ends_at=data["ends_at"],
+        team_ids=frozenset(ids),
+        field_ids=frozenset(p.pk for p in pitches),
+        exclude_pk=exclude_pk,
+        staff_referee_ids=frozenset(referees),
+        staff_user_ids=frozenset(users),
+    )
+
+
+_PLAIN = (
+    "name",
+    "kind",
+    "categories",
+    "starts_at",
+    "ends_at",
+    "staff",
+    "public",
+    "status",
+    "series",
+    "scheduling",
+    "grid_after",
+    "custom_start",
+)
+
+
+def _confirmation_note(warnings) -> str:
+    return "; ".join(summarise(warnings, 5))
+
+
+# --- Writers ---------------------------------------------------------------------------
+
+
+def save_team_event(
+    tournament: Tournament,
+    data: dict,
+    *,
+    event: TeamEvent | None = None,
+    confirm: bool = False,
+) -> TeamEvent:
+    """Create (``event=None``) or update one event.
+
+    ``data`` holds the plain fields (``name`` ... ``custom_start``), ``disciplines`` (a list of
+    ``TeamEvent.Discipline`` values) and the four link lists. The scope is the disciplines,
+    leagues and teams together; none of them is the whole competition. Raises ``TournamentArchived``, ``TeamEventError`` or ``TeamEventNeedsConfirmation``;
+    nothing is written then.
+    """
+    with transaction.atomic():
+        lock_tournament(tournament.pk)
+        data = with_audience(tournament, {**data})
+        if location := _new_room(tournament, data):
+            data["fields"] = [*(f for f in data.get("fields", ()) if f != location), location]
+        if event is not None:
+            event = TeamEvent.objects.get(pk=event.pk, tournament=tournament)
+        if errors := _check(tournament, data, event=event):
+            raise TeamEventError(errors)
+        warnings = []
+        if data.get("status", getattr(event, "status", None)) != TeamEvent.Status.CANCELLED:
+            probe = _probe(tournament, data, key="one", exclude_pk=event.pk if event else None)
+            warnings = overlap_warnings(tournament, [probe])["one"]
+            warnings += date_warnings(tournament, data["starts_at"], data["ends_at"])
+        warnings += table_warnings(data)
+        if warnings and not confirm:
+            raise TeamEventNeedsConfirmation(warnings)
+        return _write_event(tournament, data, event, warnings)
+
+
+def _new_room(tournament, data: dict):
+    """Take ``new_room`` (a typed room name) out of ``data``: the location of that name, made a
+    room when there is none yet (``core.fields.locations.room``), or ``None``. Called under the lock,
+    so a write that ends in a warning or an error leaves no room behind."""
+    from core.fields.locations import room
+
+    name = (data.pop("new_room", "") or "").strip()
+    return room(tournament, name) if name else None
+
+
+def _write_event(tournament, data, event, warnings) -> TeamEvent:
+    """Write one event (under the lock, checked) and log a confirmed warning on it."""
+    creating = event is None
+    if creating:
+        event = TeamEvent(tournament=tournament)
+    for name in _PLAIN:
+        if name in data:
+            setattr(event, name, data[name])
+    if "disciplines" in data:
+        event.disciplines = ",".join(data["disciplines"])
+    event.scheduling_chosen = "scheduling" in data
+    event.public_chosen = "public" in data
+    if data.get("audience") is not None:
+        event.audience = data["audience"]
+    event.full_clean(exclude=["series", "external_ref"])
+    event.save()
+    _set_links(event, data, creating=creating)
+    if data.get("audience") is None:
+        _mirror_audience(event)
+    if warnings:
+        log_change(
+            event,
+            action=LogEntry.Action.UPDATE,
+            changes={"confirmed_overlap": ["", _confirmation_note(warnings)]},
+        )
+    return event
+
+
+def transition_of(tournament) -> datetime.timedelta:
+    """The clear time a team needs between two of its items (``transition_minutes`` of the
+    schedule template once P-S16a is in; 15 minutes until then)."""
+    template = getattr(tournament, "schedule_template", None)
+    minutes = getattr(template, "transition_minutes", None) or DEFAULT_TRANSITION_MINUTES
+    return datetime.timedelta(minutes=minutes)
+
+
+def band_warnings(tournament, items: list[dict], league_ids_of) -> dict[object, list[EventWarning]]:
+    """``{key: warnings}``: an item inside an Avoid period (red) or a Try to avoid period (amber)
+    that applies to a league of the item. ``items`` carry ``key``, ``starts_at``, ``ends_at``;
+    ``league_ids_of(item)`` the leagues it is for."""
+    from core.team_events.models import AVOID, TRY_TO_AVOID
+
+    bands = [
+        (AVOID_BAND, "Avoid period", e, lg) for e, lg in labelled_events(tournament, AVOID)
+    ] + [
+        (TRY_BAND, "Try to avoid period", e, lg)
+        for e, lg in labelled_events(tournament, TRY_TO_AVOID)
+    ]
+    found: dict[object, list[EventWarning]] = {item["key"]: [] for item in items}
+    for item in items:
+        mine = league_ids_of(item)
+        for kind, word, band, league_id in bands:
+            if league_id is not None and league_id not in mine:
+                continue
+            if _clash(item["starts_at"], item["ends_at"], band.starts_at, band.ends_at):
+                text = f"Inside the {word} {band.name}"
+                if EventWarning(kind, text) not in found[item["key"]]:
+                    found[item["key"]].append(EventWarning(kind, text))
+    return found
+
+
+def probe_items(tournament, form_data: dict, items: list[dict], exclude_pk=None):
+    """The warnings of a batch of proposed items, per item index: the overlap check (games, runs,
+    events, tables, people) with the transition time, plus the Avoid and Try to avoid periods.
+
+    ``form_data`` is the shared form (name, kind, scope lists ...); an item is
+    ``{"start", "end", "tables": [Field], "team": Team | None}``."""
+    transition = transition_of(tournament)
+    form_data = with_audience(tournament, form_data)
+    probes, band_items, scopes = [], [], {}
+    for i, item in enumerate(items):
+        data = {
+            **form_data,
+            "starts_at": item["start"],
+            "ends_at": item["end"],
+            "fields": item.get("tables", []),
+        }
+        if item.get("team") is not None:
+            data["teams"] = [item["team"]]
+            data["leagues"], data["disciplines"] = [], []
+            if data.get("audience") is not None:
+                data["audience"] = audience_readers.for_team(
+                    data["audience"], item["team"].pk, item["team"].league.league_type
+                )
+        probe = _probe(tournament, data, key=i, exclude_pk=exclude_pk)
+        probes.append(
+            Probe(
+                key=i,
+                starts_at=probe.starts_at,
+                ends_at=probe.ends_at,
+                team_ids=probe.team_ids,
+                field_ids=probe.field_ids,
+                staff_referee_ids=probe.staff_referee_ids,
+                staff_user_ids=probe.staff_user_ids,
+                transition=transition,
+                exclude_pk=exclude_pk,
+            )
+        )
+        band_items.append({"key": i, "starts_at": item["start"], "ends_at": item["end"]})
+        scopes[i] = scope_league_ids_of_data(tournament, data)
+    found = overlap_warnings(tournament, probes, compare_probes=True)
+    bands = band_warnings(tournament, band_items, lambda it: scopes[it["key"]])
+    return {i: found[i] + bands[i] for i in found}
+
+
+def save_team_events(
+    tournament: Tournament, form_data: dict, items: list[dict], *, confirm: bool = False
+) -> list[TeamEvent]:
+    """The one write path of the Add events screen (and of a drag, a series, the Breaks step):
+    create one draft event per item under one lock, with one overlap check for the whole batch.
+
+    Raises ``TeamEventNeedsConfirmation`` listing every warning once unless ``confirm``;
+    ``TeamEventError`` for a hard error. Nothing is written then ("Cancel writes none").
+    Items of one batch share a ``series`` id when there are several."""
+    if not items:
+        raise TeamEventError(["There is nothing to add."])
+    with transaction.atomic():
+        lock_tournament(tournament.pk)
+        form_data = with_audience(tournament, {**form_data})
+        if location := _new_room(tournament, form_data):
+            items = [
+                {
+                    **item,
+                    "tables": [*(t for t in item.get("tables", []) if t != location), location],
+                }
+                for item in items
+            ]
+        datas = []
+        for item in items:
+            data = {
+                **form_data,
+                "starts_at": item["start"],
+                "ends_at": item["end"],
+                "fields": list(item.get("tables", form_data.get("fields", []))),
+            }
+            if item.get("name"):
+                data["name"] = item["name"]
+            elif item.get("team") is not None:
+                data["name"] = f"{form_data.get('name', 'Calendar item')}: {item['team'].name}"[
+                    :120
+                ]
+            if item.get("team") is not None:
+                data["teams"] = [item["team"]]
+                data["leagues"], data["disciplines"] = [], []
+                if data.get("audience") is not None:
+                    data["audience"] = audience_readers.for_team(
+                        data["audience"], item["team"].pk, item["team"].league.league_type
+                    )
+            if errors := _check(tournament, data):
+                raise TeamEventError(errors)
+            datas.append(data)
+        flat = probe_items(tournament, form_data, items)
+        warnings: list[EventWarning] = []
+        for i in sorted(flat):
+            warnings += [w for w in flat[i] if w not in warnings]
+        for data in datas:
+            warnings += [w for w in table_warnings(data) if w not in warnings]
+            warnings += [
+                w
+                for w in date_warnings(tournament, data["starts_at"], data["ends_at"])
+                if w not in warnings
+            ]
+        if warnings and not confirm:
+            raise TeamEventNeedsConfirmation(warnings)
+        series = str(uuid.uuid4()) if len(datas) > 1 else ""
+        created = []
+        for data in datas:
+            if series:
+                data["series"] = series
+            created.append(_write_event(tournament, data, None, warnings))
+        return created
+
+
+def _mirror_audience(event) -> None:
+    """The audience of an event saved with scope fields only (an API call, a test)."""
+    from core import audience
+
+    mirrored = audience.from_scope(
+        disciplines=event.discipline_list,
+        leagues=event.leagues.all(),
+        teams=event.teams.select_related("league"),
+        referees=event.staff_referees.all(),
+        users=event.staff_users.all(),
+    )
+    if mirrored != event.audience:
+        event.audience = mirrored
+        event.save(update_fields=["audience"])
+
+
+_SEATS = {"staff_users": "user", "staff_referees": "referee"}
+
+
+def _set_links(event, data, *, creating):
+    roles = data.get("staff_roles")
+    for name in _LINKS:
+        if name not in data:
+            continue
+        manager = getattr(event, name)
+        if roles is None or name not in _SEATS:
+            manager.set(data[name])
+            continue
+        # A new seat row is created with its role, so its CREATE entry says it.
+        wanted = {obj.pk: obj for obj in data[name]}
+        have = set(manager.values_list("pk", flat=True))
+        if gone := have - set(wanted):
+            manager.remove(*gone)
+        by_role = defaultdict(list)
+        for pk, obj in wanted.items():
+            if pk not in have:
+                by_role[roles.get(f"{_SEATS[name]}:{pk}", "")].append(obj)
+        for role, objs in by_role.items():
+            manager.add(*objs, through_defaults={"role": role})
+    if roles is not None:
+        _set_roles(event, roles)
+
+
+def _set_roles(event, roles: dict) -> None:
+    """Each linked person's role on the item (``{"user:<id>": role}``; anyone else is a named
+    person without a seat, role ""). A changed role is its own audited row update."""
+    for name, kind in (("staff_users", "user"), ("staff_referees", "referee")):
+        through = getattr(TeamEvent, name).through
+        column = "user_id" if kind == "user" else "referee_id"
+        for row in through.objects.filter(teamevent=event):
+            role = roles.get(f"{kind}:{getattr(row, column)}", "")
+            if row.role != role:
+                row.role = role
+                row.save(update_fields=["role"])
+
+
+def set_cancelled(tournament, event: TeamEvent, *, cancelled: bool) -> TeamEvent:
+    """Cancel an event (teams are told; it stops blocking) or put it back."""
+    with transaction.atomic():
+        lock_tournament(tournament.pk)
+        event = TeamEvent.objects.get(pk=event.pk, tournament=tournament)
+        event.status = TeamEvent.Status.CANCELLED if cancelled else TeamEvent.Status.SCHEDULED
+        event.save(update_fields=["status", "updated_at"])
+        return event
+
+
+def change_lines(event: TeamEvent, tz) -> list[str]:
+    """What differs between the working values and the published snapshot, in words ("moved
+    08:15 -> 08:30"): the status line of the edit screen."""
+    snap = event.without_seats(event.published_snapshot)
+    if snap is None:
+        return []
+    from django.utils.dateparse import parse_datetime
+
+    def local(raw):
+        return parse_datetime(raw).astimezone(tz)
+
+    now = event.publish_snapshot()
+    lines = []
+    if snap.get("name") != now["name"]:
+        lines.append(f"renamed {snap.get('name')} -> {now['name']}")
+    if "categories" in snap and snap["categories"] != now["categories"]:
+        lines.append("category changed")
+    if snap.get("start") != now["start"]:
+        old, new = local(snap["start"]), local(now["start"])
+        fmt = "%H:%M" if old.date() == new.date() else "%a %H:%M"
+        lines.append(f"moved {old:{fmt}} -> {new:{fmt}}")
+    if snap.get("end") != now["end"]:
+        lines.append(f"now ends {local(now['end']):%H:%M}")
+    if snap.get("tables") != now["tables"]:
+        lines.append("location changed")
+    if snap.get("status") != now["status"]:
+        lines.append("cancelled" if now["status"] == TeamEvent.Status.CANCELLED else "reinstated")
+    if snap.get("public") != now["public"]:
+        lines.append("now public" if now["public"] else "no longer public")
+    if (snap.get("audience") is not None and snap.get("audience") != now["audience"]) or (
+        snap.get("audience") is None
+        and (snap.get("scope") != now["scope"] or snap.get("people") != now["people"])
+    ):
+        lines.append("who it is for changed")
+    return lines
+
+
+def still_seen_by(event: TeamEvent) -> str:
+    """Who still sees the published values: the kinds of people the published audience names."""
+    a = (event.published_snapshot or {}).get("audience") or {}
+    if a.get("everyone") and not a.get("teams_only"):
+        return "Everyone"
+    words = []
+    kinds = {sec.get("kind") for sec in a.get("sections", ())} | (
+        {"teams"} if a.get("disciplines") or a.get("everyone") else set()
+    )
+    for kind, word in (("teams", "Teams"), ("referees", "Referees"), ("volunteers", "Volunteers")):
+        if kind in kinds:
+            words.append(word)
+    if a.get("people"):
+        words.append("The people named")
+    return " and ".join(words) or "People"
+
+
+def restore_from_snapshot(event: TeamEvent, snapshot: dict) -> None:
+    """Write the published values back as the working values (the one write path: lock, audit,
+    scope columns). Called by ``publish_state.discard``."""
+    from django.utils.dateparse import parse_datetime
+
+    tournament = event.tournament
+    audience = snapshot.get("audience") or audience_readers.seen(
+        event, audience_module.Directory(tournament)
+    )
+    table_ids = snapshot.get("tables", ())
+    data = {
+        "name": snapshot["name"],
+        "kind": snapshot.get("kind", event.kind),
+        "categories": snapshot.get("categories", event.categories),
+        "starts_at": parse_datetime(snapshot["start"]),
+        "ends_at": parse_datetime(snapshot["end"]),
+        "fields": list(Field.objects.filter(tournament=tournament, pk__in=table_ids)),
+        "staff": event.staff,
+        "public": snapshot.get("public", event.public),
+        "status": snapshot.get("status", event.status),
+        "scheduling": event.scheduling,
+        "grid_after": event.grid_after,
+        "custom_start": event.custom_start,
+        "audience": audience,
+    }
+    # Seats are staff information, never published: discarding keeps who is seated.
+    from core.people import service as people
+
+    seats = {
+        **{f"user:{r.user_id}": r.role for r in event.teameventuser_set.all() if r.role},
+        **{f"referee:{r.referee_id}": r.role for r in event.teameventreferee_set.all() if r.role},
+    }
+    if seats:
+        data["audience"] = people.with_people(audience, list(seats))
+        data["staff_roles"] = seats
+    save_team_event(tournament, data, event=event, confirm=True)
+
+
+def discard_texts(event: TeamEvent, tz) -> tuple[str, str]:
+    """``(replaces, by)`` for the discard confirmation: each differing value as it is now and as
+    people see it."""
+    snap = event.without_seats(event.published_snapshot)
+    if snap is None:
+        return "", ""
+    from django.utils.dateparse import parse_datetime
+
+    now = event.publish_snapshot()
+    directory = audience_module.Directory(event.tournament)
+    table_names = dict(
+        Field.objects.filter(pk__in=set(snap.get("tables", ())) | set(now["tables"])).values_list(
+            "pk", "name"
+        )
+    )
+
+    def when(raw):
+        return f"{parse_datetime(raw).astimezone(tz):%a %H:%M}"
+
+    def tables(ids):
+        return ", ".join(table_names.get(i, str(i)) for i in ids) or "no location"
+
+    def people(audience_json):
+        if not audience_json:
+            return "nobody"
+        lines = audience_module.resolve(event.tournament, audience_json, directory).lines
+        return "; ".join(lines) or "nobody"
+
+    fields = [
+        ("name", "name", lambda v: f"“{v}”"),
+        ("categories", "category", lambda v: ", ".join(v or ())),
+        ("start", "start", when),
+        ("end", "end", when),
+        ("tables", "location", tables),
+        ("status", "status", lambda v: v),
+        ("public", "public", lambda v: "yes" if v else "no"),
+    ]
+    replaces, by = [], []
+    for key, label, fmt in fields:
+        if key in snap and snap.get(key) != now[key]:
+            replaces.append(f"{label} {fmt(now[key])}")
+            by.append(f"{label} {fmt(snap.get(key))}")
+    old = snap.get("audience") or audience_readers.seen(event, directory)
+    if seated := event.seat_keys():  # a legacy snapshot's seen audience has today's seats
+        from core.people.service import without_people
+
+        old = without_people(old, seated)
+    if old != now["audience"]:
+        replaces.append(f"who it is for: {people(now['audience'])}")
+        by.append(f"who it is for: {people(old)}")
+    return "; ".join(replaces), "; ".join(by)
+
+
+def discard_changes(tournament, event: TeamEvent) -> list[str]:
+    """ "Discard the change": the working values go back to what people see. Returns what was
+    different, in words; an event with nothing to discard is left alone."""
+    from core.publish import state as publish_state
+
+    with transaction.atomic():
+        lock_tournament(tournament.pk)
+        event = TeamEvent.objects.get(pk=event.pk, tournament=tournament)
+        return publish_state.discard(event)
+
+
+def delete_team_event(tournament, event: TeamEvent) -> None:
+    with transaction.atomic():
+        lock_tournament(tournament.pk)
+        TeamEvent.objects.get(pk=event.pk, tournament=tournament).delete()
+
+
+def event_can_publish(event: TeamEvent) -> bool:
+    """A cancelled draft has never been visible and has no cancellation to publish."""
+    return event.status != TeamEvent.Status.CANCELLED or event.published_at is not None
+
+
+def publish_events(
+    tournament, events: Iterable[TeamEvent], action: str = "publish"
+) -> list[TeamEvent]:
+    """Publish, republish or take back events (``core.publish.state``), each checked like a
+    save: refuses the whole batch if an event that is not a venue event has no place or table."""
+    from core.publish import state as publish_state
+
+    with transaction.atomic():
+        lock_tournament(tournament.pk)
+        pks = [e.pk for e in events]
+        rows = list(
+            TeamEvent.objects.filter(pk__in=pks, tournament=tournament)
+            .prefetch_related("leagues", "teams", "staff_referees", "staff_users", "fields")
+            .order_by("pk")
+        )
+        errors = []
+        if action != publish_state.UNPUBLISH:
+            for row in rows:
+                if not event_can_publish(row):
+                    errors.append(f"{row.name}: a cancelled draft cannot be published.")
+                if not row.is_venue and not row.field_ids:
+                    errors.append(f"{row.name}: no location or field yet.")
+        if errors:
+            raise TeamEventError(errors)
+        changed = publish_state.set_published(rows, action)
+        if action != publish_state.UNPUBLISH and changed:
+            # The first publish in a tournament sends the contacts' welcome mail (Q6a).
+            from core.notifications.optin import after_publish
+
+            after_publish(tournament)
+        return changed
+
+
+def publish_notice(tournament, events) -> dict | None:
+    """What publishing tells people, or ``None`` (notifications off, or not installed)."""
+    try:
+        from core.team_events.notify import affected_recipients
+    except ImportError:  # the notification system (#184) is not part of this build
+        return None
+    return affected_recipients(tournament, events)

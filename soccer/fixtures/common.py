@@ -6,8 +6,8 @@ from auditlog.models import LogEntry
 from django.db.models import F
 from django.utils import timezone
 
+from core.activity.audit import audit_context, log_bulk, updated_changes
 from core.archive import TournamentArchived, lock_tournament
-from core.audit import audit_context, log_bulk, updated_changes
 from core.models import Stage, StageEntry
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.models import (

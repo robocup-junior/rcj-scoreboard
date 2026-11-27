@@ -7,7 +7,7 @@ import pytest
 from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, TeamFactory
-from core.widgets import PickList
+from core.web.widgets import PickList
 from soccer.tests.factories import RefereeFactory
 from tests.helpers import run_node
 

@@ -6,16 +6,12 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core import publish_state
-from core.locations import room
+from core.fields.locations import room
 from core.models import TeamEvent
-from core.team_events import (
-    events_for_team,
-    public_events,
-    publish_events,
-    save_team_event,
-)
-from core.team_events_notify import team_event_items
+from core.publish import state as publish_state
+from core.team_events.display import events_for_team, public_events
+from core.team_events.notify import team_event_items
+from core.team_events.writes import publish_events, save_team_event
 from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory
 from tests.helpers import publish_keys
 
@@ -108,7 +104,7 @@ def test_publishing_needs_a_place_or_a_table(tournament, team):
     nowhere = make(tournament, team, kind="interview")
     nowhere.fields.clear()
     nowhere.save()
-    from core.team_events import TeamEventError
+    from core.team_events.service import TeamEventError
 
     with pytest.raises(TeamEventError):
         publish_events(tournament, [nowhere])

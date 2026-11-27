@@ -14,7 +14,8 @@ from core.mixins import (
 )
 from core.models import League
 from core.roles import Cap
-from soccer import overall_results, place_overrides
+from soccer.results import overall as overall_results
+from soccer.results import place_overrides
 
 
 class _PublishView(CapabilityRequiredMixin, LeagueScopedMixin, View):

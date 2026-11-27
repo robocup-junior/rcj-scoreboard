@@ -5,7 +5,7 @@ def drop_handin_link(apps, schema_editor):
     """The link message is gone: its saved text goes, sent rows read as plain composed mail."""
     from collections import Counter
 
-    from core import migration_audit
+    from core.activity import migration_audit
 
     templates = apps.get_model("core", "MailTemplate").objects.filter(purpose="handin_link")
     texts = Counter(t for t in templates.values_list("tournament_id", flat=True) if t)

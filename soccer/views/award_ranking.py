@@ -1,6 +1,6 @@
 """The hand overrides of the award totals and of the gameplay points (D-V4-14).
 
-The committee's Ranking page (``soccer.ranking_page``) is where the ranking is made and shown; the
+The committee's Ranking page (``soccer.results.ranking_page``) is where the ranking is made and shown; the
 award ranking is staff only and has no page of its own.
 """
 
@@ -11,8 +11,8 @@ from django.http import Http404
 from django.shortcuts import redirect
 from django.views.generic import View
 
+from core.activity.audit import audit_context
 from core.archive import locks_tournament
-from core.audit import audit_context
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
 from core.models import League
 from core.roles import Cap

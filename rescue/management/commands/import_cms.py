@@ -17,7 +17,7 @@ This command is read-only against Mongo (never writes back). It writes
 ``core.Tournament`` (provenance stamp only), ``core.League`` (new leagues
 only, provisioned through ``rescue.league_provisioning.provision_rescue_league``
 exactly like a hand-created league, so they get ``rescue.RescueLeagueConfig``
-plus the Main competition and Technical Challenge stages), ``core.Team``,
+plus the Main competition stage), ``core.Team``,
 ``rescue.RescueRound``, ``core.Field`` (rescue fields), ``rescue.RescueMap``,
 ``rescue.RescueRun`` and ``rescue.RescueRankingConfig``. An existing
 same-name league is reused only if it is already a Rescue league of the
@@ -70,8 +70,8 @@ from django.db.models import Max
 from django_countries import countries
 from pymongo.errors import ConfigurationError, PyMongoError
 
+from core.activity.audit import import_context
 from core.archive import TournamentArchived, lock_tournament
-from core.audit import import_context
 from core.models import Field, League, Stage, Team, Tournament
 from core.regions import region_for_country
 from rescue.constants import RESCUE_APP_LABEL
@@ -105,10 +105,9 @@ _CMS_LEAGUE_INFO = {
     "MazeNL": (RescueLeagueConfig.Subleague.MAZE_ENTRY, "Rescue Maze Entry"),
 }
 
-# CMS ranking modes that are a way of counting runs. The two that blend in documents and the
-# technical challenge are Overall weights here (the Ranking page), not a stage setting; a league
-# using one is skipped-and-reported at the ranking-config level only; its
-# league/stage/teams/maps/runs still import normally.
+# CMS ranking modes that are a way of counting runs. A league using another mode is
+# skipped-and-reported at the ranking-config level only; its league/stage/teams/maps/runs still
+# import normally.
 _CMS_COUNT_MODES = {
     "SUM_OF_BEST_N_GAMES": RescueRankingConfig.Counting.SUM,
     "MEAN_OF_NORMALIZED_BEST_N_GAMES": RescueRankingConfig.Counting.MEAN,
@@ -121,11 +120,11 @@ _CMS_COUNT_MODES = {
 # "never silently drop a collection" requirement.
 _SKIPPED_COLLECTIONS = {
     "signages": "Signage/sponsor-board config -- no scoreboard-side model.",
-    "technicalchallenges": "Technical Challenge scores -- imported leagues get a Technical Challenge stage, but CMS scores are not imported into rescue.technical_challenge.RescueTechnicalChallengeScore; enter them in scoreboard.",
+    "technicalchallenges": "Technical Challenge scores -- not imported into rescue.technical_challenge.RescueTechnicalChallengeScore; add the league's Technical Challenge stage and enter them in scoreboard.",
     "reviews": "Document review/reviewer assignments -- not imported; set reviewers up in Documents.",
     "surveys": "Survey/questionnaire definitions -- the scoreboard has no surveys; a document covers them.",
     "surveyanswers": "Survey answers -- see 'surveys' above.",
-    "mails": "Outbound CMS mail log -- superseded by core.mail_models, not backfilled.",
+    "mails": "Outbound CMS mail log -- superseded by core.mail.models, not backfilled.",
     "mailauths": "CMS mail-auth tokens -- not applicable to scoreboard's auth model.",
     "shorturls": "CMS short-link redirects -- not backfilled into core.shorturl.",
     "reservations": "Equipment/table reservation bookings -- the scoreboard has no reservations.",
@@ -181,7 +180,7 @@ def _record_upsert(stats, entity, created):
 
 def _league_abbrev(code):
     """League.abbrev must match ``^[A-Z0-9]+$`` and fit 10 chars
-    (core/models.py League.abbrev) -- derive it from the CMS league id
+    (core/models/league.py League.abbrev) -- derive it from the CMS league id
     itself (e.g. "LineNL" -> "LINENL") rather than inventing a new code."""
     return re.sub(r"[^A-Z0-9]", "", code.upper())[:10] or "LEAGUE"
 
@@ -276,7 +275,7 @@ def _import_leagues(competition_doc, tournament, stats, *, strict):
     league, a Rescue league of another subleague) is a row error -- the
     import never converts or renames a league a host already owns. New
     leagues go through ``provision_rescue_league``, the same path as
-    LeagueCreateView, so they also get the Technical Challenge stage.
+    LeagueCreateView, so they get the same Main competition stage.
 
     Returns ``(leagues_by_code, created_codes)``.
     """
@@ -405,9 +404,8 @@ def _import_ranking_configs(competition_doc, stages_by_code, stats):
             _record_skip(
                 stats,
                 "ranking_config",
-                f"{code}: CMS ranking mode {mode!r} blends documents or the technical "
-                "challenge into the games; here those are the Overall weights on the Ranking "
-                "page. The stage is left at the default run counting.",
+                f"{code}: CMS ranking mode {mode!r} is not imported. "
+                "The stage is left at the default run counting.",
             )
             continue
         try:
@@ -462,7 +460,7 @@ def _import_teams(db, competition_id, tournament, leagues_by_code, stats, *, str
 
     Idempotency key: ``external_ref["cms_team_id"]`` (core.Team already
     carries a JSON ``external_ref`` bag for exactly this purpose --
-    core/models.py:454, "a JSON bag for future ecosystem-sync IDs").
+    core/models/team.py, "a JSON bag for future ecosystem-sync IDs").
     """
     teams_by_id = {}
     for doc in db.teams.find({"competition": competition_id}):

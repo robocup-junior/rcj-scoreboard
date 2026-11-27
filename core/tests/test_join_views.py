@@ -14,8 +14,8 @@ from django.urls import reverse
 
 from core.forms.join import VolunteerForm
 from core.models import JoinLink, PendingToast, TournamentMembership
-from core.models_people import Person
-from core.people import referee_role
+from core.people.models import Person
+from core.people.service import referee_role
 from core.tests.factories import (
     LeagueFactory,
     RoleFactory,
@@ -352,7 +352,7 @@ class TestJoinLinkActions:
             url,
             method="post",
             data={"action": "create", "label": "Referees"},
-            anon=404,
+            anon="login",
             viewer=404,
             referee=403,
             scorer=403,
@@ -532,7 +532,7 @@ class TestJoinThroughALink:
         assert "via Helpers Saturday" in html
         import re
 
-        from core.people import permission_role, referee_role
+        from core.people.service import permission_role, referee_role
 
         ticked = re.findall(r'name="roles" value="([^"]+)"[^>]*checked', html)
         # The link's roles, and the referee role of their first wish.

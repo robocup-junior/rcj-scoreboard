@@ -3,8 +3,8 @@ import re
 import pytest
 from django.urls import reverse
 
-from core.nav_sections import _EXACT, _PREFIXES, resolve_section
 from core.tests.factories import LeagueFactory, StageFactory, UserFactory
+from core.web.nav_sections import _EXACT, _PREFIXES, resolve_section
 from soccer.tests.factories import RefereeFactory
 
 pytestmark = pytest.mark.django_db
@@ -30,6 +30,8 @@ pytestmark = pytest.mark.django_db
         ("soccer:match_schedule", "soccer"),
         ("rescue:landing", "rescue"),
         ("rescue:people", "rescue"),
+        ("onstage:landing", "onstage"),
+        ("onstage:people", "onstage"),
         ("soccer:landing", "soccer"),
         ("soccer:people", "soccer"),
         ("soccer:ranking_overall", "soccer"),

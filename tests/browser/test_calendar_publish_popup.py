@@ -9,9 +9,9 @@ import zoneinfo
 from django.urls import reverse
 from playwright.sync_api import expect
 
-from core.locations import room
+from core.fields.locations import room
 from core.models import TeamEvent
-from core.team_events import publish_events, set_cancelled
+from core.team_events.writes import publish_events, set_cancelled
 
 
 def item(smoke, name, hour):

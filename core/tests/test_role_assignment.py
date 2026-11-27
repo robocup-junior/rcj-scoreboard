@@ -1,14 +1,14 @@
-"""One path to give and take roles (``core.people``): who may assign which role, who may edit
+"""One path to give and take roles (``core.people.service``): who may assign which role, who may edit
 roles, linking people to their account, and the built-in roles on the role pages."""
 
 import pytest
 from django.core.exceptions import PermissionDenied
 from django.urls import reverse
 
-from core.default_roles import default_roles_for
 from core.forms.volunteer import VolunteerRoleCreateForm, VolunteerRoleForm
 from core.models import League, Person, Role, RoleAssignment, TournamentMembership
-from core.people import (
+from core.people.default_roles import default_roles_for
+from core.people.service import (
     assign_role,
     assign_roles,
     assignable_roles,

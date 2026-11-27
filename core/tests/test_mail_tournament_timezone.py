@@ -6,7 +6,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.mail_models import Mailing, OutboundEmail
+from core.mail.models import Mailing, OutboundEmail
 from core.tests.factories import TournamentFactory
 from tests.helpers import make_caller
 

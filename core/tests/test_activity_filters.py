@@ -13,9 +13,9 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from core.activity import ActivityFilter, involves_q
-from core.activity_backfill import pending
-from core.audit import audit_context, import_context, log_change
+from core.activity.audit import audit_context, import_context, log_change
+from core.activity.backfill import pending
+from core.activity.page import ActivityFilter, involves_q
 from core.management.commands.backfill_activity_tags import Command  # noqa: F401
 from core.models import UserPreference
 from core.tests import factories
@@ -336,7 +336,7 @@ def test_filter_queries_stay_flat_as_entries_grow(world, host_client):
 
 
 def test_the_not_indexed_check_is_cached_between_page_views(world, django_assert_num_queries):
-    from core.activity import unindexed_entries_exist
+    from core.activity.page import unindexed_entries_exist
 
     t = world["tournament"]
     cache.clear()
@@ -346,7 +346,7 @@ def test_the_not_indexed_check_is_cached_between_page_views(world, django_assert
 
 
 def test_the_event_names_are_cached_between_page_views(world, django_assert_num_queries):
-    from core.activity import _named_events, tournament_entries
+    from core.activity.page import _named_events, tournament_entries
 
     t = world["tournament"]
     cache.clear()

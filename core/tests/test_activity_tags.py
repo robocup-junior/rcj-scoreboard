@@ -1,4 +1,4 @@
-"""Write-time tags on audit entries (#399 PR 1): ``core.activity_tags`` and its hooks."""
+"""Write-time tags on audit entries (#399 PR 1): ``core.activity.tags`` and its hooks."""
 
 import datetime
 import json
@@ -12,8 +12,18 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from core import audit
-from core.activity_tags import (
+from core.activity import audit
+from core.activity.audit import (
+    AuditScopeError,
+    audit_context,
+    created_changes,
+    import_context,
+    log_bulk,
+    log_change,
+    scoped_models,
+    site_entries,
+)
+from core.activity.tags import (
     ACCESS_EVENTS,
     CATEGORIES,
     EVENTS,
@@ -25,16 +35,6 @@ from core.activity_tags import (
     Tags,
     classify,
     involvement,
-)
-from core.audit import (
-    AuditScopeError,
-    audit_context,
-    created_changes,
-    import_context,
-    log_bulk,
-    log_change,
-    scoped_models,
-    site_entries,
 )
 from core.models import Field, RegionAdmin, Team
 from core.tests import factories
@@ -88,7 +88,7 @@ def test_every_scoped_model_declares_involvement():
     says what its entries involve, or why they involve nothing."""
     scoped = {model._meta.label: model for model in scoped_models()}
     missing = sorted(set(scoped) - set(TAGS))
-    assert not missing, f"Declare these in core.activity_tags.TAGS: {missing}"
+    assert not missing, f"Declare these in core.activity.tags.TAGS: {missing}"
     assert not set(TAGS) - set(scoped), "stale TAGS rows"
     for label, tags in TAGS.items():
         assert tags.category in CATEGORIES

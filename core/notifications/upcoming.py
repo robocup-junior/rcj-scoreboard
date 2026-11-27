@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from django.conf import settings
 from django.utils import timezone
 
-from core.mail_models import Mailing, OutboundEmail
+from core.mail.models import Mailing, OutboundEmail
 from core.models import Team
 from core.notifications.planner import plan_tournament, short_notice_minutes
 

@@ -22,8 +22,8 @@ from core.models import (
     TournamentMembership,
     User,
 )
-from core.models_people import Person
-from core.people import grant_permission, referee_by_name, set_account
+from core.people.models import Person
+from core.people.service import grant_permission, referee_by_name, set_account
 from core.regions import region_for_country
 from soccer.models import RefereeLeagueEligibility
 from soccer.models.referee import fill_availability_from_time_window

@@ -17,7 +17,7 @@ def url_with_next(context, viewname, **kwargs):
 def url_back_here(context, viewname, **kwargs):
     """``reverse()`` plus ``?next=`` pointing at the current page, to start a round-trip.
 
-    The target must still gate ``next`` through ``core.nav.safe_next_url``.
+    The target must still gate ``next`` through ``core.web.nav.safe_next_url``.
     """
     url = reverse(viewname, kwargs=kwargs)
     return f"{url}?next={urlencode(context['request'].get_full_path())}"

@@ -1,4 +1,4 @@
-import core.mail_models
+import core.mail.models
 from django.db import migrations
 from django.db.models import F, Value
 from django.db.models.functions import Concat
@@ -21,7 +21,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name="outboundemail",
             name="types",
-            field=core.mail_models.TagListField(blank=True),
+            field=core.mail.models.TagListField(blank=True),
         ),
         migrations.RunPython(kind_is_the_first_type, migrations.RunPython.noop),
     ]

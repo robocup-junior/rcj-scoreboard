@@ -6,9 +6,8 @@ import re
 from collections import defaultdict
 
 from core.affiliation import name_key
-
-from .country import resolve_country
-from .plan import (
+from soccer.catigoal.country import resolve_country
+from soccer.catigoal.plan import (
     FIELD_NOT_USABLE,
     Action,
     Plan,
@@ -23,7 +22,7 @@ from .plan import (
     PlannedTournament,
     field_not_usable_message,
 )
-from .stages import (
+from soccer.catigoal.stages import (
     ROUND_ROBIN,
     SINGLE_ELIM,
     SWISS,

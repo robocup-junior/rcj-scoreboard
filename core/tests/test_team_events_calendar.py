@@ -8,7 +8,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from core.locations import room
+from core.fields.locations import room
 from core.models import TeamEvent
 from core.tests.factories import LeagueFactory, TeamFactory
 from soccer.tests.scheduling_helpers import at, open_field

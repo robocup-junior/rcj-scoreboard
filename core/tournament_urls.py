@@ -2,8 +2,9 @@
 
 from django.urls import include, path
 
-from core import mail_views
 from core.ical import views as ical_views
+from core.mail import compose_views as mail_compose_views
+from core.mail import template_views as mail_template_views
 from core.notifications import views as notification_views
 from core.views import (
     activity,
@@ -13,6 +14,7 @@ from core.views import (
     calendar_api,
     catigoal_import,
     contact_kinds,
+    event_categories,
     field_types,
     join,
     league,
@@ -33,7 +35,9 @@ from core.views import (
     stage_series,
     team,
     team_event,
+    team_event_confirm,
     team_event_people,
+    team_event_publish,
     team_import,
     todo,
     tournament,
@@ -347,7 +351,11 @@ urlpatterns = [
         name="calendar_move_column",
     ),
     path("calendar/shift/", calendar_api.CalendarShiftView.as_view(), name="calendar_shift"),
-    path("calendar/unplace/", calendar_api.CalendarUnplaceView.as_view(), name="calendar_unplace"),
+    path(
+        "calendar/unplace/",
+        calendar_api.CalendarUnplaceView.as_view(),
+        name="calendar_unplace",
+    ),
     path("calendar/publish/", calendar_api.CalendarPublishView.as_view(), name="calendar_publish"),
     path(
         "calendar/publish/preview/",
@@ -391,12 +399,12 @@ urlpatterns = [
     ),
     path(
         "event-categories/",
-        team_event.EventCategoriesView.as_view(),
+        event_categories.EventCategoriesView.as_view(),
         name="event_categories",
     ),
     path(
         "event-categories/<int:pk>/delete/",
-        team_event.EventCategoryDeleteView.as_view(),
+        event_categories.EventCategoryDeleteView.as_view(),
         name="event_category_delete",
     ),
     path(
@@ -413,7 +421,7 @@ urlpatterns = [
     path("team-events/new/", team_event.TeamEventCreateView.as_view(), name="team_event_create"),
     path(
         "team-events/publish/",
-        team_event.TeamEventPublishView.as_view(),
+        team_event_publish.TeamEventPublishView.as_view(),
         name="team_event_publish",
     ),
     path(
@@ -428,17 +436,17 @@ urlpatterns = [
     ),
     path(
         "team-events/<int:pk>/cancel/",
-        team_event.TeamEventCancelView.as_view(),
+        team_event_confirm.TeamEventCancelView.as_view(),
         name="team_event_cancel",
     ),
     path(
         "team-events/<int:pk>/reinstate/",
-        team_event.TeamEventReinstateView.as_view(),
+        team_event_confirm.TeamEventReinstateView.as_view(),
         name="team_event_reinstate",
     ),
     path(
         "team-events/<int:pk>/delete/",
-        team_event.TeamEventDeleteView.as_view(),
+        team_event_confirm.TeamEventDeleteView.as_view(),
         name="team_event_delete",
     ),
     path(
@@ -460,7 +468,7 @@ urlpatterns = [
     path("activity.csv", activity.ActivityCsvView.as_view(), name="activity_csv"),
     path(
         "mail/",
-        mail_views.MailComposeView.as_view(),
+        mail_compose_views.MailComposeView.as_view(),
         name="mail_compose",
     ),
     path(
@@ -491,7 +499,7 @@ urlpatterns = [
     ),
     path(
         "mail/sent/<int:pk>/",
-        mail_views.MailDetailView.as_view(),
+        mail_compose_views.MailDetailView.as_view(),
         name="mail_detail",
     ),
     path(
@@ -526,37 +534,37 @@ urlpatterns = [
     ),
     path(
         "mail/templates/",
-        mail_views.MailTemplateListView.as_view(),
+        mail_template_views.MailTemplateListView.as_view(),
         name="mail_template_list",
     ),
     path(
         "mail/templates/new/",
-        mail_views.MailTemplateCreateView.as_view(),
+        mail_template_views.MailTemplateCreateView.as_view(),
         name="mail_template_create",
     ),
     path(
         "mail/recipients/",
-        mail_views.MailRecipientsView.as_view(),
+        mail_compose_views.MailRecipientsView.as_view(),
         name="mail_recipients",
     ),
     path(
         "mail/templates/save-text/",
-        mail_views.SaveAsSavedTextView.as_view(),
+        mail_template_views.SaveAsSavedTextView.as_view(),
         name="mail_template_save_text",
     ),
     path(
         "mail/templates/save-as/",
-        mail_views.SaveAsTemplateView.as_view(),
+        mail_template_views.SaveAsTemplateView.as_view(),
         name="mail_template_save_as",
     ),
     path(
         "mail/templates/<int:pk>/edit/",
-        mail_views.MailTemplateEditView.as_view(),
+        mail_template_views.MailTemplateEditView.as_view(),
         name="mail_template_edit",
     ),
     path(
         "mail/templates/<int:pk>/delete/",
-        mail_views.MailTemplateDeleteView.as_view(),
+        mail_template_views.MailTemplateDeleteView.as_view(),
         name="mail_template_delete",
     ),
     path("volunteer/", volunteer_form.VolunteerFormView.as_view(), name="volunteer_form"),

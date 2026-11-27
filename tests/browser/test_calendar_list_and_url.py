@@ -10,7 +10,7 @@ import pytest
 from django.urls import reverse
 from playwright.sync_api import expect
 
-from core.locations import room
+from core.fields.locations import room
 from core.models import TeamEvent
 from core.tests.factories import FieldFactory, LeagueFactory
 from soccer.models import Match

@@ -12,23 +12,11 @@ from django.utils import timezone
 from django.views.generic import TemplateView, View
 from django.views.generic.edit import FormView, UpdateView
 
-from core import setup_templates, wizard
-from core.applications import decidable_requests
 from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
-from core.contact_retention import archive_tournament, contacts_to_purge
-from core.crud import (
-    ConfirmDeleteView,
-    FailedSaveStatusMixin,
-    FormPageMixin,
-    UniqueRaceMixin,
-)
-from core.forms.tournament import (
-    ScheduleTemplateForm,
-    TournamentCreateForm,
-    TournamentUpdateForm,
-)
-from core.landing import review_todo_lines, team_cards, tournament_cards, tournament_status
+from core.calendar.public import page_context, public_data
+from core.forms.schedule_template import ScheduleTemplateForm
+from core.forms.tournament import TournamentCreateForm, TournamentUpdateForm
 from core.mixins import (
     CapabilityRequiredMixin,
     PublicOrMemberMixin,
@@ -42,26 +30,39 @@ from core.models import (
     TournamentMembership,
     tournament_tz,
 )
-from core.models_people import Person
-from core.nav import NextUrlMixin
 from core.notifications.archive import purge_for_archive as purge_notifications_for_archive
-from core.public_calendar import page_context, public_data
+from core.people.applications import decidable_requests
+from core.people.models import Person
+from core.people.peers import may_manage_peers, peer_rows, viewer_columns
+from core.referees.schedule import (
+    partition_assignments,
+    published_assignments,
+    referee_assignments_qs,
+)
 from core.roles import Cap
-from core.schedule import partition_assignments, published_assignments, referee_assignments_qs
 from core.scopes import (
     can_create_tournaments,
     is_below_committee,
     reviewable_requests,
     tournaments_editable_by,
 )
-from core.setup_apply import apply_template
-from core.setup_copy import copy_setup
+from core.setup import setup_templates, wizard
+from core.setup.apply_template import apply_template
+from core.setup.copy_tournament import copy_setup
+from core.setup.todo import TodoContext, build_panel, tournament_todo
 from core.sports import SPORTS_BY_KEY
-from core.team_contacts import linked_teams
-from core.todo import TodoContext, build_panel, tournament_todo
+from core.teams.contact_retention import archive_tournament, contacts_to_purge
+from core.teams.contacts import linked_teams
 from core.views.join import join_links
 from core.views.volunteer_form import volunteer_link
-from core.volunteer_peers import may_manage_peers, peer_rows, viewer_columns
+from core.web.crud import (
+    ConfirmDeleteView,
+    FailedSaveStatusMixin,
+    FormPageMixin,
+    UniqueRaceMixin,
+)
+from core.web.landing import review_todo_lines, team_cards, tournament_cards, tournament_status
+from core.web.nav import NextUrlMixin
 
 
 class HomeView(TemplateView):
@@ -101,7 +102,7 @@ class HomeView(TemplateView):
 
 
 class PublicCalendarDataView(PublicOrMemberMixin, View):
-    """GET JSON: the read-only tournament calendar as the public sees it (``core.public_calendar``),
+    """GET JSON: the read-only tournament calendar as the public sees it (``core.calendar.public``),
     the same for every caller; ``?league=<abbrev>`` cuts it to that league's items."""
 
     def get(self, request, *args, **kwargs):
@@ -155,7 +156,7 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             if user.is_authenticated:
                 ctx["my_tasks"] = self._my_tasks()
         ctx["todo_groups"] = self._todo_groups() if self.has_staff_role else []
-        from core.team_events import public_events
+        from core.team_events.display import public_events
 
         ctx["other_events"] = [] if public_view else list(public_events(self.tournament))
         # A past event (a rerun, or a copy with last year's dates): every dated task is overdue.
@@ -480,7 +481,7 @@ class ScheduleSettingsView(CapabilityRequiredMixin, NextUrlMixin, FormPageMixin,
         response = super().form_valid(form)
         if any(name in form.changed_data for name in form.CONFLICT_RULE_FIELDS):
             # Switching a conflict rule on can put assigned referees in conflict (D-V1-14).
-            from soccer.conflict_alerts import notify_new_conflicts
+            from soccer.referees.conflict_alerts import notify_new_conflicts
 
             notify_new_conflicts(self.tournament)
         return response

@@ -6,7 +6,6 @@ import pytest
 from django.urls import reverse
 
 from core.models import League, TournamentMembership
-from core.nav_sections import resolve_section
 from core.roles import Cap
 from core.scopes import leagues_for
 from core.tests.factories import (
@@ -18,6 +17,7 @@ from core.tests.factories import (
     add_staff,
     make_rescue_league,
 )
+from core.web.nav_sections import resolve_section
 from documents.tests.factories import DocumentFactory
 
 pytestmark = pytest.mark.django_db
@@ -101,7 +101,7 @@ def test_sections_follow_the_sport(client, world):
     tournament, _rescue, _soccer = world
     assert resolve_section("documents:hub").key == "documents"
     assert resolve_section("documents:hub", "rescue").key == "rescue"
-    assert resolve_section("documents:hub", "onstage").key == "documents"
+    assert resolve_section("documents:hub", "onstage").key == "onstage"
     client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
     for url, key in [
         (_url("documents:hub", tournament), "documents"),

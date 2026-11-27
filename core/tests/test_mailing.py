@@ -8,7 +8,7 @@ from django.core import mail
 from django.test import override_settings
 from django.utils import timezone
 
-from core.mail_models import Mailing, OutboundEmail
+from core.mail.models import Mailing, OutboundEmail
 from core.notifications import outbox
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 
@@ -129,7 +129,7 @@ def test_a_rule_mailing_waits_until_the_evaluator_exists(tourney):
     mailing.fixed = False
     mailing.save()
     try:
-        import core.mail_recipients  # noqa: F401
+        import core.mail.recipients  # noqa: F401
     except ImportError:
         assert outbox.expand_due_mailings(now) == 0
         mailing.refresh_from_db()

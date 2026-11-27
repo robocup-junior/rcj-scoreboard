@@ -2,7 +2,7 @@
 Overview, Submissions and Handouts tabs (the Overview holds the team's read-only calendar).
 
 There is no private link: ``/t/<slug>/team/<team_pk>/`` needs a visitor who is a registered
-contact of that team (``core.team_contacts.linked_teams``), or staff who may view as team. An
+contact of that team (``core.teams.contacts.linked_teams``), or staff who may view as team. An
 anonymous visitor is sent to the contact sign-in and back; anyone else is told the team does not
 exist.
 """
@@ -20,16 +20,16 @@ from django.urls import Resolver404, resolve, reverse
 from django.utils import timezone
 from django.views.generic import View
 
+from core.activity.audit import audit_context
 from core.archive import locks_tournament
-from core.audit import audit_context
+from core.calendar.public import page_context, team_data
 from core.mixins import archive_lock, refusing_late_archive
 from core.models import Team, Tournament, UserPreference
-from core.nav import safe_next_url
-from core.public_calendar import page_context, team_data
 from core.roles import Cap
 from core.scopes import can
-from core.team_contacts import linked_teams
-from core.ui import tab_items
+from core.teams.contacts import linked_teams
+from core.web.nav import safe_next_url
+from core.web.ui import tab_items
 from documents.models import Document, Submission, items_for_team
 from documents.submit import status_of
 
@@ -291,7 +291,7 @@ class TeamPortalHomeView(TeamPortalMixin, View):
     def get(self, request, *args, **kwargs):
         from core.ical.views import is_host, team_calendar
         from core.notifications.optin import own_toggle
-        from core.team_schedule import team_schedule
+        from core.teams.schedule import team_schedule
 
         rows = document_rows(self.team)
         required = [r for r in rows if r["required"]]
@@ -345,7 +345,7 @@ class TeamPortalDocumentsView(TeamPortalMixin, View):
 
 class TeamPortalCalendarDataView(TeamPortalMixin, View):
     """GET JSON: the team's own matches, runs and calendar items as the team sees them
-    (``core.public_calendar.team_data``), for the Overview's calendar card."""
+    (``core.calendar.public.team_data``), for the Overview's calendar card."""
 
     def get(self, request, *args, **kwargs):
         return JsonResponse(team_data(self.team))

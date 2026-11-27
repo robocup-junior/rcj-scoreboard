@@ -209,8 +209,8 @@ def test_full_import_creates_expected_rows(mongo_fixture):
     assert line_league.abbrev == "LINE"
     assert line_league.rescue_config.subleague == RescueLeagueConfig.Subleague.LINE
     assert maze_league.rescue_config.subleague == RescueLeagueConfig.Subleague.MAZE
-    # Same provisioning as a hand-created league: Technical Challenge too.
-    assert Stage.objects.filter(league=line_league, stage_type="technical_challenge").exists()
+    # Same provisioning as a hand-created league: the Main competition only.
+    assert not Stage.objects.filter(league=line_league, stage_type="technical_challenge").exists()
 
     line_stage = Stage.objects.get(league=line_league, name="Main competition")
     maze_stage = Stage.objects.get(league=maze_league, name="Main competition")
@@ -283,7 +283,7 @@ def test_unknown_tournament_slug_raises_command_error(mongo_fixture):
 
 
 def test_archived_tournament_is_not_imported_into(mongo_fixture, tmp_path):
-    from core.tests.test_archive_lock import Snapshot
+    from core.tests.archive_lock_helpers import Snapshot
 
     tournament = TournamentFactory(is_archived=True)
     snapshot = Snapshot(tmp_path)

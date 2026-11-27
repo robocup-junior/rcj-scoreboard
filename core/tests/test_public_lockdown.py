@@ -4,7 +4,7 @@ public tournament; everything else there is a 404 (user decision 2026-11-19)."""
 import pytest
 from django.urls import reverse
 
-from core.tests.test_access_matrix import build_world, new_client
+from core.tests.access_matrix_helpers import build_world, new_client
 from rescue.constants import RESCUE_STAGE_TYPE_LINE
 
 pytestmark = pytest.mark.django_db
@@ -44,7 +44,16 @@ def test_the_public_opens_only_the_keep_list(kind, settings, tmp_path):
     client = new_client(kind, world)
     keep, closed = _urls(world)
     assert {url: client.get(url).status_code for url in keep} == dict.fromkeys(keep, 200)
-    assert {url: client.get(url).status_code for url in closed} == dict.fromkeys(closed, 404)
+    if kind == "anon":
+        # Signed out: closed pages send the visitor to sign in.
+        for url in closed:
+            response = client.get(url)
+            assert (response.status_code, response["Location"]) == (
+                302,
+                f"/accounts/login/?next={url}",
+            ), url
+    else:
+        assert {url: client.get(url).status_code for url in closed} == dict.fromkeys(closed, 404)
 
 
 def test_a_linked_referee_keeps_the_pages_and_their_match(settings, tmp_path):

@@ -10,11 +10,17 @@ from django.test import Client
 from django.urls import reverse
 
 from core.models import TeamEvent
-from core.publish_state import set_published
-from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TeamFactory
+from core.publish.state import set_published
+from core.tests.factories import (
+    FieldFactory,
+    LeagueFactory,
+    StageFactory,
+    TeamFactory,
+    UserFactory,
+)
 from documents.tests.factories import team_contact
-from soccer import publishing
 from soccer.models import Match
+from soccer.publish import matches as publishing
 from soccer.tests.factories import MatchFactory, report_match
 
 pytestmark = pytest.mark.django_db
@@ -187,17 +193,21 @@ def test_a_league_calendar_has_only_that_league_s_items(world):
 
 
 def test_a_private_tournament_shows_visitors_nothing(world):
+    # A signed-out visitor is sent to sign in, a signed-in stranger gets a 404 (#570).
     world.t.is_public = False
     world.t.save()
+    urls = [
+        reverse("tournament:public_calendar", kwargs={"slug": world.t.slug}),
+        reverse("tournament:dashboard", kwargs={"slug": world.t.slug}),
+    ]
     client = Client()
-    assert (
-        client.get(reverse("tournament:public_calendar", kwargs={"slug": world.t.slug})).status_code
-        == 404
-    )
-    assert (
-        client.get(reverse("tournament:dashboard", kwargs={"slug": world.t.slug})).status_code
-        == 404
-    )
+    for url in urls:
+        response = client.get(url)
+        assert response.status_code == 302, url
+        assert response["Location"] == f"/accounts/login/?next={url}", url
+    client.force_login(UserFactory())
+    for url in urls:
+        assert client.get(url).status_code == 404, url
 
 
 def test_a_signed_run_s_score_never_reaches_the_calendar(world):

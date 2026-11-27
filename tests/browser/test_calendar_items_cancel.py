@@ -7,7 +7,7 @@ import pytest
 from django.urls import reverse
 from playwright.sync_api import expect
 
-from core.locations import room
+from core.fields.locations import room
 from core.models import TeamEvent
 
 pytestmark = pytest.mark.ledger("GAP-team_event_cancel", "GAP-team_event_delete", "DW7-L58")
@@ -63,8 +63,8 @@ def test_ck_calitem_01_05_cancel_then_reinstate(host_page, smoke, item, screensh
 def test_the_status_line_follows_the_server_after_each_command(host_page, smoke, item):
     """A published item: Cancel and Reinstate each swap in the server's status line in place
     (its state, the Cancelled marker), without a reload."""
-    from core import publish_state
-    from core.team_events import publish_events
+    from core.publish import state as publish_state
+    from core.team_events.writes import publish_events
 
     publish_events(smoke.tournament, [item])
     page = host_page

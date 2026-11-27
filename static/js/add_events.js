@@ -1,7 +1,7 @@
 /* The calendar item page (P-C16; add and edit): the form places the items, the small calendar
  * in "When and where" (mini_calendar.js) draws them as a proposed layer, the user drags and resizes them
  * there or types the Day and From-to, and Save sends them back as items_json. Placing is done by
- * the server (core/event_plan.py): one request per change. The cards draw their choices as chips
+ * the server (core/team_events/plan.py): one request per change. The cards draw their choices as chips
  * over the form's own pick lists (categories, locations, people, who it is for). */
 (function () {
   const form = document.getElementById('add-events-form');

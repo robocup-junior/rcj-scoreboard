@@ -46,7 +46,7 @@ def test_only_this_tournaments_custom_roles_are_offered_and_accepted(tournament,
     choices = VolunteerForm(tournament=tournament).fields["assigned_roles"].choices
     tokens = [token for _, group in choices for token, _ in group]
     assert tokens[: len(ROLES)] == list(ROLES), "built-in roles first"
-    from core.people import referee_role
+    from core.people.service import referee_role
 
     # The referee role is a general role: its pk, before the tournament's custom roles.
     assert tokens[len(ROLES) :] == [
@@ -65,7 +65,7 @@ def test_an_email_less_referee_saves_unchanged(tournament):
     """The referee role needs no e-mail (it grants nothing): an e-mail-less referee keeps it,
     and it may be ticked for an e-mail-less person. Only a staff role newly ticked needs the
     account."""
-    from core.people import referee_by_name, referee_role
+    from core.people.service import referee_by_name, referee_role
 
     person = referee_by_name(tournament, "Ada", "Lovelace").person
     token = str(referee_role(tournament).pk)

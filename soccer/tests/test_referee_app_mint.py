@@ -136,7 +136,7 @@ def test_minting_a_link_is_audited_without_the_secret(scorer_client, scorer, mat
 def _linked_referee(match, user):
     """The referee add-on of ``user``, who is given the referee role (the results desk alone is
     no referee)."""
-    from core.people import give_role, person_for, referee_role
+    from core.people.service import give_role, person_for, referee_role
 
     tournament = match.stage.league.tournament
     give_role(person_for(user, tournament), referee_role(tournament))

@@ -15,7 +15,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
-from soccer.stage_sections import _se_round_label
+from soccer.stages.sections import _se_round_label
 from soccer.tests.factories import (
     FieldAvailabilityFactory,
     MatchFactory,
@@ -74,7 +74,7 @@ def cell(html, label):
 
 
 def test_access_on_private_tournament(client_for, stage):
-    assert_access(client_for, progress_url(stage), anon=404, viewer=404, scorer=200, host=200)
+    assert_access(client_for, progress_url(stage), anon="login", viewer=404, scorer=200, host=200)
 
 
 def test_stage_under_another_league_404s(scorer_client, tournament, stage):
@@ -383,7 +383,7 @@ class TestEmptyStageNextSteps:
 
 
 def test_se_round_label_names_the_page_playoff():
-    from soccer.stage_sections import _se_round_label
+    from soccer.stages.sections import _se_round_label
 
     assert [_se_round_label(f"L#1:{x}") for x in ("PO", "F", "3RD")] == [
         "Play-off",

@@ -3,7 +3,7 @@
 The panel is the calendar's Reminders panel (REM-B b) without a selection: the host picks the
 category (Match first), then the level in the ``mode="where"`` tree (the tournament, a discipline,
 a league or a team), edits the rows and saves that level on its own. The words of the effect are
-the calendar panel's (``core.reminders_describe.describe_change``).
+the calendar panel's (``core.notifications.reminders_describe.describe_change``).
 
 GET ``?category=match&level=l:teams:3`` returns the live line and the rows in effect; POST
 ``{category, level, verb, rows, preview?}`` previews or writes one level.
@@ -15,11 +15,11 @@ import zoneinfo
 
 from django.db import transaction
 
-from core import reminders
-from core import reminders_describe as rd
-from core.api_replies import BadRequest, json_reply
 from core.archive import lock_tournament
 from core.archive_views import archived_response
+from core.calendar.api_replies import BadRequest, json_reply
+from core.notifications import reminders
+from core.notifications import reminders_describe as rd
 from core.roles import Cap
 from core.views.calendar_api import _Api
 

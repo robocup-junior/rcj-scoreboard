@@ -9,7 +9,7 @@ from auditlog.models import LogEntry
 from django.urls import reverse
 from django.utils import timezone
 
-from core.locations import room
+from core.fields.locations import room
 from core.models import TeamEvent
 from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory
 from soccer.tests.factories import RefereeFactory
@@ -257,7 +257,7 @@ def test_the_calendar_query_count_is_flat(
     host_client.get(page)  # warm caches
     # 60 before the room column of the items; +3 for the people on every item (the seat rows of
     # the items and the referees each match needs); +2 for the matches and runs on the items'
-    # locations or with their people (core.busy), all constant in the number of items. The
+    # locations or with their people (core.calendar.busy), all constant in the number of items. The
     # user's preferences (sidebar filter dots, the grid's size) are read once a request.
     with django_assert_max_num_queries(65):
         host_client.get(page)
@@ -433,7 +433,9 @@ def test_a_committee_publish_only_touches_its_own_drafts(
 
 def test_anonymous_and_scorer_are_kept_out(client_for, tournament, team):
     row = event(tournament, teams=[team])
-    assert client_for("anon").get(url("team_event_list", tournament)).status_code == 404  # private
+    response = client_for("anon").get(url("team_event_list", tournament))  # private
+    assert response.status_code == 302
+    assert response["Location"].startswith("/accounts/login/?next=")
     scorer = client_for("referee")
     assert (
         scorer.post(

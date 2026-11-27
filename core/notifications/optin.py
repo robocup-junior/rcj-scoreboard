@@ -145,7 +145,7 @@ def unactivated_referee_emails(tournament) -> list[str]:
     Never a disabled referee, nor one whose person was declined (or whose address is the
     account of a declined person here).
     """
-    from core.models_people import Person
+    from core.people.models import Person
     from soccer.models import Referee
 
     emails = (

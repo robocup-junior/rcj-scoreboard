@@ -11,14 +11,14 @@ from django.shortcuts import redirect, render
 from django.views import View
 from django.views.generic import FormView
 
-from core.audit import import_context
-from core.crud import FailedSaveStatusMixin
+from core.activity.audit import import_context
 from core.forms.catigoal import CatigoalImportForm
 from core.mixins import CapabilityRequiredMixin, RegionAdminDenied, RegionAdminRequiredMixin
 from core.models import League
 from core.regions import REGIONS
 from core.roles import Cap
 from core.scopes import can_create_tournament_in_region
+from core.web.crud import FailedSaveStatusMixin
 from soccer.catigoal.client import CatigoalError, fetch_feed
 from soccer.catigoal.committer import ImportConflict, commit_plan
 from soccer.catigoal.dto import parse_feed

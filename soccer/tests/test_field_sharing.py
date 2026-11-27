@@ -9,9 +9,9 @@ from django.urls import reverse
 from core.forms.field import FieldForm
 from core.models import Field, Tournament
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory
-from soccer import scheduling
 from soccer.models import Match
-from soccer.schedule_forms import MatchScheduleForm
+from soccer.schedule import autoplace as scheduling
+from soccer.schedule.forms import MatchScheduleForm
 from soccer.tests.factories import FieldAvailabilityFactory
 from soccer.tests.scheduling_helpers import at, eligible_referee, pending_match, scheduled_match
 from tests.audit_guard import unlogged_writes
@@ -226,7 +226,7 @@ def test_only_field_managers_may_share_a_field(client_for, tournament, league, v
         url,
         method="post",
         data=_data(table, league, vis),
-        anon=404,
+        anon="login",
         viewer=404,
         scorer=302,
     )
@@ -268,7 +268,7 @@ def test_removing_a_league_with_unplayed_runs_is_refused(host_client, tournament
     of its unplayed matches: the run mover would refuse those runs on it afterwards."""
     from rescue.models import RescueRun
     from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
-    from rescue.tests.test_views import _rescue_league, _run_stage
+    from rescue.tests.views_helpers import _rescue_league, _run_stage
 
     stage = _run_stage(tournament)
     maze = _rescue_league(tournament, abbrev="RM", name="Rescue Maze")

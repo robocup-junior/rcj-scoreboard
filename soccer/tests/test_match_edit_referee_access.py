@@ -137,8 +137,11 @@ def test_assigned_referee_reaches_private_match(client, private_match):
     assert MatchCapabilityToken.objects.filter(match=private_match).exists()
 
 
-def test_private_match_is_404_for_anonymous(client, private_match):
-    assert client.get(_edit_url(private_match)).status_code == 404
+def test_private_match_signs_in_anonymous(client, private_match):
+    url = _edit_url(private_match)
+    response = client.get(url)
+    assert response.status_code == 302
+    assert response["Location"] == f"/accounts/login/?next={url}"
 
 
 def test_signed_in_plain_user_gets_404_on_a_private_match(client, private_match):

@@ -22,14 +22,14 @@ from django.urls import reverse
 from django.utils.http import urlencode
 from django.views.generic import View
 
-from core import people
 from core.archive import TournamentArchived
 from core.concurrency import Stale
 from core.forms.datetime import localize_datetime_fields
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin, archived_response
 from core.models import Field, User
-from core.nav import safe_next_url
+from core.people import service as people
 from core.roles import Cap
+from core.web.nav import safe_next_url
 from rescue.calendar_moves import (
     PLAYED,
     PLAYED_STATUSES,
@@ -37,7 +37,7 @@ from rescue.calendar_moves import (
     commit_run_move,
 )
 from rescue.models import MAP_STAGE_TYPES, RescueRun, RunPerson
-from rescue.views import _require_rescue_stage, _require_run_stage
+from rescue.views.guards import _require_rescue_stage, _require_run_stage
 
 #: The status badge's colour (``.pill`` variants).
 STATUS_PILL = {
@@ -137,15 +137,9 @@ def team_day(run, staff) -> list[dict]:
     for it (those the team does not see marked staff only), the run itself marked current. A
     rescue team plays no matches (a match's teams are of its soccer league). Calendar items
     follow the calendar's draft rule: a viewer who may not see drafts gets the published items
-    as published (``core.team_events_feed``)."""
-    from core.team_events import (
-        calendar_events,
-        can_edit_event,
-        can_see_drafts,
-        editable_leagues,
-        events_for_team,
-        published_view,
-    )
+    as published (``core.team_events.feed``)."""
+    from core.team_events.display import calendar_events, events_for_team, published_view
+    from core.team_events.service import can_edit_event, can_see_drafts, editable_leagues
 
     if not run.team_id or run.start_time is None:
         return []
@@ -204,7 +198,7 @@ def team_day(run, staff) -> list[dict]:
 def mini_for(run, staff) -> dict:
     """The small calendar beside the run page, around the run's saved time and field (it then
     follows the form); the run's own card hidden (the page draws it as the one to move)."""
-    from core.calendar_component import mini_context
+    from core.calendar.component import mini_context
 
     tournament = run.stage.league.tournament
     where = {"held": [run.field_id]}

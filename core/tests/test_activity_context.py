@@ -10,8 +10,8 @@ from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 from django.utils import timezone
 
-from core.activity_tags import matches_involvement
-from core.audit import audit_context
+from core.activity.audit import audit_context
+from core.activity.tags import matches_involvement
 from inspection.tests import factories as isf
 from soccer.tests import factories as sf
 from soccer.tests.referee_api_helpers import mint_scorer_token
@@ -227,7 +227,7 @@ def test_filtering_for_the_match_shows_robot_module_and_inspection_lines(playing
 
 
 def test_context_only_changes_the_category_of_contextual_models():
-    from core.activity_tags import classify
+    from core.activity.tags import classify
 
     assert classify("inspection.Robot", CREATE, {}, context="gameplay")[0] == "gameplay"
     assert classify("inspection.Robot", CREATE, {})[0] == "setup"

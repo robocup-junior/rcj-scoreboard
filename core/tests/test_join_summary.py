@@ -3,8 +3,8 @@
 import pytest
 from django.urls import reverse
 
-from core.applications import SENTENCES, join_summary
 from core.models import JoinLink, TodoDismissal
+from core.people.applications import SENTENCES, join_summary
 from core.tests.factories import TournamentFactory, TournamentMembershipFactory, UserFactory
 from tests.helpers import roles
 

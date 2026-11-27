@@ -9,8 +9,8 @@ from django.shortcuts import redirect
 from django.urls import reverse
 from django.views.generic import TemplateView
 
-from core.saved_filters import FilterSpec, clean_text, filter_bar_context, resolve_filters
 from core.shorturl import SiteAdminRequiredMixin
+from core.web.saved_filters import FilterSpec, clean_text, filter_bar_context, resolve_filters
 from inspection import checklists as lists
 from inspection.editor import ChecklistEditor
 from inspection.library import import_bundled

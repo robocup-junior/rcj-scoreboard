@@ -12,19 +12,19 @@ from django.urls import reverse
 from django.utils.functional import cached_property
 from django.views.generic import TemplateView
 
+from core.activity.audit import audit_context
 from core.archive import locks_tournament
-from core.audit import audit_context
 from core.ids import parse_pk
-from core.picklists import league_filter_groups
 from core.roles import Cap
-from core.saved_filters import (
+from core.scopes import can
+from core.web.picklists import league_filter_groups
+from core.web.saved_filters import (
     FilterSpec,
     filter_bar_context,
     leagues_cleaner,
     resolve_filters,
     sport_key,
 )
-from core.scopes import can
 from documents.auto_assign import TARGET, apply_proposal, build_proposal
 from documents.conflicts import RULES, conflict_reasons, save_rules, switched_off
 from documents.coverage import (

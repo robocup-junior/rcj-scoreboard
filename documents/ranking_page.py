@@ -1,7 +1,7 @@
 """What the Ranking pages of the sports share: committee and host only, one league filter saved
 per sport, the tab bar, and settings that save as you change them.
 
-A sport's page (``rescue.ranking_page``, ``soccer.ranking_page``) sets ``sport``, ``tabs`` and
+A sport's page (``rescue.ranking_page``, ``soccer.results.ranking_page``) sets ``sport``, ``tabs`` and
 ``active_tab`` and handles its own POST actions through ``act``. Nothing here is public, and an
 archived tournament is read-only (``core.archive.locks_tournament``).
 """
@@ -15,18 +15,18 @@ from django.utils.functional import cached_property
 
 from core.archive import locks_tournament
 from core.mixins import CapabilityRequiredMixin
-from core.picklists import league_filter_groups
 from core.roles import Cap
-from core.saved_filters import (
+from core.scopes import leagues_for
+from core.sports import RANKING_LIST
+from core.web.picklists import league_filter_groups
+from core.web.saved_filters import (
     FilterSpec,
     filter_bar_context,
     leagues_cleaner,
     resolve_filters,
     sport_key,
 )
-from core.scopes import leagues_for
-from core.sports import RANKING_LIST
-from core.ui import tab_items
+from core.web.ui import tab_items
 from documents.ranking import documents_part, save_documents_settings, settings_of
 from documents.scoring import effective_weights, weights_text
 

@@ -3,8 +3,8 @@
 import pytest
 from django.utils import timezone
 
-from core import reminders
 from core.models import ReminderRule
+from core.notifications import reminders
 from core.notifications.planner import plan_tournament
 from core.tests.factories import TournamentFactory
 from core.tests.test_notifications_planner import (  # noqa: F401

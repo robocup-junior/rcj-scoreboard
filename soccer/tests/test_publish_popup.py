@@ -7,11 +7,11 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core import publish_notice
 from core.models import NotificationSettings, OutboundEmail
 from core.notifications.planner import plan_tournament
-from soccer import publishing
-from soccer.published import CHANGED
+from core.publish import notice as publish_notice
+from soccer.publish import matches as publishing
+from soccer.publish.snapshot import CHANGED
 from soccer.tests import test_publish_changes as _base
 from tests.calendar_tokens import with_tokens
 

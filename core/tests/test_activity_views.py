@@ -10,8 +10,8 @@ from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 
-from core.activity import change_rows, snapshot_rows
-from core.audit import created_changes, log_change
+from core.activity.audit import created_changes, log_change
+from core.activity.page import change_rows, snapshot_rows
 from core.models import Team
 from core.tests.factories import (
     LeagueFactory,
@@ -80,7 +80,7 @@ def test_access_matrix(client_for, public_tournament):
 
 
 def test_private_tournament_hides_the_page_from_anonymous_and_strangers(client_for, tournament):
-    assert_access(client_for, activity_url(tournament), host=200, viewer=404, anon=404)
+    assert_access(client_for, activity_url(tournament), host=200, viewer=404, anon="login")
 
 
 def test_filters_by_actor_kind_and_dates(host_client, tournament, team, host):

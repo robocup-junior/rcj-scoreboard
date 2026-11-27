@@ -7,11 +7,11 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from soccer import warnings as registry
 from soccer.models import ScheduleTemplate
-from soccer.schedule_changes import ScheduleChangeError, change_schedule
+from soccer.schedule import warnings as registry
+from soccer.schedule.changes import ScheduleChangeError, change_schedule
+from soccer.tests.schedule_changes_helpers import change
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, scheduled_match, slot_25
-from soccer.tests.test_schedule_changes import change
 
 pytestmark = pytest.mark.django_db
 MIN = datetime.timedelta(minutes=1)

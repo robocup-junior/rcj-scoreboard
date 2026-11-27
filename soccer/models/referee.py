@@ -12,11 +12,11 @@ from django.db.models.signals import m2m_changed
 from django.dispatch import receiver
 from django.utils import timezone as dj_timezone
 
+from core.activity.audit import created_changes, log_bulk, not_yet_logged
 from core.affiliation import home_region, validate_organizations, validate_regions
-from core.audit import created_changes, log_bulk, not_yet_logged
 from soccer.models.match import Match
 
-#: The default "experienced" level. The live value is per tournament: ``soccer.experience``.
+#: The default "experienced" level. The live value is per tournament: ``soccer.referees.experience``.
 EXPERIENCED_LEVEL = Decimal("3.0")
 #: 4.0 and up counts as very experienced (#382). A constant for now, to be tuned on real events.
 VERY_EXPERIENCED_LEVEL = Decimal("4.0")
@@ -113,7 +113,7 @@ class Referee(models.Model):
 
     @property
     def is_experienced(self) -> bool:
-        from soccer.experience import is_experienced
+        from soccer.referees.experience import is_experienced
 
         return is_experienced(self.experience_level, self.tournament)
 
@@ -261,7 +261,7 @@ class RefereeTeamConflict(models.Model):
 class MatchReferee(models.Model):
     """``clean()`` also runs from ``save()`` and the M2M ``pre_add`` signal.
 
-    ``soccer.scheduling._ref_eligible_for_slot`` mirrors its rules.
+    ``soccer.schedule.occupancy._ref_eligible_for_slot`` mirrors its rules.
     """
 
     class Role(models.TextChoices):
@@ -335,7 +335,7 @@ class MatchReferee(models.Model):
                 f"match tournament={match_tournament_id})."
             )
         if not has_covering_availability(referee, match):
-            from soccer.scheduling import effective_match_duration
+            from soccer.schedule.timing import effective_match_duration
 
             end = match.scheduled_start + effective_match_duration(match)
             return "referee", (
@@ -352,7 +352,7 @@ class MatchReferee(models.Model):
 
 def has_covering_availability(referee, match) -> bool:
     """True if one availability window spans the whole (scheduled) match."""
-    from soccer.scheduling import effective_match_duration
+    from soccer.schedule.timing import effective_match_duration
 
     end = match.scheduled_start + effective_match_duration(match)
     return referee.availability.filter(
@@ -361,8 +361,8 @@ def has_covering_availability(referee, match) -> bool:
 
 
 def conflict_of_interest_label(match, conflicted) -> str | None:
-    """The one wording of the conflict rule; see :func:`soccer.conflicts.label`."""
-    from soccer.conflicts import label
+    """The one wording of the conflict rule; see :func:`soccer.referees.conflicts.label`."""
+    from soccer.referees.conflicts import label
 
     return label(match, conflicted)
 
@@ -409,7 +409,7 @@ def fill_availability_from_time_window(
 
 def team_conflict_message(referee, match) -> str | None:
     """Why ``referee`` may not take ``match`` (recorded, same organization or same region)."""
-    from soccer.conflicts import conflict_map
+    from soccer.referees.conflicts import conflict_map
 
     team_ids = [tid for tid in (match.home_team_id, match.away_team_id) if tid is not None]
     found = conflict_map(

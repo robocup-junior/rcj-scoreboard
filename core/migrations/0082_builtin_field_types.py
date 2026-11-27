@@ -1,11 +1,11 @@
 """The built-in field types (#553 round 3): Soccer 1v1, Soccer 2v2, Line and Maze are built in by
-their codes (``core.field_types.BUILT_IN``): never renamed or deleted. Each tournament gets any
+their codes (``core.fields.types.BUILT_IN``): never renamed or deleted. Each tournament gets any
 missing one, and each carries its built-in name and group again. A row of the tournament's own
 that already uses a built-in code with the other group (a soccer ``line``) gets a new code first,
 and its fields and leagues follow; a type of its own that already uses a built-in name gets
 " (own)" added. "Other" is built in too but has no row (the soccer catch-all code), so there is
 nothing to write for it. One audit summary entry per tournament that changed
-(``core.migration_audit``).
+(``core.activity.migration_audit``).
 
 Reverse does nothing: the names and rows written here are valid before this migration as well
 (they were the seeded ones), and the earlier state (a renamed or deleted built-in) cannot be told
@@ -23,7 +23,7 @@ BUILT_IN = (
 
 
 def forward(apps, schema_editor):
-    from core import migration_audit
+    from core.activity import migration_audit
 
     Tournament = apps.get_model("core", "Tournament")
     FieldType = apps.get_model("core", "FieldType")

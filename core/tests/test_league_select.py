@@ -19,7 +19,7 @@ from core.tests.factories import (
 )
 from core.views import league as league_views
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
-from soccer.stage_plan import StageSpec, create_stage_plan, knockout_spec
+from soccer.stages.plan import StageSpec, create_stage_plan, knockout_spec
 from soccer.tests.factories import MatchFactory, RefereeFactory, RefereeLeagueEligibilityFactory
 from tests.helpers import assert_access
 
@@ -80,8 +80,8 @@ def test_catalog_lists_every_league_and_only_onstage_is_not_selectable():
 
 def test_access(client_for, tournament):
     url = _url(tournament)
-    assert_access(client_for, url, anon=404, viewer=404, scorer=403, host=200, region_admin=200)
-    assert_access(client_for, url, method="post", anon=404, viewer=404, scorer=403, host=302)
+    assert_access(client_for, url, anon="login", viewer=404, scorer=403, host=200, region_admin=200)
+    assert_access(client_for, url, method="post", anon="login", viewer=404, scorer=403, host=302)
 
 
 def test_get_shows_soccer_and_rescue_enabled_and_onstage_coming_soon(host_client, tournament):
@@ -286,7 +286,7 @@ def test_unticking_a_catalog_made_rescue_league_removes_it_with_its_stages(host_
 
     _save(host_client, tournament, ["RL", "SIR"])
     rescue = tournament.leagues.get(abbrev="RL")
-    assert rescue.stages.count() == 2  # provisioned, still empty
+    assert rescue.stages.count() == 1  # provisioned, still empty
     row = _rows(host_client.get(_url(tournament)))["RL"]
     assert row.checked and not row.disabled
     response = _save(host_client, tournament, ["SIR"])
@@ -449,10 +449,7 @@ def test_ticking_a_rescue_variant_creates_a_working_rescue_league(
     assert (league.abbrev, league.league_type) == (abbrev, "rescue")
     assert league.catalog_key.startswith("rescue_")
     assert league.rescue_config.subleague == subleague
-    assert sorted(league.stages.values_list("name", flat=True)) == [
-        "Main competition",
-        "Technical Challenge",
-    ]
+    assert sorted(league.stages.values_list("name", flat=True)) == ["Main competition"]
     page = host_client.get(
         reverse("tournament:league_detail", kwargs={"slug": tournament.slug, "abbrev": abbrev})
     )

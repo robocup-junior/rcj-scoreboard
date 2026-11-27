@@ -8,9 +8,9 @@ from auditlog.models import LogEntry
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 
-from soccer import scheduling
 from soccer.models import MatchReferee, Referee
 from soccer.models.referee import EXPERIENCED_LEVEL
+from soccer.schedule import autoplace as scheduling
 from soccer.tests.factories import RefereeFactory
 from soccer.tests.scheduling_helpers import eligible_referee, open_field, pending_match
 from tests.helpers import give_permission
@@ -120,8 +120,8 @@ def test_priority_is_gone_from_the_model():
 
 
 def test_the_tournament_threshold_drives_the_label_everywhere():
-    from soccer.experience import experienced_threshold
     from soccer.models.refplan import RefereePlanSettings
+    from soccer.referees.experience import experienced_threshold
 
     referee = RefereeFactory(experience_level=Decimal("3.5"))
     assert experienced_threshold(referee.tournament) == Decimal("3.0")  # no settings row yet

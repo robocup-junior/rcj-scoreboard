@@ -16,8 +16,8 @@ Every change is an audited save.
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
+from core.activity.audit import audit_context
 from core.archive import TournamentArchived, lock_tournament
-from core.audit import audit_context
 from core.league_catalog import catalog_entry_for, is_retired_name
 from core.models import League
 from inspection.checklists import seed_checklist

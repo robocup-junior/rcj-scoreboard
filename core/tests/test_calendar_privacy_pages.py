@@ -11,7 +11,7 @@ from django.urls import reverse
 
 from core.ical import links
 from core.models import Stage, TeamEvent
-from core.publish_state import set_published
+from core.publish.state import set_published
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, UserFactory
 from core.tests.test_ical_team_referee import contact_client, feed
 from core.tests.test_item_people import _add, _volunteer

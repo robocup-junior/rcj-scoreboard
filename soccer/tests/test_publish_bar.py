@@ -8,8 +8,9 @@ import pytest
 from django.test import Client
 from django.urls import reverse
 
-from core import publish_bar, publish_items
-from core.todo import tournament_todo
+from core.publish import bar as publish_bar
+from core.publish import items as publish_items
+from core.setup.todo import tournament_todo
 from soccer.tests import test_publish_changes as _base
 
 world = _base.world  # the fixture of the publish tests
@@ -84,12 +85,12 @@ def test_the_stage_to_do_says_how_many_and_clears_after_publishing(world, host):
 
 def test_events_come_through_the_publish_state_seam(world, monkeypatch):
     # Before P-C19 the module is absent: nothing is counted, nothing breaks.
-    monkeypatch.delitem(sys.modules, "core.publish_state", raising=False)
+    monkeypatch.delitem(sys.modules, "core.publish.state", raising=False)
     assert publish_items.event_counts(world.t) == (0, 0)
     # The shape PLAN-WAVE2 / E-page13 define: state(item) -> "draft" | "published" | "changed".
-    fake = types.ModuleType("core.publish_state")
+    fake = types.ModuleType("core.publish.state")
     fake.state = lambda item: {"a": "draft", "b": "draft", "c": "changed"}[item.name]
-    monkeypatch.setitem(sys.modules, "core.publish_state", fake)
+    monkeypatch.setitem(sys.modules, "core.publish.state", fake)
     from core.models import TeamEvent
 
     for name in "abc":
@@ -107,9 +108,9 @@ def test_events_come_through_the_publish_state_seam(world, monkeypatch):
 def test_events_count_with_the_real_publish_state(world):
     """P-C19 is forward at step 8: drafts and published events changed since are counted; a
     draft that was called off is not."""
-    from core.locations import room
+    from core.fields.locations import room
     from core.models import TeamEvent
-    from core.team_events import publish_events
+    from core.team_events.writes import publish_events
 
     def event(name, **extra):
         row = TeamEvent.objects.create(

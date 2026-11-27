@@ -19,18 +19,8 @@ from django.views.generic import TemplateView, View
 from django.views.generic.edit import FormView
 from django_ratelimit.core import is_ratelimited
 
-from core.applications import record_application
 from core.archive import TournamentArchived, lock_tournament
-from core.default_roles import (
-    HOST_ADDED,
-    RoleTick,
-    chosen_roles,
-    in_role_order,
-    is_committee,
-    role_ticks,
-)
 from core.forms.join import VolunteerForm
-from core.join_links import forget_default
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import (
     JoinLink,
@@ -39,12 +29,22 @@ from core.models import (
     TournamentMembership,
     normalize_join_code,
 )
-from core.models_people import Person
-from core.nav import safe_next_url
-from core.people import REFEREE_SUMMARY, assignable_roles, referee_role
+from core.people.applications import record_application
+from core.people.default_roles import (
+    HOST_ADDED,
+    RoleTick,
+    chosen_roles,
+    in_role_order,
+    is_committee,
+    role_ticks,
+)
+from core.people.join_links import forget_default
+from core.people.models import Person
+from core.people.service import REFEREE_SUMMARY, assignable_roles, referee_role
+from core.people.slot_manager import NoJoinLinksMixin, slot_manager_url
 from core.ratelimit import client_ip
 from core.roles import ROLES, Cap, Sport
-from core.slot_manager import NoJoinLinksMixin, slot_manager_url
+from core.web.nav import safe_next_url
 from soccer.models import Referee
 
 MISS_RATE = "20/h"
@@ -370,7 +370,7 @@ class JoinLinkActionView(CapabilityRequiredMixin, NoJoinLinksMixin, View):
     link a new code (the old link and QR code stop working) and turns it on; ``deactivate`` ends
     a link for good (the code is kept) until ``recreate``. ``delete`` removes it (people who
     joined through it keep their roles; a default link is not made again,
-    :func:`core.join_links.forget_default`) and goes back to the Join links page.
+    :func:`core.people.join_links.forget_default`) and goes back to the Join links page.
     """
 
     required_caps = Cap.TOURNAMENT_SETTINGS

@@ -9,8 +9,8 @@ from django.urls import reverse
 from django.utils.timezone import now
 
 from core import audience as aud
-from core import contact_kinds
 from core.models import ContactKind
+from core.teams import contact_kinds
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from core.tests.test_team_contact_messaging import _contact, _edit_url, _post
 
@@ -205,7 +205,7 @@ def test_member_and_mentor_cannot_be_deleted(host_client, tournament):
 def test_csv_contact_kind_accepts_the_added_kind(tournament, league):
     import io
 
-    from core.csv_import import parse_teams_csv
+    from core.teams.csv_import import parse_teams_csv
 
     contact_kinds.add_kind(tournament, "Coach")
     text = "name,contact_kind,contact_name,contact_email\nWolves,coach,Pat,pat@example.test\n"

@@ -17,9 +17,9 @@ from core.tests.factories import (
     TournamentFactory,
     UserFactory,
 )
-from soccer import publishing
 from soccer.fixtures import FixtureGenerationError, generate_single_elim
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
+from soccer.publish import matches as publishing
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
@@ -144,9 +144,8 @@ def test_get_scheduled_match_hides_confirmation(scorer_client, match):
 
 
 def test_private_tournament_access_matrix(client_for, match):
-    # Private slugs 404 (never a login redirect) to anyone unlinked, so their existence does
-    # not leak.
-    assert_access(client_for, _url(match), anon=404, viewer=404, scorer=200, host=200)
+    # Signed-out callers are sent to sign in; signed-in unlinked callers get a 404.
+    assert_access(client_for, _url(match), anon="login", viewer=404, scorer=200, host=200)
 
 
 def test_match_is_scoped_to_url_tournament(client, match):

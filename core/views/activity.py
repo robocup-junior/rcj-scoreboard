@@ -12,7 +12,7 @@ from django.utils import timezone
 from django.utils.http import content_disposition_header
 from django.views.generic import ListView, View
 
-from core.activity import (
+from core.activity.page import (
     ACTIONS,
     CATEGORY_LABELS,
     MULTI_FIELDS,
@@ -22,17 +22,17 @@ from core.activity import (
     activity_queryset,
     change_rows,
     filter_choices,
-    record_states,
     snapshot_rows,
     unindexed_entries_exist,
     who_label,
 )
+from core.activity.record_states import record_states
 from core.csv_safe import csv_safe
 from core.mixins import CapabilityRequiredMixin
 from core.models import League, Team
-from core.picklists import league_options, team_groups
 from core.roles import Cap
-from core.saved_filters import FilterSpec, filter_chips, resolve_filters
+from core.web.picklists import league_options, team_groups
+from core.web.saved_filters import FilterSpec, filter_chips, resolve_filters
 
 UPDATE = LogEntry.Action.UPDATE
 CREATE = LogEntry.Action.CREATE
@@ -91,7 +91,7 @@ class ActivityListView(_ActivityMixin, ListView):
     @cached_property
     def filter_state(self):
         """The filters of this request, or the user's remembered ones for a bare request
-        (``core.saved_filters``, like the other lists, #263)."""
+        (``core.web.saved_filters``, like the other lists, #263)."""
         return resolve_filters(self.request, self.tournament, self.filter_spec)
 
     @cached_property

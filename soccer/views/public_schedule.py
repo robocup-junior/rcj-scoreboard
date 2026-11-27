@@ -12,10 +12,10 @@ from core.mixins import PublicOrMemberMixin
 from core.models import League, tournament_tz
 from core.numbering import natural_name_key
 from core.roles import Cap, Sport
-from core.saved_filters import FilterSpec, count_label, filter_chips, resolve_filters, sport_key
-from core.widgets import league_label
+from core.web.saved_filters import FilterSpec, count_label, filter_chips, resolve_filters, sport_key
+from core.web.widgets import league_label
 from soccer.models import Match, MatchReferee, Referee
-from soccer.published import only_what_the_caller_may_see, published_view
+from soccer.publish.snapshot import only_what_the_caller_may_see, published_view
 
 # Who officiates first, then who is on standby: the choices' declaration order.
 ROLE_RANK = Case(
@@ -26,7 +26,7 @@ ROLE_RANK = Case(
 def shown_referees(rows):
     """Set each row's ``shown_referees``: ``(referee, role label)`` pairs, main first.
 
-    A row in its published view (``soccer.published``) shows the published assignments from its
+    A row in its published view (``soccer.publish.snapshot``) shows the published assignments from its
     snapshot, so an unpublished referee swap does not leak; other rows (schedule editors, and
     snapshots written before they held the referees) show the working ``match_referees``.
     """
@@ -126,7 +126,7 @@ class ScheduleView(PublicOrMemberMixin, TemplateView):
         state = resolve_filters(self.request, tournament, spec)
         filters = state.values
         # Schedule editors see their leagues' working values, internal matches included (Q6);
-        # everyone else sees published matches only, as published (soccer.published).
+        # everyone else sees published matches only, as published (soccer.publish.snapshot).
         editable = {lg.pk for lg in leagues if Cap.SCHEDULE_EDIT in self.staff.caps(lg)}
         matches = only_what_the_caller_may_see(
             Match.objects.filter(stage__league__tournament=tournament, is_bye=False),

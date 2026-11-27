@@ -4,8 +4,8 @@ import zoneinfo
 import pytest
 from django.urls import reverse
 
-from core.nav import append_next
 from core.tests.factories import LeagueFactory, StageFactory, TournamentFactory
+from core.web.nav import append_next
 from soccer.models import Referee, RefereeAvailability, RefereeLeagueEligibility
 from soccer.tests.factories import (
     MatchFactory,

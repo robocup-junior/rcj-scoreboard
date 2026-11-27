@@ -7,7 +7,7 @@ from django.urls import reverse
 
 from core.models import StageRound
 from core.scopes import StaffSnapshot
-from core.todo import TodoContext, league_todo
+from core.setup.todo import TodoContext, league_todo
 from soccer.fixtures import generate_swiss_round
 from soccer.models import STAGE_TYPE_SWISS, Match
 from soccer.services.swiss_auto_pair import auto_pair_next_round
@@ -149,7 +149,7 @@ def test_the_todo_asks_the_host_to_place_and_publish_the_paired_round(host):
 
 def test_an_automatically_paired_round_stays_internal_even_when_round_one_is_published(host):
     from core.visibility import Visibility
-    from soccer.publishing import publish_quietly
+    from soccer.publish.matches import publish_quietly
 
     stage = _stage(auto=True)
     round_one = generate_swiss_round(stage)

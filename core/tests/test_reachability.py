@@ -6,9 +6,10 @@ the tournament dashboard (depth 3). A screen that is only reachable by typing it
 "DB-only" feature of the navigation (DBONLY.md section d) and fails here, naming the route and
 the caller.
 
-Inputs, all reused from ``test_access_matrix.py``: ``CALLERS``, ``build_world``, the route
-walk and ``expected_outcome``. Only tournament-mounted GET routes are compared; root-mounted
-routes (login, join, shortlinks, ...) are outside the dashboard crawl by definition.
+Inputs, all reused from the access matrix (``access_matrix_helpers.py``): ``CALLERS``,
+``build_world``, the route walk and ``expected_outcome``. Only tournament-mounted GET routes are
+compared; root-mounted routes (login, join, shortlinks, ...) are outside the dashboard crawl by
+definition.
 
 Three explicit lists, all keyed by route name, are the only ways a route escapes:
 
@@ -33,11 +34,10 @@ import pytest
 from django.urls import Resolver404, resolve
 
 from core.roles import Sport
-from core.tests.factories import StageEntryFactory, StageFactory
-from core.tests.test_access_matrix import (
+from core.tests.access_matrix_declarations import Outcome
+from core.tests.access_matrix_helpers import (
     CALLERS,
     TOURNAMENT_ROUTES,
-    Outcome,
     build_world,
     expected_outcome,
     new_client,
@@ -45,6 +45,7 @@ from core.tests.test_access_matrix import (
     send,
     url_for,
 )
+from core.tests.factories import StageEntryFactory, StageFactory
 from soccer.fixtures import generate_swiss_round
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS
 from soccer.tests.factories import (
@@ -83,6 +84,11 @@ UNLINKED: dict[str, str] = {
     "documents:files": (
         "data feed: the Cabinet picker behind the description editor's 'Attach file' "
         "(documents/items.py ItemFilesView), fetched by the editor script"
+    ),
+    "documents:add_files": (
+        "data feed: the Cabinet picker of the Add document editor's 'Attach file' "
+        "(documents/items.py DocumentAddFilesView), fetched by the editor script; "
+        "approved by @Zaupi"
     ),
     "documents:import_teams": (
         "data feed: the teams JSON behind a choice question's 'Import teams' dialog "
@@ -145,7 +151,7 @@ UNLINKED: dict[str, str] = {
     ),
     "tournament:stage_series": (
         "wizard step page: the Setup wizard's Continue/Back buttons post to setup_move, which "
-        "redirects here (core/wizard.py:118); later stages are added on the League page"
+        "redirects here (core/setup/wizard.py:118); later stages are added on the League page"
     ),
 }
 
@@ -288,6 +294,16 @@ UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
         ("onstage.committee-private", "onstage.committee-public"),
         "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
     ),
+    # The OnStage overview and its People tool: linked from the sidebar's OnStage group and the
+    # topbar trail of an OnStage league's pages; the world has no OnStage league.
+    **{
+        name: (
+            tuple(f"{kind}-{world}" for kind in CALLERS for world in ("public", "private")),
+            "the world has no OnStage league, and the OnStage group and trail (the only links) "
+            "exist only with one",
+        )
+        for name in ("onstage:landing", "onstage:people")
+    },
 }
 
 

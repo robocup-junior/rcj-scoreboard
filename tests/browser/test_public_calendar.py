@@ -6,9 +6,9 @@ import zoneinfo
 from django.urls import reverse
 from playwright.sync_api import expect
 
-from core.locations import room
+from core.fields.locations import room
 from core.models import TeamEvent
-from core.publish_state import set_published
+from core.publish.state import set_published
 
 
 def test_a_visitor_opens_an_item_s_pop_up_and_nothing_moves(page, smoke):

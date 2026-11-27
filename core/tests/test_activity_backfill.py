@@ -9,8 +9,8 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.urls import reverse
 
-from core.activity_tags import TAG_VERSION
-from core.audit import audit_context, log_change
+from core.activity.audit import audit_context, log_change
+from core.activity.tags import TAG_VERSION
 from core.models import Team
 from core.tests import factories
 from core.tests.test_activity_tags import CREATE, DELETE, UPDATE, _latest, _scheduled_match
@@ -195,7 +195,7 @@ def test_it_writes_even_for_an_archived_tournament(tournament, league):
 def test_an_entry_the_backfill_cannot_tag_stops_counting_as_pending(world):
     from django.contrib.contenttypes.models import ContentType
 
-    from core.activity_backfill import pending
+    from core.activity.backfill import pending
 
     tournament_id = world.stage.league.tournament_id
     team_ct = ContentType.objects.get_for_model(Team)

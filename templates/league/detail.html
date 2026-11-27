@@ -9,11 +9,7 @@
 
 {% block tournament_actions %}
   {% if "league.configure" in caps %}
-    <a class="btn" href="{% url 'tournament:league_edit' slug=tournament.slug abbrev=league.abbrev %}">Edit</a>
-    {% if "tournament.leagues.manage" in caps %}
-      <a class="btn btn-outline-danger"
-         href="{% url 'tournament:league_delete' slug=tournament.slug abbrev=league.abbrev %}">Delete</a>
-    {% endif %}
+    <a class="btn" href="{% url 'tournament:league_edit' slug=tournament.slug abbrev=league.abbrev %}?next={{ request.get_full_path|urlencode }}">Edit</a>
   {% endif %}
 {% endblock %}
 
@@ -25,37 +21,7 @@
 </div>
 {% include "league/_standings_panel.html" %}
 {% endif %}
-<div class="meta-row">
-  {% if not public_view %}
-    {% if league.league_type == "soccer" %}
-      <a class="btn"
-         href="{% url 'soccer:league_standings' slug=tournament.slug abbrev=league.abbrev %}">Standings</a>
-    {% endif %}
-    <a class="btn" href="{% url 'tournament:team_list' slug=tournament.slug abbrev=league.abbrev %}">Teams</a>
-    {% if "schedule.view" in caps %}{% if league.league_type == "soccer" or league.league_type == "rescue" %}<a class="btn" href="{% url 'tournament:locations' slug=tournament.slug %}?sport={{ league.league_type }}">Fields &amp; rooms</a>{% endif %}{% endif %}
-  {% endif %}
-  {% if can_cabinet %}
-    <a class="btn" href="{% url 'cabinet:league' slug=tournament.slug abbrev=league.abbrev %}">Cabinet</a>
-  {% endif %}
-  {# Robot inspection is soccer-only for now. #}
-  {% if league.league_type == "soccer" %}
-    {% if league.inspection_setup %}
-      {% if "inspection.record" in caps %}
-        <a class="btn"
-           href="{% url 'inspection:hub' slug=tournament.slug %}?sport=soccer">Inspection</a>
-      {% endif %}
-    {% elif "league.configure" in caps %}
-      <a class="btn"
-         href="{% url 'inspection:setup' slug=tournament.slug %}?sport={{ league.league_type }}#insp-{{ league.abbrev }}">Set up inspection</a>
-    {% endif %}
-  {% endif %}
-  {% if "league.configure" in caps %}
-    <a class="btn"
-       href="{% url 'tournament:team_import' slug=tournament.slug abbrev=league.abbrev %}">Import CSV</a>
-    <a class="btn btn-sm btn-primary"
-       href="{% url 'tournament:team_create' slug=tournament.slug abbrev=league.abbrev %}">+ New team</a>
-  {% endif %}
-</div>
+{% if tools %}{% include "sport/_tools.html" %}{% endif %}
 
 {% if todo_panel and not todo_panel.empty %}
 <div class="panel" id="todo-panel">
@@ -81,8 +47,21 @@
         <a class="btn btn-sm btn-primary"
            href="{% url 'tournament:stage_create' slug=tournament.slug abbrev=league.abbrev %}">+ New soccer stage</a>
       {% elif league.league_type == "rescue" %}
-        <a class="btn btn-sm btn-primary"
-           href="{% url 'rescue:stage_create' slug=tournament.slug abbrev=league.abbrev %}">+ New Rescue stage</a>
+        {# One click creates the picked stage (the stage form's POST) and opens it. #}
+        <details class="row-disclosure" id="rescue-stage-add">
+          <summary>+ New Rescue stage</summary>
+          <div class="row-disclosure-body">
+            {% for stage_type, name in rescue_stage_picks %}
+              <form method="post" action="{% url 'rescue:stage_create' slug=tournament.slug abbrev=league.abbrev %}">
+                {% csrf_token %}
+                <input type="hidden" name="stage_type" value="{{ stage_type }}">
+                <input type="hidden" name="name" value="{{ name }}">
+                <button type="submit" class="btn btn-sm">{{ name }}</button>
+              </form>
+            {% endfor %}
+            <a class="btn btn-sm" href="{% url 'rescue:stage_create' slug=tournament.slug abbrev=league.abbrev %}">Other stage…</a>
+          </div>
+        </details>
       {% endif %}
     {% endif %}
   </div>

@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 
 from auditlog.models import LogEntry
 
-from core.audit import audit_context, log_change
+from core.activity.audit import audit_context, log_change
 from core.models import StageEntry, Team
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.fixtures.fill_checks import FillNeedsConfirmation, fill_problems

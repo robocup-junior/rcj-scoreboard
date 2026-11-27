@@ -2,14 +2,14 @@ import django.db.models.deletion
 import django.db.models.functions.text
 from django.db import migrations, models
 
-#: key, name, order: a frozen copy of ``core.contact_kinds.SEED``.
+#: key, name, order: a frozen copy of ``core.teams.contact_kinds.SEED``.
 _SEED = (("member", "Member", 0), ("mentor", "Mentor", 10))
 
 
 def seed(apps, schema_editor):
     """Every tournament starts with Member and Mentor, the two kinds a contact had before. The
     rows are written outside the audit layer: one entry per tournament says so."""
-    from core import migration_audit
+    from core.activity import migration_audit
 
     Tournament = apps.get_model("core", "Tournament")
     ContactKind = apps.get_model("core", "ContactKind")

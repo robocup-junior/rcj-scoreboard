@@ -14,8 +14,8 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from core import audience as aud
-from core.locations import room
-from core.team_events import save_team_event
+from core.fields.locations import room
+from core.team_events.writes import save_team_event
 from soccer.tests.scheduling_helpers import open_field, scheduled_match
 
 pytestmark = pytest.mark.django_db

@@ -21,10 +21,10 @@ from core.tests.test_auto_seed_views import _ranked_source, _target
 from inspection.tests.factories import RobotFactory
 from rescue.models import RescueRun
 from rescue.tests.factories import RescueFieldFactory, RescueMapFactory, RescueRoundFactory
-from rescue.tests.test_views import _run_stage
-from soccer import scheduling
+from rescue.tests.views_helpers import _run_stage
 from soccer.fixtures import generate_round_robin
 from soccer.models import Match, MatchReferee
+from soccer.schedule import autoplace as scheduling
 from soccer.services.match_reopen import reopen_match
 from soccer.tests.catigoal_fixtures import feed
 from soccer.tests.factories import (
@@ -175,8 +175,8 @@ def test_autoplace_reset_logs_cleared_schedule(tournament, stage):
 
 
 def test_explicit_actor_email_outlives_the_account(tournament):
-    from core.activity import who_label
-    from core.audit import log_bulk, log_change
+    from core.activity.audit import log_bulk, log_change
+    from core.activity.page import who_label
 
     leagues = [LeagueFactory(tournament=tournament) for _ in range(2)]
     actor = UserFactory(email="gone@example.test")

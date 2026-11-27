@@ -5,9 +5,9 @@ range inputs, the dashboard banner and the sidebar badge."""
 import pytest
 from django.urls import reverse
 
-from core import setup_templates, wizard
 from core.models import League
-from core.setup_apply import apply_template
+from core.setup import setup_templates, wizard
+from core.setup.apply_template import apply_template
 from core.tests.factories import LeagueFactory
 from tests.helpers import assert_access
 
@@ -47,17 +47,19 @@ def _two_leagues(tournament):
 
 
 def test_access(client_for, tournament):
-    assert_access(client_for, _url("setup", tournament), anon=404, viewer=404, scorer=403, host=302)
+    assert_access(
+        client_for, _url("setup", tournament), anon="login", viewer=404, scorer=403, host=302
+    )
     for name in ("setup_leagues", "setup_days", "setup_venue", "setup_plans", "setup_people"):
         assert_access(
-            client_for, _url(name, tournament), anon=404, viewer=404, scorer=403, host=302
+            client_for, _url(name, tournament), anon="login", viewer=404, scorer=403, host=302
         )
     assert_access(
         client_for,
         _url("setup_move", tournament),
         method="post",
         data={"action": "open"},
-        anon=404,
+        anon="login",
         viewer=404,
         scorer=403,
     )

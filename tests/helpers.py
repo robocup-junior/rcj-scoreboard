@@ -42,7 +42,7 @@ def give_permission(user, tournament, key, *, by=None):
     """Give ``user`` the permission set ``key`` in ``tournament`` the way the app does: their
     approved Person there holds the tournament's role with that ``permission``. Returns the
     ``RoleAssignment``."""
-    from core.people import grant_permission
+    from core.people.service import grant_permission
 
     return grant_permission(user, tournament, key, by=by)[0]
 
@@ -50,7 +50,7 @@ def give_permission(user, tournament, key, *, by=None):
 def permission_assignments(tournament, user=None, key=None):
     """The role assignments carrying a permission in ``tournament`` (of ``user``, of ``key``),
     whatever the person's status: what was written, not what counts."""
-    from core.models_people import RoleAssignment
+    from core.people.models import RoleAssignment
 
     rows = RoleAssignment.objects.filter(person__tournament=tournament).exclude(role__permission="")
     if user is not None:
@@ -69,14 +69,14 @@ def held_keys(tournament, user) -> set[str]:
 
 def link_keys(link) -> list[str]:
     """The permission keys of a join link's roles, in role order."""
-    from core.default_roles import in_role_order
+    from core.people.default_roles import in_role_order
 
     return [role.permission for role in in_role_order(link.roles.all())]
 
 
 def roles(tournament, *keys) -> list:
     """The tournament's roles carrying the permission ``keys`` (created where missing)."""
-    from core.default_roles import roles_for_keys
+    from core.people.default_roles import roles_for_keys
 
     return roles_for_keys(tournament, keys)
 
@@ -184,7 +184,7 @@ CALLER_KINDS = (
 )
 
 
-#: What the audit layer derives for every tournament entry (``core.activity_tags``), on top
+#: What the audit layer derives for every tournament entry (``core.activity.tags``), on top
 #: of its markers. A named ``event`` is kept: a marker may set it, and it is rare.
 DERIVED_KEYS = frozenset({"unchanged", "involves", "category", "source", "tag_v"})
 

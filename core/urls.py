@@ -2,8 +2,9 @@
 
 from django.urls import path
 
-from core import mail_views, shorturl
+from core import shorturl
 from core.ical import views as ical_views
+from core.mail import views as mail_views
 from core.notifications import views as notification_views
 from core.views import catigoal_import, join, organizer_request, sport, tournament
 

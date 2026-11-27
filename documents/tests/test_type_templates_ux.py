@@ -8,8 +8,7 @@ from django.urls import reverse
 from core.models import UserPreference
 from core.tests.factories import LeagueFactory, UserFactory
 from documents.models import DocumentType
-from documents.tests.factories import tournament_type
-from documents.types import add_document
+from documents.tests.factories import add_document, tournament_type
 from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
@@ -109,7 +108,7 @@ def test_a_committee_cannot_delete_another_sports_or_everyones_template(client, 
 
 
 def test_an_archived_tournament_refuses_a_delete(client, tournament, host):
-    from core.tests.test_archive_lock import set_archived
+    from core.tests.archive_lock_helpers import set_archived
 
     spare = _make(tournament, "Spare form")
     set_archived(tournament, True)

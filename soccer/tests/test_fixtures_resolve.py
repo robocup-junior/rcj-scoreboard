@@ -10,7 +10,6 @@ from django.utils import timezone
 
 from core.models import Stage
 from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
-from soccer.assignments import CONFLICT_UNASSIGN_EVENT, assign_referee
 from soccer.fixtures import (
     FixtureGenerationError,
     generate_single_elim,
@@ -18,6 +17,7 @@ from soccer.fixtures import (
 )
 from soccer.fixtures.resolve import winner_loser
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match, MatchReferee
+from soccer.referees.assignments import CONFLICT_UNASSIGN_EVENT, assign_referee
 from soccer.services.match_writes import resolve_downstream_placeholders_best_effort
 from soccer.tests.factories import (
     MatchFactory,

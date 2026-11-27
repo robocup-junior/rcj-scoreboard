@@ -17,7 +17,7 @@ from core.models import NotificationSettings, OutboundEmail, ReminderRule, Stage
 from core.notifications import optin as optins
 from core.notifications.items import soccer_team_items
 from core.notifications.planner import plan_tournament
-from core.team_schedule import team_schedule
+from core.teams.schedule import team_schedule
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
@@ -25,10 +25,10 @@ from core.tests.factories import (
     TeamFactory,
     UserFactory,
 )
-from soccer import publishing
 from soccer.models import Match, ScheduleTemplate
-from soccer.published import CHANGED, INTERNAL, PUBLISHED, published_view, snapshot_of
-from soccer.schedule_changes import ScheduleChangeError, swap_match_slots
+from soccer.publish import matches as publishing
+from soccer.publish.snapshot import CHANGED, INTERNAL, PUBLISHED, published_view, snapshot_of
+from soccer.schedule.changes import ScheduleChangeError, swap_match_slots
 from soccer.tests.factories import MatchFactory, report_match
 from soccer.views.display import upcoming_matches
 
@@ -379,7 +379,7 @@ def test_hide_placeholders_is_a_change_to_publish(world, host_client):
 
 def test_the_todo_item_links_the_changes_to_the_publish_table(world):
     from core.scopes import StaffSnapshot
-    from core.todo import TodoContext, league_todo
+    from core.setup.todo import TodoContext, league_todo
 
     m = world.match(1, home_team=world.mine, away_team=world.rival)
     publish(world, m)

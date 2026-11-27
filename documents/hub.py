@@ -4,6 +4,8 @@ One hub for every sport: a card per league, a row per document, with the host's 
 document (requirement, hand-in mode, deadline, late rule, rubric). A league has the documents its host adds; nothing is added by itself.
 """
 
+from urllib.parse import urlencode
+
 from django.contrib import messages
 from django.db.models import Count
 from django.http import Http404
@@ -17,10 +19,19 @@ from core.archive import locks_tournament
 from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin
 from core.models import League, tournament_tz
-from core.nav import append_next
 from core.roles import Cap
 from core.scopes import leagues_for
-from core.ui import tab_items
+from core.sports import DOCUMENTS_LIST
+from core.web.picklists import league_filter_groups
+from core.web.saved_filters import (
+    ONCE_PARAM,
+    FilterSpec,
+    filter_bar_context,
+    leagues_cleaner,
+    resolve_filters,
+    sport_key,
+)
+from core.web.ui import tab_items
 from documents import todo
 from documents.deadlines import (
     AOE_CHOICE,
@@ -34,12 +45,10 @@ from documents.deadlines import (
     zone_regions,
     zone_tz,
 )
-from documents.forms import name_taken
 from documents.models import Document, Reviewer, Submission
 from documents.nav import DOCUMENTS_TABS
 from documents.scoring import document_max_points
-from documents.tabs import settings_path
-from documents.types import add_document, templates_for_league, type_differences
+from documents.types import templates_for_league, type_differences
 
 
 def hand_in_text(config) -> str:
@@ -104,7 +113,18 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        leagues = self.leagues()
+        every_league = self.leagues()
+        spec = FilterSpec(
+            key=sport_key(DOCUMENTS_LIST, self.sport),
+            fields={
+                "league": leagues_cleaner(self.tournament, within=[lg.pk for lg in every_league])
+            },
+            multi=frozenset({"league"}),
+            carry=("sport",),
+        )
+        state = resolve_filters(self.request, self.tournament, spec)
+        picked = {league.pk for league in state.values.get("league", [])}
+        leagues = [lg for lg in every_league if not picked or lg.pk in picked]
         configs_by_league = {}
         with_type = Document.objects.select_related("type").prefetch_related(
             "review_blocks__questions"
@@ -191,13 +211,23 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
                 "zone_default": AOE_VALUE,
                 "requirements": Document.Requirement.choices,
                 "has_leagues": bool(leagues),
+                "league_groups": league_filter_groups(every_league),
+                "selected_leagues": sorted(picked),
+                **filter_bar_context(
+                    spec, state, shown=len(leagues), total=len(every_league), noun="league"
+                ),
             }
         )
         return ctx
 
     def _hub_url(self):
+        """The hub as the posting page showed it: its sport and a one-off league filter."""
         url = reverse("documents:hub", kwargs={"slug": self.tournament.slug})
-        return f"{url}?sport={self.sport}" if self.sport else url
+        get = self.request.GET
+        query = urlencode(
+            [(key, value) for key in ("sport", "league", ONCE_PARAM) for value in get.getlist(key)]
+        )
+        return f"{url}?{query}" if query else url
 
     def _back(self):
         return redirect(self._hub_url())
@@ -205,8 +235,6 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
     @locks_tournament
     def post(self, request, *args, **kwargs):
         action = request.POST.get("action")
-        if action == "add_item":
-            return self._add_item(request)
         if action == "set_requirement":
             return self._set_requirement(request)
         if action == "set_deadline":
@@ -334,32 +362,3 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
             request, f"Set the deadline on {changed} document{'s' if changed != 1 else ''}."
         )
         return self._back()
-
-    def _add_item(self, request):
-        """ "Add document": from one of the tournament's templates (named after it, no name
-        needed), or an empty document with a name, to one league."""
-        target = request.POST.get("league")
-        league = next((lg for lg in self.leagues(all_sports=True) if str(lg.pk) == target), None)
-        if league is None:
-            raise Http404
-        offered = templates_for_league(league)
-        raw = request.POST.get("type") or ""
-        doc_type = offered.filter(pk=parse_pk(raw)).first() if parse_pk(raw) else None
-        if raw and doc_type is None:
-            raise Http404  # a type that is not on offer
-        name = (request.POST.get("name") or "").strip()
-        if doc_type is None and not name:
-            messages.error(request, "Give the new document a name.")
-            return self._back()
-        if name and name_taken(league, name):
-            messages.error(request, f"{league.abbrev} already has a document called {name}.")
-            return self._back()
-        config = add_document(league, doc_type, name or None)
-        messages.success(request, f"Added {config.name} to {league.abbrev}.")
-        hub = self._hub_url()
-        if doc_type is not None:
-            return redirect(f"{hub}#league-{league.pk}")
-        # An empty document opens its editor; Save returns to the hub.
-        return redirect(
-            append_next(settings_path(self.tournament, config), f"{hub}#league-{league.pk}")
-        )

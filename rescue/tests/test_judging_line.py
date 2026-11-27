@@ -17,7 +17,7 @@ from core.tests.factories import TournamentFactory
 from rescue.judging_line import build_line_path_tiles
 from rescue.models import RescueRun
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
-from rescue.tests.test_views import _cms_map_definition, _member, _run_stage, _staff
+from rescue.tests.views_helpers import _cms_map_definition, _member, _run_stage, _staff
 
 pytestmark = pytest.mark.django_db
 

@@ -1,11 +1,11 @@
 /* The tournament calendar: days by tables, an Events lane, league and team filters (pick lists),
  * drag and drop, group blocks, selection and a list view. Vanilla JS, no libraries.
  *
- * The page gives it one JSON dataset (#cal-data, see core/calendar_page.py) and the first state
- * (#cal-state). Every write is a POST to a server endpoint (core/views/calendar_api.py), which
+ * The page gives it one JSON dataset (#cal-data, see core/calendar/page.py) and the first state
+ * (#cal-state). Every write is a POST to a server endpoint (core/views/calendar_*_api.py), which
  * runs the schedule checks, the archive lock and the audit log; this file only asks, shows what
  * the server says (amber, red, swap) and sends the confirmation back. The filter rules mirror
- * core/calendar_filters.py: keep the two in step.
+ * core/calendar/filters.py: keep the two in step.
  *
  * Step 8 hook: publishing actions register with window.RCJCalendar.addBulkAction({id, label,
  * enabled(selection), run(selection)}); selection is a list of {key, kind, id, item}. They show
@@ -23,13 +23,13 @@
   // straight on the open column.
   const VENUE = !!root.dataset.venue;
   // A sport's sidebar entry (?sport=): its fields plus the shared rooms and other locations.
-  const SHOW_GROUPS = { soccer: ['soccer', 'room', 'other'], rescue: ['rescue', 'room', 'other'], rooms: ['room', 'other'] };
+  const SHOW_GROUPS = { soccer: ['soccer', 'room', 'other'], rescue: ['rescue', 'room', 'other'], onstage: ['room', 'other'], rooms: ['room', 'other'] };
   // The small calendar (calendar/_mini.html, mini_calendar.js): one day, a window of hours and a
   // few columns ({day, from, to, tables, lane}, set by setWindow), the same cards, nothing to
   // select or drag but the page's own item (the proposed layer). HIDE: that item's real card.
   const WINDOW = !!root.dataset.window;
   const HIDE = root.dataset.hideItem || '';
-  // The read-only calendar (calendar/_readonly.html, core.public_calendar): the public's and a
+  // The read-only calendar (calendar/_readonly.html, core.calendar.public): the public's and a
   // team's. Its items come from the data endpoint; nothing selects, drags or opens a page, a
   // click or Enter opens the item's pop-up (openInfo).
   const RO = !!root.dataset.readonly;
@@ -242,7 +242,7 @@
   let reloads = 0;
   async function reload(query = null, push = false) {
     const mine = ++reloads;
-    // The small calendar asks for its days' cut (core.calendar_page.window_only).
+    // The small calendar asks for its days' cut (core.calendar.page.window_only).
     const q = query || (WINDOW ? new URLSearchParams({ window: winDays().join(',') }) : new URLSearchParams(location.search));
     let ok = false, fresh = null;
     try {
@@ -250,7 +250,8 @@
       q.forEach((v, k) => url.searchParams.append(k, v));
       url.searchParams.set('next', location.pathname + '?' + q.toString());
       const r = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
-      // A sign-in redirect answers HTML: that is a failure too.
+      if (r.status === 401) { rcj.api.signIn(await r.json()); return null; }
+      // Any other HTML answer (a proxy's page) is a failure too.
       if (r.ok && (r.headers.get('Content-Type') || '').includes('json')) { fresh = await r.json(); ok = true; }
     } catch (e) { /* keep what we have */ }
     if (mine !== reloads) return null;
@@ -814,7 +815,7 @@
   function selection() {
     return [...S.sel].map((k) => { const [kind, id] = k.split(':'); return { key: k, kind, id: +id, item: kind === 'event' ? EVENT[id] : MATCH[k] }; }).filter((s) => s.item);
   }
-  /* ---- the Reminders panel (P-C13, REM-B b): one question first, which level; see core/reminders_describe.py ---- */
+  /* ---- the Reminders panel (P-C13, REM-B b): one question first, which level; see core/notifications/reminders_describe.py ---- */
   const REM = { open: false, level: 'items', data: null, timer: 0, seq: 0 };
   const remUnits = [['minutes', 1], ['hours', 60], ['days', 1440]];
   const remSplit = (m) => { for (const [u, n] of remUnits.slice().reverse()) if (m % n === 0) return [m / n, u]; return [m, 'minutes']; };
@@ -1264,7 +1265,7 @@
       return sendHours(fd);
     }
     if (!r.ok || !j.ok) {
-      toast((j.errors && j.errors.join(' ')) || 'That did not work. Nothing was changed.', 'bad');
+      toast((j.errors && j.errors.join(' ')) || j.error || 'That did not work. Nothing was changed.', 'bad');
       if (r.status === 409 || r.status === 423) await reload();
       return null;
     }

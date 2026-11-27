@@ -317,7 +317,7 @@ def test_a_committee_reads_other_locations_but_cannot_change_them(
 
 
 def test_page_access(client_for, tournament, league):
-    assert_access(client_for, _page(tournament), anon=404, viewer=404, scorer=200, host=200)
+    assert_access(client_for, _page(tournament), anon="login", viewer=404, scorer=200, host=200)
 
 
 @pytest.mark.parametrize(
@@ -519,7 +519,7 @@ def test_another_tournaments_field_and_league_are_refused(host_client, tournamen
 def test_a_room_a_published_item_still_shows_is_not_deleted(host_client, tournament):
     """Teams see a calendar item as it was published: its published room stays until the move
     to another room is published too."""
-    from core.publish_state import set_published
+    from core.publish.state import set_published
 
     old, new = (FieldFactory(tournament=tournament, name=n, group="room") for n in ("A", "B"))
     start = at(tournament, 12)

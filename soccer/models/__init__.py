@@ -1,6 +1,6 @@
 """Soccer models. Submodules group the tables by concern; import from here."""
 
-from core.audit import audit_register, audit_scope
+from core.activity.audit import audit_register, audit_scope
 from soccer.models.awards import AwardScore
 from soccer.models.config import (
     _SOCCER_TYPE_FIELD,
@@ -88,7 +88,7 @@ __all__ = [
 ]
 
 # Host-only free text (``HostOnlyFieldMixin`` in admin): an edit is logged, its text is not.
-_REDACT = "core.audit.redact_for_audit"
+_REDACT = "core.activity.audit.redact_for_audit"
 _AUDIT_OPTIONS = {
     # ``version`` is an optimistic-lock counter bumped on every save; logging it is noise.
     Match: {"exclude_fields": ["version"]},

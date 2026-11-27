@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 from django.db import migrations, models
 
-from core import migration_audit
+from core.activity import migration_audit
 
 MIGRATION = "soccer.0063_inspection_profile_from_points"
 

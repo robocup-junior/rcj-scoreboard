@@ -9,7 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.audience import to_values
-from core.mail_models import Mailing, MailTemplate, OutboundEmail
+from core.mail.models import Mailing, MailTemplate, OutboundEmail
 from core.models import TeamContact, TournamentMembership
 from core.notifications import outbox
 from core.tests.factories import (
@@ -260,7 +260,7 @@ def test_a_post_without_who_is_refused_and_the_older_team_list_still_works(world
 
 
 def test_a_committee_without_referee_rights_cannot_reach_referees_or_people(world):
-    from core.mail_recipients import evaluate
+    from core.mail.recipients import evaluate
 
     rule = {
         "audience": {
@@ -305,7 +305,7 @@ def test_compose_renders_the_same_tree_markup_as_the_event_form(world):
 
 
 def test_the_old_tree_helper_is_gone():
-    import core.mail_recipients as module
+    import core.mail.recipients as module
 
     assert not hasattr(module, "audience_tree")
 
@@ -346,7 +346,7 @@ def test_a_draft_saved_before_the_swap_opens_with_the_same_ticks(world):
     } <= ticked
     assert "c:soccer:mentor" not in ticked
     # Posting what the page shows keeps the rule's meaning.
-    from core.mail_recipients import evaluate, rule_from_post
+    from core.mail.recipients import evaluate, rule_from_post
 
     class Post(dict):
         def getlist(self, key):

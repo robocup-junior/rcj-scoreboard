@@ -6,7 +6,7 @@ import pytest
 
 from core.tests.factories import TeamFactory
 from soccer.models import FieldAvailability
-from soccer.scheduling import autoplace_stage, predict_autoplace
+from soccer.schedule.autoplace import autoplace_stage, predict_autoplace
 from soccer.tests.scheduling_helpers import at, pending_match
 from soccer.tests.test_team_event_scheduling import event, start_of
 from soccer.tests.test_team_event_scheduling import setup as setup

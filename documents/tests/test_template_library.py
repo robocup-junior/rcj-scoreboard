@@ -15,8 +15,8 @@ from documents.library import (
     import_library,
 )
 from documents.models import Document, DocumentType
-from documents.tests.factories import ensure_site_library, login_host, tournament_type
-from documents.types import add_document, copy_to_tournament
+from documents.tests.factories import add_document, ensure_site_library, login_host, tournament_type
+from documents.types import copy_to_tournament
 
 pytestmark = pytest.mark.django_db
 

@@ -13,7 +13,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.ical import links
-from core.ical_models import CalendarExportLink
+from core.ical.models import CalendarExportLink
 from core.models import Stage, StageRound, TeamContact
 from core.tests.factories import (
     LeagueFactory,
@@ -465,7 +465,7 @@ def test_team_feed_follows_the_scope_and_keeps_the_old_block_uid(world):
 
 
 def _team_event(world, name, published=True, *, teams=(), leagues=(), referees=(), **extra):
-    from core.locations import room
+    from core.fields.locations import room
     from core.models import TeamEvent
 
     start = dt.datetime.combine(world["t"].start_date, dt.time(15), tzinfo=LONDON)

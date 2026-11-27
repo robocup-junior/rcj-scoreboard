@@ -3,7 +3,7 @@
 Roles are fixed in code on purpose (2026-10-13 meeting, #280): views guard on a
 :class:`Cap`, never on a role name, and a host can only hand out roles from this
 list. Every staff role belongs to rescue, soccer or onstage and covers the whole sport
-(held through a :class:`core.models_people.Role` whose ``permission`` is its key).
+(held through a :class:`core.people.models.Role` whose ``permission`` is its key).
 
 Who holds what, outside this list: site admins, region admins of the tournament's
 region and tournament hosts hold every capability in every sport. The old

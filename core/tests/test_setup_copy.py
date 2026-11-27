@@ -16,7 +16,7 @@ from core.models import (
     TournamentMembership,
 )
 from core.roles import ROLES
-from core.setup_copy import copy_setup
+from core.setup.copy_tournament import copy_setup
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
@@ -277,10 +277,7 @@ def test_a_rescue_league_is_provisioned_and_keeps_its_ranking_settings():
     copy_setup(src, target)
     copy = target.leagues.get()
     assert RescueLeagueConfig.objects.get(league=copy).subleague == "line"
-    assert sorted(copy.stages.values_list("name", flat=True)) == [
-        "Main competition",
-        "Technical Challenge",
-    ]
+    assert sorted(copy.stages.values_list("name", flat=True)) == ["Main competition"]
     ranking = copy.stages.get(name="Main competition").rescue_ranking_config
     assert (ranking.best_n, ranking.count_mode) == (7, "mean")
     publishing = RescuePublishing.objects.get(league=copy)
@@ -295,7 +292,13 @@ def test_the_ranking_settings_of_every_league_are_copied_with_their_stage_weight
     rescue = LeagueFactory(tournament=src, league_type="rescue", abbrev="LINE", name="Rescue Line")
     provision_rescue_league(rescue, "line")
     main = rescue.stages.get(name="Main competition")
-    challenge = rescue.stages.get(name="Technical Challenge")
+    challenge = StageFactory(
+        league=rescue,
+        name="Technical Challenge",
+        league_app="rescue",
+        stage_type="technical_challenge",
+        order=2,
+    )
     RankingSettings.objects.create(
         league=rescue,
         documents_mode="sum",
@@ -329,7 +332,7 @@ def test_the_ranking_settings_of_every_league_are_copied_with_their_stage_weight
 
 
 def test_the_saved_mail_texts_are_copied_but_other_templates_are_not(source):
-    from core.mail_models import MailTemplate
+    from core.mail.models import MailTemplate
 
     MailTemplate.objects.create(
         tournament=source,
@@ -452,7 +455,7 @@ def test_the_create_form_copies_the_role_list_without_its_holders(client, source
 
 
 def test_a_renamed_builtin_role_is_not_copied_twice(client, source):
-    from core.people import permission_role, referee_role
+    from core.people.service import permission_role, referee_role
     from core.tests.factories import RegionAdminFactory
 
     for role, name in (
@@ -503,7 +506,7 @@ def test_an_archived_source_can_be_copied(client, source):
 def test_a_rescue_tournament_made_from_the_catalog_is_copied_whole():
     """Q3: leagues, stages, subleague, ranking, rounds and fields of a catalog Rescue league."""
     from core.league_catalog import BY_KEY
-    from core.league_setup import create_catalog_leagues
+    from core.setup.leagues import create_catalog_leagues
 
     src = TournamentFactory(start_date=D(2025, 7, 1), end_date=D(2025, 7, 2))
     maze, line = create_catalog_leagues(src, [BY_KEY["rescue_maze_entry"], BY_KEY["rescue_line"]])
@@ -521,10 +524,7 @@ def test_a_rescue_tournament_made_from_the_catalog_is_copied_whole():
     assert copies["RME"].rescue_config.subleague == "maze_entry"
     assert copies["RL"].rescue_config.subleague == "line"
     for copy in copies.values():
-        assert sorted(copy.stages.values_list("name", flat=True)) == [
-            "Main competition",
-            "Technical Challenge",
-        ]
+        assert sorted(copy.stages.values_list("name", flat=True)) == ["Main competition"]
     ranking = copies["RME"].stages.get(name="Main competition").rescue_ranking_config
     assert ranking.best_n == 3
     assert RescueRound.objects.filter(tournament=target, name="Round 1").exists()
@@ -532,7 +532,7 @@ def test_a_rescue_tournament_made_from_the_catalog_is_copied_whole():
     assert report.counts["leagues"] == 2
     # The copy is its own: the source keeps its league, stages and config.
     assert RescueLeagueConfig.objects.filter(league__tournament=src).count() == 2
-    assert Stage.objects.filter(league__tournament=src).count() == 4
+    assert Stage.objects.filter(league__tournament=src).count() == 2
 
 
 def test_setup_template_holds_a_copy_of_the_longest_slug():
@@ -545,7 +545,7 @@ def test_setup_template_holds_a_copy_of_the_longest_slug():
 
 def test_the_group_phase_counts_follow_the_copied_stages(source):
     # V5-18: the wizard's series memory is keyed by stage id; the copy has new ids.
-    from core import wizard
+    from core.setup import wizard
 
     swiss = source.leagues.get(abbrev="SIR").stages.get(name="Swiss")
     finals = source.leagues.get(abbrev="SIR").stages.get(name="Finals")

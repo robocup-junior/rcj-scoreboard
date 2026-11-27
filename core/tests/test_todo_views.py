@@ -7,8 +7,8 @@ from django.urls import reverse
 
 from core.models import TodoDismissal
 from core.scopes import StaffSnapshot
+from core.setup.todo import TodoContext
 from core.tests.factories import LeagueFactory
-from core.todo import TodoContext
 
 pytestmark = pytest.mark.django_db
 

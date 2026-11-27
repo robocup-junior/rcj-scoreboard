@@ -566,7 +566,7 @@ def test_reviewers_tab_add_syncs_coverage(client, world):
 
 
 def test_role_regrant_then_assignment_reopens_review_when_team_resubmitted_meanwhile(world):
-    from core.people import take_role
+    from core.people.service import take_role
 
     grant = give_permission(world["user"], world["tournament"], "rescue.reviewer")
     review = _review(world)

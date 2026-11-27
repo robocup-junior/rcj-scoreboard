@@ -237,7 +237,7 @@ def test_missing_inspection_saves_on_change(host_page, world):
 
 
 def test_the_wizard_step_is_this_page(host_page, world):
-    from core import wizard
+    from core.setup import wizard
 
     wizard.enable(world.tournament)
     wizard.go(world.tournament, wizard.Position("inspect"))

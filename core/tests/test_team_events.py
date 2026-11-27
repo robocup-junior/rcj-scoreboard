@@ -8,23 +8,24 @@ from auditlog.models import LogEntry
 from django.db import IntegrityError, transaction
 
 from core.archive import TournamentArchived
-from core.locations import room
+from core.fields.locations import room
 from core.models import TeamEvent
-from core.team_events import (
+from core.team_events.series import create_series, plan_series
+from core.team_events.service import (
     TeamEventError,
     TeamEventNeedsConfirmation,
     audience_team_ids,
-    create_series,
-    delete_team_event,
     event_league_ids,
     events_overlapping,
     field_event_intervals,
     field_event_spans,
-    plan_series,
+    team_event_intervals,
+)
+from core.team_events.writes import (
+    delete_team_event,
     publish_events,
     save_team_event,
     set_cancelled,
-    team_event_intervals,
 )
 from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory, TournamentFactory
 from soccer.tests.factories import MatchFactory, RefereeFactory

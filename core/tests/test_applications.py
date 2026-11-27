@@ -13,12 +13,12 @@ from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
-from core import applications
-from core.applications import record_application
-from core.default_roles import default_roles_for
 from core.models import JoinLink, PendingToast, RoleAssignment
-from core.models_people import REFEREE_WISH, Person
-from core.people import permission_role, referee_role, set_status, take_referee_roles
+from core.people import applications
+from core.people.applications import record_application
+from core.people.default_roles import default_roles_for
+from core.people.models import REFEREE_WISH, Person
+from core.people.service import permission_role, referee_role, set_status, take_referee_roles
 from core.scopes import staff_snapshot
 from core.tests.factories import (
     LeagueFactory,
@@ -603,7 +603,7 @@ class TestDecide:
             url,
             method="post",
             data={"decision": "decline"},
-            anon=404,
+            anon="login",
             viewer=404,
             referee=403,  # a referee decides only holding a role of the sport (Ruling AW)
             scorer=302,  # the results desk holds the Soccer committee, which decides soccer
