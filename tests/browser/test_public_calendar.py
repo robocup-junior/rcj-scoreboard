@@ -49,3 +49,31 @@ def test_a_visitor_opens_an_item_s_pop_up_and_nothing_moves(page, smoke):
     expect(dialog).to_contain_text("Opening ceremony")
     assert page.locator("#cal-app [draggable=true]").count() == 0
     assert page.url == url
+
+
+def test_a_team_sees_its_cancelled_match_marked_on_the_grid(page, context, live_server, smoke):
+    from django.conf import settings
+    from django.test import Client
+
+    from documents.tests.factories import team_contact
+    from soccer.models import Match
+    from soccer.tests.factories import report_match
+
+    t = smoke.tournament
+    match = smoke.matches[0]
+    start = datetime.datetime.combine(
+        t.start_date, datetime.time(10), tzinfo=zoneinfo.ZoneInfo(t.timezone)
+    )
+    report_match(match, status=Match.Status.CANCELLED, scheduled_start=start)
+    client = Client()
+    client.force_login(team_contact(match.home_team))
+    cookie = client.cookies[settings.SESSION_COOKIE_NAME].value
+    context.add_cookies(
+        [{"name": settings.SESSION_COOKIE_NAME, "value": cookie, "url": live_server.url}]
+    )
+
+    page.goto(reverse("portal:home", kwargs={"slug": t.slug, "team_pk": match.home_team.pk}))
+    page.select_option("[data-day-select]", "tour")
+    card = page.locator("#cal-app .cal2-m.cancelled")
+    expect(card).to_contain_text("Cancelled")
+    assert "(cancelled)" in card.get_attribute("aria-label")
