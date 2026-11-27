@@ -41,7 +41,7 @@ from inspection.models import (
 from interviews.models import Interview, InterviewTemplate
 from interviews.rubric import sync_interview_rubric
 from interviews.templates_lib import rubric_payload
-from rescue.league_provisioning import provision_rescue_league
+from rescue.league_provisioning import ADDABLE_STAGES, provision_rescue_league
 from rescue.models import (
     RescueLeagueConfig,
     RescuePublishing,
@@ -217,6 +217,16 @@ def _copy_rescue(source, target, leagues, report) -> None:
     for config in RescueLeagueConfig.objects.filter(league__in=list(leagues)):
         copy = leagues[config.league_id]
         provision_rescue_league(copy, config.subleague)
+        # The stages added from the league page (the Technical Challenge) come along too.
+        for stage in config.league.stages.filter(stage_type__in=[t for t, _ in ADDABLE_STAGES]):
+            if not copy.stages.filter(name=stage.name).exists():
+                Stage.objects.create(
+                    league=copy,
+                    name=stage.name,
+                    league_app=stage.league_app,
+                    stage_type=stage.stage_type,
+                    order=copy.stages.count() + 1,  # after the provisioned Main competition
+                )
         for ranking in RescueRankingConfig.objects.filter(stage__league=config.league):
             twin = copy.stages.filter(name=ranking.stage.name).first()
             if twin is not None and not hasattr(twin, "rescue_ranking_config"):

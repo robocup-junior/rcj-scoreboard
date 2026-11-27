@@ -19,6 +19,7 @@ from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.team import TeamContactFormSet, TeamForm
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
 from core.models import League, ReminderRule, Team, TeamFollow
+from core.nav import NextUrlMixin
 from core.notifications.audience import follows_on
 from core.regions import REGIONS
 from core.roles import Cap
@@ -472,7 +473,11 @@ class TeamUpdateView(TournamentLockedPostMixin, _TeamFormMixin, UpdateView):
         return f"Edit team: {self.object.name}"
 
 
-class TeamDeleteView(_TeamMixin, ConfirmDeleteView):
+class TeamDeleteView(NextUrlMixin, _TeamMixin, ConfirmDeleteView):
+    def get_success_url(self):
+        # ``next``: opened from the Teams overview, the user goes back to it, filters kept.
+        return self.get_next_url() or super().get_success_url()
+
     def counts(self):
         matches = Match.objects.filter(Q(home_team=self.object) | Q(away_team=self.object))
         return self.object.stage_entries.count(), matches.count()

@@ -144,9 +144,8 @@ def test_get_scheduled_match_hides_confirmation(scorer_client, match):
 
 
 def test_private_tournament_access_matrix(client_for, match):
-    # Private slugs 404 (never a login redirect) to anyone unlinked, so their existence does
-    # not leak.
-    assert_access(client_for, _url(match), anon=404, viewer=404, scorer=200, host=200)
+    # Signed-out callers are sent to sign in; signed-in unlinked callers get a 404.
+    assert_access(client_for, _url(match), anon="login", viewer=404, scorer=200, host=200)
 
 
 def test_match_is_scoped_to_url_tournament(client, match):

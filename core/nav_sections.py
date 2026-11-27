@@ -29,6 +29,7 @@ _PEOPLE = Section("people", "People", "tournament:people")
 _VOLUNTEER_FORM = Section("volunteer_form", "Volunteer", None)
 _RESCUE = Section("rescue", "Rescue", "rescue:landing")
 _SOCCER = Section("soccer", "Soccer", "soccer:landing")
+_ONSTAGE = Section("onstage", "OnStage", "onstage:landing")
 _DOCUMENTS = Section("documents", "Documents", "documents:hub")
 _CABINET = Section("cabinet", "Cabinet", "cabinet:browse")
 _MAIL = Section("mail", "Messages", "tournament:mail_outgoing")
@@ -93,6 +94,7 @@ _PREFIXES: tuple[tuple[str, Section], ...] = (
     ("tournament:event_categor", _CALENDAR),
     ("tournament:ical_", _CALENDAR),
     ("rescue:", _RESCUE),
+    ("onstage:", _ONSTAGE),
     ("tournament:field_", _FIELDS),
     ("soccer:award_", _SOCCER),
     ("soccer:ranking_", _SOCCER),
@@ -117,7 +119,7 @@ _SHARED: tuple[tuple[str, Section], ...] = (
     ("interviews:", _INTERVIEWS),
     ("tournament:locations", _FIELDS),
 )
-_BY_SPORT = {"rescue": _RESCUE, "soccer": _SOCCER}
+_BY_SPORT = {"rescue": _RESCUE, "soccer": _SOCCER, "onstage": _ONSTAGE}
 
 
 def resolve_section(view_name: str | None, sport: str | None = None) -> Section | None:

@@ -7,7 +7,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
+from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
 from documents.models import RankingSettings
 from documents.tests.test_scoring import _scored_document
 from rescue.league_provisioning import provision_rescue_league
@@ -27,7 +27,13 @@ def world():
     league = LeagueFactory(tournament=tournament, league_type="rescue", abbrev="RL")
     provision_rescue_league(league, "line")
     main = league.stages.get(name="Main competition")
-    challenge = league.stages.get(name="Technical Challenge")
+    challenge = StageFactory(
+        league=league,
+        name="Technical Challenge",
+        league_app="rescue",
+        stage_type="technical_challenge",
+        order=2,
+    )
     a, b = TeamFactory(league=league, name="A"), TeamFactory(league=league, name="B")
     return tournament, league, main, challenge, a, b
 
@@ -91,6 +97,35 @@ def test_the_challenge_counts_with_its_weight_as_a_share_of_the_best_raw_score(w
     assert rows["A"].total == Decimal(85)
     assert rows["B"].total == Decimal(65)
     assert [r.team.name for r in compute_overall(league).rows] == ["A", "B"]
+
+
+def test_each_technical_challenge_is_its_own_part_with_its_own_weight(world):
+    _t, league, main, challenge, a, b = world
+    second = StageFactory(
+        league=league,
+        name="Technical Challenge 2",
+        league_app="rescue",
+        stage_type="technical_challenge",
+        order=3,
+    )
+    _run(main, a, 100)
+    _run(main, b, 100)
+    for stage, score_a, score_b in ((challenge, 10, 20), (second, 20, 10)):
+        RescueTechnicalChallengeScore.objects.create(stage=stage, team=a, score=score_a)
+        RescueTechnicalChallengeScore.objects.create(stage=stage, team=b, score=score_b)
+    RankingSettings.objects.create(
+        league=league,
+        overall={
+            f"stage:{main.pk}": "40",
+            f"stage:{challenge.pk}": "10",
+            f"stage:{second.pk}": "50",
+            "documents": "0",
+        },
+    )
+    rows = _rows(league)
+    # A: 0.4 * 100 + 0.1 * 50 + 0.5 * 100; B: 0.4 * 100 + 0.1 * 100 + 0.5 * 50.
+    assert rows["A"].total == Decimal(95)
+    assert rows["B"].total == Decimal(75)
 
 
 def test_a_team_without_runs_scores_zero_for_main_and_is_incomplete(world):

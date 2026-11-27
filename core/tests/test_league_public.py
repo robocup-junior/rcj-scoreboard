@@ -21,7 +21,7 @@ def _page(client, league):
         kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
     )
     html = client.get(url).content.decode()
-    return html.split('<div class="meta-row">')[0]
+    return html.split('<div class="panel" id="stages-panel">')[0]
 
 
 def _standings(stage):
@@ -124,11 +124,9 @@ def test_visitor_sees_the_current_stage_standings_and_no_teams_fields_buttons(
     )
     html = client.get(url).content.decode()
 
-    panel = html.split('id="league-standings"')[1].split('<div class="meta-row">')[0]
+    panel = html.split('id="league-standings"')[1].split('<div class="panel" id="stages-panel">')[0]
     assert "Second round" in panel and "Full standings" in panel
-    kwargs = {"slug": public_tournament.slug, "abbrev": "SO"}
-    assert reverse("tournament:team_list", kwargs=kwargs) not in html
-    assert reverse("tournament:locations", kwargs={"slug": public_tournament.slug}) not in html
+    assert 'class="card-link"' not in html  # no squares: no Teams, Fields & rooms or others
 
 
 def _full_standings(client, league):

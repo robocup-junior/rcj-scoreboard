@@ -2,9 +2,9 @@
 
 The Overall ranking weighs the league's parts against each other, in percent adding up to 100
 (``documents.RankingSettings.overall``, set on the Ranking page): each run stage (Main
-competition, ...), the Technical Challenge stage, the documents and, when the league's interview
-counts toward the ranking, the interviews. Without settings: the first run stage 80 %, documents
-20 %, the rest 0 %.
+competition, ...), each Technical Challenge stage, the documents and, when the league's
+interview counts toward the ranking, the interviews. Without settings: the first run stage
+80 %, documents 20 %, the rest 0 %.
 
 Every part is a number from 0 to 100 per team:
 
@@ -78,8 +78,8 @@ class Overall:
 
 
 def stages_of(league) -> list[Stage]:
-    """The league's Rescue stages that count in the Overall: run stages and the Technical
-    Challenge, in stage order."""
+    """The league's Rescue stages that count in the Overall: run stages and Technical
+    Challenges, in stage order."""
     return [
         stage
         for stage in league.stages.filter(league_app=RESCUE_APP_LABEL).order_by("order", "pk")

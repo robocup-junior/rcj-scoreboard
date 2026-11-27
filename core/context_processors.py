@@ -43,7 +43,7 @@ logger = logging.getLogger(__name__)
 
 # URL namespaces mounted under /t/<slug>/ whose `slug` kwarg names a tournament.
 _TOURNAMENT_SCOPED_NAMESPACES = frozenset(
-    {"tournament", "soccer", "rescue", *SHARED_NAMESPACES, "portal"}
+    {"tournament", "soccer", "rescue", "onstage", *SHARED_NAMESPACES, "portal"}
 )
 
 _EMPTY_NAV = {

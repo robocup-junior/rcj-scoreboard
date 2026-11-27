@@ -385,7 +385,7 @@ def client_as(client_for, tournament):
 
 # Same gate as the referee roster: ``referees.manage`` in soccer.
 _IMPORT_ACCESS = {
-    "anon": 404,
+    "anon": "login",
     "referee": 403,
     "rescue.committee": 403,
     "soccer.committee": 200,
@@ -884,7 +884,7 @@ _MORE_IMPORT_ACCESS = {
     "region_admin": 200,
     "foreign_admin": 404,
     "superuser": 200,
-    "inactive_host": 404,
+    "inactive_host": "login",
     "soccer.inspector": 403,
     "rescue.judge": 403,
     "referee": 403,

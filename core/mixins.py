@@ -1,14 +1,13 @@
 """Tournament / league / stage scoping and access gates for views.
 
-Checks run visibility -> login -> role, so a private tournament 404s exactly like a
-missing one. Keep these mixins leftmost: a ``LoginRequiredMixin`` to their left would
-redirect first and leak slug existence.
+Checks run visibility -> login -> role. A tournament the caller can't see 404s exactly like a
+missing one; a signed-out caller gets the sign-in page for both (``core.sign_in``), so neither
+answer tells whether a private tournament exists.
 """
 
 from functools import cached_property
 
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.contrib.auth.views import redirect_to_login
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, render
@@ -27,6 +26,12 @@ from core.scopes import (
     staff_snapshot,
     tournaments_visible_to,
 )
+from core.sign_in import SignInRequired, wants_json
+
+
+def not_shown(request) -> Http404:
+    """For a page the caller may not know of: a 404, or for a signed-out caller the sign-in page."""
+    return Http404() if request.user.is_authenticated else SignInRequired()
 
 
 def role_denied_message(role: str, tournament: Tournament) -> str:
@@ -59,8 +64,9 @@ class TournamentScopedMixin:
         return get_object_or_404(Tournament, slug=self.kwargs.get("slug"))
 
     def ensure_visible(self, request) -> None:
-        if not tournaments_visible_to(request.user).filter(pk=self.tournament.pk).exists():
-            raise Http404
+        # By slug, not ``self.tournament``: a missing slug must answer like a private one.
+        if not tournaments_visible_to(request.user).filter(slug=self.kwargs.get("slug")).exists():
+            raise not_shown(request)
 
     @cached_property
     def staff(self) -> StaffSnapshot:
@@ -161,10 +167,7 @@ _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 def archived_response(request, tournament, back_url=None):
     """423 Locked for a write to an archived tournament: JSON for fetch callers, else a page."""
-    wants_json = request.content_type == "application/json" or "application/json" in (
-        request.headers.get("Accept", "")
-    )
-    if wants_json:
+    if wants_json(request):
         return JsonResponse({"ok": False, "reason": "archived"}, status=423)
     ctx = {
         "tournament": tournament,
@@ -218,6 +221,7 @@ PUBLIC_PAGES = frozenset(
         "tournament:team_follow",  # the team schedule's Follow form
         "soccer:landing",
         "rescue:landing",
+        "onstage:landing",
         "soccer:schedule",
         "soccer:league_standings",
         "soccer:next_matches",
@@ -228,7 +232,8 @@ PUBLIC_PAGES = frozenset(
 
 class PublicOrMemberMixin(TournamentScopedMixin):
     """Anyone linked to the tournament (``core.scopes.is_linked_to``); the public too on the
-    pages of ``PUBLIC_PAGES``. Any other page answers the public with a 404.
+    pages of ``PUBLIC_PAGES``. Any other page answers the public with a 404 (signed out: the
+    sign-in page).
 
     A view that also handles an unsafe method gates it by overriding
     ``check_write_permission`` (raise ``PermissionDenied``/``Http404``). It runs before the
@@ -254,7 +259,7 @@ class PublicOrMemberMixin(TournamentScopedMixin):
         self.ensure_visible(request)
         page = getattr(request.resolver_match, "view_name", None)
         if page not in PUBLIC_PAGES and (self.public_caller or self.public_in_league):
-            raise Http404
+            raise not_shown(request)
         method = request.method.lower()
         if (
             request.method not in _SAFE_METHODS
@@ -293,7 +298,7 @@ class RoleRequiredMixin(TournamentScopedMixin):
     def dispatch(self, request, *args, **kwargs):
         self.ensure_visible(request)
         if not request.user.is_authenticated:
-            return redirect_to_login(request.get_full_path())
+            raise SignInRequired
         if not self.has_required_role(request.user, self.tournament):
             raise PermissionDenied(self.permission_denied_message())
         if locked := archive_lock(self, request, self.tournament):
