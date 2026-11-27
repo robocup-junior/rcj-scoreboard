@@ -1,9 +1,8 @@
 """Fail when a hand-written source file is longer than 1,000 lines.
 
-Long files are hard to find your way around (docs/ARCHITECTURE.md). The files in
-``TO_SPLIT`` were over the limit when the check was added: each may not grow past
-the size recorded here, and its line goes away when the file is split. A file that
-has a real reason to stay long belongs in ``EXCEPTIONS``, with that reason.
+Long files are hard to find your way around (docs/ARCHITECTURE.md). A file that
+has a real reason to stay long belongs in ``EXCEPTIONS``, with that reason; the
+check fails when a listed file no longer needs its entry.
 
     uv run python scripts/check_file_size.py
 """
@@ -18,24 +17,12 @@ CHECKED = re.compile(r"\.(py|html|js|css)$")
 SKIPPED = re.compile(r"(^|/)(migrations|vendor)/|\.min\.")
 
 # path -> why it may stay over the limit
-EXCEPTIONS: dict[str, str] = {}
-
-# path -> its length when the check was added; it may shrink, not grow
-TO_SPLIT = {
-    "core/tests/test_access_matrix.py": 1843,
-    "core/tests/test_archive_lock.py": 1051,
-    "core/tests/test_autoplace_views.py": 1052,
-    "core/tests/test_referee_import_parser.py": 1224,
-    "core/tests/test_referee_import_views.py": 1231,
-    "core/tests/test_volunteer_views.py": 1139,
-    "rescue/tests/test_views.py": 1402,
-    "soccer/tests/test_autoplace.py": 1298,
-    "soccer/tests/test_calendar_moves.py": 1025,
-    "soccer/tests/test_match_results_entry.py": 1013,
-    "soccer/tests/test_schedule_changes.py": 1325,
-    "static/css/rcj-theme.css": 3007,
-    "static/js/calendar_app.js": 1453,
-    "static/js/rescue_map_editor.js": 1784,
+EXCEPTIONS: dict[str, str] = {
+    "static/js/calendar_app.js": (
+        "one closure whose sections share state reassigned at run time (D, G, LW, PXM, the"
+        " indexes); a split means rewriting every reference through a shared object, not"
+        " moving code, and several tests slice the file by text markers"
+    ),
 }
 
 
@@ -52,17 +39,14 @@ def main() -> int:
         if not path.is_file():
             continue
         lines = len(path.read_text().splitlines())
-        cap = TO_SPLIT.get(rel, LIMIT)
-        if lines > cap:
-            what = f"grew past its recorded {cap}" if rel in TO_SPLIT else f"over {LIMIT}"
-            problems.append(f"{rel}: {lines} lines ({what}); split it")
-    stale = [rel for rel in TO_SPLIT if rel not in tracked]
-    stale += [
+        if lines > LIMIT:
+            problems.append(f"{rel}: {lines} lines (over {LIMIT}); split it")
+    stale = [
         rel
-        for rel in TO_SPLIT
-        if rel in tracked and len((root / rel).read_text().splitlines()) <= LIMIT
+        for rel in EXCEPTIONS
+        if rel not in tracked or len((root / rel).read_text().splitlines()) <= LIMIT
     ]
-    problems += [f"{rel}: no longer over the limit; remove it from TO_SPLIT" for rel in stale]
+    problems += [f"{rel}: no longer over the limit; remove it from EXCEPTIONS" for rel in stale]
     print("\n".join(problems) or f"every source file is within {LIMIT} lines or listed")
     return 1 if problems else 0
 

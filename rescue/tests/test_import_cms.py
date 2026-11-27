@@ -284,7 +284,7 @@ def test_unknown_tournament_slug_raises_command_error(mongo_fixture):
 
 
 def test_archived_tournament_is_not_imported_into(mongo_fixture, tmp_path):
-    from core.tests.test_archive_lock import Snapshot
+    from core.tests.archive_lock_helpers import Snapshot
 
     tournament = TournamentFactory(is_archived=True)
     snapshot = Snapshot(tmp_path)

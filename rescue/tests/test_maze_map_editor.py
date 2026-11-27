@@ -1,6 +1,6 @@
 """Regression tests for the Rescue Maze map editor.
 
-Reuses the URL/fixture helpers from ``test_views`` rather than duplicating
+Reuses the URL/fixture helpers from ``views_helpers`` rather than duplicating
 them -- the Maze editor shares every route with the Line editor and only
 diverges in form class, template, and JSON contract (see
 ``RescueMapEditorView`` dispatch in ``rescue/views/maps.py``).
@@ -17,7 +17,7 @@ from rescue.constants import RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE
 from rescue.forms import cognitive_ring_status, normalize_maze_map_definition
 from rescue.models import RescueMap, RescueRun
 from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory, RescueRunFactory
-from rescue.tests.test_views import (
+from rescue.tests.views_helpers import (
     _map_editor_url,
     _map_export_url,
     _map_import_url,
@@ -231,6 +231,10 @@ def test_line_stage_still_uses_line_template_after_dispatch_refactor(client):
     assert b"data-map-editor" in resp.content
     assert b"Line Map Editor" in resp.content
     assert b"rescue_map_editor.js" in resp.content
+    # The editor reads its tile types from this script, so it must load first.
+    assert (
+        0 <= resp.content.find(b"rescue_map_tiles.js") < resp.content.find(b"rescue_map_editor.js")
+    )
 
 
 def test_maze_map_editor_post_persists_cells_walls_and_league_type(client):
