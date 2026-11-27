@@ -6,8 +6,8 @@ lunch, avoid and try-to-avoid blocks); no matches, runs or team items
 "venue"). A click on a column header opens that location's edit card below the grid (name,
 type, leagues, open and closed times, More, Save / Cancel / Delete). The toolbar's Show is a
 grouped pick list (``?show=``: leagues of the soccer and rescue fields, Rooms, Other locations).
-``?sport=soccer|rescue|rooms`` is a sport's sidebar entry: only that sport's leagues are in Show
-and only its fields, the rooms and the other locations are shown.
+``?sport=soccer|rescue|onstage|rooms`` is a sport's sidebar entry: only that sport's leagues are
+in Show and only its fields, the rooms and the other locations are shown (OnStage has no fields).
 
 "+ Add fields" is its own page (``fields/add/``, ``FieldsAddView``): what to add (with the edit
 card's More options for every new field), and the venue calendar of the chosen day with the new
@@ -389,6 +389,7 @@ class FieldsAddView(LocationsView):
     PRESET_GROUP = {
         "soccer": Field.Group.SOCCER,
         "rescue": Field.Group.RESCUE,
+        "onstage": Field.Group.ROOM,
         "rooms": Field.Group.ROOM,
     }
 

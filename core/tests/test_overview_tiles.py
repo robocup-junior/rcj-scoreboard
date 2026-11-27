@@ -186,13 +186,18 @@ def test_a_square_filter_is_for_that_visit_and_keeps_every_saved_filter(soccer):
 def test_the_documents_square_shows_its_league_as_a_chip_with_clear(soccer):
     tournament, a, _b = soccer
     client = _client("host", tournament)
-    body = client.get(_squares(client.get(_detail(a)))["Documents"]).content.decode()
+    square = _squares(client.get(_detail(a)))["Documents"]
+    body = client.get(square).content.decode()
     chips = re.findall(r'<a class="chip"[^>]*>League <b>([^<]+)</b>', body)
     assert chips == ["AAQ"]
     clear = html.unescape(re.search(r'<a class="clear"[^>]*href="([^"]+)"', body).group(1))
     assert clear.endswith("?clear=1&sport=soccer")
     cleared = client.get(clear)
     assert [row["league"].abbrev for row in cleared.context["rows"]] == ["AAQ", "BBQ"]
+    # An action on the one-off visit comes back to it, not to the saved filter.
+    doc = a.documents.get()
+    data = {"action": "set_requirement", "item": doc.pk, "requirement": doc.requirement}
+    assert client.post(square, data).url == square
 
 
 @pytest.mark.parametrize(("kind", "shown"), [("host", True), ("soccer.committee", False)])
@@ -389,6 +394,7 @@ def test_onstage_has_an_overview_with_its_squares_and_league_actions():
         points_loss=None,
     )
     TeamFactory(league=league, name="Stage Stars")
+    other = LeagueFactory(tournament=tournament, abbrev="SSQ")  # a soccer league
     client = _client("host", tournament)
     landing = reverse("onstage:landing", kwargs={"slug": tournament.slug})
     page = client.get(landing)
@@ -405,3 +411,8 @@ def test_onstage_has_an_overview_with_its_squares_and_league_actions():
     # The sidebar's OnStage group links the overview, like the other sports.
     sidebar = client.get(_detail(league)).content.decode()
     assert f'class="side-group-link" href="{landing}"' in sidebar
+    # The league's Schedule square opens the calendar on that league alone.
+    schedule = _squares(client.get(_detail(league)))["Schedule"]
+    filters = client.get(schedule).context["filters"]
+    assert (filters.chip(f"l:{league.pk}"), filters.chip(f"l:{other.pk}")) == ("show", "hide")
+    assert client.get(squares["Schedule"]).context["filters"].chip("d:soccer") == "hide"

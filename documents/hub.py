@@ -4,6 +4,8 @@ One hub for every sport: a card per league, a row per document, with the host's 
 document (requirement, hand-in mode, deadline, late rule, rubric). A league has the documents its host adds; nothing is added by itself.
 """
 
+from urllib.parse import urlencode
+
 from django.contrib import messages
 from django.db.models import Count
 from django.http import Http404
@@ -21,6 +23,7 @@ from core.nav import append_next
 from core.picklists import league_filter_groups
 from core.roles import Cap
 from core.saved_filters import (
+    ONCE_PARAM,
     FilterSpec,
     filter_bar_context,
     leagues_cleaner,
@@ -221,8 +224,13 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
         return ctx
 
     def _hub_url(self):
+        """The hub as the posting page showed it: its sport and a one-off league filter."""
         url = reverse("documents:hub", kwargs={"slug": self.tournament.slug})
-        return f"{url}?sport={self.sport}" if self.sport else url
+        get = self.request.GET
+        query = urlencode(
+            [(key, value) for key in ("sport", "league", ONCE_PARAM) for value in get.getlist(key)]
+        )
+        return f"{url}?{query}" if query else url
 
     def _back(self):
         return redirect(self._hub_url())
